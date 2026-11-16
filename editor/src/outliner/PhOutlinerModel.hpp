@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhSelectionModel.hpp"
-#include <PhScene.hpp>
+#include "common/PhSelectionModel.hpp"
+#include <scene/PhScene.hpp>
+
 #include <QAbstractItemModel>
 #include <QObject>
 #include <QSet>

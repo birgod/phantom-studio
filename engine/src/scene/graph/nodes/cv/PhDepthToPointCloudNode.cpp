@@ -1,7 +1,9 @@
-#include "PhDepthToPointCloudNode.hpp"
-#include "PhDepthCamera.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/cv/PhDepthToPointCloudNode.hpp"
+
+#include "device/depthcamera/PhDepthCamera.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 
 struct PhDepthToPointCloudNode::Impl {

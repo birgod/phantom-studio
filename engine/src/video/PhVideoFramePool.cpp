@@ -1,4 +1,5 @@
-#include "PhVideoFramePool.hpp"
+#include "video/PhVideoFramePool.hpp"
+
 #include <mutex>
 #include <vector>
 
@@ -32,7 +33,8 @@ struct PhVideoFramePool::Impl {
   }
 };
 
-PhVideoFramePool::PhVideoFramePool(size_t capacity) : _impl(std::make_shared<Impl>()) {
+PhVideoFramePool::PhVideoFramePool(size_t capacity)
+    : _impl(std::make_shared<Impl>()) {
   _impl->capacity = capacity > 0 ? capacity : 1;
 }
 

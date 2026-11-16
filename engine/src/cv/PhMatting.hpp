@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhMlTypes.hpp"
+#include "ml/PhMlTypes.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstdint>
 #include <memory>
 #include <string>

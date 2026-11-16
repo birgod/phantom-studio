@@ -1,14 +1,16 @@
-#include <PhAnimationBinding.hpp>
-#include <PhAnimationClip.hpp>
-#include <PhAnimationComponent3d.hpp>
-#include <PhKeyframe.hpp>
-#include <PhNode3d.hpp>
-#include <PhReflectionArchive.hpp>
-#include <PhScene3d.hpp>
-#include <PhTypeRegistry.hpp>
-#include <PhVector.hpp>
-#include <gtest/gtest.h>
+#include <animation/PhAnimationBinding.hpp>
+#include <animation/PhAnimationClip.hpp>
+#include <animation/PhKeyframe.hpp>
+#include <math/PhVector.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhAnimationComponent3d.hpp>
+#include <serialization/PhReflectionArchive.hpp>
+
 #include <tuple>
+
+#include <gtest/gtest.h>
 
 namespace {
 

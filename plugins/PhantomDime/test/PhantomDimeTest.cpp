@@ -1,15 +1,17 @@
+#include <asset/PhAssetTypeDesc.hpp>
+#include <codec/PhCodecs.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhSceneContainer3dResource.hpp>
+#include <resource/3d/PhUnlitMaterial3dResource.hpp>
 #include "PhDimeCodec.hpp"
-#include <PhAssetTypeDesc.hpp>
-#include <PhCodecs.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhSceneContainer3dResource.hpp>
-#include <PhUnlitMaterial3dResource.hpp>
+
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <string>
+
+#include <gtest/gtest.h>
 
 namespace fs = std::filesystem;
 

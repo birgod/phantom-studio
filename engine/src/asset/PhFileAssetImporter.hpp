@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PhAssetImporter.hpp"
+#include "asset/PhAssetImporter.hpp"
 
 // Catch-all for a single file: copies it into the project (or records it as an
 // external reference) and writes one .asset beside it. Accepts anything, at the

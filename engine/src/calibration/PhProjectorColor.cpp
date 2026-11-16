@@ -1,8 +1,10 @@
-#include "PhProjectorColor.hpp"
-#include <Eigen/Dense>
+#include "calibration/PhProjectorColor.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <map>
+
+#include <Eigen/Dense>
 
 namespace {
 

@@ -1,12 +1,15 @@
-#include "PhEndpoint.hpp"
-#include "PhIpAddress.hpp"
-#include "PhTcpListener.hpp"
-#include "PhTcpSocket.hpp"
-#include "PhWebSocket.hpp"
+#include "network/PhWebSocket.hpp"
+
+#include "network/PhEndpoint.hpp"
+#include "network/PhIpAddress.hpp"
+#include "network/PhTcpListener.hpp"
+#include "network/PhTcpSocket.hpp"
+
 #include <cstring>
-#include <gtest/gtest.h>
 #include <string>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 

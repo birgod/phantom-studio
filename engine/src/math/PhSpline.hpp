@@ -1,6 +1,7 @@
 #pragma once
 
-#include "PhVector.hpp"
+#include "math/PhVector.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <vector>

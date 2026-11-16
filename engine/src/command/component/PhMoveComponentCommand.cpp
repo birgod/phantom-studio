@@ -1,7 +1,8 @@
-#include "PhMoveComponentCommand.hpp"
-#include "PhNodeComponent.hpp"
-#include "PhReflection.hpp"
-#include "PhSceneNode.hpp"
+#include "command/component/PhMoveComponentCommand.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/PhNodeComponent.hpp"
+#include "scene/PhSceneNode.hpp"
 
 PhMoveComponentCommand::PhMoveComponentCommand(PhSceneNode *node, size_t from,
                                                size_t to)

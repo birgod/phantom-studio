@@ -1,14 +1,16 @@
-#include "PhLiveTexture.hpp"
-#include "PhSceneFrameNode.hpp"
+#include "common/PhLiveTexture.hpp"
+
+#include "viewport/PhSceneFrameNode.hpp"
 #include <PhEngine.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhGpuTexture.hpp>
-#include <PhPremultipliedBlit.hpp>
-#include <PhRenderTextureResource.hpp>
-#include <PhSceneRuntime.hpp>
-#include <PhTextureResource.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
+#include <render/PhPremultipliedBlit.hpp>
+#include <resource/texture/PhRenderTextureResource.hpp>
+#include <resource/texture/PhTextureResource.hpp>
+#include <scene/PhSceneRuntime.hpp>
+
 #include <QQuickWindow>
 #include <QtQml>
 #include <algorithm>
@@ -221,9 +223,9 @@ QSGNode *PhLiveTexture::updatePaintNode(QSGNode *oldNode,
   frame->height = surface->size().height();
   frame->sharedTargets = surface->swapchain();
 
-  const QSizeF fitted = QSizeF(surface->size())
-                            .scaled(QSizeF(width(), height()),
-                                    Qt::KeepAspectRatio);
+  const QSizeF fitted =
+      QSizeF(surface->size())
+          .scaled(QSizeF(width(), height()), Qt::KeepAspectRatio);
   const QRectF rect((width() - fitted.width()) / 2,
                     (height() - fitted.height()) / 2, fitted.width(),
                     fitted.height());

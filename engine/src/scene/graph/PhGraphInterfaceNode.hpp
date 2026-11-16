@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhGraphNode.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhGraphNode.hpp"
 
 // Interior anchor for a group's interface. A group owns exactly two of these in
 // its sub-graph: the input anchor (outputSide=false) exposes the group's inputs

@@ -1,4 +1,5 @@
-#include "PhAnimationValueAdapter.hpp"
+#include "animation/PhAnimationValueAdapter.hpp"
+
 #include <array>
 #include <unordered_map>
 
@@ -9,15 +10,18 @@ PhAnimationValueAdapter::sample(const std::vector<PhAnimationChannel> &channels,
   std::array<double, 8> values{}; // no adapter exceeds 8 channels
   for (int i = 0; i < n; ++i) {
     if (static_cast<size_t>(i) < channels.size())
-      values[static_cast<size_t>(i)] = channels[static_cast<size_t>(i)].evaluate(time);
+      values[static_cast<size_t>(i)] =
+          channels[static_cast<size_t>(i)].evaluate(time);
   }
-  return compose(std::span<const double>(values.data(), static_cast<size_t>(n)));
+  return compose(
+      std::span<const double>(values.data(), static_cast<size_t>(n)));
 }
 
 namespace {
 std::unordered_map<std::string, std::shared_ptr<PhAnimationValueAdapter>> &
 registry() {
-  static std::unordered_map<std::string, std::shared_ptr<PhAnimationValueAdapter>>
+  static std::unordered_map<std::string,
+                            std::shared_ptr<PhAnimationValueAdapter>>
       map;
   return map;
 }

@@ -1,8 +1,8 @@
 #pragma once
 
-#include <PhMatrix.hpp>
-#include <PhQuaternion.hpp>
-#include <PhVector.hpp>
+#include <math/PhMatrix.hpp>
+#include <math/PhQuaternion.hpp>
+#include <math/PhVector.hpp>
 
 // ROS's frames are right handed with x forward, y left, z up (REP 103); a
 // scene is left handed with x right, y up, z forward. Everything this plugin

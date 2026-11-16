@@ -1,12 +1,15 @@
-#include "PhAiProvider.hpp"
-#include "PhAiServer.hpp"
-#include "PhAiTypes.hpp"
+#include "resource/ai/PhKnowledgeBaseResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhKnowledgeBaseResource.hpp"
+#include "ai/PhAiProvider.hpp"
+#include "ai/PhAiServer.hpp"
+#include "ai/PhAiTypes.hpp"
+
 #include <cstdio>
-#include <gtest/gtest.h>
 #include <memory>
 #include <string>
+
+#include <gtest/gtest.h>
 
 namespace {
 

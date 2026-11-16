@@ -1,8 +1,10 @@
-#include "PhColorAdjustLayerComponent.hpp"
-#include "PhColorAdjustMaterial2d.hpp"
-#include "PhColorLutResource.hpp"
-#include "PhComponentRules.hpp"
-#include "PhReflection.hpp"
+#include "scene/composite/components/PhColorAdjustLayerComponent.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "render/PhColorAdjustMaterial2d.hpp"
+#include "resource/color/PhColorLutResource.hpp"
+#include "scene/PhComponentRules.hpp"
+
 #include <algorithm>
 
 struct PhColorAdjustLayerComponent::Impl {

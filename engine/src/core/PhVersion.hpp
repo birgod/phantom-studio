@@ -1,6 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <string>
 
 // What this build is. Stamped in by CMake (see the top-level CMakeLists), and

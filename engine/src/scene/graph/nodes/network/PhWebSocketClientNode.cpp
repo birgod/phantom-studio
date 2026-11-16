@@ -1,8 +1,10 @@
-#include "PhWebSocketClientNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhGraphTriggerState.hpp"
-#include "PhReflection.hpp"
-#include "PhWebSocket.hpp"
+#include "scene/graph/nodes/network/PhWebSocketClientNode.hpp"
+
+#include "network/PhWebSocket.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphTriggerState.hpp"
+
 #include <atomic>
 #include <cstdint>
 #include <mutex>

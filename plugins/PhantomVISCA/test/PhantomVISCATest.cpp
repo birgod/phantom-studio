@@ -1,20 +1,22 @@
+#include <device/actuator/PhActuator.hpp>
+#include <device/sensor/PhSensors.hpp>
+#include <network/PhSocketPoller.hpp>
+#include <network/PhUdpSocket.hpp>
+#include <serial/PhSerialServer.hpp>
 #include "PhVisca.hpp"
 #include "PhViscaCameraResource.hpp"
-#include <PhActuator.hpp>
-#include <PhSensors.hpp>
-#include <PhSerialServer.hpp>
-#include <PhSocketPoller.hpp>
-#include <PhUdpSocket.hpp>
+
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <functional>
-#include <gtest/gtest.h>
 #include <memory>
 #include <mutex>
 #include <numbers>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
 #ifndef _WIN32
 #include <fcntl.h>
 #include <poll.h>

@@ -1,4 +1,4 @@
-#include "PhProcess.hpp"
+#include "os/PhProcess.hpp"
 
 #if defined(_WIN32)
 #include <algorithm>
@@ -6,6 +6,7 @@
 #include <cstring>
 #include <thread>
 #include <vector>
+
 #include <windows.h>
 
 namespace {
@@ -163,8 +164,8 @@ bool PhProcess::start(const std::string &program,
     limits.BasicLimitInformation.LimitFlags =
         JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     if (job &&
-        SetInformationJobObject(job, JobObjectExtendedLimitInformation,
-                                &limits, sizeof(limits)) &&
+        SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits,
+                                sizeof(limits)) &&
         AssignProcessToJobObject(job, _impl->pi.hProcess)) {
       _impl->job = job;
     } else if (job) {
@@ -373,11 +374,12 @@ bool PhProcess::waitForFinished(std::chrono::milliseconds timeout,
 #include <chrono>
 #include <csignal>
 #include <cstring>
+#include <thread>
+#include <vector>
+
 #include <sys/select.h>
 #include <sys/wait.h>
-#include <thread>
 #include <unistd.h>
-#include <vector>
 
 extern char **environ;
 

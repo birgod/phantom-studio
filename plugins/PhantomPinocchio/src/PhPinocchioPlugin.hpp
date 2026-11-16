@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
 
 // Registers Pinocchio's kinematics with PhKinematicsServer as "pinocchio".
 class PhPinocchioPlugin : public PhPlugin, public PhObject {

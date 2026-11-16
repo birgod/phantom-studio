@@ -6,9 +6,6 @@ add_executable(PhTimelineEditsTest
 target_link_libraries(PhTimelineEditsTest PRIVATE
     PhEditor PhEngine GTest::gtest GTest::gtest_main)
 
-target_include_directories(PhTimelineEditsTest PRIVATE
-    ${CMAKE_SOURCE_DIR}/editor/src/timeline)
-
 set_target_properties(PhTimelineEditsTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
@@ -24,10 +21,6 @@ add_executable(PhTimelineModelTest
 
 target_link_libraries(PhTimelineModelTest PRIVATE
     PhEditor PhEngine Qt6::Core GTest::gtest)
-
-target_include_directories(PhTimelineModelTest PRIVATE
-    ${CMAKE_SOURCE_DIR}/editor/src/timeline
-    ${CMAKE_SOURCE_DIR}/editor/src/common)
 
 set_target_properties(PhTimelineModelTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"

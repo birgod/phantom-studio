@@ -1,8 +1,9 @@
 #include "PhLlamaPlugin.hpp"
-#include "PhLlamaProvider.hpp"
-#include <PhAiServer.hpp>
+
 #include <PhEngine.hpp>
-#include <PhReflection.hpp>
+#include <ai/PhAiServer.hpp>
+#include <reflection/PhReflection.hpp>
+#include "PhLlamaProvider.hpp"
 
 struct PhLlamaPlugin::Impl {
   bool initialized = false;

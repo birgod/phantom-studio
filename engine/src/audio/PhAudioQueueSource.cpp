@@ -1,4 +1,5 @@
-#include "PhAudioQueueSource.hpp"
+#include "audio/PhAudioQueueSource.hpp"
+
 #include <algorithm>
 
 PhAudioQueueSource::PhAudioQueueSource(int channels, size_t capacityFrames)

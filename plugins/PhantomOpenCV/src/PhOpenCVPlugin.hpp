@@ -1,7 +1,8 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
+
 #include <memory>
 
 // PhantomOpenCV: brings OpenCV image processing into the node graph. Provides

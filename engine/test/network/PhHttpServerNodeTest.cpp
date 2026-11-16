@@ -1,12 +1,15 @@
-#include "PhEndpoint.hpp"
-#include "PhGraphPort.hpp"
-#include "PhHttpClient.hpp"
-#include "PhHttpServerNode.hpp"
-#include "PhIpAddress.hpp"
-#include "PhTcpListener.hpp"
-#include "PhVariant.hpp"
-#include <gtest/gtest.h>
+#include "scene/graph/nodes/network/PhHttpServerNode.hpp"
+
+#include "network/PhEndpoint.hpp"
+#include "network/PhHttpClient.hpp"
+#include "network/PhIpAddress.hpp"
+#include "network/PhTcpListener.hpp"
+#include "reflection/PhVariant.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <string>
+
+#include <gtest/gtest.h>
 
 namespace {
 

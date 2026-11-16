@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhDepthCameraResource.hpp>
+#include <resource/device/PhDepthCameraResource.hpp>
+
 #include <cstdint>
 #include <memory>
 #include <string>

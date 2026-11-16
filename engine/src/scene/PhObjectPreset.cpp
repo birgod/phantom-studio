@@ -1,5 +1,6 @@
-#include "PhObjectPreset.hpp"
-#include "PhSceneNode.hpp"
+#include "scene/PhObjectPreset.hpp"
+
+#include "scene/PhSceneNode.hpp"
 
 #include <algorithm>
 #include <mutex>

@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhAsyncGraphNode.hpp"
-#include "PhMatting.hpp"
-#include "PhRef.hpp"
+#include "core/PhRef.hpp"
+#include "cv/PhMatting.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhAsyncGraphNode.hpp"
+
 #include <memory>
 
 class PhModelResource;

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhVoiceDetectorNode.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/nodes/audio/PhVoiceDetectorNode.hpp"
 
 // Speech as loudness above the room (phCreateEnergyVoiceDetector): needs no
 // model, but a door slam is speech to it.

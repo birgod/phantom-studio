@@ -1,16 +1,19 @@
 #include "PhClaudeCodeAgent.hpp"
-#include "PhHttpClient.hpp"
-#include "PhMcpServer.hpp"
-#include "PhToolCatalog.hpp"
+
+#include "ai/PhMcpServer.hpp"
+#include "ai/PhToolCatalog.hpp"
+#include "network/PhHttpClient.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
-#include <nlohmann/json.hpp>
 #include <string>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 // POSIX-only (PhProcess is a stub on Windows).
 #if !defined(_WIN32)

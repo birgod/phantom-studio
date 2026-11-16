@@ -1,20 +1,22 @@
-#include "PhEndpoint.hpp"
-#include "PhFormatTextNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhHttpClient.hpp"
-#include "PhHttpRequestNode.hpp"
-#include "PhHttpServer.hpp"
-#include "PhImage.hpp"
-#include "PhIpAddress.hpp"
-#include "PhMjpegServerNode.hpp"
-#include "PhVariant.hpp"
+#include "core/PhImage.hpp"
+#include "network/PhEndpoint.hpp"
+#include "network/PhHttpClient.hpp"
+#include "network/PhHttpServer.hpp"
+#include "network/PhIpAddress.hpp"
+#include "reflection/PhVariant.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/nodes/network/PhHttpRequestNode.hpp"
+#include "scene/graph/nodes/network/PhMjpegServerNode.hpp"
+#include "scene/graph/nodes/text/PhFormatTextNode.hpp"
+
 #include <atomic>
 #include <chrono>
-#include <gtest/gtest.h>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 
@@ -273,23 +275,23 @@ size_t countOf(const std::string &text, const std::string &what) {
 // stop up.
 TEST(PhHttpServer, StreamsAsItWritesAndLetsAWaitingHandlerGo) {
   PhHttpServer server;
-  server.stream("/count", "text/plain",
-                [](const PhHttpServer::Request &,
-                   PhHttpServer::StreamWriter &write) {
-                  for (int i = 0; i < 3; ++i) {
-                    const std::string line = std::to_string(i) + "\n";
-                    if (!write(line.data(), line.size()))
-                      return;
-                  }
-                });
+  server.stream(
+      "/count", "text/plain",
+      [](const PhHttpServer::Request &, PhHttpServer::StreamWriter &write) {
+        for (int i = 0; i < 3; ++i) {
+          const std::string line = std::to_string(i) + "\n";
+          if (!write(line.data(), line.size()))
+            return;
+        }
+      });
   std::atomic<bool> waiting{false};
-  server.stream("/wait", "text/plain",
-                [&](const PhHttpServer::Request &,
-                    PhHttpServer::StreamWriter &write) {
-                  waiting = true;
-                  while (write(nullptr, 0))
-                    std::this_thread::sleep_for(std::chrono::milliseconds(20));
-                });
+  server.stream(
+      "/wait", "text/plain",
+      [&](const PhHttpServer::Request &, PhHttpServer::StreamWriter &write) {
+        waiting = true;
+        while (write(nullptr, 0))
+          std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      });
   ASSERT_TRUE(server.start(PhEndpoint(PhIpAddress::loopback(), 0)));
   const std::string base = "http://127.0.0.1:" + std::to_string(server.port());
 

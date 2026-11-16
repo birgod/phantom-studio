@@ -1,17 +1,19 @@
-#include "PhWindowOutputResource.hpp"
-#include "PhAssetServer.hpp"
-#include "PhDisplay.hpp"
+#include "resource/output/PhWindowOutputResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhFilePath.hpp"
-#include "PhResourceServer.hpp"
+#include "asset/PhAssetServer.hpp"
+#include "os/PhDisplay.hpp"
+#include "os/PhFilePath.hpp"
+#include "resource/PhResourceServer.hpp"
 
 #include <algorithm>
 #include <filesystem>
-#include <gtest/gtest.h>
 #include <memory>
 #include <random>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // How a window device presents belongs to the show, the same way a mapping file
 // in any other tool carries its own output setup: which screen, whether it

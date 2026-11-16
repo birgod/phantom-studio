@@ -1,12 +1,14 @@
-#include <PhMesh3d.hpp>
-#include <PhMeshSimplify.hpp>
-#include <PhPrimitiveMesh3d.hpp>
+#include <core/PhMesh3d.hpp>
+#include <core/PhMeshSimplify.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
+
 #include <array>
 #include <cmath>
 #include <functional>
-#include <gtest/gtest.h>
 #include <set>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

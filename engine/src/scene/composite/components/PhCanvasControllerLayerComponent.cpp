@@ -1,6 +1,8 @@
-#include "PhCanvasControllerLayerComponent.hpp"
-#include "PhLayer.hpp"
-#include "PhSceneComposite.hpp"
+#include "scene/composite/components/PhCanvasControllerLayerComponent.hpp"
+
+#include "scene/composite/PhLayer.hpp"
+#include "scene/composite/PhSceneComposite.hpp"
+
 #include <algorithm>
 #include <cmath>
 

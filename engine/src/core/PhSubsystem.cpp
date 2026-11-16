@@ -1,5 +1,6 @@
-#include "PhSubsystem.hpp"
-#include "PhReflection.hpp"
+#include "core/PhSubsystem.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PH_REGISTRATION {
   PhType<PhSubsystem>("Subsystem")

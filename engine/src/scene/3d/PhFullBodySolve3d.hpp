@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhHumanoid.hpp"
-#include "PhKinematicModel.hpp"
+#include "kinematics/PhHumanoid.hpp"
+#include "kinematics/PhKinematicModel.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <array>
 #include <functional>
 #include <string>

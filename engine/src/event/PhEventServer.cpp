@@ -1,12 +1,15 @@
-#include "PhEventServer.hpp"
-#include "PhReflection.hpp"
-#include <SDL3/SDL.h>
+#include "event/PhEventServer.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <mutex>
 #include <typeindex>
 #include <unordered_map>
 #include <vector>
+
+#include <SDL3/SDL.h>
 
 struct PhEventServer::Impl {
   struct Subscriber {

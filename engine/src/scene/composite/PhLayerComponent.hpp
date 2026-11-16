@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhMatrix.hpp"
-#include "PhNodeComponent.hpp"
-#include "PhVector.hpp"
+#include "math/PhMatrix.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/PhNodeComponent.hpp"
+
 #include <memory>
 
 class PhLayer;

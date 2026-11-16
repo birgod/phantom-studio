@@ -1,7 +1,8 @@
 #pragma once
 
+#include <settings/PhSettings.hpp>
 #include "PhKimodoDownload.hpp"
-#include <PhSettings.hpp>
+
 #include <string>
 
 // Where Kimodo's weights are on this machine and where they run. User scope:

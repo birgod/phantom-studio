@@ -1,8 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhAudioExpression.hpp"
-#include "PhSignalGraphNode.hpp"
+#include "audio/dsp/PhAudioExpression.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhSignalGraphNode.hpp"
 
 /**
  * @brief One per-sample operation, drawn as a node

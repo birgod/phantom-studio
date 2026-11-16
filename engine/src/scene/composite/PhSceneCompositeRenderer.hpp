@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhColor.hpp"
-#include "PhImage.hpp"
-#include "PhMatrix.hpp"
+#include "core/PhColor.hpp"
+#include "core/PhImage.hpp"
+#include "math/PhMatrix.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <memory>
 #include <optional>
 #include <span>

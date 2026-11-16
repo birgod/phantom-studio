@@ -1,13 +1,15 @@
-#include <PhGraphScene.hpp>
-#include <PhPluginServer.hpp>
-#include <PhReflection.hpp>
-#include <PhVoiceNode.hpp>
+#include <plugin/PhPluginServer.hpp>
+#include <reflection/PhReflection.hpp>
+#include <scene/graph/PhGraphScene.hpp>
+#include <scene/graph/nodes/ai/PhVoiceNode.hpp>
+
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <memory>
 #include <sstream>
 #include <string>
+
+#include <gtest/gtest.h>
 
 namespace fs = std::filesystem;
 

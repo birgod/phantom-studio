@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhScriptTypes.hpp"
-#include "PhTextResource.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/text/PhTextResource.hpp"
+#include "scripting/PhScriptTypes.hpp"
+
 #include <cstdint>
 #include <string>
 

@@ -1,11 +1,12 @@
 #include "PhDeckLinkPlugin.hpp"
+
+#include <PhEngine.hpp>
+#include <core/PhLog.hpp>
+#include <output/PhOutputServer.hpp>
+#include <reflection/PhReflection.hpp>
 #include "PhDeckLinkApi.hpp"
 #include "PhDeckLinkOutputResource.hpp"
 #include "PhDeckLinkOutputTarget.hpp"
-#include <PhEngine.hpp>
-#include <PhLog.hpp>
-#include <PhOutputServer.hpp>
-#include <PhReflection.hpp>
 
 bool PhDeckLinkPlugin::initialize() {
   // Nothing to register: PhDeckLinkOutputResource is a reflected type, so it is

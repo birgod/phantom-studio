@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhAudioParameters.hpp"
-#include "PhAudioProcessor.hpp"
-#include "PhGraphNode.hpp"
+#include "audio/dsp/PhAudioParameters.hpp"
+#include "audio/dsp/PhAudioProcessor.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+
 #include <cstdint>
 #include <memory>
 

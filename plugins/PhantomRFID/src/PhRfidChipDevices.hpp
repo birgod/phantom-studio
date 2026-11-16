@@ -1,8 +1,9 @@
 #pragma once
 
+#include <core/PhRef.hpp>
+#include <resource/device/PhRfidReaderResource.hpp>
 #include "PhRfidChipProvider.hpp"
-#include <PhRef.hpp>
-#include <PhRfidReaderResource.hpp>
+
 #include <memory>
 #include <mutex>
 #include <string>

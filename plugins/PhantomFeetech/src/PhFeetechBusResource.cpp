@@ -1,9 +1,11 @@
 #include "PhFeetechBusResource.hpp"
+
+#include <core/PhLog.hpp>
+#include <os/PhProcess.hpp>
+#include <reflection/PhReflection.hpp>
 #include "PhFeetechServos.hpp"
 #include "PhStsBus.hpp"
-#include <PhLog.hpp>
-#include <PhProcess.hpp>
-#include <PhReflection.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>

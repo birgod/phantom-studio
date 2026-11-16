@@ -1,8 +1,8 @@
-#include "PhDisconnectGraphCommand.hpp"
+#include "command/graph/PhDisconnectGraphCommand.hpp"
 
-#include "PhGraphConnection.hpp"
-#include "PhGraphScene.hpp"
-#include "PhReflection.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphConnection.hpp"
+#include "scene/graph/PhGraphScene.hpp"
 
 PH_REGISTRATION {
   PhType<PhDisconnectGraphCommand>("DisconnectGraphCommand")

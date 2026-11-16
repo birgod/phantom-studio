@@ -1,5 +1,6 @@
-#include "PhConsoleTypes.hpp"
-#include "PhReflection.hpp"
+#include "scripting/PhConsoleTypes.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PH_REGISTRATION {
   PhType<PhConsoleEntry>("ConsoleEntry")

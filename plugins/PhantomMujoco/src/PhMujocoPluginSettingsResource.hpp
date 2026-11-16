@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhPhysicsSettingsResource.hpp>
+#include <resource/3d/PhPhysicsSettingsResource.hpp>
+
 #include <map>
 #include <string>
 

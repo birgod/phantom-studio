@@ -1,9 +1,10 @@
-#include "PhGraphRepublisher.hpp"
+#include "scene/graph/PhGraphRepublisher.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGraphNode.hpp"
-#include "PhGraphScene.hpp"
-#include "PhSceneRuntime.hpp"
-#include "PhSceneServer.hpp"
+#include "scene/PhSceneRuntime.hpp"
+#include "scene/PhSceneServer.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+#include "scene/graph/PhGraphScene.hpp"
 
 std::function<void()> phGraphRepublisher(const PhGraphNode &node) {
   const PhGraphScene *graph = node.getGraph();

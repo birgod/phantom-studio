@@ -1,15 +1,15 @@
 #include "PhRustProject.hpp"
 
-#include <PhFile.hpp>
-#include <PhLog.hpp>
-#include <PhProcess.hpp>
-
-#include <nlohmann/json.hpp>
+#include <core/PhLog.hpp>
+#include <os/PhFile.hpp>
+#include <os/PhProcess.hpp>
 
 #include <algorithm>
 #include <filesystem>
 #include <format>
 #include <map>
+
+#include <nlohmann/json.hpp>
 
 namespace fs = std::filesystem;
 

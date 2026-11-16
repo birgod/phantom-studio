@@ -5,9 +5,11 @@
 // same mapping, and three copies of a switch is three chances to add a format
 // to two of them.
 
-#include "PhGpuTexture.hpp"
-#include <SDL3/SDL_gpu.h>
+#include "gpu/PhGpuTexture.hpp"
+
 #include <cstring>
+
+#include <SDL3/SDL_gpu.h>
 
 // Which GPU `device` is on (PhGpuDevice::adapterId). Invalid on a driver that
 // has no need to say, and with an SDL that lacks the engine's patch.

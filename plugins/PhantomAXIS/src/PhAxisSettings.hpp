@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhSettings.hpp>
+#include <settings/PhSettings.hpp>
+
 #include <map>
 #include <string>
 

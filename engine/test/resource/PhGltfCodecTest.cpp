@@ -1,16 +1,18 @@
-#include <Ph3dCodec.hpp>
-#include <PhBase64.hpp>
-#include <PhCodecs.hpp>
-#include <PhColor.hpp>
-#include <PhFilePath.hpp>
-#include <PhImage.hpp>
+#include <codec/3d/Ph3dCodec.hpp>
+#include <codec/PhCodecs.hpp>
+#include <core/PhBase64.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <os/PhFilePath.hpp>
+
 #include <chrono>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // How glTF's data reaches the decode result: the layouts a file may store it
 // in, the places it may keep it, and the primitive modes it may draw it with.
@@ -141,13 +143,13 @@ TEST(PhGltfCodec, InterleavedAttributesFollowTheBufferViewsStride) {
 // the vertices, and swapped with them when the triangle is rewound.
 TEST(PhGltfCodec, MorphTargetsComeWithTheirNamesAndWeights) {
   std::string bytes;
-  append<float>(bytes, {0, 0, 0, 1, 0, 0, 0, 1, 0});       // positions
+  append<float>(bytes, {0, 0, 0, 1, 0, 0, 0, 1, 0});        // positions
   append<float>(bytes, {0, 0, 0, 0, 0, 0.5f, 0.25f, 0, 0}); // Smile's offsets
   append<float>(bytes, {0, 0, 0, 0, 0, 0, 0, 0, 0});        // Blink's
   append<float>(bytes, {0, 0, 1, 0, 0, 1, 0, 0, 1});        // Blink's normals
   Fixture fixture;
-  const std::string path = fixture.write(
-      "morphs.gltf", std::string("{") + kOneTriangleScene + R"(
+  const std::string path =
+      fixture.write("morphs.gltf", std::string("{") + kOneTriangleScene + R"(
   "meshes": [{"primitives": [{"attributes": {"POSITION": 0},
                               "targets": [{"POSITION": 1},
                                           {"POSITION": 2, "NORMAL": 3}]}],
@@ -164,7 +166,7 @@ TEST(PhGltfCodec, MorphTargetsComeWithTheirNamesAndWeights) {
                   {"buffer": 0, "byteOffset": 72, "byteLength": 36},
                   {"buffer": 0, "byteOffset": 108, "byteLength": 36}],
   "buffers": [{"byteLength": 144, "uri": ")" +
-                              dataUri(bytes) + R"("}]
+                                       dataUri(bytes) + R"("}]
 })");
 
   Ph3dDecodeResult result;

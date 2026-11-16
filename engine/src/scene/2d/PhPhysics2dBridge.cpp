@@ -1,15 +1,17 @@
-#include "PhPhysics2dBridge.hpp"
-#include "PhColliderComponent2d.hpp"
+#include "scene/2d/PhPhysics2dBridge.hpp"
+
 #include "PhEngine.hpp"
-#include "PhHash.hpp"
-#include "PhJointComponent2d.hpp"
-#include "PhLog.hpp"
-#include "PhNode2d.hpp"
-#include "PhPhysicsComponent2d.hpp"
-#include "PhPhysicsServer.hpp"
-#include "PhRef.hpp"
-#include "PhRigidBodyComponent2d.hpp"
-#include "PhScene2d.hpp"
+#include "core/PhHash.hpp"
+#include "core/PhLog.hpp"
+#include "core/PhRef.hpp"
+#include "physics/PhPhysicsServer.hpp"
+#include "scene/2d/PhNode2d.hpp"
+#include "scene/2d/PhScene2d.hpp"
+#include "scene/2d/components/PhColliderComponent2d.hpp"
+#include "scene/2d/components/PhJointComponent2d.hpp"
+#include "scene/2d/components/PhPhysicsComponent2d.hpp"
+#include "scene/2d/components/PhRigidBodyComponent2d.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <format>

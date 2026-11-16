@@ -1,15 +1,17 @@
+#include <os/PhProcess.hpp>
 #include "PhFeetechBusResource.hpp"
 #include "PhFeetechServos.hpp"
 #include "PhStsBus.hpp"
 #include "PhStsVirtualServos.hpp"
-#include <PhProcess.hpp>
+
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <functional>
-#include <gtest/gtest.h>
 #include <numbers>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 #if defined(_WIN32)
 #define NOMINMAX

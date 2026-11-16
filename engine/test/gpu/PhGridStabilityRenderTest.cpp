@@ -1,17 +1,19 @@
-#include <PhCameraComponent3d.hpp>
-#include <PhColor.hpp>
 #include <PhEngine.hpp>
-#include <PhGridRendererComponent3d.hpp>
-#include <PhImage.hpp>
-#include <PhNode3d.hpp>
-#include <PhPostProcessChain.hpp>
-#include <PhScene3d.hpp>
-#include <PhScene3dRenderer.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <render/PhPostProcessChain.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/PhScene3dRenderer.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhGridRendererComponent3d.hpp>
+
 #include <algorithm>
 #include <cmath>
-#include <gtest/gtest.h>
 #include <memory>
 #include <numbers>
+
+#include <gtest/gtest.h>
 
 // The grid is the one thing in the viewport that is not drawn forwards from its
 // own geometry: it is a full-screen pass that rebuilds a world position from
@@ -67,10 +69,12 @@ struct GridScene {
   float elevation = kElevation;
 
   GridScene() {
-    auto *gridNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Grid"));
+    auto *gridNode =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Grid"));
     gridNode->addComponent(std::make_shared<PhGridRendererComponent3d>());
 
-    cameraNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+    cameraNode =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
   }

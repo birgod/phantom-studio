@@ -1,12 +1,15 @@
-#include "impl/PhJpegCodec.hpp"
-#include <PhByteArray.hpp>
-#include <PhReflection.hpp>
+#include "codec/image/impl/PhJpegCodec.hpp"
+
+#include <core/PhByteArray.hpp>
+#include <reflection/PhReflection.hpp>
+
 #include <cctype>
 #include <csetjmp>
 #include <cstdio> // jpeglib.h uses FILE and does not include it
 #include <cstdlib>
-#include <jpeglib.h>
 #include <string>
+
+#include <jpeglib.h>
 
 namespace {
 

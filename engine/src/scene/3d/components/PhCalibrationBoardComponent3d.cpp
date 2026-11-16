@@ -1,10 +1,11 @@
-#include "PhCalibrationBoardComponent3d.hpp"
-#include "PhCalibration.hpp"
-#include "PhCalibrationBoardResource.hpp"
-#include "PhColor.hpp"
-#include "PhNode3d.hpp"
-#include "PhPrimitiveBatch.hpp"
-#include "PhReflection.hpp"
+#include "scene/3d/components/PhCalibrationBoardComponent3d.hpp"
+
+#include "calibration/PhCalibration.hpp"
+#include "core/PhColor.hpp"
+#include "reflection/PhReflection.hpp"
+#include "render/PhPrimitiveBatch.hpp"
+#include "resource/calibration/PhCalibrationBoardResource.hpp"
+#include "scene/3d/PhNode3d.hpp"
 
 namespace {
 

@@ -1,12 +1,15 @@
-#include "PhAiModelResource.hpp"
-#include "PhAiChoices.hpp"
-#include "PhAiProvider.hpp"
-#include "PhAiServer.hpp"
+#include "resource/ai/PhAiModelResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhReflection.hpp"
-#include "PhResourceServer.hpp"
+#include "ai/PhAiChoices.hpp"
+#include "ai/PhAiProvider.hpp"
+#include "ai/PhAiServer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/PhResourceServer.hpp"
+
 #include <filesystem>
 #include <fstream>
+
 #include <gtest/gtest.h>
 
 namespace {

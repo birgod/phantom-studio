@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PhPreviewProvider.hpp"
+#include "asset/preview/PhPreviewProvider.hpp"
 
 // Thumbnails for saved 3D scenes (PhScene3d): render the .scene offscreen from
 // its own camera (or a framing camera when it has none). Runs on the main

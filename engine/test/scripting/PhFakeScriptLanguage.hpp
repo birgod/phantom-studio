@@ -1,11 +1,11 @@
 #pragma once
 
-#include <PhScriptClass.hpp>
-#include <PhScriptDomain.hpp>
-#include <PhScriptInstance.hpp>
-#include <PhScriptingLanguage.hpp>
-#include <PhTypeRegistry.hpp>
-#include <PhVariant.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <reflection/PhVariant.hpp>
+#include <scripting/PhScriptClass.hpp>
+#include <scripting/PhScriptDomain.hpp>
+#include <scripting/PhScriptInstance.hpp>
+#include <scripting/PhScriptingLanguage.hpp>
 
 #include <map>
 #include <memory>

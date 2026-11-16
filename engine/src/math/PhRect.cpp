@@ -1,5 +1,6 @@
-#include "PhRect.hpp"
-#include "PhReflection.hpp"
+#include "math/PhRect.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PH_REGISTRATION {
   PhType<PhRectf>("Rectf")

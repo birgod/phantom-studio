@@ -1,8 +1,9 @@
 #pragma once
 
-#include "Ph3dCodec.hpp"
-#include "PhResourceContainer.hpp"
-#include "PhTransform.hpp"
+#include "codec/3d/Ph3dCodec.hpp"
+#include "math/PhTransform.hpp"
+#include "resource/PhResourceContainer.hpp"
+
 #include <memory>
 #include <string>
 #include <vector>

@@ -9,14 +9,16 @@
 #endif
 #include <vulkan/vulkan.h>
 // openxr_platform.h goes after what it needs.
+#include <gpu/PhGpuSharedSwapchain.hpp>
+#include <gpu/PhGpuTexture.hpp>
 #include "PhXrGraphics.hpp"
-#include <PhGpuSharedSwapchain.hpp>
-#include <PhGpuTexture.hpp>
+
 #include <memory>
-#include <openxr/openxr.h>
-#include <openxr/openxr_platform.h>
 #include <string>
 #include <vector>
+
+#include <openxr/openxr.h>
+#include <openxr/openxr_platform.h>
 
 // The headset's device, in Vulkan: what the engine draws with on Linux. Its
 // images are shared by their memory (PhGpuExternalTexture::VulkanFd, or the

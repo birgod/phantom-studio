@@ -1,5 +1,6 @@
-#include "PhAiProvider.hpp"
-#include "PhAgentBackend.hpp"
+#include "ai/PhAiProvider.hpp"
+
+#include "ai/PhAgentBackend.hpp"
 
 bool PhAiProvider::can(PhAiNeed need) const {
   switch (need) {

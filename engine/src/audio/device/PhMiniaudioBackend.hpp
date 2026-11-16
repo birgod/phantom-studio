@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhAudioBackend.hpp"
+#include "audio/device/PhAudioBackend.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <memory>
 #include <string>
 

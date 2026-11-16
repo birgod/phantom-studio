@@ -1,15 +1,17 @@
-#include "PhCanvasLayerComponent.hpp"
 #include "PhEngine.hpp"
-#include "PhEvent.hpp"
-#include "PhLayer.hpp"
-#include "PhOutputServer.hpp"
-#include "PhResourceServer.hpp"
-#include "PhSceneComposite.hpp"
-#include "PhSceneServer.hpp"
-#include "PhWindowOutputResource.hpp"
+#include "event/PhEvent.hpp"
+#include "output/PhOutputServer.hpp"
+#include "resource/PhResourceServer.hpp"
+#include "resource/output/PhWindowOutputResource.hpp"
+#include "scene/PhSceneServer.hpp"
+#include "scene/composite/PhLayer.hpp"
+#include "scene/composite/PhSceneComposite.hpp"
+#include "scene/composite/components/PhCanvasLayerComponent.hpp"
+
+#include <memory>
+
 #include <SDL3/SDL.h>
 #include <gtest/gtest.h>
-#include <memory>
 
 // Manual smoke check for canvas video output: builds a 2D scene with one canvas
 // and composites it into a single window twice (left/right halves) to exercise

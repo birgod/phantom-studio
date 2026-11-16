@@ -1,6 +1,6 @@
 #pragma once
 
-#include <PhMlTrainer.hpp>
+#include <ml/PhMlTrainer.hpp>
 
 // Trains a LightGBM gradient-boosting model from a tensor dataset and saves it
 // as a text model that PhLightGbmBackend can load back. Per-iteration training

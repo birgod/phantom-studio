@@ -1,9 +1,11 @@
-#include "PhSharedMemoryNodes.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhGraphPort.hpp"
-#include "PhLog.hpp"
-#include "PhReflection.hpp"
-#include "PhSharedMemory.hpp"
+#include "scene/graph/nodes/os/PhSharedMemoryNodes.hpp"
+
+#include "core/PhFrameStamp.hpp"
+#include "core/PhLog.hpp"
+#include "os/PhSharedMemory.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 #include <cstring>
 

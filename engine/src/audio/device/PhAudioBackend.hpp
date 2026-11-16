@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhAudioFormat.hpp"
+#include "audio/device/PhAudioFormat.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstddef>
 #include <memory>
 #include <string>

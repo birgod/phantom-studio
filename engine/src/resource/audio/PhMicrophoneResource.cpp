@@ -1,11 +1,13 @@
-#include "PhMicrophoneResource.hpp"
-#include "PhAudioBuffer.hpp"
-#include "PhAudioBus.hpp"
-#include "PhAudioOutputLink.hpp"
-#include "PhAudioServer.hpp"
-#include "PhAudioSettings.hpp"
+#include "resource/audio/PhMicrophoneResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhReflection.hpp"
+#include "audio/PhAudioBuffer.hpp"
+#include "audio/device/PhAudioBus.hpp"
+#include "audio/device/PhAudioOutputLink.hpp"
+#include "audio/device/PhAudioServer.hpp"
+#include "audio/device/PhAudioSettings.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <vector>
 

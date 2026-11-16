@@ -1,27 +1,30 @@
-#include "PhProjectExport.hpp"
-#include "PhArchiveFile.hpp"
-#include "PhAssetServer.hpp"
-#include "PhCodecs.hpp"
+#include "plugin/PhProjectExport.hpp"
+
 #include "PhEngine.hpp"
-#include "PhFile.hpp"
-#include "PhFilePath.hpp"
-#include "PhLog.hpp"
-#include "PhMlServer.hpp"
-#include "PhPluginManifest.hpp"
-#include "PhPluginServer.hpp"
-#include "PhPluginSettings.hpp"
-#include "PhProvided.hpp"
-#include "PhReflection.hpp"
-#include "PhSceneServer.hpp"
-#include "PhScriptingServer.hpp"
-#include "PhSettingsServer.hpp"
-#include "PhTypeChain.hpp"
+#include "asset/PhAssetServer.hpp"
+#include "codec/PhCodecs.hpp"
+#include "core/PhLog.hpp"
+#include "core/PhProvided.hpp"
+#include "ml/PhMlServer.hpp"
+#include "os/PhFile.hpp"
+#include "os/PhFilePath.hpp"
+#include "plugin/PhPluginManifest.hpp"
+#include "plugin/PhPluginServer.hpp"
+#include "plugin/PhPluginSettings.hpp"
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeChain.hpp"
+#include "scene/PhSceneServer.hpp"
+#include "scripting/PhScriptingServer.hpp"
+#include "serialization/PhArchiveFile.hpp"
+#include "settings/PhSettingsServer.hpp"
+
 #include <algorithm>
 #include <format>
 #include <fstream>
 #include <map>
 #include <set>
 #include <sstream>
+
 #include <toml++/toml.hpp>
 
 namespace fs = std::filesystem;

@@ -1,10 +1,12 @@
-#include "PhTrainNode.hpp"
+#include "scene/graph/nodes/ml/PhTrainNode.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGraphPort.hpp"
-#include "PhMlBackend.hpp"
-#include "PhMlServer.hpp"
-#include "PhReflection.hpp"
-#include "PhTensor.hpp"
+#include "core/PhTensor.hpp"
+#include "ml/PhMlBackend.hpp"
+#include "ml/PhMlServer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <cstdint>
 
 struct PhTrainNode::Impl {

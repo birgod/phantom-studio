@@ -1,5 +1,6 @@
-#include <PhAnimationClip.hpp>
-#include <PhKeyframe.hpp>
+#include <animation/PhAnimationClip.hpp>
+#include <animation/PhKeyframe.hpp>
+
 #include <gtest/gtest.h>
 
 namespace {
@@ -37,7 +38,8 @@ TEST(PhAnimationClipTest, ExplicitDurationOverrides) {
 
 TEST(PhAnimationClipTest, SampleAllSkipsEmptyTracks) {
   PhAnimationClip clip;
-  clip.setTracks({makeScalarTrack("x", 0.0, 10.0), PhAnimationTrack("y", "double")});
+  clip.setTracks(
+      {makeScalarTrack("x", 0.0, 10.0), PhAnimationTrack("y", "double")});
   auto samples = clip.sampleAll(1.0);
   ASSERT_EQ(samples.size(), 1u);
   EXPECT_EQ(samples[0].path, "x");

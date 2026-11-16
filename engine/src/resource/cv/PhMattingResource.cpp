@@ -1,15 +1,17 @@
-#include "PhMattingResource.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
-#include "PhLog.hpp"
-#include "PhMediaPlayback.hpp"
-#include "PhMlBackend.hpp"
-#include "PhModelResource.hpp"
-#include "PhReflection.hpp"
-#include "PhSensors.hpp"
-#include "PhThread.hpp"
-#include "PhVideoFrame.hpp"
+#include "resource/cv/PhMattingResource.hpp"
+
+#include "core/PhFrameStamp.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "core/PhLog.hpp"
+#include "device/sensor/PhSensors.hpp"
+#include "media/PhMediaPlayback.hpp"
+#include "ml/PhMlBackend.hpp"
+#include "os/PhThread.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/ml/PhModelResource.hpp"
+#include "video/PhVideoFrame.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <format>

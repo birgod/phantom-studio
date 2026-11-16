@@ -1,5 +1,7 @@
-#include "PhTimeline.hpp"
-#include "PhReflection.hpp"
+#include "animation/PhTimeline.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 
 double PhTimelineClip::footprint() const {

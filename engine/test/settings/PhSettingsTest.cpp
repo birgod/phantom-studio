@@ -1,20 +1,22 @@
 // The settings layer: sections are found through reflection, persisted as a
 // diff against their defaults, and kept apart by scope and domain.
 
-#include <PhArchive.hpp>
-#include <PhGpuSettings.hpp>
-#include <PhReflection.hpp>
-#include <PhScene3d.hpp>
-#include <PhSceneSettings.hpp>
-#include <PhSettingsServer.hpp>
-#include <PhVariant.hpp>
+#include <gpu/PhGpuSettings.hpp>
+#include <reflection/PhReflection.hpp>
+#include <reflection/PhVariant.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/PhSceneSettings.hpp>
+#include <serialization/PhArchive.hpp>
+#include <settings/PhSettingsServer.hpp>
+
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <sstream>
 #include <string>
+
+#include <gtest/gtest.h>
 
 namespace fs = std::filesystem;
 

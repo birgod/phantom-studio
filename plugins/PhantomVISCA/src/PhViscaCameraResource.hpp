@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhPtzCameraResource.hpp>
+#include <resource/device/PhPtzCameraResource.hpp>
+
 #include <memory>
 #include <string>
 

@@ -1,10 +1,11 @@
-#include "PhString.hpp"
+#include "core/PhString.hpp"
 
 #include <cctype>
 #if defined(__APPLE__)
 #include <cerrno>
 #include <cmath>
 #include <cstdlib>
+
 #include <xlocale.h>
 #else
 #include <charconv>
@@ -19,7 +20,8 @@ std::string_view ltrim(std::string_view s, std::string_view chars) {
 
 std::string_view rtrim(std::string_view s, std::string_view chars) {
   const auto pos = s.find_last_not_of(chars);
-  return pos == std::string_view::npos ? std::string_view{} : s.substr(0, pos + 1);
+  return pos == std::string_view::npos ? std::string_view{}
+                                       : s.substr(0, pos + 1);
 }
 
 std::string_view trim(std::string_view s, std::string_view chars) {

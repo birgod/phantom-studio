@@ -1,5 +1,7 @@
-#include "PhSignalGainNode.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/signal/PhSignalGainNode.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cmath>
 

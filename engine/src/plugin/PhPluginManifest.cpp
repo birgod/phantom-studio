@@ -1,11 +1,14 @@
-#include "PhPluginManifest.hpp"
-#include "PhFile.hpp"
-#include "PhFilePath.hpp"
-#include "PhReflection.hpp"
+#include "plugin/PhPluginManifest.hpp"
+
+#include "os/PhFile.hpp"
+#include "os/PhFilePath.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cstdlib>
 #include <sstream>
 #include <string_view>
+
 #include <toml++/toml.hpp>
 
 namespace {

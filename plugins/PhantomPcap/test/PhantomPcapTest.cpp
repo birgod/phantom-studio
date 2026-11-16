@@ -1,8 +1,13 @@
-#include <PhFilePath.hpp>
-#include <PhGraphPort.hpp>
-#include <PhGraphScene.hpp>
-#include <PhIpAddress.hpp>
-#include <PhNetworkServer.hpp>
+#include <network/PhIpAddress.hpp>
+#include <network/PhNetworkServer.hpp>
+#include <network/PhUdpSocket.hpp>
+#include <os/PhFilePath.hpp>
+#include <reflection/PhReflection.hpp>
+#include <reflection/PhVariant.hpp>
+#include <scene/PhSceneTransport.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/PhGraphScene.hpp>
+#include <serialization/PhReflectionArchive.hpp>
 #include <PhPcapApi.hpp>
 #include <PhPcapCapture.hpp>
 #include <PhPcapDeviceList.hpp>
@@ -19,11 +24,7 @@
 #include <PhPcapUdpSink.hpp>
 #include <PhPcapWriteNode.hpp>
 #include <PhPcapWriter.hpp>
-#include <PhReflection.hpp>
-#include <PhReflectionArchive.hpp>
-#include <PhSceneTransport.hpp>
-#include <PhUdpSocket.hpp>
-#include <PhVariant.hpp>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -35,15 +36,16 @@
 #include <format>
 #include <fstream>
 #include <functional>
-#include <gtest/gtest.h>
 #include <map>
 #include <memory>
 #include <mutex>
-#include <pcap/dlt.h>
 #include <set>
 #include <string>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
+#include <pcap/dlt.h>
 
 #ifndef _WIN32
 #include <arpa/inet.h>
@@ -4357,9 +4359,10 @@ TEST(PhantomPcapRecorderNode, RecordsWhatTheEngineReceives) {
 
 #if !defined(_WIN32)
 
-#include <PhSerialReadNode.hpp>
-#include <PhSerialServer.hpp>
-#include <PhSerialWriteNode.hpp>
+#include <scene/graph/nodes/serial/PhSerialReadNode.hpp>
+#include <scene/graph/nodes/serial/PhSerialWriteNode.hpp>
+#include <serial/PhSerialServer.hpp>
+
 #include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>

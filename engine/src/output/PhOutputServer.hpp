@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhOutputLayout.hpp"
-#include "PhSubsystem.hpp"
+#include "core/PhSubsystem.hpp"
+#include "output/PhOutputLayout.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstdint>
 #include <memory>
 #include <optional>

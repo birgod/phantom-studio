@@ -1,17 +1,19 @@
+#include <PhEngine.hpp>
+#include <core/PhImage.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/PhScene3dPreview.hpp>
+#include <scene/3d/PhScene3dRenderer.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
 #include "PhMujocoImporter.hpp"
 #include "PhMujocoTestModels.hpp"
-#include <PhCameraComponent3d.hpp>
-#include <PhEngine.hpp>
-#include <PhImage.hpp>
-#include <PhNode3d.hpp>
-#include <PhScene3d.hpp>
-#include <PhScene3dPreview.hpp>
-#include <PhScene3dRenderer.hpp>
+
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
-#include <gtest/gtest.h>
 #include <memory>
+
+#include <gtest/gtest.h>
 
 namespace {
 

@@ -1,5 +1,6 @@
-#include "PhWorkflowResource.hpp"
-#include "PhReflection.hpp"
+#include "resource/workflow/PhWorkflowResource.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 std::string PhWorkflowResource::getAppliedTo() const { return _appliedTo; }
 

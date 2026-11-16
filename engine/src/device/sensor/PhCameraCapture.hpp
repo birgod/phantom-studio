@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhImage.hpp"
-#include "PhSensors.hpp"
+#include "core/PhImage.hpp"
+#include "device/sensor/PhSensors.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstdint>
 #include <functional>
 #include <memory>

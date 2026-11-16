@@ -1,5 +1,6 @@
-#include "PhUdpSocket.hpp"
-#include "PhSocketPlatform.hpp"
+#include "network/PhUdpSocket.hpp"
+
+#include "network/PhSocketPlatform.hpp"
 
 PhUdpSocket::PhUdpSocket() = default;
 
@@ -29,8 +30,8 @@ bool PhUdpSocket::bind(const PhEndpoint &endpoint) {
   if (!phnet::toSockaddr(endpoint, ss, len)) {
     return false;
   }
-  if (::bind(phnet::toNative(_handle), reinterpret_cast<sockaddr *>(&ss), len) !=
-      0) {
+  if (::bind(phnet::toNative(_handle), reinterpret_cast<sockaddr *>(&ss),
+             len) != 0) {
     setLastErrorFromSystem();
     return false;
   }
@@ -48,10 +49,9 @@ long PhUdpSocket::sendTo(const void *data, size_t size, const PhEndpoint &to) {
     return -1;
   }
 #ifdef PH_PLATFORM_WINDOWS
-  const int n = ::sendto(phnet::toNative(_handle),
-                         reinterpret_cast<const char *>(data),
-                         static_cast<int>(size), 0,
-                         reinterpret_cast<sockaddr *>(&ss), len);
+  const int n = ::sendto(
+      phnet::toNative(_handle), reinterpret_cast<const char *>(data),
+      static_cast<int>(size), 0, reinterpret_cast<sockaddr *>(&ss), len);
 #else
   const ssize_t n = ::sendto(phnet::toNative(_handle), data, size, 0,
                              reinterpret_cast<sockaddr *>(&ss), len);
@@ -71,10 +71,9 @@ long PhUdpSocket::receiveFrom(void *buffer, size_t size, PhEndpoint &from) {
   sockaddr_storage ss;
   socklen_t len = sizeof(ss);
 #ifdef PH_PLATFORM_WINDOWS
-  const int n = ::recvfrom(phnet::toNative(_handle),
-                           reinterpret_cast<char *>(buffer),
-                           static_cast<int>(size), 0,
-                           reinterpret_cast<sockaddr *>(&ss), &len);
+  const int n = ::recvfrom(
+      phnet::toNative(_handle), reinterpret_cast<char *>(buffer),
+      static_cast<int>(size), 0, reinterpret_cast<sockaddr *>(&ss), &len);
 #else
   const ssize_t n = ::recvfrom(phnet::toNative(_handle), buffer, size, 0,
                                reinterpret_cast<sockaddr *>(&ss), &len);

@@ -1,9 +1,11 @@
 #pragma once
 
-#include <PhSpeech.hpp>
-#include <nlohmann/json.hpp>
+#include <ai/PhSpeech.hpp>
+
 #include <string>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 
 // What VOICEVOX says in JSON, the same from the engine's HTTP API and from the
 // core library: so both voices read and write it here.

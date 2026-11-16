@@ -1,6 +1,7 @@
 #pragma once
 
-#include "PhAssetBrowserModel.hpp"
+#include "asset/PhAssetBrowserModel.hpp"
+
 #include <QAbstractItemModel>
 #include <QSet>
 #include <QStringList>

@@ -1,14 +1,16 @@
-#include <PhArchive.hpp>
-#include <PhBaseClassInfo.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhPrimitiveMeshResources.hpp>
-#include <PhReflectionArchive.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
-#include <PhVariant.hpp>
-#include <gtest/gtest.h>
+#include <reflection/PhBaseClassInfo.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <reflection/PhVariant.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhPrimitiveMeshResources.hpp>
+#include <serialization/PhArchive.hpp>
+#include <serialization/PhReflectionArchive.hpp>
+
 #include <memory>
 #include <string>
+
+#include <gtest/gtest.h>
 
 namespace {
 
@@ -72,7 +74,8 @@ TEST(PhPrimitiveMeshResourceTest, NegativeAndDegenerateParamsAreClamped) {
 // The whole point of the resource layer: only parameters serialize (never the
 // derived vertices), the concrete type is restored via __type, and geometry is
 // regenerated on load. This is the sub-asset restore path a scene relies on.
-TEST(PhPrimitiveMeshResourceTest, SerializeRoundTripRestoresConcreteTypeAndParams) {
+TEST(PhPrimitiveMeshResourceTest,
+     SerializeRoundTripRestoresConcreteTypeAndParams) {
   auto box = std::make_shared<PhBoxMesh3dResource>();
   box->setSize(PhVector3f(3.0f, 5.0f, 7.0f));
 
@@ -85,7 +88,8 @@ TEST(PhPrimitiveMeshResourceTest, SerializeRoundTripRestoresConcreteTypeAndParam
   EXPECT_NE(toml.find("BoxMesh3dResource"), std::string::npos);
 
   PhVariant restored = PhReflectionArchive::create(node);
-  auto obj = std::static_pointer_cast<PhBoxMesh3dResource>(restored.getObjectRef());
+  auto obj =
+      std::static_pointer_cast<PhBoxMesh3dResource>(restored.getObjectRef());
   ASSERT_NE(obj, nullptr);
   EXPECT_NEAR(obj->getSize().x(), 3.0f, 1e-4f);
   EXPECT_NEAR(obj->getSize().y(), 5.0f, 1e-4f);
@@ -102,9 +106,8 @@ TEST(PhPrimitiveMeshResourceTest, SerializeRoundTripRestoresConcreteTypeAndParam
 // with no extra wiring, and that the abstract base is excluded.
 TEST(PhPrimitiveMeshResourceTest, ConcreteTypesAreCreatableAssets) {
   for (const char *name :
-       {"BoxMesh3dResource", "PlaneMesh3dResource",
-        "SphereMesh3dResource", "CylinderMesh3dResource",
-        "ConeMesh3dResource", "TorusMesh3dResource",
+       {"BoxMesh3dResource", "PlaneMesh3dResource", "SphereMesh3dResource",
+        "CylinderMesh3dResource", "ConeMesh3dResource", "TorusMesh3dResource",
         "CapsuleMesh3dResource", "EllipsoidMesh3dResource"}) {
     PhTypeInfo *ti = PhTypeRegistry::getTypeByName(name);
     ASSERT_NE(ti, nullptr) << name;
@@ -115,7 +118,8 @@ TEST(PhPrimitiveMeshResourceTest, ConcreteTypesAreCreatableAssets) {
 
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("PrimitiveMesh3dResource");
   ASSERT_NE(base, nullptr);
-  EXPECT_EQ(base->getConstructorCount(), 0u); // abstract: excluded from creation
+  EXPECT_EQ(base->getConstructorCount(),
+            0u); // abstract: excluded from creation
 }
 
 namespace {

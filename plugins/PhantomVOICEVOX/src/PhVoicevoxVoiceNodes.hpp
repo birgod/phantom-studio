@@ -1,9 +1,9 @@
 #pragma once
 
+#include <core/PhRef.hpp>
+#include <scene/graph/nodes/ai/PhVoiceNode.hpp>
 #include "PhVoicevoxModelResource.hpp"
 #include "PhVoicevoxQuery.hpp"
-#include <PhRef.hpp>
-#include <PhVoiceNode.hpp>
 
 // VOICEVOX's voices for a Text to Speech node. Both say the same things --
 // a style, and the AudioQuery's controls -- and differ in where the speech is

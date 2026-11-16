@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
 
 // DSLR and mirrorless cameras through libgphoto2 (PhGPhoto2CameraResource).
 class PhGPhoto2Plugin : public PhPlugin, public PhObject {

@@ -1,6 +1,7 @@
 #include "PhVmcPlugin.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhVmcReceiverResource.hpp"
-#include <PhReflection.hpp>
 
 bool PhVmcPlugin::initialize() {
   if (_initialized)

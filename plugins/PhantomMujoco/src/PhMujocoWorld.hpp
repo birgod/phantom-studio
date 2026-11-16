@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhPhysicsWorld.hpp>
+#include <physics/PhPhysicsWorld.hpp>
+
 #include <memory>
 
 class PhMujocoWorld : public PhPhysicsWorld {

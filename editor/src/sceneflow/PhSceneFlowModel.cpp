@@ -1,8 +1,9 @@
-#include "PhSceneFlowModel.hpp"
+#include "sceneflow/PhSceneFlowModel.hpp"
 
 #include <PhEngine.hpp>
-#include <PhOutputServer.hpp>
-#include <PhSceneBoard.hpp>
+#include <output/PhOutputServer.hpp>
+#include <scene/PhSceneBoard.hpp>
+
 #include <QVariantMap>
 #include <algorithm>
 #include <map>

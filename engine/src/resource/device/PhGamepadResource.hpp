@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhDeviceResource.hpp"
-#include "PhInput.hpp"
+#include "input/PhInput.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/device/PhDeviceResource.hpp"
+
 #include <array>
 #include <memory>
 #include <string>

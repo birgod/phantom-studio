@@ -1,13 +1,15 @@
-#include "PhKinematicsNode.hpp"
+#include "scene/graph/nodes/kinematics/PhKinematicsNode.hpp"
+
 #include "PhEngine.hpp"
-#include "PhKinematics3d.hpp"
-#include "PhNode3d.hpp"
-#include "PhObjectRegistry.hpp"
-#include "PhReflection.hpp"
-#include "PhScene.hpp"
-#include "PhSceneRuntime.hpp"
-#include "PhSceneServer.hpp"
-#include "PhTensor.hpp"
+#include "core/PhObjectRegistry.hpp"
+#include "core/PhTensor.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/3d/PhKinematics3d.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/PhScene.hpp"
+#include "scene/PhSceneRuntime.hpp"
+#include "scene/PhSceneServer.hpp"
+
 #include <atomic>
 #include <cctype>
 #include <chrono>

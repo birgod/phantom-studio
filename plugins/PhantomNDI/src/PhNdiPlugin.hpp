@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
 
 // PhantomNDI: send a canvas -- picture and one audio bus -- onto the network.
 //

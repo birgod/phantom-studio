@@ -1,12 +1,15 @@
 #include "PhSpoutReceiver.hpp"
+
+#include <core/PhLog.hpp>
+#include <gpu/PhGpuTexture.hpp>
+#include <os/PhThread.hpp>
 #include "PhSpoutBridge.hpp"
-#include <PhGpuTexture.hpp>
-#include <PhLog.hpp>
-#include <PhThread.hpp>
-#include <SpoutDX.h>
+
 #include <array>
 #include <mutex>
 #include <thread>
+
+#include <SpoutDX.h>
 
 namespace {
 

@@ -1,10 +1,10 @@
 #include "PhFtdiProvider.hpp"
 
+#include <core/PhLog.hpp>
+#include <settings/PhSettingsServer.hpp>
 #include "PhFtdiDevice.hpp"
 #include "PhFtdiSettings.hpp"
 
-#include <PhLog.hpp>
-#include <PhSettingsServer.hpp>
 #include <map>
 #include <mutex>
 #include <utility>
@@ -153,8 +153,7 @@ std::shared_ptr<PhFtdiProvider> PhFtdiProvider::shared() {
   return provider;
 }
 
-std::vector<PhPinInfo>
-PhFtdiProvider::pinMap(const std::string &device) const {
+std::vector<PhPinInfo> PhFtdiProvider::pinMap(const std::string &device) const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   const PhFtdiDeviceInfo *found = _impl->findLocked(device);
   return found ? phFtdiPinMap(found->chip) : std::vector<PhPinInfo>{};

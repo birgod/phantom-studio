@@ -1,6 +1,7 @@
 #include "PhDdsPlugin.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhDdsDomain.hpp"
-#include <PhReflection.hpp>
 
 bool PhDdsPlugin::initialize() {
   if (_initialized)

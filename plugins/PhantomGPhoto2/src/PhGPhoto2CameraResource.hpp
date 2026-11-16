@@ -1,6 +1,6 @@
 #pragma once
 
-#include <PhStillCameraResource.hpp>
+#include <resource/device/PhStillCameraResource.hpp>
 
 // A camera libgphoto2 can drive, as a project asset (New Asset > Device >
 // gPhoto2 Camera). Everything but finding and opening it is the engine's.

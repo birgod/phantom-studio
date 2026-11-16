@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhGraphNode.hpp>
+#include <scene/graph/PhGraphNode.hpp>
+
 #include <cstdint>
 #include <memory>
 #include <string>

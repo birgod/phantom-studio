@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhBoxTrackingProvider.hpp"
-#include "PhRect.hpp"
+#include "cv/PhBoxTrackingProvider.hpp"
+#include "math/PhRect.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <memory>
 #include <string>
 

@@ -1,11 +1,12 @@
 #pragma once
 
-#include "PhSceneFrameNode.hpp"
-#include "PhSceneView.hpp"
-#include "PhSelectionModel.hpp"
-#include <PhTransformGizmoComponent2d.hpp>
-#include <PhVector.hpp>
-#include <PhViewControllerComponent2d.hpp>
+#include "common/PhSelectionModel.hpp"
+#include "viewport/PhSceneFrameNode.hpp"
+#include "viewport/PhSceneView.hpp"
+#include <math/PhVector.hpp>
+#include <scene/2d/components/PhTransformGizmoComponent2d.hpp>
+#include <scene/2d/components/PhViewControllerComponent2d.hpp>
+
 #include <QPointF>
 #include <memory>
 #include <string>

@@ -1,17 +1,19 @@
-#include "PhPlaceFromPointsCommand.hpp"
-#include "PhCalibration.hpp"
-#include "PhCalibrationServer.hpp"
-#include "PhCalibrationSolve.hpp"
-#include "PhCameraComponent3d.hpp"
+#include "command/calibration/PhPlaceFromPointsCommand.hpp"
+
 #include "PhEngine.hpp"
-#include "PhLog.hpp"
-#include "PhNode3d.hpp"
-#include "PhObjectRegistry.hpp"
-#include "PhPointAlignResource.hpp"
-#include "PhProjectorComponent3d.hpp"
-#include "PhReflection.hpp"
-#include "PhSetPropertyCommand.hpp"
-#include "PhTransform.hpp"
+#include "calibration/PhCalibration.hpp"
+#include "calibration/PhCalibrationServer.hpp"
+#include "calibration/PhCalibrationSolve.hpp"
+#include "command/property/PhSetPropertyCommand.hpp"
+#include "core/PhLog.hpp"
+#include "core/PhObjectRegistry.hpp"
+#include "math/PhTransform.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/calibration/PhPointAlignResource.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/components/PhCameraComponent3d.hpp"
+#include "scene/3d/components/PhProjectorComponent3d.hpp"
+
 #include <cmath>
 #include <format>
 #include <vector>

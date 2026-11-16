@@ -1,9 +1,10 @@
-#include "PhEndpoint.hpp"
-#include "PhIpAddress.hpp"
-#include "PhSocketPoller.hpp"
-#include "PhTcpListener.hpp"
-#include "PhTcpSocket.hpp"
-#include "PhUdpSocket.hpp"
+#include "network/PhEndpoint.hpp"
+#include "network/PhIpAddress.hpp"
+#include "network/PhSocketPoller.hpp"
+#include "network/PhTcpListener.hpp"
+#include "network/PhTcpSocket.hpp"
+#include "network/PhUdpSocket.hpp"
+
 #include <gtest/gtest.h>
 
 TEST(PhIpAddress, ParseIPv4) {
@@ -54,7 +55,8 @@ TEST(PhUdpSocket, LoopbackSendReceive) {
   PhUdpSocket sender;
   const char msg[] = "ping";
   const PhEndpoint to(PhIpAddress::loopback(), port);
-  ASSERT_EQ(sender.sendTo(msg, sizeof(msg), to), static_cast<long>(sizeof(msg)));
+  ASSERT_EQ(sender.sendTo(msg, sizeof(msg), to),
+            static_cast<long>(sizeof(msg)));
 
   char buf[16] = {};
   PhEndpoint from;

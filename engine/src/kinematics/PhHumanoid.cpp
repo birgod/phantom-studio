@@ -1,9 +1,12 @@
-#include "PhHumanoid.hpp"
-#include "PhReflection.hpp"
-#include <Eigen/Geometry>
+#include "kinematics/PhHumanoid.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <functional>
+
+#include <Eigen/Geometry>
 
 namespace {
 

@@ -1,5 +1,6 @@
-#include <PhMath.hpp>
-#include <PhVector.hpp>
+#include <math/PhMath.hpp>
+#include <math/PhVector.hpp>
+
 #include <gtest/gtest.h>
 
 // --- Constructors and Component Access ---

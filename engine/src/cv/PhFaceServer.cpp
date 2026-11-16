@@ -1,6 +1,8 @@
-#include "PhFaceServer.hpp"
-#include "PhProvided.hpp"
-#include "PhReflection.hpp"
+#include "cv/PhFaceServer.hpp"
+
+#include "core/PhProvided.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <mutex>
 #include <shared_mutex>

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhEdgeBlend.hpp"
-#include "PhMaterial2d.hpp"
+#include "render/PhEdgeBlend.hpp"
+#include "render/PhMaterial2d.hpp"
 
 // Draws nothing but the ramp: white shaped by the four edge curves, so that a
 // renderer set to Multiply dims whatever is underneath by exactly that amount.

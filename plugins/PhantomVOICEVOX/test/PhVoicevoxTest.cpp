@@ -1,27 +1,29 @@
+#include <PhEngine.hpp>
+#include <audio/PhAudioBuffer.hpp>
+#include <codec/PhCodecs.hpp>
+#include <network/PhEndpoint.hpp>
+#include <network/PhHttpServer.hpp>
+#include <network/PhIpAddress.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/PhGraphScene.hpp>
+#include <scene/graph/nodes/ai/PhTextToSpeechNode.hpp>
+#include <settings/PhSettingsServer.hpp>
 #include "PhVoicevoxApi.hpp"
 #include "PhVoicevoxQuery.hpp"
 #include "PhVoicevoxSettings.hpp"
 #include "PhVoicevoxSpeakers.hpp"
 #include "PhVoicevoxVoiceNodes.hpp"
-#include <PhAudioBuffer.hpp>
-#include <PhCodecs.hpp>
-#include <PhEndpoint.hpp>
-#include <PhEngine.hpp>
-#include <PhGraphPort.hpp>
-#include <PhGraphScene.hpp>
-#include <PhHttpServer.hpp>
-#include <PhIpAddress.hpp>
-#include <PhSettingsServer.hpp>
-#include <PhTextToSpeechNode.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
-#include <gtest/gtest.h>
 #include <mutex>
 #include <numbers>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 using Json = nlohmann::json;
 

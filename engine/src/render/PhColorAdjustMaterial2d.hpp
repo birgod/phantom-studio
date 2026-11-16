@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhColorAdjust.hpp"
-#include "PhMaterial2d.hpp"
+#include "render/PhColorAdjust.hpp"
+#include "render/PhMaterial2d.hpp"
 
 class PhColorLutResource;
 

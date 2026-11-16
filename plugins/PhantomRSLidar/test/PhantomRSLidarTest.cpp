@@ -1,19 +1,20 @@
-#include <PhFilePath.hpp>
-#include <PhIpAddress.hpp>
-#include <PhPointCloud.hpp>
+#include <core/PhPointCloud.hpp>
+#include <device/range/PhRange.hpp>
+#include <network/PhIpAddress.hpp>
+#include <network/PhUdpSocket.hpp>
+#include <os/PhFilePath.hpp>
+#include <serialization/PhReflectionArchive.hpp>
 #include <PhRSLidarResource.hpp>
-#include <PhRange.hpp>
-#include <PhReflectionArchive.hpp>
-#include <PhUdpSocket.hpp>
+
 #include <chrono>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <thread>
 #include <vector>
 
+#include <gtest/gtest.h>
 #include <rs_driver/api/lidar_driver.hpp>
 #include <rs_driver/msg/point_cloud_msg.hpp>
 

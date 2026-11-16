@@ -1,6 +1,7 @@
 #include "PhAxisPlugin.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhAxisCameraResource.hpp"
-#include <PhReflection.hpp>
 
 bool PhAxisPlugin::initialize() {
   if (_initialized)

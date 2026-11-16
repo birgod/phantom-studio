@@ -1,6 +1,7 @@
-#include "PhCreateNodeCommand.hpp"
-#include "PhReflection.hpp"
-#include "PhSceneNode.hpp"
+#include "command/node/PhCreateNodeCommand.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/PhSceneNode.hpp"
 
 PhCreateNodeCommand::PhCreateNodeCommand(PhSceneNode *parent, std::string name,
                                          size_t insertIndex)

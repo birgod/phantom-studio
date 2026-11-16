@@ -1,14 +1,16 @@
-#include "PhOutputCompositor.hpp"
-#include "PhByteArray.hpp"
+#include "render/PhOutputCompositor.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGpuBuffer.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuPipeline.hpp"
-#include "PhGpuSampler.hpp"
-#include "PhGpuServer.hpp"
-#include "PhGpuShader.hpp"
-#include "PhGpuTexture.hpp"
+#include "core/PhByteArray.hpp"
+#include "gpu/PhGpuBuffer.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuPipeline.hpp"
+#include "gpu/PhGpuSampler.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuShader.hpp"
+#include "gpu/PhGpuTexture.hpp"
+
 #include <algorithm>
 #include <cstdint>
 

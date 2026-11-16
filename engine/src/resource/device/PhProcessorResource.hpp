@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhSensorSourceResource.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/device/PhSensorSourceResource.hpp"
 
 // A sensor source that reads other sources and publishes what it made of them:
 // a body tracker from a camera, matting from a picture, objects from scans.

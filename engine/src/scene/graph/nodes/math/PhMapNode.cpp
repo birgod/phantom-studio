@@ -1,6 +1,7 @@
-#include "PhMapNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/math/PhMapNode.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhMapNode::Impl {
   double inMin = 0.0;

@@ -1,7 +1,8 @@
-#include "PhAddComponentByTypeCommand.hpp"
-#include "PhNodeComponent.hpp"
-#include "PhReflection.hpp"
-#include "PhSceneNode.hpp"
+#include "command/component/PhAddComponentByTypeCommand.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/PhNodeComponent.hpp"
+#include "scene/PhSceneNode.hpp"
 
 PhAddComponentByTypeCommand::PhAddComponentByTypeCommand(PhSceneNode *node,
                                                          std::string typeName)

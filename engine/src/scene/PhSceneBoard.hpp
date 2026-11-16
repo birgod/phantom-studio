@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhScene.hpp"
-#include "PhSceneObjectDirectory.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/PhScene.hpp"
+#include "scene/PhSceneObjectDirectory.hpp"
+
 #include <chrono>
 #include <cstdint>
 #include <map>

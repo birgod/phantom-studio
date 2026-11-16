@@ -1,20 +1,21 @@
-#include "PhSettingsModel.hpp"
-#include "PhEditorUiState.hpp"
+#include "settings/PhSettingsModel.hpp"
 
+#include "settings/PhEditorUiState.hpp"
 #include <PhEngine.hpp>
-#include <PhFilePath.hpp>
-#include <PhRfidSettings.hpp>
-#include <PhSettingsServer.hpp>
-#include <PhViewportSettings.hpp>
+#include <device/rfid/PhRfidSettings.hpp>
+#include <os/PhFilePath.hpp>
+#include <settings/PhSettingsServer.hpp>
+#include <settings/PhViewportSettings.hpp>
 
 #include <QVariantList>
 #include <QVariantMap>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <random>
 #include <sstream>
 #include <string>
+
+#include <gtest/gtest.h>
 
 // The settings window draws the same rows as the property panel and has to
 // commit them the same way. It used to hand the rows nothing but a scalar

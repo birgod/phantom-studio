@@ -1,13 +1,15 @@
 #include "PhRfidChipProvider.hpp"
+
+#include <PhEngine.hpp>
+#include <core/PhLog.hpp>
+#include <serial/PhSerialServer.hpp>
+#include <settings/PhSettingsServer.hpp>
 #include "PhKeyboardWedge.hpp"
 #include "PhPn532.hpp"
 #include "PhPort100Reader.hpp"
 #include "PhRdm6300.hpp"
 #include "PhRfidChipSettings.hpp"
-#include <PhEngine.hpp>
-#include <PhLog.hpp>
-#include <PhSerialServer.hpp>
-#include <PhSettingsServer.hpp>
+
 #include <algorithm>
 
 std::string PhPort100Provider::name() const { return kName; }

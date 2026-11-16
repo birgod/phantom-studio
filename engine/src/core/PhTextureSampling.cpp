@@ -1,5 +1,6 @@
-#include "PhTextureSampling.hpp"
-#include "PhReflection.hpp"
+#include "core/PhTextureSampling.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PH_REGISTRATION {
   PhEnum<PhTextureFilter>("TextureFilter")

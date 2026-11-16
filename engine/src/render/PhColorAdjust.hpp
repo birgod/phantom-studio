@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhColor.hpp"
+#include "core/PhColor.hpp"
+#include "reflection/PhApi.hpp"
 
 // A colour correction for a picture: the handful of controls a video mixer or
 // a projector's own menu offers.

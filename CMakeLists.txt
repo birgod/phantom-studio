@@ -54,6 +54,31 @@ option(PH_USE_SYSTEM_QT "Use system-installed Qt instead of conan's Qt" OFF)
 option(PH_USE_SYSTEM_SDL "Use system-installed SDL3 instead of conan's SDL3" OFF)
 option(PH_ENABLE_TESTING "Build and enable tests" ON)
 
+# The faster tools where this machine has them. Nothing depends on them: a
+# machine without them builds as before. Said here, not in a preset, so every
+# build directory gets them without being told.
+#
+# Linking is 671 steps and the GNU linker spent 456 s of a clean build on them.
+# mold, then lld; set CMAKE_LINKER_TYPE to choose (DEFAULT for the compiler's).
+if(NOT DEFINED CMAKE_LINKER_TYPE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_program(PH_MOLD mold)
+    find_program(PH_LLD ld.lld)
+    if(PH_MOLD)
+        set(CMAKE_LINKER_TYPE MOLD)
+    elseif(PH_LLD)
+        set(CMAKE_LINKER_TYPE LLD)
+    endif()
+endif()
+# A compile already done for these exact inputs is fetched rather than redone
+# (switching branches, a clean build directory).
+if(NOT DEFINED CMAKE_CXX_COMPILER_LAUNCHER)
+    find_program(PH_CCACHE ccache)
+    if(PH_CCACHE)
+        set(CMAKE_C_COMPILER_LAUNCHER "${PH_CCACHE}")
+        set(CMAKE_CXX_COMPILER_LAUNCHER "${PH_CCACHE}")
+    endif()
+endif()
+
 list(APPEND CMAKE_PREFIX_PATH ${CMAKE_BINARY_DIR})
 list(APPEND CMAKE_MODULE_PATH
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake"

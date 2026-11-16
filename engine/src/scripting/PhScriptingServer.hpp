@@ -1,14 +1,15 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhFileWatcher.hpp"
-#include "PhObject.hpp"
-#include "PhScriptDomain.hpp"
-#include "PhScriptInstance.hpp"
-#include "PhScriptSource.hpp"
-#include "PhScriptTypes.hpp"
-#include "PhScriptingLanguage.hpp"
-#include "PhSubsystem.hpp"
+#include "core/PhObject.hpp"
+#include "core/PhSubsystem.hpp"
+#include "os/PhFileWatcher.hpp"
+#include "reflection/PhApi.hpp"
+#include "scripting/PhScriptDomain.hpp"
+#include "scripting/PhScriptInstance.hpp"
+#include "scripting/PhScriptSource.hpp"
+#include "scripting/PhScriptTypes.hpp"
+#include "scripting/PhScriptingLanguage.hpp"
+
 #include <functional>
 #include <memory>
 #include <string>

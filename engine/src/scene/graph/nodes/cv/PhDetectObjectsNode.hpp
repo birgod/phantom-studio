@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhAsyncGraphNode.hpp"
-#include "PhObjectDetection.hpp"
-#include "PhRef.hpp"
-#include "PhVector.hpp"
+#include "core/PhRef.hpp"
+#include "cv/PhObjectDetection.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhAsyncGraphNode.hpp"
+
 #include <memory>
 #include <string>
 

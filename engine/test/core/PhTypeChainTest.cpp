@@ -1,8 +1,10 @@
-#include <PhReflection.hpp>
-#include <PhTypeChain.hpp>
-#include <PhTypeHandlerRegistry.hpp>
-#include <gtest/gtest.h>
+#include <reflection/PhReflection.hpp>
+#include <reflection/PhTypeChain.hpp>
+#include <reflection/PhTypeHandlerRegistry.hpp>
+
 #include <string>
+
+#include <gtest/gtest.h>
 
 // Base <- Middle <- Leaf, plus a Mixin that Leaf also inherits, so the
 // nearest-first ordering is observable under multiple inheritance.

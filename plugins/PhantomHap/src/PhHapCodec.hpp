@@ -1,6 +1,6 @@
 #pragma once
 
-#include <PhVideoCodec.hpp>
+#include <codec/video/PhVideoCodec.hpp>
 
 // The HAP video codec. Reflected, so PhVideoCodecs() finds it while the plugin
 // is loaded and the engine adapts it to whichever media backend is active.

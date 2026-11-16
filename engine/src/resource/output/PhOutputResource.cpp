@@ -1,6 +1,8 @@
-#include "PhOutputResource.hpp"
-#include "PhReflection.hpp"
-#include "PhSensorSourceResource.hpp"
+#include "resource/output/PhOutputResource.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "resource/device/PhSensorSourceResource.hpp"
+
 #include <mutex>
 
 struct PhOutputResource::Impl {

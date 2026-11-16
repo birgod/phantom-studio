@@ -1,6 +1,8 @@
-#include "PhAnimationClip.hpp"
-#include "PhAnimationValueAdapter.hpp"
-#include "PhReflection.hpp"
+#include "animation/PhAnimationClip.hpp"
+
+#include "animation/PhAnimationValueAdapter.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>

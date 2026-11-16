@@ -1,8 +1,7 @@
 #pragma once
 
+#include <scripting/PhScriptDomain.hpp>
 #include "PhCSharpProject.hpp"
-
-#include <PhScriptDomain.hpp>
 
 #include <future>
 #include <map>

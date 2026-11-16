@@ -1,8 +1,10 @@
-#include "PhNode3d.hpp"
-#include "PhComponent3d.hpp"
-#include "PhObject.hpp"
-#include "PhReflection.hpp"
-#include "PhReflectionArchive.hpp"
+#include "scene/3d/PhNode3d.hpp"
+
+#include "core/PhObject.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/3d/PhComponent3d.hpp"
+#include "serialization/PhReflectionArchive.hpp"
+
 #include <cmath>
 #include <numbers>
 #include <optional>

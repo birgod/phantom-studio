@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PhMaterial2d.hpp"
+#include "render/PhMaterial2d.hpp"
 
 // Default 2D material: samples a texture and modulates it by the renderer tint.
 // Used for sprite / media / warp (all textured, PosUV shapes). Stateless — the

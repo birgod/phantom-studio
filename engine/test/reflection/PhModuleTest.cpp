@@ -1,8 +1,10 @@
-#include <PhMath.hpp>
-#include <PhModuleInfo.hpp>
-#include <PhReflection.hpp>
-#include <gtest/gtest.h>
+#include <math/PhMath.hpp>
+#include <reflection/PhModuleInfo.hpp>
+#include <reflection/PhReflection.hpp>
+
 #include <string>
+
+#include <gtest/gtest.h>
 
 namespace {
 

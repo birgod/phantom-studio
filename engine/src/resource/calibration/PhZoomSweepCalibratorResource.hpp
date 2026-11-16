@@ -1,6 +1,7 @@
 #pragma once
 
-#include "PhBoardCalibratorResource.hpp"
+#include "resource/calibration/PhBoardCalibratorResource.hpp"
+
 #include <memory>
 #include <string>
 #include <vector>

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <PhPhysicsSettingsResource.hpp>
+#include <resource/3d/PhPhysicsSettingsResource.hpp>
 
 // MuJoCo solver tuning. These have no counterpart in other backends, which is
 // exactly why they live on a provider-supplied settings resource instead of on

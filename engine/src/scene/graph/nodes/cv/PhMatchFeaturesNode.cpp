@@ -1,12 +1,14 @@
-#include "PhMatchFeaturesNode.hpp"
-#include "PhCalibrationServer.hpp"
+#include "scene/graph/nodes/cv/PhMatchFeaturesNode.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
-#include "PhImagePainter.hpp"
-#include "PhReflection.hpp"
-#include "PhTensor.hpp"
+#include "calibration/PhCalibrationServer.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "core/PhImagePainter.hpp"
+#include "core/PhTensor.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 
 namespace {

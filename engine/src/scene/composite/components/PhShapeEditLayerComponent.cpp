@@ -1,8 +1,10 @@
-#include "PhShapeEditLayerComponent.hpp"
-#include "PhLayer.hpp"
-#include "PhLayerSnapLines.hpp"
-#include "PhMatrix.hpp"
-#include "PhSceneComposite.hpp"
+#include "scene/composite/components/PhShapeEditLayerComponent.hpp"
+
+#include "math/PhMatrix.hpp"
+#include "scene/composite/PhLayer.hpp"
+#include "scene/composite/PhLayerSnapLines.hpp"
+#include "scene/composite/PhSceneComposite.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <vector>

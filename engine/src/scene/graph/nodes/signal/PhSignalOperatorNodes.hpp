@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhSignalExpressionNode.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhSignalExpressionNode.hpp"
 
 // The per-sample operators a signal group is built out of.
 //

@@ -1,17 +1,19 @@
-#include "PhScene3dView.hpp"
-#include "PhDragItem.hpp"
-#include "PhViewportSettings.hpp"
-#include <PhCameraComponent3d.hpp>
-#include <PhCommandServer.hpp>
+#include "viewport/PhScene3dView.hpp"
+
+#include "common/PhDragItem.hpp"
+#include "settings/PhViewportSettings.hpp"
 #include <PhEngine.hpp>
-#include <PhImage.hpp>
-#include <PhMaterial3dResource.hpp>
-#include <PhMeshRendererComponent3d.hpp>
-#include <PhNode3d.hpp>
-#include <PhScene3d.hpp>
-#include <PhSceneEdits.hpp>
-#include <PhSetPropertyCommand.hpp>
-#include <PhSettingsServer.hpp>
+#include <command/PhCommandServer.hpp>
+#include <command/property/PhSetPropertyCommand.hpp>
+#include <core/PhImage.hpp>
+#include <resource/3d/PhMaterial3dResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/PhSceneEdits.hpp>
+#include <settings/PhSettingsServer.hpp>
+
 #include <QColor>
 #include <QCoreApplication>
 #include <QGuiApplication>

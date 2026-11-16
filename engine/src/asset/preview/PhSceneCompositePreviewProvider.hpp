@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PhPreviewProvider.hpp"
+#include "asset/preview/PhPreviewProvider.hpp"
 
 // Thumbnails for saved 2D scenes (PhSceneComposite): load the .scene and
 // composite its canvases offscreen, framed on the primary canvas. Runs on the

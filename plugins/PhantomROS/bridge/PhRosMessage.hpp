@@ -1,12 +1,14 @@
 #pragma once
 
 #include "PhRosBackend.hpp"
+
 #include <memory>
+#include <string>
+
 #include <rclcpp/serialization.hpp>
 #include <rclcpp/serialized_message.hpp>
 #include <rcpputils/shared_library.hpp>
 #include <rosidl_typesupport_introspection_cpp/message_introspection.hpp>
-#include <string>
 
 // One message type, known by name only ("geometry_msgs/msg/Twist"): its
 // typesupport libraries loaded from the installation, and the way between a

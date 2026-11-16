@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhImage.hpp>
+#include <core/PhImage.hpp>
+
 #include <cstdint>
 
 // The HAP variants this plugin decodes, and how each maps onto an engine

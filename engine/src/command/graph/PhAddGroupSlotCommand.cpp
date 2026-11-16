@@ -1,8 +1,8 @@
-#include "PhAddGroupSlotCommand.hpp"
+#include "command/graph/PhAddGroupSlotCommand.hpp"
 
-#include "PhGraphPort.hpp"
-#include "PhGraphScene.hpp"
-#include "PhReflection.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphScene.hpp"
 
 PH_REGISTRATION {
   PhType<PhAddGroupSlotCommand>("AddGroupSlotCommand")

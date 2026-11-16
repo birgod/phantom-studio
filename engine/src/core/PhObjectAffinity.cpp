@@ -1,7 +1,9 @@
-#include "PhObjectAffinity.hpp"
-#include "PhObject.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
+#include "core/PhObjectAffinity.hpp"
+
+#include "core/PhObject.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+
 #include <memory>
 #include <mutex>
 #include <shared_mutex>

@@ -1,12 +1,15 @@
-#include "PhFaceAnalysis.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
-#include "PhImagePainter.hpp"
-#include <Eigen/Geometry>
+#include "cv/PhFaceAnalysis.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "core/PhImagePainter.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <vector>
+
+#include <Eigen/Geometry>
 
 namespace {
 

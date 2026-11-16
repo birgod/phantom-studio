@@ -1,5 +1,6 @@
-#include "PhLensedOptics.hpp"
-#include "PhLensResource.hpp"
+#include "scene/3d/PhLensedOptics.hpp"
+
+#include "resource/calibration/PhLensResource.hpp"
 
 void PhLensedOptics::setLens(PhRef<PhLensResource> lens) {
   _lens = std::move(lens);

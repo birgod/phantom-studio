@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhCameraIntrinsics.hpp"
-#include "PhFaceAnalysis.hpp"
-#include "PhFaceProvider.hpp"
+#include "cv/PhFaceAnalysis.hpp"
+#include "cv/PhFaceProvider.hpp"
+#include "math/PhCameraIntrinsics.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstdint>
 #include <memory>
 #include <optional>

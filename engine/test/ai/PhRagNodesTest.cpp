@@ -1,20 +1,22 @@
-#include "PhAiProvider.hpp"
-#include "PhAiServer.hpp"
-#include "PhAiTypes.hpp"
-#include "PhEmbedNode.hpp"
-#include "PhEmbedder.hpp"
-#include "PhEmbedderNode.hpp"
 #include "PhEngine.hpp"
-#include "PhGraphPort.hpp"
-#include "PhGraphScene.hpp"
-#include "PhKnowledgeBaseResource.hpp"
-#include "PhRetrieveNode.hpp"
-#include "PhTensor.hpp"
-#include "PhVariant.hpp"
-#include <gtest/gtest.h>
+#include "ai/PhAiProvider.hpp"
+#include "ai/PhAiServer.hpp"
+#include "ai/PhAiTypes.hpp"
+#include "ai/PhEmbedder.hpp"
+#include "core/PhTensor.hpp"
+#include "reflection/PhVariant.hpp"
+#include "resource/ai/PhKnowledgeBaseResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphScene.hpp"
+#include "scene/graph/nodes/ai/PhEmbedNode.hpp"
+#include "scene/graph/nodes/ai/PhEmbedderNode.hpp"
+#include "scene/graph/nodes/ai/PhRetrieveNode.hpp"
+
 #include <memory>
 #include <string>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 

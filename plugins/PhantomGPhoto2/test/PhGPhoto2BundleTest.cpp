@@ -1,20 +1,22 @@
-#include <PhByteArray.hpp>
-#include <PhColor.hpp>
-#include <PhImage.hpp>
-#include <PhImageOps.hpp>
-#include <PhPluginServer.hpp>
-#include <PhPropertyClipboard.hpp>
-#include <PhSensors.hpp>
-#include <PhStillCameraResource.hpp>
-#include <PhTypeRegistry.hpp>
+#include <core/PhByteArray.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhImageOps.hpp>
+#include <device/sensor/PhSensors.hpp>
+#include <plugin/PhPluginServer.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <resource/device/PhStillCameraResource.hpp>
+#include <scene/PhPropertyClipboard.hpp>
+
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
-#include <gtest/gtest.h>
 #include <sstream>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace fs = std::filesystem;
 

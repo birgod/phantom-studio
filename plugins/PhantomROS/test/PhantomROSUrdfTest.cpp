@@ -1,36 +1,38 @@
-#include <PhActuatorComponent3d.hpp>
-#include <PhColliderComponent3d.hpp>
-#include <PhCollisionShapeResource.hpp>
-#include <PhJointComponent3d.hpp>
-#include <PhJointCouplingComponent3d.hpp>
-#include <PhMaterial3dResource.hpp>
-#include <PhMesh3d.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhMeshComponent3d.hpp>
-#include <PhMeshRendererComponent3d.hpp>
-#include <PhNode3d.hpp>
-#include <PhPbrMaterial3dResource.hpp>
-#include <PhQuaternion.hpp>
-#include <PhRigidBodyComponent3d.hpp>
-#include <PhRobotComponent3d.hpp>
+#include <core/PhMesh3d.hpp>
+#include <math/PhQuaternion.hpp>
+#include <resource/3d/PhCollisionShapeResource.hpp>
+#include <resource/3d/PhMaterial3dResource.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhPbrMaterial3dResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/PhScene3dArchive.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/3d/components/physics/PhActuatorComponent3d.hpp>
+#include <scene/3d/components/physics/PhColliderComponent3d.hpp>
+#include <scene/3d/components/physics/PhJointComponent3d.hpp>
+#include <scene/3d/components/physics/PhJointCouplingComponent3d.hpp>
+#include <scene/3d/components/physics/PhRigidBodyComponent3d.hpp>
+#include <scene/3d/components/physics/PhRobotComponent3d.hpp>
 #include <PhRosAxes.hpp>
 #include <PhRosTfComponent3d.hpp>
-#include <PhScene3d.hpp>
-#include <PhScene3dArchive.hpp>
 #include <PhUrdfDeviceResource.hpp>
 #include <PhUrdfImportCommand.hpp>
 #include <PhUrdfImporter.hpp>
 #include <PhUrdfModel.hpp>
 #include <PhUrdfPaths.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <memory>
 #include <numbers>
 #include <string>
+
+#include <gtest/gtest.h>
 
 // URDF is read without ROS: these run on any machine the plugin builds on.
 

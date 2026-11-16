@@ -1,7 +1,9 @@
-#include "PhImageOps.hpp"
-#include "PhBlockCompression.hpp"
-#include "PhColor.hpp"
-#include "PhYuvConversion.hpp"
+#include "core/PhImageOps.hpp"
+
+#include "core/PhBlockCompression.hpp"
+#include "core/PhColor.hpp"
+#include "core/PhYuvConversion.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>

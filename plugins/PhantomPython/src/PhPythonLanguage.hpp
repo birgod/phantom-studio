@@ -1,7 +1,8 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhScriptingLanguage.hpp>
+#include <core/PhObject.hpp>
+#include <scripting/PhScriptingLanguage.hpp>
+
 #include <memory>
 #include <string>
 

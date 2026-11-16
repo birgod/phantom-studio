@@ -1,5 +1,6 @@
-#include "PhSignalInfo.hpp"
-#include "PhTypeRegistry.hpp"
+#include "reflection/PhSignalInfo.hpp"
+
+#include "reflection/PhTypeRegistry.hpp"
 
 struct PhSignalInfo::Impl {
   std::string name;

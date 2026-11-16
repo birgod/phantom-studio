@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhAnimationBinding.hpp"
-#include "PhApi.hpp"
-#include "PhTimeline.hpp"
-#include "PhTransport.hpp"
+#include "animation/PhAnimationBinding.hpp"
+#include "animation/PhTimeline.hpp"
+#include "core/PhTransport.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstdint>
 #include <deque>
 #include <functional>

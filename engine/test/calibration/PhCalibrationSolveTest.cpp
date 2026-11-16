@@ -1,32 +1,34 @@
-#include <Eigen/Dense>
-#include <PhCalibration.hpp>
-#include <PhCalibrationSolve.hpp>
-#include <PhCameraComponent3d.hpp>
-#include <PhHandEyeCalibratorResource.hpp>
-#include <PhImage.hpp>
-#include <PhLidarCameraCalibratorResource.hpp>
-#include <PhMeta.hpp>
-#include <PhNode3d.hpp>
-#include <PhPlaceFromPointsCommand.hpp>
-#include <PhPointAlignResource.hpp>
-#include <PhProjectorCalibratorResource.hpp>
-#include <PhProjectorComponent3d.hpp>
-#include <PhReflectedCommand.hpp>
-#include <PhReflectionArchive.hpp>
-#include <PhTestPatternResource.hpp>
-#include <PhTypeChain.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
-#include <PhWorkflowResource.hpp>
+#include <calibration/PhCalibration.hpp>
+#include <calibration/PhCalibrationSolve.hpp>
+#include <command/PhReflectedCommand.hpp>
+#include <command/calibration/PhPlaceFromPointsCommand.hpp>
+#include <core/PhImage.hpp>
+#include <reflection/PhMeta.hpp>
+#include <reflection/PhTypeChain.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <resource/calibration/PhHandEyeCalibratorResource.hpp>
+#include <resource/calibration/PhLidarCameraCalibratorResource.hpp>
+#include <resource/calibration/PhPointAlignResource.hpp>
+#include <resource/calibration/PhProjectorCalibratorResource.hpp>
+#include <resource/calibration/PhTestPatternResource.hpp>
+#include <resource/workflow/PhWorkflowResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhProjectorComponent3d.hpp>
+#include <serialization/PhReflectionArchive.hpp>
+
 #include <algorithm>
 #include <cmath>
-#include <gtest/gtest.h>
 #include <iostream>
 #include <memory>
-#include <nlohmann/json.hpp>
 #include <random>
 #include <sstream>
 #include <vector>
+
+#include <Eigen/Dense>
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 // Relating one thing to another, against answers known beforehand.
 namespace {

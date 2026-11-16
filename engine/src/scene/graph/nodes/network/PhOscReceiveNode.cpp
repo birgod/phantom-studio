@@ -1,10 +1,12 @@
-#include "PhOscReceiveNode.hpp"
+#include "scene/graph/nodes/network/PhOscReceiveNode.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGraphPort.hpp"
-#include "PhLog.hpp"
-#include "PhNetworkServer.hpp"
-#include "PhOsc.hpp"
-#include "PhReflection.hpp"
+#include "core/PhLog.hpp"
+#include "network/PhNetworkServer.hpp"
+#include "network/PhOsc.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <mutex>
 #include <vector>
 

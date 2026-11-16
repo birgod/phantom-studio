@@ -1,8 +1,9 @@
 #include "PhJoltPlugin.hpp"
-#include "PhJoltProvider.hpp"
+
 #include <PhEngine.hpp>
-#include <PhPhysicsServer.hpp>
-#include <PhReflection.hpp>
+#include <physics/PhPhysicsServer.hpp>
+#include <reflection/PhReflection.hpp>
+#include "PhJoltProvider.hpp"
 
 struct PhJoltPlugin::Impl {
   bool initialized = false;
@@ -30,7 +31,8 @@ void PhJoltPlugin::finalize() {
 }
 
 PH_REGISTRATION {
-  PhType<PhJoltPlugin>("JoltPlugin").module("Jolt")
+  PhType<PhJoltPlugin>("JoltPlugin")
+      .module("Jolt")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()

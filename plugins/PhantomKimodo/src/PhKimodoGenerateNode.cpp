@@ -1,9 +1,11 @@
 #include "PhKimodoGenerateNode.hpp"
+
+#include <codec/3d/PhBvh.hpp>
+#include <os/PhFilePath.hpp>
+#include <reflection/PhReflection.hpp>
+#include <scene/graph/PhGraphPort.hpp>
 #include "PhKimodoRuntime.hpp"
-#include <PhBvh.hpp>
-#include <PhFilePath.hpp>
-#include <PhGraphPort.hpp>
-#include <PhReflection.hpp>
+
 #include <cmath>
 #include <cstdint>
 #include <filesystem>

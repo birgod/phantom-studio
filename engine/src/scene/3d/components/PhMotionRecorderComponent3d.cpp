@@ -1,12 +1,14 @@
-#include "PhMotionRecorderComponent3d.hpp"
-#include "PhBvh.hpp"
-#include "PhFilePath.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhKinematics3d.hpp"
-#include "PhLog.hpp"
-#include "PhMeshComponent3d.hpp"
-#include "PhNode3d.hpp"
-#include "PhReflection.hpp"
+#include "scene/3d/components/PhMotionRecorderComponent3d.hpp"
+
+#include "codec/3d/PhBvh.hpp"
+#include "core/PhFrameStamp.hpp"
+#include "core/PhLog.hpp"
+#include "os/PhFilePath.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/3d/PhKinematics3d.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/components/PhMeshComponent3d.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

@@ -1,7 +1,9 @@
-#include "PhPrimitiveMeshResources.hpp"
-#include "PhMesh3d.hpp"
-#include "PhPrimitiveMesh3d.hpp"
-#include "PhReflection.hpp"
+#include "resource/3d/PhPrimitiveMeshResources.hpp"
+
+#include "core/PhMesh3d.hpp"
+#include "core/PhPrimitiveMesh3d.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 
 namespace {

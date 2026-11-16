@@ -1,12 +1,12 @@
-#include "PhConsoleModel.hpp"
-#include "PhFakeScriptLanguage.hpp"
-
+#include "console/PhConsoleModel.hpp"
 #include <PhEngine.hpp>
-#include <gtest/gtest.h>
 #include <scripting/PhScriptingServer.hpp>
+#include "PhFakeScriptLanguage.hpp"
 
 #include <memory>
 #include <string>
+
+#include <gtest/gtest.h>
 
 // Which languages the console offers.
 //
@@ -84,7 +84,8 @@ TEST_F(PhConsoleLanguagesTest, TheSelectedLanguageIsOneThatCanEvaluate) {
   EXPECT_TRUE(server->languageCaps(model.language().toStdString()).evaluate);
 }
 
-TEST_F(PhConsoleLanguagesTest, SelectingALanguageThatCannotEvaluateDoesNotTake) {
+TEST_F(PhConsoleLanguagesTest,
+       SelectingALanguageThatCannotEvaluateDoesNotTake) {
   PhConsoleModel model;
 
   // QML picks from `languages`, so this is a script or a stale setting asking

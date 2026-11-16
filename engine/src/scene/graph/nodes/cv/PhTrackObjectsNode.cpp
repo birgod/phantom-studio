@@ -1,9 +1,11 @@
-#include "PhTrackObjectsNode.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhGraphPort.hpp"
-#include "PhObjectTracking.hpp"
-#include "PhReflection.hpp"
-#include "PhTensor.hpp"
+#include "scene/graph/nodes/cv/PhTrackObjectsNode.hpp"
+
+#include "core/PhFrameStamp.hpp"
+#include "core/PhTensor.hpp"
+#include "cv/PhObjectTracking.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 #include <deque>
 #include <iterator>

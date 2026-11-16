@@ -1,10 +1,11 @@
-#include "PhOmniBaseNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhGraphTriggerState.hpp"
-#include "PhLog.hpp"
-#include "PhReflection.hpp"
-#include "PhTensor.hpp"
-#include <Eigen/Dense>
+#include "scene/graph/nodes/device/PhOmniBaseNode.hpp"
+
+#include "core/PhLog.hpp"
+#include "core/PhTensor.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphTriggerState.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -15,6 +16,8 @@
 #include <numbers>
 #include <utility>
 #include <vector>
+
+#include <Eigen/Dense>
 
 namespace {
 
@@ -29,9 +32,9 @@ std::vector<float> anglesOf(const std::string &text) {
   std::vector<float> angles;
   size_t i = 0;
   while (i < text.size()) {
-    while (i < text.size() && (text[i] == ',' || std::isspace(
-                                                     static_cast<unsigned char>(
-                                                         text[i]))))
+    while (
+        i < text.size() &&
+        (text[i] == ',' || std::isspace(static_cast<unsigned char>(text[i]))))
       ++i;
     size_t end = i;
     while (end < text.size() && text[end] != ',' &&
@@ -222,8 +225,8 @@ bool PhOmniBaseNode::moveBy(float forward, float left, float turn) {
     return false;
   }
   if (impl.touched &&
-      std::chrono::duration<float>(Impl::Clock::now() - impl.touchedAt).count() <
-          impl.moveHoldoff) {
+      std::chrono::duration<float>(Impl::Clock::now() - impl.touchedAt)
+              .count() < impl.moveHoldoff) {
     impl.ended("refused: a person is at the controls");
     return false;
   }
@@ -392,8 +395,8 @@ void PhOmniBaseNode::process() {
       rimSpeeds[static_cast<Eigen::Index>(i)] = speed * _impl->wheelRadius;
     }
     if (known)
-      measured = rims.colPivHouseholderQr().solve(rimSpeeds).cwiseQuotient(
-          units);
+      measured =
+          rims.colPivHouseholderQr().solve(rimSpeeds).cwiseQuotient(units);
   }
   outs[2]->setValue(static_cast<double>(measured.x()));
   outs[3]->setValue(static_cast<double>(measured.y()));

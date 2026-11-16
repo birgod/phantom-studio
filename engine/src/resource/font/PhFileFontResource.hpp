@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhFontResource.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/font/PhFontResource.hpp"
+
 #include <string>
 
 // A font backed by a project/file-system .ttf/.otf. Loaded via the AssetServer

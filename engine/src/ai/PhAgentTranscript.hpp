@@ -1,10 +1,12 @@
 #pragma once
 
-#include "PhAgentBackend.hpp"
-#include "PhApi.hpp"
-#include <nlohmann/json.hpp>
+#include "ai/PhAgentBackend.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <string>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 
 // One row of a conversation as a person reads it. A tool call and its result
 // are one entry: the result finishes the call it answers.

@@ -1,13 +1,16 @@
 #include "PhUrdfModel.hpp"
-#include <PhFilePath.hpp>
+
+#include <os/PhFilePath.hpp>
+
 #include <algorithm>
 #include <cstring>
 #include <fstream>
 #include <locale>
-#include <pugixml.hpp>
 #include <set>
 #include <sstream>
 #include <string_view>
+
+#include <pugixml.hpp>
 
 namespace {
 
@@ -131,8 +134,7 @@ std::vector<const PhUrdfLink *> PhUrdfRobot::rootLinks() const {
   return roots;
 }
 
-bool parseUrdf(const std::string &xml, PhUrdfRobot &robot,
-               std::string *error) {
+bool parseUrdf(const std::string &xml, PhUrdfRobot &robot, std::string *error) {
   pugi::xml_document document;
   const pugi::xml_parse_result parsed = document.load_string(xml.c_str());
   if (!parsed)
@@ -189,8 +191,8 @@ bool parseUrdf(const std::string &xml, PhUrdfRobot &robot,
       if (const pugi::xml_node materialNode = visualNode.child("material")) {
         PhUrdfMaterial material = readMaterial(materialNode);
         if (material.name.empty())
-          material.name = link.name + "/visual_" +
-                          std::to_string(link.visuals.size());
+          material.name =
+              link.name + "/visual_" + std::to_string(link.visuals.size());
         visual.material = material.name;
         if (definesSomething(material))
           robot.materials.try_emplace(material.name, std::move(material));
@@ -288,8 +290,7 @@ bool looksLikeUrdf(const std::string &path) {
       at += 2;
       continue;
     }
-    return head.compare(at, 6, "<robot") == 0 &&
-           at + 6 < head.size() &&
+    return head.compare(at, 6, "<robot") == 0 && at + 6 < head.size() &&
            std::strchr(" \t\r\n>/", head[at + 6]) != nullptr;
   }
   return false;

@@ -1,8 +1,11 @@
-#include "PhGpuSampler.hpp"
-#include "PhGpuDevice.hpp"
+#include "gpu/PhGpuSampler.hpp"
+
+#include "gpu/PhGpuDevice.hpp"
+
+#include <algorithm>
+
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
-#include <algorithm>
 
 namespace {
 SDL_GPUFilter convertFilter(PhGpuSamplerFilter filter) {

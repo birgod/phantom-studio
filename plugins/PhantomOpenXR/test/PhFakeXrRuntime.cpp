@@ -22,6 +22,7 @@
 #include <vulkan/vulkan.h>
 // openxr_platform.h goes after what it needs.
 #include "PhFakeXrRuntime.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -29,12 +30,13 @@
 #include <cstring>
 #include <deque>
 #include <map>
-#include <openxr/openxr.h>
-#include <openxr/openxr_loader_negotiation.h>
-#include <openxr/openxr_platform.h>
 #include <string>
 #include <thread>
 #include <vector>
+
+#include <openxr/openxr.h>
+#include <openxr/openxr_loader_negotiation.h>
+#include <openxr/openxr_platform.h>
 
 #if defined(_WIN32)
 #define PH_FAKE_EXPORT __declspec(dllexport)

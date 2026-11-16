@@ -1,20 +1,22 @@
+#include <PhEngine.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
+#include <render/PhOutputCompositor.hpp>
 #include "PhDeckLinkApi.hpp"
 #include "PhDeckLinkCapture.hpp"
 #include "PhDeckLinkCaptures.hpp"
 #include "PhDeckLinkInputResource.hpp"
 #include "PhDeckLinkOutputResource.hpp"
 #include "PhDeckLinkOutputTarget.hpp"
-#include <PhEngine.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhGpuTexture.hpp>
-#include <PhOutputCompositor.hpp>
+
 #include <algorithm>
 #include <array>
 #include <chrono>
-#include <gtest/gtest.h>
 #include <iostream>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 // Without a card in the machine there is no picture to check, so what these
 // pin is the part that must hold on every machine: enumeration answers rather

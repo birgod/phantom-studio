@@ -1,6 +1,6 @@
-#include "PhScriptOutput.hpp"
+#include "scripting/PhScriptOutput.hpp"
 
-#include "PhLog.hpp"
+#include "core/PhLog.hpp"
 
 PhScriptOutput::PhScriptOutput(std::string languageName)
     : _languageName(std::move(languageName)) {}

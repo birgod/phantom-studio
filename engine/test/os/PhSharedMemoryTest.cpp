@@ -1,16 +1,19 @@
-#include "PhSharedMemory.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhGraphPort.hpp"
-#include "PhSharedMemoryNodes.hpp"
+#include "os/PhSharedMemory.hpp"
+
+#include "core/PhFrameStamp.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/nodes/os/PhSharedMemoryNodes.hpp"
+
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <string>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 

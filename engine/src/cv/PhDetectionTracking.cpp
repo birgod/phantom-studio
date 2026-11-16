@@ -1,13 +1,16 @@
-#include "PhDetectionTracking.hpp"
-#include "PhAssignment.hpp"
-#include <Eigen/Core>
-#include <Eigen/LU>
+#include "cv/PhDetectionTracking.hpp"
+
+#include "math/PhAssignment.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <deque>
 #include <numbers>
 #include <optional>
 #include <utility>
+
+#include <Eigen/Core>
+#include <Eigen/LU>
 
 namespace {
 
@@ -40,12 +43,10 @@ Box boxOf(const PhDetection &d) {
 }
 
 float overlap(const Box &a, const Box &b) {
-  const float ix =
-      std::min(a.cx + 0.5f * a.w, b.cx + 0.5f * b.w) -
-      std::max(a.cx - 0.5f * a.w, b.cx - 0.5f * b.w);
-  const float iy =
-      std::min(a.cy + 0.5f * a.h, b.cy + 0.5f * b.h) -
-      std::max(a.cy - 0.5f * a.h, b.cy - 0.5f * b.h);
+  const float ix = std::min(a.cx + 0.5f * a.w, b.cx + 0.5f * b.w) -
+                   std::max(a.cx - 0.5f * a.w, b.cx - 0.5f * b.w);
+  const float iy = std::min(a.cy + 0.5f * a.h, b.cy + 0.5f * b.h) -
+                   std::max(a.cy - 0.5f * a.h, b.cy - 0.5f * b.h);
   if (ix <= 0.0f || iy <= 0.0f)
     return 0.0f;
   const float inter = ix * iy;
@@ -129,8 +130,8 @@ public:
   // BoT-SORT stop the size growing for one not found.
   void predict(float steps, bool lost) {
     Vec8 sd;
-    const float w = std::max(std::abs(form == Form::Xyah ? x[2] * x[3] : x[2]),
-                             1.0f);
+    const float w =
+        std::max(std::abs(form == Form::Xyah ? x[2] * x[3] : x[2]), 1.0f);
     const float h = std::max(std::abs(x[3]), 1.0f);
     int moving = 4;
     switch (form) {
@@ -159,8 +160,7 @@ public:
     Mat8 F = Mat8::Identity();
     for (int i = 0; i < moving; ++i)
       F(i, i + 4) = steps;
-    const Mat8 Q =
-        (sd.array().square() * steps).matrix().asDiagonal();
+    const Mat8 Q = (sd.array().square() * steps).matrix().asDiagonal();
     x = F * x;
     P = F * P * F.transpose() + Q;
   }
@@ -168,8 +168,8 @@ public:
   void correct(const Box &b) {
     const Vec4 z = measure(b);
     Vec4 sd;
-    const float w = std::max(std::abs(form == Form::Xyah ? x[2] * x[3] : x[2]),
-                             1.0f);
+    const float w =
+        std::max(std::abs(form == Form::Xyah ? x[2] * x[3] : x[2]), 1.0f);
     const float h = std::max(std::abs(x[3]), 1.0f);
     switch (form) {
     case Form::Xyah:
@@ -471,8 +471,7 @@ struct PhDetectionTracker::Impl {
     float cost = 1.0f - iou;
     if (fuse)
       cost = 1.0f - iou * found.score;
-    if (appearance &&
-        options.method == PhDetectionTrackerMethod::BotSort &&
+    if (appearance && options.method == PhDetectionTrackerMethod::BotSort &&
         !track.feature.empty()) {
       if (const std::vector<float> *f = featureOf(d);
           f && f->size() == track.feature.size()) {
@@ -528,8 +527,7 @@ struct PhDetectionTracker::Impl {
       (tracks[t].confirmed ? pool : unconfirmed).push_back(static_cast<int>(t));
 
     // The sure ones, to everything followed or lost.
-    byteRound(pool, high, options.fuseScore, true,
-              1.0f - options.matchOverlap);
+    byteRound(pool, high, options.fuseScore, true, 1.0f - options.matchOverlap);
     // The unsure ones, to what was being followed until now.
     std::vector<int> following, lost;
     for (const int t : pool)
@@ -589,10 +587,9 @@ struct PhDetectionTracker::Impl {
           iou[r][c] = overlap(expected, at);
           const float dx = at.cx - before.cx, dy = at.cy - before.cy;
           const float norm = std::hypot(dx, dy) + 1e-6f;
-          const float cosine =
-              std::clamp((track.direction.x() * dx + track.direction.y() * dy) /
-                             norm,
-                         -1.0f, 1.0f);
+          const float cosine = std::clamp(
+              (track.direction.x() * dx + track.direction.y() * dy) / norm,
+              -1.0f, 1.0f);
           const float agree =
               (std::numbers::pi_v<float> / 2.0f - std::acos(cosine)) /
               std::numbers::pi_v<float>;
@@ -643,11 +640,10 @@ struct PhDetectionTracker::Impl {
       float most = 0.0f;
       for (size_t r = 0; r < trackIdx.size(); ++r) {
         const Track &track = tracks[static_cast<size_t>(trackIdx[r])];
-        const Box from =
-            lastSeen ? boxOf(track.observed) : track.filter.box();
+        const Box from = lastSeen ? boxOf(track.observed) : track.filter.box();
         for (size_t c = 0; c < detIdx.size(); ++c) {
-          const float iou = overlap(
-              from, boxOf(detections[static_cast<size_t>(detIdx[c])]));
+          const float iou =
+              overlap(from, boxOf(detections[static_cast<size_t>(detIdx[c])]));
           cost[r][c] = -iou;
           most = std::max(most, iou);
         }

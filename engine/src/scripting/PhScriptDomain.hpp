@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhAudioNativeProcessor.hpp"
-#include "PhScriptClass.hpp"
-#include "PhScriptTypes.hpp"
+#include "audio/dsp/PhAudioNativeProcessor.hpp"
+#include "reflection/PhApi.hpp"
+#include "scripting/PhScriptClass.hpp"
+#include "scripting/PhScriptTypes.hpp"
+
 #include <functional>
 #include <memory>
 #include <optional>

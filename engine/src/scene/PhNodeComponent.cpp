@@ -1,6 +1,7 @@
-#include "PhNodeComponent.hpp"
-#include "PhReflection.hpp"
-#include "PhSceneNode.hpp"
+#include "scene/PhNodeComponent.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/PhSceneNode.hpp"
 
 struct PhNodeComponent::Impl {
   PhSceneNode *node = nullptr;

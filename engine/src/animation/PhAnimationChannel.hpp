@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhKeyframe.hpp"
+#include "animation/PhKeyframe.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstddef>
 #include <vector>
 

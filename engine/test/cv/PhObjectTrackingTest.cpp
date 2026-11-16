@@ -1,33 +1,36 @@
-#include "PhObjectTracking.hpp"
-#include "PhDummyObjectsResource.hpp"
+#include "cv/PhObjectTracking.hpp"
+
 #include "PhEngine.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhGraphPort.hpp"
-#include "PhGraphScene.hpp"
-#include "PhImage.hpp"
-#include "PhObjectOscSendNode.hpp"
-#include "PhObjectSensorNode.hpp"
-#include "PhObjectTrackerResource.hpp"
-#include "PhObjectsFilterNode.hpp"
-#include "PhOneEuroFilter.hpp"
-#include "PhOneEuroNode.hpp"
-#include "PhOsc.hpp"
-#include "PhPaintMaskResource.hpp"
-#include "PhReflectionArchive.hpp"
-#include "PhTensor.hpp"
-#include "PhTrackObjectsNode.hpp"
-#include "PhTrackingZoneResource.hpp"
-#include "PhUdpSocket.hpp"
+#include "core/PhFrameStamp.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhTensor.hpp"
+#include "math/PhOneEuroFilter.hpp"
+#include "network/PhOsc.hpp"
+#include "network/PhUdpSocket.hpp"
+#include "resource/cv/PhDummyObjectsResource.hpp"
+#include "resource/cv/PhObjectTrackerResource.hpp"
+#include "resource/cv/PhTrackingZoneResource.hpp"
+#include "resource/texture/PhPaintMaskResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphScene.hpp"
+#include "scene/graph/nodes/cv/PhObjectsFilterNode.hpp"
+#include "scene/graph/nodes/cv/PhTrackObjectsNode.hpp"
+#include "scene/graph/nodes/device/PhObjectSensorNode.hpp"
+#include "scene/graph/nodes/math/PhOneEuroNode.hpp"
+#include "scene/graph/nodes/network/PhObjectOscSendNode.hpp"
+#include "serialization/PhReflectionArchive.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <gtest/gtest.h>
 #include <map>
 #include <numbers>
 #include <random>
 #include <set>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 // A room made up for the purpose: circles for people, lines for walls, and a
 // scanner that finds the first thing along each beam by working it out, none of

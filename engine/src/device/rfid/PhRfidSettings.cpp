@@ -1,5 +1,6 @@
-#include "PhRfidSettings.hpp"
-#include "PhReflection.hpp"
+#include "device/rfid/PhRfidSettings.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PH_REGISTRATION {
   PhType<PhRfidSettings>("RfidSettings")

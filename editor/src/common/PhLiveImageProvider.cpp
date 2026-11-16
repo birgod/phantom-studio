@@ -1,6 +1,8 @@
-#include "PhLiveImageProvider.hpp"
-#include <PhImage.hpp>
-#include <PhImageOps.hpp>
+#include "common/PhLiveImageProvider.hpp"
+
+#include <core/PhImage.hpp>
+#include <core/PhImageOps.hpp>
+
 #include <QHash>
 #include <QMutex>
 #include <QQmlEngine>

@@ -1,10 +1,12 @@
-#include <PhDisplayClock.hpp>
-#include <PhDrmVBlank.hpp>
-#include <PhFrameStamp.hpp>
+#include <core/PhFrameStamp.hpp>
+#include <output/PhDisplayClock.hpp>
+#include <output/PhDrmVBlank.hpp>
+
 #include <cmath>
 #include <cstdint>
-#include <gtest/gtest.h>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // The display clock fed blanks by hand: a display that refreshes at its own
 // rate, seen by a watcher that wakes a little late by a varying amount.

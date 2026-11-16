@@ -1,18 +1,20 @@
-#include <PhCommandServer.hpp>
-#include <PhGraphConnection.hpp>
-#include <PhGraphPort.hpp>
-#include <PhGraphScene.hpp>
-#include <PhLayer.hpp>
-#include <PhLogNode.hpp>
-#include <PhNode3d.hpp>
-#include <PhScene3d.hpp>
-#include <PhSceneComposite.hpp>
-#include <PhSceneEdits.hpp>
-#include <PhValueNode.hpp>
-#include <gtest/gtest.h>
+#include <command/PhCommandServer.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/PhSceneEdits.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/graph/PhGraphConnection.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/PhGraphScene.hpp>
+#include <scene/graph/nodes/debug/PhLogNode.hpp>
+#include <scene/graph/nodes/math/PhValueNode.hpp>
+
 #include <memory>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

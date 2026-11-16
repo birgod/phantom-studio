@@ -1,13 +1,16 @@
-#include "PhLightMapBaker.hpp"
+#include "render/PhLightMapBaker.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuServer.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhMatrix.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "math/PhMatrix.hpp"
+
 #include <cmath>
-#include <gtest/gtest.h>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // The baker's contract, stated without a scene: given a flat list of what each
 // source wants baked, where does it go and when is the work skipped.

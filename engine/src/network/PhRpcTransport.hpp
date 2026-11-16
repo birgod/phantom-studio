@@ -1,6 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <string>
 
 // Message-oriented, transport-agnostic channel for JSON-RPC frames. Each call

@@ -1,8 +1,9 @@
 #pragma once
 
+#include <ai/PhSpeech.hpp>
+#include <network/PhHttpClient.hpp>
 #include "PhOpenAIProtocol.hpp"
-#include <PhHttpClient.hpp>
-#include <PhSpeech.hpp>
+
 #include <span>
 #include <string>
 

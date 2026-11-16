@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhSelectionSet.hpp"
-#include <PhAsset.hpp>
+#include "common/PhSelectionSet.hpp"
+#include <asset/PhAsset.hpp>
+
 #include <QAbstractListModel>
 #include <QString>
 #include <memory>
@@ -180,8 +181,8 @@ public:
   // importSources(), which takes a set at once: one refresh, one message for
   // what failed, and all of what came in selected.
   bool importAsset(const QString &sourceUrl, PhAssetMode mode);
-  bool importSources(
-      const std::vector<std::pair<QString, PhAssetMode>> &sources);
+  bool
+  importSources(const std::vector<std::pair<QString, PhAssetMode>> &sources);
   Q_INVOKABLE bool importAsReference(const QString &sourceUrl);
   Q_INVOKABLE bool importAsCopy(const QString &sourceUrl);
   // Re-run the importer that produced this asset.

@@ -1,29 +1,30 @@
-#include "PhOutputServer.hpp"
-#include "PhAudioBus.hpp"
-#include "PhAudioServer.hpp"
-#include "PhCompositeWindow.hpp"
-#include "PhDisplayClock.hpp"
+#include "output/PhOutputServer.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuServer.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhLog.hpp"
-#include "PhOutputBindings.hpp"
-#include "PhOutputCompositor.hpp"
-#include "PhOutputResource.hpp"
-#include "PhOutputTarget.hpp"
-#include "PhReflection.hpp"
-#include "PhResourceServer.hpp"
-#include "PhSceneBoard.hpp"
-#include "PhSceneObjectDirectory.hpp"
-#include "PhSceneRuntime.hpp"
-#include "PhSceneServer.hpp"
-#include "PhSensors.hpp"
-#include "PhSettingsServer.hpp"
-#include "PhTextureResource.hpp"
-#include "PhThread.hpp"
-#include <SDL3/SDL.h>
+#include "audio/device/PhAudioBus.hpp"
+#include "audio/device/PhAudioServer.hpp"
+#include "core/PhLog.hpp"
+#include "device/sensor/PhSensors.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "os/PhThread.hpp"
+#include "output/PhCompositeWindow.hpp"
+#include "output/PhDisplayClock.hpp"
+#include "output/PhOutputBindings.hpp"
+#include "output/PhOutputTarget.hpp"
+#include "reflection/PhReflection.hpp"
+#include "render/PhOutputCompositor.hpp"
+#include "resource/PhResourceServer.hpp"
+#include "resource/output/PhOutputResource.hpp"
+#include "resource/texture/PhTextureResource.hpp"
+#include "scene/PhSceneBoard.hpp"
+#include "scene/PhSceneObjectDirectory.hpp"
+#include "scene/PhSceneRuntime.hpp"
+#include "scene/PhSceneServer.hpp"
+#include "settings/PhSettingsServer.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -32,6 +33,8 @@
 #include <mutex>
 #include <thread>
 #include <unordered_set>
+
+#include <SDL3/SDL.h>
 
 namespace {
 // Output viewport ids live in a tagged high range so they never collide with

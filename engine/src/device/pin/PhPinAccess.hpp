@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhDeviceService.hpp"
-#include "PhPin.hpp"
+#include "device/PhDeviceService.hpp"
+#include "device/pin/PhPin.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <string>
 #include <vector>
 

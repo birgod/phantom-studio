@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
 
 // Azure Kinect DK cameras as sensor devices (PhAzureKinectDeviceResource).
 class PhAzureKinectPlugin : public PhPlugin, public PhObject {

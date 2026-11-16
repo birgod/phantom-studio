@@ -1,12 +1,14 @@
-#include "PhObjectOscSendNode.hpp"
-#include "PhEndpoint.hpp"
-#include "PhGraphPort.hpp"
-#include "PhIpAddress.hpp"
-#include "PhLog.hpp"
-#include "PhOsc.hpp"
-#include "PhReflection.hpp"
-#include "PhTrackedObjects.hpp"
-#include "PhUdpSocket.hpp"
+#include "scene/graph/nodes/network/PhObjectOscSendNode.hpp"
+
+#include "core/PhLog.hpp"
+#include "device/sensor/PhTrackedObjects.hpp"
+#include "network/PhEndpoint.hpp"
+#include "network/PhIpAddress.hpp"
+#include "network/PhOsc.hpp"
+#include "network/PhUdpSocket.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <sstream>
 #include <vector>
 

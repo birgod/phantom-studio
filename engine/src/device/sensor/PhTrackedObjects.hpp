@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhPointCloud.hpp"
-#include "PhSensors.hpp"
-#include "PhVector.hpp"
+#include "core/PhPointCloud.hpp"
+#include "device/sensor/PhSensors.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstdint>
 #include <memory>
 #include <optional>

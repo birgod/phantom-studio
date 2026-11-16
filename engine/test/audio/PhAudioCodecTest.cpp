@@ -1,15 +1,17 @@
-#include "PhAudioClip.hpp"
-#include "PhAudioClipResource.hpp"
-#include "PhCodecs.hpp"
-#include "PhPcm16Decoder.hpp"
+#include "audio/PhAudioClip.hpp"
+#include "audio/PhPcm16Decoder.hpp"
+#include "codec/PhCodecs.hpp"
+#include "resource/audio/PhAudioClipResource.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 void put(std::string &out, uint32_t value, int bytes) {

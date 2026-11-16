@@ -1,6 +1,7 @@
-#include "PhUserDialog.hpp"
+#include "common/PhUserDialog.hpp"
+
 #include "PhEditor.hpp"
-#include "PhIconProvider.hpp"
+#include "common/PhIconProvider.hpp"
 
 #include <QDialog>
 #include <QDialogButtonBox>

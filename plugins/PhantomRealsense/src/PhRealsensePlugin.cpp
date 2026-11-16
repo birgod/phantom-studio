@@ -1,6 +1,7 @@
 #include "PhRealsensePlugin.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhRealsenseDeviceResource.hpp"
-#include <PhReflection.hpp>
 
 bool PhRealsensePlugin::initialize() {
   if (_initialized)

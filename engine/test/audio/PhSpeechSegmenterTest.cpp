@@ -1,10 +1,13 @@
-#include "PhSpeechSegmenter.hpp"
-#include "PhVoiceDetector.hpp"
+#include "audio/PhSpeechSegmenter.hpp"
+
+#include "audio/PhVoiceDetector.hpp"
+
 #include <cmath>
-#include <gtest/gtest.h>
 #include <numbers>
 #include <random>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 constexpr int kRate = 48000;

@@ -1,6 +1,8 @@
-#include "PhSceneIdRemap.hpp"
-#include "PhArchive.hpp"
-#include "PhRandom.hpp"
+#include "scene/PhSceneIdRemap.hpp"
+
+#include "math/PhRandom.hpp"
+#include "serialization/PhArchive.hpp"
+
 #include <string>
 #include <unordered_map>
 

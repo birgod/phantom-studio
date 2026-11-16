@@ -1,8 +1,8 @@
-#include "PhRemoveGraphNodeCommand.hpp"
+#include "command/graph/PhRemoveGraphNodeCommand.hpp"
 
-#include "PhGraphNode.hpp"
-#include "PhGraphScene.hpp"
-#include "PhReflection.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+#include "scene/graph/PhGraphScene.hpp"
 
 PH_REGISTRATION {
   PhType<PhRemoveGraphNodeCommand>("RemoveGraphNodeCommand")

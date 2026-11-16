@@ -1,14 +1,16 @@
-#include <PhModuleInfo.hpp>
-#include <PhPropertyInfo.hpp>
-#include <PhScriptNaming.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
+#include <reflection/PhModuleInfo.hpp>
+#include <reflection/PhPropertyInfo.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <scripting/PhScriptNaming.hpp>
+
 #include <algorithm>
-#include <gtest/gtest.h>
 #include <map>
 #include <set>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // What a reflected name looks like in each language.
 //

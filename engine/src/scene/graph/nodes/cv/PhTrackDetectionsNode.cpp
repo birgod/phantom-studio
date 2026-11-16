@@ -1,11 +1,13 @@
-#include "PhTrackDetectionsNode.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
-#include "PhImagePainter.hpp"
-#include "PhReflection.hpp"
-#include "PhTensor.hpp"
+#include "scene/graph/nodes/cv/PhTrackDetectionsNode.hpp"
+
+#include "core/PhFrameStamp.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "core/PhImagePainter.hpp"
+#include "core/PhTensor.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -99,8 +101,8 @@ PH_TRACK_FIELD(float, getMatchOverlap, setMatchOverlap, matchOverlap,
                "matchOverlap", std::clamp(value, 0.0f, 1.0f))
 PH_TRACK_FIELD(float, getLowMatchOverlap, setLowMatchOverlap, lowMatchOverlap,
                "lowMatchOverlap", std::clamp(value, 0.0f, 1.0f))
-PH_TRACK_FIELD(int, getConfirmHits, setConfirmHits, confirmHits,
-               "confirmHits", std::max(value, 1))
+PH_TRACK_FIELD(int, getConfirmHits, setConfirmHits, confirmHits, "confirmHits",
+               std::max(value, 1))
 PH_TRACK_FIELD(float, getLostTime, setLostTime, lostTime, "lostTime",
                std::max(value, 0.0f))
 PH_TRACK_FIELD(float, getFrameRate, setFrameRate, frameRate, "frameRate",

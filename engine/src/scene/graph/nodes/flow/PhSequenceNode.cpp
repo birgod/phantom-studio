@@ -1,6 +1,7 @@
-#include "PhSequenceNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/flow/PhSequenceNode.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhSequenceNode::Impl {
   uint64_t pulseCount = 0;

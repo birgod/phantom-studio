@@ -1,14 +1,15 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhConstantInfo.hpp"
-#include "PhEnumInfo.hpp"
-#include "PhMetadataHolder.hpp"
-#include "PhMethodInfo.hpp"
-#include "PhPropertyInfo.hpp"
-#include "PhSignalInfo.hpp"
-#include "PhTypeKind.hpp"
-#include "PhVariant.hpp"
+#include "reflection/PhApi.hpp"
+#include "reflection/PhConstantInfo.hpp"
+#include "reflection/PhEnumInfo.hpp"
+#include "reflection/PhMetadataHolder.hpp"
+#include "reflection/PhMethodInfo.hpp"
+#include "reflection/PhPropertyInfo.hpp"
+#include "reflection/PhSignalInfo.hpp"
+#include "reflection/PhTypeKind.hpp"
+#include "reflection/PhVariant.hpp"
+
 #include <concepts>
 #include <format>
 #include <functional>

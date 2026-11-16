@@ -8,7 +8,6 @@ target_link_libraries(PhTextEditorModelTest PRIVATE
     PhEditor PhEngine Qt6::Core GTest::gtest GTest::gtest_main)
 
 target_include_directories(PhTextEditorModelTest PRIVATE
-    ${CMAKE_SOURCE_DIR}/editor/src/script
     ${CMAKE_SOURCE_DIR}/engine/test/scripting)
 
 set_target_properties(PhTextEditorModelTest PROPERTIES

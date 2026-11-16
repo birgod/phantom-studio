@@ -1,7 +1,8 @@
-#include "PhAnimationLayerComponent.hpp"
-#include "PhAnimationClipResource.hpp"
-#include "PhLayer.hpp"
-#include "PhReflection.hpp"
+#include "scene/composite/components/PhAnimationLayerComponent.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "resource/animation/PhAnimationClipResource.hpp"
+#include "scene/composite/PhLayer.hpp"
 
 PhAnimationLayerComponent::PhAnimationLayerComponent() { setName("Animation"); }
 

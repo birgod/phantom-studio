@@ -1,23 +1,23 @@
-#include "PhFakeScriptLanguage.hpp"
-
-#include <PhAssetServer.hpp>
 #include <PhEngine.hpp>
-#include <PhFilePath.hpp>
-#include <PhGraphConnection.hpp>
-#include <PhGraphNode.hpp>
-#include <PhGraphPort.hpp>
-#include <PhGraphScene.hpp>
-#include <PhScriptHost.hpp>
-#include <PhScriptResource.hpp>
-#include <PhScriptSource.hpp>
-#include <PhScriptType.hpp>
-#include <PhTypeRegistry.hpp>
-#include <gtest/gtest.h>
+#include <asset/PhAssetServer.hpp>
+#include <os/PhFilePath.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <resource/script/PhScriptResource.hpp>
+#include <scene/graph/PhGraphConnection.hpp>
+#include <scene/graph/PhGraphNode.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/PhGraphScene.hpp>
+#include <scripting/PhScriptHost.hpp>
+#include <scripting/PhScriptSource.hpp>
+#include <scripting/PhScriptType.hpp>
 #include <scripting/PhScriptingServer.hpp>
+#include "PhFakeScriptLanguage.hpp"
 
 #include <filesystem>
 #include <memory>
 #include <string>
+
+#include <gtest/gtest.h>
 
 // The pins of a node a script class describes.
 //

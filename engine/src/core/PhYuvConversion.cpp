@@ -1,4 +1,5 @@
-#include "PhYuvConversion.hpp"
+#include "core/PhYuvConversion.hpp"
+
 #include <algorithm>
 #include <cstdint>
 
@@ -46,11 +47,11 @@ Coefficients coefficientsFor(const PhYuvEncoding &encoding) {
 // rather than multiplied: a UHD frame is 8 million pixels, and the CPU path is
 // what a graph node reading video frames pays every frame.
 struct Tables {
-  int luma[256];      // scaled luma, rounding bias included
-  int red[256];       // red's share of Cr
-  int greenCb[256];   // green's share of Cb (negative)
-  int greenCr[256];   // green's share of Cr (negative)
-  int blue[256];      // blue's share of Cb
+  int luma[256];    // scaled luma, rounding bias included
+  int red[256];     // red's share of Cr
+  int greenCb[256]; // green's share of Cb (negative)
+  int greenCr[256]; // green's share of Cr (negative)
+  int blue[256];    // blue's share of Cb
 };
 
 void buildTables(const Coefficients &c, Tables &t) {

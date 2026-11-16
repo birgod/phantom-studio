@@ -1,12 +1,15 @@
-#include "PhGrayCode.hpp"
-#include "PhImage.hpp"
-#include "PhParallel.hpp"
-#include "PhReflection.hpp"
-#include <Eigen/Dense>
+#include "calibration/PhGrayCode.hpp"
+
+#include "core/PhImage.hpp"
+#include "os/PhParallel.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <format>
+
+#include <Eigen/Dense>
 
 namespace {
 

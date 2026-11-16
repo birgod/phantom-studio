@@ -1,11 +1,13 @@
 #include "PhViscaCameraResource.hpp"
-#include "PhVisca.hpp"
+
 #include <PhEngine.hpp>
-#include <PhIpAddress.hpp>
-#include <PhReflection.hpp>
-#include <PhSerialServer.hpp>
-#include <PhSocketPoller.hpp>
-#include <PhUdpSocket.hpp>
+#include <network/PhIpAddress.hpp>
+#include <network/PhSocketPoller.hpp>
+#include <network/PhUdpSocket.hpp>
+#include <reflection/PhReflection.hpp>
+#include <serial/PhSerialServer.hpp>
+#include "PhVisca.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>

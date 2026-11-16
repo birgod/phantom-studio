@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhCallableBuilder.hpp"
-#include "PhModuleInfo.hpp"
-#include "PhTypeRegistry.hpp"
-#include "PhTypeTraits.hpp"
+#include "reflection/PhCallableBuilder.hpp"
+#include "reflection/PhModuleInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "reflection/PhTypeTraits.hpp"
+
 #include <string_view>
 #include <type_traits>
 

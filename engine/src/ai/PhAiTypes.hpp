@@ -1,9 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include <nlohmann/json.hpp>
+#include "reflection/PhApi.hpp"
+
 #include <string>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 
 // Provider-neutral AI data types shared across the AI subsystem, graph nodes,
 // and provider plugins. Kept JSON-friendly for transport and serialization.

@@ -1,5 +1,6 @@
-#include "PhMatrix.hpp"
-#include "PhReflection.hpp"
+#include "math/PhMatrix.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PH_REGISTRATION {
   PhType<PhMatrix2f>("Matrix2f")

@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhGraphNode.hpp"
-#include "PhSpeech.hpp"
+#include "ai/PhSpeech.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+
 #include <memory>
 
 // What writes out speech, wired into a Speech to Text node's `transcriber`. A

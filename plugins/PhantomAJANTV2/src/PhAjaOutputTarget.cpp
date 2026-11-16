@@ -1,20 +1,20 @@
 #include "PhAjaOutputTarget.hpp"
+
+#include <PhEngine.hpp>
+#include <audio/PhLtc.hpp>
+#include <audio/device/PhAudioBus.hpp>
+#include <audio/device/PhAudioServer.hpp>
+#include <core/PhFrameStamp.hpp>
+#include <core/PhLog.hpp>
+#include <device/sensor/PhSensors.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
+#include <os/PhThread.hpp>
+#include <output/PhOutputSender.hpp>
 #include "PhAjaApi.hpp"
 #include "PhAjaVideoConverter.hpp"
-
-#include <PhAudioBus.hpp>
-#include <PhAudioServer.hpp>
-#include <PhEngine.hpp>
-#include <PhFrameStamp.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhGpuTexture.hpp>
-#include <PhLog.hpp>
-#include <PhLtc.hpp>
-#include <PhOutputSender.hpp>
-#include <PhSensors.hpp>
-#include <PhThread.hpp>
 
 #include <algorithm>
 #include <array>

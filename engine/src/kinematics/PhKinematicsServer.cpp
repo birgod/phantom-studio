@@ -1,6 +1,8 @@
-#include "PhKinematicsServer.hpp"
-#include "PhProvided.hpp"
-#include "PhReflection.hpp"
+#include "kinematics/PhKinematicsServer.hpp"
+
+#include "core/PhProvided.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <mutex>
 

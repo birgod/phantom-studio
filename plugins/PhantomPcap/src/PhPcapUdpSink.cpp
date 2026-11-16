@@ -1,9 +1,11 @@
 #include "PhPcapUdpSink.hpp"
+
+#include <network/PhEndpoint.hpp>
+#include <network/PhIpAddress.hpp>
+#include <network/PhUdpSocket.hpp>
 #include "PhPcapPacket.hpp"
 #include "PhPcapRewriter.hpp"
-#include <PhEndpoint.hpp>
-#include <PhIpAddress.hpp>
-#include <PhUdpSocket.hpp>
+
 #include <atomic>
 #include <chrono>
 #include <format>

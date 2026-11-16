@@ -1,13 +1,14 @@
-#include "PhVideoFrameNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhGraphTransportControl.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
-#include "PhMediaPlayback.hpp"
-#include "PhReflection.hpp"
-#include "PhResource.hpp"
-#include "PhTransport.hpp"
-#include "PhVideoFrame.hpp"
+#include "scene/graph/nodes/image/PhVideoFrameNode.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "core/PhTransport.hpp"
+#include "media/PhMediaPlayback.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/PhResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphTransportControl.hpp"
+#include "video/PhVideoFrame.hpp"
 
 struct PhVideoFrameNode::Impl {
   PhMediaPlayback playback;

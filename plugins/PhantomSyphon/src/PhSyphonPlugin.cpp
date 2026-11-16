@@ -1,9 +1,10 @@
 #include "PhSyphonPlugin.hpp"
-#include "PhSyphonSurface.hpp"
+
 #include <PhEngine.hpp>
-#include <PhLog.hpp>
-#include <PhOutputServer.hpp>
-#include <PhReflection.hpp>
+#include <core/PhLog.hpp>
+#include <output/PhOutputServer.hpp>
+#include <reflection/PhReflection.hpp>
+#include "PhSyphonSurface.hpp"
 
 bool PhSyphonPlugin::initialize() {
   // Nothing to register: both asset types are reflected, so they exist the

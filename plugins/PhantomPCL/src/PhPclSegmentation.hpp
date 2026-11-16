@@ -1,8 +1,9 @@
 #pragma once
 
-#include <PhPointCloud.hpp>
-#include <PhTensor.hpp>
-#include <PhVector.hpp>
+#include <core/PhPointCloud.hpp>
+#include <core/PhTensor.hpp>
+#include <math/PhVector.hpp>
+
 #include <memory>
 #include <vector>
 

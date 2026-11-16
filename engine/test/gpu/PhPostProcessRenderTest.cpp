@@ -1,21 +1,23 @@
-#include <PhCameraComponent3d.hpp>
-#include <PhColor.hpp>
 #include <PhEngine.hpp>
-#include <PhImage.hpp>
-#include <PhLightComponent3d.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhMeshComponent3d.hpp>
-#include <PhMeshRendererComponent3d.hpp>
-#include <PhNode3d.hpp>
-#include <PhPbrMaterial3dResource.hpp>
-#include <PhPostProcessChain.hpp>
-#include <PhPrimitiveMesh3d.hpp>
-#include <PhScene3d.hpp>
-#include <PhScene3dRenderer.hpp>
-#include <PhUnlitMaterial3dResource.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
+#include <render/PhPostProcessChain.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhPbrMaterial3dResource.hpp>
+#include <resource/3d/PhUnlitMaterial3dResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/PhScene3dRenderer.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhLightComponent3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+
 #include <cmath>
-#include <gtest/gtest.h>
 #include <memory>
+
+#include <gtest/gtest.h>
 
 // The scene renders in linear HDR and the post-process chain turns that into a
 // display image: exposure, then a tone curve, then FXAA. These drive the chain
@@ -61,7 +63,8 @@ struct FlatSceneFixture {
     material = std::make_shared<PhUnlitMaterial3dResource>();
     material->setBaseColor(color);
 
-    auto *planeNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Plane"));
+    auto *planeNode =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Plane"));
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(plane));
     planeNode->addComponent(std::move(meshComp));
@@ -69,7 +72,8 @@ struct FlatSceneFixture {
     renderer->setMaterialAt(0, material);
     planeNode->addComponent(std::move(renderer));
 
-    auto *cameraNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+    auto *cameraNode =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 6.0f, 0.01f});
@@ -234,7 +238,8 @@ TEST_F(PhPostProcessRender, FxaaSoftensASilhouetteEdge) {
     material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
     keepAlive.push_back(material);
 
-    auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Quad"));
+    auto *node =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Quad"));
     node->transform().setRotation(PhQuaternionf(PhVector3f::UnitY(), 0.6f));
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(quad));
@@ -243,7 +248,8 @@ TEST_F(PhPostProcessRender, FxaaSoftensASilhouetteEdge) {
     renderer->setMaterialAt(0, material);
     node->addComponent(std::move(renderer));
 
-    auto *cameraNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+    auto *cameraNode =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 5.0f, 0.01f});
@@ -303,7 +309,8 @@ TEST_F(PhPostProcessRender, ToneMappingDoesNotTouchOverlays) {
     if (!gridNode)
       return false;
 
-    auto *cameraNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+    auto *cameraNode =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 2.0f, 4.0f});

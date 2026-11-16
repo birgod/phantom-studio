@@ -1,5 +1,6 @@
-#include "PhGpuSettings.hpp"
-#include "PhReflection.hpp"
+#include "gpu/PhGpuSettings.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PH_REGISTRATION {
   PhEnum<PhMsaaMode>("MsaaMode")

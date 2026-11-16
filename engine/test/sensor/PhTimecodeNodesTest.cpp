@@ -1,20 +1,22 @@
-#include <PhDeviceResource.hpp>
-#include <PhFrameStamp.hpp>
-#include <PhGraphPort.hpp>
-#include <PhMediaService.hpp>
-#include <PhMediaSource.hpp>
-#include <PhResourceClaim.hpp>
-#include <PhSensorNodes.hpp>
-#include <PhSensorSourceResource.hpp>
-#include <PhSensors.hpp>
-#include <PhTimecodeNodes.hpp>
-#include <PhVideoTimecodeResource.hpp>
+#include <core/PhFrameStamp.hpp>
+#include <device/sensor/PhSensors.hpp>
+#include <media/PhMediaService.hpp>
+#include <media/PhMediaSource.hpp>
+#include <resource/PhResourceClaim.hpp>
+#include <resource/device/PhDeviceResource.hpp>
+#include <resource/device/PhSensorSourceResource.hpp>
+#include <resource/device/PhVideoTimecodeResource.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/nodes/device/PhSensorNodes.hpp>
+#include <scene/graph/nodes/time/PhTimecodeNodes.hpp>
+
 #include <chrono>
-#include <gtest/gtest.h>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 // Reading a timecode between its frames, and the events at a timecode.
 namespace {

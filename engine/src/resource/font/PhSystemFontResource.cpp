@@ -1,6 +1,7 @@
-#include "PhSystemFontResource.hpp"
-#include "PhFontSystem.hpp"
-#include "PhReflection.hpp"
+#include "resource/font/PhSystemFontResource.hpp"
+
+#include "font/PhFontSystem.hpp"
+#include "reflection/PhReflection.hpp"
 
 void PhSystemFontResource::setFamily(const std::string &family) {
   if (_family == family)

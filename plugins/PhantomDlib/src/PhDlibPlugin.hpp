@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
 
 // PhantomDlib: dlib's ways of finding faces, given to the engine's face server
 // (PhFaceServer) -- detectors (HOG, CNN), landmarks (shape predictors) and a

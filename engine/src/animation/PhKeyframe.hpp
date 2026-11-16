@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PhApi.hpp"
+#include "reflection/PhApi.hpp"
 
 // How the segment starting at a keyframe is interpolated toward the next key.
 // The left key of a segment owns its outgoing interpolation.
@@ -8,7 +8,7 @@ enum class PhKeyInterp {
   Constant, // hold the left value until the next key
   Linear,   // straight line between the two key values
   Bezier,   // cubic Hermite using the keys' out/in tangents
-  Auto,     // cubic Hermite with tangents derived from neighbours (no overshoot)
+  Auto, // cubic Hermite with tangents derived from neighbours (no overshoot)
 };
 
 // One scalar keyframe. Tangents are slopes in value-per-second and are only

@@ -1,22 +1,24 @@
-#include <PhCameraComponent2d.hpp>
-#include <PhCameraFeed.hpp>
-#include <PhCameraSourceLayerComponent.hpp>
-#include <PhCanvasLayerComponent.hpp>
-#include <PhCanvasSourceLayerComponent.hpp>
-#include <PhColliderComponent2d.hpp>
 #include <PhEngine.hpp>
-#include <PhInputServer.hpp>
-#include <PhLayer.hpp>
-#include <PhNode2d.hpp>
-#include <PhPointerRouting.hpp>
-#include <PhScene2d.hpp>
-#include <PhSceneComposite.hpp>
-#include <PhSceneRuntime.hpp>
-#include <PhSceneServer.hpp>
-#include <gtest/gtest.h>
+#include <input/PhInputServer.hpp>
+#include <scene/2d/PhNode2d.hpp>
+#include <scene/2d/PhScene2d.hpp>
+#include <scene/2d/components/PhCameraComponent2d.hpp>
+#include <scene/2d/components/PhColliderComponent2d.hpp>
+#include <scene/PhCameraFeed.hpp>
+#include <scene/PhPointerRouting.hpp>
+#include <scene/PhSceneRuntime.hpp>
+#include <scene/PhSceneServer.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhCameraSourceLayerComponent.hpp>
+#include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhCanvasSourceLayerComponent.hpp>
+
 #include <memory>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // A pointer on a picture of a 2D scene, taken to what it hit: the 2D scene's
 // hooks, the composite's routes from canvas pixels to the camera layers on

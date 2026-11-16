@@ -1,8 +1,10 @@
-#include "PhProcess.hpp"
+#include "os/PhProcess.hpp"
+
 #include <chrono>
 #include <future>
-#include <gtest/gtest.h>
 #include <string>
+
+#include <gtest/gtest.h>
 
 // POSIX-only for now (Windows PhProcess is a stub).
 #if !defined(_WIN32)

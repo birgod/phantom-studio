@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhAnimationClip.hpp"
-#include "PhApi.hpp"
-#include "PhFrameRate.hpp"
+#include "animation/PhAnimationClip.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/PhFrameRate.hpp"
+
 #include <string>
 #include <vector>
 
@@ -73,7 +74,8 @@ public:
 
   double duration() const { return _duration; }
   void setDuration(double duration) { _duration = duration; }
-  // Explicit duration when > 0, else the end of the last clip across all tracks.
+  // Explicit duration when > 0, else the end of the last clip across all
+  // tracks.
   double effectiveDuration() const;
 
   PhFrameRate frameRate() const { return _frameRate; }

@@ -1,37 +1,38 @@
-#include <PhAssetServer.hpp>
-#include <PhComponent3d.hpp>
 #include <PhEngine.hpp>
-#include <PhGraphNode.hpp>
-#include <PhGraphPort.hpp>
-#include <PhLog.hpp>
-#include <PhMeta.hpp>
-#include <PhNode3d.hpp>
-#include <PhPropertyInfo.hpp>
-#include <PhScene3d.hpp>
-#include <PhScriptClass.hpp>
-#include <PhScriptDomain.hpp>
-#include <PhScriptHost.hpp>
-#include <PhScriptInstance.hpp>
-#include <PhScriptResource.hpp>
-#include <PhScriptStubGenerator.hpp>
-#include <PhScriptType.hpp>
-#include <PhSettingsServer.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
-#include <PhVector.hpp>
-#include <ranges>
+#include <asset/PhAssetServer.hpp>
+#include <core/PhLog.hpp>
+#include <math/PhVector.hpp>
+#include <reflection/PhMeta.hpp>
+#include <reflection/PhPropertyInfo.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <resource/script/PhScriptResource.hpp>
+#include <scene/3d/PhComponent3d.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/graph/PhGraphNode.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scripting/PhScriptClass.hpp>
+#include <scripting/PhScriptDomain.hpp>
+#include <scripting/PhScriptHost.hpp>
+#include <scripting/PhScriptInstance.hpp>
+#include <scripting/PhScriptStubGenerator.hpp>
+#include <scripting/PhScriptType.hpp>
 #include <scripting/PhScriptingServer.hpp>
+#include <settings/PhSettingsServer.hpp>
 
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <map>
 #include <mutex>
 #include <random>
-#include <spdlog/sinks/base_sink.h>
+#include <ranges>
 #include <thread>
+
+#include <gtest/gtest.h>
+#include <spdlog/sinks/base_sink.h>
 
 namespace fs = std::filesystem;
 

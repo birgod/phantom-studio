@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhCameraIntrinsics.hpp"
-#include "PhCommand.hpp"
-#include "PhRef.hpp"
+#include "command/PhCommand.hpp"
+#include "core/PhRef.hpp"
+#include "math/PhCameraIntrinsics.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <memory>
 #include <optional>
 #include <string>

@@ -1,12 +1,14 @@
-#include "PhInverseKinematicsComponent3d.hpp"
-#include "PhActuator.hpp"
+#include "scene/3d/components/PhInverseKinematicsComponent3d.hpp"
+
 #include "PhEngine.hpp"
-#include "PhKinematics3d.hpp"
-#include "PhKinematicsServer.hpp"
-#include "PhNode3d.hpp"
-#include "PhReflection.hpp"
-#include "PhRobotComponent3d.hpp"
-#include "PhSensorSourceResource.hpp"
+#include "device/actuator/PhActuator.hpp"
+#include "kinematics/PhKinematicsServer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/device/PhSensorSourceResource.hpp"
+#include "scene/3d/PhKinematics3d.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/components/physics/PhRobotComponent3d.hpp"
+
 #include <algorithm>
 #include <cstdio>
 #include <mutex>

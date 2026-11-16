@@ -1,11 +1,12 @@
 #pragma once
 
-#include "PhCommand.hpp"
-#include "PhGraphConnection.hpp"
-#include "PhGraphContainer.hpp"
-#include "PhGraphPort.hpp"
-#include "PhGraphScene.hpp"
-#include "PhRef.hpp"
+#include "command/PhCommand.hpp"
+#include "core/PhRef.hpp"
+#include "scene/graph/PhGraphConnection.hpp"
+#include "scene/graph/PhGraphContainer.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphScene.hpp"
+
 #include <algorithm>
 #include <memory>
 #include <string>

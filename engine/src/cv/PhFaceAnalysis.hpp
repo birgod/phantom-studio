@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhCameraIntrinsics.hpp"
-#include "PhFaces.hpp"
+#include "device/sensor/PhFaces.hpp"
+#include "math/PhCameraIntrinsics.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <array>
 #include <map>
 #include <optional>

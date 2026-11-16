@@ -1,20 +1,22 @@
-#include "PhOutlinerModel.hpp"
-#include "PhSelectionModel.hpp"
+#include "outliner/PhOutlinerModel.hpp"
 
+#include "common/PhSelectionModel.hpp"
 #include <PhEngine.hpp>
-#include <PhNode3d.hpp>
-#include <PhScene3d.hpp>
-#include <PhSceneRuntime.hpp>
-#include <PhSceneServer.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/PhSceneRuntime.hpp>
+#include <scene/PhSceneServer.hpp>
+
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <atomic>
 #include <chrono>
-#include <gtest/gtest.h>
 #include <memory>
 #include <string>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 

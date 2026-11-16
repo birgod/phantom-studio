@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhPhysicsTypes.hpp"
-#include "PhPhysicsWorld.hpp"
+#include "physics/PhPhysicsTypes.hpp"
+#include "physics/PhPhysicsWorld.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <memory>
 #include <string>
 

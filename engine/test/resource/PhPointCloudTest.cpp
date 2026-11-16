@@ -1,7 +1,8 @@
-#include <PhCodecs.hpp>
-#include <PhPointCloud.hpp>
-#include <PhPointCloudRendererComponent3d.hpp>
-#include <PhPointCloudResource.hpp>
+#include <codec/PhCodecs.hpp>
+#include <core/PhPointCloud.hpp>
+#include <resource/3d/PhPointCloudResource.hpp>
+#include <scene/3d/components/PhPointCloudRendererComponent3d.hpp>
+
 #include <gtest/gtest.h>
 
 namespace {

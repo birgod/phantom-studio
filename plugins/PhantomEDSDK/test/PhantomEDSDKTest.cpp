@@ -1,14 +1,16 @@
+#include <resource/device/PhStillCameraResource.hpp>
 #include "PhEdsdkCamera.hpp"
 #include "PhEdsdkHost.hpp"
 #include "PhEdsdkValues.hpp"
 #include "PhFakeEdsdk.hpp"
-#include <EDSDK.h>
-#include <PhStillCameraResource.hpp>
+
 #include <chrono>
 #include <filesystem>
 #include <functional>
-#include <gtest/gtest.h>
 #include <thread>
+
+#include <EDSDK.h>
+#include <gtest/gtest.h>
 
 namespace {
 

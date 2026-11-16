@@ -1,20 +1,22 @@
+#include <PhEngine.hpp>
+#include <core/PhImage.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
+#include <render/PhOutputCompositor.hpp>
 #include "PhSpoutBridge.hpp"
 #include "PhSpoutOutputTarget.hpp"
 #include "PhSpoutReceiver.hpp"
 #include "PhSpoutSenders.hpp"
-#include <PhEngine.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhGpuTexture.hpp>
-#include <PhImage.hpp>
-#include <PhOutputCompositor.hpp>
-#include <SpoutDX.h>
+
 #include <algorithm>
 #include <chrono>
-#include <gtest/gtest.h>
 #include <thread>
 #include <vector>
+
+#include <SpoutDX.h>
+#include <gtest/gtest.h>
 
 // Both directions against SpoutDX itself, the way another application would be
 // on the other end: a sender of ours read by a plain SpoutDX receiver, and a

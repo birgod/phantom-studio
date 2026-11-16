@@ -1,10 +1,11 @@
-#include "PhNetworkServer.hpp"
-#include "PhIpAddress.hpp"
-#include "PhLog.hpp"
-#include "PhReflection.hpp"
-#include "PhSocketPlatform.hpp"
-#include "PhSocketPoller.hpp"
-#include "PhUdpSocket.hpp"
+#include "network/PhNetworkServer.hpp"
+
+#include "core/PhLog.hpp"
+#include "network/PhIpAddress.hpp"
+#include "network/PhSocketPlatform.hpp"
+#include "network/PhSocketPoller.hpp"
+#include "network/PhUdpSocket.hpp"
+#include "reflection/PhReflection.hpp"
 
 #include <atomic>
 #include <mutex>
@@ -63,10 +64,11 @@ struct PhNetworkServer::Impl {
       poller.add(wakeHandle, PhSocketPoller::Read);
 
       // ⚠️ Never without a limit. The wake is one UDP datagram, which is not
-      // promised to arrive: loopback drops them under load. Waiting for ever, one
-      // lost at the wrong moment left finalize() joining this thread for good --
-      // a test passed and then hung in the engine's shutdown, once in some hundred
-      // runs under load. Losing a wake now costs this long, and no more.
+      // promised to arrive: loopback drops them under load. Waiting for ever,
+      // one lost at the wrong moment left finalize() joining this thread for
+      // good -- a test passed and then hung in the engine's shutdown, once in
+      // some hundred runs under load. Losing a wake now costs this long, and no
+      // more.
       constexpr int kLongestSleepMs = 100;
       std::vector<PhSocketPoller::Entry> ready;
       if (poller.poll(kLongestSleepMs, ready) <= 0) {

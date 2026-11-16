@@ -1,8 +1,9 @@
-#include "PhMcpSettings.hpp"
+#include "ai/PhMcpSettings.hpp"
+
 #include "PhEngine.hpp"
-#include "PhMcpServer.hpp"
-#include "PhMeta.hpp"
-#include "PhReflection.hpp"
+#include "ai/PhMcpServer.hpp"
+#include "reflection/PhMeta.hpp"
+#include "reflection/PhReflection.hpp"
 
 void PhMcpSettings::applied() {
   if (auto *server = PhEngine::getInstance().getSubsystem<PhMcpServer>())

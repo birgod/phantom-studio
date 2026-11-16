@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhAsyncGraphNode.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhAsyncGraphNode.hpp"
+
 #include <memory>
 
 // Embeds text into a vector with the embedder wired into `embedder` (a

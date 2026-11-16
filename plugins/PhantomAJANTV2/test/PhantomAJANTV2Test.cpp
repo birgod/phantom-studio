@@ -1,19 +1,19 @@
+#include <PhEngine.hpp>
+#include <core/PhImage.hpp>
+#include <media/PhMediaService.hpp>
+#include <resource/device/PhDeviceResource.hpp>
+#include <resource/texture/PhTextureResource.hpp>
+#include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
 #include "PhAjaApi.hpp"
 #include "PhAjaCapture.hpp"
 #include "PhAjaCaptures.hpp"
 #include "PhAjaOutputTarget.hpp"
 #include "PhAjaVideoConverter.hpp"
 
-#include <PhDeviceResource.hpp>
-#include <PhEngine.hpp>
-#include <PhImage.hpp>
-#include <PhMediaPlayerLayerComponent.hpp>
-#include <PhMediaService.hpp>
-#include <PhTextureResource.hpp>
-#include <gtest/gtest.h>
-
 #include <chrono>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 

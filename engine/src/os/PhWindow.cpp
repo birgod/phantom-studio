@@ -1,5 +1,7 @@
-#include "PhWindow.hpp"
-#include "PhReflection.hpp"
+#include "os/PhWindow.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <SDL3/SDL.h>
 
 struct PhWindow::Impl {

@@ -1,10 +1,10 @@
 #include "PhAjaPlugin.hpp"
-#include "PhAjaApi.hpp"
 
 #include <PhEngine.hpp>
-#include <PhLog.hpp>
-#include <PhOutputServer.hpp>
-#include <PhReflection.hpp>
+#include <core/PhLog.hpp>
+#include <output/PhOutputServer.hpp>
+#include <reflection/PhReflection.hpp>
+#include "PhAjaApi.hpp"
 
 bool PhAjaPlugin::initialize() {
   // No card is not a problem to report: a machine without one simply offers no

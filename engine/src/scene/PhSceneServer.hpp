@@ -1,12 +1,13 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhObject.hpp"
-#include "PhScene.hpp"
-#include "PhSceneBoard.hpp"
-#include "PhSceneCapture.hpp"
-#include "PhSceneObjectDirectory.hpp"
-#include "PhSubsystem.hpp"
+#include "core/PhObject.hpp"
+#include "core/PhSubsystem.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/PhScene.hpp"
+#include "scene/PhSceneBoard.hpp"
+#include "scene/PhSceneCapture.hpp"
+#include "scene/PhSceneObjectDirectory.hpp"
+
 #include <functional>
 #include <memory>
 #include <optional>

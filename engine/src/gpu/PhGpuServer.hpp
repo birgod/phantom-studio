@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhObject.hpp"
-#include "PhSubsystem.hpp"
+#include "core/PhObject.hpp"
+#include "core/PhSubsystem.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <functional>
 #include <memory>
 #include <mutex>

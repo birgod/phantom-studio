@@ -1,7 +1,8 @@
-#include "PhComponentClipboard.hpp"
-#include "PhComponentCatalog.hpp"
-#include "PhNodeComponent.hpp"
-#include "PhSceneNodeArchive.hpp"
+#include "scene/PhComponentClipboard.hpp"
+
+#include "scene/PhComponentCatalog.hpp"
+#include "scene/PhNodeComponent.hpp"
+#include "scene/PhSceneNodeArchive.hpp"
 
 namespace {
 constexpr const char *kKindKey = "phantomComponentKind";

@@ -1,12 +1,14 @@
 #pragma once
 
-#include <PhGpuSharedSwapchain.hpp>
+#include <gpu/PhGpuSharedSwapchain.hpp>
+
 #include <cstdint>
 #include <memory>
-#include <openxr/openxr.h>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include <openxr/openxr.h>
 
 class PhGpuDevice;
 

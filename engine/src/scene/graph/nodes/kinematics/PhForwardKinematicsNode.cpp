@@ -1,8 +1,10 @@
-#include "PhForwardKinematicsNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
-#include "PhTensor.hpp"
-#include "PhVector.hpp"
+#include "scene/graph/nodes/kinematics/PhForwardKinematicsNode.hpp"
+
+#include "core/PhTensor.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <numbers>
 
 namespace {

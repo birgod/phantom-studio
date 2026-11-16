@@ -1,8 +1,9 @@
-#include "PhImageCropNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/image/PhImageCropNode.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhImageCropNode::Impl {
   int x = 0;

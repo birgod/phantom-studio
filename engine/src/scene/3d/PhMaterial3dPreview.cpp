@@ -1,16 +1,18 @@
-#include "PhMaterial3dPreview.hpp"
-#include "PhCameraComponent3d.hpp"
-#include "PhImage.hpp"
-#include "PhMaterial3dResource.hpp"
-#include "PhMesh3dResource.hpp"
-#include "PhMeshComponent3d.hpp"
-#include "PhMeshRendererComponent3d.hpp"
-#include "PhNode3d.hpp"
-#include "PhPreviewOrbit3d.hpp"
-#include "PhPrimitiveMesh3d.hpp"
-#include "PhScene3d.hpp"
-#include "PhScene3dRenderer.hpp"
-#include "PhSceneRuntime.hpp"
+#include "scene/3d/PhMaterial3dPreview.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhPrimitiveMesh3d.hpp"
+#include "resource/3d/PhMaterial3dResource.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhPreviewOrbit3d.hpp"
+#include "scene/3d/PhScene3d.hpp"
+#include "scene/3d/PhScene3dRenderer.hpp"
+#include "scene/3d/components/PhCameraComponent3d.hpp"
+#include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "scene/3d/components/PhMeshRendererComponent3d.hpp"
+#include "scene/PhSceneRuntime.hpp"
+
 #include <array>
 #include <cmath>
 #include <cstring>

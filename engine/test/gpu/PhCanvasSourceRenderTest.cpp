@@ -1,20 +1,22 @@
-#include <PhCanvasLayerComponent.hpp>
-#include <PhCanvasSourceLayerComponent.hpp>
-#include <PhColor.hpp>
 #include <PhEngine.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhGpuTexture.hpp>
-#include <PhImage.hpp>
-#include <PhLayer.hpp>
-#include <PhRendererLayerComponent.hpp>
-#include <PhSceneComposite.hpp>
-#include <PhSceneRuntime.hpp>
-#include <PhSceneServer.hpp>
-#include <PhTextureResource.hpp>
-#include <gtest/gtest.h>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
+#include <resource/texture/PhTextureResource.hpp>
+#include <scene/PhSceneRuntime.hpp>
+#include <scene/PhSceneServer.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhCanvasSourceLayerComponent.hpp>
+#include <scene/composite/components/PhRendererLayerComponent.hpp>
+
 #include <memory>
+
+#include <gtest/gtest.h>
 
 // A mapping canvas shows another canvas of the same scene through a layer, so
 // the routing is a canvas name and the whole of it is visible in one viewport.

@@ -1,7 +1,9 @@
-#include "PhAudioInputBridge.hpp"
-#include "PhAudioClockBridge.hpp"
-#include "PhAudioServer.hpp"
-#include "PhLog.hpp"
+#include "audio/device/PhAudioInputBridge.hpp"
+
+#include "audio/device/PhAudioServer.hpp"
+#include "audio/dsp/PhAudioClockBridge.hpp"
+#include "core/PhLog.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <vector>

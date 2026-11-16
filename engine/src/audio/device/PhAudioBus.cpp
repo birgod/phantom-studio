@@ -1,5 +1,7 @@
-#include "PhAudioBus.hpp"
-#include "PhAudioChain.hpp"
+#include "audio/device/PhAudioBus.hpp"
+
+#include "audio/dsp/PhAudioChain.hpp"
+
 #include <algorithm>
 #include <cmath>
 

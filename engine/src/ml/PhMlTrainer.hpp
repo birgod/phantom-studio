@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhTensor.hpp"
+#include "core/PhTensor.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <functional>
 #include <map>
 #include <memory>
@@ -16,8 +17,8 @@ struct PhMlDatasetView {
 };
 
 // Backend-interpreted training configuration. `objective` names the task
-// (e.g. "regression", "binary", "multiclass"); `params` carries backend-specific
-// hyperparameters as strings.
+// (e.g. "regression", "binary", "multiclass"); `params` carries
+// backend-specific hyperparameters as strings.
 struct PhMlTrainConfig {
   std::string objective;
   int iterations = 100;

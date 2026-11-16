@@ -1,13 +1,15 @@
-#include "PhLayerRenderTarget.hpp"
-#include "PhCanvasLayerComponent.hpp"
+#include "scene/composite/PhLayerRenderTarget.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuSampler.hpp"
-#include "PhGpuServer.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhLayer.hpp"
-#include "PhLayerComponent.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuSampler.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "scene/composite/PhLayer.hpp"
+#include "scene/composite/PhLayerComponent.hpp"
+#include "scene/composite/components/PhCanvasLayerComponent.hpp"
+
 #include <algorithm>
 #include <bit>
 

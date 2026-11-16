@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhGraphNode.hpp>
+#include <scene/graph/PhGraphNode.hpp>
+
 #include <memory>
 
 // OpenCV Gaussian blur over the input image.

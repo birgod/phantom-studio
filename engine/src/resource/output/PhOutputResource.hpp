@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhOutputBinding.hpp"
-#include "PhRef.hpp"
-#include "PhResource.hpp"
-#include "PhVector.hpp"
+#include "core/PhRef.hpp"
+#include "math/PhVector.hpp"
+#include "output/PhOutputBinding.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/PhResource.hpp"
+
 #include <cstdint>
 #include <memory>
 #include <string>

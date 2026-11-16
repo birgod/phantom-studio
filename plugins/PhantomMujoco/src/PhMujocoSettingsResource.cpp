@@ -1,6 +1,9 @@
 #include "PhMujocoSettingsResource.hpp"
-#include <PhReflection.hpp>
+
+#include <reflection/PhReflection.hpp>
+
 #include <algorithm>
+
 #include <mujoco/mujoco.h>
 
 struct PhMujocoSettingsResource::Impl {

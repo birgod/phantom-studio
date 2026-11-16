@@ -1,5 +1,7 @@
-#include "PhLensTable.hpp"
-#include "PhReflection.hpp"
+#include "calibration/PhLensTable.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>

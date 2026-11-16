@@ -1,6 +1,8 @@
-#include "PhKinematics3d.hpp"
-#include "PhJointComponent3d.hpp"
-#include "PhNode3d.hpp"
+#include "scene/3d/PhKinematics3d.hpp"
+
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/components/physics/PhJointComponent3d.hpp"
+
 #include <functional>
 
 namespace {

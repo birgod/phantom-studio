@@ -1,5 +1,6 @@
-#include "PhAudioListenerComponent3d.hpp"
-#include "PhReflection.hpp"
+#include "scene/3d/components/PhAudioListenerComponent3d.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PH_REGISTRATION {
   PhType<PhAudioListenerComponent3d>("AudioListenerComponent3d")

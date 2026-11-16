@@ -1,8 +1,9 @@
 #pragma once
 
-#include <PhComponent3d.hpp>
-#include <PhDiagnostic.hpp>
-#include <PhRef.hpp>
+#include <core/PhDiagnostic.hpp>
+#include <core/PhRef.hpp>
+#include <scene/3d/PhComponent3d.hpp>
+
 #include <memory>
 
 class PhOpenXrDeviceResource;

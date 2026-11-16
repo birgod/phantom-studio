@@ -1,10 +1,11 @@
-#include "PhShadowAtlas.hpp"
+#include "render/PhShadowAtlas.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuSampler.hpp"
-#include "PhGpuServer.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhLog.hpp"
+#include "core/PhLog.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuSampler.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuTexture.hpp"
 
 namespace {
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PhPreviewProvider.hpp"
+#include "asset/preview/PhPreviewProvider.hpp"
 
 // What a lens does, drawn: above, a square grid as it bends at the wide end;
 // below, its field of view along the zoom, with what was measured marked. A

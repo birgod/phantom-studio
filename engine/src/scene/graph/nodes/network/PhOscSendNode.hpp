@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhGraphNode.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+
 #include <memory>
 
 // Sends an OSC message over UDP: to `host`:`port`, at `address`. The arguments

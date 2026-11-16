@@ -1,5 +1,6 @@
-#include <PhMath.hpp>
-#include <PhTransform.hpp>
+#include <math/PhMath.hpp>
+#include <math/PhTransform.hpp>
+
 #include <gtest/gtest.h>
 
 // --- Constructors and Defaults ---

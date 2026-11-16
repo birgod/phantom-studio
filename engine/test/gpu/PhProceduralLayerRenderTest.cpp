@@ -1,21 +1,23 @@
-#include <PhCanvasLayerComponent.hpp>
-#include <PhColor.hpp>
 #include <PhEngine.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhGpuTexture.hpp>
-#include <PhImage.hpp>
-#include <PhLayer.hpp>
-#include <PhNoiseLayerComponent.hpp>
-#include <PhRendererLayerComponent.hpp>
-#include <PhSceneComposite.hpp>
-#include <PhSolidColorLayerComponent.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhNoiseLayerComponent.hpp>
+#include <scene/composite/components/PhRendererLayerComponent.hpp>
+#include <scene/composite/components/PhSolidColorLayerComponent.hpp>
+
 #include <chrono>
 #include <cmath>
-#include <gtest/gtest.h>
 #include <memory>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 // Layers that make their picture rather than show one: a flat colour and noise.
 namespace {

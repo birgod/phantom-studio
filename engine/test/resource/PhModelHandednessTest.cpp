@@ -1,12 +1,14 @@
-#include <Eigen/Dense>
-#include <Ph3dCodec.hpp>
-#include <PhCodecRegistry.hpp>
-#include <PhCodecs.hpp>
+#include <codec/3d/Ph3dCodec.hpp>
+#include <codec/PhCodecRegistry.hpp>
+#include <codec/PhCodecs.hpp>
+
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <string>
+
+#include <Eigen/Dense>
+#include <gtest/gtest.h>
 
 // Model files are right handed; the engine is left handed (Y up, Z forward,
 // X right). A file read without converting comes in as its mirror image, which
@@ -297,8 +299,8 @@ TEST(PhModelHandedness, GltfIsPlacedByItsNodes) {
 TEST(PhModelHandedness, AFlattenedHierarchyKeepsWhereItsNodesPutIt) {
   FileFixture fixture;
   Ph3dDecodeResult result;
-  ASSERT_TRUE(decode(fixture.write("placed.gltf", kGltfPlacedTriangles),
-                     "gltf", result));
+  ASSERT_TRUE(decode(fixture.write("placed.gltf", kGltfPlacedTriangles), "gltf",
+                     result));
   ph3dFlatten(result);
   EXPECT_TRUE(result.nodes.empty());
   ASSERT_EQ(result.primitives.size(), 2u);

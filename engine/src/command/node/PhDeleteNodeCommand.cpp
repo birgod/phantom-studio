@@ -1,6 +1,7 @@
-#include "PhDeleteNodeCommand.hpp"
-#include "PhReflection.hpp"
-#include "PhSceneNode.hpp"
+#include "command/node/PhDeleteNodeCommand.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/PhSceneNode.hpp"
 
 PhDeleteNodeCommand::PhDeleteNodeCommand(PhSceneNode *node) {
   auto *parent = node ? node->parentNode() : nullptr;

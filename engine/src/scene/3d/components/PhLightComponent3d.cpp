@@ -1,8 +1,10 @@
-#include "PhLightComponent3d.hpp"
-#include "PhComponent3d.hpp"
-#include "PhNode3d.hpp"
-#include "PhPrimitiveBatch.hpp"
-#include "PhReflection.hpp"
+#include "scene/3d/components/PhLightComponent3d.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "render/PhPrimitiveBatch.hpp"
+#include "scene/3d/PhComponent3d.hpp"
+#include "scene/3d/PhNode3d.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>

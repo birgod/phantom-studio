@@ -1,7 +1,9 @@
-#include "PhI2cNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhPinAccess.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/device/PhI2cNode.hpp"
+
+#include "device/pin/PhPinAccess.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <cstdint>
 #include <string>
 
@@ -10,7 +12,8 @@ struct PhI2cNode::Impl {
   int address = 0x00;
   int readLength = 0;
 
-  std::shared_ptr<PhPinAccess> access; // claimed at start, held so release matches
+  std::shared_ptr<PhPinAccess>
+      access; // claimed at start, held so release matches
   int acquiredBus = -1;
   uint64_t donePulse = 0;
   uint64_t failedPulse = 0;

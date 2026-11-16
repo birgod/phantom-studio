@@ -1,17 +1,18 @@
-#include "PhOutputBindingModel.hpp"
+#include "settings/PhOutputBindingModel.hpp"
 
-#include <PhAssetServer.hpp>
 #include <PhEngine.hpp>
-#include <PhFilePath.hpp>
-#include <PhOutputBindings.hpp>
-#include <PhSettingsServer.hpp>
+#include <asset/PhAssetServer.hpp>
+#include <os/PhFilePath.hpp>
+#include <output/PhOutputBindings.hpp>
+#include <settings/PhSettingsServer.hpp>
 
 #include <QVariantList>
 #include <QVariantMap>
 #include <filesystem>
-#include <gtest/gtest.h>
 #include <random>
 #include <string>
+
+#include <gtest/gtest.h>
 
 // The Output settings page shows **every output device the project defines**,
 // not the rows that happen to have been saved. That distinction is the whole

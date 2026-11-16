@@ -1,5 +1,6 @@
-#include "PhReflection.hpp"
-#include <PhScriptingLanguage.hpp>
+#include "reflection/PhReflection.hpp"
+#include <scripting/PhScriptingLanguage.hpp>
+
 #include <cctype>
 #include <fstream>
 #include <sstream>

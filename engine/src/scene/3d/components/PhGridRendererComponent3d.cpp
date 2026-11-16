@@ -1,12 +1,14 @@
-#include "PhGridRendererComponent3d.hpp"
-#include "PhByteArray.hpp"
+#include "scene/3d/components/PhGridRendererComponent3d.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuPipeline.hpp"
-#include "PhGpuServer.hpp"
-#include "PhGpuShader.hpp"
-#include "PhReflection.hpp"
+#include "core/PhByteArray.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuPipeline.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuShader.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>

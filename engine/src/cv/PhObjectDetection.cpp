@@ -1,11 +1,13 @@
-#include "PhObjectDetection.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
-#include "PhLog.hpp"
-#include "PhMatting.hpp"
-#include "PhMlBackend.hpp"
-#include "PhReflection.hpp"
-#include "PhTensor.hpp"
+#include "cv/PhObjectDetection.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "core/PhLog.hpp"
+#include "core/PhTensor.hpp"
+#include "cv/PhMatting.hpp"
+#include "ml/PhMlBackend.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -190,14 +192,12 @@ std::shared_ptr<PhTensor> yoloxStretched(const PhImage &rgb, int size,
   float *out = tensor->floatData();
   const size_t plane = static_cast<size_t>(size) * size;
   for (int y = 0; y < size; ++y) {
-    const float fy =
-        std::clamp((y + 0.5f) / sy - 0.5f, 0.0f, height - 1.0f);
+    const float fy = std::clamp((y + 0.5f) / sy - 0.5f, 0.0f, height - 1.0f);
     const int y0 = static_cast<int>(fy);
     const int y1 = std::min(y0 + 1, height - 1);
     const float ay = fy - y0;
     for (int x = 0; x < size; ++x) {
-      const float fx =
-          std::clamp((x + 0.5f) / sx - 0.5f, 0.0f, width - 1.0f);
+      const float fx = std::clamp((x + 0.5f) / sx - 0.5f, 0.0f, width - 1.0f);
       const int x0 = static_cast<int>(fx);
       const int x1 = std::min(x0 + 1, width - 1);
       const float ax = fx - x0;
@@ -243,8 +243,8 @@ std::vector<PhDetection> phKeepSurest(std::vector<PhDetection> found,
   return kept;
 }
 
-std::vector<PhDetection> phSoftNms(std::vector<PhDetection> found,
-                                   float sigma, float minScore) {
+std::vector<PhDetection> phSoftNms(std::vector<PhDetection> found, float sigma,
+                                   float minScore) {
   sigma = std::max(sigma, 1e-6f);
   std::vector<PhDetection> kept;
   while (!found.empty()) {
@@ -274,9 +274,8 @@ std::vector<PhDetection> phFuseBoxes(const std::vector<PhDetectionLook> &looks,
   for (size_t l = 0; l < looks.size(); ++l)
     for (const PhDetection &d : looks[l].found)
       all.push_back({d, l, std::max(looks[l].weight, 0.0f)});
-  std::ranges::stable_sort(all, std::ranges::greater{}, [](const Entry &e) {
-    return e.d.score * e.weight;
-  });
+  std::ranges::stable_sort(all, std::ranges::greater{},
+                           [](const Entry &e) { return e.d.score * e.weight; });
 
   struct Cluster {
     std::vector<const Entry *> members;
@@ -347,12 +346,11 @@ std::vector<PhDetection> phFuseBoxes(const std::vector<PhDetectionLook> &looks,
     }
     PhDetection out = c.fused;
     const double mean = weightSum > 0.0 ? scoreSum / weightSum : 0.0;
-    const double share =
-        could > 0.0 ? std::min(sawWeight, could) / could : 1.0;
+    const double share = could > 0.0 ? std::min(sawWeight, could) / could : 1.0;
     out.score = static_cast<float>(mean * share);
-    out.label = std::ranges::max_element(byLabel, {},
-                                         &std::pair<int, double>::second)
-                    ->first;
+    out.label =
+        std::ranges::max_element(byLabel, {}, &std::pair<int, double>::second)
+            ->first;
     if (out.score >= minScore)
       fused.push_back(out);
   }
@@ -409,14 +407,14 @@ phDetect(const std::vector<PhObjectDetector *> &detectors,
     bool part = false;
   };
   std::vector<View> views;
-  const float fx0 = std::clamp(std::min(plan.focusMin.x(), plan.focusMax.x()),
-                               0.0f, 1.0f);
-  const float fy0 = std::clamp(std::min(plan.focusMin.y(), plan.focusMax.y()),
-                               0.0f, 1.0f);
-  const float fx1 = std::clamp(std::max(plan.focusMin.x(), plan.focusMax.x()),
-                               0.0f, 1.0f);
-  const float fy1 = std::clamp(std::max(plan.focusMin.y(), plan.focusMax.y()),
-                               0.0f, 1.0f);
+  const float fx0 =
+      std::clamp(std::min(plan.focusMin.x(), plan.focusMax.x()), 0.0f, 1.0f);
+  const float fy0 =
+      std::clamp(std::min(plan.focusMin.y(), plan.focusMax.y()), 0.0f, 1.0f);
+  const float fx1 =
+      std::clamp(std::max(plan.focusMin.x(), plan.focusMax.x()), 0.0f, 1.0f);
+  const float fy1 =
+      std::clamp(std::max(plan.focusMin.y(), plan.focusMax.y()), 0.0f, 1.0f);
   const int px = static_cast<int>(std::floor(fx0 * W));
   const int py = static_cast<int>(std::floor(fy0 * H));
   const int pw = static_cast<int>(std::ceil(fx1 * W)) - px;
@@ -440,8 +438,8 @@ phDetect(const std::vector<PhObjectDetector *> &detectors,
 
   // YOLOX's own NMS only when the merge is NMS: a soft or a fused merge wants
   // every box.
-  const float ownOverlap = plan.merge == PhDetectionMerge::Nms ? plan.overlap
-                                                               : 1.01f;
+  const float ownOverlap =
+      plan.merge == PhDetectionMerge::Nms ? plan.overlap : 1.01f;
   std::vector<PhDetectionLook> looks;
   for (PhObjectDetector *detector : detectors) {
     if (!detector || !detector->isValid())
@@ -455,8 +453,8 @@ phDetect(const std::vector<PhObjectDetector *> &detectors,
       for (PhDetection d :
            detector->detect(*view.image, plan.minScore, ownOverlap)) {
         if (!plan.classes.empty() &&
-            std::ranges::find(plan.classes, std::string(phCocoLabel(
-                                                d.label))) ==
+            std::ranges::find(plan.classes,
+                              std::string(phCocoLabel(d.label))) ==
                 plan.classes.end())
           continue;
         if (view.mirror)
@@ -465,8 +463,7 @@ phDetect(const std::vector<PhObjectDetector *> &detectors,
           // Cut by an edge of the part that is not the picture's: the whole
           // picture's look has all of it.
           constexpr float kEdge = 2.0f;
-          if ((view.x > 0 && d.x <= kEdge) ||
-              (view.y > 0 && d.y <= kEdge) ||
+          if ((view.x > 0 && d.x <= kEdge) || (view.y > 0 && d.y <= kEdge) ||
               (view.x + view.width < W &&
                d.x + d.width >= view.width - kEdge) ||
               (view.y + view.height < H &&
@@ -587,10 +584,10 @@ std::vector<PhDetection> phDecodeDetrHead(const PhTensor &logits,
   const int64_t classes = logits.dim(2);
   const bool categories = classes > static_cast<int64_t>(kCoco.size());
   // A score at least minScore is a logit at least this.
-  const float least =
-      minScore <= 0.0f   ? -std::numeric_limits<float>::infinity()
-      : minScore >= 1.0f ? std::numeric_limits<float>::infinity()
-                         : std::log(minScore / (1.0f - minScore));
+  const float least = minScore <= 0.0f ? -std::numeric_limits<float>::infinity()
+                      : minScore >= 1.0f
+                          ? std::numeric_limits<float>::infinity()
+                          : std::log(minScore / (1.0f - minScore));
   // The first picture of the batch: the only one given.
   for (int64_t q = 0; q < queries; ++q) {
     const float *row = l + q * classes;
@@ -837,13 +834,12 @@ std::vector<PhDetection> PhObjectDetector::detect(const PhImage &picture,
     const int w = _impl->width, h = _impl->height;
     if (_impl->resize != PhDetectorResize::Letterbox)
       return phMattingInput(*rgb, w, h, false, values);
-    const float scale =
-        std::min(static_cast<float>(w) / rgb->width(),
-                 static_cast<float>(h) / rgb->height());
-    const int rw = std::clamp(
-        static_cast<int>(std::lround(rgb->width() * scale)), 1, w);
-    const int rh = std::clamp(
-        static_cast<int>(std::lround(rgb->height() * scale)), 1, h);
+    const float scale = std::min(static_cast<float>(w) / rgb->width(),
+                                 static_cast<float>(h) / rgb->height());
+    const int rw =
+        std::clamp(static_cast<int>(std::lround(rgb->width() * scale)), 1, w);
+    const int rh =
+        std::clamp(static_cast<int>(std::lround(rgb->height() * scale)), 1, h);
     auto inner = phMattingInput(*rgb, rw, rh, false, values);
     auto canvas = PhTensor::zeros({1, 3, h, w});
     if (!inner || !canvas)
@@ -854,8 +850,8 @@ std::vector<PhDetection> PhObjectDetector::detect(const PhImage &picture,
     const size_t innerPlane = static_cast<size_t>(rw) * rh;
     for (int c = 0; c < 3; ++c) {
       const float grey = 114.0f / 255.0f;
-      const float pad = _impl->imageNet ? (grey - kMean[c]) / kDeviation[c]
-                                        : grey;
+      const float pad =
+          _impl->imageNet ? (grey - kMean[c]) / kDeviation[c] : grey;
       float *out = canvas->floatData() + c * plane;
       std::fill(out, out + plane, pad);
       const float *in = inner->floatData() + c * innerPlane;
@@ -923,8 +919,7 @@ std::vector<PhDetection> PhObjectDetector::detect(const PhImage &picture,
     auto input = yoloxStretched(*rgb, _impl->size, sx, sy);
     if (!input)
       return {};
-    const PhTensorMap found =
-        _impl->session->run({{_impl->inputName, input}});
+    const PhTensorMap found = _impl->session->run({{_impl->inputName, input}});
     const auto it = found.find(_impl->outputName);
     if (it == found.end() || !it->second)
       return {};

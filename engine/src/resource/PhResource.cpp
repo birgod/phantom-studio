@@ -1,6 +1,8 @@
-#include "PhResource.hpp"
-#include "PhReflection.hpp"
-#include "PhResourceUses.hpp"
+#include "resource/PhResource.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "resource/PhResourceUses.hpp"
+
 #include <atomic>
 #include <mutex>
 

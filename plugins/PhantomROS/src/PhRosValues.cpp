@@ -1,5 +1,7 @@
 #include "PhRosValues.hpp"
+
 #include <cctype>
+
 #include <nlohmann/json.hpp>
 
 namespace {
@@ -153,8 +155,9 @@ bool assign(PhRosValue &value, const std::string &path, PhRosValue field,
       if (at->kind == Kind::Null)
         *at = PhRosValue::object();
       if (at->kind != Kind::Object) {
-        error = path + ": " + step.name + " is inside something that is not "
-                                          "a message";
+        error = path + ": " + step.name +
+                " is inside something that is not "
+                "a message";
         return false;
       }
       PhRosValue *next = nullptr;

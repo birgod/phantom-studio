@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhComponent2d.hpp"
-#include "PhDiagnostic.hpp"
-#include "PhVector.hpp"
+#include "core/PhDiagnostic.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/2d/PhComponent2d.hpp"
+
 #include <cstdint>
 #include <memory>
 #include <string>

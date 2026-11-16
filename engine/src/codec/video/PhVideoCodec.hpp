@@ -1,9 +1,9 @@
 #pragma once
 
-#include <PhApi.hpp>
+#include <core/PhImage.hpp>
+#include <reflection/PhApi.hpp>
+#include <video/PhVideoFrame.hpp>
 
-#include <PhImage.hpp>
-#include <PhVideoFrame.hpp>
 #include <cstdint>
 #include <memory>
 

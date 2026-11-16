@@ -1,11 +1,14 @@
 #include "PhLightGbmSession.hpp"
+
+#include <core/PhLog.hpp>
+#include <core/PhTensor.hpp>
+
 #include <LightGBM/c_api.h>
-#include <PhLog.hpp>
-#include <PhTensor.hpp>
 
 namespace {
 
-// Resolve (nrow, ncol) from a tensor shape: [rows, cols] or a single [cols] row.
+// Resolve (nrow, ncol) from a tensor shape: [rows, cols] or a single [cols]
+// row.
 bool resolveMatrix(const PhTensor &t, int32_t &nrow, int32_t &ncol) {
   if (t.rank() == 2) {
     nrow = static_cast<int32_t>(t.dim(0));

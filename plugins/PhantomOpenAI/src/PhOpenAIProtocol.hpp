@@ -1,7 +1,8 @@
 #pragma once
 
-#include <PhAiTypes.hpp>
-#include <PhSpeech.hpp>
+#include <ai/PhAiTypes.hpp>
+#include <ai/PhSpeech.hpp>
+
 #include <optional>
 #include <span>
 #include <string>

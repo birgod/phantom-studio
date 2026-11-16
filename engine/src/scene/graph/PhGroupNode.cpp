@@ -1,9 +1,11 @@
-#include "PhGroupNode.hpp"
-#include "PhGraphConnection.hpp"
-#include "PhGraphInterfaceNode.hpp"
-#include "PhGraphScene.hpp"
-#include "PhRandom.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/PhGroupNode.hpp"
+
+#include "math/PhRandom.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphConnection.hpp"
+#include "scene/graph/PhGraphInterfaceNode.hpp"
+#include "scene/graph/PhGraphScene.hpp"
+
 #include <algorithm>
 
 struct PhGroupNode::Impl {

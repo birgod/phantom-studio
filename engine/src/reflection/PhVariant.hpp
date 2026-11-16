@@ -1,6 +1,7 @@
 #pragma once
 
-#include "PhString.hpp"
+#include "core/PhString.hpp"
+
 #include <charconv>
 #include <compare>
 #include <cstdint>
@@ -49,11 +50,10 @@ concept PhVariantType = PhVariantBasicType<T> || PhVariantPointerType<T>;
 
 class PhVariant {
 public:
-  using Value =
-      std::variant<std::monostate, std::nullptr_t, bool, int8_t, int16_t,
-                   int32_t, int64_t, uint8_t, uint16_t, uint32_t, uint64_t,
-                   float, double, std::string, PhSharedPtrHolder,
-                   PhRawPtrHolder>;
+  using Value = std::variant<std::monostate, std::nullptr_t, bool, int8_t,
+                             int16_t, int32_t, int64_t, uint8_t, uint16_t,
+                             uint32_t, uint64_t, float, double, std::string,
+                             PhSharedPtrHolder, PhRawPtrHolder>;
 
   enum class ValueType : uint8_t {
     INVALID,
@@ -152,8 +152,8 @@ public:
   template <PhObjectType T> void setValue(const std::shared_ptr<T> &value);
   template <PhObjectType T> void setValue(std::shared_ptr<T> &&value);
 
-  const std::type_info &getTypeInfo() const;
-  std::type_index getTypeIndex() const;
+  PH_API const std::type_info &getTypeInfo() const;
+  PH_API std::type_index getTypeIndex() const;
   template <typename T> T getValue() const;
   template <PhObjectType T> std::shared_ptr<T> getAs() const;
 
@@ -168,29 +168,29 @@ public:
                               bool isConst = false);
   template <typename T> static PhVariant fromReference(T &ref);
 
-  bool toBool() const;
-  int8_t toInt8() const;
-  int16_t toInt16() const;
-  int32_t toInt32() const;
-  int64_t toInt64() const;
-  uint8_t toUInt8() const;
-  uint16_t toUInt16() const;
-  uint32_t toUInt32() const;
-  uint64_t toUInt64() const;
-  float toFloat() const;
-  double toDouble() const;
-  std::string toString() const;
+  PH_API bool toBool() const;
+  PH_API int8_t toInt8() const;
+  PH_API int16_t toInt16() const;
+  PH_API int32_t toInt32() const;
+  PH_API int64_t toInt64() const;
+  PH_API uint8_t toUInt8() const;
+  PH_API uint16_t toUInt16() const;
+  PH_API uint32_t toUInt32() const;
+  PH_API uint64_t toUInt64() const;
+  PH_API float toFloat() const;
+  PH_API double toDouble() const;
+  PH_API std::string toString() const;
   std::shared_ptr<void> getObjectRef() const;
   void *getRawPtr() const;
 
-  int64_t toInteger() const;
-  double toReal() const;
+  PH_API int64_t toInteger() const;
+  PH_API double toReal() const;
 
   constexpr ValueType getValueType() const noexcept;
 
   constexpr bool isValid() const noexcept;
   constexpr bool isNull() const noexcept;
-  bool canConvertTo(const std::type_info &type) const;
+  PH_API bool canConvertTo(const std::type_info &type) const;
   template <PhVariantType T> constexpr bool is() const noexcept;
   constexpr bool isBool() const noexcept;
   constexpr bool isInt8() const noexcept;
@@ -219,151 +219,170 @@ public:
   template <typename T> bool operator==(const T &other) const;
   bool operator==(std::nullptr_t) const;
 
-  PhVariant &operator+=(const PhVariant &other);
-  PhVariant &operator-=(const PhVariant &other);
-  PhVariant &operator*=(const PhVariant &other);
-  PhVariant &operator/=(const PhVariant &other);
-  PhVariant &operator++();
-  PhVariant operator++(int);
-  PhVariant &operator--();
-  PhVariant operator--(int);
+  PH_API PhVariant &operator+=(const PhVariant &other);
+  PH_API PhVariant &operator-=(const PhVariant &other);
+  PH_API PhVariant &operator*=(const PhVariant &other);
+  PH_API PhVariant &operator/=(const PhVariant &other);
+  PH_API PhVariant &operator++();
+  PH_API PhVariant operator++(int);
+  PH_API PhVariant &operator--();
+  PH_API PhVariant operator--(int);
 
-  friend PhVariant operator+(const PhVariant &lhs, const PhVariant &rhs);
-  friend PhVariant operator-(const PhVariant &lhs, const PhVariant &rhs);
-  friend PhVariant operator*(const PhVariant &lhs, const PhVariant &rhs);
-  friend PhVariant operator/(const PhVariant &lhs, const PhVariant &rhs);
-  friend auto operator<=>(const PhVariant &lhs, const PhVariant &rhs);
+  friend PH_API PhVariant operator+(const PhVariant &lhs, const PhVariant &rhs);
+  friend PH_API PhVariant operator-(const PhVariant &lhs, const PhVariant &rhs);
+  friend PH_API PhVariant operator*(const PhVariant &lhs, const PhVariant &rhs);
+  friend PH_API PhVariant operator/(const PhVariant &lhs, const PhVariant &rhs);
+  friend PH_API std::partial_ordering operator<=>(const PhVariant &lhs,
+                                                  const PhVariant &rhs);
 };
 
-inline PhVariant::PhVariant() : _value(std::monostate{}) {}
-inline PhVariant::PhVariant(std::nullptr_t) : _value(nullptr) {}
+inline PhVariant::PhVariant() = default;
+inline PhVariant::PhVariant(std::nullptr_t)
+    : _value(std::in_place_type<std::nullptr_t>, nullptr) {}
 
-inline PhVariant::PhVariant(bool value) : _value(value) {}
-inline PhVariant::PhVariant(int8_t value) : _value(value) {}
-inline PhVariant::PhVariant(int16_t value) : _value(value) {}
-inline PhVariant::PhVariant(int32_t value) : _value(value) {}
-inline PhVariant::PhVariant(int64_t value) : _value(value) {}
-inline PhVariant::PhVariant(uint8_t value) : _value(value) {}
-inline PhVariant::PhVariant(uint16_t value) : _value(value) {}
-inline PhVariant::PhVariant(uint32_t value) : _value(value) {}
-inline PhVariant::PhVariant(uint64_t value) : _value(value) {}
-inline PhVariant::PhVariant(float value) : _value(value) {}
-inline PhVariant::PhVariant(double value) : _value(value) {}
-inline PhVariant::PhVariant(const std::string &value) : _value(value) {}
-inline PhVariant::PhVariant(std::string &&value) : _value(std::move(value)) {}
-inline PhVariant::PhVariant(const char *value) : _value(std::string(value)) {}
+inline PhVariant::PhVariant(bool value)
+    : _value(std::in_place_type<bool>, value) {}
+inline PhVariant::PhVariant(int8_t value)
+    : _value(std::in_place_type<int8_t>, value) {}
+inline PhVariant::PhVariant(int16_t value)
+    : _value(std::in_place_type<int16_t>, value) {}
+inline PhVariant::PhVariant(int32_t value)
+    : _value(std::in_place_type<int32_t>, value) {}
+inline PhVariant::PhVariant(int64_t value)
+    : _value(std::in_place_type<int64_t>, value) {}
+inline PhVariant::PhVariant(uint8_t value)
+    : _value(std::in_place_type<uint8_t>, value) {}
+inline PhVariant::PhVariant(uint16_t value)
+    : _value(std::in_place_type<uint16_t>, value) {}
+inline PhVariant::PhVariant(uint32_t value)
+    : _value(std::in_place_type<uint32_t>, value) {}
+inline PhVariant::PhVariant(uint64_t value)
+    : _value(std::in_place_type<uint64_t>, value) {}
+inline PhVariant::PhVariant(float value)
+    : _value(std::in_place_type<float>, value) {}
+inline PhVariant::PhVariant(double value)
+    : _value(std::in_place_type<double>, value) {}
+inline PhVariant::PhVariant(const std::string &value)
+    : _value(std::in_place_type<std::string>, value) {}
+inline PhVariant::PhVariant(std::string &&value)
+    : _value(std::in_place_type<std::string>, std::move(value)) {}
+inline PhVariant::PhVariant(const char *value)
+    : _value(std::in_place_type<std::string>, value) {}
 
 template <typename T>
   requires(std::is_integral_v<T> && !PhVariantBasicType<T>)
 inline PhVariant::PhVariant(T value) {
   if constexpr (std::is_signed_v<T>) {
-    _value = static_cast<int64_t>(value);
+    _value.emplace<int64_t>(value);
   } else {
-    _value = static_cast<uint64_t>(value);
+    _value.emplace<uint64_t>(value);
   }
 }
 
 template <PhObjectType T>
 inline PhVariant::PhVariant(const std::shared_ptr<T> &value)
-    : _value(PhSharedPtrHolder{std::static_pointer_cast<void>(value),
+    : _value(std::in_place_type<PhSharedPtrHolder>,
+             PhSharedPtrHolder{std::static_pointer_cast<void>(value),
                                value ? &typeid(*value) : &typeid(T)}) {}
 
 template <PhObjectType T>
 inline PhVariant::PhVariant(std::shared_ptr<T> &&value) {
   const std::type_info *typeInfo = value ? &typeid(*value) : &typeid(T);
-  _value = PhSharedPtrHolder{std::static_pointer_cast<void>(std::move(value)),
-                             typeInfo};
+  _value.emplace<PhSharedPtrHolder>(PhSharedPtrHolder{
+      std::static_pointer_cast<void>(std::move(value)), typeInfo});
 }
 
 template <PhObjectType T> inline PhVariant::PhVariant(T *value) {
   if constexpr (std::is_void_v<T>) {
-    _value = PhRawPtrHolder{value, &typeid(void), false};
+    _value.emplace<PhRawPtrHolder>(PhRawPtrHolder{value, &typeid(void), false});
   } else {
-    _value = PhRawPtrHolder{value, value ? &typeid(*value) : &typeid(T), false};
+    _value.emplace<PhRawPtrHolder>(
+        PhRawPtrHolder{value, value ? &typeid(*value) : &typeid(T), false});
   }
 }
 
 template <PhObjectType T> inline PhVariant::PhVariant(const T *value) {
   if constexpr (std::is_void_v<T>) {
-    _value = PhRawPtrHolder{const_cast<T *>(value), &typeid(void), true};
+    _value.emplace<PhRawPtrHolder>(
+        PhRawPtrHolder{const_cast<T *>(value), &typeid(void), true});
   } else {
-    _value = PhRawPtrHolder{const_cast<T *>(value),
-                            value ? &typeid(*value) : &typeid(T), true};
+    _value.emplace<PhRawPtrHolder>(PhRawPtrHolder{
+        const_cast<T *>(value), value ? &typeid(*value) : &typeid(T), true});
   }
 }
 
 inline PhVariant &PhVariant::operator=(bool value) {
-  _value = value;
+  _value.emplace<bool>(value);
   markDirty();
   return *this;
 }
 inline PhVariant &PhVariant::operator=(int8_t value) {
-  _value = value;
+  _value.emplace<int8_t>(value);
   markDirty();
   return *this;
 }
 inline PhVariant &PhVariant::operator=(int16_t value) {
-  _value = value;
+  _value.emplace<int16_t>(value);
   markDirty();
   return *this;
 }
 inline PhVariant &PhVariant::operator=(int32_t value) {
-  _value = value;
+  _value.emplace<int32_t>(value);
   markDirty();
   return *this;
 }
 inline PhVariant &PhVariant::operator=(int64_t value) {
-  _value = value;
+  _value.emplace<int64_t>(value);
   markDirty();
   return *this;
 }
 inline PhVariant &PhVariant::operator=(uint8_t value) {
-  _value = value;
+  _value.emplace<uint8_t>(value);
   markDirty();
   return *this;
 }
 inline PhVariant &PhVariant::operator=(uint16_t value) {
-  _value = value;
+  _value.emplace<uint16_t>(value);
   markDirty();
   return *this;
 }
 inline PhVariant &PhVariant::operator=(uint32_t value) {
-  _value = value;
+  _value.emplace<uint32_t>(value);
   markDirty();
   return *this;
 }
 inline PhVariant &PhVariant::operator=(uint64_t value) {
-  _value = value;
+  _value.emplace<uint64_t>(value);
   markDirty();
   return *this;
 }
 inline PhVariant &PhVariant::operator=(float value) {
-  _value = value;
+  _value.emplace<float>(value);
   markDirty();
   return *this;
 }
 inline PhVariant &PhVariant::operator=(double value) {
-  _value = value;
+  _value.emplace<double>(value);
   markDirty();
   return *this;
 }
 inline PhVariant &PhVariant::operator=(const std::string &value) {
-  _value = value;
+  _value.emplace<std::string>(value);
   markDirty();
   return *this;
 }
 inline PhVariant &PhVariant::operator=(std::string &&value) {
-  _value = std::move(value);
+  _value.emplace<std::string>(std::move(value));
   markDirty();
   return *this;
 }
 inline PhVariant &PhVariant::operator=(const char *value) {
-  _value = std::string(value);
+  _value.emplace<std::string>(value);
   markDirty();
   return *this;
 }
 inline PhVariant &PhVariant::operator=(std::nullptr_t) {
-  _value = nullptr;
+  _value.emplace<std::nullptr_t>(nullptr);
   markDirty();
   return *this;
 }
@@ -372,9 +391,9 @@ template <typename T>
   requires(std::is_integral_v<T> && !PhVariantBasicType<T>)
 inline PhVariant &PhVariant::operator=(T value) {
   if constexpr (std::is_signed_v<T>) {
-    _value = static_cast<int64_t>(value);
+    _value.emplace<int64_t>(value);
   } else {
-    _value = static_cast<uint64_t>(value);
+    _value.emplace<uint64_t>(value);
   }
   markDirty();
   return *this;
@@ -382,8 +401,9 @@ inline PhVariant &PhVariant::operator=(T value) {
 
 template <PhObjectType T>
 inline PhVariant &PhVariant::operator=(const std::shared_ptr<T> &value) {
-  _value = PhSharedPtrHolder{std::static_pointer_cast<void>(value),
-                             value ? &typeid(*value) : &typeid(T)};
+  _value.emplace<PhSharedPtrHolder>(
+      PhSharedPtrHolder{std::static_pointer_cast<void>(value),
+                        value ? &typeid(*value) : &typeid(T)});
   markDirty();
   return *this;
 }
@@ -391,8 +411,8 @@ inline PhVariant &PhVariant::operator=(const std::shared_ptr<T> &value) {
 template <PhObjectType T>
 inline PhVariant &PhVariant::operator=(std::shared_ptr<T> &&value) {
   const std::type_info *typeInfo = value ? &typeid(*value) : &typeid(T);
-  _value = PhSharedPtrHolder{std::static_pointer_cast<void>(std::move(value)),
-                             typeInfo};
+  _value.emplace<PhSharedPtrHolder>(PhSharedPtrHolder{
+      std::static_pointer_cast<void>(std::move(value)), typeInfo});
   markDirty();
   return *this;
 }
@@ -427,27 +447,6 @@ inline void PhVariant::setValue(const std::shared_ptr<T> &value) {
 template <PhObjectType T>
 inline void PhVariant::setValue(std::shared_ptr<T> &&value) {
   *this = std::move(value);
-}
-
-inline const std::type_info &PhVariant::getTypeInfo() const {
-  return std::visit(
-      [](auto &&arg) -> const std::type_info & {
-        using T = std::decay_t<decltype(arg)>;
-        if constexpr (std::is_same_v<T, PhSharedPtrHolder> ||
-                      std::is_same_v<T, PhRawPtrHolder>) {
-          if (arg.type_info) {
-            return *arg.type_info;
-          }
-          return typeid(void);
-        } else {
-          return typeid(T);
-        }
-      },
-      _value);
-}
-
-inline std::type_index PhVariant::getTypeIndex() const {
-  return std::type_index(getTypeInfo());
 }
 
 template <typename T> inline T PhVariant::getValue() const {
@@ -557,28 +556,30 @@ template <typename T> inline T &PhVariant::getReference() {
 inline PhVariant PhVariant::fromSharedPtr(const std::shared_ptr<void> &ptr,
                                           const std::type_info *typeInfo) {
   PhVariant result;
-  result._value = PhSharedPtrHolder{ptr, typeInfo};
+  result._value.emplace<PhSharedPtrHolder>(PhSharedPtrHolder{ptr, typeInfo});
   return result;
 }
 
 inline PhVariant PhVariant::fromSharedPtr(std::shared_ptr<void> &&ptr,
                                           const std::type_info *typeInfo) {
   PhVariant result;
-  result._value = PhSharedPtrHolder{std::move(ptr), typeInfo};
+  result._value.emplace<PhSharedPtrHolder>(
+      PhSharedPtrHolder{std::move(ptr), typeInfo});
   return result;
 }
 
 inline PhVariant
 PhVariant::fromRawPtr(void *ptr, const std::type_info *typeInfo, bool isConst) {
   PhVariant result;
-  result._value = PhRawPtrHolder{ptr, typeInfo, isConst};
+  result._value.emplace<PhRawPtrHolder>(PhRawPtrHolder{ptr, typeInfo, isConst});
   return result;
 }
 
 template <typename T> inline PhVariant PhVariant::fromReference(T &ref) {
   PhVariant result;
   void *ptr = const_cast<std::remove_const_t<T> *>(&ref);
-  result._value = PhRawPtrHolder{ptr, &typeid(T), std::is_const_v<T>};
+  result._value.emplace<PhRawPtrHolder>(
+      PhRawPtrHolder{ptr, &typeid(T), std::is_const_v<T>});
   return result;
 }
 
@@ -590,81 +591,6 @@ template <PhObjectType T> inline bool PhVariant::holdsType() const {
           return arg.type_info && (*arg.type_info == typeid(T));
         }
         return false;
-      },
-      _value);
-}
-
-inline bool PhVariant::toBool() const { return getValue<bool>(); }
-inline int8_t PhVariant::toInt8() const { return getValue<int8_t>(); }
-inline int16_t PhVariant::toInt16() const { return getValue<int16_t>(); }
-inline int32_t PhVariant::toInt32() const { return getValue<int32_t>(); }
-inline int64_t PhVariant::toInt64() const { return getValue<int64_t>(); }
-inline uint8_t PhVariant::toUInt8() const { return getValue<uint8_t>(); }
-inline uint16_t PhVariant::toUInt16() const { return getValue<uint16_t>(); }
-inline uint32_t PhVariant::toUInt32() const { return getValue<uint32_t>(); }
-inline uint64_t PhVariant::toUInt64() const { return getValue<uint64_t>(); }
-inline float PhVariant::toFloat() const { return getValue<float>(); }
-inline double PhVariant::toDouble() const { return getValue<double>(); }
-
-inline int64_t PhVariant::toInteger() const {
-  if (!isValid() || isNull()) {
-    return 0;
-  }
-  return std::visit(
-      [](auto &&arg) -> int64_t {
-        using T = std::decay_t<decltype(arg)>;
-        if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
-          return static_cast<int64_t>(arg);
-        } else if constexpr (std::is_same_v<T, std::string>) {
-          int64_t result = 0;
-          const auto last = arg.data() + arg.size();
-          auto res = std::from_chars(arg.data(), last, result);
-          return res.ec == std::errc() ? result : 0;
-        }
-        return 0;
-      },
-      _value);
-}
-
-inline double PhVariant::toReal() const {
-  if (!isValid() || isNull()) {
-    return 0.0;
-  }
-  return std::visit(
-      [](auto &&arg) -> double {
-        using T = std::decay_t<decltype(arg)>;
-        if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
-          return static_cast<double>(arg);
-        } else if constexpr (std::is_same_v<T, std::string>) {
-          double result = 0.0;
-          PhString::parseDouble(arg, result);
-          return result;
-        }
-        return 0.0;
-      },
-      _value);
-}
-
-inline std::string PhVariant::toString() const {
-  return std::visit(
-      [](auto &&arg) -> std::string {
-        using T = std::decay_t<decltype(arg)>;
-        if constexpr (std::is_same_v<T, std::monostate>) {
-          return "[invalid]";
-        } else if constexpr (std::is_same_v<T, std::nullptr_t>) {
-          return "[null]";
-        } else if constexpr (std::is_same_v<T, bool>) {
-          return arg ? "true" : "false";
-        } else if constexpr (std::is_same_v<T, std::string>) {
-          return arg;
-        } else if constexpr (std::is_same_v<T, PhSharedPtrHolder>) {
-          return arg.ptr ? std::format("[object @ {}]", arg.ptr.get())
-                         : "[null]";
-        } else if constexpr (std::is_same_v<T, PhRawPtrHolder>) {
-          return arg.ptr ? std::format("[raw ref @ {}]", arg.ptr) : "[null]";
-        } else {
-          return std::to_string(arg);
-        }
       },
       _value);
 }
@@ -690,40 +616,6 @@ constexpr bool PhVariant::isValid() const noexcept {
 }
 constexpr bool PhVariant::isNull() const noexcept {
   return getValueType() == ValueType::NULLPTR;
-}
-
-inline bool PhVariant::canConvertTo(const std::type_info &type) const {
-  if (!isValid())
-    return false;
-  if (type == typeid(PhVariant))
-    return true;
-  if (getTypeInfo() == type)
-    return true;
-
-  const bool targetNumeric =
-      type == typeid(int8_t) || type == typeid(int16_t) ||
-      type == typeid(int32_t) || type == typeid(int64_t) ||
-      type == typeid(uint8_t) || type == typeid(uint16_t) ||
-      type == typeid(uint32_t) || type == typeid(uint64_t) ||
-      type == typeid(size_t) || type == typeid(float) || type == typeid(double);
-  if (!targetNumeric)
-    return false;
-
-  switch (getValueType()) {
-  case ValueType::INT8:
-  case ValueType::INT16:
-  case ValueType::INT32:
-  case ValueType::INT64:
-  case ValueType::UINT8:
-  case ValueType::UINT16:
-  case ValueType::UINT32:
-  case ValueType::UINT64:
-  case ValueType::FLOAT:
-  case ValueType::DOUBLE:
-    return true;
-  default:
-    return false;
-  }
 }
 
 template <PhVariantType T> constexpr bool PhVariant::is() const noexcept {
@@ -807,136 +699,5 @@ template <typename T> inline bool PhVariant::operator==(const T &other) const {
 
 inline bool PhVariant::operator==(std::nullptr_t) const { return isNull(); }
 
-inline PhVariant &PhVariant::operator+=(const PhVariant &other) {
-  return *this = *this + other;
-}
-inline PhVariant &PhVariant::operator-=(const PhVariant &other) {
-  return *this = *this - other;
-}
-inline PhVariant &PhVariant::operator*=(const PhVariant &other) {
-  return *this = *this * other;
-}
-inline PhVariant &PhVariant::operator/=(const PhVariant &other) {
-  return *this = *this / other;
-}
-inline PhVariant &PhVariant::operator++() { return *this += 1; }
-inline PhVariant PhVariant::operator++(int) {
-  PhVariant temp = *this;
-  ++(*this);
-  return temp;
-}
-inline PhVariant &PhVariant::operator--() { return *this -= 1; }
-inline PhVariant PhVariant::operator--(int) {
-  PhVariant temp = *this;
-  --(*this);
-  return temp;
-}
-
-inline auto operator<=>(const PhVariant &lhs, const PhVariant &rhs) {
-  return std::visit(
-      [](auto &&a, auto &&b) -> std::partial_ordering {
-        using T1 = std::decay_t<decltype(a)>;
-        using T2 = std::decay_t<decltype(b)>;
-        if constexpr (std::is_same_v<T1, std::monostate> ||
-                      std::is_same_v<T2, std::monostate>) {
-          if (std::is_same_v<T1, T2>)
-            return std::partial_ordering::equivalent;
-          return std::partial_ordering::unordered;
-        }
-        if constexpr (std::is_same_v<T1, std::nullptr_t> ||
-                      std::is_same_v<T2, std::nullptr_t>) {
-          if (std::is_same_v<T1, T2>)
-            return std::partial_ordering::equivalent;
-          return std::partial_ordering::unordered;
-        } else if constexpr (std::is_arithmetic_v<T1> &&
-                             std::is_arithmetic_v<T2>) {
-          double val1 = static_cast<double>(a);
-          double val2 = static_cast<double>(b);
-          return val1 <=> val2;
-        } else if constexpr (std::is_same_v<T1, T2>) {
-          if constexpr (requires { a <=> b; }) {
-            return a <=> b;
-          }
-        }
-        return std::partial_ordering::unordered;
-      },
-      lhs._value, rhs._value);
-}
-
-inline bool operator==(const PhVariant &lhs, const PhVariant &rhs) {
-  return (lhs <=> rhs) == 0;
-}
-
-inline PhVariant operator+(const PhVariant &lhs, const PhVariant &rhs) {
-  return std::visit(
-      [&](auto &&a, auto &&b) -> PhVariant {
-        if (!lhs.isValid() || !rhs.isValid() || lhs.isNull() || rhs.isNull()) {
-          throw std::runtime_error(
-              "Invalid types for addition (one is invalid or null)");
-        }
-        if constexpr (std::is_same_v<std::decay_t<decltype(a)>, std::string> ||
-                      std::is_same_v<std::decay_t<decltype(b)>, std::string>) {
-          return PhVariant(lhs.toString() + rhs.toString());
-        } else if constexpr (std::is_arithmetic_v<std::decay_t<decltype(a)>> &&
-                             std::is_arithmetic_v<std::decay_t<decltype(b)>>) {
-          return PhVariant(static_cast<double>(a) + static_cast<double>(b));
-        }
-        throw std::runtime_error("Invalid types for addition");
-      },
-      lhs._value, rhs._value);
-}
-
-inline PhVariant operator-(const PhVariant &lhs, const PhVariant &rhs) {
-  return std::visit(
-      [&](auto &&a, auto &&b) -> PhVariant {
-        if (!lhs.isValid() || !rhs.isValid() || lhs.isNull() || rhs.isNull()) {
-          throw std::runtime_error(
-              "Invalid types for subtraction (one is invalid or null)");
-        }
-        if constexpr (std::is_arithmetic_v<std::decay_t<decltype(a)>> &&
-                      std::is_arithmetic_v<std::decay_t<decltype(b)>>) {
-          return PhVariant(static_cast<double>(a) - static_cast<double>(b));
-        }
-        throw std::runtime_error("Invalid types for subtraction");
-      },
-      lhs._value, rhs._value);
-}
-
-inline PhVariant operator*(const PhVariant &lhs, const PhVariant &rhs) {
-  return std::visit(
-      [&](auto &&a, auto &&b) -> PhVariant {
-        if (!lhs.isValid() || !rhs.isValid() || lhs.isNull() || rhs.isNull()) {
-          throw std::runtime_error(
-              "Invalid types for multiplication (one is invalid or null)");
-        }
-        if constexpr (std::is_arithmetic_v<std::decay_t<decltype(a)>> &&
-                      std::is_arithmetic_v<std::decay_t<decltype(b)>>) {
-          return PhVariant(static_cast<double>(a) * static_cast<double>(b));
-        }
-        throw std::runtime_error("Invalid types for multiplication");
-      },
-      lhs._value, rhs._value);
-}
-
-inline PhVariant operator/(const PhVariant &lhs, const PhVariant &rhs) {
-  return std::visit(
-      [&](auto &&a, auto &&b) -> PhVariant {
-        if (!lhs.isValid() || !rhs.isValid() || lhs.isNull() || rhs.isNull()) {
-          throw std::runtime_error(
-              "Invalid types for division (one is invalid or null)");
-        }
-        if constexpr (std::is_arithmetic_v<std::decay_t<decltype(a)>> &&
-                      std::is_arithmetic_v<std::decay_t<decltype(b)>>) {
-          if (static_cast<double>(b) == 0.0)
-            throw std::runtime_error("Division by zero");
-          return PhVariant(static_cast<double>(a) / static_cast<double>(b));
-        }
-        throw std::runtime_error("Invalid types for division");
-      },
-      lhs._value, rhs._value);
-}
-
-inline std::ostream &operator<<(std::ostream &os, const PhVariant &prop) {
-  os << prop.toString();
-  return os;
-}
+PH_API bool operator==(const PhVariant &lhs, const PhVariant &rhs);
+PH_API std::ostream &operator<<(std::ostream &os, const PhVariant &prop);

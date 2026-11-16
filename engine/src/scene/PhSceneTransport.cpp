@@ -1,11 +1,12 @@
-#include "PhSceneTransport.hpp"
-#include "PhComponent3d.hpp"
-#include "PhLayer.hpp"
-#include "PhLayerComponent.hpp"
-#include "PhNode3d.hpp"
-#include "PhObjectRegistry.hpp"
-#include "PhScene.hpp"
-#include "PhTransportProvider.hpp"
+#include "scene/PhSceneTransport.hpp"
+
+#include "core/PhObjectRegistry.hpp"
+#include "core/PhTransportProvider.hpp"
+#include "scene/3d/PhComponent3d.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/PhScene.hpp"
+#include "scene/composite/PhLayer.hpp"
+#include "scene/composite/PhLayerComponent.hpp"
 
 PhTransport *phFindTransport(PhObject *object) {
   PhTransportProvider *provider = dynamic_cast<PhTransportProvider *>(object);

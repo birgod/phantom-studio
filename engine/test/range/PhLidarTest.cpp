@@ -1,13 +1,15 @@
-#include <PhLidarResource.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <resource/device/PhLidarResource.hpp>
+
 #include <atomic>
 #include <chrono>
 #include <functional>
-#include <gtest/gtest.h>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 

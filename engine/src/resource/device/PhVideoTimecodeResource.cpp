@@ -1,10 +1,12 @@
-#include "PhVideoTimecodeResource.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhLog.hpp"
-#include "PhMediaPlayback.hpp"
-#include "PhReflection.hpp"
-#include "PhThread.hpp"
-#include "PhVideoFrame.hpp"
+#include "resource/device/PhVideoTimecodeResource.hpp"
+
+#include "core/PhFrameStamp.hpp"
+#include "core/PhLog.hpp"
+#include "media/PhMediaPlayback.hpp"
+#include "os/PhThread.hpp"
+#include "reflection/PhReflection.hpp"
+#include "video/PhVideoFrame.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>

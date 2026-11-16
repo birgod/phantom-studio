@@ -1,9 +1,11 @@
 #include "PhSyphonSurface.hpp"
-#include <CoreVideo/CoreVideo.h>
+
 #include <PhEngine.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhLog.hpp>
+#include <core/PhLog.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+
+#include <CoreVideo/CoreVideo.h>
 
 namespace {
 

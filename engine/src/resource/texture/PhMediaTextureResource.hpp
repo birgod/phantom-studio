@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhRef.hpp"
-#include "PhTextureResource.hpp"
-#include "PhTransportProvider.hpp"
+#include "core/PhRef.hpp"
+#include "core/PhTransportProvider.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/texture/PhTextureResource.hpp"
+
 #include <memory>
 #include <string>
 

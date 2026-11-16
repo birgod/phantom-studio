@@ -1,10 +1,11 @@
 #pragma once
 
-#include <PhCameraIntrinsics.hpp>
-#include <PhMatrix.hpp>
-#include <PhQuaternion.hpp>
-#include <PhTransform.hpp>
-#include <PhVector.hpp>
+#include <math/PhCameraIntrinsics.hpp>
+#include <math/PhMatrix.hpp>
+#include <math/PhQuaternion.hpp>
+#include <math/PhTransform.hpp>
+#include <math/PhVector.hpp>
+
 #include <openxr/openxr.h>
 
 // OpenXR's space is right-handed: +x right, +y up, -z ahead. Phantom's is its

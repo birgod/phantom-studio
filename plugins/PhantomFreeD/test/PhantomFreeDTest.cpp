@@ -1,16 +1,18 @@
+#include <network/PhNetworkServer.hpp>
+#include <network/PhUdpSocket.hpp>
+#include <resource/calibration/PhLensResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhTrackedLensComponent3d.hpp>
+#include <scene/3d/components/PhTrackedPoseComponent3d.hpp>
+#include <serial/PhSerialServer.hpp>
 #include "PhFreeD.hpp"
 #include "PhFreeDReceiverResource.hpp"
 #include "PhFreeDSenderComponent3d.hpp"
-#include <PhCameraComponent3d.hpp>
-#include <PhLensResource.hpp>
-#include <PhNetworkServer.hpp>
-#include <PhNode3d.hpp>
-#include <PhSerialServer.hpp>
-#include <PhTrackedLensComponent3d.hpp>
-#include <PhTrackedPoseComponent3d.hpp>
-#include <PhUdpSocket.hpp>
+
 #include <chrono>
 #include <cmath>
+
 #include <gtest/gtest.h>
 #ifndef _WIN32
 #include <fcntl.h>

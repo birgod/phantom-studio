@@ -1,7 +1,9 @@
-#include "PhTimelinePlayer.hpp"
-#include "PhScene.hpp"
-#include "PhSceneTransport.hpp"
-#include "PhVariant.hpp"
+#include "animation/PhTimelinePlayer.hpp"
+
+#include "reflection/PhVariant.hpp"
+#include "scene/PhScene.hpp"
+#include "scene/PhSceneTransport.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <utility>

@@ -1,7 +1,9 @@
-#include "PhShadowCatcherMaterial3dResource.hpp"
-#include "PhByteArray.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhReflection.hpp"
+#include "resource/3d/PhShadowCatcherMaterial3dResource.hpp"
+
+#include "core/PhByteArray.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cmath>
 

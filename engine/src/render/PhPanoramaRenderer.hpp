@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhColor.hpp"
-#include "PhEnvironmentMap.hpp"
+#include "core/PhColor.hpp"
+#include "reflection/PhApi.hpp"
+#include "render/PhEnvironmentMap.hpp"
+
 #include <cstdint>
 #include <memory>
 

@@ -1,10 +1,10 @@
 #pragma once
 
-#include <ntv2enums.h>
-
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+
+#include <ntv2enums.h>
 
 // Converts the compositor's BGRA8 download into an AJA YCbCr frame buffer.
 // Scratch storage is retained so the output thread does not allocate per frame.

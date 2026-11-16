@@ -1,14 +1,16 @@
-#include "PhSceneCompositePreviewProvider.hpp"
-#include "PhAssetServer.hpp"
+#include "asset/preview/PhSceneCompositePreviewProvider.hpp"
+
 #include "PhEngine.hpp"
-#include "PhImage.hpp"
-#include "PhLayer.hpp"
-#include "PhSceneComposite.hpp"
-#include "PhSceneCompositeArchive.hpp"
-#include "PhSceneCompositeRenderer.hpp"
-#include "PhSceneRuntime.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
+#include "asset/PhAssetServer.hpp"
+#include "core/PhImage.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "scene/PhSceneRuntime.hpp"
+#include "scene/composite/PhLayer.hpp"
+#include "scene/composite/PhSceneComposite.hpp"
+#include "scene/composite/PhSceneCompositeArchive.hpp"
+#include "scene/composite/PhSceneCompositeRenderer.hpp"
+
 #include <algorithm>
 #include <cstring>
 #include <mutex>

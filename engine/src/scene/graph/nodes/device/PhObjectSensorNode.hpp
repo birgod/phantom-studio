@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhSensorNode.hpp"
-#include "PhTrackedObjects.hpp"
+#include "device/sensor/PhTrackedObjects.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/nodes/device/PhSensorNode.hpp"
+
 #include <memory>
 
 // What an Object Tracker or a Point Cloud Tracker follows. `objects` is a

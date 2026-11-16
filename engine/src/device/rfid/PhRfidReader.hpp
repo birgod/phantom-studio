@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhRfid.hpp"
+#include "device/rfid/PhRfid.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <chrono>
 #include <string>
 

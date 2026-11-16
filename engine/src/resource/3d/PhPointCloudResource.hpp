@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhPointCloud.hpp"
-#include "PhResource.hpp"
+#include "core/PhPointCloud.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/PhResource.hpp"
+
 #include <memory>
 #include <string>
 

@@ -1,9 +1,12 @@
 #include "PhDdsNodes.hpp"
+
+#include <core/PhFrameStamp.hpp>
+#include <reflection/PhReflection.hpp>
+#include <scene/graph/PhGraphPort.hpp>
 #include "PhDdsJson.hpp"
-#include <PhFrameStamp.hpp>
-#include <PhGraphPort.hpp>
-#include <PhReflection.hpp>
+
 #include <algorithm>
+
 #include <fastdds/dds/xtypes/dynamic_types/DynamicDataFactory.hpp>
 
 using eprosima::fastdds::dds::ByteSeq;

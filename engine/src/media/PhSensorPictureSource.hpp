@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhMediaSource.hpp"
+#include "media/PhMediaSource.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <memory>
 #include <string>
 

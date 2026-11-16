@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhGraphNode.hpp>
+#include <scene/graph/PhGraphNode.hpp>
+
 #include <memory>
 
 // Point cloud -> one point per occupied voxel of side `leafSize` metres, at the

@@ -1,16 +1,19 @@
 #include "PhHapCodec.hpp"
+
+#include <core/PhLog.hpp>
+#include <os/PhThread.hpp>
+#include <reflection/PhReflection.hpp>
+#include <video/PhVideoFramePool.hpp>
 #include "PhHapFormat.hpp"
-#include <PhLog.hpp>
-#include <PhReflection.hpp>
-#include <PhThread.hpp>
-#include <PhVideoFramePool.hpp>
+
 #include <condition_variable>
 #include <cstring>
-#include <hap.h>
 #include <mutex>
 #include <stop_token>
 #include <thread>
 #include <vector>
+
+#include <hap.h>
 
 namespace {
 

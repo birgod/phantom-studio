@@ -1,7 +1,9 @@
 #include "PhPn532.hpp"
+
 #include <deque>
-#include <gtest/gtest.h>
 #include <string>
+
+#include <gtest/gtest.h>
 
 // The PN532's framing and command sequence, tested against a scripted chip.
 // Both halves are worth pinning: the frames are a published format with known

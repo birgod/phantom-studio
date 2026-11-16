@@ -1,9 +1,12 @@
-#include "PhScanReconstruction.hpp"
-#include "PhMesh3d.hpp"
-#include <Eigen/Dense>
+#include "calibration/PhScanReconstruction.hpp"
+
+#include "core/PhMesh3d.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
+
+#include <Eigen/Dense>
 
 namespace {
 

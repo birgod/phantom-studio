@@ -1,6 +1,7 @@
 #pragma once
 
-#include "PhEditorSession.hpp"
+#include "common/PhEditorSession.hpp"
+
 #include <string>
 
 // Reads and writes the per-project session file. Hand-written rather than

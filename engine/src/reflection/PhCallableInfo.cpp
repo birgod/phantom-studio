@@ -1,8 +1,10 @@
-#include "PhCallableInfo.hpp"
-#include "PhTypeChain.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
-#include "PhVariant.hpp"
+#include "reflection/PhCallableInfo.hpp"
+
+#include "reflection/PhTypeChain.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "reflection/PhVariant.hpp"
+
 #include <utility>
 
 struct PhCallableInfo::Impl {

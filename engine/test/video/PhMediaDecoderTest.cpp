@@ -1,7 +1,10 @@
-#include "PhMediaDecoder.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
+#include "media/PhMediaDecoder.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+
 #include <cstdlib>
+
 #include <gtest/gtest.h>
 
 // Decoding a real file needs one, and which decoder the platform picks for it

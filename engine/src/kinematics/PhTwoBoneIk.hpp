@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhQuaternion.hpp"
-#include "PhVector.hpp"
+#include "math/PhQuaternion.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <optional>
 
 // A two-bone limb -- shoulder `a`, elbow `b`, hand `c` (or hip, knee, ankle)

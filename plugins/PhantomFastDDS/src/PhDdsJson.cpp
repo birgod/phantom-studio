@@ -1,14 +1,16 @@
 #include "PhDdsJson.hpp"
+
 #include <cmath>
 #include <cstdlib>
+#include <sstream>
+#include <variant>
+#include <vector>
+
 #include <fastdds/dds/xtypes/dynamic_types/DynamicDataFactory.hpp>
 #include <fastdds/dds/xtypes/dynamic_types/DynamicTypeMember.hpp>
 #include <fastdds/dds/xtypes/dynamic_types/MemberDescriptor.hpp>
 #include <fastdds/dds/xtypes/dynamic_types/TypeDescriptor.hpp>
 #include <fastdds/dds/xtypes/utils.hpp>
-#include <sstream>
-#include <variant>
-#include <vector>
 
 using namespace eprosima::fastdds::dds;
 

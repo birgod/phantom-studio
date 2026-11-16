@@ -1,33 +1,36 @@
 // Mesa's Vulkan decides whether the compositor is on its GPU by comparing the
-// main device of the compositor's dma-buf feedback with the GPU's own DRM nodes.
-// On a Raspberry Pi the compositor names the display's node (vc4), and the GPU
-// (v3d) is a device of its own, so every swapchain there is taken for one across
-// GPUs: LINEAR buffers, a copy of each frame into them, and a compositor that
-// copies them back to draw them. The driver can present on the display's node
-// all the same, but the Wayland path does not ask it (Mesa 26.2).
+// main device of the compositor's dma-buf feedback with the GPU's own DRM
+// nodes. On a Raspberry Pi the compositor names the display's node (vc4), and
+// the GPU (v3d) is a device of its own, so every swapchain there is taken for
+// one across GPUs: LINEAR buffers, a copy of each frame into them, and a
+// compositor that copies them back to draw them. The driver can present on the
+// display's node all the same, but the Wayland path does not ask it
+// (Mesa 26.2).
 //
-// Vulkan offers no way to say otherwise, so the feedback is corrected on its way
-// to Mesa. Mesa calls wl_proxy_add_listener by name, and this library comes first
-// in the lookup: before the engine, which carries a libwayland-client of its own
-// (SDL's), and before the system's. All other listeners go through untouched.
-// PH_WAYLAND_MAIN_DEVICE=0 leaves the feedback alone, for telling a fault here
-// from one in what is drawn.
+// Vulkan offers no way to say otherwise, so the feedback is corrected on its
+// way to Mesa. Mesa calls wl_proxy_add_listener by name, and this library comes
+// first in the lookup: before the engine, which carries a libwayland-client of
+// its own (SDL's), and before the system's. All other listeners go through
+// untouched. PH_WAYLAND_MAIN_DEVICE=0 leaves the feedback alone, for telling a
+// fault here from one in what is drawn.
 #if defined(__linux__)
 
-#include "PhLog.hpp"
+#include "core/PhLog.hpp"
+
 #include <atomic>
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
-#include <dlfcn.h>
 #include <filesystem>
 #include <format>
 #include <mutex>
 #include <string>
+#include <unordered_map>
+
+#include <dlfcn.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
 #include <sys/types.h>
-#include <unordered_map>
 
 namespace {
 
@@ -85,7 +88,8 @@ std::string driverAt(const std::filesystem::path &device) {
   return error ? std::string() : driver.filename().string();
 }
 
-// The GPU's render node when `device` is a Raspberry Pi's display, else `device`.
+// The GPU's render node when `device` is a Raspberry Pi's display, else
+// `device`.
 dev_t gpuBehind(dev_t device) {
   const std::string display =
       std::format("/sys/dev/char/{}:{}/device", major(device), minor(device));
@@ -96,7 +100,8 @@ dev_t gpuBehind(dev_t device) {
   for (const auto &entry :
        std::filesystem::directory_iterator("/sys/class/drm", error)) {
     const std::string name = entry.path().filename().string();
-    if (!name.starts_with("renderD") || driverAt(entry.path() / "device") != "v3d")
+    if (!name.starts_with("renderD") ||
+        driverAt(entry.path() / "device") != "v3d")
       continue;
     struct stat node{};
     if (stat(("/dev/dri/" + name).c_str(), &node) != 0)

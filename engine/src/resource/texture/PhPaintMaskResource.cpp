@@ -1,8 +1,10 @@
-#include "PhPaintMaskResource.hpp"
-#include "PhBase64.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
-#include "PhReflection.hpp"
+#include "resource/texture/PhPaintMaskResource.hpp"
+
+#include "core/PhBase64.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -47,9 +49,8 @@ float distanceToSegment(float px, float py, const PhVector2f &a,
                         const PhVector2f &b) {
   const float dx = b.x() - a.x(), dy = b.y() - a.y();
   const float length = dx * dx + dy * dy;
-  float t = length > 0.0f
-                ? ((px - a.x()) * dx + (py - a.y()) * dy) / length
-                : 0.0f;
+  float t =
+      length > 0.0f ? ((px - a.x()) * dx + (py - a.y()) * dy) / length : 0.0f;
   t = std::clamp(t, 0.0f, 1.0f);
   const float cx = a.x() + t * dx - px, cy = a.y() + t * dy - py;
   return std::sqrt(cx * cx + cy * cy);
@@ -196,14 +197,14 @@ PhPaintMaskResource::paintedWith(const std::vector<PhVector2f> &points,
   for (size_t s = 0; s < at.size(); ++s) {
     const PhVector2f a = at[s];
     const PhVector2f b = s + 1 < at.size() ? at[s + 1] : at[s];
-    const int x0 = std::max(0, static_cast<int>(std::floor(
-                                   std::min(a.x(), b.x()) - radius)));
-    const int x1 = std::min(w - 1, static_cast<int>(std::ceil(
-                                       std::max(a.x(), b.x()) + radius)));
-    const int y0 = std::max(0, static_cast<int>(std::floor(
-                                   std::min(a.y(), b.y()) - radius)));
-    const int y1 = std::min(h - 1, static_cast<int>(std::ceil(
-                                       std::max(a.y(), b.y()) + radius)));
+    const int x0 = std::max(
+        0, static_cast<int>(std::floor(std::min(a.x(), b.x()) - radius)));
+    const int x1 = std::min(
+        w - 1, static_cast<int>(std::ceil(std::max(a.x(), b.x()) + radius)));
+    const int y0 = std::max(
+        0, static_cast<int>(std::floor(std::min(a.y(), b.y()) - radius)));
+    const int y1 = std::min(
+        h - 1, static_cast<int>(std::ceil(std::max(a.y(), b.y()) + radius)));
     for (int y = y0; y <= y1; ++y)
       for (int x = x0; x <= x1; ++x) {
         const float d = distanceToSegment(x + 0.5f, y + 0.5f, a, b);

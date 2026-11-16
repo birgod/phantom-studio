@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhResource.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/PhResource.hpp"
+
 #include <memory>
 #include <string>
 #include <vector>
@@ -48,6 +49,7 @@ public:
   // Register every subresource into the ResourceServer under a stable global
   // id ("<containerId>#<localId>"), so they become first-class resources:
   // resolvable via getById, listable as reference candidates, and serialized by
-  // id like any other resource. Sets each subresource's own id to the global id.
+  // id like any other resource. Sets each subresource's own id to the global
+  // id.
   void publishInto(PhResourceServer &rs) const;
 };

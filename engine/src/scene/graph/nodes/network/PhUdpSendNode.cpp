@@ -1,9 +1,11 @@
-#include "PhUdpSendNode.hpp"
-#include "PhEndpoint.hpp"
-#include "PhGraphPort.hpp"
-#include "PhIpAddress.hpp"
-#include "PhReflection.hpp"
-#include "PhUdpSocket.hpp"
+#include "scene/graph/nodes/network/PhUdpSendNode.hpp"
+
+#include "network/PhEndpoint.hpp"
+#include "network/PhIpAddress.hpp"
+#include "network/PhUdpSocket.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <cstdint>
 #include <string>
 

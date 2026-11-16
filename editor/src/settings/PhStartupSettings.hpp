@@ -1,6 +1,6 @@
 #pragma once
 
-#include <PhSettings.hpp>
+#include <settings/PhSettings.hpp>
 
 // How the editor comes up when it opens this project at launch.
 enum class PhStartupMode {

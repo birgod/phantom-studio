@@ -1,5 +1,6 @@
-#include "PhVoiceNode.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/ai/PhVoiceNode.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PhVoiceNode::PhVoiceNode() {
   setName("Voice");

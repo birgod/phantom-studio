@@ -1,14 +1,17 @@
 #include "PhPythonPlugin.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include <PhEngine.hpp>
+#include <plugin/PhPluginServer.hpp>
+#include <scripting/PhScriptingServer.hpp>
 #include "PhPythonBindings.hpp"
 #include "PhPythonLanguage.hpp"
-#include "PhReflection.hpp"
-#include <PhEngine.hpp>
-#include <PhPluginServer.hpp>
-#include <PhScriptingServer.hpp>
+
 #include <filesystem>
 #include <memory>
-#include <toml++/toml.hpp>
 #include <vector>
+
+#include <toml++/toml.hpp>
 
 struct PhPythonPlugin::Impl {
   std::shared_ptr<PhPythonLanguage> language;

@@ -1,8 +1,9 @@
 #pragma once
 
-#include <Eigen/Dense>
 #include <cassert>
 #include <iostream>
+
+#include <Eigen/Dense>
 
 // Forward declarations
 template <typename Scalar, int Rows, int Cols> class PhMatrix;

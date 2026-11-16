@@ -1,8 +1,9 @@
-#include "PhPinNode.hpp"
-#include "PhLog.hpp"
-#include "PhPinAccess.hpp"
-#include "PhReflection.hpp"
-#include "PhSensorSourceResource.hpp"
+#include "scene/graph/nodes/device/PhPinNode.hpp"
+
+#include "core/PhLog.hpp"
+#include "device/pin/PhPinAccess.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/device/PhSensorSourceResource.hpp"
 
 struct PhPinNode::Impl {
   PhRef<PhSensorSourceResource> device;

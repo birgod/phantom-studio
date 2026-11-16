@@ -1,6 +1,8 @@
-#include "PhDoNNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/flow/PhDoNNode.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 
 struct PhDoNNode::Impl {

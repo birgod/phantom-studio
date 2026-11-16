@@ -1,14 +1,17 @@
-#include "PhPoseEstimation.hpp"
-#include "PhDepthCamera.hpp"
-#include "PhImage.hpp"
-#include "PhTensor.hpp"
-#include <Eigen/Core>
+#include "cv/PhPoseEstimation.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhTensor.hpp"
+#include "device/depthcamera/PhDepthCamera.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <numeric>
 #include <optional>
 #include <span>
+
+#include <Eigen/Core>
 
 namespace {
 

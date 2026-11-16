@@ -1,15 +1,14 @@
 #include "PhRustLanguage.hpp"
 
-#include "PhRustDomain.hpp"
-
 #include <PhEngine.hpp>
-#include <PhModuleInfo.hpp>
-#include <PhParameterInfo.hpp>
-#include <PhScriptNaming.hpp>
-#include <PhScriptStubGenerator.hpp>
-#include <PhScriptType.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
+#include <reflection/PhModuleInfo.hpp>
+#include <reflection/PhParameterInfo.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <scripting/PhScriptNaming.hpp>
+#include <scripting/PhScriptStubGenerator.hpp>
+#include <scripting/PhScriptType.hpp>
+#include "PhRustDomain.hpp"
 
 #include <format>
 
@@ -71,9 +70,9 @@ std::string PhRustLanguage::getSourceTemplate(const std::string &className,
   // through, an export is the node's own state and is saved with the scene.
   PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseType);
   PhTypeInfo *graphNodeType = PhTypeRegistry::getTypeByName("GraphNode");
-  const bool graphNode =
-      base && graphNodeType &&
-      (base == graphNodeType || PhTypeRegistry::isDerivedFrom(base, graphNodeType));
+  const bool graphNode = base && graphNodeType &&
+                         (base == graphNodeType ||
+                          PhTypeRegistry::isDerivedFrom(base, graphNodeType));
 
   std::string members;
   std::string defaults;
@@ -103,7 +102,8 @@ std::string PhRustLanguage::getSourceTemplate(const std::string &className,
                     (parameter.getName().empty()
                          ? "arg" + std::to_string(index)
                          : PhScriptNaming::snakeCase(parameter.getName())) +
-                    ": " + PhScriptStubGenerator::rustAnnotation(parameter.getType());
+                    ": " +
+                    PhScriptStubGenerator::rustAnnotation(parameter.getType());
       ++index;
     }
     const std::string returns =

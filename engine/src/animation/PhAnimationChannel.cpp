@@ -1,5 +1,7 @@
-#include "PhAnimationChannel.hpp"
-#include "PhReflection.hpp"
+#include "animation/PhAnimationChannel.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 
 void PhAnimationChannel::setKeys(std::vector<PhKeyframe> keys) {

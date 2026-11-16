@@ -1,7 +1,7 @@
 #include "PhFtdiPlugin.hpp"
-#include "PhFtdiHeaderResource.hpp"
 
-#include <PhReflection.hpp>
+#include <reflection/PhReflection.hpp>
+#include "PhFtdiHeaderResource.hpp"
 
 struct PhFtdiPlugin::Impl {
   bool initialized = false;

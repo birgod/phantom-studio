@@ -2,13 +2,14 @@
 
 #include "PhEditor.hpp"
 #include "PhEditorPlugin.hpp"
-
 #include <PhEngine.hpp>
-#include <PhLog.hpp>
-#include <PhPluginServer.hpp>
+#include <core/PhLog.hpp>
+#include <plugin/PhPluginServer.hpp>
+
 #include <QLibrary>
 #include <QUrl>
 #include <filesystem>
+
 #include <toml++/toml.hpp>
 
 namespace {

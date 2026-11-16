@@ -1,5 +1,7 @@
-#include "PhAudioOutputLink.hpp"
-#include "PhAudioClockBridge.hpp"
+#include "audio/device/PhAudioOutputLink.hpp"
+
+#include "audio/dsp/PhAudioClockBridge.hpp"
+
 #include <atomic>
 #include <chrono>
 #include <thread>

@@ -1,7 +1,9 @@
 #include "PhGeminiProtocol.hpp"
-#include <PhBase64.hpp>
-#include <PhCodecs.hpp>
-#include <PhPcm16Decoder.hpp>
+
+#include <audio/PhPcm16Decoder.hpp>
+#include <codec/PhCodecs.hpp>
+#include <core/PhBase64.hpp>
+
 #include <algorithm>
 #include <cstdlib>
 #include <unordered_map>

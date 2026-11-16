@@ -1,4 +1,5 @@
-#include "PhPluginBundle.hpp"
+#include "plugin/PhPluginBundle.hpp"
+
 #include <filesystem>
 
 #if defined(_WIN32)

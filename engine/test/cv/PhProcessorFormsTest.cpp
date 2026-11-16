@@ -1,12 +1,14 @@
 #include "PhEngine.hpp"
-#include "PhMeta.hpp"
-#include "PhPropertyInfo.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
-#include <gtest/gtest.h>
+#include "reflection/PhMeta.hpp"
+#include "reflection/PhPropertyInfo.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+
 #include <string>
 #include <utility>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // The same processing comes as a processor asset (a stream that keeps coming,
 // read from several places) and as a graph node (one picture handed to it).

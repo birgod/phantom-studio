@@ -1,16 +1,18 @@
 #include <PhEngine.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuFence.hpp>
-#include <PhGpuServer.hpp>
-#include <PhGpuTexture.hpp>
-#include <PhImage.hpp>
-#include <gtest/gtest.h>
+#include <core/PhImage.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuFence.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
+
 #include <algorithm>
 #include <cstdint>
 #include <deque>
 #include <memory>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // What a scene step waits on so it never runs more than a couple of steps
 // ahead of the GPU (PhSceneRuntime): a submission's fence, which must say the

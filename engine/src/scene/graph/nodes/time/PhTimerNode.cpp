@@ -1,7 +1,9 @@
-#include "PhTimerNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhMath.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/time/PhTimerNode.hpp"
+
+#include "math/PhMath.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 #include <cmath>
 

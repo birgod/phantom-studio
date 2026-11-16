@@ -1,5 +1,6 @@
 #include "PhPCLPlugin.hpp"
-#include <PhReflection.hpp>
+
+#include <reflection/PhReflection.hpp>
 
 struct PhPCLPlugin::Impl {
   bool initialized = false;
@@ -27,7 +28,8 @@ void PhPCLPlugin::finalize() {
 }
 
 PH_REGISTRATION {
-  PhType<PhPCLPlugin>("PCLPlugin").module("PCL")
+  PhType<PhPCLPlugin>("PCLPlugin")
+      .module("PCL")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()

@@ -1,7 +1,9 @@
-#include "PhVec2Node.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
-#include "PhVector.hpp"
+#include "scene/graph/nodes/math/PhVec2Node.hpp"
+
+#include "math/PhVector.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <memory>
 
 PhVec2Node::PhVec2Node() {

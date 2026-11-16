@@ -1,14 +1,16 @@
-#include <PhCanvasLayerComponent.hpp>
-#include <PhGuideLayerComponent.hpp>
-#include <PhLayer.hpp>
-#include <PhLayerSnapLines.hpp>
-#include <PhRendererLayerComponent.hpp>
-#include <PhSceneComposite.hpp>
-#include <PhVectorShapeEditLayerComponent.hpp>
-#include <PhVectorShapeLayerComponent.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhLayerSnapLines.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhGuideLayerComponent.hpp>
+#include <scene/composite/components/PhRendererLayerComponent.hpp>
+#include <scene/composite/components/PhVectorShapeEditLayerComponent.hpp>
+#include <scene/composite/components/PhVectorShapeLayerComponent.hpp>
+
 #include <algorithm>
-#include <gtest/gtest.h>
 #include <memory>
+
+#include <gtest/gtest.h>
 
 // The lines a 2D drag can land on. This is the whole of what snapping consumes
 // -- the drag itself only picks the nearest one -- so it is the layer worth

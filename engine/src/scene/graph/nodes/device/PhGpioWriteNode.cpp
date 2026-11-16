@@ -1,13 +1,15 @@
-#include "PhGpioWriteNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhPinAccess.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/device/PhGpioWriteNode.hpp"
+
+#include "device/pin/PhPinAccess.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhGpioWriteNode::Impl {
   int pin = -1;
   bool activeLow = false;
 
-  std::shared_ptr<PhPinAccess> access; // claimed at start, held so release matches
+  std::shared_ptr<PhPinAccess>
+      access; // claimed at start, held so release matches
   int acquiredPin = -1;
   bool lastLevel = false;
 };
@@ -88,8 +90,9 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhPinNode>()
       .type_meta(PhMeta::Category, "Device")
-      .method("getPinListStr", static_cast<std::string (PhGpioWriteNode::*)()
-                                               const>(&PhGpioWriteNode::getPinListStr))
+      .method("getPinListStr",
+              static_cast<std::string (PhGpioWriteNode::*)() const>(
+                  &PhGpioWriteNode::getPinListStr))
       .property(
           "pin", [](const PhGpioWriteNode &n) { return n.pin(); },
           [](PhGpioWriteNode &n, int v) { n.setPin(v); })

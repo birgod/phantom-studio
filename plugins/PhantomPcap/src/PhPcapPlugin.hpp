@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
 
 // Network traffic recorded to capture files (PhPcapRecorderNode.hpp), a graph's
 // messages written to them (PhPcapWriteNode.hpp), and captures played back onto

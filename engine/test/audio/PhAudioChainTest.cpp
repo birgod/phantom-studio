@@ -1,14 +1,16 @@
 // The signal-rate layer: the processor contract, the bus program a graph
 // compiles to, and the handover that publishes one to the audio thread.
 
-#include <PhAudioChain.hpp>
-#include <PhAudioHandover.hpp>
-#include <PhAudioProcessor.hpp>
+#include <audio/dsp/PhAudioChain.hpp>
+#include <audio/dsp/PhAudioHandover.hpp>
+#include <audio/dsp/PhAudioProcessor.hpp>
+
 #include <algorithm>
-#include <gtest/gtest.h>
 #include <memory>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

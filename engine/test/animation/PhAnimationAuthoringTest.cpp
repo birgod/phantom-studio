@@ -1,14 +1,16 @@
-#include <PhAnimationClip.hpp>
-#include <PhAnimationComponent3d.hpp>
-#include <PhCommandServer.hpp>
-#include <PhKeyframe.hpp>
-#include <PhNode3d.hpp>
-#include <PhScene3d.hpp>
-#include <PhSetKeyframeCommand.hpp>
-#include <PhVariant.hpp>
-#include <PhVector.hpp>
-#include <gtest/gtest.h>
+#include <animation/PhAnimationClip.hpp>
+#include <animation/PhKeyframe.hpp>
+#include <command/PhCommandServer.hpp>
+#include <command/animation/PhSetKeyframeCommand.hpp>
+#include <math/PhVector.hpp>
+#include <reflection/PhVariant.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhAnimationComponent3d.hpp>
+
 #include <memory>
+
+#include <gtest/gtest.h>
 
 // --- Pure clip authoring ---
 

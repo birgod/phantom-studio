@@ -1,9 +1,11 @@
-#include "PhAudioClipNode.hpp"
-#include "PhAudioBuffer.hpp"
-#include "PhAudioClip.hpp"
-#include "PhAudioClipResource.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/audio/PhAudioClipNode.hpp"
+
+#include "audio/PhAudioBuffer.hpp"
+#include "audio/PhAudioClip.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/audio/PhAudioClipResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <vector>
 
 struct PhAudioClipNode::Impl {

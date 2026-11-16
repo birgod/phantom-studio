@@ -1,25 +1,28 @@
-#include "PhPoseEstimation.hpp"
-#include "PhBodyTrackerResource.hpp"
-#include "PhDepthCamera.hpp"
+#include "cv/PhPoseEstimation.hpp"
+
 #include "PhEngine.hpp"
-#include "PhHumanoid.hpp"
-#include "PhImage.hpp"
-#include "PhMlServer.hpp"
-#include "PhModelResource.hpp"
-#include "PhPropertyInfo.hpp"
-#include "PhTensor.hpp"
-#include "PhTypeChain.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
-#include "PhWebCameraResource.hpp"
-#include <Eigen/Geometry>
+#include "core/PhImage.hpp"
+#include "core/PhTensor.hpp"
+#include "device/depthcamera/PhDepthCamera.hpp"
+#include "kinematics/PhHumanoid.hpp"
+#include "ml/PhMlServer.hpp"
+#include "reflection/PhPropertyInfo.hpp"
+#include "reflection/PhTypeChain.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "resource/cv/PhBodyTrackerResource.hpp"
+#include "resource/device/PhWebCameraResource.hpp"
+#include "resource/ml/PhModelResource.hpp"
+
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
-#include <gtest/gtest.h>
-#include <nlohmann/json.hpp>
 #include <numbers>
 #include <thread>
+
+#include <Eigen/Geometry>
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 namespace {
 

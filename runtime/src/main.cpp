@@ -17,11 +17,12 @@
 // 64 not used right.
 
 #include <PhEngine.hpp>
-#include <PhFilePath.hpp>
-#include <PhLog.hpp>
-#include <PhMcpServer.hpp>
-#include <PhPluginServer.hpp>
-#include <PhSceneServer.hpp>
+#include <ai/PhMcpServer.hpp>
+#include <core/PhLog.hpp>
+#include <os/PhFilePath.hpp>
+#include <plugin/PhPluginServer.hpp>
+#include <scene/PhSceneServer.hpp>
+
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>

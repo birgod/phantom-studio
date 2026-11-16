@@ -1,17 +1,19 @@
-#include "PhTransformGizmoComponent3d.hpp"
-#include "PhCameraComponent3d.hpp"
-#include "PhCommandServer.hpp"
+#include "scene/3d/components/PhTransformGizmoComponent3d.hpp"
+
 #include "PhEngine.hpp"
-#include "PhEvent.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhNode3d.hpp"
-#include "PhPrimitiveBatch.hpp"
-#include "PhProjection3d.hpp"
-#include "PhQuaternion.hpp"
-#include "PhRef.hpp"
-#include "PhReflectionArchive.hpp"
-#include "PhScene.hpp"
-#include "PhSetPropertyCommand.hpp"
+#include "command/PhCommandServer.hpp"
+#include "command/property/PhSetPropertyCommand.hpp"
+#include "core/PhRef.hpp"
+#include "event/PhEvent.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "math/PhProjection3d.hpp"
+#include "math/PhQuaternion.hpp"
+#include "render/PhPrimitiveBatch.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/components/PhCameraComponent3d.hpp"
+#include "scene/PhScene.hpp"
+#include "serialization/PhReflectionArchive.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>

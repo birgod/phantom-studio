@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhGraphNode.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+
 #include <memory>
 
 // ML bridge: converts a PhAudioBuffer block into a float PhTensor, the audio

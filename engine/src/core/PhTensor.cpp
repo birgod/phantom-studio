@@ -1,4 +1,5 @@
-#include "PhTensor.hpp"
+#include "core/PhTensor.hpp"
+
 #include <cstring>
 
 size_t phDTypeSize(PhTensorDType dtype) {
@@ -145,7 +146,8 @@ std::shared_ptr<PhTensor> PhTensor::zeros(std::vector<int64_t> shape,
 
 std::shared_ptr<PhTensor> PhTensor::fromFloats(std::vector<int64_t> shape,
                                                const float *values) {
-  auto out = std::make_shared<PhTensor>(std::move(shape), PhTensorDType::Float32);
+  auto out =
+      std::make_shared<PhTensor>(std::move(shape), PhTensorDType::Float32);
   if (values && out->floatData())
     std::memcpy(out->floatData(), values,
                 static_cast<size_t>(out->elementCount()) * sizeof(float));

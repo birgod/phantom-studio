@@ -1,6 +1,7 @@
 #include "PhUrgPlugin.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhUrgResource.hpp"
-#include <PhReflection.hpp>
 
 bool PhUrgPlugin::initialize() {
   if (_initialized)

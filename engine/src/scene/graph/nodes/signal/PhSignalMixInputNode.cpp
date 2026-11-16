@@ -1,5 +1,6 @@
-#include "PhSignalMixInputNode.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/signal/PhSignalMixInputNode.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PhSignalMixInputNode::PhSignalMixInputNode() {
   setName("Audio Mix Input");

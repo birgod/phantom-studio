@@ -1,9 +1,11 @@
 #include "PhVoicevoxApi.hpp"
+
+#include <codec/PhCodecs.hpp>
+#include <network/PhHttpClient.hpp>
+#include <settings/PhSettingsServer.hpp>
 #include "PhVoicevoxQuery.hpp"
 #include "PhVoicevoxSettings.hpp"
-#include <PhCodecs.hpp>
-#include <PhHttpClient.hpp>
-#include <PhSettingsServer.hpp>
+
 #include <cstdio>
 
 using Json = nlohmann::json;

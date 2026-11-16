@@ -1,13 +1,15 @@
-#include "PhPostProcessChain.hpp"
-#include "PhByteArray.hpp"
+#include "render/PhPostProcessChain.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuPipeline.hpp"
-#include "PhGpuSampler.hpp"
-#include "PhGpuServer.hpp"
-#include "PhGpuShader.hpp"
-#include "PhLog.hpp"
+#include "core/PhByteArray.hpp"
+#include "core/PhLog.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuPipeline.hpp"
+#include "gpu/PhGpuSampler.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuShader.hpp"
+
 #include <cstdint>
 
 // Fragment uniform block — must match tonemap.frag.hlsl ToneMapBlock.

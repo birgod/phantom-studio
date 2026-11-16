@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhTextureResource.hpp>
+#include <resource/texture/PhTextureResource.hpp>
+
 #include <memory>
 #include <string>
 

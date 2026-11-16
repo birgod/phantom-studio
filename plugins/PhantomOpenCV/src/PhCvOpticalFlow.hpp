@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhOpticalFlowProvider.hpp>
+#include <cv/PhOpticalFlowProvider.hpp>
+
 #include <memory>
 
 inline constexpr const char *kPhCvFlowProvider = "opencv";

@@ -1,6 +1,7 @@
 #pragma once
 
-#include "PhEditorApi.hpp"
+#include "common/PhEditorApi.hpp"
+
 #include <span>
 #include <string>
 #include <vector>

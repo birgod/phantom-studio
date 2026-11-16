@@ -1,8 +1,10 @@
-#include "PhWebCameraResource.hpp"
-#include "PhImage.hpp"
-#include "PhReflection.hpp"
-#include "PhWebCamera.hpp"
-#include "PhWebCameraDevices.hpp"
+#include "resource/device/PhWebCameraResource.hpp"
+
+#include "core/PhImage.hpp"
+#include "device/webcamera/PhWebCamera.hpp"
+#include "device/webcamera/PhWebCameraDevices.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>

@@ -1,8 +1,10 @@
-#include "PhConsoleServer.hpp"
-#include "PhConsoleSession.hpp"
+#include "scripting/PhConsoleServer.hpp"
+
 #include "PhEngine.hpp"
-#include "PhReflection.hpp"
-#include "PhScriptingServer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scripting/PhConsoleSession.hpp"
+#include "scripting/PhScriptingServer.hpp"
+
 #include <algorithm>
 #include <mutex>
 #include <unordered_map>

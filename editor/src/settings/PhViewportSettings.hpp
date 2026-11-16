@@ -1,6 +1,6 @@
 #pragma once
 
-#include <PhSettings.hpp>
+#include <settings/PhSettings.hpp>
 
 // How the 3D viewport responds to a mouse and a touchpad.
 //

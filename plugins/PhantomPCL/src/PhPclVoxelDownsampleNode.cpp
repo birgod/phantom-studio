@@ -1,7 +1,9 @@
 #include "PhPclVoxelDownsampleNode.hpp"
+
+#include <reflection/PhReflection.hpp>
+#include <scene/graph/PhGraphPort.hpp>
 #include "PhPclPointCloud.hpp"
-#include <PhGraphPort.hpp>
-#include <PhReflection.hpp>
+
 #include <algorithm>
 
 struct PhPclVoxelDownsampleNode::Impl {
@@ -55,7 +57,8 @@ void PhPclVoxelDownsampleNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhPclVoxelDownsampleNode>("PclVoxelDownsampleNode").module("PCL")
+  PhType<PhPclVoxelDownsampleNode>("PclVoxelDownsampleNode")
+      .module("PCL")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")

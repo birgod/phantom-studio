@@ -1,13 +1,15 @@
 #pragma once
 
-#include <PhFaceProvider.hpp>
-#include <PhImage.hpp>
-#include <dlib/image_processing/full_object_detection.h>
-#include <dlib/matrix.h>
-#include <dlib/pixel.h>
+#include <core/PhImage.hpp>
+#include <cv/PhFaceProvider.hpp>
+
 #include <memory>
 #include <string>
 #include <vector>
+
+#include <dlib/image_processing/full_object_detection.h>
+#include <dlib/matrix.h>
+#include <dlib/pixel.h>
 
 // What the dlib steps share.
 

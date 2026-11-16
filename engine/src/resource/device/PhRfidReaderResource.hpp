@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhDeviceResource.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/device/PhDeviceResource.hpp"
+
 #include <memory>
 
 class PhRfidReader;

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhAudioCodec.hpp"
+#include "codec/audio/PhAudioCodec.hpp"
+#include "reflection/PhApi.hpp"
 
 // RIFF WAVE. Reads 8/16/24/32-bit PCM and 32/64-bit float, plain or
 // WAVE_FORMAT_EXTENSIBLE; writes 16-bit PCM, which is what speech services

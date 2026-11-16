@@ -1,15 +1,18 @@
-#include "PhSpriteComponent2d.hpp"
-#include "PhComponentRules.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhMath.hpp"
-#include "PhNode2d.hpp"
-#include "PhReflection.hpp"
-#include "PhShape2d.hpp"
-#include "PhShapeRenderer2d.hpp"
-#include "PhSpriteMaterial2d.hpp"
-#include "PhTextureResource.hpp"
-#include <Eigen/Geometry>
+#include "scene/2d/components/PhSpriteComponent2d.hpp"
+
+#include "gpu/PhGpuTexture.hpp"
+#include "math/PhMath.hpp"
+#include "reflection/PhReflection.hpp"
+#include "render/PhShape2d.hpp"
+#include "render/PhShapeRenderer2d.hpp"
+#include "render/PhSpriteMaterial2d.hpp"
+#include "resource/texture/PhTextureResource.hpp"
+#include "scene/2d/PhNode2d.hpp"
+#include "scene/PhComponentRules.hpp"
+
 #include <algorithm>
+
+#include <Eigen/Geometry>
 
 struct PhSpriteComponent2d::Impl {
   PhRef<PhTextureResource> texture;

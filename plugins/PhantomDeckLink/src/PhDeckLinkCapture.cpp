@@ -1,16 +1,19 @@
 #include "PhDeckLinkCapture.hpp"
-#include <PhArrivalClock.hpp>
-#include <PhFrameStamp.hpp>
-#include <PhImage.hpp>
-#include <PhLog.hpp>
-#include <PhVideoFramePool.hpp>
+
+#include <core/PhArrivalClock.hpp>
+#include <core/PhFrameStamp.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhLog.hpp>
+#include <video/PhVideoFramePool.hpp>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <condition_variable>
-#include <libyuv/convert_argb.h>
 #include <mutex>
 #include <optional>
+
+#include <libyuv/convert_argb.h>
 
 namespace {
 // How much audio to hold when nobody is draining it. The card's clock is not

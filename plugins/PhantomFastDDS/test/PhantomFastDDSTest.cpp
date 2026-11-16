@@ -1,11 +1,20 @@
+#include <os/PhFilePath.hpp>
+#include <scene/graph/PhGraphPort.hpp>
 #include "PhDdsDomain.hpp"
 #include "PhDdsIdl.hpp"
 #include "PhDdsJson.hpp"
 #include "PhDdsNodes.hpp"
-#include <PhFilePath.hpp>
-#include <PhGraphPort.hpp>
+
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <random>
+#include <string>
+#include <thread>
+
 #include <fastdds/dds/domain/DomainParticipant.hpp>
 #include <fastdds/dds/domain/DomainParticipantFactory.hpp>
 #include <fastdds/dds/publisher/DataWriter.hpp>
@@ -14,14 +23,7 @@
 #include <fastdds/dds/topic/TypeSupport.hpp>
 #include <fastdds/dds/xtypes/dynamic_types/DynamicDataFactory.hpp>
 #include <fastdds/dds/xtypes/dynamic_types/DynamicPubSubType.hpp>
-#include <filesystem>
-#include <fstream>
-#include <functional>
 #include <gtest/gtest.h>
-#include <iostream>
-#include <random>
-#include <string>
-#include <thread>
 
 using namespace eprosima::fastdds::dds;
 namespace fs = std::filesystem;

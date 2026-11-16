@@ -1,8 +1,10 @@
-#include "PhOneEuroNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhOneEuroFilter.hpp"
-#include "PhReflection.hpp"
-#include "PhVector.hpp"
+#include "scene/graph/nodes/math/PhOneEuroNode.hpp"
+
+#include "math/PhOneEuroFilter.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <optional>

@@ -1,8 +1,11 @@
 #include "PhPort100.hpp"
-#include <PhLog.hpp>
+
+#include <core/PhLog.hpp>
+
 #include <cstdio>
-#include <libusb.h>
 #include <map>
+
+#include <libusb.h>
 
 namespace {
 

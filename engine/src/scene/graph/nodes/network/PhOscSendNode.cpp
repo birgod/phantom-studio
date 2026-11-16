@@ -1,11 +1,12 @@
-#include "PhOscSendNode.hpp"
-#include "PhEndpoint.hpp"
-#include "PhGraphPort.hpp"
-#include "PhIpAddress.hpp"
-#include "PhLog.hpp"
-#include "PhOsc.hpp"
-#include "PhReflection.hpp"
-#include "PhUdpSocket.hpp"
+#include "scene/graph/nodes/network/PhOscSendNode.hpp"
+
+#include "core/PhLog.hpp"
+#include "network/PhEndpoint.hpp"
+#include "network/PhIpAddress.hpp"
+#include "network/PhOsc.hpp"
+#include "network/PhUdpSocket.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhOscSendNode::Impl {
   std::string host = "127.0.0.1";

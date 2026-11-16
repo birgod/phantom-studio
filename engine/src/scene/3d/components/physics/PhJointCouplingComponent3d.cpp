@@ -1,7 +1,9 @@
-#include "PhJointCouplingComponent3d.hpp"
-#include "PhJointComponent3d.hpp"
-#include "PhPhysicsSettingsResource.hpp"
-#include "PhReflection.hpp"
+#include "scene/3d/components/physics/PhJointCouplingComponent3d.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "resource/3d/PhPhysicsSettingsResource.hpp"
+#include "scene/3d/components/physics/PhJointComponent3d.hpp"
+
 #include <vector>
 
 struct PhJointCouplingComponent3d::Impl {

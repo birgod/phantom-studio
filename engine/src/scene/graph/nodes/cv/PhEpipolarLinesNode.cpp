@@ -1,13 +1,16 @@
-#include "PhEpipolarLinesNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
-#include "PhImagePainter.hpp"
-#include "PhReflection.hpp"
-#include "PhTensor.hpp"
-#include <Eigen/Dense>
+#include "scene/graph/nodes/cv/PhEpipolarLinesNode.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "core/PhImagePainter.hpp"
+#include "core/PhTensor.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 #include <cmath>
+
+#include <Eigen/Dense>
 
 struct PhEpipolarLinesNode::Impl {
   PhEpipolarSide side = PhEpipolarSide::Second;

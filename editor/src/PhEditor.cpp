@@ -1,28 +1,27 @@
 #include "PhEditor.hpp"
+
 #include "PhEditorExtensions.hpp"
-#include "PhEditorSettings.hpp"
-#include "PhInputForwarder.hpp"
-#include "PhMainWindow.hpp"
-#include "PhUserDialog.hpp"
 #include "common/PhDragItem.hpp"
 #include "common/PhDragPreviewProvider.hpp"
+#include "common/PhUserDialog.hpp"
+#include "settings/PhEditorSettings.hpp"
 #include "theme/PhTheme.hpp"
+#include "viewport/PhInputForwarder.hpp"
 #include "viewport/PhSharedFrameSurface.hpp"
+#include "window/PhMainWindow.hpp"
 #include "window/PhRhiSlotFlip.hpp"
 #include "window/PhWindowBackdrop.hpp"
-
-#include <PhAsset.hpp>
-#include <PhAssetServer.hpp>
-#include <PhAudioServer.hpp>
 #include <PhEngine.hpp>
-#include <PhFilePath.hpp>
-#include <PhLog.hpp>
-#include <PhPreviewServer.hpp>
-#include <PhSceneRuntime.hpp>
-#include <PhSceneServer.hpp>
-#include <PhSerialServer.hpp>
-#include <PhSettingsServer.hpp>
-#include <QUrl>
+#include <asset/PhAsset.hpp>
+#include <asset/PhAssetServer.hpp>
+#include <asset/preview/PhPreviewServer.hpp>
+#include <audio/device/PhAudioServer.hpp>
+#include <core/PhLog.hpp>
+#include <os/PhFilePath.hpp>
+#include <scene/PhSceneRuntime.hpp>
+#include <scene/PhSceneServer.hpp>
+#include <serial/PhSerialServer.hpp>
+#include <settings/PhSettingsServer.hpp>
 
 #include <QAction>
 #include <QApplication>
@@ -45,6 +44,7 @@
 #include <QQuickWindow>
 #include <QSGRendererInterface>
 #include <QTimer>
+#include <QUrl>
 #include <QWidget>
 
 #ifdef Q_OS_WIN

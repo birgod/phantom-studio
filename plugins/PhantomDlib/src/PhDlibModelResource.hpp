@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhAiModelResource.hpp>
+#include <resource/ai/PhAiModelResource.hpp>
+
 #include <string>
 
 // What a dlib .dat is, read from its first bytes: a network says which loss it

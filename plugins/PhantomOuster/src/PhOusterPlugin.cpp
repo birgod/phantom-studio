@@ -1,6 +1,7 @@
 #include "PhOusterPlugin.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhOusterLidarResource.hpp"
-#include <PhReflection.hpp>
 
 bool PhOusterPlugin::initialize() {
   if (_initialized)

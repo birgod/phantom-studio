@@ -1,6 +1,8 @@
-#include "PhJointComponent3d.hpp"
-#include "PhReflection.hpp"
-#include "PhRigidBodyComponent3d.hpp"
+#include "scene/3d/components/physics/PhJointComponent3d.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
+
 #include <algorithm>
 
 struct PhJointComponent3d::Impl {

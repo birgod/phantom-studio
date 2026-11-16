@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhFaces.hpp"
-#include "PhSensorNode.hpp"
+#include "device/sensor/PhFaces.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/nodes/device/PhSensorNode.hpp"
+
 #include <memory>
 
 // What a Face Tracker sees. `faces` is a tensor with one row for each face:

@@ -1,7 +1,8 @@
 #include "PhGeminiSpeechNodes.hpp"
+
+#include <ai/PhAiChoices.hpp>
+#include <reflection/PhReflection.hpp>
 #include "PhGeminiApi.hpp"
-#include <PhAiChoices.hpp>
-#include <PhReflection.hpp>
 
 namespace {
 class Voice : public PhSpeechSynthesizer {

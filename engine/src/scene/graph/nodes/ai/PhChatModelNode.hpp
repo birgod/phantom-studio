@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhChatModel.hpp"
-#include "PhGraphNode.hpp"
-#include "PhReflection.hpp"
+#include "ai/PhChatModel.hpp"
+#include "reflection/PhApi.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+
 #include <memory>
 #include <string>
 

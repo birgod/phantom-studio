@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhSettings.hpp>
+#include <settings/PhSettings.hpp>
+
 #include <string>
 
 // Declared by the plugin: the engine lists no provider's settings, they appear

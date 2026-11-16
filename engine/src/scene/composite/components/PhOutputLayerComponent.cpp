@@ -1,6 +1,7 @@
-#include "PhOutputLayerComponent.hpp"
-#include "PhOutputResource.hpp"
-#include "PhReflection.hpp"
+#include "scene/composite/components/PhOutputLayerComponent.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "resource/output/PhOutputResource.hpp"
 
 struct PhOutputLayerComponent::Impl {
   PhOutputSignal signal = PhOutputSignal::Picture;

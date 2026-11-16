@@ -1,8 +1,9 @@
-#include "PhImageBlendNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhMath.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/image/PhImageBlendNode.hpp"
+
+#include "core/PhImage.hpp"
+#include "math/PhMath.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhImageBlendNode::Impl {
   PhImageOps::BlendMode mode = PhImageOps::BlendMode::Normal;

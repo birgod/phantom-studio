@@ -1,8 +1,10 @@
-#include "PhActuatorArrayNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
-#include "PhSensorSourceResource.hpp"
-#include "PhTensor.hpp"
+#include "scene/graph/nodes/device/PhActuatorArrayNode.hpp"
+
+#include "core/PhTensor.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/device/PhSensorSourceResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <cmath>
 #include <optional>
 #include <vector>

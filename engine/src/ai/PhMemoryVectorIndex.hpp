@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PhVectorIndex.hpp"
+#include "ai/PhVectorIndex.hpp"
 
 // In-memory brute-force vector index: the builtin PhVectorIndex. Holds records
 // in a flat vector and scans them all on search. save()/load() serialize to a

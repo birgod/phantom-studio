@@ -1,23 +1,25 @@
+#include <codec/PhCodecs.hpp>
+#include <core/PhPointCloud.hpp>
+#include <core/PhTensor.hpp>
+#include <reflection/PhReflection.hpp>
+#include <reflection/PhTypeChain.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <scene/graph/PhGraphPort.hpp>
 #include "PhPclAlignNode.hpp"
 #include "PhPclPointCloud.hpp"
 #include "PhPclPointCloudCodec.hpp"
-#include "PhPclRegistration.hpp"
 #include "PhPclRegionGrowingNode.hpp"
+#include "PhPclRegistration.hpp"
 #include "PhPclSegmentation.hpp"
 #include "PhPclVoxelDownsampleNode.hpp"
-#include <PhCodecs.hpp>
-#include <PhGraphPort.hpp>
-#include <PhPointCloud.hpp>
-#include <PhReflection.hpp>
-#include <PhTensor.hpp>
-#include <PhTypeChain.hpp>
-#include <PhTypeRegistry.hpp>
+
 #include <algorithm>
 #include <filesystem>
-#include <gtest/gtest.h>
-#include <numeric>
 #include <numbers>
+#include <numeric>
 #include <random>
+
+#include <gtest/gtest.h>
 
 namespace {
 
@@ -364,9 +366,9 @@ TEST(PhPclNodes, RunOnANewCloudOrNewSettingsAndNotOtherwise) {
 }
 
 TEST(PhPclNodes, EveryKindIsMadeByName) {
-  for (const char *name : {"PclRegionGrowingNode", "PclSupervoxelNode",
-                           "PclMinCutNode", "PclParticleTrackerNode",
-                           "PclAlignNode"}) {
+  for (const char *name :
+       {"PclRegionGrowingNode", "PclSupervoxelNode", "PclMinCutNode",
+        "PclParticleTrackerNode", "PclAlignNode"}) {
     PhTypeInfo *type = PhTypeRegistry::getTypeByName(name);
     ASSERT_TRUE(type) << name;
     EXPECT_EQ(PhTypeChain::metadataString(type, PhMeta::Category, ""), "CV")
@@ -413,21 +415,21 @@ PhMatrix4f poseOf(const PhVector3f &position, const PhVector3f &degrees) {
 
 // The shape where `pose` puts it, a little noisy, on a floor, with a ball
 // beside it.
-std::shared_ptr<PhPointCloud> sceneWith(const std::vector<PhPointCloud::Point> &shape,
-                                        const PhMatrix4f &pose,
-                                        uint32_t seed = 3) {
+std::shared_ptr<PhPointCloud>
+sceneWith(const std::vector<PhPointCloud::Point> &shape, const PhMatrix4f &pose,
+          uint32_t seed = 3) {
   std::mt19937 random(seed);
   std::normal_distribution<float> grain(0.0f, 0.002f);
   std::vector<PhPointCloud::Point> points;
   const Eigen::Matrix4f m = pose.toEigen();
   for (const auto &p : shape) {
-    const Eigen::Vector4f moved = m * Eigen::Vector4f(
-                                          p.position.x(), p.position.y(),
-                                          p.position.z(), 1.0f);
-    points.push_back({PhVector3f(moved.x() + grain(random),
-                                 moved.y() + grain(random),
-                                 moved.z() + grain(random)),
-                      PhColor::White, 0.0f});
+    const Eigen::Vector4f moved =
+        m *
+        Eigen::Vector4f(p.position.x(), p.position.y(), p.position.z(), 1.0f);
+    points.push_back(
+        {PhVector3f(moved.x() + grain(random), moved.y() + grain(random),
+                    moved.z() + grain(random)),
+         PhColor::White, 0.0f});
   }
   addPatch(points, PhVector3f(-1.0f, -0.01f, -1.0f), PhVector3f(3.0f, 0, 0),
            PhVector3f(0, 0, 3.0f), 60);
@@ -442,8 +444,7 @@ float turnBetween(const PhMatrix4f &a, const PhMatrix4f &b) {
 }
 
 float moveBetween(const PhMatrix4f &a, const PhMatrix4f &b) {
-  return (a.toEigen().block<3, 1>(0, 3) - b.toEigen().block<3, 1>(0, 3))
-      .norm();
+  return (a.toEigen().block<3, 1>(0, 3) - b.toEigen().block<3, 1>(0, 3)).norm();
 }
 
 } // namespace
@@ -468,7 +469,8 @@ TEST(PhPclAlign, FindsTheShapeFromNearItEachWay) {
     settings.leafSize = 0.01f;
     settings.maxDistance = 0.15f;
     settings.iterations = 80;
-    const PhPcl::Alignment found = PhPcl::align(*shape, *scene, guess, settings);
+    const PhPcl::Alignment found =
+        PhPcl::align(*shape, *scene, guess, settings);
     const int which = static_cast<int>(method);
     ASSERT_TRUE(found.converged) << which;
     EXPECT_LT(moveBetween(found.transform, truth), 0.005f) << which;
@@ -479,8 +481,9 @@ TEST(PhPclAlign, FindsTheShapeFromNearItEachWay) {
 
 TEST(PhPclAlign, AnswersNothingForTooFewPoints) {
   const auto empty = std::make_shared<PhPointCloud>();
-  const PhPcl::Alignment found = PhPcl::align(
-      *empty, *cloudOf(chair()), PhMatrix4f::Identity(), PhPcl::AlignSettings{});
+  const PhPcl::Alignment found =
+      PhPcl::align(*empty, *cloudOf(chair()), PhMatrix4f::Identity(),
+                   PhPcl::AlignSettings{});
   EXPECT_FALSE(found.converged);
 }
 
@@ -489,8 +492,8 @@ TEST(PhPclAlignNode, FollowsTheShapeAsItMoves) {
   node.settings.maxDistance = 0.12f;
   node.findInput("reference")->setValue(PhVariant(cloudOf(chair())));
   // The guess: where it starts.
-  node.findInput("position")->setValue(
-      PhVariant(std::make_shared<PhVector3f>(0.02f, 0.0f, 0.02f)));
+  node.findInput("position")
+      ->setValue(PhVariant(std::make_shared<PhVector3f>(0.02f, 0.0f, 0.02f)));
   PhMatrix4f truth = PhMatrix4f::Identity();
   for (int step = 0; step < 15; ++step) {
     // 2 cm and 3 degrees a step: far more than the guess, little each time.
@@ -504,8 +507,10 @@ TEST(PhPclAlignNode, FollowsTheShapeAsItMoves) {
     node.onProcessTick();
     ASSERT_TRUE(node.findOutput("converged")->value().toBool()) << step;
   }
-  const auto position = node.findOutput("position")->value().getAs<PhVector3f>();
-  const auto rotation = node.findOutput("rotation")->value().getAs<PhVector3f>();
+  const auto position =
+      node.findOutput("position")->value().getAs<PhVector3f>();
+  const auto rotation =
+      node.findOutput("rotation")->value().getAs<PhVector3f>();
   ASSERT_TRUE(position && rotation);
   EXPECT_NEAR(position->x(), 0.28f, 0.006f);
   EXPECT_NEAR(rotation->y(), 42.0f, 0.6f);
@@ -513,8 +518,8 @@ TEST(PhPclAlignNode, FollowsTheShapeAsItMoves) {
   ASSERT_TRUE(rows);
   EXPECT_EQ(rows->shape(), (std::vector<int64_t>{4, 4}));
   EXPECT_NEAR(rows->floatData()[3], position->x(), 1e-6f) << "row by row";
-  const auto placed = node.findOutput("pointCloud")->value().getAs<PhPointCloud>();
+  const auto placed =
+      node.findOutput("pointCloud")->value().getAs<PhPointCloud>();
   ASSERT_TRUE(placed);
   EXPECT_EQ(placed->getPointCount(), chair().size());
 }
-

@@ -1,21 +1,23 @@
-#include <PhCanvasLayerComponent.hpp>
-#include <PhColor.hpp>
-#include <PhCropEditLayerComponent.hpp>
 #include <PhEngine.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhGpuTexture.hpp>
-#include <PhImage.hpp>
-#include <PhImageTextureResource.hpp>
-#include <PhLayer.hpp>
-#include <PhRendererLayerComponent.hpp>
-#include <PhSceneComposite.hpp>
-#include <PhSceneCompositeRenderer.hpp>
-#include <PhSpriteLayerComponent.hpp>
-#include <PhWarpLayerComponent.hpp>
-#include <gtest/gtest.h>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/PhSceneCompositeRenderer.hpp>
+#include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhCropEditLayerComponent.hpp>
+#include <scene/composite/components/PhRendererLayerComponent.hpp>
+#include <scene/composite/components/PhSpriteLayerComponent.hpp>
+#include <scene/composite/components/PhWarpLayerComponent.hpp>
+
 #include <memory>
+
+#include <gtest/gtest.h>
 
 // A crop is a rewrite of the UVs, and a wrong one still draws a picture -- just
 // the wrong part of it, or the right part upside down. So each test crops down

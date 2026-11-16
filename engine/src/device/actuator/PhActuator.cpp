@@ -1,5 +1,7 @@
-#include "PhActuator.hpp"
-#include "PhReflection.hpp"
+#include "device/actuator/PhActuator.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cmath>
 

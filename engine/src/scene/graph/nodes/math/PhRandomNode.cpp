@@ -1,6 +1,8 @@
-#include "PhRandomNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/math/PhRandomNode.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 #include <random>
 

@@ -1,11 +1,12 @@
-#include "PhSelectionEdits.hpp"
+#include "common/PhSelectionEdits.hpp"
 
-#include "PhSelectionModel.hpp"
-#include <PhCommandServer.hpp>
+#include "common/PhSelectionModel.hpp"
 #include <PhEngine.hpp>
-#include <PhSceneEdits.hpp>
-#include <PhSceneRuntime.hpp>
-#include <PhSceneServer.hpp>
+#include <command/PhCommandServer.hpp>
+#include <scene/PhSceneEdits.hpp>
+#include <scene/PhSceneRuntime.hpp>
+#include <scene/PhSceneServer.hpp>
+
 #include <QClipboard>
 #include <QGuiApplication>
 #include <algorithm>

@@ -1,10 +1,12 @@
 #include "PhPcapPacket.hpp"
+
 #include <algorithm>
 #include <cstring>
 #include <optional>
-#include <pcap/dlt.h>
 #include <utility>
 #include <vector>
+
+#include <pcap/dlt.h>
 
 namespace {
 

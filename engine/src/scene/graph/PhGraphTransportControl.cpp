@@ -1,9 +1,10 @@
-#include "PhGraphTransportControl.hpp"
-#include "PhGraphNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhGraphScene.hpp"
-#include "PhTransport.hpp"
-#include "PhVariant.hpp"
+#include "scene/graph/PhGraphTransportControl.hpp"
+
+#include "core/PhTransport.hpp"
+#include "reflection/PhVariant.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphScene.hpp"
 
 namespace {
 // Whether the pin has pulsed since `last`.

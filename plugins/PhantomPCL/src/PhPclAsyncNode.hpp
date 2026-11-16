@@ -1,7 +1,8 @@
 #pragma once
 
-#include <PhAsyncGraphNode.hpp>
-#include <PhPointCloud.hpp>
+#include <core/PhPointCloud.hpp>
+#include <scene/graph/PhAsyncGraphNode.hpp>
+
 #include <memory>
 #include <string_view>
 

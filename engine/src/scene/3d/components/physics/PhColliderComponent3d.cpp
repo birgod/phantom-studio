@@ -1,7 +1,9 @@
-#include "PhColliderComponent3d.hpp"
-#include "PhCollisionShapeResource.hpp"
-#include "PhPhysicsMaterialResource.hpp"
-#include "PhReflection.hpp"
+#include "scene/3d/components/physics/PhColliderComponent3d.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "resource/3d/PhCollisionShapeResource.hpp"
+#include "resource/3d/PhPhysicsMaterialResource.hpp"
+
 #include <algorithm>
 
 struct PhColliderComponent3d::Impl {

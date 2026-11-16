@@ -1,4 +1,5 @@
-#include "PhAudioClockBridge.hpp"
+#include "audio/dsp/PhAudioClockBridge.hpp"
+
 #include <algorithm>
 
 namespace {

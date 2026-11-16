@@ -1,34 +1,36 @@
-#include <PhCommand.hpp>
-#include <PhCommandServer.hpp>
-#include <PhComponent3d.hpp>
 #include <PhEngine.hpp>
-#include <PhEventQueue.hpp>
-#include <PhEventServer.hpp>
-#include <PhFrameRate.hpp>
-#include <PhFrameStamp.hpp>
-#include <PhNode3d.hpp>
-#include <PhObject.hpp>
-#include <PhObjectAffinity.hpp>
-#include <PhScene.hpp>
-#include <PhScene3d.hpp>
-#include <PhSceneObjectDirectory.hpp>
-#include <PhSceneRuntime.hpp>
-#include <PhSceneServer.hpp>
-#include <PhSensorSourceResource.hpp>
-#include <PhSensors.hpp>
-#include <PhTransform.hpp>
-#include <SDL3/SDL.h>
+#include <command/PhCommand.hpp>
+#include <command/PhCommandServer.hpp>
+#include <core/PhFrameStamp.hpp>
+#include <core/PhObject.hpp>
+#include <core/PhObjectAffinity.hpp>
+#include <device/sensor/PhSensors.hpp>
+#include <event/PhEventQueue.hpp>
+#include <event/PhEventServer.hpp>
+#include <math/PhTransform.hpp>
+#include <resource/device/PhSensorSourceResource.hpp>
+#include <scene/3d/PhComponent3d.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/PhFrameRate.hpp>
+#include <scene/PhScene.hpp>
+#include <scene/PhSceneObjectDirectory.hpp>
+#include <scene/PhSceneRuntime.hpp>
+#include <scene/PhSceneServer.hpp>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
-#include <gtest/gtest.h>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
 #include <vector>
+
+#include <SDL3/SDL.h>
+#include <gtest/gtest.h>
 
 namespace {
 

@@ -1,5 +1,7 @@
-#include "PhLensResource.hpp"
-#include "PhReflection.hpp"
+#include "resource/calibration/PhLensResource.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <cmath>
 #include <format>
 #include <mutex>

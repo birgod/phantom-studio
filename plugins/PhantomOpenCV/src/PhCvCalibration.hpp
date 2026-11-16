@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhCalibrationProvider.hpp>
+#include <calibration/PhCalibrationProvider.hpp>
+
 #include <memory>
 
 // Camera calibration through OpenCV: ChArUco boards (objdetect) and lenses and

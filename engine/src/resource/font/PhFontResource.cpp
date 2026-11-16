@@ -1,5 +1,6 @@
-#include "PhFontResource.hpp"
-#include "PhReflection.hpp"
+#include "resource/font/PhFontResource.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 void PhFontResource::onLoad() {
   if (!_face.isReady())

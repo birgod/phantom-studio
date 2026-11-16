@@ -1,7 +1,8 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
+
 #include <memory>
 
 // VOICEVOX's voices for Text to Speech nodes: the VOICEVOX CORE Voice node

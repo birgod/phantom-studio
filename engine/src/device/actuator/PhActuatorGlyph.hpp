@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhActuator.hpp"
-#include "PhApi.hpp"
-#include "PhVector.hpp"
+#include "device/actuator/PhActuator.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <vector>
 
 // How an actuator is drawn in the 3D view, as plain geometry in its own frame

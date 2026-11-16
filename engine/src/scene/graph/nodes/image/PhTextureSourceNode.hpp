@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhGraphNode.hpp"
-#include "PhRef.hpp"
+#include "core/PhRef.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+
 #include <memory>
 
 class PhTextureResource;

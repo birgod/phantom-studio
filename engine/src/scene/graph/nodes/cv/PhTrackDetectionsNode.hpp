@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhDetectionTracking.hpp"
-#include "PhGraphNode.hpp"
+#include "cv/PhDetectionTracking.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+
 #include <memory>
 
 // Keeps an id on each thing Detect Objects finds (PhDetectionTracking.hpp):

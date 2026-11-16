@@ -1,12 +1,14 @@
-#include "PhMjpegServerNode.hpp"
-#include "PhByteArray.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhGraphPort.hpp"
-#include "PhHttpServer.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
-#include "PhIpAddress.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/network/PhMjpegServerNode.hpp"
+
+#include "core/PhByteArray.hpp"
+#include "core/PhFrameStamp.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "network/PhHttpServer.hpp"
+#include "network/PhIpAddress.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -139,8 +141,8 @@ void PhMjpegServerNode::onStart() {
                            PhHttpServer::StreamWriter &write) {
         impl->serve(write);
       });
-  if (!_impl->server->start(PhEndpoint(PhIpAddress::any(),
-                                       static_cast<uint16_t>(_impl->port)))) {
+  if (!_impl->server->start(
+          PhEndpoint(PhIpAddress::any(), static_cast<uint16_t>(_impl->port)))) {
     _impl->server.reset();
     _impl->error = "Port " + std::to_string(_impl->port) +
                    " cannot be served (another program has it?).";
@@ -175,8 +177,8 @@ void PhMjpegServerNode::process() {
 
   std::shared_ptr<const PhImage> shown = picture;
   if (_impl->maxWidth > 0 && picture->width() > _impl->maxWidth) {
-    const int h = std::max(1, picture->height() * _impl->maxWidth /
-                                  picture->width());
+    const int h =
+        std::max(1, picture->height() * _impl->maxWidth / picture->width());
     shown = PhImageOps::resize(*picture, _impl->maxWidth, h);
   }
   if (shown) {

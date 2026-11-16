@@ -1,7 +1,10 @@
 #include "PhPclRegistration.hpp"
+
 #include "PhPclPointCloud.hpp"
+
 #include <algorithm>
 #include <cmath>
+
 #include <pcl/features/normal_3d.h>
 #include <pcl/registration/gicp.h>
 #include <pcl/registration/icp.h>
@@ -32,7 +35,8 @@ Xyz::Ptr positionsOf(const PhPointCloud &cloud, float leafSize) {
 WithNormals::Ptr withNormals(const Xyz::Ptr &points, float radius) {
   pcl::NormalEstimation<pcl::PointXYZ, pcl::Normal> estimate;
   estimate.setInputCloud(points);
-  estimate.setSearchMethod(std::make_shared<pcl::search::KdTree<pcl::PointXYZ>>());
+  estimate.setSearchMethod(
+      std::make_shared<pcl::search::KdTree<pcl::PointXYZ>>());
   estimate.setRadiusSearch(radius);
   pcl::PointCloud<pcl::Normal> normals;
   estimate.compute(normals);
@@ -74,8 +78,8 @@ Alignment run(Icp &icp, const Cloud &shape, const Cloud &scan,
   answer.converged = icp.hasConverged();
   answer.transform = PhMatrix4f(icp.getFinalTransformation());
   // PCL's fitness is the mean squared distance of the matched points.
-  answer.error = std::sqrt(std::max(icp.getFitnessScore(settings.maxDistance),
-                                    0.0));
+  answer.error =
+      std::sqrt(std::max(icp.getFitnessScore(settings.maxDistance), 0.0));
   return answer;
 }
 
@@ -125,10 +129,10 @@ Alignment align(const PhPointCloud &shape, const PhPointCloud &scan,
   if (!coarse.converged)
     return coarse;
   AlignSettings fine = settings;
-  fine.maxDistance = std::max(0.25f * settings.maxDistance,
-                              settings.leafSize > 0.0f
-                                  ? 3.0f * settings.leafSize
-                                  : 0.25f * settings.maxDistance);
+  fine.maxDistance =
+      std::max(0.25f * settings.maxDistance,
+               settings.leafSize > 0.0f ? 3.0f * settings.leafSize
+                                        : 0.25f * settings.maxDistance);
   if (fine.maxDistance >= settings.maxDistance)
     return coarse;
   const Alignment refined = alignOnce(shape, scan, coarse.transform, fine);

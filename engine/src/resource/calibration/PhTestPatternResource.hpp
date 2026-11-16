@@ -1,12 +1,12 @@
 #pragma once
 
-#include "PhDiagnostic.hpp"
+#include "calibration/PhGrayCode.hpp"
+#include "core/PhColor.hpp"
+#include "core/PhDiagnostic.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/texture/PhTextureResource.hpp"
 
-#include "PhApi.hpp"
-#include "PhColor.hpp"
-#include "PhGrayCode.hpp"
-#include "PhTextureResource.hpp"
-#include "PhVector.hpp"
 #include <memory>
 #include <string>
 #include <vector>

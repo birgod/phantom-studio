@@ -1,14 +1,16 @@
-#include "PhLensCalibratorResource.hpp"
-#include "PhCalibrationBoardResource.hpp"
-#include "PhCalibrationServer.hpp"
+#include "resource/calibration/PhLensCalibratorResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhImage.hpp"
-#include "PhImagePainter.hpp"
-#include "PhLensResource.hpp"
-#include "PhReflection.hpp"
-#include "PhThread.hpp"
-#include "PhUndistort.hpp"
+#include "calibration/PhCalibrationServer.hpp"
+#include "core/PhFrameStamp.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhImagePainter.hpp"
+#include "cv/PhUndistort.hpp"
+#include "os/PhThread.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/calibration/PhCalibrationBoardResource.hpp"
+#include "resource/calibration/PhLensResource.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>

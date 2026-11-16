@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhCommand.hpp"
-#include "PhInsertNodeCommand.hpp"
-#include "PhNode3d.hpp"
-#include "PhRef.hpp"
+#include "command/PhCommand.hpp"
+#include "command/node/PhInsertNodeCommand.hpp"
+#include "core/PhRef.hpp"
+#include "scene/3d/PhNode3d.hpp"
+
 #include <memory>
 #include <string>
 

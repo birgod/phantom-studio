@@ -1,11 +1,13 @@
-#include "PhExpressionsComponent3d.hpp"
-#include "PhMesh3dResource.hpp"
-#include "PhMeshComponent3d.hpp"
-#include "PhMorphTargetsComponent3d.hpp"
-#include "PhNode3d.hpp"
-#include "PhReflection.hpp"
-#include "PhSensorSourceResource.hpp"
-#include "PhSensors.hpp"
+#include "scene/3d/components/PhExpressionsComponent3d.hpp"
+
+#include "device/sensor/PhSensors.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
+#include "resource/device/PhSensorSourceResource.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "scene/3d/components/PhMorphTargetsComponent3d.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <format>

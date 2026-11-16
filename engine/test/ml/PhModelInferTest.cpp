@@ -1,13 +1,15 @@
 #include "PhEngine.hpp"
-#include "PhGraphPort.hpp"
-#include "PhMlBackend.hpp"
-#include "PhMlServer.hpp"
-#include "PhModelInferNode.hpp"
-#include "PhModelResource.hpp"
-#include "PhTensor.hpp"
-#include <gtest/gtest.h>
+#include "core/PhTensor.hpp"
+#include "ml/PhMlBackend.hpp"
+#include "ml/PhMlServer.hpp"
+#include "resource/ml/PhModelResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/nodes/ml/PhModelInferNode.hpp"
+
 #include <memory>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 

@@ -1,3 +1,7 @@
+#include <core/PhImage.hpp>
+#include <core/PhTensor.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/nodes/cv/PhTrackObjectsNode.hpp>
 #include "PhCvBlobsNode.hpp"
 #include "PhCvCannyNode.hpp"
 #include "PhCvDepthMaskNode.hpp"
@@ -5,19 +9,17 @@
 #include "PhCvImage.hpp"
 #include "PhCvSensor.hpp"
 #include "PhCvThresholdNode.hpp"
-#include <PhGraphPort.hpp>
-#include <PhImage.hpp>
-#include <PhTensor.hpp>
-#include <PhTrackObjectsNode.hpp>
+
+#include <array>
 #include <chrono>
 #include <cmath>
-#include <thread>
-#include <array>
-#include <gtest/gtest.h>
 #include <memory>
+#include <thread>
+#include <vector>
+
+#include <gtest/gtest.h>
 #include <opencv2/calib.hpp>
 #include <opencv2/geometry.hpp>
-#include <vector>
 
 namespace {
 
@@ -324,9 +326,10 @@ TEST(PhCvBlobsNode, FindsEachPatchLargestFirst) {
   PhCvBlobsNode node;
   node.setMinArea(20.0f);
   // Three discs and a speck too small to be anything.
-  node.findInput("image")->setValue(PhVariant(discs(
-      {{60.0f, 60.0f, 12.0f}, {200.0f, 80.0f, 25.0f}, {120.0f, 180.0f, 18.0f},
-       {300.0f, 20.0f, 1.5f}})));
+  node.findInput("image")->setValue(PhVariant(discs({{60.0f, 60.0f, 12.0f},
+                                                     {200.0f, 80.0f, 25.0f},
+                                                     {120.0f, 180.0f, 18.0f},
+                                                     {300.0f, 20.0f, 1.5f}})));
   node.process();
   const auto rows = node.findOutput("blobs")->value().getAs<PhTensor>();
   ASSERT_TRUE(rows);

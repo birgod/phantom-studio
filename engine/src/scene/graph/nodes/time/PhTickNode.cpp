@@ -1,6 +1,7 @@
-#include "PhTickNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/time/PhTickNode.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhTickNode::Impl {
   uint64_t tickCount = 0;

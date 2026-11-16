@@ -1,8 +1,8 @@
 #pragma once
 
+#include <core/PhRef.hpp>
+#include <scene/graph/nodes/audio/PhVoiceDetectorNode.hpp>
 #include "PhWhisperModelResource.hpp"
-#include <PhRef.hpp>
-#include <PhVoiceDetectorNode.hpp>
 
 // Silero on this machine (whisper.cpp), for a Voice Activity node: a network
 // that tells speech from noise, from a Silero model asset of the project.

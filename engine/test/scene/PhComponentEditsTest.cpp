@@ -1,27 +1,29 @@
-#include <PhCameraComponent3d.hpp>
-#include <PhCommandServer.hpp>
-#include <PhComponentClipboard.hpp>
-#include <PhComponentEdits.hpp>
-#include <PhComponentValuesCommand.hpp>
-#include <PhLayer.hpp>
-#include <PhLayerComponent.hpp>
-#include <PhLightComponent3d.hpp>
-#include <PhMoveComponentCommand.hpp>
-#include <PhNode3d.hpp>
-#include <PhPropertyClipboard.hpp>
-#include <PhPropertyEditSession.hpp>
-#include <PhReflection.hpp>
-#include <PhRemoveComponentCommand.hpp>
-#include <PhScene3d.hpp>
-#include <PhScene3dArchive.hpp>
-#include <PhSceneComposite.hpp>
-#include <PhSceneEdits.hpp>
-#include <PhSwitcherLayerComponent.hpp>
-#include <PhTypeChain.hpp>
-#include <PhTypeRegistry.hpp>
-#include <gtest/gtest.h>
+#include <command/PhCommandServer.hpp>
+#include <command/component/PhComponentValuesCommand.hpp>
+#include <command/component/PhMoveComponentCommand.hpp>
+#include <command/component/PhRemoveComponentCommand.hpp>
+#include <command/property/PhPropertyEditSession.hpp>
+#include <reflection/PhReflection.hpp>
+#include <reflection/PhTypeChain.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/PhScene3dArchive.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhLightComponent3d.hpp>
+#include <scene/PhComponentClipboard.hpp>
+#include <scene/PhComponentEdits.hpp>
+#include <scene/PhPropertyClipboard.hpp>
+#include <scene/PhSceneEdits.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhLayerComponent.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhSwitcherLayerComponent.hpp>
+
 #include <memory>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // What the property panel's component cards do -- reorder, reset, copy and
 // paste, the enabled and lock switches -- checked on the engine side, where

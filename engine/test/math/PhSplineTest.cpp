@@ -1,4 +1,5 @@
-#include <PhSpline.hpp>
+#include <math/PhSpline.hpp>
+
 #include <gtest/gtest.h>
 
 namespace {

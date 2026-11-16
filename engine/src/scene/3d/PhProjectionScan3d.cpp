@@ -1,9 +1,11 @@
-#include "PhProjectionScan3d.hpp"
-#include "PhCameraComponent3d.hpp"
-#include "PhEnvironmentMap.hpp"
-#include "PhNode3d.hpp"
-#include "PhPanoramicCameraComponent3d.hpp"
-#include "PhScene3d.hpp"
+#include "scene/3d/PhProjectionScan3d.hpp"
+
+#include "render/PhEnvironmentMap.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhScene3d.hpp"
+#include "scene/3d/components/PhCameraComponent3d.hpp"
+#include "scene/3d/components/PhPanoramicCameraComponent3d.hpp"
+
 #include <algorithm>
 #include <cmath>
 

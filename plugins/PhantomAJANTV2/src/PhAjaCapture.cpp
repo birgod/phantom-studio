@@ -1,12 +1,11 @@
 #include "PhAjaCapture.hpp"
-#include <PhArrivalClock.hpp>
-#include <PhFrameStamp.hpp>
 
-#include <PhLog.hpp>
-#include <PhLtc.hpp>
-#include <PhThread.hpp>
-#include <PhVideoFramePool.hpp>
-#include <libyuv/convert_argb.h>
+#include <audio/PhLtc.hpp>
+#include <core/PhArrivalClock.hpp>
+#include <core/PhFrameStamp.hpp>
+#include <core/PhLog.hpp>
+#include <os/PhThread.hpp>
+#include <video/PhVideoFramePool.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -14,6 +13,8 @@
 #include <mutex>
 #include <thread>
 #include <vector>
+
+#include <libyuv/convert_argb.h>
 
 namespace {
 

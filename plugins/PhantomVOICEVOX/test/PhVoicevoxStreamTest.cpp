@@ -1,6 +1,8 @@
 #include "PhVoicevoxStream.hpp"
-#include <gtest/gtest.h>
+
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 struct Played {

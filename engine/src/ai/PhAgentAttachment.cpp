@@ -1,8 +1,10 @@
-#include "PhAgentAttachment.hpp"
-#include "PhBase64.hpp"
-#include "PhFile.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
+#include "ai/PhAgentAttachment.hpp"
+
+#include "core/PhBase64.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "os/PhFile.hpp"
+
 #include <algorithm>
 #include <filesystem>
 

@@ -1,9 +1,10 @@
-#include "PhMediaTextureResource.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
-#include "PhMediaPlayback.hpp"
-#include "PhReflection.hpp"
-#include "PhVideoFrame.hpp"
+#include "resource/texture/PhMediaTextureResource.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "media/PhMediaPlayback.hpp"
+#include "reflection/PhReflection.hpp"
+#include "video/PhVideoFrame.hpp"
 
 struct PhMediaTextureResource::Impl {
   PhMediaPlayback playback;

@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhPhysicsTypes.hpp"
+#include "physics/PhPhysicsTypes.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <vector>
 
 class PH_API PhPhysicsWorld {

@@ -1,9 +1,10 @@
-#include "PhSerializer.hpp"
-#include "PhArchive.hpp"
-#include "PhArchiveFile.hpp"
-#include "PhFile.hpp"
-#include "PhReflectionArchive.hpp"
-#include "PhTypeInfo.hpp"
+#include "serialization/PhSerializer.hpp"
+
+#include "os/PhFile.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "serialization/PhArchive.hpp"
+#include "serialization/PhArchiveFile.hpp"
+#include "serialization/PhReflectionArchive.hpp"
 
 namespace {
 

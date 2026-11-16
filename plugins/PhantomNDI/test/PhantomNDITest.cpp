@@ -1,18 +1,20 @@
+#include <PhEngine.hpp>
+#include <audio/device/PhAudioBus.hpp>
+#include <core/PhFrameStamp.hpp>
+#include <core/PhImage.hpp>
+#include <device/sensor/PhSensors.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
+#include <render/PhOutputCompositor.hpp>
 #include "PhNdiOutputTarget.hpp"
 #include "PhNdiReceiver.hpp"
 #include "PhNdiRuntime.hpp"
 #include "PhNdiSources.hpp"
-#include <PhAudioBus.hpp>
-#include <PhEngine.hpp>
-#include <PhFrameStamp.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhGpuTexture.hpp>
-#include <PhImage.hpp>
-#include <PhOutputCompositor.hpp>
-#include <PhSensors.hpp>
+
 #include <chrono>
+
 #include <gtest/gtest.h>
 #if defined(__linux__)
 #include <dirent.h>

@@ -1,6 +1,7 @@
-#include "PhTimeNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/time/PhTimeNode.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhTimeNode::Impl {
   double time = 0.0;

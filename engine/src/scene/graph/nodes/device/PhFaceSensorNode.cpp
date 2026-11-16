@@ -1,9 +1,11 @@
-#include "PhFaceSensorNode.hpp"
-#include "PhFaceAnalysis.hpp"
-#include "PhFaceTracking.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
-#include "PhTensor.hpp"
+#include "scene/graph/nodes/device/PhFaceSensorNode.hpp"
+
+#include "core/PhTensor.hpp"
+#include "cv/PhFaceAnalysis.hpp"
+#include "cv/PhFaceTracking.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <cmath>
 #include <deque>
 #include <map>

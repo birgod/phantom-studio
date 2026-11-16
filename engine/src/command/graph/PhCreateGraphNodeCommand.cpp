@@ -1,6 +1,6 @@
-#include "PhCreateGraphNodeCommand.hpp"
+#include "command/graph/PhCreateGraphNodeCommand.hpp"
 
-#include "PhReflection.hpp"
+#include "reflection/PhReflection.hpp"
 
 PH_REGISTRATION {
   PhType<PhCreateGraphNodeCommand>("CreateGraphNodeCommand")

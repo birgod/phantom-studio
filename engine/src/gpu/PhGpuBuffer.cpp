@@ -1,8 +1,11 @@
-#include "PhGpuBuffer.hpp"
-#include "PhByteArray.hpp"
-#include "PhReflection.hpp"
-#include <SDL3/SDL_gpu.h>
+#include "gpu/PhGpuBuffer.hpp"
+
+#include "core/PhByteArray.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <cstring>
+
+#include <SDL3/SDL_gpu.h>
 
 struct PhGpuBuffer::Impl {
   std::weak_ptr<SDL_GPUDevice> device;

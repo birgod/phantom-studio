@@ -1,13 +1,15 @@
-#include "PhFaceTrackerResource.hpp"
-#include "PhAiModelResource.hpp"
-#include "PhAssetServer.hpp"
+#include "resource/cv/PhFaceTrackerResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhFaceServer.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhImage.hpp"
-#include "PhModelResource.hpp"
-#include "PhReflection.hpp"
-#include "PhThread.hpp"
+#include "asset/PhAssetServer.hpp"
+#include "core/PhFrameStamp.hpp"
+#include "core/PhImage.hpp"
+#include "cv/PhFaceServer.hpp"
+#include "os/PhThread.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/ai/PhAiModelResource.hpp"
+#include "resource/ml/PhModelResource.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>

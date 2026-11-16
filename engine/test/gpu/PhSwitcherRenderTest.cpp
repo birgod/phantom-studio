@@ -1,17 +1,19 @@
-#include <PhCanvasLayerComponent.hpp>
-#include <PhColor.hpp>
 #include <PhEngine.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhGpuTexture.hpp>
-#include <PhImage.hpp>
-#include <PhLayer.hpp>
-#include <PhRendererLayerComponent.hpp>
-#include <PhSceneComposite.hpp>
-#include <PhSwitcherLayerComponent.hpp>
-#include <gtest/gtest.h>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhRendererLayerComponent.hpp>
+#include <scene/composite/components/PhSwitcherLayerComponent.hpp>
+
 #include <memory>
+
+#include <gtest/gtest.h>
 
 // What a transition is worth can only be read off the pixels halfway through
 // it. The claim of mixing two drawn branches, rather than fading two layers'

@@ -1,6 +1,7 @@
 #include "PhEdsdkCameraResource.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhEdsdkCamera.hpp"
-#include <PhReflection.hpp>
 
 PhEdsdkCameraResource::PhEdsdkCameraResource() = default;
 

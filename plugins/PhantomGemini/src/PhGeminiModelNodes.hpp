@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhChatModelNode.hpp>
-#include <PhEmbedderNode.hpp>
+#include <scene/graph/nodes/ai/PhChatModelNode.hpp>
+#include <scene/graph/nodes/ai/PhEmbedderNode.hpp>
 
 // The Gemini API's models, for an LLM, Vision or Agent node.
 class PhGeminiModelNode : public PhProviderChatModelNode {

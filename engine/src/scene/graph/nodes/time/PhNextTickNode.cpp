@@ -1,6 +1,7 @@
-#include "PhNextTickNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/time/PhNextTickNode.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhNextTickNode::Impl {
   uint64_t lastInputRevision = 0;

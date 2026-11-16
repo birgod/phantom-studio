@@ -1,8 +1,9 @@
-#include "PhRfidAccess.hpp"
-#include "PhLog.hpp"
-#include "PhReflection.hpp"
-#include "PhRfidSettings.hpp"
-#include "PhSettingsServer.hpp"
+#include "device/rfid/PhRfidAccess.hpp"
+
+#include "core/PhLog.hpp"
+#include "device/rfid/PhRfidSettings.hpp"
+#include "reflection/PhReflection.hpp"
+#include "settings/PhSettingsServer.hpp"
 
 PhRfidKeyBytes phRfidResolveKey(const PhRfidKey &key) {
   PhRfidKeyBytes resolved;

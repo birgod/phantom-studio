@@ -1,5 +1,7 @@
-#include "PhGraphAudioPreview.hpp"
-#include "PhAudioBuffer.hpp"
+#include "scene/graph/PhGraphAudioPreview.hpp"
+
+#include "audio/PhAudioBuffer.hpp"
+
 #include <algorithm>
 #include <cmath>
 

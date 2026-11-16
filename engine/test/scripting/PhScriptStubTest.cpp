@@ -1,15 +1,17 @@
-#include <PhModuleInfo.hpp>
-#include <PhScriptNaming.hpp>
-#include <PhScriptStubGenerator.hpp>
-#include <PhScriptType.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
+#include <reflection/PhModuleInfo.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <scripting/PhScriptNaming.hpp>
+#include <scripting/PhScriptStubGenerator.hpp>
+#include <scripting/PhScriptType.hpp>
+
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <set>
 #include <sstream>
 #include <string>
+
+#include <gtest/gtest.h>
 
 // The stubs are what gives a script author completion, so what matters is that
 // they parse and that they describe the engine as it actually is.

@@ -1,13 +1,15 @@
-#include "PhScene2dRenderer.hpp"
-#include "PhCameraComponent2d.hpp"
+#include "scene/2d/PhScene2dRenderer.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuServer.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhNode2d.hpp"
-#include "PhPrimitiveBatch.hpp"
-#include "PhScene2d.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "render/PhPrimitiveBatch.hpp"
+#include "scene/2d/PhNode2d.hpp"
+#include "scene/2d/PhScene2d.hpp"
+#include "scene/2d/components/PhCameraComponent2d.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

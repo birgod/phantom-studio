@@ -1,30 +1,32 @@
 // Where the editing face meets the audio thread: signal pins, and the compile
 // that turns a patch into one flat bus program.
 
-#include <PhAudioProcessor.hpp>
-#include <PhAudioServer.hpp>
 #include <PhEngine.hpp>
-#include <PhGraphConnection.hpp>
-#include <PhGraphContainer.hpp>
-#include <PhGraphExecutor.hpp>
-#include <PhGraphNode.hpp>
-#include <PhGraphPort.hpp>
-#include <PhGraphScene.hpp>
-#include <PhNullAudioBackend.hpp>
-#include <PhSignalBiquadNode.hpp>
-#include <PhSignalChainBuilder.hpp>
-#include <PhSignalGainNode.hpp>
-#include <PhSignalGraphNode.hpp>
-#include <PhSignalMixInputNode.hpp>
-#include <PhSignalOscillatorNode.hpp>
-#include <PhSignalOutputNode.hpp>
-#include <PhSignalSpatializeNode.hpp>
+#include <audio/device/PhAudioServer.hpp>
+#include <audio/device/PhNullAudioBackend.hpp>
+#include <audio/dsp/PhAudioProcessor.hpp>
+#include <scene/graph/PhGraphConnection.hpp>
+#include <scene/graph/PhGraphContainer.hpp>
+#include <scene/graph/PhGraphExecutor.hpp>
+#include <scene/graph/PhGraphNode.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/PhGraphScene.hpp>
+#include <scene/graph/PhSignalChainBuilder.hpp>
+#include <scene/graph/PhSignalGraphNode.hpp>
+#include <scene/graph/nodes/signal/PhSignalBiquadNode.hpp>
+#include <scene/graph/nodes/signal/PhSignalGainNode.hpp>
+#include <scene/graph/nodes/signal/PhSignalMixInputNode.hpp>
+#include <scene/graph/nodes/signal/PhSignalOscillatorNode.hpp>
+#include <scene/graph/nodes/signal/PhSignalOutputNode.hpp>
+#include <scene/graph/nodes/signal/PhSignalSpatializeNode.hpp>
+
 #include <algorithm>
 #include <cmath>
-#include <gtest/gtest.h>
 #include <memory>
 #include <numbers>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

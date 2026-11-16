@@ -1,12 +1,13 @@
 #pragma once
 
-#include "PhCallableInfo.hpp"
-#include "PhContainerInfo.hpp"
-#include "PhMethodInfo.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
-#include "PhTypeTraits.hpp"
-#include "PhVariant.hpp"
+#include "reflection/PhCallableInfo.hpp"
+#include "reflection/PhContainerInfo.hpp"
+#include "reflection/PhMethodInfo.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "reflection/PhTypeTraits.hpp"
+#include "reflection/PhVariant.hpp"
+
 #include <format>
 #include <list>
 #include <stdexcept>

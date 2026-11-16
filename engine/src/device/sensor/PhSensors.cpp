@@ -1,8 +1,10 @@
-#include "PhSensors.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
-#include "PhReflection.hpp"
+#include "device/sensor/PhSensors.hpp"
+
+#include "core/PhFrameStamp.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cmath>
 

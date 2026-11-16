@@ -1,10 +1,13 @@
 #include "PhPclSegmentation.hpp"
+
+#include <cv/PhObjectMap.hpp>
+#include <math/PhQuaternion.hpp>
 #include "PhPclPointCloud.hpp"
-#include <PhObjectMap.hpp>
-#include <PhQuaternion.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+
 #include <pcl/common/centroid.h>
 #include <pcl/common/transforms.h>
 #include <pcl/features/normal_3d.h>

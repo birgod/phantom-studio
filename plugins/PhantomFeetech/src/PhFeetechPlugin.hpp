@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
 
 // Feetech serial bus servos as a device (PhFeetechBusResource.hpp).
 class PhFeetechPlugin : public PhPlugin, public PhObject {

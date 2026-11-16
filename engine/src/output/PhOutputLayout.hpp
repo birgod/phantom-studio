@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhEdgeBlend.hpp"
-#include "PhOutputSignal.hpp"
+#include "render/PhEdgeBlend.hpp"
+#include "render/PhOutputSignal.hpp"
 
 // Where one source lands inside its target: which part of the source is shown
 // (crop) and where in the target image it is placed (dst), plus the soft-edge

@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhPhysics2d.hpp>
+#include <physics/PhPhysics2d.hpp>
+
 #include <memory>
 
 // Box2D's log and asserts into the engine's log. Box2D is linked into this

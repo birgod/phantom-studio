@@ -1,12 +1,14 @@
-#include "PhTimelineLayerComponent.hpp"
-#include "PhAudioServer.hpp"
+#include "scene/composite/components/PhTimelineLayerComponent.hpp"
+
 #include "PhEngine.hpp"
-#include "PhLayer.hpp"
-#include "PhReflection.hpp"
-#include "PhScene.hpp"
-#include "PhSensorSourceResource.hpp"
-#include "PhTimecodeChase.hpp"
-#include "PhTimelineResource.hpp"
+#include "audio/device/PhAudioServer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/animation/PhTimelineResource.hpp"
+#include "resource/device/PhSensorSourceResource.hpp"
+#include "scene/PhScene.hpp"
+#include "scene/PhTimecodeChase.hpp"
+#include "scene/composite/PhLayer.hpp"
+
 #include <algorithm>
 
 PhTimelineLayerComponent::PhTimelineLayerComponent() { setName("Timeline"); }

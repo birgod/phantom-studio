@@ -1,8 +1,10 @@
-#include "PhImageTextureResource.hpp"
-#include "PhFilePath.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
-#include "PhReflection.hpp"
+#include "resource/texture/PhImageTextureResource.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "os/PhFilePath.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <mutex>
 
 struct PhImageTextureResource::Impl {

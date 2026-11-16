@@ -1,8 +1,10 @@
-#include "PhLighting3d.hpp"
-#include "PhCubeFace.hpp"
-#include "PhProjection3d.hpp"
-#include "PhQuaternion.hpp"
-#include "PhTransform.hpp"
+#include "render/PhLighting3d.hpp"
+
+#include "math/PhCubeFace.hpp"
+#include "math/PhProjection3d.hpp"
+#include "math/PhQuaternion.hpp"
+#include "math/PhTransform.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>

@@ -1,5 +1,7 @@
-#include "PhSignalBiquadNode.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/signal/PhSignalBiquadNode.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>

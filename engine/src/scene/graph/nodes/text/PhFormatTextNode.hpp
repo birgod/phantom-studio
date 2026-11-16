@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhGraphNode.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+
 #include <functional>
 #include <memory>
 #include <string>
@@ -33,10 +34,9 @@ public:
 
 // The pattern with each "{name}" replaced by `values(name)`, "{{" and "}}" by
 // braces. A name the function does not know stays as it was written.
-PH_API std::string
-phFormatText(const std::string &pattern,
-             const std::function<bool(const std::string &, std::string &)>
-                 &values);
+PH_API std::string phFormatText(
+    const std::string &pattern,
+    const std::function<bool(const std::string &, std::string &)> &values);
 
 // Percent-encoded for a URL's query (RFC 3986: all but A-Z a-z 0-9 - . _ ~).
 PH_API std::string phUrlEncode(const std::string &text);

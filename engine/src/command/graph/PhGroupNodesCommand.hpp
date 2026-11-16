@@ -1,15 +1,16 @@
 #pragma once
 
-#include "PhCommand.hpp"
-#include "PhGraphConnection.hpp"
-#include "PhGraphContainer.hpp"
-#include "PhGraphInterfaceNode.hpp"
-#include "PhGraphNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhGraphScene.hpp"
-#include "PhGroupNode.hpp"
-#include "PhRef.hpp"
-#include "PhVector.hpp"
+#include "command/PhCommand.hpp"
+#include "core/PhRef.hpp"
+#include "math/PhVector.hpp"
+#include "scene/graph/PhGraphConnection.hpp"
+#include "scene/graph/PhGraphContainer.hpp"
+#include "scene/graph/PhGraphInterfaceNode.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphScene.hpp"
+#include "scene/graph/PhGroupNode.hpp"
+
 #include <algorithm>
 #include <memory>
 #include <string>
@@ -175,9 +176,9 @@ private:
       PhGraphPort *proxyOut = nullptr;
       auto it = proxyForProducer.find(producer->getId());
       if (it == proxyForProducer.end()) {
-        const std::string slotId = _group->addSlot(
-            PhGraphPortDirection::Input, producer->getName(),
-            producer->dataType(), producer->kind());
+        const std::string slotId =
+            _group->addSlot(PhGraphPortDirection::Input, producer->getName(),
+                            producer->dataType(), producer->kind());
         const auto *slot = _group->findSlot(slotId);
         auto *ext = _group->findPort(slot->externalPortId);
         proxyOut = _group->inputAnchor()->findPort(slot->proxyPortId);
@@ -205,9 +206,9 @@ private:
       PhGraphPort *ext = nullptr;
       auto it = extForSource.find(source->getId());
       if (it == extForSource.end()) {
-        const std::string slotId = _group->addSlot(
-            PhGraphPortDirection::Output, source->getName(),
-            source->dataType(), source->kind());
+        const std::string slotId =
+            _group->addSlot(PhGraphPortDirection::Output, source->getName(),
+                            source->dataType(), source->kind());
         const auto *slot = _group->findSlot(slotId);
         ext = _group->findPort(slot->externalPortId);
         auto *proxyIn = _group->outputAnchor()->findPort(slot->proxyPortId);

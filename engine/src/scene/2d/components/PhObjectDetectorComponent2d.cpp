@@ -1,16 +1,18 @@
-#include "PhObjectDetectorComponent2d.hpp"
-#include "PhCameraComponent2d.hpp"
-#include "PhCameraFeed.hpp"
-#include "PhImage.hpp"
-#include "PhMlBackend.hpp"
-#include "PhModelResource.hpp"
-#include "PhNode2d.hpp"
-#include "PhPrimitiveBatch.hpp"
-#include "PhReflection.hpp"
-#include "PhRenderTextureResource.hpp"
-#include "PhScene.hpp"
-#include "PhString.hpp"
-#include "PhThread.hpp"
+#include "scene/2d/components/PhObjectDetectorComponent2d.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhString.hpp"
+#include "ml/PhMlBackend.hpp"
+#include "os/PhThread.hpp"
+#include "reflection/PhReflection.hpp"
+#include "render/PhPrimitiveBatch.hpp"
+#include "resource/ml/PhModelResource.hpp"
+#include "resource/texture/PhRenderTextureResource.hpp"
+#include "scene/2d/PhNode2d.hpp"
+#include "scene/2d/components/PhCameraComponent2d.hpp"
+#include "scene/PhCameraFeed.hpp"
+#include "scene/PhScene.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>

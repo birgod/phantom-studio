@@ -1,7 +1,8 @@
 #include "PhKimodoSettings.hpp"
-#include <PhFilePath.hpp>
-#include <PhReflection.hpp>
-#include <PhSettingsServer.hpp>
+
+#include <os/PhFilePath.hpp>
+#include <reflection/PhReflection.hpp>
+#include <settings/PhSettingsServer.hpp>
 
 std::string phKimodoModelDirectory() {
   const auto *s = PhSettingsServer::section<PhKimodoSettings>();

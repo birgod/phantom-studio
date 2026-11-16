@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
 
 // FreeD's receiving side as a device (PhFreeDReceiverResource.hpp).
 class PhFreeDPlugin : public PhPlugin, public PhObject {

@@ -1,6 +1,8 @@
 #include "PhCodexAgent.hpp"
-#include <PhAgentAttachment.hpp>
-#include <PhProcess.hpp>
+
+#include <ai/PhAgentAttachment.hpp>
+#include <os/PhProcess.hpp>
+
 #include <nlohmann/json.hpp>
 
 namespace {

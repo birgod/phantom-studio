@@ -1,9 +1,11 @@
 #include "PhRdm6300.hpp"
+
 #include <chrono>
 #include <cstdio>
 #include <deque>
-#include <gtest/gtest.h>
 #include <string>
+
+#include <gtest/gtest.h>
 
 // The RDM6300 is the one backend that can be tested completely without
 // hardware: it neither answers nor is addressed, so all there is to get right

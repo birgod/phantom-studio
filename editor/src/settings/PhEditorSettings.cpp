@@ -1,8 +1,9 @@
-#include "PhEditorSettings.hpp"
-#include "PhEditor.hpp"
-#include "PhTheme.hpp"
+#include "settings/PhEditorSettings.hpp"
 
-#include <PhReflection.hpp>
+#include "PhEditor.hpp"
+#include "theme/PhTheme.hpp"
+#include <reflection/PhReflection.hpp>
+
 #include <QString>
 
 std::string PhEditorSettings::themeOptions() const {

@@ -1,8 +1,10 @@
-#include "PhConsoleSession.hpp"
+#include "scripting/PhConsoleSession.hpp"
+
 #include "PhEngine.hpp"
-#include "PhReflection.hpp"
-#include "PhScriptTypes.hpp"
-#include "PhScriptingServer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scripting/PhScriptTypes.hpp"
+#include "scripting/PhScriptingServer.hpp"
+
 #include <utility>
 
 namespace {

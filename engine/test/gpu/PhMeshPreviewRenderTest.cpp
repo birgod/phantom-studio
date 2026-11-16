@@ -1,15 +1,17 @@
-#include <PhColor.hpp>
 #include <PhEngine.hpp>
-#include <PhImage.hpp>
-#include <PhMaterial3dPreview.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhPbrMaterial3dResource.hpp>
-#include <PhPrimitiveMesh3d.hpp>
-#include <PhScene3dPreview.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhPbrMaterial3dResource.hpp>
+#include <scene/3d/PhMaterial3dPreview.hpp>
+#include <scene/3d/PhScene3dPreview.hpp>
+
 #include <algorithm>
-#include <gtest/gtest.h>
 #include <memory>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // The mesh preview (thumbnails and the property panel's orbit) exists so a
 // shape can be read at a glance, which takes shading contrast: a preview that

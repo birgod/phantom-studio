@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhSharedFrameSurface.hpp"
-#include <PhGpuSharedSwapchain.hpp>
+#include "viewport/PhSharedFrameSurface.hpp"
+#include <gpu/PhGpuSharedSwapchain.hpp>
+
 #include <QPointer>
 #include <QQuickItem>
 #include <memory>

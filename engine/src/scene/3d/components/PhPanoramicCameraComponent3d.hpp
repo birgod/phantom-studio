@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhColor.hpp"
-#include "PhComponent3d.hpp"
-#include "PhEnvironmentMap.hpp"
-#include "PhRef.hpp"
+#include "core/PhColor.hpp"
+#include "core/PhRef.hpp"
+#include "reflection/PhApi.hpp"
+#include "render/PhEnvironmentMap.hpp"
+#include "scene/3d/PhComponent3d.hpp"
+
 #include <memory>
 
 class PhRenderTextureResource;

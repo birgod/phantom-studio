@@ -1,22 +1,22 @@
-#include "PhAudioBuffer.hpp"
-#include "PhAudioOutNode.hpp"
-#include "PhAudioQueueSource.hpp"
-#include "PhAudioServer.hpp"
-#include "PhEnergyDetectorNode.hpp"
 #include "PhEngine.hpp"
-#include "PhGraphPort.hpp"
-#include "PhGraphScene.hpp"
-#include "PhSpeechText.hpp"
-#include "PhTextToSpeechNode.hpp"
-#include "PhVariant.hpp"
-#include "PhVoiceActivityNode.hpp"
-#include "PhVoiceNode.hpp"
+#include "ai/PhSpeechText.hpp"
+#include "audio/PhAudioBuffer.hpp"
+#include "audio/PhAudioQueueSource.hpp"
+#include "audio/device/PhAudioServer.hpp"
+#include "reflection/PhVariant.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphScene.hpp"
+#include "scene/graph/nodes/ai/PhTextToSpeechNode.hpp"
+#include "scene/graph/nodes/ai/PhVoiceNode.hpp"
+#include "scene/graph/nodes/audio/PhAudioOutNode.hpp"
+#include "scene/graph/nodes/audio/PhEnergyDetectorNode.hpp"
+#include "scene/graph/nodes/audio/PhVoiceActivityNode.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <functional>
-#include <gtest/gtest.h>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -24,6 +24,8 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // ── Sentences ───────────────────────────────────────────────────────────────
 

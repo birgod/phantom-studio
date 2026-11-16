@@ -1,8 +1,10 @@
-#include "PhMovieResource.hpp"
-#include "PhFilePath.hpp"
-#include "PhLog.hpp"
-#include "PhMediaPlayer.hpp"
-#include "PhReflection.hpp"
+#include "resource/media/PhMovieResource.hpp"
+
+#include "core/PhLog.hpp"
+#include "media/PhMediaPlayer.hpp"
+#include "os/PhFilePath.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <avbridge.h>
 
 struct PhMovieResource::Impl {

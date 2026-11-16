@@ -1,5 +1,6 @@
 #include "PhOpenAIModelNodes.hpp"
-#include <PhReflection.hpp>
+
+#include <reflection/PhReflection.hpp>
 
 PhOpenAIModelNode::PhOpenAIModelNode() : PhProviderChatModelNode("openai") {
   setName("OpenAI Model");

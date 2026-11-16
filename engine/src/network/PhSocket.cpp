@@ -1,5 +1,6 @@
-#include "PhSocket.hpp"
-#include "PhSocketPlatform.hpp"
+#include "network/PhSocket.hpp"
+
+#include "network/PhSocketPlatform.hpp"
 
 PhSocket::PhSocket() { phnet::ensureInit(); }
 

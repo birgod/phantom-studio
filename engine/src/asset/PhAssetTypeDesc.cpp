@@ -1,9 +1,10 @@
-#include "PhAssetTypeDesc.hpp"
+#include "asset/PhAssetTypeDesc.hpp"
 
-#include <PhCodecs.hpp>
-#include <PhTypeChain.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
+#include <codec/PhCodecs.hpp>
+#include <reflection/PhTypeChain.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <mutex>

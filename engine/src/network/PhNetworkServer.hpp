@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhEndpoint.hpp"
-#include "PhSocket.hpp"
-#include "PhSubsystem.hpp"
+#include "core/PhSubsystem.hpp"
+#include "network/PhEndpoint.hpp"
+#include "network/PhSocket.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstdint>
 #include <functional>
 #include <memory>

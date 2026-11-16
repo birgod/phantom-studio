@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhCalibration.hpp"
-#include "PhCameraIntrinsics.hpp"
-#include "PhMatrix.hpp"
-#include "PhVector.hpp"
+#include "calibration/PhCalibration.hpp"
+#include "math/PhCameraIntrinsics.hpp"
+#include "math/PhMatrix.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <string>
 #include <vector>
 

@@ -1,12 +1,14 @@
-#include "PhDetectFacesNode.hpp"
-#include "PhFaceAnalysis.hpp"
-#include "PhFaceSensorNode.hpp"
-#include "PhFaceTrackerResource.hpp"
-#include "PhFaceTracking.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhReflection.hpp"
-#include "PhTensor.hpp"
+#include "scene/graph/nodes/cv/PhDetectFacesNode.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhTensor.hpp"
+#include "cv/PhFaceAnalysis.hpp"
+#include "cv/PhFaceTracking.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/cv/PhFaceTrackerResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/nodes/device/PhFaceSensorNode.hpp"
+
 #include <vector>
 
 struct PhDetectFacesNode::Impl {

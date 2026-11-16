@@ -1,8 +1,10 @@
-#include "PhSerialReadNode.hpp"
+#include "scene/graph/nodes/serial/PhSerialReadNode.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
-#include "PhSerialServer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "serial/PhSerialServer.hpp"
+
 #include <deque>
 #include <mutex>
 #include <optional>

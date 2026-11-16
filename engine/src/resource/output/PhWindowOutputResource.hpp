@@ -1,6 +1,7 @@
 #pragma once
 
-#include "PhOutputResource.hpp"
+#include "resource/output/PhOutputResource.hpp"
+
 #include <string>
 
 /**

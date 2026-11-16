@@ -1,7 +1,9 @@
-#include "PhNode2d.hpp"
-#include "PhComponent2d.hpp"
-#include "PhMath.hpp"
-#include "PhReflection.hpp"
+#include "scene/2d/PhNode2d.hpp"
+
+#include "math/PhMath.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/2d/PhComponent2d.hpp"
+
 #include <Eigen/Geometry>
 
 struct PhNode2d::Impl {

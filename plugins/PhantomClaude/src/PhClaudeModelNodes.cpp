@@ -1,5 +1,6 @@
 #include "PhClaudeModelNodes.hpp"
-#include <PhReflection.hpp>
+
+#include <reflection/PhReflection.hpp>
 
 PhClaudeModelNode::PhClaudeModelNode() : PhProviderChatModelNode("claude") {
   setName("Claude Model");

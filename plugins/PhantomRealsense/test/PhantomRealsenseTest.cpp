@@ -1,18 +1,20 @@
-#include <PhDepthCamera.hpp>
-#include <PhImage.hpp>
-#include <PhMediaPlayback.hpp>
-#include <PhMediaSource.hpp>
+#include <core/PhImage.hpp>
+#include <device/depthcamera/PhDepthCamera.hpp>
+#include <media/PhMediaPlayback.hpp>
+#include <media/PhMediaSource.hpp>
+#include <scene/3d/components/PhSensorComponent3d.hpp>
 #include <PhRealsenseDeviceResource.hpp>
 #include <PhRealsenseRegistration.hpp>
-#include <PhSensorComponent3d.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
-#include <gtest/gtest.h>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // Runs against the camera on this machine. With none attached every test
 // skips: what a mock could say about the engine's side is said by the

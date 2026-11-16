@@ -1,7 +1,8 @@
-#include "PhWindowOutputResource.hpp"
-#include "PhCompositeWindow.hpp"
-#include "PhDisplay.hpp"
-#include "PhReflection.hpp"
+#include "resource/output/PhWindowOutputResource.hpp"
+
+#include "os/PhDisplay.hpp"
+#include "output/PhCompositeWindow.hpp"
+#include "reflection/PhReflection.hpp"
 
 namespace {
 

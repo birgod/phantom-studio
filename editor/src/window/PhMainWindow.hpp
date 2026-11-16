@@ -1,9 +1,10 @@
 #pragma once
 
 #include "PhEditor.hpp"
-#include "PhEditorSession.hpp"
+#include "common/PhEditorSession.hpp"
 #include "settings/PhStartupSettings.hpp"
-#include <PhScene.hpp>
+#include <scene/PhScene.hpp>
+
 #include <QList>
 #include <QMainWindow>
 #include <QPointer>

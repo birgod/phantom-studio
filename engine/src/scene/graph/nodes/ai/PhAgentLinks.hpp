@@ -1,6 +1,7 @@
 #pragma once
 
-#include "PhVariant.hpp"
+#include "reflection/PhVariant.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -9,12 +10,13 @@
 #include <deque>
 #include <memory>
 #include <mutex>
-#include <nlohmann/json.hpp>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 
 // What an Agent node shares with the nodes wired to its `agent` output
 // (Observation, Action, Agent Tool). The agent's turn runs off the graph

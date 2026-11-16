@@ -1,4 +1,5 @@
-#include <PhTween.hpp>
+#include <math/PhTween.hpp>
+
 #include <gtest/gtest.h>
 
 TEST(PhTweenTest, ClampProgress) {

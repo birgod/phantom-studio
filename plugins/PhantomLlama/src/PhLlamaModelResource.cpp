@@ -1,5 +1,6 @@
 #include "PhLlamaModelResource.hpp"
-#include <PhReflection.hpp>
+
+#include <reflection/PhReflection.hpp>
 
 PH_REGISTRATION {
   PhType<PhLlamaModelResource>("LlamaModelResource")

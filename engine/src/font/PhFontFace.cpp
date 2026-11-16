@@ -1,11 +1,10 @@
-#include "PhFontFace.hpp"
-#include "PhFile.hpp"
-#include "PhFontLibrary.hpp" // FreeType
-#include "PhImage.hpp"
+#include "font/PhFontFace.hpp"
+
+#include "core/PhImage.hpp"
+#include "font/PhFontLibrary.hpp" // FreeType
+#include "os/PhFile.hpp"
 
 #include FT_OUTLINE_H
-
-#include <tesselator.h>
 
 #include <cmath>
 #include <cstring>
@@ -13,6 +12,8 @@
 #include <mutex>
 #include <unordered_map>
 #include <utility>
+
+#include <tesselator.h>
 
 namespace {
 

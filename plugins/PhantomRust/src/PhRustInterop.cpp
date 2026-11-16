@@ -1,15 +1,15 @@
 #include "PhRustInterop.hpp"
-#include "PhObjectAffinity.hpp"
 
-#include <PhContainerInfo.hpp>
+#include "core/PhObjectAffinity.hpp"
 #include <PhEngine.hpp>
-#include <PhLog.hpp>
-#include <PhObject.hpp>
-#include <PhScriptHandle.hpp>
-#include <PhScriptOutput.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
-#include <PhVariant.hpp>
+#include <core/PhLog.hpp>
+#include <core/PhObject.hpp>
+#include <reflection/PhContainerInfo.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <reflection/PhVariant.hpp>
+#include <scripting/PhScriptHandle.hpp>
+#include <scripting/PhScriptOutput.hpp>
 
 #include <cstring>
 #include <filesystem>

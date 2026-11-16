@@ -1,9 +1,12 @@
-#include "PhGpuPipeline.hpp"
-#include "PhGpuSdl.hpp"
-#include "PhGpuShader.hpp"
-#include "PhReflection.hpp"
-#include <SDL3/SDL_gpu.h>
+#include "gpu/PhGpuPipeline.hpp"
+
+#include "gpu/PhGpuSdl.hpp"
+#include "gpu/PhGpuShader.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <vector>
+
+#include <SDL3/SDL_gpu.h>
 
 namespace {
 SDL_GPUVertexElementFormat convertVertexFormat(PhGpuVertexFormat format) {

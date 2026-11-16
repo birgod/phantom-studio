@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhCommand.hpp"
-#include "PhSetPropertyCommand.hpp"
+#include "command/PhCommand.hpp"
+#include "command/property/PhSetPropertyCommand.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <memory>
 #include <string>
 #include <vector>

@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhResourceClaim.hpp"
-#include "PhScriptResource.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/PhResourceClaim.hpp"
+#include "resource/script/PhScriptResource.hpp"
+
 #include <string>
 
 // Where a scripted object's code lives, and which class in it to run.

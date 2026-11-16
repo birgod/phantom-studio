@@ -1,15 +1,17 @@
-#include "PhOpticalFlowNode.hpp"
+#include "scene/graph/nodes/cv/PhOpticalFlowNode.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
-#include "PhImagePainter.hpp"
-#include "PhOpticalFlow.hpp"
-#include "PhOpticalFlowResource.hpp"
-#include "PhOpticalFlowServer.hpp"
-#include "PhReflection.hpp"
-#include "PhResource.hpp"
-#include "PhTensor.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "core/PhImagePainter.hpp"
+#include "core/PhTensor.hpp"
+#include "cv/PhOpticalFlow.hpp"
+#include "cv/PhOpticalFlowServer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/PhResource.hpp"
+#include "resource/cv/PhOpticalFlowResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <optional>

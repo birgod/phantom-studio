@@ -1,7 +1,8 @@
+#include <device/pin/PhPinAccess.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
 #include "PhJetsonHeaderResource.hpp"
-#include <PhPinAccess.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
+
 #include <gtest/gtest.h>
 
 // Hardware-free: the asset type and the pin map are well-formed on any host.

@@ -1,6 +1,7 @@
 #include "PhSileroDetectorNode.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhWhisperRuntime.hpp"
-#include <PhReflection.hpp>
 
 PhSileroDetectorNode::PhSileroDetectorNode() { setName("Silero Detector"); }
 

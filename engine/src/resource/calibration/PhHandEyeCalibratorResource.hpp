@@ -1,8 +1,8 @@
 #pragma once
 
-#include "PhBoardCalibratorResource.hpp"
-#include "PhQuaternion.hpp"
-#include "PhVector.hpp"
+#include "math/PhQuaternion.hpp"
+#include "math/PhVector.hpp"
+#include "resource/calibration/PhBoardCalibratorResource.hpp"
 
 // One view: where the carrier was, and what the camera saw of the board.
 struct PH_API PhHandEyeView {

@@ -1,14 +1,14 @@
 #include "PhDotNetHost.hpp"
 
-#include <PhLog.hpp>
+#include <core/PhLog.hpp>
 
-#include <coreclr_delegates.h>
-#include <hostfxr.h>
-#include <nethost.h>
-
-#include <dlfcn.h>
 #include <filesystem>
 #include <vector>
+
+#include <coreclr_delegates.h>
+#include <dlfcn.h>
+#include <hostfxr.h>
+#include <nethost.h>
 
 namespace {
 

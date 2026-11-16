@@ -1,11 +1,13 @@
-#include "PhPropertyClipboard.hpp"
-#include "PhArchive.hpp"
-#include "PhAssetServer.hpp"
-#include "PhObject.hpp"
-#include "PhPropertyEditSession.hpp"
-#include "PhReflection.hpp"
-#include "PhReflectionArchive.hpp"
-#include "PhTypeChain.hpp"
+#include "scene/PhPropertyClipboard.hpp"
+
+#include "asset/PhAssetServer.hpp"
+#include "command/property/PhPropertyEditSession.hpp"
+#include "core/PhObject.hpp"
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeChain.hpp"
+#include "serialization/PhArchive.hpp"
+#include "serialization/PhReflectionArchive.hpp"
+
 #include <charconv>
 #include <optional>
 

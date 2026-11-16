@@ -1,7 +1,8 @@
 #include "PhDeckLinkOutputResource.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhDeckLinkApi.hpp"
 #include "PhDeckLinkOutputTarget.hpp"
-#include <PhReflection.hpp>
 
 namespace {
 
@@ -27,12 +28,12 @@ PhDeckLinkOutputResource::~PhDeckLinkOutputResource() = default;
 
 std::unique_ptr<PhOutputTarget>
 PhDeckLinkOutputResource::createTarget(const PhOutputBinding &binding) {
-  const std::string &deviceName =
-      _deviceName.empty() || _deviceName == "Auto" ? binding.deviceId
-                                                    : _deviceName;
-  return std::make_unique<PhDeckLinkOutputTarget>(
-      deviceName, _outputFormat, _pixelFormat, _resolution.x(),
-      _resolution.y());
+  const std::string &deviceName = _deviceName.empty() || _deviceName == "Auto"
+                                      ? binding.deviceId
+                                      : _deviceName;
+  return std::make_unique<PhDeckLinkOutputTarget>(deviceName, _outputFormat,
+                                                  _pixelFormat, _resolution.x(),
+                                                  _resolution.y());
 }
 
 PhVector2i PhDeckLinkOutputResource::defaultResolution() const {

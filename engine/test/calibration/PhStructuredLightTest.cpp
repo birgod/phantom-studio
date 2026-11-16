@@ -1,23 +1,25 @@
-#include <PhGrayCode.hpp>
-#include <PhImage.hpp>
-#include <PhReflectionArchive.hpp>
-#include <PhSensor.hpp>
-#include <PhSensorSourceResource.hpp>
-#include <PhSensors.hpp>
-#include <PhStructuredLightResource.hpp>
-#include <PhTestPatternResource.hpp>
-#include <PhVector.hpp>
+#include <calibration/PhGrayCode.hpp>
+#include <core/PhImage.hpp>
+#include <device/sensor/PhSensor.hpp>
+#include <device/sensor/PhSensors.hpp>
+#include <math/PhVector.hpp>
+#include <resource/calibration/PhStructuredLightResource.hpp>
+#include <resource/calibration/PhTestPatternResource.hpp>
+#include <resource/device/PhSensorSourceResource.hpp>
+#include <serialization/PhReflectionArchive.hpp>
+
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <deque>
 #include <functional>
-#include <gtest/gtest.h>
 #include <iostream>
 #include <memory>
 #include <random>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // Stripes through a projector and a camera that are known to the test: where
 // each camera pixel's light came from is written down before anything is

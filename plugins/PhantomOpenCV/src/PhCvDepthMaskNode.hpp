@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhGraphNode.hpp>
+#include <scene/graph/PhGraphNode.hpp>
+
 #include <memory>
 
 // Depth image (R32F metres) -> R8 mask, 255 where the reading lies within

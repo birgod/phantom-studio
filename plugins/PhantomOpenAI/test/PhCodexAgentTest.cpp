@@ -1,17 +1,20 @@
 #include "PhCodexAgent.hpp"
-#include "PhAgentTranscript.hpp"
-#include "PhHttpServer.hpp"
-#include "PhMcpServer.hpp"
-#include "PhRandom.hpp"
-#include "PhToolCatalog.hpp"
+
+#include "ai/PhAgentTranscript.hpp"
+#include "ai/PhMcpServer.hpp"
+#include "ai/PhToolCatalog.hpp"
+#include "math/PhRandom.hpp"
+#include "network/PhHttpServer.hpp"
+
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <mutex>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 using Json = nlohmann::json;

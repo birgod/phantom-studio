@@ -11,17 +11,19 @@
 // The lists only shrink.
 
 #include <PhEngine.hpp>
-#include <PhEnumInfo.hpp>
-#include <PhModuleInfo.hpp>
-#include <PhReflection.hpp>
-#include <PhTypeTraits.hpp>
+#include <reflection/PhEnumInfo.hpp>
+#include <reflection/PhModuleInfo.hpp>
+#include <reflection/PhReflection.hpp>
+#include <reflection/PhTypeTraits.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <format>
-#include <gtest/gtest.h>
 #include <set>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

@@ -1,4 +1,5 @@
-#include "PhAudioChain.hpp"
+#include "audio/dsp/PhAudioChain.hpp"
+
 #include <algorithm>
 #include <vector>
 
@@ -68,8 +69,8 @@ int PhAudioChain::bufferChannels(int buffer) const {
 }
 
 void PhAudioChain::addProcess(
-    std::unique_ptr<PhAudioProcessor> processor, int inputBuffer, int outputBuffer,
-    std::shared_ptr<const PhAudioParameters> parameters) {
+    std::unique_ptr<PhAudioProcessor> processor, int inputBuffer,
+    int outputBuffer, std::shared_ptr<const PhAudioParameters> parameters) {
   if (!processor || inputBuffer == outputBuffer)
     return;
   Step step;

@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhDepthCamera.hpp"
-#include "PhMlTypes.hpp"
-#include "PhObjectDetection.hpp"
-#include "PhSensor.hpp"
+#include "cv/PhObjectDetection.hpp"
+#include "device/depthcamera/PhDepthCamera.hpp"
+#include "device/sensor/PhSensor.hpp"
+#include "ml/PhMlTypes.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <memory>
 #include <optional>
 #include <span>

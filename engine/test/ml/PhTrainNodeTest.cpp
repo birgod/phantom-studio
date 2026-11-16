@@ -1,14 +1,17 @@
+#include "scene/graph/nodes/ml/PhTrainNode.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGraphPort.hpp"
-#include "PhMlBackend.hpp"
-#include "PhMlServer.hpp"
-#include "PhTensor.hpp"
-#include "PhTrainNode.hpp"
+#include "core/PhTensor.hpp"
+#include "ml/PhMlBackend.hpp"
+#include "ml/PhMlServer.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <cstdio>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <memory>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 
@@ -80,7 +83,8 @@ TEST(PhTrainNode, TrainsAndSavesModel) {
 
     float feats[4] = {0.0f, 1.0f, 2.0f, 3.0f};
     float labs[2] = {0.0f, 1.0f};
-    node.getInputs()[1]->setValue(PhVariant(PhTensor::fromFloats({2, 2}, feats)));
+    node.getInputs()[1]->setValue(
+        PhVariant(PhTensor::fromFloats({2, 2}, feats)));
     node.getInputs()[2]->setValue(PhVariant(PhTensor::fromFloats({2}, labs)));
     node.getInputs()[0]->setValue(PhVariant(std::string("go")));
 
@@ -110,7 +114,8 @@ TEST(PhTrainNode, ErrorsWhenBackendMissing) {
     node.setBackend("does-not-exist");
     float feats[2] = {1.0f, 2.0f};
     float labs[1] = {1.0f};
-    node.getInputs()[1]->setValue(PhVariant(PhTensor::fromFloats({1, 2}, feats)));
+    node.getInputs()[1]->setValue(
+        PhVariant(PhTensor::fromFloats({1, 2}, feats)));
     node.getInputs()[2]->setValue(PhVariant(PhTensor::fromFloats({1}, labs)));
     node.getInputs()[0]->setValue(PhVariant(std::string("go")));
 

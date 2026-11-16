@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhAudioSpatializer.hpp"
-#include "PhAudioSource.hpp"
+#include "audio/device/PhAudioSource.hpp"
+#include "audio/dsp/PhAudioSpatializer.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <memory>
 
 /**

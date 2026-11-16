@@ -1,8 +1,10 @@
-#include "PhSensorPlaybackResource.hpp"
-#include "PhFilePath.hpp"
-#include "PhReflection.hpp"
-#include "PhSensorRecording.hpp"
-#include "PhThread.hpp"
+#include "resource/device/PhSensorPlaybackResource.hpp"
+
+#include "device/sensor/PhSensorRecording.hpp"
+#include "os/PhFilePath.hpp"
+#include "os/PhThread.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>

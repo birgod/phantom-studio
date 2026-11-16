@@ -1,25 +1,28 @@
 #include "PhDeckLinkOutputTarget.hpp"
-#include "PhDeckLinkApi.hpp"
-#include <PhAudioBus.hpp>
-#include <PhAudioServer.hpp>
+
 #include <PhEngine.hpp>
-#include <PhFrameStamp.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhGpuTexture.hpp>
-#include <PhLog.hpp>
-#include <PhOutputSender.hpp>
-#include <PhSensors.hpp>
+#include <audio/device/PhAudioBus.hpp>
+#include <audio/device/PhAudioServer.hpp>
+#include <core/PhFrameStamp.hpp>
+#include <core/PhLog.hpp>
+#include <device/sensor/PhSensors.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
+#include <output/PhOutputSender.hpp>
+#include "PhDeckLinkApi.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstring>
-#include <libyuv/convert_from_argb.h>
 #include <mutex>
 #include <thread>
 #include <vector>
+
+#include <libyuv/convert_from_argb.h>
 
 namespace {
 

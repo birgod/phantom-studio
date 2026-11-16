@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhAudioOutputLink.hpp"
-#include "PhSettings.hpp"
+#include "audio/device/PhAudioOutputLink.hpp"
+#include "reflection/PhApi.hpp"
+#include "settings/PhSettings.hpp"
+
 #include <string>
 #include <vector>
 

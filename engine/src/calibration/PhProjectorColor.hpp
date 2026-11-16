@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhColor.hpp"
-#include "PhColorLut.hpp"
+#include "core/PhColor.hpp"
+#include "reflection/PhApi.hpp"
+#include "render/PhColorLut.hpp"
+
 #include <array>
 #include <string>
 #include <vector>

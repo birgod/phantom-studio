@@ -1,14 +1,14 @@
-#include "PhPropertyEdits.hpp"
+#include "property/PhPropertyEdits.hpp"
 
-#include <PhColor.hpp>
-#include <PhContainerInfo.hpp>
-#include <PhObject.hpp>
-#include <PhPropertyInfo.hpp>
-#include <PhResource.hpp>
-#include <PhScriptType.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
-#include <PhVector.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhObject.hpp>
+#include <math/PhVector.hpp>
+#include <reflection/PhContainerInfo.hpp>
+#include <reflection/PhPropertyInfo.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <resource/PhResource.hpp>
+#include <scripting/PhScriptType.hpp>
 
 // Build a default element for a freshly-appended list slot. References append
 // an empty slot (null of the element type); scalars append a zero/identity

@@ -1,11 +1,13 @@
 #pragma once
 
-#include "PhApi.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <functional>
 #include <memory>
-#include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 
 // A registry of callable tools, expressed in MCP shape (name + description +
 // JSON-Schema input). The single tool surface shared by the MCP server (for

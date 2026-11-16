@@ -1,7 +1,8 @@
-#include "PhActuatorNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
-#include "PhSensorSourceResource.hpp"
+#include "scene/graph/nodes/device/PhActuatorNode.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "resource/device/PhSensorSourceResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhActuatorNode::Impl {
   PhRef<PhSensorSourceResource> device;

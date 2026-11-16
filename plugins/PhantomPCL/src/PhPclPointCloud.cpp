@@ -1,7 +1,10 @@
 #include "PhPclPointCloud.hpp"
-#include <PhColor.hpp>
+
+#include <core/PhColor.hpp>
+
 #include <algorithm>
 #include <cmath>
+
 #include <pcl/octree/octree_pointcloud_pointvector.h>
 
 namespace PhPcl {

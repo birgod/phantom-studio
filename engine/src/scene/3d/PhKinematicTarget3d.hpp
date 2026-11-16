@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhMatrix.hpp"
-#include "PhRef.hpp"
+#include "core/PhRef.hpp"
+#include "math/PhMatrix.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <optional>
 #include <string>
 

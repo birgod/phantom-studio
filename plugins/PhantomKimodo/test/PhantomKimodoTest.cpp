@@ -1,18 +1,20 @@
+#include <codec/3d/PhBvh.hpp>
+#include <kinematics/PhHumanoid.hpp>
+#include <os/PhFilePath.hpp>
 #include "PhKimodoDownload.hpp"
 #include "PhKimodoMotionResource.hpp"
 #include "PhKimodoPerformance.hpp"
 #include "PhKimodoRuntime.hpp"
 #include "PhKimodoSha256.hpp"
 #include "PhKimodoSkeleton.hpp"
-#include <PhBvh.hpp>
-#include <PhFilePath.hpp>
-#include <PhHumanoid.hpp>
+
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
-#include <gtest/gtest.h>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

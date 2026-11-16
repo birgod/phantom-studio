@@ -1,21 +1,21 @@
-#include "PhTextEditorModel.hpp"
+#include "script/PhTextEditorModel.hpp"
 
-#include "PhFakeScriptLanguage.hpp"
-
-#include <PhComponent3d.hpp>
 #include <PhEngine.hpp>
-#include <PhNode3d.hpp>
-#include <PhObjectRegistry.hpp>
-#include <PhScene3d.hpp>
-#include <PhSceneServer.hpp>
-#include <PhScriptHost.hpp>
-#include <PhScriptSource.hpp>
-#include <PhScriptType.hpp>
-#include <gtest/gtest.h>
+#include <core/PhObjectRegistry.hpp>
+#include <scene/3d/PhComponent3d.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/PhSceneServer.hpp>
+#include <scripting/PhScriptHost.hpp>
+#include <scripting/PhScriptSource.hpp>
+#include <scripting/PhScriptType.hpp>
 #include <scripting/PhScriptingServer.hpp>
+#include "PhFakeScriptLanguage.hpp"
 
 #include <memory>
 #include <string>
+
+#include <gtest/gtest.h>
 
 // A script written on an object rather than in an asset, in the text editor.
 //

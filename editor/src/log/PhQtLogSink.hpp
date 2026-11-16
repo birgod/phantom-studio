@@ -1,12 +1,14 @@
 #pragma once
 
-#include "PhLogPanelModel.hpp"
+#include "log/PhLogPanelModel.hpp"
+
 #include <QMetaObject>
 #include <QPointer>
 #include <QString>
 #include <chrono>
 #include <ctime>
 #include <mutex>
+
 #include <spdlog/sinks/base_sink.h>
 
 class PhQtLogSink : public spdlog::sinks::base_sink<std::mutex> {

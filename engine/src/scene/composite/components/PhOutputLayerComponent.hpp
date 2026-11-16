@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhLayerComponent.hpp"
-#include "PhOutputSignal.hpp"
-#include "PhRef.hpp"
+#include "core/PhRef.hpp"
+#include "render/PhOutputSignal.hpp"
+#include "scene/composite/PhLayerComponent.hpp"
+
 #include <memory>
 
 class PhOutputResource;

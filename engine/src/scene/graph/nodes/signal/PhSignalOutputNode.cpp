@@ -1,5 +1,6 @@
-#include "PhSignalOutputNode.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/signal/PhSignalOutputNode.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PhSignalOutputNode::PhSignalOutputNode() {
   setName("Audio Output");

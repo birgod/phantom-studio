@@ -1,7 +1,9 @@
-#include "PhAudioPlayerLayerComponent.hpp"
-#include "PhAudioClipResource.hpp"
-#include "PhAudioPlayer.hpp"
-#include "PhReflection.hpp"
+#include "scene/composite/components/PhAudioPlayerLayerComponent.hpp"
+
+#include "audio/PhAudioPlayer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/audio/PhAudioClipResource.hpp"
+
 #include <utility>
 
 struct PhAudioPlayerLayerComponent::Impl {

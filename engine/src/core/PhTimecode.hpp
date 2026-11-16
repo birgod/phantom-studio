@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhFrameRate.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/PhFrameRate.hpp"
+
 #include <cstdint>
 #include <string>
 

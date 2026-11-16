@@ -1,10 +1,12 @@
-#include "PhSignalScriptNode.hpp"
-#include "PhAudioNativeProcessor.hpp"
+#include "scene/graph/nodes/signal/PhSignalScriptNode.hpp"
+
 #include "PhEngine.hpp"
-#include "PhReflection.hpp"
-#include "PhScriptDomain.hpp"
-#include "PhScriptingLanguage.hpp"
-#include "PhScriptingServer.hpp"
+#include "audio/dsp/PhAudioNativeProcessor.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scripting/PhScriptDomain.hpp"
+#include "scripting/PhScriptingLanguage.hpp"
+#include "scripting/PhScriptingServer.hpp"
+
 #include <functional>
 
 namespace {

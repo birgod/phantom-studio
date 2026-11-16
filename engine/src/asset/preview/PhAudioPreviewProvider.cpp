@@ -1,9 +1,11 @@
-#include "PhAudioPreviewProvider.hpp"
-#include "PhAudioClipResource.hpp"
-#include "PhImage.hpp"
-#include "PhMediaDecoder.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
+#include "asset/preview/PhAudioPreviewProvider.hpp"
+
+#include "core/PhImage.hpp"
+#include "media/PhMediaDecoder.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "resource/audio/PhAudioClipResource.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <vector>

@@ -1,17 +1,19 @@
+#include <device/rfid/PhRfidAccess.hpp>
+#include <reflection/PhTypeChain.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
 #include "PhLogicalAccessProvider.hpp"
 #include "PhLogicalAccessReaderResource.hpp"
-#include <PhRfidAccess.hpp>
-#include <PhTypeChain.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
-#include <thread>
+
 #include <algorithm>
 #include <chrono>
+#include <sstream>
+#include <string>
+#include <thread>
+
 #include <gtest/gtest.h>
 #include <logicalaccess/dynlibrary/librarymanager.hpp>
 #include <logicalaccess/plugins/llacommon/settings.hpp>
-#include <sstream>
-#include <string>
 
 // What can be checked without a reader plugged in.
 //
@@ -98,11 +100,12 @@ TEST_F(PhLogicalAccessTest, TheDeviceIsAnRfidReaderAsset) {
   for (std::string line; std::getline(lines, line);)
     EXPECT_NE(line.find('\t'), std::string::npos) << line;
 
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("LogicalAccessReaderResource");
+  PhTypeInfo *type =
+      PhTypeRegistry::getTypeByName("LogicalAccessReaderResource");
   ASSERT_NE(type, nullptr);
   EXPECT_EQ(type->getConstructorCount(), 1u);
-  EXPECT_TRUE(
-      PhTypeChain::derivesFrom("LogicalAccessReaderResource", "RfidReaderResource"));
+  EXPECT_TRUE(PhTypeChain::derivesFrom("LogicalAccessReaderResource",
+                                       "RfidReaderResource"));
 }
 
 TEST_F(PhLogicalAccessTest, AReaderThatIsNotThereIsWaitedFor) {

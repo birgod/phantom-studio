@@ -1,5 +1,7 @@
 #include "PhAxisMjpeg.hpp"
-#include <PhString.hpp>
+
+#include <core/PhString.hpp>
+
 #include <charconv>
 #include <cstdint>
 
@@ -78,8 +80,7 @@ void PhAxisMjpegParser::parse() {
     bool sized = false;
     if (const auto value = headerValue(headers, "Content-Length");
         !value.empty()) {
-      sized = std::from_chars(value.data(), value.data() + value.size(),
-                              length)
+      sized = std::from_chars(value.data(), value.data() + value.size(), length)
                   .ec == std::errc();
     }
     size_t partEnd = 0, consumed = 0;

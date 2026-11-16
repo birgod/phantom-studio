@@ -1,11 +1,13 @@
-#include "PhCreateIkTargetCommand.hpp"
-#include "PhFullBodyIkComponent3d.hpp"
-#include "PhNode3d.hpp"
-#include "PhScene3d.hpp"
-#include <Eigen/Geometry>
-#include <gtest/gtest.h>
+#include "command/kinematics/PhCreateIkTargetCommand.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhScene3d.hpp"
+#include "scene/3d/components/PhFullBodyIkComponent3d.hpp"
+
 #include <map>
 #include <string>
+
+#include <Eigen/Geometry>
+#include <gtest/gtest.h>
 
 namespace {
 

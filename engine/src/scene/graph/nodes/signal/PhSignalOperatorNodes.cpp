@@ -1,5 +1,7 @@
-#include "PhSignalOperatorNodes.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/signal/PhSignalOperatorNodes.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <bit>
 
 PhSignalConstantNode::PhSignalConstantNode() {

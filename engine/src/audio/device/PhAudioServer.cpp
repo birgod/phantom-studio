@@ -1,16 +1,18 @@
-#include "PhAudioServer.hpp"
-#include "PhAudioBus.hpp"
-#include "PhAudioChain.hpp"
-#include "PhAudioHandover.hpp"
-#include "PhAudioMixSettings.hpp"
-#include "PhAudioOutputLink.hpp"
-#include "PhAudioSettings.hpp"
-#include "PhAudioSource.hpp"
-#include "PhLog.hpp"
-#include "PhMiniaudioBackend.hpp"
-#include "PhReflection.hpp"
-#include "PhSettingsServer.hpp"
-#include "PhThread.hpp"
+#include "audio/device/PhAudioServer.hpp"
+
+#include "audio/device/PhAudioBus.hpp"
+#include "audio/device/PhAudioMixSettings.hpp"
+#include "audio/device/PhAudioOutputLink.hpp"
+#include "audio/device/PhAudioSettings.hpp"
+#include "audio/device/PhAudioSource.hpp"
+#include "audio/device/PhMiniaudioBackend.hpp"
+#include "audio/dsp/PhAudioChain.hpp"
+#include "audio/dsp/PhAudioHandover.hpp"
+#include "core/PhLog.hpp"
+#include "os/PhThread.hpp"
+#include "reflection/PhReflection.hpp"
+#include "settings/PhSettingsServer.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>

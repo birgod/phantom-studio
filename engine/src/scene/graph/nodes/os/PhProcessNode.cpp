@@ -1,8 +1,10 @@
-#include "PhProcessNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhProcess.hpp"
-#include "PhReflection.hpp"
-#include "PhString.hpp"
+#include "scene/graph/nodes/os/PhProcessNode.hpp"
+
+#include "core/PhString.hpp"
+#include "os/PhProcess.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>

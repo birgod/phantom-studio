@@ -1,6 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <string>
 
 // Thin handle over an in-flight Server-Sent Events stream, handed to an SSE

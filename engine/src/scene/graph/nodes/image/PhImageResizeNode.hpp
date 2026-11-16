@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhGraphNode.hpp"
-#include "PhImageOps.hpp"
+#include "core/PhImageOps.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+
 #include <memory>
 
 // Scales the input image to a fixed width/height.

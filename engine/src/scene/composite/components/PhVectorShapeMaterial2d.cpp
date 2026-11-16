@@ -1,4 +1,5 @@
-#include "PhVectorShapeMaterial2d.hpp"
+#include "scene/composite/components/PhVectorShapeMaterial2d.hpp"
+
 #include <cstring>
 
 namespace {

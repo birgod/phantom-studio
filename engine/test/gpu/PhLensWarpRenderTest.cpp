@@ -1,27 +1,29 @@
-#include <PhCameraComponent3d.hpp>
-#include <PhColor.hpp>
 #include <PhEngine.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhImage.hpp>
-#include <PhLensResource.hpp>
-#include <PhLensWarp.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhMeshComponent3d.hpp>
-#include <PhMeshRendererComponent3d.hpp>
-#include <PhNode3d.hpp>
-#include <PhPostProcessChain.hpp>
-#include <PhPrimitiveMesh3d.hpp>
-#include <PhRenderTextureResource.hpp>
-#include <PhScene3d.hpp>
-#include <PhScene3dRenderer.hpp>
-#include <PhUnlitMaterial3dResource.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <render/PhLensWarp.hpp>
+#include <render/PhPostProcessChain.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhUnlitMaterial3dResource.hpp>
+#include <resource/calibration/PhLensResource.hpp>
+#include <resource/texture/PhRenderTextureResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/PhScene3dRenderer.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+
 #include <cmath>
-#include <gtest/gtest.h>
 #include <memory>
 #include <numbers>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // Drawing through a lens: a thing has to come out on the pixel the lens's own
 // numbers say, which is what lets a CG object lie on what the real lens saw.
@@ -84,7 +86,8 @@ struct CardScene {
       for (const float v : {0.08f, 0.5f, 0.92f}) {
         const PhVector3f at = k.deproject(u * kWidth, v * kHeight, z);
         places.push_back(at);
-        auto *card = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Card"));
+        auto *card =
+            scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Card"));
         card->transform().setPosition(PhVector3f(at.x(), -at.y(), at.z()));
         card->transform().setRotation(PhQuaternionf(
             PhVector3f(1.0f, 0.0f, 0.0f), std::numbers::pi_v<float> / 2.0f));
@@ -95,7 +98,8 @@ struct CardScene {
         renderer->setMaterialAt(0, material);
         card->addComponent(std::move(renderer));
       }
-    auto *eye = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Eye"));
+    auto *eye =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Eye"));
     camera = std::make_shared<PhCameraComponent3d>();
     camera->setPerspective(50.0f, 0.1f, 50.0f);
     camera->setAntiAliasing(PhCameraComponent3d::AntiAliasing::None);
@@ -203,7 +207,8 @@ TEST_F(PhLensWarpRender, ATextureTargetBendsTheSame) {
   fixture.camera->setTargetTexture(PhRef<PhRenderTextureResource>(target));
 
   // What draws target textures: a view of anything else.
-  auto *other = fixture.scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Other"));
+  auto *other = fixture.scene.getRootNode()->addChild(
+      std::make_unique<PhNode3d>("Other"));
   auto viewer = std::make_shared<PhCameraComponent3d>();
   viewer->setPerspective(50.0f, 0.1f, 50.0f);
   other->addComponent(viewer);

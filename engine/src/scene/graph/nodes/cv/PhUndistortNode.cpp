@@ -1,12 +1,14 @@
-#include "PhUndistortNode.hpp"
-#include "PhAsset.hpp"
-#include "PhAssetServer.hpp"
+#include "scene/graph/nodes/cv/PhUndistortNode.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhLensCalibratorResource.hpp"
-#include "PhLensResource.hpp"
-#include "PhReflection.hpp"
+#include "asset/PhAsset.hpp"
+#include "asset/PhAssetServer.hpp"
+#include "core/PhImage.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/calibration/PhLensCalibratorResource.hpp"
+#include "resource/calibration/PhLensResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 
 struct PhUndistortNode::Impl {

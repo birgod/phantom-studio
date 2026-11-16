@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhSceneNode.hpp"
-#include "PhTransform.hpp"
-#include "PhVariant.hpp"
+#include "math/PhTransform.hpp"
+#include "reflection/PhApi.hpp"
+#include "reflection/PhVariant.hpp"
+#include "scene/PhSceneNode.hpp"
+
 #include <cstdint>
 #include <memory>
 #include <string>

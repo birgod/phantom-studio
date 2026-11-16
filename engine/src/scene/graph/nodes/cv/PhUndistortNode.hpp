@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhGraphNode.hpp"
-#include "PhResource.hpp"
-#include "PhUndistort.hpp"
+#include "cv/PhUndistort.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/PhResource.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+
 #include <memory>
 #include <string>
 

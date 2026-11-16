@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
 
 // Headsets through OpenXR (PhOpenXrDeviceResource.hpp).
 class PhOpenXrPlugin : public PhPlugin, public PhObject {

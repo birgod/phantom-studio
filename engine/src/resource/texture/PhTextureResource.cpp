@@ -1,15 +1,17 @@
-#include "PhTextureResource.hpp"
-#include "PhBlockCompression.hpp"
+#include "resource/texture/PhTextureResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuSampler.hpp"
-#include "PhGpuServer.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhImage.hpp"
-#include "PhReflection.hpp"
-#include "PhYCoCgResolver.hpp"
-#include "PhYuvResolver.hpp"
+#include "core/PhBlockCompression.hpp"
+#include "core/PhImage.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuSampler.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "reflection/PhReflection.hpp"
+#include "render/PhYCoCgResolver.hpp"
+#include "render/PhYuvResolver.hpp"
+
 #include <algorithm>
 #include <mutex>
 #include <unordered_map>

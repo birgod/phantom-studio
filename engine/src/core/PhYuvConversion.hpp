@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhImage.hpp"
+#include "core/PhImage.hpp"
+#include "reflection/PhApi.hpp"
 
 // CPU conversion of the YUV formats (phIsYuvFormat) to RGBA8, for consumers
 // that read pixels -- a thumbnail, a graph node -- rather than sample a

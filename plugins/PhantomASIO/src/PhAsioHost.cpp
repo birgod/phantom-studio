@@ -1,6 +1,8 @@
 #include "PhAsioHost.hpp"
-#include <PhLog.hpp>
-#include <PhThread.hpp>
+
+#include <core/PhLog.hpp>
+#include <os/PhThread.hpp>
+
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -11,7 +13,6 @@
 #include <thread>
 
 #include <windows.h>
-
 #include <objbase.h>
 
 // Last, and here only: the SDK's headers define short all-caps names (MAC,

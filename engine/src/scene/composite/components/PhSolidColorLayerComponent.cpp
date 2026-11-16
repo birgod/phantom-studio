@@ -1,7 +1,8 @@
-#include "PhSolidColorLayerComponent.hpp"
-#include "PhComponentRules.hpp"
-#include "PhReflection.hpp"
-#include "PhSpriteMaterial2d.hpp"
+#include "scene/composite/components/PhSolidColorLayerComponent.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "render/PhSpriteMaterial2d.hpp"
+#include "scene/PhComponentRules.hpp"
 
 namespace {
 // The sprite shader with its texture switched off draws the tint alone, so the

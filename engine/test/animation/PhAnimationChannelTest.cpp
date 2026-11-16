@@ -1,4 +1,5 @@
-#include <PhAnimationChannel.hpp>
+#include <animation/PhAnimationChannel.hpp>
+
 #include <gtest/gtest.h>
 
 TEST(PhAnimationChannelTest, EmptyChannelIsZero) {

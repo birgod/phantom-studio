@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Ph3dCodec.hpp>
+#include <codec/3d/Ph3dCodec.hpp>
 
 // Mesh formats through assimp, one primitive per assimp mesh with the node
 // hierarchy baked into the vertices.

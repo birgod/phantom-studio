@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhSensorSourceResource.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/device/PhSensorSourceResource.hpp"
 
 // A physical (or simulated) piece of hardware as a project asset: a camera, a
 // scanner, a pin header, a gamepad. What it offers is a sensor source's

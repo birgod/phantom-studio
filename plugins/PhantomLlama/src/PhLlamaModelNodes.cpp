@@ -1,9 +1,10 @@
 #include "PhLlamaModelNodes.hpp"
-#include <PhAiChoices.hpp>
-#include <PhAiServer.hpp>
-#include <PhAssetServer.hpp>
+
 #include <PhEngine.hpp>
-#include <PhReflection.hpp>
+#include <ai/PhAiChoices.hpp>
+#include <ai/PhAiServer.hpp>
+#include <asset/PhAssetServer.hpp>
+#include <reflection/PhReflection.hpp>
 
 PhLlamaModelNode::PhLlamaModelNode() : PhProviderChatModelNode("llama") {
   setName("Llama Model");

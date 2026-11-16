@@ -1,24 +1,27 @@
-#include "PhAgentSession.hpp"
-#include "PhAgentAttachment.hpp"
-#include "PhAgentSessionStore.hpp"
-#include "PhAgentTranscript.hpp"
-#include "PhAiProvider.hpp"
-#include "PhAiServer.hpp"
-#include "PhByteArray.hpp"
-#include "PhChatModel.hpp"
-#include "PhCommand.hpp"
-#include "PhCommandServer.hpp"
+#include "ai/PhAgentSession.hpp"
+
 #include "PhEngine.hpp"
-#include "PhImage.hpp"
-#include "PhMcpServer.hpp"
-#include "PhToolCatalog.hpp"
+#include "ai/PhAgentAttachment.hpp"
+#include "ai/PhAgentSessionStore.hpp"
+#include "ai/PhAgentTranscript.hpp"
+#include "ai/PhAiProvider.hpp"
+#include "ai/PhAiServer.hpp"
+#include "ai/PhChatModel.hpp"
+#include "ai/PhMcpServer.hpp"
+#include "ai/PhToolCatalog.hpp"
+#include "command/PhCommand.hpp"
+#include "command/PhCommandServer.hpp"
+#include "core/PhByteArray.hpp"
+#include "core/PhImage.hpp"
+
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <memory>
 #include <string>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 

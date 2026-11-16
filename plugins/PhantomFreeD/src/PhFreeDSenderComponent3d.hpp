@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhDiagnostic.hpp"
+#include "core/PhDiagnostic.hpp"
+#include <core/PhRef.hpp>
+#include <scene/3d/PhComponent3d.hpp>
 #include "PhFreeDReceiverResource.hpp"
-#include <PhComponent3d.hpp>
-#include <PhRef.hpp>
+
 #include <memory>
 #include <string>
 

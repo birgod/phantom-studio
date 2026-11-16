@@ -1,37 +1,39 @@
-#include <PhCameraComponent3d.hpp>
-#include <PhCameraSourceLayerComponent.hpp>
-#include <PhCanvasLayerComponent.hpp>
-#include <PhColor.hpp>
-#include <PhDisplayClock.hpp>
 #include <PhEngine.hpp>
-#include <PhFrameStamp.hpp>
-#include <PhLayer.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhMeshComponent3d.hpp>
-#include <PhMeshRendererComponent3d.hpp>
-#include <PhNode3d.hpp>
-#include <PhOutputLayerComponent.hpp>
-#include <PhOutputResource.hpp>
-#include <PhOutputServer.hpp>
-#include <PhOutputTarget.hpp>
-#include <PhPrimitiveMesh3d.hpp>
-#include <PhRenderTextureResource.hpp>
-#include <PhRendererLayerComponent.hpp>
-#include <PhResourceServer.hpp>
-#include <PhScene3d.hpp>
-#include <PhSceneBoard.hpp>
-#include <PhSceneComposite.hpp>
-#include <PhSceneRuntime.hpp>
-#include <PhSceneServer.hpp>
-#include <PhThread.hpp>
-#include <PhUnlitMaterial3dResource.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhFrameStamp.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
+#include <os/PhThread.hpp>
+#include <output/PhDisplayClock.hpp>
+#include <output/PhOutputServer.hpp>
+#include <output/PhOutputTarget.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhUnlitMaterial3dResource.hpp>
+#include <resource/PhResourceServer.hpp>
+#include <resource/output/PhOutputResource.hpp>
+#include <resource/texture/PhRenderTextureResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/PhSceneBoard.hpp>
+#include <scene/PhSceneRuntime.hpp>
+#include <scene/PhSceneServer.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhCameraSourceLayerComponent.hpp>
+#include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhOutputLayerComponent.hpp>
+#include <scene/composite/components/PhRendererLayerComponent.hpp>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <gtest/gtest.h>
 #include <iterator>
 #include <memory>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 // Scenes that draw with each other's pictures, and what the engine makes of
 // it: the dependencies it infers from their references, whether the

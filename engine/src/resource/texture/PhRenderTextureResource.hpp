@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhColor.hpp"
-#include "PhPostProcessChain.hpp"
-#include "PhTextureResource.hpp"
+#include "core/PhColor.hpp"
+#include "reflection/PhApi.hpp"
+#include "render/PhPostProcessChain.hpp"
+#include "resource/texture/PhTextureResource.hpp"
+
 #include <memory>
 
 class PhGpuCommandBuffer;

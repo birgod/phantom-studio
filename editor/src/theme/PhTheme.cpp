@@ -1,4 +1,4 @@
-#include "PhTheme.hpp"
+#include "theme/PhTheme.hpp"
 
 #include <QApplication>
 #include <QDir>

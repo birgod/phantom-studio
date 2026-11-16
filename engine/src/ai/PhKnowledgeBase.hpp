@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhVectorIndex.hpp"
+#include "ai/PhVectorIndex.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <memory>
 #include <string>
 #include <vector>

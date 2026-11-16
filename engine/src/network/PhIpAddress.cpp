@@ -1,5 +1,7 @@
-#include "PhIpAddress.hpp"
-#include "PhSocketPlatform.hpp"
+#include "network/PhIpAddress.hpp"
+
+#include "network/PhSocketPlatform.hpp"
+
 #include <cstring>
 
 PhIpAddress::PhIpAddress() = default;
@@ -53,8 +55,8 @@ std::vector<PhIpAddress> PhIpAddress::resolve(const std::string &host,
   for (addrinfo *p = res; p; p = p->ai_next) {
     if (p->ai_family == AF_INET) {
       auto *sa = reinterpret_cast<sockaddr_in *>(p->ai_addr);
-      out.push_back(fromBytes(Family::IPv4,
-                              reinterpret_cast<uint8_t *>(&sa->sin_addr)));
+      out.push_back(
+          fromBytes(Family::IPv4, reinterpret_cast<uint8_t *>(&sa->sin_addr)));
     } else if (p->ai_family == AF_INET6) {
       auto *sa = reinterpret_cast<sockaddr_in6 *>(p->ai_addr);
       out.push_back(fromBytes(Family::IPv6,

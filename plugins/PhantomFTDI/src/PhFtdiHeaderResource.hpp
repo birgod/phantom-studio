@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhPinHeaderResource.hpp>
+#include <resource/device/PhPinHeaderResource.hpp>
+
 #include <memory>
 #include <mutex>
 #include <string>

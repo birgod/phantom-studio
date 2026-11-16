@@ -3,20 +3,22 @@
 //
 // The engine's own audio server, with devices that are driven by hand.
 
-#include "../audio/PhFakeAudioBackend.hpp"
-#include <PhAudioBuffer.hpp>
-#include <PhAudioInputLayerComponent.hpp>
-#include <PhAudioMixSettings.hpp>
-#include <PhAudioOutputLink.hpp>
-#include <PhAudioServer.hpp>
 #include <PhEngine.hpp>
-#include <PhLayer.hpp>
-#include <PhMicrophoneResource.hpp>
-#include <PhResourceClaim.hpp>
-#include <PhSceneComposite.hpp>
-#include <gtest/gtest.h>
+#include <audio/PhAudioBuffer.hpp>
+#include <audio/device/PhAudioMixSettings.hpp>
+#include <audio/device/PhAudioOutputLink.hpp>
+#include <audio/device/PhAudioServer.hpp>
+#include <resource/PhResourceClaim.hpp>
+#include <resource/audio/PhMicrophoneResource.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhAudioInputLayerComponent.hpp>
+
 #include <memory>
 #include <vector>
+
+#include "../audio/PhFakeAudioBackend.hpp"
+#include <gtest/gtest.h>
 
 class PhAudioInputTest : public ::testing::Test {
 protected:

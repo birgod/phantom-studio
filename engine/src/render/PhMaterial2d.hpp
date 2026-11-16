@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhByteArray.hpp"
-#include "PhColor.hpp"
+#include "core/PhByteArray.hpp"
+#include "core/PhColor.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <optional>
 
 class PhTextureResource;

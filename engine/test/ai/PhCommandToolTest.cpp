@@ -1,15 +1,17 @@
-#include "PhCommandServer.hpp"
-#include "PhComponent3d.hpp"
 #include "PhEngine.hpp"
-#include "PhGraphScene.hpp"
-#include "PhGroupNode.hpp"
-#include "PhLightComponent3d.hpp"
-#include "PhNode3d.hpp"
-#include "PhScene3d.hpp"
-#include "PhSceneServer.hpp"
-#include "PhToolCatalog.hpp"
-#include <gtest/gtest.h>
+#include "ai/PhToolCatalog.hpp"
+#include "command/PhCommandServer.hpp"
+#include "scene/3d/PhComponent3d.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhScene3d.hpp"
+#include "scene/3d/components/PhLightComponent3d.hpp"
+#include "scene/PhSceneServer.hpp"
+#include "scene/graph/PhGraphScene.hpp"
+#include "scene/graph/PhGroupNode.hpp"
+
 #include <memory>
+
+#include <gtest/gtest.h>
 
 // Editing goes through the engine's own commands, reached by name: a command
 // written tomorrow is usable the same day, and everything it does can be taken

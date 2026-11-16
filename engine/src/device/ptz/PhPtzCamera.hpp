@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhQuaternion.hpp"
+#include "math/PhQuaternion.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <chrono>
 #include <optional>
 #include <string>

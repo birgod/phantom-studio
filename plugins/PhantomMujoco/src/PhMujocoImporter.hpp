@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhSceneContainer3dResource.hpp>
+#include <resource/3d/PhSceneContainer3dResource.hpp>
+
 #include <memory>
 #include <string>
 

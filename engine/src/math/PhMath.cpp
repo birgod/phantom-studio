@@ -1,5 +1,6 @@
-#include "PhMath.hpp"
-#include "PhReflection.hpp"
+#include "math/PhMath.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 // Math constants and free functions had no way into reflection before modules:
 // they belong to no class, so scripting and the editor could not see them.

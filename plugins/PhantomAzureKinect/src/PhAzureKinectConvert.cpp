@@ -1,4 +1,5 @@
 #include "PhAzureKinectConvert.hpp"
+
 #include <algorithm>
 #include <array>
 

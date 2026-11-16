@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhGraphNode.hpp>
+#include <scene/graph/PhGraphNode.hpp>
+
 #include <memory>
 
 // OpenCV binary threshold on the grayscale of the input. Outputs R8.

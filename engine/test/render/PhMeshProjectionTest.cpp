@@ -1,6 +1,8 @@
-#include "PhMeshProjection.hpp"
-#include "PhMesh3d.hpp"
-#include "PhPrimitiveMesh3d.hpp"
+#include "render/PhMeshProjection.hpp"
+
+#include "core/PhMesh3d.hpp"
+#include "core/PhPrimitiveMesh3d.hpp"
+
 #include <gtest/gtest.h>
 
 namespace {

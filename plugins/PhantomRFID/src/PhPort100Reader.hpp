@@ -1,7 +1,8 @@
 #pragma once
 
+#include <device/rfid/PhRfidReader.hpp>
 #include "PhPort100.hpp"
-#include <PhRfidReader.hpp>
+
 #include <memory>
 
 // A Port-100 as one of the engine's readers.

@@ -75,13 +75,15 @@ inline constexpr bool fuzzyGreaterOrEqual(T a, T b, T eps = PH_EPSILON<T>) {
 // Returns -1, 0, or 1
 template <std::floating_point T>
 inline constexpr int fuzzyCompare(T a, T b, T eps = PH_EPSILON<T>) {
-  if (fuzzyEqual(a, b, eps)) return 0;
+  if (fuzzyEqual(a, b, eps))
+    return 0;
   return a < b ? -1 : 1;
 }
 
-template <std::totally_ordered T>
-inline constexpr int compare(T a, T b) {
-  if (a < b) return -1;
-  if (a > b) return 1;
+template <std::totally_ordered T> inline constexpr int compare(T a, T b) {
+  if (a < b)
+    return -1;
+  if (a > b)
+    return 1;
   return 0;
 }

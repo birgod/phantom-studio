@@ -1,7 +1,8 @@
-#include "PhArchiveFile.hpp"
-#include "PhAtomicFile.hpp"
-#include "PhFile.hpp"
-#include "PhLog.hpp"
+#include "serialization/PhArchiveFile.hpp"
+
+#include "core/PhLog.hpp"
+#include "os/PhAtomicFile.hpp"
+#include "os/PhFile.hpp"
 
 namespace PhArchiveFile {
 

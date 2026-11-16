@@ -1,7 +1,9 @@
-#include "PhSpiNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhPinAccess.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/device/PhSpiNode.hpp"
+
+#include "device/pin/PhPinAccess.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <cstdint>
 #include <string>
 
@@ -11,7 +13,8 @@ struct PhSpiNode::Impl {
   int mode = 0;
   int speedHz = 1000000;
 
-  std::shared_ptr<PhPinAccess> access; // claimed at start, held so release matches
+  std::shared_ptr<PhPinAccess>
+      access; // claimed at start, held so release matches
   int acquiredBus = -1;
   int acquiredCs = -1;
   uint64_t donePulse = 0;

@@ -1,10 +1,11 @@
 #include "PhMujocoWorld.hpp"
+
+#include <core/PhLog.hpp>
+#include <core/PhMesh3d.hpp>
 #include "PhMujocoContactSettingsResource.hpp"
 #include "PhMujocoImporter.hpp"
 #include "PhMujocoPluginSettingsResource.hpp"
 #include "PhMujocoSettingsResource.hpp"
-#include <PhLog.hpp>
-#include <PhMesh3d.hpp>
 
 #include <algorithm>
 #include <array>
@@ -12,7 +13,6 @@
 #include <functional>
 #include <iomanip>
 #include <map>
-#include <mujoco/mujoco.h>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -21,6 +21,8 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+
+#include <mujoco/mujoco.h>
 
 namespace {
 
@@ -1447,9 +1449,10 @@ struct PhMujocoWorld::Impl {
           shape.mesh->getIndexCount() >= 3) {
         const auto *data = reinterpret_cast<const uint32_t *>(
             shape.mesh->getIndexData().data());
-        for (const uint32_t index : rewound(
-                 std::vector<uint32_t>(data, data + shape.mesh->getIndexCount()),
-                 3))
+        for (const uint32_t index :
+             rewound(std::vector<uint32_t>(data,
+                                           data + shape.mesh->getIndexCount()),
+                     3))
           mesh.faces.push_back(static_cast<int>(index));
       }
       // The numbers go to the spec as they are (attachMeshData): written out
@@ -2059,8 +2062,7 @@ struct PhMujocoWorld::Impl {
         const bool soft = isSoftControlPin(deformable, pin.controlPoint);
         // Welded onto the body the flex was emitted inside, or onto the world
         // it was emitted in: a <pin> said it.
-        if (!soft &&
-            (host != pinHostByDeformable.end() || pin.bodyId.empty()))
+        if (!soft && (host != pinHostByDeformable.end() || pin.bodyId.empty()))
           continue;
         const std::string control =
             controlBodyName(name->second, deformable, pin.controlPoint);

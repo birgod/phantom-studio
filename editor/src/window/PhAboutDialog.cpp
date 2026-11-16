@@ -1,18 +1,20 @@
-#include "PhAboutDialog.hpp"
-#include "PhEditor.hpp"
-#include "PhIconProvider.hpp"
+#include "window/PhAboutDialog.hpp"
 
+#include "PhEditor.hpp"
+#include "common/PhIconProvider.hpp"
 #include <PhEngine.hpp>
-#include <PhFile.hpp>
-#include <PhFilePath.hpp>
-#include <PhPluginServer.hpp>
-#include <PhVersion.hpp>
+#include <core/PhVersion.hpp>
+#include <os/PhFile.hpp>
+#include <os/PhFilePath.hpp>
+#include <plugin/PhPluginServer.hpp>
+
 #include <QDialog>
 #include <QFile>
 #include <QQmlContext>
 #include <QQuickWidget>
 #include <QUrl>
 #include <QVBoxLayout>
+
 #include <toml++/toml.hpp>
 
 QString PhAboutModel::name() const {

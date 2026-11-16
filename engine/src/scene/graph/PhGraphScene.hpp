@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhScene.hpp"
-#include "PhVariant.hpp"
+#include "reflection/PhApi.hpp"
+#include "reflection/PhVariant.hpp"
+#include "scene/PhScene.hpp"
+
 #include <map>
 #include <memory>
 #include <string>

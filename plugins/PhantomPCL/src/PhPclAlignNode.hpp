@@ -2,6 +2,7 @@
 
 #include "PhPclAsyncNode.hpp"
 #include "PhPclRegistration.hpp"
+
 #include <memory>
 
 // Where a shape is in the cloud coming in, by ICP (PhPcl::align): a part on a

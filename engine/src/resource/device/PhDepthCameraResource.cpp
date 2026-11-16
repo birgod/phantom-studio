@@ -1,6 +1,8 @@
-#include "PhDepthCameraResource.hpp"
-#include "PhLog.hpp"
-#include "PhReflection.hpp"
+#include "resource/device/PhDepthCameraResource.hpp"
+
+#include "core/PhLog.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <format>

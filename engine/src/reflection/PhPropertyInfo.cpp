@@ -1,8 +1,10 @@
-#include "PhPropertyInfo.hpp"
-#include "PhReflection.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
-#include "PhVariant.hpp"
+#include "reflection/PhPropertyInfo.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "reflection/PhVariant.hpp"
+
 #include <exception>
 #include <format>
 #include <unordered_map>

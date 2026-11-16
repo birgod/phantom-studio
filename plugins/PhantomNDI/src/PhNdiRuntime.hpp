@@ -1,8 +1,9 @@
 #pragma once
 
 // The SDK headers use NULL and the fixed-width integer types without including
-// anything for them, so this is the one place they are pulled in -- everything
-// else in the plugin includes this header rather than the SDK's.
+// anything for them; the standard headers come first, so they are there. This
+// is the one place the SDK is pulled in: everything else in the plugin
+// includes this header rather than the SDK's.
 #include <cstddef>
 #include <cstdint>
 #include <string>

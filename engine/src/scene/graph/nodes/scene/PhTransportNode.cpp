@@ -1,13 +1,15 @@
-#include "PhTransportNode.hpp"
+#include "scene/graph/nodes/scene/PhTransportNode.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGraphScene.hpp"
-#include "PhGraphTransportControl.hpp"
-#include "PhObjectRegistry.hpp"
-#include "PhReflection.hpp"
-#include "PhScene.hpp"
-#include "PhSceneRuntime.hpp"
-#include "PhSceneServer.hpp"
-#include "PhSceneTransport.hpp"
+#include "core/PhObjectRegistry.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/PhScene.hpp"
+#include "scene/PhSceneRuntime.hpp"
+#include "scene/PhSceneServer.hpp"
+#include "scene/PhSceneTransport.hpp"
+#include "scene/graph/PhGraphScene.hpp"
+#include "scene/graph/PhGraphTransportControl.hpp"
+
 #include <atomic>
 
 namespace {

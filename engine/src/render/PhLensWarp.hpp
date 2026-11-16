@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhCameraIntrinsics.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhMatrix.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "math/PhCameraIntrinsics.hpp"
+#include "math/PhMatrix.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstdint>
 #include <memory>
 

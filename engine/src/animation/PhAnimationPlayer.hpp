@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhAnimationBinding.hpp"
-#include "PhAnimationClip.hpp"
-#include "PhApi.hpp"
+#include "animation/PhAnimationBinding.hpp"
+#include "animation/PhAnimationClip.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <string>
 #include <vector>
 

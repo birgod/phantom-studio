@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
 
 // PhantomHap: HAP / HAP Alpha / HAP Q playback. Backends keep demuxing and
 // audio; this plugin only turns HAP video packets into the GPU blocks they

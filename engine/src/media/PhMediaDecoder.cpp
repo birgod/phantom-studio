@@ -1,14 +1,17 @@
-#include "PhMediaDecoder.hpp"
-#include "PhBlockCompression.hpp"
-#include "PhCodecs.hpp"
-#include "PhFilePath.hpp"
-#include "PhImage.hpp"
-#include "PhLog.hpp"
-#include "PhVideoFramePool.hpp"
-#include "PhYuvConversion.hpp"
+#include "media/PhMediaDecoder.hpp"
+
+#include "codec/PhCodecs.hpp"
+#include "core/PhBlockCompression.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhLog.hpp"
+#include "core/PhYuvConversion.hpp"
+#include "os/PhFilePath.hpp"
+#include "video/PhVideoFramePool.hpp"
+
 #include <algorithm>
-#include <avbridge.h>
 #include <cstring>
+
+#include <avbridge.h>
 #include <libyuv/convert_argb.h>
 #include <libyuv/convert_from_argb.h>
 

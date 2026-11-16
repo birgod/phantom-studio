@@ -1,18 +1,20 @@
-#include <PhAnimationChannel.hpp>
-#include <PhAnimationClip.hpp>
-#include <PhAnimationValueAdapter.hpp>
-#include <PhArchive.hpp>
-#include <PhColor.hpp>
-#include <PhQuaternion.hpp>
-#include <PhReflectionArchive.hpp>
-#include <PhTypeRegistry.hpp>
-#include <PhVariant.hpp>
-#include <PhVector.hpp>
+#include <animation/PhAnimationChannel.hpp>
+#include <animation/PhAnimationClip.hpp>
+#include <animation/PhAnimationValueAdapter.hpp>
+#include <core/PhColor.hpp>
+#include <math/PhQuaternion.hpp>
+#include <math/PhVector.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <reflection/PhVariant.hpp>
+#include <serialization/PhArchive.hpp>
+#include <serialization/PhReflectionArchive.hpp>
+
 #include <array>
 #include <cmath>
-#include <gtest/gtest.h>
 #include <memory>
 #include <numbers>
+
+#include <gtest/gtest.h>
 
 TEST(PhAnimationAdapterTest, ScalarFallbackForUnknownType) {
   auto *a = PhAnimationAdapterRegistry::find("SomethingUnregistered");

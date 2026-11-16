@@ -1,13 +1,15 @@
-#include "PhPrimitiveBatch.hpp"
-#include "PhByteArray.hpp"
+#include "render/PhPrimitiveBatch.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGpuBuffer.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuPipeline.hpp"
-#include "PhGpuServer.hpp"
-#include "PhGpuShader.hpp"
-#include "PhLog.hpp"
+#include "core/PhByteArray.hpp"
+#include "core/PhLog.hpp"
+#include "gpu/PhGpuBuffer.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuPipeline.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuShader.hpp"
+
 #include <cmath>
 #include <cstring>
 #include <numbers>
@@ -128,13 +130,13 @@ bool PhPrimitiveBatch::isEmpty() const {
 // ---------------------------------------------------------------------------
 
 void PhPrimitiveBatch::addPoint(const PhVector3f &position, float sizePx,
-                                   const PhColor &color) {
+                                const PhColor &color) {
   addLine(position, position, sizePx, color);
 }
 
 void PhPrimitiveBatch::addLine(const PhVector3f &p0, const PhVector3f &p1,
-                                  float widthPx, const PhColor &color,
-                                  PhGpuLineCap cap) {
+                               float widthPx, const PhColor &color,
+                               PhGpuLineCap cap) {
   LineInstance line;
   line.p0[0] = p0.x();
   line.p0[1] = p0.y();
@@ -152,8 +154,8 @@ void PhPrimitiveBatch::addLine(const PhVector3f &p0, const PhVector3f &p1,
 }
 
 void PhPrimitiveBatch::addPolyline(const PhVector3f *points, size_t count,
-                                      float widthPx, const PhColor &color,
-                                      bool closed) {
+                                   float widthPx, const PhColor &color,
+                                   bool closed) {
   if (!points || count < 2)
     return;
   for (size_t i = 0; i + 1 < count; ++i)
@@ -163,10 +165,9 @@ void PhPrimitiveBatch::addPolyline(const PhVector3f *points, size_t count,
 }
 
 void PhPrimitiveBatch::addCircle(const PhVector3f &center,
-                                    const PhVector3f &ax0,
-                                    const PhVector3f &ax1, float radius,
-                                    float widthPx, const PhColor &color,
-                                    int segments) {
+                                 const PhVector3f &ax0, const PhVector3f &ax1,
+                                 float radius, float widthPx,
+                                 const PhColor &color, int segments) {
   std::vector<PhVector3f> points;
   points.reserve(segments);
   for (int i = 0; i < segments; ++i) {
@@ -178,8 +179,8 @@ void PhPrimitiveBatch::addCircle(const PhVector3f &center,
 }
 
 void PhPrimitiveBatch::addWireBox(const PhVector3f &center,
-                                     const PhVector3f &halfExtents,
-                                     float widthPx, const PhColor &color) {
+                                  const PhVector3f &halfExtents, float widthPx,
+                                  const PhColor &color) {
   const float x = halfExtents.x(), y = halfExtents.y(), z = halfExtents.z();
   const PhVector3f c[8] = {
       center + PhVector3f(-x, -y, -z), center + PhVector3f(x, -y, -z),
@@ -194,16 +195,16 @@ void PhPrimitiveBatch::addWireBox(const PhVector3f &center,
 }
 
 void PhPrimitiveBatch::addWireSphere(const PhVector3f &center, float radius,
-                                        float widthPx, const PhColor &color,
-                                        int segments) {
+                                     float widthPx, const PhColor &color,
+                                     int segments) {
   addCircle(center, {1, 0, 0}, {0, 1, 0}, radius, widthPx, color, segments);
   addCircle(center, {1, 0, 0}, {0, 0, 1}, radius, widthPx, color, segments);
   addCircle(center, {0, 1, 0}, {0, 0, 1}, radius, widthPx, color, segments);
 }
 
 void PhPrimitiveBatch::addFrustum(const PhVector3f &origin,
-                                     const PhVector3f corners[4], float widthPx,
-                                     const PhColor &color) {
+                                  const PhVector3f corners[4], float widthPx,
+                                  const PhColor &color) {
   for (int i = 0; i < 4; ++i)
     addLine(origin, corners[i], widthPx, color);
   for (int i = 0; i < 4; ++i)
@@ -211,15 +212,15 @@ void PhPrimitiveBatch::addFrustum(const PhVector3f &origin,
 }
 
 void PhPrimitiveBatch::addRect2d(float x, float y, float w, float h,
-                                    float widthPx, const PhColor &color) {
+                                 float widthPx, const PhColor &color) {
   const PhVector3f points[4] = {
       {x, y, 0}, {x + w, y, 0}, {x + w, y + h, 0}, {x, y + h, 0}};
   addPolyline(points, 4, widthPx, color, true);
 }
 
 void PhPrimitiveBatch::addCircle2d(float cx, float cy, float radius,
-                                      float widthPx, const PhColor &color,
-                                      int segments) {
+                                   float widthPx, const PhColor &color,
+                                   int segments) {
   addCircle({cx, cy, 0.0f}, {1, 0, 0}, {0, 1, 0}, radius, widthPx, color,
             segments);
 }
@@ -229,10 +230,8 @@ void PhPrimitiveBatch::addCircle2d(float cx, float cy, float radius,
 // ---------------------------------------------------------------------------
 
 void PhPrimitiveBatch::addTriangles(const PhVector3f *vertices,
-                                       size_t vertexCount,
-                                       const uint16_t *indices,
-                                       size_t indexCount,
-                                       const PhColor &color) {
+                                    size_t vertexCount, const uint16_t *indices,
+                                    size_t indexCount, const PhColor &color) {
   if (!vertices || !indices || vertexCount == 0 || indexCount == 0)
     return;
   const uint32_t base = static_cast<uint32_t>(_impl->fillVertices.size());
@@ -252,8 +251,8 @@ void PhPrimitiveBatch::addTriangles(const PhVector3f *vertices,
 }
 
 void PhPrimitiveBatch::addBox(const PhVector3f &center,
-                                 const PhVector3f &halfExtents,
-                                 const PhColor &color) {
+                              const PhVector3f &halfExtents,
+                              const PhColor &color) {
   const float x = halfExtents.x(), y = halfExtents.y(), z = halfExtents.z();
   const PhVector3f v[8] = {
       center + PhVector3f(-x, -y, -z), center + PhVector3f(x, -y, -z),
@@ -268,8 +267,8 @@ void PhPrimitiveBatch::addBox(const PhVector3f &center,
 }
 
 void PhPrimitiveBatch::addCone(const PhVector3f &base, const PhVector3f &dir,
-                                  float length, float radius,
-                                  const PhColor &color, int segments) {
+                               float length, float radius, const PhColor &color,
+                               int segments) {
   PhVector3f d = dir.normalized();
   PhVector3f u, v;
   perpBasis(d, u, v);
@@ -297,7 +296,7 @@ void PhPrimitiveBatch::addCone(const PhVector3f &base, const PhVector3f &dir,
 }
 
 void PhPrimitiveBatch::addSphere(const PhVector3f &center, float radius,
-                                    const PhColor &color, int segments) {
+                                 const PhColor &color, int segments) {
   const int rings = std::max(segments / 2, 2);
   std::vector<PhVector3f> verts;
   std::vector<uint16_t> indices;
@@ -432,10 +431,10 @@ bool PhPrimitiveBatch::ensurePipelines() {
 }
 
 bool PhPrimitiveBatch::flush(PhGpuCommandBuffer &cb,
-                                const PhMatrix4f &viewProjection,
-                                float viewportWidth, float viewportHeight,
-                                const PhGpuScissor *scissors,
-                                size_t scissorCount) {
+                             const PhMatrix4f &viewProjection,
+                             float viewportWidth, float viewportHeight,
+                             const PhGpuScissor *scissors,
+                             size_t scissorCount) {
   if (isEmpty())
     return true;
   if (!ensurePipelines())

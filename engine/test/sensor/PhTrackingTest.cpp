@@ -1,20 +1,22 @@
-#include <PhArrivalClock.hpp>
-#include <PhCameraComponent3d.hpp>
-#include <PhFrameStamp.hpp>
-#include <PhGraphPort.hpp>
-#include <PhLensResource.hpp>
-#include <PhNode3d.hpp>
-#include <PhSensorNodes.hpp>
-#include <PhSensorSourceResource.hpp>
-#include <PhSensors.hpp>
-#include <PhTrackedLensComponent3d.hpp>
-#include <PhTrackedPoseComponent3d.hpp>
+#include <core/PhArrivalClock.hpp>
+#include <core/PhFrameStamp.hpp>
+#include <device/sensor/PhSensors.hpp>
+#include <resource/calibration/PhLensResource.hpp>
+#include <resource/device/PhSensorSourceResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhTrackedLensComponent3d.hpp>
+#include <scene/3d/components/PhTrackedPoseComponent3d.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/nodes/device/PhSensorNodes.hpp>
+
 #include <cmath>
-#include <gtest/gtest.h>
 #include <memory>
 #include <numbers>
 #include <random>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // What follows a tracker: a stream's time from its arrivals, a sensor read
 // between its samples, and a node and a lens that follow without being edited.

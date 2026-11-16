@@ -1,9 +1,10 @@
-#include "PhSetScanCameraCommand.hpp"
-#include "PhLog.hpp"
-#include "PhNode3d.hpp"
-#include "PhNodeComponent.hpp"
-#include "PhReflection.hpp"
-#include "PhStructuredLightResource.hpp"
+#include "command/calibration/PhSetScanCameraCommand.hpp"
+
+#include "core/PhLog.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/calibration/PhStructuredLightResource.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/PhNodeComponent.hpp"
 
 PhSetScanCameraCommand::PhSetScanCameraCommand(PhObject *workflow,
                                                PhObject *target)

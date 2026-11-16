@@ -1,8 +1,9 @@
 #pragma once
 
-#include <fastdds/dds/xtypes/dynamic_types/DynamicType.hpp>
 #include <string>
 #include <vector>
+
+#include <fastdds/dds/xtypes/dynamic_types/DynamicType.hpp>
 
 // Types from an IDL file.
 namespace PhDdsIdl {

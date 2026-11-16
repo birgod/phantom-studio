@@ -1,12 +1,14 @@
+#include <codec/PhCodecs.hpp>
+#include <core/PhImage.hpp>
+#include <media/PhMediaDecoder.hpp>
 #include "PhHapCodec.hpp"
 #include "PhHapFormat.hpp"
-#include <PhCodecs.hpp>
-#include <PhImage.hpp>
-#include <PhMediaDecoder.hpp>
+
 #include <cstdlib>
+#include <vector>
+
 #include <gtest/gtest.h>
 #include <hap.h>
-#include <vector>
 
 namespace {
 

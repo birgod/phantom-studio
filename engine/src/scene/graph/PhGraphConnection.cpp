@@ -1,6 +1,7 @@
-#include "PhGraphConnection.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/PhGraphConnection.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhGraphConnection::Impl {
   PhRef<PhGraphPort> from;

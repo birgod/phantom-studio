@@ -1,17 +1,16 @@
 #include "PhDotNetInterop.hpp"
-#include "PhObjectAffinity.hpp"
 
+#include "core/PhObjectAffinity.hpp"
+#include <core/PhLog.hpp>
+#include <core/PhObject.hpp>
+#include <reflection/PhContainerInfo.hpp>
+#include <reflection/PhPropertyInfo.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <reflection/PhVariant.hpp>
+#include <scripting/PhScriptHandle.hpp>
+#include <scripting/PhScriptOutput.hpp>
 #include "PhDotNetBridge.hpp"
-
-#include <PhContainerInfo.hpp>
-#include <PhLog.hpp>
-#include <PhObject.hpp>
-#include <PhPropertyInfo.hpp>
-#include <PhScriptHandle.hpp>
-#include <PhScriptOutput.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
-#include <PhVariant.hpp>
 
 #include <cstring>
 #include <map>

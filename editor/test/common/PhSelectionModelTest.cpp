@@ -1,9 +1,11 @@
-#include "PhSelectionModel.hpp"
-#include "PhSelectionSet.hpp"
+#include "common/PhSelectionModel.hpp"
 
-#include <gtest/gtest.h>
+#include "common/PhSelectionSet.hpp"
+
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

@@ -1,9 +1,10 @@
-#include "PhCreateIkTargetCommand.hpp"
-#include "PhComponent3d.hpp"
-#include "PhNode3d.hpp"
-#include "PhReflection.hpp"
-#include "PhSceneEdits.hpp"
-#include "PhTwoBoneIkComponent3d.hpp"
+#include "command/kinematics/PhCreateIkTargetCommand.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/3d/PhComponent3d.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/components/PhTwoBoneIkComponent3d.hpp"
+#include "scene/PhSceneEdits.hpp"
 
 PhCreateTargetNodeCommand::PhCreateTargetNodeCommand(PhObject *component)
     : _component(dynamic_cast<PhComponent3d *>(component)) {}

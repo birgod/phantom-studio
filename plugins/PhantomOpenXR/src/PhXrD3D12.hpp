@@ -13,11 +13,13 @@
 #include <wrl/client.h>
 // openxr_platform.h goes after what it needs.
 #include "PhXrGraphics.hpp"
+
 #include <memory>
-#include <openxr/openxr.h>
-#include <openxr/openxr_platform.h>
 #include <string>
 #include <vector>
+
+#include <openxr/openxr.h>
+#include <openxr/openxr_platform.h>
 
 // The headset's device, in Direct3D 12: what the engine draws with on Windows.
 // Its images are shared by NT handle (PhGpuExternalTexture::D3D12Handle) and

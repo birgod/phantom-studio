@@ -1,9 +1,10 @@
-#include "PhKnowledgeBaseResource.hpp"
-#include "PhAiServer.hpp"
-#include "PhEmbedder.hpp"
+#include "resource/ai/PhKnowledgeBaseResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhKnowledgeBase.hpp"
-#include "PhReflection.hpp"
+#include "ai/PhAiServer.hpp"
+#include "ai/PhEmbedder.hpp"
+#include "ai/PhKnowledgeBase.hpp"
+#include "reflection/PhReflection.hpp"
 
 struct PhKnowledgeBaseResource::Impl {
   std::string path;

@@ -1,7 +1,8 @@
-#include "PhAnimationComponent3d.hpp"
-#include "PhAnimationClipResource.hpp"
-#include "PhNode3d.hpp"
-#include "PhReflection.hpp"
+#include "scene/3d/components/PhAnimationComponent3d.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "resource/animation/PhAnimationClipResource.hpp"
+#include "scene/3d/PhNode3d.hpp"
 
 PhAnimationComponent3d::PhAnimationComponent3d() { setName("Animation"); }
 

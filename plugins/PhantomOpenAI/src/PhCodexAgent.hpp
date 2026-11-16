@@ -1,6 +1,6 @@
 #pragma once
 
-#include <PhCliAgent.hpp>
+#include <ai/PhCliAgent.hpp>
 
 // Codex driven over `codex exec --json`, one process per turn. It keeps no
 // conversation between turns (--ephemeral), so a reloaded session shows its

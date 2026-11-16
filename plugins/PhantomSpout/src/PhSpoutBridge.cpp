@@ -1,8 +1,10 @@
 #include "PhSpoutBridge.hpp"
+
 #include <PhEngine.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhLog.hpp>
+#include <core/PhLog.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+
 #include <dxgi1_6.h>
 
 using Microsoft::WRL::ComPtr;
@@ -115,8 +117,8 @@ PhSpoutBridge::create(ID3D11Device *device, uint32_t width, uint32_t height,
   // opens it with against what it was made to allow, and an output renders
   // into it.
   desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
-  desc.MiscFlags =
-      D3D11_RESOURCE_MISC_SHARED_NTHANDLE | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
+  desc.MiscFlags = D3D11_RESOURCE_MISC_SHARED_NTHANDLE |
+                   D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
 
   std::unique_ptr<PhSpoutBridge> bridge(new PhSpoutBridge);
   ComPtr<IDXGIResource1> resource;
@@ -131,8 +133,9 @@ PhSpoutBridge::create(ID3D11Device *device, uint32_t width, uint32_t height,
         nullptr, DXGI_SHARED_RESOURCE_READ | DXGI_SHARED_RESOURCE_WRITE,
         nullptr, &handle);
   if (FAILED(hr)) {
-    PH_LOG_ERROR("PhantomSpout: could not create a {}x{} shared texture ({:#x})",
-                 width, height, static_cast<unsigned>(hr));
+    PH_LOG_ERROR(
+        "PhantomSpout: could not create a {}x{} shared texture ({:#x})", width,
+        height, static_cast<unsigned>(hr));
     return nullptr;
   }
 

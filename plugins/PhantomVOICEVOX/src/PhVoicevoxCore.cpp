@@ -1,8 +1,11 @@
 #include "PhVoicevoxCore.hpp"
+
+#include <core/PhLog.hpp>
+#include <plugin/PhPluginBundle.hpp>
 #include "PhVoicevoxQuery.hpp"
-#include <PhLog.hpp>
-#include <PhPluginBundle.hpp>
+
 #include <filesystem>
+
 #include <voicevox_core.h>
 
 #if defined(_WIN32)

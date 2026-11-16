@@ -1,4 +1,4 @@
-#include "PhTrayMode.hpp"
+#include "window/PhTrayMode.hpp"
 
 #include "common/PhBranding.hpp"
 #include "settings/PhOutputBindingModel.hpp"

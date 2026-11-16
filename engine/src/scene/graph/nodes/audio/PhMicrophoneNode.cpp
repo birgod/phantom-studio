@@ -1,8 +1,9 @@
-#include "PhMicrophoneNode.hpp"
-#include "PhAudioBuffer.hpp"
-#include "PhGraphPort.hpp"
-#include "PhMicrophoneResource.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/audio/PhMicrophoneNode.hpp"
+
+#include "audio/PhAudioBuffer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/audio/PhMicrophoneResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhMicrophoneNode::Impl {
   PhRef<PhMicrophoneResource> microphone;

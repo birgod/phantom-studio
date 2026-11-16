@@ -1,7 +1,9 @@
-#include <PhThread.hpp>
+#include <os/PhThread.hpp>
+
 #include <atomic>
-#include <gtest/gtest.h>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 #if defined(__linux__)
 #include <sys/resource.h>

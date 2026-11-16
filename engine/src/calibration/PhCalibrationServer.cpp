@@ -1,7 +1,9 @@
-#include "PhCalibrationServer.hpp"
-#include "PhImage.hpp"
-#include "PhProvided.hpp"
-#include "PhReflection.hpp"
+#include "calibration/PhCalibrationServer.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhProvided.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <random>

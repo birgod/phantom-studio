@@ -1,15 +1,17 @@
-#include "PhAudioMixModel.hpp"
-#include <PhAsset.hpp>
-#include <PhAssetServer.hpp>
-#include <PhAudioMixSettings.hpp>
-#include <PhAudioOutputLink.hpp>
-#include <PhAudioServer.hpp>
-#include <PhAudioSettings.hpp>
+#include "settings/PhAudioMixModel.hpp"
+
 #include <PhEngine.hpp>
-#include <PhMicrophoneResource.hpp>
-#include <PhSettingsServer.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
+#include <asset/PhAsset.hpp>
+#include <asset/PhAssetServer.hpp>
+#include <audio/device/PhAudioMixSettings.hpp>
+#include <audio/device/PhAudioOutputLink.hpp>
+#include <audio/device/PhAudioServer.hpp>
+#include <audio/device/PhAudioSettings.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <resource/audio/PhMicrophoneResource.hpp>
+#include <settings/PhSettingsServer.hpp>
+
 #include <QFileInfo>
 #include <algorithm>
 #include <memory>

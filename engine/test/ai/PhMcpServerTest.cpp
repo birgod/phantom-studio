@@ -1,21 +1,24 @@
-#include "PhMcpServer.hpp"
-#include "PhBaseClassInfo.hpp"
-#include "PhJsonRpcPeer.hpp"
-#include "PhMemoryTransport.hpp"
-#include "PhMethodInfo.hpp"
-#include "PhObject.hpp"
-#include "PhPropertyInfo.hpp"
-#include "PhReflection.hpp"
-#include "PhToolCatalog.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
-#include "PhVariant.hpp"
+#include "ai/PhMcpServer.hpp"
+
+#include "ai/PhToolCatalog.hpp"
+#include "core/PhObject.hpp"
+#include "network/PhJsonRpcPeer.hpp"
+#include "network/PhMemoryTransport.hpp"
+#include "reflection/PhBaseClassInfo.hpp"
+#include "reflection/PhMethodInfo.hpp"
+#include "reflection/PhPropertyInfo.hpp"
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "reflection/PhVariant.hpp"
+
 #include <algorithm>
-#include <gtest/gtest.h>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <string>
+
+#include <gtest/gtest.h>
 
 using Json = PhJsonRpcPeer::Json;
 

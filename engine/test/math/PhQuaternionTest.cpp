@@ -1,6 +1,8 @@
-#include "PhQuaternion.hpp"
-#include "PhMath.hpp"
-#include "PhVector.hpp"
+#include "math/PhQuaternion.hpp"
+
+#include "math/PhMath.hpp"
+#include "math/PhVector.hpp"
+
 #include <gtest/gtest.h>
 
 // --- Constructors and Factories ---

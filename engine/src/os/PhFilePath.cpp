@@ -1,10 +1,12 @@
-#include "PhFilePath.hpp"
-#include <SDL3/SDL_filesystem.h>
-#include <SDL3/SDL_stdinc.h>
+#include "os/PhFilePath.hpp"
+
 #include <algorithm>
 #include <cstdlib>
 #include <map>
 #include <mutex>
+
+#include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_stdinc.h>
 
 #if defined(PH_PLATFORM_WINDOWS)
 #include <windows.h>

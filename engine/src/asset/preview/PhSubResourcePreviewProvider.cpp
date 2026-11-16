@@ -1,14 +1,16 @@
-#include "PhSubResourcePreviewProvider.hpp"
-#include <cstring>
-#include "PhAssetServer.hpp"
+#include "asset/preview/PhSubResourcePreviewProvider.hpp"
+
 #include "PhEngine.hpp"
-#include "PhImage.hpp"
-#include "PhMaterial3dPreview.hpp"
-#include "PhMaterial3dResource.hpp"
-#include "PhMesh3dResource.hpp"
-#include "PhResourceServer.hpp"
-#include "PhScene3dPreview.hpp"
-#include "PhTextureResource.hpp"
+#include "asset/PhAssetServer.hpp"
+#include "core/PhImage.hpp"
+#include "resource/3d/PhMaterial3dResource.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
+#include "resource/PhResourceServer.hpp"
+#include "resource/texture/PhTextureResource.hpp"
+#include "scene/3d/PhMaterial3dPreview.hpp"
+#include "scene/3d/PhScene3dPreview.hpp"
+
+#include <cstring>
 
 struct PhSubResourcePreviewProvider::Impl {
   PhMaterial3dPreview materialPreview;

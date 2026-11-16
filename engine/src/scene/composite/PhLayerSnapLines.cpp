@@ -1,9 +1,11 @@
-#include "PhLayerSnapLines.hpp"
-#include "PhCanvasLayerComponent.hpp"
-#include "PhGuideLayerComponent.hpp"
-#include "PhLayer.hpp"
-#include "PhRendererLayerComponent.hpp"
-#include "PhSceneComposite.hpp"
+#include "scene/composite/PhLayerSnapLines.hpp"
+
+#include "scene/composite/PhLayer.hpp"
+#include "scene/composite/PhSceneComposite.hpp"
+#include "scene/composite/components/PhCanvasLayerComponent.hpp"
+#include "scene/composite/components/PhGuideLayerComponent.hpp"
+#include "scene/composite/components/PhRendererLayerComponent.hpp"
+
 #include <algorithm>
 
 namespace {

@@ -1,13 +1,14 @@
 #pragma once
 
-#include "PhSceneFrameNode.hpp"
-#include "PhSceneView.hpp"
-#include "PhSelectionModel.hpp"
-#include <PhCanvasControllerLayerComponent.hpp>
-#include <PhCropEditLayerComponent.hpp>
-#include <PhShapeEditLayerComponent.hpp>
-#include <PhTransformGizmoLayerComponent.hpp>
-#include <PhVector.hpp>
+#include "common/PhSelectionModel.hpp"
+#include "viewport/PhSceneFrameNode.hpp"
+#include "viewport/PhSceneView.hpp"
+#include <math/PhVector.hpp>
+#include <scene/composite/components/PhCanvasControllerLayerComponent.hpp>
+#include <scene/composite/components/PhCropEditLayerComponent.hpp>
+#include <scene/composite/components/PhShapeEditLayerComponent.hpp>
+#include <scene/composite/components/PhTransformGizmoLayerComponent.hpp>
+
 #include <QPointF>
 #include <QSGSimpleTextureNode>
 #include <QSGTextureProvider>

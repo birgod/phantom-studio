@@ -1,16 +1,19 @@
 #include "PhOpenAIProvider.hpp"
+
+#include <math/PhRandom.hpp>
+#include <network/PhHttpClient.hpp>
+#include <os/PhProcess.hpp>
+#include <settings/PhSettingsServer.hpp>
 #include "PhCodexAgent.hpp"
 #include "PhOpenAIApi.hpp"
 #include "PhOpenAIProtocol.hpp"
 #include "PhOpenAISettings.hpp"
-#include <PhHttpClient.hpp>
-#include <PhProcess.hpp>
-#include <PhRandom.hpp>
-#include <PhSettingsServer.hpp>
+
 #include <algorithm>
 #include <cstdlib>
-#include <nlohmann/json.hpp>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 
 namespace {
 constexpr const char *kDefaultModel = "gpt-5.5";

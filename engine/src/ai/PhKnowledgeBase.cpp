@@ -1,6 +1,7 @@
-#include "PhKnowledgeBase.hpp"
-#include "PhEmbedder.hpp"
-#include "PhMemoryVectorIndex.hpp"
+#include "ai/PhKnowledgeBase.hpp"
+
+#include "ai/PhEmbedder.hpp"
+#include "ai/PhMemoryVectorIndex.hpp"
 
 PhKnowledgeBase::PhKnowledgeBase(std::shared_ptr<PhEmbedder> embedder)
     : _embedder(std::move(embedder)),

@@ -1,7 +1,9 @@
-#include "PhSceneObject.hpp"
-#include "PhReflection.hpp"
-#include "PhResourceUses.hpp"
-#include "PhScriptHook.hpp"
+#include "scene/PhSceneObject.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "resource/PhResourceUses.hpp"
+#include "scripting/PhScriptHook.hpp"
+
 #include <atomic>
 
 struct PhSceneObject::Impl {

@@ -1,7 +1,9 @@
-#include "PhBoxTrackingServer.hpp"
-#include "PhHeldSteps.hpp"
-#include "PhProvided.hpp"
-#include "PhReflection.hpp"
+#include "cv/PhBoxTrackingServer.hpp"
+
+#include "core/PhProvided.hpp"
+#include "cv/PhHeldSteps.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <mutex>
 #include <shared_mutex>

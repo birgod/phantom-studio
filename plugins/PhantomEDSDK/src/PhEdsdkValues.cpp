@@ -1,5 +1,7 @@
 #include "PhEdsdkValues.hpp"
-#include <PhStillCamera.hpp>
+
+#include <device/stillcamera/PhStillCamera.hpp>
+
 #include <format>
 #include <map>
 

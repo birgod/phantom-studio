@@ -1,9 +1,11 @@
-#include "PhVoiceActivityNode.hpp"
-#include "PhAudioBuffer.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
-#include "PhSpeechSegmenter.hpp"
-#include "PhVoiceDetectorNode.hpp"
+#include "scene/graph/nodes/audio/PhVoiceActivityNode.hpp"
+
+#include "audio/PhAudioBuffer.hpp"
+#include "audio/PhSpeechSegmenter.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/nodes/audio/PhVoiceDetectorNode.hpp"
+
 #include <algorithm>
 #include <deque>
 

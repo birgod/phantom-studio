@@ -1,5 +1,7 @@
-#include "PhFrameRate.hpp"
-#include "PhReflection.hpp"
+#include "scene/PhFrameRate.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <cmath>
 
 PhFrameRatio phFrameRateToRatio(PhFrameRate rate, float customFps) {

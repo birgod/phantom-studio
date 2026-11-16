@@ -1,9 +1,11 @@
 #include "PhOrbbecDeviceResource.hpp"
-#include "PhDepthCamera.hpp"
-#include <PhFilePath.hpp>
-#include <PhImage.hpp>
-#include <PhLog.hpp>
-#include <PhReflection.hpp>
+
+#include "device/depthcamera/PhDepthCamera.hpp"
+#include <core/PhImage.hpp>
+#include <core/PhLog.hpp>
+#include <os/PhFilePath.hpp>
+#include <reflection/PhReflection.hpp>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>

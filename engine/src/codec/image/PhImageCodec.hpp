@@ -1,9 +1,9 @@
 #pragma once
 
-#include <PhApi.hpp>
+#include <core/PhByteArray.hpp>
+#include <reflection/PhApi.hpp>
+#include <reflection/PhVariant.hpp>
 
-#include <PhByteArray.hpp>
-#include <PhVariant.hpp>
 #include <cstdint>
 #include <string>
 #include <unordered_map>

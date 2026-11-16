@@ -1,7 +1,8 @@
-#include "PhPointCloudToResourceNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhPointCloudResource.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/cv/PhPointCloudToResourceNode.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "resource/3d/PhPointCloudResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhPointCloudToResourceNode::Impl {
   PhRef<PhPointCloudResource> pointCloud;

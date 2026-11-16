@@ -1,16 +1,18 @@
 #include "PhCvOpticalFlow.hpp"
+
 #include <PhEngine.hpp>
-#include <PhGraphPort.hpp>
-#include <PhImage.hpp>
-#include <PhImageOps.hpp>
-#include <PhMovieResource.hpp>
-#include <PhOpticalFlow.hpp>
-#include <PhOpticalFlowNode.hpp>
-#include <PhOpticalFlowResource.hpp>
-#include <PhOpticalFlowServer.hpp>
-#include <PhSensors.hpp>
-#include <PhTensor.hpp>
-#include <PhVariant.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhImageOps.hpp>
+#include <core/PhTensor.hpp>
+#include <cv/PhOpticalFlow.hpp>
+#include <cv/PhOpticalFlowServer.hpp>
+#include <device/sensor/PhSensors.hpp>
+#include <reflection/PhVariant.hpp>
+#include <resource/cv/PhOpticalFlowResource.hpp>
+#include <resource/media/PhMovieResource.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/nodes/cv/PhOpticalFlowNode.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -18,8 +20,9 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 

@@ -1,6 +1,7 @@
 #pragma once
 
-#include "PhCommand.hpp"
+#include "command/PhCommand.hpp"
+
 #include <functional>
 #include <memory>
 #include <string>

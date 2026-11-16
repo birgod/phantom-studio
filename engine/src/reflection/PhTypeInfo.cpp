@@ -1,14 +1,16 @@
-#include "PhTypeInfo.hpp"
-#include "PhBaseClassInfo.hpp"
-#include "PhConstructorInfo.hpp"
-#include "PhContainerInfo.hpp"
-#include "PhEnumInfo.hpp"
-#include "PhMethodInfo.hpp"
-#include "PhModuleInfo.hpp"
-#include "PhPropertyInfo.hpp"
-#include "PhReflection.hpp"
-#include "PhSignalInfo.hpp"
-#include "PhVariant.hpp"
+#include "reflection/PhTypeInfo.hpp"
+
+#include "reflection/PhBaseClassInfo.hpp"
+#include "reflection/PhConstructorInfo.hpp"
+#include "reflection/PhContainerInfo.hpp"
+#include "reflection/PhEnumInfo.hpp"
+#include "reflection/PhMethodInfo.hpp"
+#include "reflection/PhModuleInfo.hpp"
+#include "reflection/PhPropertyInfo.hpp"
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhSignalInfo.hpp"
+#include "reflection/PhVariant.hpp"
+
 #include <exception>
 #include <format>
 #include <functional>

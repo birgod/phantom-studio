@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhPhysics2d.hpp"
-#include "PhPhysicsComponent2d.hpp"
-#include "PhRef.hpp"
+#include "core/PhRef.hpp"
+#include "physics/PhPhysics2d.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/2d/components/PhPhysicsComponent2d.hpp"
+
 #include <memory>
 
 /**

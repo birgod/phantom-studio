@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhPinNode.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/nodes/device/PhPinNode.hpp"
+
 #include <memory>
 
 // I2C transfer node: on a trigger, writes the "tx" bytes to a device `address`

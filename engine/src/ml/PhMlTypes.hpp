@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhTensor.hpp"
+#include "core/PhTensor.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <map>
 #include <memory>
 #include <string>

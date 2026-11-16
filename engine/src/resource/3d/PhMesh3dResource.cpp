@@ -1,11 +1,13 @@
-#include "PhMesh3dResource.hpp"
-#include "PhAABB.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGpuBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuServer.hpp"
-#include "PhMesh3d.hpp"
-#include "PhReflection.hpp"
+#include "core/PhMesh3d.hpp"
+#include "gpu/PhGpuBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "math/PhAABB.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <mutex>
 #include <optional>
 #include <stdexcept>

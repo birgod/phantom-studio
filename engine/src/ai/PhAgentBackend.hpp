@@ -1,13 +1,15 @@
 #pragma once
 
-#include "PhAgentAttachment.hpp"
-#include "PhApi.hpp"
-#include "PhToolCatalog.hpp"
+#include "ai/PhAgentAttachment.hpp"
+#include "ai/PhToolCatalog.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <functional>
 #include <memory>
-#include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 
 class PhChatModel;
 

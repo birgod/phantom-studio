@@ -1,8 +1,10 @@
 #include "PhFtdiDevice.hpp"
+
 #include "PhFtdiFake.hpp"
 
-#include <gtest/gtest.h>
 #include <memory>
+
+#include <gtest/gtest.h>
 
 namespace {
 

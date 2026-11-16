@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhIpAddress.hpp"
+#include "network/PhIpAddress.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstdint>
 #include <string>
 #include <utility>

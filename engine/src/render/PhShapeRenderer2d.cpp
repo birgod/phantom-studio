@@ -1,17 +1,19 @@
-#include "PhShapeRenderer2d.hpp"
-#include "PhByteArray.hpp"
+#include "render/PhShapeRenderer2d.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGpuBuffer.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuPipeline.hpp"
-#include "PhGpuSampler.hpp"
-#include "PhGpuServer.hpp"
-#include "PhGpuShader.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhImage.hpp"
-#include "PhShape2d.hpp"
-#include "PhTextureResource.hpp"
+#include "core/PhByteArray.hpp"
+#include "core/PhImage.hpp"
+#include "gpu/PhGpuBuffer.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuPipeline.hpp"
+#include "gpu/PhGpuSampler.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuShader.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "render/PhShape2d.hpp"
+#include "resource/texture/PhTextureResource.hpp"
+
 #include <cstring>
 #include <mutex>
 #include <string>

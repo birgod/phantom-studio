@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhResample.hpp"
-#include "PhVoiceDetector.hpp"
+#include "audio/PhResample.hpp"
+#include "audio/PhVoiceDetector.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstdint>
 #include <memory>
 #include <optional>

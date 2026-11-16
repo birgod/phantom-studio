@@ -1,19 +1,21 @@
 #pragma once
 
-#include <PhImage.hpp>
-#include <PhPointCloud.hpp>
-#include <PhRange.hpp>
-#include <PhSensor.hpp>
-#include <builtin_interfaces/msg/time.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhPointCloud.hpp>
+#include <device/range/PhRange.hpp>
+#include <device/sensor/PhSensor.hpp>
+
 #include <memory>
+#include <string>
+#include <vector>
+
+#include <builtin_interfaces/msg/time.hpp>
 #include <sensor_msgs/msg/camera_info.hpp>
 #include <sensor_msgs/msg/image.hpp>
 #include <sensor_msgs/msg/imu.hpp>
 #include <sensor_msgs/msg/laser_scan.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
 #include <sensor_msgs/msg/range.hpp>
-#include <string>
-#include <vector>
 
 // ROS messages -> the engine's sensor samples. Pure functions: no rclcpp, no
 // state beyond the image pool a caller keeps, so they are tested without a

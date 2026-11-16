@@ -1,15 +1,18 @@
 #include "PhAntigravityAgent.hpp"
-#include "PhHttpServer.hpp"
-#include "PhMcpServer.hpp"
-#include "PhRandom.hpp"
-#include "PhToolCatalog.hpp"
+
+#include "ai/PhMcpServer.hpp"
+#include "ai/PhToolCatalog.hpp"
+#include "math/PhRandom.hpp"
+#include "network/PhHttpServer.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 #if !defined(_WIN32)
 namespace {

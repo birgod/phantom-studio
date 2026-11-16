@@ -1,7 +1,9 @@
 #pragma once
 
-#include <PhSensor.hpp>
+#include <device/sensor/PhSensor.hpp>
+
 #include <memory>
+
 #include <opencv2/core.hpp>
 
 class PhImage;

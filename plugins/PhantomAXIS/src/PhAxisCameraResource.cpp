@@ -1,14 +1,16 @@
 #include "PhAxisCameraResource.hpp"
+
+#include <core/PhImage.hpp>
+#include <core/PhImageOps.hpp>
+#include <core/PhLog.hpp>
+#include <device/sensor/PhSensors.hpp>
+#include <media/PhMediaDecoder.hpp>
+#include <reflection/PhReflection.hpp>
+#include <settings/PhSettingsServer.hpp>
 #include "PhAxisClient.hpp"
 #include "PhAxisMjpeg.hpp"
 #include "PhAxisSettings.hpp"
-#include <PhImage.hpp>
-#include <PhImageOps.hpp>
-#include <PhLog.hpp>
-#include <PhMediaDecoder.hpp>
-#include <PhReflection.hpp>
-#include <PhSensors.hpp>
-#include <PhSettingsServer.hpp>
+
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -154,8 +156,7 @@ struct PhAxisCameraResource::Impl {
     PhMediaDecoder decoder;
     status().info("Opening " + name + "'s H.264 at " + s.host + ":" +
                   std::to_string(s.rtspPort) + "...");
-    if (!decoder.open(rtspUrlOf(s, passwordFor(s.user, s.host)), true,
-                      false)) {
+    if (!decoder.open(rtspUrlOf(s, passwordFor(s.user, s.host)), true, false)) {
       status().error("The camera's RTSP stream does not open: " +
                      decoder.lastError());
       owner->setStreaming(false);
@@ -226,8 +227,7 @@ struct PhAxisCameraResource::Impl {
 
       PhAxisMjpegParser parser(
           [&](std::string_view jpeg) { publish(jpeg, s.horizontalFov); });
-      status().ok("Receiving Motion JPEG from " + name + " at " + s.host +
-                  ".");
+      status().ok("Receiving Motion JPEG from " + name + " at " + s.host + ".");
       const int answered =
           client.stream(videoUriOf(s), [&](const char *data, size_t size) {
             if (stop.stop_requested() || generation != made)

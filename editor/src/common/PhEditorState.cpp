@@ -1,4 +1,4 @@
-#include "PhEditorState.hpp"
+#include "common/PhEditorState.hpp"
 
 void PhEditorState::setProject(bool open, const QString &name) {
   if (_projectOpen == open && _projectName == name)

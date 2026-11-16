@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhSettings.hpp>
+#include <settings/PhSettings.hpp>
+
 #include <string>
 
 // This machine's default Whisper models, and how much of it to use. A node

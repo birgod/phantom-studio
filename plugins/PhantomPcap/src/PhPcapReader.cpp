@@ -1,9 +1,12 @@
 #include "PhPcapReader.hpp"
+
+#include <os/PhFilePath.hpp>
 #include "PhPcapWriter.hpp"
-#include <PhFilePath.hpp>
+
 #include <cstdio>
 #include <format>
 #include <fstream>
+
 #include <pcap/pcap.h>
 
 namespace {

@@ -1,5 +1,7 @@
-#include "PhColorAdjust.hpp"
-#include "PhReflection.hpp"
+#include "render/PhColorAdjust.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cmath>
 

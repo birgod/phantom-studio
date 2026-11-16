@@ -4,9 +4,6 @@ add_executable(PhSelectionModelTest
 target_link_libraries(PhSelectionModelTest PRIVATE
     PhEditor Qt6::Core GTest::gtest GTest::gtest_main)
 
-target_include_directories(PhSelectionModelTest PRIVATE
-    ${CMAKE_SOURCE_DIR}/editor/src/common)
-
 set_target_properties(PhSelectionModelTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
@@ -21,9 +18,6 @@ add_executable(PhDragItemTest
 target_link_libraries(PhDragItemTest PRIVATE
     PhEditor Qt6::Core GTest::gtest GTest::gtest_main)
 
-target_include_directories(PhDragItemTest PRIVATE
-    ${CMAKE_SOURCE_DIR}/editor/src/common)
-
 set_target_properties(PhDragItemTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
@@ -37,9 +31,6 @@ add_executable(PhEditorSessionTest
 
 target_link_libraries(PhEditorSessionTest PRIVATE
     PhEditor Qt6::Core GTest::gtest GTest::gtest_main)
-
-target_include_directories(PhEditorSessionTest PRIVATE
-    ${CMAKE_SOURCE_DIR}/editor/src/common)
 
 set_target_properties(PhEditorSessionTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"

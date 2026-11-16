@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhMatrix.hpp"
-#include "PhVector.hpp"
+#include "math/PhMatrix.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstdint>
 
 // The six directions that see everything from a point, and the frame each one

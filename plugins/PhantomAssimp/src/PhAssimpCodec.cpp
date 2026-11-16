@@ -1,7 +1,9 @@
 #include "PhAssimpCodec.hpp"
-#include <PhFilePath.hpp>
-#include <PhLog.hpp>
-#include <PhReflection.hpp>
+
+#include <core/PhLog.hpp>
+#include <os/PhFilePath.hpp>
+#include <reflection/PhReflection.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <limits>

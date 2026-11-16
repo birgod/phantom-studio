@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhScriptSource.hpp"
-#include "PhVariant.hpp"
+#include "reflection/PhApi.hpp"
+#include "reflection/PhVariant.hpp"
+#include "scripting/PhScriptSource.hpp"
+
 #include <memory>
 #include <span>
 #include <string>

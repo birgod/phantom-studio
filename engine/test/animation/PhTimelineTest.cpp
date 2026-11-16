@@ -1,22 +1,24 @@
-#include <PhAnimationClip.hpp>
-#include <PhArchive.hpp>
-#include <PhKeyframe.hpp>
-#include <PhMediaPlayerComponent3d.hpp>
-#include <PhMediaResource.hpp>
-#include <PhMovieResource.hpp>
-#include <PhNode3d.hpp>
-#include <PhReflectionArchive.hpp>
-#include <PhScene3d.hpp>
-#include <PhTimeline.hpp>
-#include <PhTimelineComponent3d.hpp>
-#include <PhTimelinePlayer.hpp>
-#include <PhTimelineResource.hpp>
-#include <PhTransport.hpp>
-#include <PhTypeRegistry.hpp>
-#include <PhVector.hpp>
-#include <gtest/gtest.h>
+#include <animation/PhAnimationClip.hpp>
+#include <animation/PhKeyframe.hpp>
+#include <animation/PhTimeline.hpp>
+#include <animation/PhTimelinePlayer.hpp>
+#include <core/PhTransport.hpp>
+#include <math/PhVector.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <resource/animation/PhTimelineResource.hpp>
+#include <resource/media/PhMediaResource.hpp>
+#include <resource/media/PhMovieResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhMediaPlayerComponent3d.hpp>
+#include <scene/3d/components/PhTimelineComponent3d.hpp>
+#include <serialization/PhArchive.hpp>
+#include <serialization/PhReflectionArchive.hpp>
+
 #include <limits>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

@@ -1,6 +1,7 @@
 #include "PhAzureKinectPlugin.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhAzureKinectDeviceResource.hpp"
-#include <PhReflection.hpp>
 
 bool PhAzureKinectPlugin::initialize() {
   if (_initialized)

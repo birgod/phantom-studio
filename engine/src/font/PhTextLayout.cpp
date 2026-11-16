@@ -1,5 +1,7 @@
-#include "PhTextLayout.hpp"
-#include "PhFontFace.hpp"
+#include "font/PhTextLayout.hpp"
+
+#include "font/PhFontFace.hpp"
+
 #include <algorithm>
 
 std::vector<char32_t> phDecodeUtf8(const std::string &utf8) {

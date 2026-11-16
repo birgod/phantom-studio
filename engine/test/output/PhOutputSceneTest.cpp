@@ -1,19 +1,21 @@
-#include "PhCanvasLayerComponent.hpp"
 #include "PhEngine.hpp"
-#include "PhLayer.hpp"
-#include "PhOutputBindings.hpp"
-#include "PhOutputLayerComponent.hpp"
-#include "PhOutputResource.hpp"
-#include "PhOutputServer.hpp"
-#include "PhOutputTarget.hpp"
-#include "PhResourceServer.hpp"
-#include "PhSceneComposite.hpp"
-#include "PhSceneRuntime.hpp"
-#include "PhSceneServer.hpp"
-#include "PhSettingsServer.hpp"
+#include "output/PhOutputBindings.hpp"
+#include "output/PhOutputServer.hpp"
+#include "output/PhOutputTarget.hpp"
+#include "resource/PhResourceServer.hpp"
+#include "resource/output/PhOutputResource.hpp"
+#include "scene/PhSceneRuntime.hpp"
+#include "scene/PhSceneServer.hpp"
+#include "scene/composite/PhLayer.hpp"
+#include "scene/composite/PhSceneComposite.hpp"
+#include "scene/composite/components/PhCanvasLayerComponent.hpp"
+#include "scene/composite/components/PhOutputLayerComponent.hpp"
+#include "settings/PhSettingsServer.hpp"
+
 #include <algorithm>
-#include <gtest/gtest.h>
 #include <memory>
+
+#include <gtest/gtest.h>
 
 // An output is a component on a canvas, and it points at a device the way a
 // media player points at a movie. The canvas is what goes out; there is no

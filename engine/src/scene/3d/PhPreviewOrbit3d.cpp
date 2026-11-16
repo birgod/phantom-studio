@@ -1,5 +1,6 @@
-#include "PhPreviewOrbit3d.hpp"
-#include "PhNode3d.hpp"
+#include "scene/3d/PhPreviewOrbit3d.hpp"
+
+#include "scene/3d/PhNode3d.hpp"
 
 void PhPreviewOrbit3d::frame(const PhVector3f &center, float distance,
                              const PhVector3f &direction) {

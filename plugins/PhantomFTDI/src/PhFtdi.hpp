@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhPin.hpp>
+#include <device/pin/PhPin.hpp>
+
 #include <cstdint>
 #include <string>
 #include <vector>

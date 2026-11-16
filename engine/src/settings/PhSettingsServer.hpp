@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhSettings.hpp"
-#include "PhSubsystem.hpp"
-#include "PhTypeRegistry.hpp"
+#include "core/PhSubsystem.hpp"
+#include "reflection/PhApi.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "settings/PhSettings.hpp"
+
 #include <functional>
 #include <memory>
 #include <string>

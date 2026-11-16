@@ -1,14 +1,16 @@
 #include "PhFreeDSenderComponent3d.hpp"
-#include "PhFreeD.hpp"
-#include <PhCameraComponent3d.hpp>
+
 #include <PhEngine.hpp>
-#include <PhFrameStamp.hpp>
-#include <PhIpAddress.hpp>
-#include <PhLog.hpp>
-#include <PhNode3d.hpp>
-#include <PhReflection.hpp>
-#include <PhSerialServer.hpp>
-#include <PhUdpSocket.hpp>
+#include <core/PhFrameStamp.hpp>
+#include <core/PhLog.hpp>
+#include <network/PhIpAddress.hpp>
+#include <network/PhUdpSocket.hpp>
+#include <reflection/PhReflection.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <serial/PhSerialServer.hpp>
+#include "PhFreeD.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <condition_variable>

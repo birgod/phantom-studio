@@ -1,10 +1,12 @@
-#include <PhMeta.hpp>
-#include <PhReflection.hpp>
-#include <PhResource.hpp>
-#include <PhSceneObject.hpp>
-#include <gtest/gtest.h>
+#include <reflection/PhMeta.hpp>
+#include <reflection/PhReflection.hpp>
+#include <resource/PhResource.hpp>
+#include <scene/PhSceneObject.hpp>
+
 #include <memory>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

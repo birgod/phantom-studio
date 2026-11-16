@@ -1,5 +1,6 @@
-#include "PhHoldoutMaterial3dResource.hpp"
-#include "PhReflection.hpp"
+#include "resource/3d/PhHoldoutMaterial3dResource.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PH_REGISTRATION {
   PhType<PhHoldoutMaterial3dResource>("HoldoutMaterial3dResource")

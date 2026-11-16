@@ -1,8 +1,11 @@
 #include "PhCvFaces.hpp"
-#include <PhFaceAnalysis.hpp>
-#include <PhImage.hpp>
+
+#include <core/PhImage.hpp>
+#include <cv/PhFaceAnalysis.hpp>
+
 #include <exception>
 #include <filesystem>
+
 #include <opencv2/imgproc.hpp>
 #include <opencv2/objdetect.hpp>
 #include <opencv2/objdetect/face.hpp>

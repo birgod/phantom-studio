@@ -1,10 +1,12 @@
-#include "PhCameraSourceLayerComponent.hpp"
-#include "PhCameraFeed.hpp"
-#include "PhComponentRules.hpp"
-#include "PhLayer.hpp"
-#include "PhReflection.hpp"
-#include "PhRenderTextureResource.hpp"
-#include "PhSceneComposite.hpp"
+#include "scene/composite/components/PhCameraSourceLayerComponent.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "resource/texture/PhRenderTextureResource.hpp"
+#include "scene/PhCameraFeed.hpp"
+#include "scene/PhComponentRules.hpp"
+#include "scene/composite/PhLayer.hpp"
+#include "scene/composite/PhSceneComposite.hpp"
+
 #include <algorithm>
 #include <cmath>
 

@@ -1,11 +1,12 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhComponent3d.hpp"
-#include "PhPhysicsSettingsResource.hpp"
-#include "PhPhysicsTypes.hpp"
-#include "PhQuaternion.hpp"
-#include "PhVector.hpp"
+#include "math/PhQuaternion.hpp"
+#include "math/PhVector.hpp"
+#include "physics/PhPhysicsTypes.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/3d/PhPhysicsSettingsResource.hpp"
+#include "scene/3d/PhComponent3d.hpp"
+
 #include <memory>
 #include <string>
 #include <vector>

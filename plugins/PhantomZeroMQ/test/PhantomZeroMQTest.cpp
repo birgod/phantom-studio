@@ -1,12 +1,14 @@
-#include "PhFrameStamp.hpp"
-#include "PhGraphPort.hpp"
+#include "core/PhFrameStamp.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 #include "PhZmq.hpp"
 #include "PhZmqNodes.hpp"
+
 #include <chrono>
 #include <functional>
-#include <gtest/gtest.h>
 #include <string>
 #include <thread>
+
+#include <gtest/gtest.h>
 #include <unistd.h>
 
 namespace {

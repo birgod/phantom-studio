@@ -1,6 +1,6 @@
 #pragma once
 
-#include <PhChatModelNode.hpp>
+#include <scene/graph/nodes/ai/PhChatModelNode.hpp>
 
 // The Claude API's models, for an LLM, Vision or Agent node.
 class PhClaudeModelNode : public PhProviderChatModelNode {

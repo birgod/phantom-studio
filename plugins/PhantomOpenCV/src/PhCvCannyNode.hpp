@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhGraphNode.hpp>
+#include <scene/graph/PhGraphNode.hpp>
+
 #include <memory>
 
 // OpenCV Canny edge detection. Outputs a single-channel (R8) edge image.

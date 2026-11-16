@@ -1,8 +1,9 @@
-#include "PhAssetImporter.hpp"
+#include "asset/PhAssetImporter.hpp"
 
-#include <PhFile.hpp>
-#include <PhFilePath.hpp>
-#include <PhReflection.hpp>
+#include <os/PhFile.hpp>
+#include <os/PhFilePath.hpp>
+#include <reflection/PhReflection.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <filesystem>

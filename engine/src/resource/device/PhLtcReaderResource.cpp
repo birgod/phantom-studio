@@ -1,13 +1,15 @@
-#include "PhLtcReaderResource.hpp"
-#include "PhAudioBackend.hpp"
-#include "PhAudioOutputLink.hpp"
-#include "PhAudioServer.hpp"
+#include "resource/device/PhLtcReaderResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhLog.hpp"
-#include "PhLtc.hpp"
-#include "PhMicrophoneResource.hpp"
-#include "PhReflection.hpp"
+#include "audio/PhLtc.hpp"
+#include "audio/device/PhAudioBackend.hpp"
+#include "audio/device/PhAudioOutputLink.hpp"
+#include "audio/device/PhAudioServer.hpp"
+#include "core/PhFrameStamp.hpp"
+#include "core/PhLog.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/audio/PhMicrophoneResource.hpp"
+
 #include <algorithm>
 #include <array>
 #include <atomic>

@@ -1,7 +1,9 @@
-#include "PhJointComponent2d.hpp"
-#include "PhNode2d.hpp"
-#include "PhPrimitiveBatch.hpp"
-#include "PhReflection.hpp"
+#include "scene/2d/components/PhJointComponent2d.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "render/PhPrimitiveBatch.hpp"
+#include "scene/2d/PhNode2d.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>

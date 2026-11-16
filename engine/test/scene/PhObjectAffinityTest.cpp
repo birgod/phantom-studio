@@ -1,19 +1,21 @@
-#include <PhComponent3d.hpp>
 #include <PhEngine.hpp>
-#include <PhGraphNode.hpp>
-#include <PhGraphPort.hpp>
-#include <PhGraphScene.hpp>
-#include <PhLayer.hpp>
-#include <PhLayerComponent.hpp>
-#include <PhNode3d.hpp>
-#include <PhObjectAffinity.hpp>
-#include <PhScene3d.hpp>
-#include <PhSceneComposite.hpp>
-#include <PhSceneRuntime.hpp>
-#include <PhSceneServer.hpp>
-#include <gtest/gtest.h>
+#include <core/PhObjectAffinity.hpp>
+#include <scene/3d/PhComponent3d.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/PhSceneRuntime.hpp>
+#include <scene/PhSceneServer.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhLayerComponent.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/graph/PhGraphNode.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/PhGraphScene.hpp>
+
 #include <memory>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 // Whose thread an object is touched on, kept where a reference reads it
 // without touching the object (PhObjectCell::affinity). It has to follow every

@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhKinematicModel.hpp"
+#include "kinematics/PhKinematicModel.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <array>
 #include <optional>
 #include <span>

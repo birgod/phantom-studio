@@ -1,15 +1,17 @@
-#include "PhApplyCalibrationCommand.hpp"
-#include "PhCalibrationBoardComponent3d.hpp"
-#include "PhCalibrationBoardResource.hpp"
-#include "PhCameraComponent3d.hpp"
-#include "PhLensCalibratorResource.hpp"
-#include "PhLog.hpp"
-#include "PhNode3d.hpp"
-#include "PhQuaternion.hpp"
-#include "PhReflection.hpp"
-#include "PhScene3d.hpp"
-#include "PhSetPropertyCommand.hpp"
-#include "PhTransform.hpp"
+#include "command/calibration/PhApplyCalibrationCommand.hpp"
+
+#include "command/property/PhSetPropertyCommand.hpp"
+#include "core/PhLog.hpp"
+#include "math/PhQuaternion.hpp"
+#include "math/PhTransform.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/calibration/PhCalibrationBoardResource.hpp"
+#include "resource/calibration/PhLensCalibratorResource.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhScene3d.hpp"
+#include "scene/3d/components/PhCalibrationBoardComponent3d.hpp"
+#include "scene/3d/components/PhCameraComponent3d.hpp"
+
 #include <functional>
 
 namespace {

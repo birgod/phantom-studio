@@ -1,11 +1,12 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhComponent3d.hpp"
-#include "PhDiagnostic.hpp"
-#include "PhKinematicTarget3d.hpp"
-#include "PhRef.hpp"
-#include "PhVector.hpp"
+#include "core/PhDiagnostic.hpp"
+#include "core/PhRef.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/3d/PhComponent3d.hpp"
+#include "scene/3d/PhKinematicTarget3d.hpp"
+
 #include <memory>
 #include <optional>
 #include <string>

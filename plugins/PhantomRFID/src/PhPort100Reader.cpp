@@ -1,6 +1,8 @@
 #include "PhPort100Reader.hpp"
+
+#include <core/PhLog.hpp>
 #include "PhIso14443a.hpp"
-#include <PhLog.hpp>
+
 #include <thread>
 
 namespace {

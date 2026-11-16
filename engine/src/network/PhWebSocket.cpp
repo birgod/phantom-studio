@@ -1,17 +1,18 @@
-#include "PhWebSocket.hpp"
-#include "PhBase64.hpp"
-#include "PhEndpoint.hpp"
-#include "PhIpAddress.hpp"
-#include "PhString.hpp"
-#include "PhTcpSocket.hpp"
-#include "PhTls.hpp"
+#include "network/PhWebSocket.hpp"
+
+#include "core/PhBase64.hpp"
+#include "core/PhString.hpp"
+#include "network/PhEndpoint.hpp"
+#include "network/PhIpAddress.hpp"
+#include "network/PhTcpSocket.hpp"
+#include "network/PhTls.hpp"
+
+#include <cstring>
+#include <mutex>
 
 #include <mbedtls/ssl.h>
 #include <mbedtls/x509_crt.h>
 #include <psa/crypto.h>
-
-#include <cstring>
-#include <mutex>
 
 namespace {
 

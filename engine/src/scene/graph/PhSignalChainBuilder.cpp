@@ -1,10 +1,12 @@
-#include "PhSignalChainBuilder.hpp"
-#include "PhGraphConnection.hpp"
-#include "PhGraphContainer.hpp"
-#include "PhGraphPort.hpp"
-#include "PhGroupNode.hpp"
-#include "PhSignalExpressionCompiler.hpp"
-#include "PhSignalGraphNode.hpp"
+#include "scene/graph/PhSignalChainBuilder.hpp"
+
+#include "scene/graph/PhGraphConnection.hpp"
+#include "scene/graph/PhGraphContainer.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGroupNode.hpp"
+#include "scene/graph/PhSignalExpressionCompiler.hpp"
+#include "scene/graph/PhSignalGraphNode.hpp"
+
 #include <algorithm>
 #include <format>
 #include <map>

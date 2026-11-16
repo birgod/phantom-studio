@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhPluginAbi.hpp"
+#include "plugin/PhPluginAbi.hpp"
+#include "reflection/PhApi.hpp"
 
 // A plugin's two phases. PhPluginServer maps the library first (which is what
 // runs the module's PH_REGISTRATION) and only calls initialize() once every

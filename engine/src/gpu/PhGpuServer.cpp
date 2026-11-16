@@ -1,12 +1,15 @@
-#include "PhGpuServer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuSettings.hpp"
-#include "PhLog.hpp"
-#include "PhReflection.hpp"
-#include "PhSettingsServer.hpp"
+#include "gpu/PhGpuServer.hpp"
+
+#include "core/PhLog.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuSettings.hpp"
+#include "reflection/PhReflection.hpp"
+#include "settings/PhSettingsServer.hpp"
+
+#include <cstdlib>
+
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
-#include <cstdlib>
 
 struct PhGpuServer::Impl {
   std::unique_ptr<PhGpuDevice> device;

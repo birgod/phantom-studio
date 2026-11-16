@@ -1,7 +1,8 @@
 #pragma once
 
-#include <PhOutputResource.hpp>
-#include <PhVector.hpp>
+#include <math/PhVector.hpp>
+#include <resource/output/PhOutputResource.hpp>
+
 #include <string>
 
 // A Syphon server as a project resource: what other applications on this

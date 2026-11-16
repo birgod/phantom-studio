@@ -1,6 +1,7 @@
-#include "PhLaunchSettings.hpp"
-#include "PhMeta.hpp"
-#include "PhReflection.hpp"
+#include "scene/PhLaunchSettings.hpp"
+
+#include "reflection/PhMeta.hpp"
+#include "reflection/PhReflection.hpp"
 
 PH_REGISTRATION {
   PhType<PhLaunchSettings>("LaunchSettings")

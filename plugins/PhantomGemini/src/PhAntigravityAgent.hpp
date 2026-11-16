@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhCliAgent.hpp>
+#include <ai/PhCliAgent.hpp>
+
 #include <string>
 
 // The Antigravity CLI (`agy`) driven over stream-json, one process per turn

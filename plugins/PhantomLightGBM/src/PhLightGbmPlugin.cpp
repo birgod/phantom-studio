@@ -1,8 +1,9 @@
 #include "PhLightGbmPlugin.hpp"
-#include "PhLightGbmBackend.hpp"
+
 #include <PhEngine.hpp>
-#include <PhMlServer.hpp>
-#include <PhReflection.hpp>
+#include <ml/PhMlServer.hpp>
+#include <reflection/PhReflection.hpp>
+#include "PhLightGbmBackend.hpp"
 
 struct PhLightGbmPlugin::Impl {
   bool initialized = false;
@@ -30,7 +31,8 @@ void PhLightGbmPlugin::finalize() {
 }
 
 PH_REGISTRATION {
-  PhType<PhLightGbmPlugin>("LightGbmPlugin").module("LightGBM")
+  PhType<PhLightGbmPlugin>("LightGbmPlugin")
+      .module("LightGBM")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()

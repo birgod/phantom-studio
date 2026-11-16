@@ -1,5 +1,6 @@
-#include "PhGraphInterfaceNode.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/PhGraphInterfaceNode.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PhGraphInterfaceNode::PhGraphInterfaceNode() : PhGraphInterfaceNode(false) {}
 

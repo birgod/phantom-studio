@@ -1,11 +1,13 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhCommand.hpp"
-#include "PhVariant.hpp"
+#include "command/PhCommand.hpp"
+#include "reflection/PhApi.hpp"
+#include "reflection/PhVariant.hpp"
+
 #include <memory>
-#include <nlohmann/json.hpp>
 #include <string>
+
+#include <nlohmann/json.hpp>
 
 class PhTypeInfo;
 

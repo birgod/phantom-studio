@@ -1,6 +1,8 @@
-#include "PhPointAlignResource.hpp"
-#include "PhReflection.hpp"
-#include "PhTestPatternResource.hpp"
+#include "resource/calibration/PhPointAlignResource.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "resource/calibration/PhTestPatternResource.hpp"
+
 #include <algorithm>
 #include <format>
 #include <mutex>

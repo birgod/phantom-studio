@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhKinematicsNode.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/nodes/kinematics/PhKinematicsNode.hpp"
+
 #include <memory>
 
 // Where the tip is when the joints are at "joints" (an Actuator Array's

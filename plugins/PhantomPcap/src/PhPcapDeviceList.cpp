@@ -1,6 +1,8 @@
 #include "PhPcapDeviceList.hpp"
+
 #include "PhPcapApi.hpp"
 #include "PhPcapCapture.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>

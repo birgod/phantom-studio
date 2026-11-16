@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PhPreviewProvider.hpp"
+#include "asset/preview/PhPreviewProvider.hpp"
 
 // Thumbnails for fonts (PhFontResource and derived): rasterize an "Ag"
 // specimen. Runs on the main thread (needsMainThread) because it resolves the

@@ -1,20 +1,22 @@
+#include <core/PhImage.hpp>
+#include <device/depthcamera/PhDepthCamera.hpp>
+#include <os/PhFilePath.hpp>
+#include <serialization/PhReflectionArchive.hpp>
 #include <PhAzureKinectConvert.hpp>
 #include <PhAzureKinectDeviceResource.hpp>
-#include <PhDepthCamera.hpp>
-#include <PhFilePath.hpp>
-#include <PhImage.hpp>
-#include <PhReflectionArchive.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
-#include <k4a/k4a.hpp>
-#include <k4arecord/record.h>
 #include <system_error>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
+#include <k4a/k4a.hpp>
+#include <k4arecord/record.h>
 
 // Most of what a plugin does needs a camera, and none need be attached here:
 // the SDK writes recordings as well as reading them, so a recording made up on

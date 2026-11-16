@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhComponent3d.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/3d/PhComponent3d.hpp"
 
 // Shows the skeleton under its node in the editor -- an octahedron down each
 // bone (thick at the parent's end, turned with its roll), a dot at each joint

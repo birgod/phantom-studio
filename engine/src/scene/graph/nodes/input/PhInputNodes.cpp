@@ -1,10 +1,12 @@
-#include "PhInputNodes.hpp"
+#include "scene/graph/nodes/input/PhInputNodes.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGamepadResource.hpp"
-#include "PhGraphPort.hpp"
-#include "PhInputServer.hpp"
-#include "PhReflection.hpp"
-#include "PhVector.hpp"
+#include "input/PhInputServer.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/device/PhGamepadResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <set>
 
 namespace {
@@ -234,8 +236,8 @@ void PhMouseNode::process() {
     // A view's pointer is in the view's pixels: its presses reach the wider
     // scopes, but where it is and how far it moved belong to View nodes --
     // the application already reports the same pointer on the desktop.
-    const bool geometry = impl.scope == PhInputScope::View ||
-                          !(record.scopes & viewBit);
+    const bool geometry =
+        impl.scope == PhInputScope::View || !(record.scopes & viewBit);
     if (record.hasPosition && geometry) {
       impl.x = record.x;
       impl.y = record.y;

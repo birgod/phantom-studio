@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhAgentBackend.hpp"
-#include "PhAiTypes.hpp"
-#include "PhApi.hpp"
+#include "ai/PhAgentBackend.hpp"
+#include "ai/PhAiTypes.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <memory>
 #include <string>
 #include <vector>

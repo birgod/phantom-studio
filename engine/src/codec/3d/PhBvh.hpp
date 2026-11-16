@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhQuaternion.hpp"
-#include "PhVector.hpp"
+#include "math/PhQuaternion.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <string>
 #include <string_view>
 #include <vector>

@@ -1,13 +1,15 @@
-#include "PhPlateSourceLayerComponent.hpp"
-#include "PhCameraSourceLayerComponent.hpp"
-#include "PhComponentRules.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhImageTextureResource.hpp"
-#include "PhLayer.hpp"
-#include "PhObjectRegistry.hpp"
-#include "PhReflection.hpp"
-#include "PhSceneComposite.hpp"
-#include "PhVideoFrame.hpp"
+#include "scene/composite/components/PhPlateSourceLayerComponent.hpp"
+
+#include "core/PhObjectRegistry.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/texture/PhImageTextureResource.hpp"
+#include "scene/PhComponentRules.hpp"
+#include "scene/composite/PhLayer.hpp"
+#include "scene/composite/PhSceneComposite.hpp"
+#include "scene/composite/components/PhCameraSourceLayerComponent.hpp"
+#include "video/PhVideoFrame.hpp"
+
 #include <atomic>
 #include <format>
 #include <mutex>

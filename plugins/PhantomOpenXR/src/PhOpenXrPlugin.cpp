@@ -1,6 +1,7 @@
 #include "PhOpenXrPlugin.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhOpenXrDeviceResource.hpp"
-#include <PhReflection.hpp>
 
 bool PhOpenXrPlugin::initialize() {
   if (_initialized)

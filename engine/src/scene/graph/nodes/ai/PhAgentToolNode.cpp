@@ -1,12 +1,14 @@
-#include "PhAgentToolNode.hpp"
-#include "PhAgentAttachment.hpp"
-#include "PhAgentLinks.hpp"
-#include "PhGraphConnection.hpp"
-#include "PhGraphContainer.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhReflection.hpp"
-#include "PhReflectionRpc.hpp"
+#include "scene/graph/nodes/ai/PhAgentToolNode.hpp"
+
+#include "ai/PhAgentAttachment.hpp"
+#include "core/PhImage.hpp"
+#include "network/PhReflectionRpc.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphConnection.hpp"
+#include "scene/graph/PhGraphContainer.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/nodes/ai/PhAgentLinks.hpp"
+
 #include <algorithm>
 
 namespace {

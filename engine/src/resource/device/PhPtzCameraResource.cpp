@@ -1,9 +1,11 @@
-#include "PhPtzCameraResource.hpp"
-#include "PhActuator.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhLog.hpp"
-#include "PhReflection.hpp"
-#include "PhSensors.hpp"
+#include "resource/device/PhPtzCameraResource.hpp"
+
+#include "core/PhFrameStamp.hpp"
+#include "core/PhLog.hpp"
+#include "device/actuator/PhActuator.hpp"
+#include "device/sensor/PhSensors.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>

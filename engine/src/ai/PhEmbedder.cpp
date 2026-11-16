@@ -1,6 +1,7 @@
-#include "PhEmbedder.hpp"
-#include "PhAiProvider.hpp"
-#include "PhAiServer.hpp"
+#include "ai/PhEmbedder.hpp"
+
+#include "ai/PhAiProvider.hpp"
+#include "ai/PhAiServer.hpp"
 
 namespace {
 class ProviderEmbedder : public PhEmbedder {

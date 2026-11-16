@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhAsyncGraphNode.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhAsyncGraphNode.hpp"
+
 #include <memory>
 
 // Sends an image plus a prompt to the model wired into `model` (one that sees

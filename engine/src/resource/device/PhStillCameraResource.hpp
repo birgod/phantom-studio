@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhDeviceResource.hpp"
-#include "PhStillCamera.hpp"
+#include "device/stillcamera/PhStillCamera.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/device/PhDeviceResource.hpp"
+
 #include <memory>
 #include <string>
 #include <vector>

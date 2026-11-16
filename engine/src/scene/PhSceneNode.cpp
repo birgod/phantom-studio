@@ -1,9 +1,11 @@
-#include "PhSceneNode.hpp"
-#include "PhComponentRules.hpp"
-#include "PhLog.hpp"
-#include "PhObjectPreset.hpp"
-#include "PhReflection.hpp"
-#include "PhScene.hpp"
+#include "scene/PhSceneNode.hpp"
+
+#include "core/PhLog.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/PhComponentRules.hpp"
+#include "scene/PhObjectPreset.hpp"
+#include "scene/PhScene.hpp"
+
 #include <algorithm>
 #include <unordered_map>
 

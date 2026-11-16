@@ -1,6 +1,8 @@
-#include "PhPanoramaStitcher.hpp"
-#include "PhImageOps.hpp"
-#include "PhParallel.hpp"
+#include "cv/PhPanoramaStitcher.hpp"
+
+#include "core/PhImageOps.hpp"
+#include "os/PhParallel.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>

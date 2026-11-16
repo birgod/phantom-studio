@@ -1,11 +1,14 @@
-#include "PhWarp2d.hpp"
-#include "PhReflection.hpp"
-#include "PhSerializer.hpp"
-#include "PhTypeRegistry.hpp"
-#include "PhVariant.hpp"
-#include "PhWarpLayerComponent.hpp"
-#include <gtest/gtest.h>
+#include "render/PhWarp2d.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "reflection/PhVariant.hpp"
+#include "scene/composite/components/PhWarpLayerComponent.hpp"
+#include "serialization/PhSerializer.hpp"
+
 #include <memory>
+
+#include <gtest/gtest.h>
 
 // Simulates exactly what the inspector commit does: resolve a property by name
 // and setValue with the PhVariant the property model would build (enum ->

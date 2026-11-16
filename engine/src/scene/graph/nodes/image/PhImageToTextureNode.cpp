@@ -1,8 +1,9 @@
-#include "PhImageToTextureNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhImageTextureResource.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/image/PhImageToTextureNode.hpp"
+
+#include "core/PhImage.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/texture/PhImageTextureResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhImageToTextureNode::Impl {
   PhRef<PhTextureResource> texture;

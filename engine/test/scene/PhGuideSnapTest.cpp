@@ -1,10 +1,12 @@
-#include <PhCanvasLayerComponent.hpp>
-#include <PhGuideLayerComponent.hpp>
-#include <PhLayer.hpp>
-#include <PhSceneComposite.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhGuideLayerComponent.hpp>
+
 #include <algorithm>
-#include <gtest/gtest.h>
 #include <memory>
+
+#include <gtest/gtest.h>
 
 // A guide is only worth drawing if things land on it. These check the lines it
 // publishes -- which is the whole of what snapping consumes, so it is the layer

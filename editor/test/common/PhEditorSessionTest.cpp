@@ -1,9 +1,11 @@
-#include "PhEditorSessionBackend.hpp"
-#include <PhFilePath.hpp>
+#include "common/PhEditorSessionBackend.hpp"
+#include <os/PhFilePath.hpp>
+
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <iterator>
+
+#include <gtest/gtest.h>
 
 namespace fs = std::filesystem;
 

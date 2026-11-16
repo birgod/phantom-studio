@@ -1,7 +1,9 @@
-#include <PhFontFace.hpp>
-#include <PhImage.hpp>
-#include <PhTextLayout.hpp>
+#include <core/PhImage.hpp>
+#include <font/PhFontFace.hpp>
+#include <font/PhTextLayout.hpp>
+
 #include <filesystem>
+
 #include <gtest/gtest.h>
 
 namespace {

@@ -1,9 +1,11 @@
-#include "PhCameraFromPointsNode.hpp"
-#include "PhCalibrationSolve.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhReflection.hpp"
-#include "PhTensor.hpp"
+#include "scene/graph/nodes/cv/PhCameraFromPointsNode.hpp"
+
+#include "calibration/PhCalibrationSolve.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhTensor.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 
 struct PhCameraFromPointsNode::Impl {

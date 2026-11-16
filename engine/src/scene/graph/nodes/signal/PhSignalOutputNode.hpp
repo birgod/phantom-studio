@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhSignalGraphNode.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhSignalGraphNode.hpp"
 
 // Where the patch says the audio goes: dac~.
 //

@@ -1,8 +1,10 @@
 #pragma once
 
-#include <PhDepthCamera.hpp>
-#include <k4a/k4a.h>
+#include <device/depthcamera/PhDepthCamera.hpp>
+
 #include <vector>
+
+#include <k4a/k4a.h>
 
 // What the SDK's types mean in the engine's, with no camera involved.
 namespace PhAzureKinect {

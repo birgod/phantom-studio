@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhDeviceResource.hpp>
-#include <PhVideoFrame.hpp>
+#include <resource/device/PhDeviceResource.hpp>
+#include <video/PhVideoFrame.hpp>
 
 #include <memory>
 #include <string>

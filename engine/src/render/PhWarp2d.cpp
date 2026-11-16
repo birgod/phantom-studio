@@ -1,6 +1,8 @@
-#include "PhWarp2d.hpp"
-#include "PhMatrix.hpp"
-#include "PhReflection.hpp"
+#include "render/PhWarp2d.hpp"
+
+#include "math/PhMatrix.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <Eigen/Dense>
 
 namespace {

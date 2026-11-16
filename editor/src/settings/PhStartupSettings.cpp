@@ -1,5 +1,6 @@
-#include "PhStartupSettings.hpp"
-#include <PhReflection.hpp>
+#include "settings/PhStartupSettings.hpp"
+
+#include <reflection/PhReflection.hpp>
 
 PH_REGISTRATION {
   PhEnum<PhStartupMode>("StartupMode")

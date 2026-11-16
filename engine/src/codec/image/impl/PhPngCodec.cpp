@@ -1,11 +1,14 @@
-#include "impl/PhPngCodec.hpp"
-#include <PhByteArray.hpp>
-#include <PhReflection.hpp>
+#include "codec/image/impl/PhPngCodec.hpp"
+
+#include <core/PhByteArray.hpp>
+#include <reflection/PhReflection.hpp>
+
 #include <cctype>
 #include <cstring>
-#include <png.h>
 #include <string>
 #include <vector>
+
+#include <png.h>
 
 namespace {
 

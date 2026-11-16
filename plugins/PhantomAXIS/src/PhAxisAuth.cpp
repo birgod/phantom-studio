@@ -1,5 +1,7 @@
 #include "PhAxisAuth.hpp"
-#include <PhString.hpp>
+
+#include <core/PhString.hpp>
+
 #include <array>
 #include <cstdio>
 
@@ -30,8 +32,7 @@ std::string lower(std::string_view s) { return PhString::toLower(s); }
 } // namespace
 
 std::string phAxisMd5Hex(std::string_view data) {
-  uint32_t a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe,
-           d0 = 0x10325476;
+  uint32_t a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
   std::string message(data);
   const uint64_t bits = static_cast<uint64_t>(data.size()) * 8;
   message.push_back(static_cast<char>(0x80));
@@ -229,8 +230,8 @@ std::string phAxisAuthorization(const PhAxisChallenge &challenge,
   if (!algorithm.empty())
     header += ", algorithm=" + algorithm;
   if (auth)
-    header += std::string(", qop=auth, nc=") + count + ", cnonce=\"" + cnonce +
-              "\"";
+    header +=
+        std::string(", qop=auth, nc=") + count + ", cnonce=\"" + cnonce + "\"";
   if (!opaque.empty())
     header += ", opaque=\"" + opaque + "\"";
   return header;

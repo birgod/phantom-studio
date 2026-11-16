@@ -1,7 +1,9 @@
-#include "PhGraphContainer.hpp"
-#include "PhGraphConnection.hpp"
-#include "PhGraphNode.hpp"
-#include "PhGraphPort.hpp"
+#include "scene/graph/PhGraphContainer.hpp"
+
+#include "scene/graph/PhGraphConnection.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 
 PhGraphContainer::PhGraphContainer() = default;

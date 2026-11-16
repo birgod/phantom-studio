@@ -1,8 +1,10 @@
-#include "PhLlmNode.hpp"
-#include "PhAiTypes.hpp"
-#include "PhChatModelNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/ai/PhLlmNode.hpp"
+
+#include "ai/PhAiTypes.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/nodes/ai/PhChatModelNode.hpp"
+
 #include <cstdint>
 
 struct PhLlmNode::Impl {

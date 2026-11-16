@@ -1,28 +1,30 @@
-#include <Eigen/Dense>
-#include <PhCalibration.hpp>
-#include <PhCameraComponent3d.hpp>
-#include <PhCameraPairCalibratorResource.hpp>
-#include <PhGrayCode.hpp>
-#include <PhLensCalibratorResource.hpp>
-#include <PhMesh3d.hpp>
-#include <PhNode3d.hpp>
-#include <PhPlaceFromCalibratorCommands.hpp>
-#include <PhProjectorCalibratorResource.hpp>
-#include <PhReflectionArchive.hpp>
-#include <PhScanReconstruction.hpp>
-#include <PhScanSurfaceResource.hpp>
-#include <PhScene3d.hpp>
-#include <PhStructuredLightResource.hpp>
-#include <PhTwoView.hpp>
+#include <calibration/PhCalibration.hpp>
+#include <calibration/PhGrayCode.hpp>
+#include <calibration/PhScanReconstruction.hpp>
+#include <calibration/PhTwoView.hpp>
+#include <command/calibration/PhPlaceFromCalibratorCommands.hpp>
+#include <core/PhMesh3d.hpp>
+#include <resource/calibration/PhCameraPairCalibratorResource.hpp>
+#include <resource/calibration/PhLensCalibratorResource.hpp>
+#include <resource/calibration/PhProjectorCalibratorResource.hpp>
+#include <resource/calibration/PhScanSurfaceResource.hpp>
+#include <resource/calibration/PhStructuredLightResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <serialization/PhReflectionArchive.hpp>
+
 #include <algorithm>
 #include <cmath>
-#include <gtest/gtest.h>
 #include <iostream>
 #include <limits>
 #include <memory>
 #include <numbers>
 #include <random>
 #include <vector>
+
+#include <Eigen/Dense>
+#include <gtest/gtest.h>
 
 // A camera and a projector looking into a room the test knows: the corner of
 // two walls and a floor with a box on it, as in a real set. Where each camera

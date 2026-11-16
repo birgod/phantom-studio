@@ -1,8 +1,10 @@
-#include "PhLightMapBaker.hpp"
-#include "PhColor.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhHash.hpp"
+#include "render/PhLightMapBaker.hpp"
+
+#include "core/PhColor.hpp"
+#include "core/PhHash.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuTexture.hpp"
+
 #include <algorithm>
 
 struct PhLightMapBaker::Impl {

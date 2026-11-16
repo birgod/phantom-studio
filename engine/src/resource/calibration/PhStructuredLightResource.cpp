@@ -1,13 +1,15 @@
-#include "PhStructuredLightResource.hpp"
-#include "PhCameraCapture.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
-#include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
-#include "PhSensor.hpp"
-#include "PhSensors.hpp"
-#include "PhTestPatternResource.hpp"
-#include "PhThread.hpp"
+#include "resource/calibration/PhStructuredLightResource.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "device/sensor/PhCameraCapture.hpp"
+#include "device/sensor/PhSensor.hpp"
+#include "device/sensor/PhSensors.hpp"
+#include "os/PhThread.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/PhResourceClaim.hpp"
+#include "resource/calibration/PhTestPatternResource.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>

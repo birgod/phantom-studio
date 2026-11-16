@@ -1,5 +1,7 @@
 #include "PhJetsonHeaderResource.hpp"
-#include <PhReflection.hpp>
+
+#include <reflection/PhReflection.hpp>
+
 #include <cstdlib>
 
 namespace {
@@ -19,7 +21,7 @@ struct HeaderPin {
 // Orin-family default line offsets (verify per model). Pins not broken out as
 // simple GPIO on the default pinmux are omitted.
 constexpr HeaderPin kHeader[] = {
-    {7, 144, -1},  {11, 112, -1}, {12, 50, -1}, {13, 122, -1}, {15, 85, -1},
+    {7, 144, -1},  {11, 112, -1}, {12, 50, -1},  {13, 122, -1}, {15, 85, -1},
     {16, 126, -1}, {18, 118, -1}, {19, 135, -1}, {21, 134, -1}, {22, 123, -1},
     {23, 133, -1}, {24, 136, -1}, {26, 137, -1}, {29, 105, -1}, {31, 106, -1},
     {32, 41, 0},   {33, 43, 1},   {35, 53, -1},  {36, 113, -1}, {37, 124, -1},

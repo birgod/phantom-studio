@@ -1,17 +1,20 @@
 #include "PhMfrc522.hpp"
+
+#include <device/pin/PhPinAccess.hpp>
+#include <device/pin/PhPinHandles.hpp>
+#include <resource/device/PhPinHeaderResource.hpp>
 #include "PhIso14443a.hpp"
 #include "PhMfrc522Reader.hpp"
 #include "PhRfidChipDevices.hpp"
-#include <PhPinAccess.hpp>
-#include <PhPinHandles.hpp>
-#include <PhPinHeaderResource.hpp>
+
 #include <chrono>
 #include <deque>
-#include <gtest/gtest.h>
 #include <map>
 #include <string>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // An MFRC522 needs an SPI header, which most machines do not have -- so the
 // chip is emulated here and the driver is tested against it.

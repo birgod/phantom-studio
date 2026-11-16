@@ -1,27 +1,29 @@
-#include <PhAssetServer.hpp>
 #include <PhEngine.hpp>
-#include <PhFile.hpp>
-#include <PhFilePath.hpp>
-#include <PhHttpClient.hpp>
-#include <PhImage.hpp>
-#include <PhLaunchSettings.hpp>
-#include <PhNode2d.hpp>
-#include <PhProcess.hpp>
-#include <PhProvided.hpp>
-#include <PhScene2d.hpp>
-#include <PhSceneRuntime.hpp>
-#include <PhSceneServer.hpp>
-#include <PhSettingsServer.hpp>
+#include <asset/PhAssetServer.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhProvided.hpp>
+#include <network/PhHttpClient.hpp>
+#include <os/PhFile.hpp>
+#include <os/PhFilePath.hpp>
+#include <os/PhProcess.hpp>
+#include <scene/2d/PhNode2d.hpp>
+#include <scene/2d/PhScene2d.hpp>
+#include <scene/PhLaunchSettings.hpp>
+#include <scene/PhSceneRuntime.hpp>
+#include <scene/PhSceneServer.hpp>
+#include <settings/PhSettingsServer.hpp>
+
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
-#include <nlohmann/json.hpp>
 #include <random>
 #include <string>
 #include <thread>
-#include <toml++/toml.hpp>
 #include <vector>
+
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+#include <toml++/toml.hpp>
 
 // The runtime as a process: it plays what the project opens at launch until it
 // is told to stop, and says by its exit code why it did not.

@@ -1,8 +1,10 @@
-#include "PhLitMaterial3dResource.hpp"
-#include "PhByteArray.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhReflection.hpp"
-#include "PhTextureResource.hpp"
+#include "resource/3d/PhLitMaterial3dResource.hpp"
+
+#include "core/PhByteArray.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/texture/PhTextureResource.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <cstring>

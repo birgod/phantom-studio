@@ -4,12 +4,14 @@
 // subsystem exists.
 
 #include "PhEngine.hpp"
-#include "PhFilePath.hpp"
+#include "os/PhFilePath.hpp"
+
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <sstream>
 #include <string>
+
+#include <gtest/gtest.h>
 
 namespace fs = std::filesystem;
 
@@ -54,8 +56,7 @@ TEST_F(PhProjectFileTest, CreatesAReadableProject) {
 }
 
 TEST_F(PhProjectFileTest, LoadingFailsWithoutAProjectFile) {
-  EXPECT_FALSE(
-      PhEngine::getInstance().load((_dir / "absent.toml").string()));
+  EXPECT_FALSE(PhEngine::getInstance().load((_dir / "absent.toml").string()));
 }
 
 TEST_F(PhProjectFileTest, KeepsTheDefaultsWhenTheFileOmitsThem) {

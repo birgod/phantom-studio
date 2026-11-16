@@ -1,24 +1,26 @@
-#include <PhCameraComponent3d.hpp>
-#include <PhColor.hpp>
 #include <PhEngine.hpp>
-#include <PhEnumInfo.hpp>
-#include <PhEnvironmentComponent3d.hpp>
-#include <PhImage.hpp>
-#include <PhImageTextureResource.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhMeshComponent3d.hpp>
-#include <PhMeshRendererComponent3d.hpp>
-#include <PhNode3d.hpp>
-#include <PhPbrMaterial3dResource.hpp>
-#include <PhPostProcessChain.hpp>
-#include <PhPrimitiveMesh3d.hpp>
-#include <PhPropertyInfo.hpp>
-#include <PhScene3d.hpp>
-#include <PhScene3dRenderer.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
-#include <gtest/gtest.h>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
+#include <reflection/PhEnumInfo.hpp>
+#include <reflection/PhPropertyInfo.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <render/PhPostProcessChain.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhPbrMaterial3dResource.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/PhScene3dRenderer.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhEnvironmentComponent3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+
 #include <memory>
+
+#include <gtest/gtest.h>
 
 // The environment is the scene's surroundings: what shows behind the geometry,
 // and the light arriving from every direction no light source accounts for.
@@ -88,7 +90,8 @@ struct EnvSceneFixture {
       material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
       material->setSpecularRoughness(1.0f);
 
-      auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Sphere"));
+      auto *node =
+          scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Sphere"));
       auto meshComp = std::make_shared<PhMeshComponent3d>();
       meshComp->setMesh(PhRef<PhMesh3dResource>(sphere));
       node->addComponent(std::move(meshComp));
@@ -97,7 +100,8 @@ struct EnvSceneFixture {
       node->addComponent(std::move(renderer));
     }
 
-    auto *envNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Environment"));
+    auto *envNode = scene.getRootNode()->addChild(
+        std::make_unique<PhNode3d>("Environment"));
     auto env = std::make_shared<PhEnvironmentComponent3d>();
     // These read compositing arithmetic, not a look. Grading belongs to the
     // scene now, so "ungraded" is said here rather than to the renderer.
@@ -105,7 +109,8 @@ struct EnvSceneFixture {
     environment = env.get();
     envNode->addComponent(std::move(env));
 
-    auto *cameraNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+    auto *cameraNode =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 0.0f, 6.0f});
@@ -474,7 +479,8 @@ TEST_F(PhEnvironmentRender, SourceContentChangeReconvolves) {
 
   // Read the irradiance through a lit surface rather than the backdrop, since
   // the backdrop samples the source directly and would pass regardless.
-  auto *sphereNode = fixture.scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Sphere"));
+  auto *sphereNode = fixture.scene.getRootNode()->addChild(
+      std::make_unique<PhNode3d>("Sphere"));
   auto sphere = std::make_shared<PhMesh3dResource>(
       PhPrimitiveMesh3d::makeSphereGeometry(1.5f, 48, 32));
   auto material = std::make_shared<PhPbrMaterial3dResource>();

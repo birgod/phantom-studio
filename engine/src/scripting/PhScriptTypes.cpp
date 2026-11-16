@@ -1,5 +1,7 @@
-#include "PhScriptTypes.hpp"
-#include "PhReflection.hpp"
+#include "scripting/PhScriptTypes.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <ranges>
 #include <utility>

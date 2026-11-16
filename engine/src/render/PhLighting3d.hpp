@@ -1,14 +1,15 @@
 #pragma once
 
-#include "PhAABB.hpp"
-#include "PhApi.hpp"
-#include "PhCameraIntrinsics.hpp"
-#include "PhColor.hpp"
-#include "PhCubeFace.hpp"
-#include "PhEnvironmentMap.hpp"
-#include "PhMatrix.hpp"
-#include "PhShadowAtlas.hpp"
-#include "PhVector.hpp"
+#include "core/PhColor.hpp"
+#include "math/PhAABB.hpp"
+#include "math/PhCameraIntrinsics.hpp"
+#include "math/PhCubeFace.hpp"
+#include "math/PhMatrix.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+#include "render/PhEnvironmentMap.hpp"
+#include "render/PhShadowAtlas.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <vector>

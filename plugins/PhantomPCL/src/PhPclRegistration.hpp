@@ -1,7 +1,8 @@
 #pragma once
 
-#include <PhMatrix.hpp>
-#include <PhPointCloud.hpp>
+#include <core/PhPointCloud.hpp>
+#include <math/PhMatrix.hpp>
+
 #include <cstdint>
 
 // Where one cloud sits in another, by iterative closest points: a shape (a

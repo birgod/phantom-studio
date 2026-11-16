@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhResource.hpp"
-#include "PhTextureSampling.hpp"
+#include "core/PhTextureSampling.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/PhResource.hpp"
+
 #include <memory>
 
 class PhImage;

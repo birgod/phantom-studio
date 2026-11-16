@@ -1,14 +1,16 @@
-#include "PhPointCloudDraw3d.hpp"
-#include "PhByteArray.hpp"
+#include "scene/3d/PhPointCloudDraw3d.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGpuBuffer.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuPipeline.hpp"
-#include "PhGpuServer.hpp"
-#include "PhGpuShader.hpp"
-#include "PhPointCloudResource.hpp"
-#include "PhPostProcessChain.hpp"
+#include "core/PhByteArray.hpp"
+#include "gpu/PhGpuBuffer.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuPipeline.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuShader.hpp"
+#include "render/PhPostProcessChain.hpp"
+#include "resource/3d/PhPointCloudResource.hpp"
+
 #include <cstddef>
 #include <cstring>
 
@@ -110,8 +112,7 @@ void PhPointCloudDraw3d::draw(const PhRender3dContext &context,
   // pixel, a point is a point.
   const bool squares = style.pointSize > 1.0f && context.viewportWidth > 0.0f &&
                        context.viewportHeight > 0.0f;
-  PhGpuPipeline *pipeline =
-      _impl->ensurePipeline(context.sampleCount, squares);
+  PhGpuPipeline *pipeline = _impl->ensurePipeline(context.sampleCount, squares);
   if (!pipeline)
     return;
   auto *pointBuffer = cloud.getPointBuffer();

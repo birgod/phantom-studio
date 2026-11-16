@@ -9,7 +9,6 @@ target_link_libraries(PhPropertyEditsTest PRIVATE
     PhEditor PhEngine Qt6::Core GTest::gtest)
 
 target_include_directories(PhPropertyEditsTest PRIVATE
-    ${CMAKE_SOURCE_DIR}/editor/src/property
     ${CMAKE_SOURCE_DIR}/engine/test/scripting)
 
 set_target_properties(PhPropertyEditsTest PROPERTIES

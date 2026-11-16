@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhEvent.hpp"
-#include "PhLayerComponent.hpp"
+#include "event/PhEvent.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/composite/PhLayerComponent.hpp"
+
 #include <memory>
 
 // Pan / zoom controller for the 2D canvas viewport.

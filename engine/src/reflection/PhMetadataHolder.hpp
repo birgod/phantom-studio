@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhMeta.hpp"
-#include "PhStringMap.hpp"
-#include "PhVariant.hpp"
+#include "reflection/PhApi.hpp"
+#include "reflection/PhMeta.hpp"
+#include "reflection/PhStringMap.hpp"
+#include "reflection/PhVariant.hpp"
+
 #include <cstdint>
 #include <memory>
 #include <string>

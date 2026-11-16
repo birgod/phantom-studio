@@ -1,13 +1,14 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhColor.hpp"
-#include "PhLayerComponent.hpp"
-#include "PhMaterialProvider2d.hpp"
-#include "PhRef.hpp"
-#include "PhShapeProvider2d.hpp"
-#include "PhTextLayout.hpp" // PhTextAlign
-#include "PhVector.hpp"     // PhVector2f
+#include "core/PhColor.hpp"
+#include "core/PhRef.hpp"
+#include "font/PhTextLayout.hpp" // PhTextAlign
+#include "math/PhVector.hpp"     // PhVector2f
+#include "reflection/PhApi.hpp"
+#include "scene/composite/PhLayerComponent.hpp"
+#include "scene/composite/components/PhMaterialProvider2d.hpp"
+#include "scene/composite/components/PhShapeProvider2d.hpp"
+
 #include <memory>
 #include <string>
 
@@ -34,7 +35,6 @@ public:
 
   PhTextLayerComponent(const PhTextLayerComponent &) = delete;
   PhTextLayerComponent &operator=(const PhTextLayerComponent &) = delete;
-
 
   void setText(const std::string &text);
   const std::string &getText() const;

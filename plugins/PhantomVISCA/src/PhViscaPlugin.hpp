@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
 
 // PTZ cameras that speak VISCA, as devices (PhViscaCameraResource.hpp).
 class PhViscaPlugin : public PhPlugin, public PhObject {

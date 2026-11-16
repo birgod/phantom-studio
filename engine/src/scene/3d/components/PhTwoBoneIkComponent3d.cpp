@@ -1,8 +1,10 @@
-#include "PhTwoBoneIkComponent3d.hpp"
-#include "PhNode3d.hpp"
-#include "PhPoseOverride3d.hpp"
-#include "PhReflection.hpp"
-#include "PhTwoBoneIk.hpp"
+#include "scene/3d/components/PhTwoBoneIkComponent3d.hpp"
+
+#include "kinematics/PhTwoBoneIk.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhPoseOverride3d.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>

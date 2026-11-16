@@ -1,9 +1,11 @@
-#include "PhCameraPreview.hpp"
-#include <PhCameraComponent3d.hpp>
-#include <PhCameraFeed.hpp>
-#include <PhNode3d.hpp>
-#include <PhPanoramicCameraComponent3d.hpp>
-#include <PhScene3d.hpp>
+#include "viewport/PhCameraPreview.hpp"
+
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhPanoramicCameraComponent3d.hpp>
+#include <scene/PhCameraFeed.hpp>
+
 #include <QCoreApplication>
 #include <QPointer>
 #include <QQmlEngine>

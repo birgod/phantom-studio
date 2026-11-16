@@ -1,6 +1,7 @@
 #pragma once
 
-#include "PhSelectionModel.hpp"
+#include "common/PhSelectionModel.hpp"
+
 #include <QObject>
 #include <QString>
 #include <QVariantList>

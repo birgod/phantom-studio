@@ -1,11 +1,13 @@
-#include <PhNode3d.hpp>
-#include <PhObject.hpp>
-#include <PhScriptHandle.hpp>
-#include <PhVariant.hpp>
-#include <PhVector.hpp>
-#include <gtest/gtest.h>
+#include <core/PhObject.hpp>
+#include <math/PhVector.hpp>
+#include <reflection/PhVariant.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scripting/PhScriptHandle.hpp>
+
 #include <memory>
 #include <string>
+
+#include <gtest/gtest.h>
 
 // What a script binding keeps for an object between calls.
 namespace {

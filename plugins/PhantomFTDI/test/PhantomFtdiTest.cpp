@@ -1,15 +1,16 @@
+#include <device/pin/PhPinAccess.hpp>
+#include <reflection/PhMeta.hpp>
+#include <reflection/PhTypeChain.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
 #include "PhFtdi.hpp"
 #include "PhFtdiHeaderResource.hpp"
 #include "PhFtdiIo.hpp"
 #include "PhFtdiProvider.hpp"
 
-#include <PhMeta.hpp>
-#include <PhPinAccess.hpp>
-#include <PhTypeChain.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
 #include <algorithm>
 #include <cstdio>
+
 #include <gtest/gtest.h>
 
 // ── The part behind a USB id ───────────────────────────────────────────────
@@ -17,7 +18,7 @@
 // 0x6010 is the one ambiguous id in the family, and the two parts behind it are
 // not interchangeable: the H has three-phase clocking and a 60 MHz clock, the D
 // has neither. libftdi tells them apart by bcdDevice and so does this.
-TEST(PhantomFTDITest,TheOneAmbiguousUsbIdIsResolvedByRevision) {
+TEST(PhantomFTDITest, TheOneAmbiguousUsbIdIsResolvedByRevision) {
   EXPECT_EQ(phFtdiChipFor(0x6010, 0x0500), PhFtdiChip::FT2232D);
   EXPECT_EQ(phFtdiChipFor(0x6010, 0x0700), PhFtdiChip::FT2232H);
   EXPECT_EQ(phFtdiChipFor(0x6014, 0x0900), PhFtdiChip::FT232H);
@@ -31,7 +32,7 @@ TEST(PhantomFTDITest,TheOneAmbiguousUsbIdIsResolvedByRevision) {
 
 // The labels are the ones printed on the breakout, because that is what the
 // person wiring it is reading while they pick a pin.
-TEST(PhantomFTDITest,APinIsNamedTheWayTheBoardIsSilkscreened) {
+TEST(PhantomFTDITest, APinIsNamedTheWayTheBoardIsSilkscreened) {
   EXPECT_EQ(phFtdiPinLabel(phFtdiPin(0, 0)), "AD0");
   EXPECT_EQ(phFtdiPinLabel(phFtdiPin(0, 7)), "AD7");
   EXPECT_EQ(phFtdiPinLabel(phFtdiPin(0, 8)), "AC0");
@@ -42,7 +43,7 @@ TEST(PhantomFTDITest,APinIsNamedTheWayTheBoardIsSilkscreened) {
   EXPECT_EQ(phFtdiBitOf(phFtdiPin(2, 9)), 9);
 }
 
-TEST(PhantomFTDITest,TheBoardMapOffersOnlyPinsThePartBringsOut) {
+TEST(PhantomFTDITest, TheBoardMapOffersOnlyPinsThePartBringsOut) {
   const std::vector<PhPinInfo> single = phFtdiPinMap(PhFtdiChip::FT232H);
   EXPECT_EQ(single.size(), 16u); // one channel, both bytes
 
@@ -66,7 +67,7 @@ TEST(PhantomFTDITest,TheBoardMapOffersOnlyPinsThePartBringsOut) {
                    [](const PhPinInfo &pin) { return pin.supportsPwm; }));
 }
 
-TEST(PhantomFTDITest,ADeviceIsNamedByWhatTheUserCanReadOffThePart) {
+TEST(PhantomFTDITest, ADeviceIsNamedByWhatTheUserCanReadOffThePart) {
   PhFtdiDeviceInfo part;
   part.chip = PhFtdiChip::FT232H;
   part.serial = "FT9A2B";
@@ -85,7 +86,7 @@ TEST(PhantomFTDITest,ADeviceIsNamedByWhatTheUserCanReadOffThePart) {
 
 // ── Naming a device ────────────────────────────────────────────────────────
 
-TEST(PhantomFTDITest,ADeviceAnswersToAnyNameItCanBeReadBy) {
+TEST(PhantomFTDITest, ADeviceAnswersToAnyNameItCanBeReadBy) {
   PhFtdiDeviceInfo device;
   device.vendorId = 0x0403;
   device.productId = 0x6014;
@@ -106,7 +107,7 @@ TEST(PhantomFTDITest,ADeviceAnswersToAnyNameItCanBeReadBy) {
 
 // Parts programmed without a serial still have to be nameable, and the only
 // thing left is where they are plugged in.
-TEST(PhantomFTDITest,ADeviceWithNoSerialIsNamedByWhereItIsPluggedIn) {
+TEST(PhantomFTDITest, ADeviceWithNoSerialIsNamedByWhereItIsPluggedIn) {
   PhFtdiDeviceInfo device;
   device.busNumber = 1;
   device.address = 7;
@@ -114,7 +115,7 @@ TEST(PhantomFTDITest,ADeviceWithNoSerialIsNamedByWhereItIsPluggedIn) {
   EXPECT_TRUE(phFtdiMatches(device, "usb:1:7"));
 }
 
-TEST(PhantomFTDITest,AUsbIdIsOnlyAUsbIdWhenItIsShapedLikeOne) {
+TEST(PhantomFTDITest, AUsbIdIsOnlyAUsbIdWhenItIsShapedLikeOne) {
   int vendorId = 0;
   int productId = 0;
   EXPECT_TRUE(phFtdiParseUsbId("0403:6014", vendorId, productId));
@@ -130,7 +131,7 @@ TEST(PhantomFTDITest,AUsbIdIsOnlyAUsbIdWhenItIsShapedLikeOne) {
 // A machine with no FTDI device is the normal case for a build machine, and it
 // has to be a quiet answer rather than a failure: the device asset exists
 // either way, and simply offers no pins.
-TEST(PhantomFTDITest,AMachineWithNoDeviceOffersNoPins) {
+TEST(PhantomFTDITest, AMachineWithNoDeviceOffersNoPins) {
   PhFtdiHeaderResource header;
   auto pins = header.findService<PhPinAccess>();
   ASSERT_TRUE(pins); // a pin header like any other
@@ -157,12 +158,12 @@ TEST(PhantomFTDITest,AMachineWithNoDeviceOffersNoPins) {
   }
 }
 
-TEST(PhantomFTDITest,ACableIsANewPinHeaderAsset) {
+TEST(PhantomFTDITest, ACableIsANewPinHeaderAsset) {
   PhTypeInfo *type = PhTypeRegistry::getTypeByName("FtdiHeaderResource");
   ASSERT_NE(type, nullptr);
   EXPECT_EQ(type->getConstructorCount(), 1u);
-  EXPECT_TRUE(PhTypeChain::derivesFrom("FtdiHeaderResource",
-                                       "PinHeaderResource"));
+  EXPECT_TRUE(
+      PhTypeChain::derivesFrom("FtdiHeaderResource", "PinHeaderResource"));
   EXPECT_EQ(PhTypeChain::metadataString(type, PhMeta::Category), "Device");
 
   // Every device shares one view of the bus, so two assets on one cable open
@@ -172,7 +173,7 @@ TEST(PhantomFTDITest,ACableIsANewPinHeaderAsset) {
 
 // Enumeration opens each device briefly, so asking twice has to be harmless --
 // the editor's pin dropdown would otherwise fight whatever a scene is driving.
-TEST(PhantomFTDITest,AskingWhatIsAttachedTwiceGivesTheSameAnswer) {
+TEST(PhantomFTDITest, AskingWhatIsAttachedTwiceGivesTheSameAnswer) {
   PhFtdiProvider provider;
   const size_t first = provider.devices().size();
   provider.rescan();
@@ -183,7 +184,7 @@ TEST(PhantomFTDITest,AskingWhatIsAttachedTwiceGivesTheSameAnswer) {
 // Needs a person: plug in an FT232H (or any MPSSE part), tie AD1 to AD2, and
 // run with --gtest_also_run_disabled_tests. AD1 is MOSI and AD2 is MISO, so a
 // loopback proves the whole path -- USB, the engine, the clock and both pins.
-TEST(PhantomFTDITest,DISABLED_LoopBackSpiThroughARealCable) {
+TEST(PhantomFTDITest, DISABLED_LoopBackSpiThroughARealCable) {
   PhFtdiProvider provider;
   ASSERT_FALSE(provider.devices().empty()) << "plug in an FTDI device";
 

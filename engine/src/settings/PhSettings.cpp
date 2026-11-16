@@ -1,5 +1,6 @@
-#include "PhSettings.hpp"
-#include "PhReflection.hpp"
+#include "settings/PhSettings.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PhSettingsScope phParseSettingsScope(std::string_view text) {
   return text == "Project" ? PhSettingsScope::Project : PhSettingsScope::User;

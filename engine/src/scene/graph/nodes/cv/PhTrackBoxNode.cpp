@@ -1,16 +1,18 @@
-#include "PhTrackBoxNode.hpp"
-#include "PhAssetServer.hpp"
-#include "PhBoxTracking.hpp"
-#include "PhBoxTrackingServer.hpp"
+#include "scene/graph/nodes/cv/PhTrackBoxNode.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
-#include "PhImagePainter.hpp"
-#include "PhOpticalFlowResource.hpp"
-#include "PhReflection.hpp"
-#include "PhResource.hpp"
-#include "PhTensor.hpp"
+#include "asset/PhAssetServer.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "core/PhImagePainter.hpp"
+#include "core/PhTensor.hpp"
+#include "cv/PhBoxTracking.hpp"
+#include "cv/PhBoxTrackingServer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/PhResource.hpp"
+#include "resource/cv/PhOpticalFlowResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 #include <filesystem>
 #include <optional>

@@ -1,12 +1,15 @@
 #include "PhPclPointCloudCodec.hpp"
-#include <PhColor.hpp>
-#include <PhPointCloud.hpp>
-#include <PhReflection.hpp>
+
+#include <core/PhColor.hpp>
+#include <core/PhPointCloud.hpp>
+#include <reflection/PhReflection.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+
 #include <pcl/PCLPointCloud2.h>
 #include <pcl/PCLPointField.h>
 #include <pcl/io/pcd_io.h>
@@ -350,7 +353,8 @@ bool PhPclPointCloudCodec::encode(const std::string &filepath,
 }
 
 PH_REGISTRATION {
-  PhType<PhPclPointCloudCodec>("PclPointCloudCodec").module("PCL")
+  PhType<PhPclPointCloudCodec>("PclPointCloudCodec")
+      .module("PCL")
       .constructor<>()
       .base_class<PhPointCloudCodecInterface>();
 }

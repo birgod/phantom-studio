@@ -1,8 +1,9 @@
 #include "PhTorchPlugin.hpp"
-#include "PhTorchBackend.hpp"
+
 #include <PhEngine.hpp>
-#include <PhMlServer.hpp>
-#include <PhReflection.hpp>
+#include <ml/PhMlServer.hpp>
+#include <reflection/PhReflection.hpp>
+#include "PhTorchBackend.hpp"
 
 struct PhTorchPlugin::Impl {
   bool initialized = false;

@@ -1,6 +1,6 @@
-#include "PhScriptHook.hpp"
+#include "scripting/PhScriptHook.hpp"
 
-#include "PhScriptInstance.hpp"
+#include "scripting/PhScriptInstance.hpp"
 
 #include <string>
 #include <vector>

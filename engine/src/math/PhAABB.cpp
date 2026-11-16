@@ -1,5 +1,6 @@
-#include "PhAABB.hpp"
-#include "PhReflection.hpp"
+#include "math/PhAABB.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PH_REGISTRATION {
   PhType<PhAABB>("AABB")

@@ -1,26 +1,27 @@
 #include "PhUrdfPhysics.hpp"
+
+#include <core/PhLog.hpp>
+#include <core/PhRef.hpp>
+#include <resource/3d/PhCollisionShapeResource.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/components/physics/PhActuatorComponent3d.hpp>
+#include <scene/3d/components/physics/PhColliderComponent3d.hpp>
+#include <scene/3d/components/physics/PhJointComponent3d.hpp>
+#include <scene/3d/components/physics/PhJointCouplingComponent3d.hpp>
+#include <scene/3d/components/physics/PhRigidBodyComponent3d.hpp>
+#include <scene/3d/components/physics/PhRobotComponent3d.hpp>
 #include "PhRosAxes.hpp"
 #include "PhUrdfImporter.hpp"
 #include "PhUrdfModel.hpp"
 
-#include <PhActuatorComponent3d.hpp>
-#include <PhColliderComponent3d.hpp>
-#include <PhCollisionShapeResource.hpp>
-#include <PhJointComponent3d.hpp>
-#include <PhJointCouplingComponent3d.hpp>
-#include <PhLog.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhNode3d.hpp>
-#include <PhRef.hpp>
-#include <PhRigidBodyComponent3d.hpp>
-#include <PhRobotComponent3d.hpp>
-
-#include <Eigen/Eigenvalues>
-#include <Eigen/Geometry>
 #include <algorithm>
 #include <format>
 #include <memory>
 #include <vector>
+
+#include <Eigen/Eigenvalues>
+#include <Eigen/Geometry>
 
 namespace {
 

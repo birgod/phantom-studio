@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhColor.hpp"
-#include "PhComponent3d.hpp"
-#include "PhPointCloudDraw3d.hpp"
-#include "PhRef.hpp"
+#include "core/PhColor.hpp"
+#include "core/PhRef.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/3d/PhComponent3d.hpp"
+#include "scene/3d/PhPointCloudDraw3d.hpp"
+
 #include <memory>
 
 class PhPointCloudResource;

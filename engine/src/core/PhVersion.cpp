@@ -1,7 +1,8 @@
-#include "PhVersion.hpp"
+#include "core/PhVersion.hpp"
+
 #include "PhAppVersion.hpp"
+#include "reflection/PhReflection.hpp"
 #include "PhBuildStamp.hpp"
-#include "PhReflection.hpp"
 
 std::string PhVersion::name() { return PH_APP_NAME; }
 

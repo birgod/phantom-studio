@@ -1,6 +1,8 @@
-#include "PhMlBackend.hpp"
-#include "PhMlServer.hpp"
-#include "PhTensor.hpp"
+#include "ml/PhMlServer.hpp"
+
+#include "core/PhTensor.hpp"
+#include "ml/PhMlBackend.hpp"
+
 #include <gtest/gtest.h>
 
 namespace {

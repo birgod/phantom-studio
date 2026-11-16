@@ -1,8 +1,9 @@
-#include "PhSpriteLayerComponent.hpp"
-#include "PhComponentRules.hpp"
-#include "PhReflection.hpp"
-#include "PhTextureCrop2d.hpp"
-#include "PhTextureResource.hpp"
+#include "scene/composite/components/PhSpriteLayerComponent.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "render/PhTextureCrop2d.hpp"
+#include "resource/texture/PhTextureResource.hpp"
+#include "scene/PhComponentRules.hpp"
 
 struct PhSpriteLayerComponent::Impl {
   PhRef<PhTextureResource> texture;

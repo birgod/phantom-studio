@@ -1,10 +1,10 @@
 #pragma once
 
-#include "PhEnum.hpp"
-#include "PhModule.hpp"
-#include "PhType.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
+#include "reflection/PhEnum.hpp"
+#include "reflection/PhModule.hpp"
+#include "reflection/PhType.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
 
 #define PH_CONCAT_IMPL(a, b) a##b
 #define PH_CONCAT(a, b) PH_CONCAT_IMPL(a, b)

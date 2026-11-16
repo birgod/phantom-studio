@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhSurfaceMaterial3dResource.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/3d/PhSurfaceMaterial3dResource.hpp"
 
 // A hole in the CG: the material for the stand-in of something real -- a
 // person's proxy, a desk that is really in the studio. CG behind it is hidden

@@ -1,8 +1,8 @@
 #pragma once
 
-#include <PhApi.hpp>
+#include <core/PhByteArray.hpp>
+#include <reflection/PhApi.hpp>
 
-#include <PhByteArray.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <string>

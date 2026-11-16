@@ -1,4 +1,5 @@
-#include "PhMemoryVectorIndex.hpp"
+#include "ai/PhMemoryVectorIndex.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -67,11 +68,10 @@ PhMemoryVectorIndex::search(const std::vector<float> &query, size_t k) const {
     matches.push_back({r.id, r.text, cosine(query, r.vector)});
   }
   const size_t kn = std::min(k, matches.size());
-  std::partial_sort(
-      matches.begin(), matches.begin() + kn, matches.end(),
-      [](const PhVectorMatch &a, const PhVectorMatch &b) {
-        return a.score > b.score;
-      });
+  std::partial_sort(matches.begin(), matches.begin() + kn, matches.end(),
+                    [](const PhVectorMatch &a, const PhVectorMatch &b) {
+                      return a.score > b.score;
+                    });
   matches.resize(kn);
   return matches;
 }
@@ -118,9 +118,8 @@ bool PhMemoryVectorIndex::load(const std::string &path) {
     if (!readPod(is, dim))
       return false;
     r.vector.resize(dim);
-    if (dim != 0 &&
-        !is.read(reinterpret_cast<char *>(r.vector.data()),
-                 static_cast<std::streamsize>(dim * sizeof(float))))
+    if (dim != 0 && !is.read(reinterpret_cast<char *>(r.vector.data()),
+                             static_cast<std::streamsize>(dim * sizeof(float))))
       return false;
     loaded.push_back(std::move(r));
   }

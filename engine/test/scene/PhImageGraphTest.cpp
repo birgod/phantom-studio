@@ -1,21 +1,23 @@
-#include <PhGraphPort.hpp>
-#include <PhGraphScene.hpp>
-#include <PhImage.hpp>
-#include <PhImageConvertNode.hpp>
-#include <PhImageLoadNode.hpp>
-#include <PhImagePreviewNode.hpp>
-#include <PhImageResizeNode.hpp>
-#include <PhImageSaveNode.hpp>
-#include <PhImageTextureResource.hpp>
-#include <PhImageToBase64Node.hpp>
-#include <PhImageToTextureNode.hpp>
-#include <PhTextureSourceNode.hpp>
-#include <PhTickNode.hpp>
-#include <PhValueNode.hpp>
-#include <PhVideoFrameNode.hpp>
+#include <core/PhImage.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/PhGraphScene.hpp>
+#include <scene/graph/nodes/image/PhImageConvertNode.hpp>
+#include <scene/graph/nodes/image/PhImageLoadNode.hpp>
+#include <scene/graph/nodes/image/PhImagePreviewNode.hpp>
+#include <scene/graph/nodes/image/PhImageResizeNode.hpp>
+#include <scene/graph/nodes/image/PhImageSaveNode.hpp>
+#include <scene/graph/nodes/image/PhImageToBase64Node.hpp>
+#include <scene/graph/nodes/image/PhImageToTextureNode.hpp>
+#include <scene/graph/nodes/image/PhTextureSourceNode.hpp>
+#include <scene/graph/nodes/image/PhVideoFrameNode.hpp>
+#include <scene/graph/nodes/math/PhValueNode.hpp>
+#include <scene/graph/nodes/time/PhTickNode.hpp>
+
 #include <filesystem>
-#include <gtest/gtest.h>
 #include <memory>
+
+#include <gtest/gtest.h>
 
 namespace {
 

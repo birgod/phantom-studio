@@ -1,9 +1,8 @@
 #pragma once
 
+#include <scripting/PhScriptClass.hpp>
+#include <scripting/PhScriptInstance.hpp>
 #include "PhRustLibrary.hpp"
-
-#include <PhScriptClass.hpp>
-#include <PhScriptInstance.hpp>
 
 #include <memory>
 

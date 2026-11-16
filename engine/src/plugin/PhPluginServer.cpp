@@ -1,19 +1,20 @@
-#include "PhPluginServer.hpp"
-#include "PhAssetServer.hpp"
-#include "PhAssetTypeDesc.hpp"
-#include "PhCodecs.hpp"
+#include "plugin/PhPluginServer.hpp"
+
 #include "PhEngine.hpp"
-#include "PhFile.hpp"
-#include "PhFilePath.hpp"
-#include "PhLog.hpp"
-#include "PhPlugin.hpp"
-#include "PhPluginSettings.hpp"
-#include "PhProvided.hpp"
-#include "PhReflection.hpp"
-#include "PhSensorSourceResource.hpp"
-#include "PhSettingsServer.hpp"
-#include "PhTypeRegistry.hpp"
-#include <SDL3/SDL.h>
+#include "asset/PhAssetServer.hpp"
+#include "asset/PhAssetTypeDesc.hpp"
+#include "codec/PhCodecs.hpp"
+#include "core/PhLog.hpp"
+#include "core/PhProvided.hpp"
+#include "os/PhFile.hpp"
+#include "os/PhFilePath.hpp"
+#include "plugin/PhPlugin.hpp"
+#include "plugin/PhPluginSettings.hpp"
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "resource/device/PhSensorSourceResource.hpp"
+#include "settings/PhSettingsServer.hpp"
+
 #include <algorithm>
 #include <charconv>
 #include <cstdlib>
@@ -21,16 +22,19 @@
 #include <format>
 #include <fstream>
 #include <sstream>
-#include <toml++/toml.hpp>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+
+#include <SDL3/SDL.h>
+#include <toml++/toml.hpp>
 
 #ifdef PH_PLATFORM_WINDOWS
 #include <windows.h>
 #else
 #include <cerrno>
 #include <csignal>
+
 #include <unistd.h>
 #endif
 #ifdef PH_PLATFORM_LINUX

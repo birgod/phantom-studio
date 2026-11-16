@@ -1,13 +1,15 @@
+#include <PhEngine.hpp>
+#include <core/PhMesh3d.hpp>
+#include <physics/PhPhysicsServer.hpp>
+#include <physics/PhPhysicsWorld.hpp>
 #include "PhBulletPlugin.hpp"
 #include "PhBulletProvider.hpp"
-#include <PhEngine.hpp>
-#include <PhMesh3d.hpp>
-#include <PhPhysicsServer.hpp>
-#include <PhPhysicsWorld.hpp>
+
 #include <array>
 #include <cmath>
-#include <gtest/gtest.h>
 #include <numbers>
+
+#include <gtest/gtest.h>
 
 namespace {
 PhPhysicsSceneSnapshot makeFallingBoxSnapshot() {

@@ -1,7 +1,8 @@
 #pragma once
 
-#include <PhProcess.hpp>
-#include <PhRpcTransport.hpp>
+#include <network/PhRpcTransport.hpp>
+#include <os/PhProcess.hpp>
+
 #include <memory>
 #include <mutex>
 #include <string>

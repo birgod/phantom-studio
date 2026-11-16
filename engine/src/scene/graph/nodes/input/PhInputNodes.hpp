@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhGraphNode.hpp"
-#include "PhInput.hpp"
-#include "PhSensorNode.hpp"
+#include "input/PhInput.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+#include "scene/graph/nodes/device/PhSensorNode.hpp"
+
 #include <memory>
 #include <string>
 

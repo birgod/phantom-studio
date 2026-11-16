@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhRfid.hpp>
+#include <device/rfid/PhRfid.hpp>
+
 #include <cstdint>
 #include <memory>
 #include <string>

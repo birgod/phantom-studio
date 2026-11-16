@@ -1,7 +1,8 @@
-#include "PhEmbedderNode.hpp"
-#include "PhAiServer.hpp"
+#include "scene/graph/nodes/ai/PhEmbedderNode.hpp"
+
 #include "PhEngine.hpp"
-#include "PhReflection.hpp"
+#include "ai/PhAiServer.hpp"
+#include "reflection/PhReflection.hpp"
 
 PhEmbedderNode::PhEmbedderNode() {
   setName("Embedder");

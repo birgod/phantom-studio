@@ -1,10 +1,13 @@
-#include "PhLogNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhGraphScene.hpp"
-#include "PhValueNode.hpp"
-#include "PhVariant.hpp"
-#include <gtest/gtest.h>
+#include "scene/graph/nodes/debug/PhLogNode.hpp"
+
+#include "reflection/PhVariant.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphScene.hpp"
+#include "scene/graph/nodes/math/PhValueNode.hpp"
+
 #include <memory>
+
+#include <gtest/gtest.h>
 
 namespace {
 

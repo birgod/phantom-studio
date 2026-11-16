@@ -1,11 +1,14 @@
 #include "PhPcapRewriter.hpp"
+
 #include "PhPcapPacket.hpp"
+
 #include <algorithm>
 #include <charconv>
 #include <cstring>
 #include <format>
-#include <pcap/dlt.h>
 #include <string_view>
+
+#include <pcap/dlt.h>
 
 namespace {
 

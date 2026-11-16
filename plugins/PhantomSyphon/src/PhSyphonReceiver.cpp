@@ -1,16 +1,19 @@
 #include "PhSyphonReceiver.hpp"
+
+#include <core/PhLog.hpp>
+#include <os/PhThread.hpp>
 #include "PhSyphonServers.hpp"
 #include "PhSyphonSurface.hpp"
-#include <PhLog.hpp>
-#include <PhThread.hpp>
-#import <Syphon/SyphonClientBase.h>
-#import <Syphon/SyphonServerDirectory.h>
-#import <Syphon/SyphonSubclassing.h>
+
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
 #include <utility>
+
+#import <Syphon/SyphonClientBase.h>
+#import <Syphon/SyphonServerDirectory.h>
+#import <Syphon/SyphonSubclassing.h>
 
 namespace {
 
@@ -116,12 +119,12 @@ struct PhSyphonReceiver::Impl {
       return nil;
     setConnected(true, name);
     Impl *impl = this;
-    SyphonClientBase *client = [[SyphonClientBase alloc]
-        initWithServerDescription:description
-                          options:nil
-                  newFrameHandler:^(id) {
-                    impl->notifyFrame();
-                  }];
+    SyphonClientBase *client =
+        [[SyphonClientBase alloc] initWithServerDescription:description
+                                                    options:nil
+                                            newFrameHandler:^(id) {
+                                              impl->notifyFrame();
+                                            }];
     if (!client) {
       setConnected(false, {});
       return nil;
@@ -152,7 +155,8 @@ struct PhSyphonReceiver::Impl {
       // Woken by a frame; otherwise now and then, to look after the
       // connection.
       std::unique_lock lock(wakeMutex);
-      wake.wait_for(lock, stop, kWatchInterval, [this] { return frameArrived; });
+      wake.wait_for(lock, stop, kWatchInterval,
+                    [this] { return frameArrived; });
     }
 
     @autoreleasepool {

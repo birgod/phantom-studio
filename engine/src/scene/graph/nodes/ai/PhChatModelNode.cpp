@@ -1,8 +1,10 @@
-#include "PhChatModelNode.hpp"
-#include "PhAiChoices.hpp"
-#include "PhAiServer.hpp"
+#include "scene/graph/nodes/ai/PhChatModelNode.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGraphRepublisher.hpp"
+#include "ai/PhAiChoices.hpp"
+#include "ai/PhAiServer.hpp"
+#include "scene/graph/PhGraphRepublisher.hpp"
+
 #include <algorithm>
 
 PhChatModelNode::PhChatModelNode() {

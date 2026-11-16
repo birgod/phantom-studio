@@ -1,8 +1,9 @@
-#include "PhDisplay.hpp"
+#include "os/PhDisplay.hpp"
 
-#include <gtest/gtest.h>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // Screens of one model answer to one name, and a rig is full of them: a pair of
 // projectors, a wall of identical panels. What tells them apart is where they

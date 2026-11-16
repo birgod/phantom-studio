@@ -1,14 +1,17 @@
-#include "PhCameraRig.hpp"
-#include "PhCameraIntrinsics.hpp"
-#include "PhImage.hpp"
-#include "PhPanoramaStitcher.hpp"
+#include "calibration/PhCameraRig.hpp"
+
+#include "core/PhImage.hpp"
+#include "cv/PhPanoramaStitcher.hpp"
+#include "math/PhCameraIntrinsics.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <gtest/gtest.h>
 #include <numbers>
 #include <random>
+
+#include <gtest/gtest.h>
 
 namespace {
 

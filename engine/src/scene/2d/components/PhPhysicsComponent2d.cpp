@@ -1,8 +1,10 @@
-#include "PhPhysicsComponent2d.hpp"
+#include "scene/2d/components/PhPhysicsComponent2d.hpp"
+
 #include "PhEngine.hpp"
-#include "PhNode2d.hpp"
-#include "PhPhysicsServer.hpp"
-#include "PhReflection.hpp"
+#include "physics/PhPhysicsServer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/2d/PhNode2d.hpp"
+
 #include <algorithm>
 #include <cmath>
 

@@ -1,5 +1,6 @@
-#include "PhCroppableLayer.hpp"
-#include "PhReflection.hpp"
+#include "scene/composite/components/PhCroppableLayer.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 bool phIsCroppableLayer(PhTypeInfo *type) {
   PhPropertyInfo *crop = type ? type->getProperty("crop") : nullptr;

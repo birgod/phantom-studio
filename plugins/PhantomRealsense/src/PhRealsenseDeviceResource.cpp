@@ -1,17 +1,20 @@
 #include "PhRealsenseDeviceResource.hpp"
-#include "PhDepthCamera.hpp"
+
+#include "device/depthcamera/PhDepthCamera.hpp"
+#include <core/PhImage.hpp>
+#include <core/PhLog.hpp>
+#include <reflection/PhReflection.hpp>
 #include "PhRealsenseRegistration.hpp"
-#include <PhImage.hpp>
-#include <PhLog.hpp>
-#include <PhReflection.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstring>
-#include <librealsense2/rs.hpp>
 #include <mutex>
 #include <optional>
 #include <thread>
+
+#include <librealsense2/rs.hpp>
 
 namespace {
 

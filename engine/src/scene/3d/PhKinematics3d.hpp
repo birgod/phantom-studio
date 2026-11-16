@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhKinematicModel.hpp"
-#include "PhQuaternion.hpp"
-#include "PhTransform.hpp"
-#include "PhVector.hpp"
+#include "kinematics/PhKinematicModel.hpp"
+#include "math/PhQuaternion.hpp"
+#include "math/PhTransform.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <functional>
 #include <span>
 #include <vector>

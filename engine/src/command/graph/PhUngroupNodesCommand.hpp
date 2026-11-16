@@ -1,14 +1,15 @@
 #pragma once
 
-#include "PhCommand.hpp"
-#include "PhGraphConnection.hpp"
-#include "PhGraphContainer.hpp"
-#include "PhGraphInterfaceNode.hpp"
-#include "PhGraphNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhGraphScene.hpp"
-#include "PhGroupNode.hpp"
-#include "PhRef.hpp"
+#include "command/PhCommand.hpp"
+#include "core/PhRef.hpp"
+#include "scene/graph/PhGraphConnection.hpp"
+#include "scene/graph/PhGraphContainer.hpp"
+#include "scene/graph/PhGraphInterfaceNode.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphScene.hpp"
+#include "scene/graph/PhGroupNode.hpp"
+
 #include <memory>
 #include <string>
 #include <utility>
@@ -16,9 +17,10 @@
 
 // Dissolves a group: its children move out to the enclosing container and every
 // edge that used to cross the boundary via an interface slot is reconnected
-// directly (outside producer -> inside consumer, and vice versa). Undo re-groups
-// by moving the children back into the (kept-alive) group and restoring the
-// original boundary edges. Mirrors PhGroupNodesCommand in reverse.
+// directly (outside producer -> inside consumer, and vice versa). Undo
+// re-groups by moving the children back into the (kept-alive) group and
+// restoring the original boundary edges. Mirrors PhGroupNodesCommand in
+// reverse.
 class PhUngroupNodesCommand : public PhCommand {
   PhRef<PhGraphScene> _scene;
   std::string _containerId; // container that holds the group (empty = root)
@@ -104,7 +106,8 @@ private:
       PhGraphInterfaceNode *anchor =
           slot.direction == PhGraphPortDirection::Input ? group->inputAnchor()
                                                         : group->outputAnchor();
-      PhGraphPort *proxy = anchor ? anchor->findPort(slot.proxyPortId) : nullptr;
+      PhGraphPort *proxy =
+          anchor ? anchor->findPort(slot.proxyPortId) : nullptr;
       if (!ext || !proxy)
         continue;
 

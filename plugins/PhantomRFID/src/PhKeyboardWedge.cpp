@@ -1,6 +1,8 @@
 #include "PhKeyboardWedge.hpp"
+
+#include <core/PhLog.hpp>
 #include "PhIso14443a.hpp"
-#include <PhLog.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <cerrno>
@@ -9,8 +11,9 @@
 
 #ifdef __linux__
 #include <cstring>
-#include <fcntl.h>
 #include <filesystem>
+
+#include <fcntl.h>
 #include <linux/input.h>
 #include <sys/ioctl.h>
 #include <unistd.h>

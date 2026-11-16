@@ -1,4 +1,4 @@
-#include "PhScriptNaming.hpp"
+#include "scripting/PhScriptNaming.hpp"
 
 #include <cctype>
 #include <set>

@@ -1,13 +1,13 @@
 #pragma once
 
-#include <PhScriptDomain.hpp>
-
-#include <nlohmann/json_fwd.hpp>
+#include <scripting/PhScriptDomain.hpp>
 
 #include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
+
+#include <nlohmann/json_fwd.hpp>
 
 // The cargo project a Phantom project's scripts compile as.
 //

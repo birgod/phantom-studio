@@ -1,7 +1,8 @@
-#include "PhWarpLayerComponent.hpp"
-#include "PhComponentRules.hpp"
-#include "PhReflection.hpp"
-#include "PhShape2d.hpp"
+#include "scene/composite/components/PhWarpLayerComponent.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "render/PhShape2d.hpp"
+#include "scene/PhComponentRules.hpp"
 
 struct PhWarpLayerComponent::Impl {
   PhWarp2d warp;

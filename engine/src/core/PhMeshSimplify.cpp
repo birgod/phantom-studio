@@ -1,12 +1,15 @@
-#include "PhMeshSimplify.hpp"
-#include "PhMesh3d.hpp"
+#include "core/PhMeshSimplify.hpp"
+
+#include "core/PhMesh3d.hpp"
+
 #include <algorithm>
 #include <cmath>
-#include <meshoptimizer.h>
 #include <numbers>
 #include <numeric>
 #include <unordered_map>
 #include <vector>
+
+#include <meshoptimizer.h>
 
 namespace {
 

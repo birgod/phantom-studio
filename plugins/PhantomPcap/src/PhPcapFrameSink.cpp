@@ -1,8 +1,10 @@
 #include "PhPcapFrameSink.hpp"
+
+#include <core/PhLog.hpp>
 #include "PhPcapApi.hpp"
 #include "PhPcapCapture.hpp"
 #include "PhPcapRewriter.hpp"
-#include <PhLog.hpp>
+
 #include <atomic>
 #include <chrono>
 #include <format>

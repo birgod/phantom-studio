@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
 
 // DDS topics as graph nodes (PhDdsNodes.hpp), through Fast DDS.
 class PhDdsPlugin : public PhPlugin, public PhObject {

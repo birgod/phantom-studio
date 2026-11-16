@@ -1,11 +1,13 @@
-#include "PhComponentValuesCommand.hpp"
-#include "PhComponentClipboard.hpp"
-#include "PhNodeComponent.hpp"
-#include "PhPropertyClipboard.hpp"
-#include "PhPropertyEditSession.hpp"
-#include "PhReflection.hpp"
-#include "PhReflectionArchive.hpp"
-#include "PhTypeChain.hpp"
+#include "command/component/PhComponentValuesCommand.hpp"
+
+#include "command/property/PhPropertyEditSession.hpp"
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeChain.hpp"
+#include "scene/PhComponentClipboard.hpp"
+#include "scene/PhNodeComponent.hpp"
+#include "scene/PhPropertyClipboard.hpp"
+#include "serialization/PhReflectionArchive.hpp"
+
 #include <algorithm>
 #include <array>
 #include <string_view>

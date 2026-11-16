@@ -1,6 +1,7 @@
 #pragma once
 
-#include "PhScriptTypes.hpp"
+#include "scripting/PhScriptTypes.hpp"
+
 #include <memory>
 #include <string>
 #include <vector>

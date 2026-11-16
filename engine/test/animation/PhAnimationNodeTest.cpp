@@ -1,12 +1,14 @@
-#include <PhAnimationClip.hpp>
-#include <PhAnimationNode.hpp>
-#include <PhGraphPort.hpp>
-#include <PhKeyframe.hpp>
-#include <PhTypeRegistry.hpp>
-#include <PhVariant.hpp>
-#include <PhVector.hpp>
-#include <gtest/gtest.h>
+#include <animation/PhAnimationClip.hpp>
+#include <animation/PhKeyframe.hpp>
+#include <math/PhVector.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <reflection/PhVariant.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/nodes/animation/PhAnimationNode.hpp>
+
 #include <memory>
+
+#include <gtest/gtest.h>
 
 namespace {
 // Scalar track "v" moving 0 -> target over 1 second.

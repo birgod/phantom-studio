@@ -1,14 +1,15 @@
-#include "PhMediaTexturePreviewProvider.hpp"
-#include "PhAsset.hpp"
-#include "PhAssetServer.hpp"
+#include "asset/preview/PhMediaTexturePreviewProvider.hpp"
+
 #include "PhEngine.hpp"
-#include "PhFilePath.hpp"
-#include "PhMediaPreviewProvider.hpp"
-#include "PhMediaTextureResource.hpp"
-#include "PhMovieResource.hpp"
-#include "PhResourceServer.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
+#include "asset/PhAsset.hpp"
+#include "asset/PhAssetServer.hpp"
+#include "asset/preview/PhMediaPreviewProvider.hpp"
+#include "os/PhFilePath.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "resource/PhResourceServer.hpp"
+#include "resource/media/PhMovieResource.hpp"
+#include "resource/texture/PhMediaTextureResource.hpp"
 
 std::shared_ptr<PhImage> PhMediaTexturePreviewProvider::generate(
     const PhAsset &asset, const std::string &sourcePath, int size) {

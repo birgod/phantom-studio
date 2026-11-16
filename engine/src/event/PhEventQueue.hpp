@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhEvent.hpp"
+#include "event/PhEvent.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <functional>
 #include <memory>
 #include <vector>

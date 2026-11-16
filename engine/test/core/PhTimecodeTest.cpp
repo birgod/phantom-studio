@@ -1,4 +1,5 @@
-#include "PhTimecode.hpp"
+#include "core/PhTimecode.hpp"
+
 #include <gtest/gtest.h>
 
 // The drop-frame figures are SMPTE's own: 17982 frames in ten minutes at

@@ -1,12 +1,13 @@
 #include "PhRosPlugin.hpp"
+
+#include <PhEngine.hpp>
+#include <reflection/PhReflection.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/PhDropServer.hpp>
 #include "PhRosDeviceResource.hpp"
 #include "PhRosLink.hpp"
 #include "PhRosRuntime.hpp"
 #include "PhUrdfImporter.hpp"
-#include <PhDropServer.hpp>
-#include <PhEngine.hpp>
-#include <PhNode3d.hpp>
-#include <PhReflection.hpp>
 
 bool PhRosPlugin::initialize() {
   if (_initialized)

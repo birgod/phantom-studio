@@ -1,10 +1,9 @@
-#include "PhRustLanguage.hpp"
-
 #include <PhEngine.hpp>
-#include <PhFilePath.hpp>
-#include <PhLog.hpp>
-#include <PhPlugin.hpp>
-#include <PhScriptingServer.hpp>
+#include <core/PhLog.hpp>
+#include <os/PhFilePath.hpp>
+#include <plugin/PhPlugin.hpp>
+#include <scripting/PhScriptingServer.hpp>
+#include "PhRustLanguage.hpp"
 
 #include <filesystem>
 #include <memory>
@@ -29,8 +28,7 @@
 class PhRustPlugin : public PhPlugin {
 public:
   bool initialize() override {
-    auto *scripting =
-        PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+    auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
     if (!scripting) {
       PH_LOG_WARN("Rust: no scripting server to register with");
       return false;

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <PhSettings.hpp>
+#include <settings/PhSettings.hpp>
 
 // How much the Log panel remembers.
 //

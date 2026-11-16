@@ -1,5 +1,6 @@
-#include "PhAgentSettings.hpp"
-#include <PhReflection.hpp>
+#include "agent/PhAgentSettings.hpp"
+
+#include <reflection/PhReflection.hpp>
 
 PH_REGISTRATION {
   PhEnum<PhAgentApproval>("AgentApproval")

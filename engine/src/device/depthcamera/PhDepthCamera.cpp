@@ -1,5 +1,7 @@
-#include "PhDepthCamera.hpp"
-#include "PhImageOps.hpp"
+#include "device/depthcamera/PhDepthCamera.hpp"
+
+#include "core/PhImageOps.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>

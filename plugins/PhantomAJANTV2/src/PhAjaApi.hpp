@@ -1,14 +1,14 @@
 #pragma once
 
+#include <string>
+#include <vector>
+
 #include <ntv2card.h>
 #include <ntv2devicescanner.h>
 #include <ntv2enums.h>
 #include <ntv2formatdescriptor.h>
 #include <ntv2signalrouter.h>
 #include <ntv2utils.h>
-
-#include <string>
-#include <vector>
 
 // Stable reference and human-readable details for one locally installed AJA
 // device. The reference is accepted by CNTV2DeviceScanner and normally uses a

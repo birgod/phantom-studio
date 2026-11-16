@@ -1,7 +1,9 @@
-#include "PhDateTimeNode.hpp"
-#include "PhDateTime.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/time/PhDateTimeNode.hpp"
+
+#include "core/PhDateTime.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <memory>
 
 PhDateTimeNode::PhDateTimeNode() {

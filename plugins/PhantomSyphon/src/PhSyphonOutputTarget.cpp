@@ -1,13 +1,16 @@
 #include "PhSyphonOutputTarget.hpp"
-#include "PhSyphonSurface.hpp"
+
 #include <PhEngine.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhLog.hpp>
+#include <core/PhLog.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include "PhSyphonSurface.hpp"
+
+#include <mutex>
+
 #import <Syphon/SyphonServerBase.h>
 #import <Syphon/SyphonSubclassing.h>
-#include <mutex>
 
 struct PhSyphonOutputTarget::Impl {
   std::string name;

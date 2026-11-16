@@ -1,15 +1,16 @@
-#include "PhReflectedCommand.hpp"
-#include "PhCommandServer.hpp"
+#include "command/PhReflectedCommand.hpp"
+
 #include "PhEngine.hpp"
-#include "PhJsonRpcPeer.hpp"
-#include "PhReflection.hpp"
-#include "PhReflectionRpc.hpp"
-#include "PhScene.hpp"
-#include "PhSceneRuntime.hpp"
-#include "PhSceneServer.hpp"
-#include "PhTypeChain.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
+#include "command/PhCommandServer.hpp"
+#include "network/PhJsonRpcPeer.hpp"
+#include "network/PhReflectionRpc.hpp"
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeChain.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "scene/PhScene.hpp"
+#include "scene/PhSceneRuntime.hpp"
+#include "scene/PhSceneServer.hpp"
 
 namespace {
 

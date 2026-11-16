@@ -1,22 +1,24 @@
-#include "PhDetectFacesNode.hpp"
 #include "PhEngine.hpp"
-#include "PhFaceAnalysis.hpp"
-#include "PhFaceSensorNode.hpp"
-#include "PhFaceServer.hpp"
-#include "PhFaceTrackerResource.hpp"
-#include "PhFaceTracking.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhReflectionArchive.hpp"
-#include "PhTensor.hpp"
+#include "core/PhFrameStamp.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhTensor.hpp"
+#include "cv/PhFaceAnalysis.hpp"
+#include "cv/PhFaceServer.hpp"
+#include "cv/PhFaceTracking.hpp"
+#include "resource/cv/PhFaceTrackerResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/nodes/cv/PhDetectFacesNode.hpp"
+#include "scene/graph/nodes/device/PhFaceSensorNode.hpp"
+#include "serialization/PhReflectionArchive.hpp"
+
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <functional>
-#include <gtest/gtest.h>
 #include <numbers>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 

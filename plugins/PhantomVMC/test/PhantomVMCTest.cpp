@@ -1,18 +1,20 @@
+#include <network/PhEndpoint.hpp>
+#include <network/PhIpAddress.hpp>
+#include <network/PhNetworkServer.hpp>
+#include <network/PhUdpSocket.hpp>
+#include <scene/3d/PhHumanoid3d.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/components/PhRetargetComponent3d.hpp>
 #include "PhVmcPerformer.hpp"
 #include "PhVmcReceiverResource.hpp"
-#include <Eigen/Geometry>
-#include <PhEndpoint.hpp>
-#include <PhHumanoid3d.hpp>
-#include <PhIpAddress.hpp>
-#include <PhNetworkServer.hpp>
-#include <PhNode3d.hpp>
-#include <PhRetargetComponent3d.hpp>
-#include <PhUdpSocket.hpp>
+
 #include <chrono>
-#include <gtest/gtest.h>
 #include <map>
 #include <numbers>
 #include <thread>
+
+#include <Eigen/Geometry>
+#include <gtest/gtest.h>
 
 namespace {
 

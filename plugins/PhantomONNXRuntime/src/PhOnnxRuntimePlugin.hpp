@@ -1,7 +1,8 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
+
 #include <memory>
 
 // PhantomONNXRuntime: registers the ONNX Runtime backend (name "onnx") with

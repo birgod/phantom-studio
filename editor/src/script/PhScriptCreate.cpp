@@ -1,20 +1,20 @@
-#include "PhScriptCreate.hpp"
+#include "script/PhScriptCreate.hpp"
 
 #include "PhEditor.hpp"
-
-#include <PhAssetServer.hpp>
 #include <PhEngine.hpp>
-#include <PhFilePath.hpp>
-#include <PhScriptClass.hpp>
-#include <PhScriptNaming.hpp>
-#include <PhScriptResource.hpp>
-#include <PhScriptType.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
+#include <asset/PhAssetServer.hpp>
+#include <os/PhFilePath.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <resource/script/PhScriptResource.hpp>
+#include <scripting/PhScriptClass.hpp>
+#include <scripting/PhScriptNaming.hpp>
+#include <scripting/PhScriptType.hpp>
+#include <scripting/PhScriptingServer.hpp>
+
 #include <QDir>
 #include <QFileInfo>
 #include <QMenu>
-#include <scripting/PhScriptingServer.hpp>
 
 QList<QPair<QString, QString>> phScriptLanguageChoices() {
   QList<QPair<QString, QString>> choices;

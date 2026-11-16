@@ -1,5 +1,6 @@
-#include "PhPlugin.hpp"
-#include "PhReflection.hpp"
+#include "plugin/PhPlugin.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PH_REGISTRATION {
   PhType<PhPlugin>("Plugin")

@@ -1,12 +1,14 @@
-#include "PhPropertyEditSession.hpp"
-#include "PhAssetServer.hpp"
-#include "PhCommandServer.hpp"
-#include "PhLog.hpp"
-#include "PhObject.hpp"
-#include "PhReflection.hpp"
-#include "PhReflectionArchive.hpp"
-#include "PhSetPropertyCommand.hpp"
-#include "PhString.hpp"
+#include "command/property/PhPropertyEditSession.hpp"
+
+#include "asset/PhAssetServer.hpp"
+#include "command/PhCommandServer.hpp"
+#include "command/property/PhSetPropertyCommand.hpp"
+#include "core/PhLog.hpp"
+#include "core/PhObject.hpp"
+#include "core/PhString.hpp"
+#include "reflection/PhReflection.hpp"
+#include "serialization/PhReflectionArchive.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <optional>

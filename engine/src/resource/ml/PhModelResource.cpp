@@ -1,10 +1,11 @@
-#include "PhModelResource.hpp"
+#include "resource/ml/PhModelResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhLog.hpp"
-#include "PhMlBackend.hpp"
-#include "PhMlServer.hpp"
-#include "PhReflection.hpp"
-#include "PhThread.hpp"
+#include "core/PhLog.hpp"
+#include "ml/PhMlBackend.hpp"
+#include "ml/PhMlServer.hpp"
+#include "os/PhThread.hpp"
+#include "reflection/PhReflection.hpp"
 
 struct PhModelResource::Impl {
   std::string path;

@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhColor.hpp"
-#include "PhMaterial3dResource.hpp"
-#include "PhMatrix.hpp"
-#include "PhVector.hpp"
+#include "core/PhColor.hpp"
+#include "math/PhMatrix.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/3d/PhMaterial3dResource.hpp"
+
 #include <memory>
 #include <string>
 #include <unordered_map>

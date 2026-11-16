@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhGraphNode.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhGraphNode.hpp"
 
 // Logic node: out = cond ? a : b. Passes values through unchanged, so it works
 // for any value type (numbers, vectors, ...). Pairs with PhCompareNode.

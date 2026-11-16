@@ -1,8 +1,8 @@
-#include "PhConnectGraphCommand.hpp"
+#include "command/graph/PhConnectGraphCommand.hpp"
 
-#include "PhGraphPort.hpp"
-#include "PhGraphScene.hpp"
-#include "PhReflection.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphScene.hpp"
 
 PH_REGISTRATION {
   PhType<PhConnectGraphCommand>("ConnectGraphCommand")

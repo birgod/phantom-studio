@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhEndpoint.hpp"
-#include "PhSocket.hpp"
+#include "network/PhEndpoint.hpp"
+#include "network/PhSocket.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstddef>
 
 // A connected TCP stream socket.

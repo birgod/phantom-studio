@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhSensors.hpp"
+#include "device/sensor/PhSensors.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <cstring>

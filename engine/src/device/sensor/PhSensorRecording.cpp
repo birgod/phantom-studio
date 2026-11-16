@@ -1,8 +1,10 @@
-#include "PhSensorRecording.hpp"
-#include "PhFilePath.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhLog.hpp"
-#include "PhRange.hpp"
+#include "device/sensor/PhSensorRecording.hpp"
+
+#include "core/PhFrameStamp.hpp"
+#include "core/PhLog.hpp"
+#include "device/range/PhRange.hpp"
+#include "os/PhFilePath.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>

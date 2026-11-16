@@ -1,7 +1,9 @@
-#include "PhHumanoid3d.hpp"
-#include "PhHumanoidComponent3d.hpp"
-#include "PhKinematics3d.hpp"
-#include "PhNode3d.hpp"
+#include "scene/3d/PhHumanoid3d.hpp"
+
+#include "scene/3d/PhKinematics3d.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/components/PhHumanoidComponent3d.hpp"
+
 #include <functional>
 #include <optional>
 #include <vector>

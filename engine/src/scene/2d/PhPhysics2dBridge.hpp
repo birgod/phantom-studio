@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhPhysics2d.hpp"
+#include "physics/PhPhysics2d.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <memory>
 
 class PhScene2d;

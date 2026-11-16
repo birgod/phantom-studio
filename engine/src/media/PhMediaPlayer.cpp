@@ -1,14 +1,16 @@
-#include "PhMediaPlayer.hpp"
-#include "PhAudioBuffer.hpp"
-#include "PhAudioServer.hpp"
-#include "PhAudioSource.hpp"
+#include "media/PhMediaPlayer.hpp"
+
 #include "PhEngine.hpp"
-#include "PhImage.hpp"
-#include "PhMediaDecoder.hpp"
-#include "PhMovieResource.hpp"
-#include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
-#include "PhTransport.hpp"
+#include "audio/PhAudioBuffer.hpp"
+#include "audio/device/PhAudioServer.hpp"
+#include "audio/device/PhAudioSource.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhTransport.hpp"
+#include "media/PhMediaDecoder.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/PhResourceClaim.hpp"
+#include "resource/media/PhMovieResource.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>

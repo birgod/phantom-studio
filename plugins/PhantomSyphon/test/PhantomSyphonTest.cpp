@@ -1,23 +1,25 @@
+#include <PhEngine.hpp>
+#include <core/PhImage.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
+#include <render/PhOutputCompositor.hpp>
 #include "PhSyphonOutputTarget.hpp"
 #include "PhSyphonReceiver.hpp"
 #include "PhSyphonServers.hpp"
 #include "PhSyphonSurface.hpp"
-#include <PhEngine.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhGpuTexture.hpp>
-#include <PhImage.hpp>
-#include <PhOutputCompositor.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <thread>
+#include <vector>
+
 #import <Syphon/SyphonClientBase.h>
 #import <Syphon/SyphonServerBase.h>
 #import <Syphon/SyphonServerDirectory.h>
 #import <Syphon/SyphonSubclassing.h>
-#include <algorithm>
-#include <chrono>
 #include <gtest/gtest.h>
-#include <thread>
-#include <vector>
 
 // Both directions against Syphon's own server and client, the way another
 // application would be on the other end: a server of ours read by a plain

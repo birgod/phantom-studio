@@ -1,26 +1,28 @@
-#include <PhArchiveFile.hpp>
-#include <PhAssetServer.hpp>
 #include <PhEngine.hpp>
-#include <PhFile.hpp>
-#include <PhFilePath.hpp>
-#include <PhFrameRate.hpp>
-#include <PhLaunchSettings.hpp>
-#include <PhNode3d.hpp>
-#include <PhScene.hpp>
-#include <PhScene3d.hpp>
-#include <PhSceneRuntime.hpp>
-#include <PhSceneServer.hpp>
-#include <PhSettingsServer.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
+#include <asset/PhAssetServer.hpp>
+#include <os/PhFile.hpp>
+#include <os/PhFilePath.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/PhFrameRate.hpp>
+#include <scene/PhLaunchSettings.hpp>
+#include <scene/PhScene.hpp>
+#include <scene/PhSceneRuntime.hpp>
+#include <scene/PhSceneServer.hpp>
+#include <serialization/PhArchiveFile.hpp>
+#include <settings/PhSettingsServer.hpp>
+
 #include <chrono>
 #include <filesystem>
-#include <gtest/gtest.h>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <utility>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // A scene saved in an asset is opened, named and saved by the engine. Its name
 // is its file's, so it lives in one place and a rename cannot leave a stale

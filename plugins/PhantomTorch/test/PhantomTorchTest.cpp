@@ -1,9 +1,11 @@
+#include <core/PhTensor.hpp>
+#include <ml/PhMlBackend.hpp>
 #include "PhTorchBackend.hpp"
-#include <PhMlBackend.hpp>
-#include <PhTensor.hpp>
+
 #include <filesystem>
-#include <gtest/gtest.h>
 #include <random>
+
+#include <gtest/gtest.h>
 #include <torch/script.h>
 
 namespace {

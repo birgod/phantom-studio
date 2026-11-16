@@ -1,9 +1,12 @@
 #include "PhLightGbmTrainer.hpp"
-#include <LightGBM/c_api.h>
-#include <PhLog.hpp>
-#include <PhTensor.hpp>
+
+#include <core/PhLog.hpp>
+#include <core/PhTensor.hpp>
+
 #include <string>
 #include <vector>
+
+#include <LightGBM/c_api.h>
 
 namespace {
 
@@ -116,7 +119,8 @@ bool PhLightGbmTrainer::fit(const PhMlDatasetView &data,
   }
 
   if (LGBM_DatasetCreateFromMat(matrix, dtype, nrow, ncol, /*is_row_major=*/1,
-                                params.c_str(), nullptr, &_impl->dataset) != 0) {
+                                params.c_str(), nullptr,
+                                &_impl->dataset) != 0) {
     PH_LOG_ERROR("LightGBM train: dataset create failed: {}",
                  LGBM_GetLastError());
     return false;
@@ -126,7 +130,8 @@ bool PhLightGbmTrainer::fit(const PhMlDatasetView &data,
     PH_LOG_ERROR("LightGBM train: set label failed: {}", LGBM_GetLastError());
     return false;
   }
-  if (LGBM_BoosterCreate(_impl->dataset, params.c_str(), &_impl->booster) != 0) {
+  if (LGBM_BoosterCreate(_impl->dataset, params.c_str(), &_impl->booster) !=
+      0) {
     PH_LOG_ERROR("LightGBM train: booster create failed: {}",
                  LGBM_GetLastError());
     return false;
@@ -146,7 +151,8 @@ bool PhLightGbmTrainer::fit(const PhMlDatasetView &data,
     }
     if (onMetric && nEval > 0) {
       int outLen = 0;
-      if (LGBM_BoosterGetEval(_impl->booster, 0, &outLen, results.data()) == 0 &&
+      if (LGBM_BoosterGetEval(_impl->booster, 0, &outLen, results.data()) ==
+              0 &&
           outLen > 0) {
         PhMlTrainMetric m;
         m.iteration = it;
@@ -164,7 +170,8 @@ bool PhLightGbmTrainer::fit(const PhMlDatasetView &data,
 bool PhLightGbmTrainer::save(const std::string &path) {
   if (!_impl->booster)
     return false;
-  if (LGBM_BoosterSaveModel(_impl->booster, 0, 0, C_API_FEATURE_IMPORTANCE_SPLIT,
+  if (LGBM_BoosterSaveModel(_impl->booster, 0, 0,
+                            C_API_FEATURE_IMPORTANCE_SPLIT,
                             path.c_str()) != 0) {
     PH_LOG_ERROR("LightGBM train: save failed: {}", LGBM_GetLastError());
     return false;

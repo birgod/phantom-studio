@@ -1,19 +1,21 @@
-#include <PhAsset.hpp>
-#include <PhAssetAction.hpp>
-#include <PhComponent3d.hpp>
-#include <PhLayer.hpp>
-#include <PhMeshComponent3d.hpp>
-#include <PhMeshRendererComponent3d.hpp>
-#include <PhNode3d.hpp>
-#include <PhObjectPreset.hpp>
-#include <PhReflection.hpp>
-#include <PhRendererLayerComponent.hpp>
-#include <PhResource.hpp>
-#include <PhSpriteLayerComponent.hpp>
+#include <asset/PhAsset.hpp>
+#include <asset/PhAssetAction.hpp>
+#include <reflection/PhReflection.hpp>
+#include <resource/PhResource.hpp>
+#include <scene/3d/PhComponent3d.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/PhObjectPreset.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/components/PhRendererLayerComponent.hpp>
+#include <scene/composite/components/PhSpriteLayerComponent.hpp>
+
 #include <algorithm>
-#include <gtest/gtest.h>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

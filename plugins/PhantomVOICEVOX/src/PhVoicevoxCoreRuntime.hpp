@@ -1,7 +1,8 @@
 #pragma once
 
+#include <ai/PhSpeech.hpp>
 #include "PhVoicevoxQuery.hpp"
-#include <PhSpeech.hpp>
+
 #include <memory>
 #include <string>
 #include <vector>

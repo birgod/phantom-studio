@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhHumanoid.hpp"
+#include "kinematics/PhHumanoid.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <array>
 #include <cstdint>
 #include <map>

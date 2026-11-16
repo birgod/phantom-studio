@@ -1,15 +1,17 @@
-#include "PhVectorShapeEditLayerComponent.hpp"
-#include "PhCommandServer.hpp"
+#include "scene/composite/components/PhVectorShapeEditLayerComponent.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhLayer.hpp"
-#include "PhPrimitiveBatch.hpp"
-#include "PhReflection.hpp"
-#include "PhReflectionArchive.hpp"
-#include "PhSceneComposite.hpp"
-#include "PhSetPropertyCommand.hpp"
-#include "PhVectorShape2d.hpp"
-#include "PhVectorShapeLayerComponent.hpp"
+#include "command/PhCommandServer.hpp"
+#include "command/property/PhSetPropertyCommand.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "render/PhPrimitiveBatch.hpp"
+#include "render/PhVectorShape2d.hpp"
+#include "scene/composite/PhLayer.hpp"
+#include "scene/composite/PhSceneComposite.hpp"
+#include "scene/composite/components/PhVectorShapeLayerComponent.hpp"
+#include "serialization/PhReflectionArchive.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <functional>

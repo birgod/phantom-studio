@@ -1,12 +1,14 @@
-#include <PhAssetTypeDesc.hpp>
-#include <PhColorAdjust.hpp>
-#include <PhColorLut.hpp>
-#include <PhColorLutResource.hpp>
-#include <PhImage.hpp>
+#include <asset/PhAssetTypeDesc.hpp>
+#include <core/PhImage.hpp>
+#include <render/PhColorAdjust.hpp>
+#include <render/PhColorLut.hpp>
+#include <resource/color/PhColorLutResource.hpp>
+
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <string>
+
+#include <gtest/gtest.h>
 
 // The CPU form of the colour correction: the arithmetic the shader repeats,
 // and the reading of a table file. What the GPU makes of the same settings is

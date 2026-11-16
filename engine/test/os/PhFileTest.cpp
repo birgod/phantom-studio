@@ -1,13 +1,15 @@
-#include <PhAtomicFile.hpp>
-#include <PhFile.hpp>
-#include <PhFilePath.hpp>
+#include <os/PhAtomicFile.hpp>
+#include <os/PhFile.hpp>
+#include <os/PhFilePath.hpp>
+
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <iterator>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace fs = std::filesystem;
 

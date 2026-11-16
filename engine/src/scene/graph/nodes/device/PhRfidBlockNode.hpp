@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhRfidAccessNode.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/nodes/device/PhRfidAccessNode.hpp"
+
 #include <memory>
 
 // Read blocks off the tag in the field. "block" and "count" are in the tag's

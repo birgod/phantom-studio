@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PhPreviewProvider.hpp"
+#include "asset/preview/PhPreviewProvider.hpp"
 
 // Thumbnails for image-file-backed textures (PhImageTextureResource and
 // derived): decode via the engine image codecs.

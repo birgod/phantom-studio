@@ -1,9 +1,11 @@
-#include "PhPointerRouting.hpp"
+#include "scene/PhPointerRouting.hpp"
+
 #include "PhEngine.hpp"
-#include "PhInputServer.hpp"
-#include "PhScene.hpp"
-#include "PhSceneRuntime.hpp"
-#include "PhSceneServer.hpp"
+#include "input/PhInputServer.hpp"
+#include "scene/PhScene.hpp"
+#include "scene/PhSceneRuntime.hpp"
+#include "scene/PhSceneServer.hpp"
+
 #include <algorithm>
 #include <map>
 #include <mutex>

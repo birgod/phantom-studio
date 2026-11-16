@@ -1,14 +1,16 @@
-#include "PhLog.hpp"
+#include "core/PhLog.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <chrono>
 #include <memory>
 #include <mutex>
+#include <vector>
+
 #include <spdlog/sinks/rotating_file_sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
 #include <spdlog/spdlog.h>
-#include <vector>
 
 namespace PhLog {
 

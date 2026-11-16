@@ -1,3 +1,43 @@
 ---
 Language: Cpp
 BasedOnStyle: LLVM
+# Includes in four blocks:
+#
+#   the file's own header -- first, so every header is shown to compile on
+#   its own
+#
+#   Ph headers by their path from a source root (engine/src, editor/src),
+#   then Ph headers by name (a plugin's own, a test's helpers)
+#
+#   the standard library -- before the libraries, so their macros (X11's
+#   None and Status, Windows' min and max) cannot reach into it, and a
+#   library that uses NULL without including it still compiles
+#
+#   libraries (Eigen, Qt, SDL, the platform's C headers)
+IncludeBlocks: Regroup
+#
+# Windows' own headers lead the libraries, winsock2.h before windows.h: the
+# others assume them, and winsock2.h refuses to follow windows.h.
+IncludeCategories:
+  - Regex: '^[<"]([A-Za-z0-9_]+/)+Ph[A-Za-z0-9_]*\.(hpp|h)[>"]$'
+    Priority: 10
+    SortPriority: 10
+  # The headers at the roots themselves are reached by path all the same.
+  - Regex: '^[<"](PhEngine|PhEditor|PhEditorExtensions|PhEditorPlugin|PhAppVersion)\.hpp[>"]$'
+    Priority: 10
+    SortPriority: 10
+  - Regex: '^[<"]Ph[A-Za-z0-9_]*\.(hpp|h)[>"]$'
+    Priority: 10
+    SortPriority: 11
+  - Regex: '^<[a-z_0-9]+>$'
+    Priority: 20
+    SortPriority: 20
+  - Regex: '^<[Ww]in[Ss]ock2\.h>$'
+    Priority: 30
+    SortPriority: 30
+  - Regex: '^<[Ww]indows\.h>$'
+    Priority: 30
+    SortPriority: 31
+  - Regex: '.*'
+    Priority: 30
+    SortPriority: 32

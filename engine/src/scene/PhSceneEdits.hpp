@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhScene.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/PhScene.hpp"
+
 #include <memory>
 #include <span>
 #include <string>

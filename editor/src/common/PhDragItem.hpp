@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhDropServer.hpp"
-#include "PhEditorApi.hpp"
-#include <PhScene.hpp>
+#include "common/PhEditorApi.hpp"
+#include "scene/PhDropServer.hpp"
+#include <scene/PhScene.hpp>
+
 #include <QJsonObject>
 #include <QString>
 #include <optional>

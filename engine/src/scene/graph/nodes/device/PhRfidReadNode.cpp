@@ -1,6 +1,7 @@
-#include "PhRfidReadNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/device/PhRfidReadNode.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhRfidReadNode::Impl {
   PhRfidTag tag;

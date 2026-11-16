@@ -1,6 +1,7 @@
 #include "PhRPLidarPlugin.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhRPLidarResource.hpp"
-#include <PhReflection.hpp>
 
 bool PhRPLidarPlugin::initialize() {
   if (_initialized)

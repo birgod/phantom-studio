@@ -1,7 +1,9 @@
-#include "PhSensorPictureSource.hpp"
-#include "PhImage.hpp"
-#include "PhSensorSourceResource.hpp"
-#include "PhVideoFrame.hpp"
+#include "media/PhSensorPictureSource.hpp"
+
+#include "core/PhImage.hpp"
+#include "resource/device/PhSensorSourceResource.hpp"
+#include "video/PhVideoFrame.hpp"
+
 #include <mutex>
 
 struct PhSensorPictureSource::Impl {

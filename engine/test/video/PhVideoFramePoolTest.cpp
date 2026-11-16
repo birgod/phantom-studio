@@ -1,7 +1,9 @@
-#include "PhVideoFramePool.hpp"
-#include <gtest/gtest.h>
+#include "video/PhVideoFramePool.hpp"
+
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // A live source produces a frame every 16ms forever, so the question is not
 // whether the pool works once but whether it stops allocating. These check the

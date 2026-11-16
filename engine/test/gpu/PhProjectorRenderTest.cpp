@@ -1,24 +1,26 @@
-#include <PhCameraComponent3d.hpp>
-#include <PhColor.hpp>
 #include <PhEngine.hpp>
-#include <PhImage.hpp>
-#include <PhImageTextureResource.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhMeshComponent3d.hpp>
-#include <PhMeshRendererComponent3d.hpp>
-#include <PhNode3d.hpp>
-#include <PhPbrMaterial3dResource.hpp>
-#include <PhPostProcessChain.hpp>
-#include <PhPrimitiveMesh3d.hpp>
-#include <PhProjectorComponent3d.hpp>
-#include <PhScene3d.hpp>
-#include <PhScene3dRenderer.hpp>
-#include <PhSceneRuntime.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
+#include <render/PhPostProcessChain.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhPbrMaterial3dResource.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/PhScene3dRenderer.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/3d/components/PhProjectorComponent3d.hpp>
+#include <scene/PhSceneRuntime.hpp>
+
 #include <chrono>
 #include <cmath>
-#include <gtest/gtest.h>
 #include <memory>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 // Projectors are shaded one batch per pass rather than one additive draw each,
 // so the pass folds the whole batch into a single premultiplied composite.
@@ -40,7 +42,8 @@ std::shared_ptr<PhImageTextureResource> makeSolidTexture(const PhColor &color) {
 PhProjectorComponent3d *
 addProjector(PhScene3d &scene, const PhColor &textureColor, float opacity,
              std::shared_ptr<PhImageTextureResource> &keepAlive) {
-  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
+  auto *node =
+      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
   node->transform().setPosition({0.0f, 3.0f, 0.5f});
   node->transform().lookAt(PhVector3f::Zero());
 
@@ -99,13 +102,15 @@ struct ProjectorSceneFixture {
     auto mesh = std::make_shared<PhMesh3dResource>(
         PhPrimitiveMesh3d::makePlaneGeometry(10.0f, 10.0f));
     builtMeshes().push_back(mesh);
-    auto *planeNode = target.getRootNode()->addChild(std::make_unique<PhNode3d>("Plane"));
+    auto *planeNode =
+        target.getRootNode()->addChild(std::make_unique<PhNode3d>("Plane"));
     auto mc = std::make_shared<PhMeshComponent3d>();
     mc->setMesh(PhRef<PhMesh3dResource>(mesh));
     planeNode->addComponent(std::move(mc));
     planeNode->addComponent(std::make_shared<PhMeshRendererComponent3d>());
 
-    auto *cameraNode = target.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+    auto *cameraNode =
+        target.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 4.0f, 2.0f});
@@ -118,7 +123,8 @@ struct ProjectorSceneFixture {
   ProjectorSceneFixture() {
     plane = std::make_shared<PhMesh3dResource>(
         PhPrimitiveMesh3d::makePlaneGeometry(10.0f, 10.0f));
-    auto *planeNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Plane"));
+    auto *planeNode =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Plane"));
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(plane));
     planeNode->addComponent(std::move(meshComp));
@@ -126,7 +132,8 @@ struct ProjectorSceneFixture {
     // projector composite over the clear color and nothing else.
     planeNode->addComponent(std::make_shared<PhMeshRendererComponent3d>());
 
-    auto *cameraNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+    auto *cameraNode =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 4.0f, 2.0f});
@@ -147,7 +154,8 @@ struct ProjectorSceneFixture {
   PhNode3d *addOccluder() {
     occluder = std::make_shared<PhMesh3dResource>(
         PhPrimitiveMesh3d::makePlaneGeometry(1.0f, 1.0f));
-    auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Occluder"));
+    auto *node =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Occluder"));
     node->transform().setPosition({0.0f, 1.5f, 0.0f});
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(occluder));

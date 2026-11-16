@@ -1,7 +1,9 @@
-#include "PhEnvironmentComponent3d.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhReflection.hpp"
-#include "PhTextureResource.hpp"
+#include "scene/3d/components/PhEnvironmentComponent3d.hpp"
+
+#include "gpu/PhGpuTexture.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/texture/PhTextureResource.hpp"
+
 #include <algorithm>
 #include <numbers>
 

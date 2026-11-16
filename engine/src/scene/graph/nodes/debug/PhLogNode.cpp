@@ -1,9 +1,11 @@
-#include "PhLogNode.hpp"
-#include "PhDateTime.hpp"
-#include "PhGraphPort.hpp"
-#include "PhLog.hpp"
-#include "PhReflection.hpp"
-#include "PhVector.hpp"
+#include "scene/graph/nodes/debug/PhLogNode.hpp"
+
+#include "core/PhDateTime.hpp"
+#include "core/PhLog.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <format>
 
 namespace {

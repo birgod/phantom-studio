@@ -1,12 +1,14 @@
-#include "PhFaceTracking.hpp"
-#include "PhAssignment.hpp"
+#include "cv/PhFaceTracking.hpp"
+
 #include "PhEngine.hpp"
-#include "PhFaceServer.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
-#include "PhOneEuroFilter.hpp"
-#include "PhReflection.hpp"
+#include "core/PhFrameStamp.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "cv/PhFaceServer.hpp"
+#include "math/PhAssignment.hpp"
+#include "math/PhOneEuroFilter.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>

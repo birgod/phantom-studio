@@ -1,8 +1,9 @@
-#include "PhSerialPort.hpp"
+#include "serial/PhSerialPort.hpp"
 
 #if defined(_WIN32)
 
 #include <algorithm>
+
 #include <windows.h>
 
 // Overlapped, so a read waiting for bytes does not hold up a write from
@@ -181,6 +182,7 @@ void PhSerialPort::discardInput() {
 #include <cctype>
 #include <cerrno>
 #include <cstring>
+
 #include <dirent.h>
 #include <fcntl.h>
 #include <poll.h>

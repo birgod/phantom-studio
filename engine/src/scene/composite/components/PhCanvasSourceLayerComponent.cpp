@@ -1,10 +1,12 @@
-#include "PhCanvasSourceLayerComponent.hpp"
-#include "PhCanvasLayerComponent.hpp"
-#include "PhCanvasTextureResource.hpp"
-#include "PhComponentRules.hpp"
-#include "PhLayer.hpp"
-#include "PhReflection.hpp"
-#include "PhSceneComposite.hpp"
+#include "scene/composite/components/PhCanvasSourceLayerComponent.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "resource/texture/PhCanvasTextureResource.hpp"
+#include "scene/PhComponentRules.hpp"
+#include "scene/composite/PhLayer.hpp"
+#include "scene/composite/PhSceneComposite.hpp"
+#include "scene/composite/components/PhCanvasLayerComponent.hpp"
+
 #include <unordered_map>
 #include <vector>
 

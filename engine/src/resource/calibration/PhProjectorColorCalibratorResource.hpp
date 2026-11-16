@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhColorLut.hpp"
-#include "PhProjectorColor.hpp"
-#include "PhRef.hpp"
-#include "PhWorkflowResource.hpp"
+#include "calibration/PhProjectorColor.hpp"
+#include "core/PhRef.hpp"
+#include "reflection/PhApi.hpp"
+#include "render/PhColorLut.hpp"
+#include "resource/workflow/PhWorkflowResource.hpp"
+
 #include <functional>
 #include <memory>
 #include <string>

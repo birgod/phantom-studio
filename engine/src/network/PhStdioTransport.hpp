@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhRpcTransport.hpp"
+#include "network/PhRpcTransport.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <memory>
 #include <string>
 

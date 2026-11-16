@@ -1,10 +1,12 @@
 #pragma once
 
-#include <PhVariant.hpp>
+#include <reflection/PhVariant.hpp>
+
+#include <string>
+
 #include <fastdds/dds/xtypes/dynamic_types/DynamicData.hpp>
 #include <fastdds/dds/xtypes/dynamic_types/DynamicType.hpp>
 #include <nlohmann/json.hpp>
-#include <string>
 
 // A DDS sample as the graph carries it: JSON in the OMG mapping (members by
 // name, enums by their literal, sequences and arrays as lists).

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PhBoardCalibratorResource.hpp"
+#include "resource/calibration/PhBoardCalibratorResource.hpp"
 
 class PhStructuredLightResource;
 

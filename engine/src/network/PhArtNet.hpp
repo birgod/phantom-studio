@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhTimecode.hpp"
+#include "core/PhTimecode.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstdint>
 #include <optional>
 #include <string>

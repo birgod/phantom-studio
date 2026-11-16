@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhResource.hpp"
-#include "PhTimeline.hpp"
+#include "animation/PhTimeline.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/PhResource.hpp"
+
 #include <string>
 
 // Asset wrapper for a reusable multi-track timeline. Holds a PhTimeline (the

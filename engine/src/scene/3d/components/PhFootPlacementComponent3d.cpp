@@ -1,10 +1,12 @@
-#include "PhFootPlacementComponent3d.hpp"
-#include "PhHumanoid3d.hpp"
-#include "PhNode3d.hpp"
-#include "PhPoseOverride3d.hpp"
-#include "PhReflection.hpp"
-#include "PhScene3d.hpp"
-#include "PhTwoBoneIk.hpp"
+#include "scene/3d/components/PhFootPlacementComponent3d.hpp"
+
+#include "kinematics/PhTwoBoneIk.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/3d/PhHumanoid3d.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhPoseOverride3d.hpp"
+#include "scene/3d/PhScene3d.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>

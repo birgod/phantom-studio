@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhCameraIntrinsics.hpp"
-#include "PhGrayCode.hpp"
-#include "PhMatrix.hpp"
-#include "PhVector.hpp"
+#include "calibration/PhGrayCode.hpp"
+#include "math/PhCameraIntrinsics.hpp"
+#include "math/PhMatrix.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <memory>

@@ -1,11 +1,12 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhMatrix.hpp"
-#include "PhNodeComponent.hpp"
-#include "PhRect.hpp"
-#include "PhVector.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "math/PhMatrix.hpp"
+#include "math/PhRect.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/PhNodeComponent.hpp"
+
 #include <optional>
 
 class PhNode2d;

@@ -1,8 +1,10 @@
-#include "PhGuideLayerComponent.hpp"
-#include "PhLayer.hpp"
-#include "PhPrimitiveBatch.hpp"
-#include "PhReflection.hpp"
-#include "PhSceneComposite.hpp"
+#include "scene/composite/components/PhGuideLayerComponent.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "render/PhPrimitiveBatch.hpp"
+#include "scene/composite/PhLayer.hpp"
+#include "scene/composite/PhSceneComposite.hpp"
+
 #include <algorithm>
 #include <cmath>
 

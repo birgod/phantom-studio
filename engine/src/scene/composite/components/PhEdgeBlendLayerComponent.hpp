@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhEdgeBlend.hpp"
-#include "PhLayerComponent.hpp"
-#include "PhMaterialProvider2d.hpp"
-#include "PhShapeProvider2d.hpp"
+#include "reflection/PhApi.hpp"
+#include "render/PhEdgeBlend.hpp"
+#include "scene/composite/PhLayerComponent.hpp"
+#include "scene/composite/components/PhMaterialProvider2d.hpp"
+#include "scene/composite/components/PhShapeProvider2d.hpp"
+
 #include <memory>
 
 class PhMaterial2d;

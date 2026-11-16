@@ -9,18 +9,20 @@
 // This reads the source tree rather than the built library: the fact under test
 // is where a file sits, which reflection cannot see.
 
-#include <PhMeta.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
+#include <reflection/PhMeta.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <map>
 #include <regex>
 #include <set>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 
@@ -386,10 +388,8 @@ TEST(PhSourceLayoutTest, SettingsDomainMatchesEngineEditorSplit) {
 
 namespace {
 
-// Every header basename under a group, which is how they are included: the
-// build puts every folder of src/ on the include path, so a header is reached
-// as "PhFoo.hpp" wherever it sits. That is what makes a layer boundary
-// invisible in the source and worth testing here.
+// Every header under a group, as it is included: by its path from src/
+// ("scene/3d/PhNode3d.hpp"), the only include root there is.
 std::set<std::string> headerNames(const std::string &group) {
   std::set<std::string> names;
   const fs::path root = fs::path(PH_ENGINE_SOURCE_DIR) / group;
@@ -397,11 +397,13 @@ std::set<std::string> headerNames(const std::string &group) {
     return names;
   for (const auto &entry : fs::recursive_directory_iterator(root))
     if (entry.is_regular_file() && entry.path().extension() == ".hpp")
-      names.insert(entry.path().filename().string());
+      names.insert(entry.path()
+                       .lexically_relative(PH_ENGINE_SOURCE_DIR)
+                       .generic_string());
   return names;
 }
 
-// What the sources of a group include, as bare header names.
+// What the sources of a group include, as written.
 std::set<std::string> includedNames(const std::string &group) {
   std::set<std::string> names;
   const fs::path root = fs::path(PH_ENGINE_SOURCE_DIR) / group;
@@ -445,11 +447,10 @@ std::vector<std::string> crossings(const std::string &group,
 //   scene/   the node tree. Walks it, builds those descriptions, applies the
 //            results.
 //
-// The boundary is worth a test because it is invisible while writing: every
-// folder of src/ is on the include path, so reaching across a layer costs one
-// line that looks exactly like reaching within one. It went unnoticed once
-// already -- a material in resource/ ended up including scene/3d for the
-// lighting types, which put the asset layer downstream of the scene tree.
+// A line that crosses a layer names the folder it reaches into, but nothing
+// stops it being written. It went unnoticed once already -- a material in
+// resource/ ended up including scene/3d for the lighting types, which put the
+// asset layer downstream of the scene tree.
 //
 // A technique that needs a node is not a technique, it is scene code; a gpu/
 // type that needs a technique is not a wrapper. Either way the fix is to move
@@ -487,9 +488,8 @@ TEST(PhSourceLayoutTest, RenderingLayersOnlyLookDownwards) {
 //   audio/device/  the sound card, the mixer, the settings. Runs the dsp.
 //   audio/         the material -- a clip, a block of samples, a playhead.
 //
-// The rule worth testing is the one that is invisible while writing: every
-// folder of src/ is on the include path, so a line that crosses a tier looks
-// exactly like one that does not.
+// The rule worth testing is the one nothing enforces while writing: a line
+// that crosses a tier compiles as well as one that does not.
 //
 // This boundary is the reason `sound/` and `audio/` were once separate
 // folders. Two prefixes for one subject is a distinction nobody remembers,

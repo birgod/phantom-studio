@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhDepthCamera.hpp"
-#include "PhRange.hpp"
-#include "PhSensorNode.hpp"
+#include "device/depthcamera/PhDepthCamera.hpp"
+#include "device/range/PhRange.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/nodes/device/PhSensorNode.hpp"
+
 #include <memory>
 
 // One source node per sensor kind. Each puts its sensor's newest sample on the

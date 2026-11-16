@@ -1,7 +1,8 @@
-#include "PhImageResizeNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/image/PhImageResizeNode.hpp"
+
+#include "core/PhImage.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhImageResizeNode::Impl {
   int width = 256;

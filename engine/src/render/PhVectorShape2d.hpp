@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhSpline.hpp"
-#include "PhVector.hpp"
+#include "math/PhSpline.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstdint>
 #include <vector>
 

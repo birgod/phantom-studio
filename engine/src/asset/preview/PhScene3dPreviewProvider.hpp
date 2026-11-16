@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PhPreviewProvider.hpp"
+#include "asset/preview/PhPreviewProvider.hpp"
 
 // Thumbnails for 3D scene containers (glb/gltf/fbx/obj): one-shot render of a
 // PhScene3dPreview session at its default 3/4 view.

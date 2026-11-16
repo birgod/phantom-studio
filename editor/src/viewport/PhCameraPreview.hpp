@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhSceneFrameNode.hpp"
-#include "PhSceneView.hpp"
-#include "PhSelectionModel.hpp"
-#include <PhColor.hpp>
+#include "common/PhSelectionModel.hpp"
+#include "viewport/PhSceneFrameNode.hpp"
+#include "viewport/PhSceneView.hpp"
+#include <core/PhColor.hpp>
+
 #include <QString>
 #include <string>
 

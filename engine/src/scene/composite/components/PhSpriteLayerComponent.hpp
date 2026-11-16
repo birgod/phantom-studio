@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhCroppableLayer.hpp"
-#include "PhLayerComponent.hpp"
-#include "PhRef.hpp"
-#include "PhTextureProvider2d.hpp"
+#include "core/PhRef.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/composite/PhLayerComponent.hpp"
+#include "scene/composite/components/PhCroppableLayer.hpp"
+#include "scene/composite/components/PhTextureProvider2d.hpp"
+
 #include <memory>
 
 class PhTextureResource;

@@ -1,8 +1,9 @@
 #include "PhBox2dPlugin.hpp"
-#include "PhBox2dWorld.hpp"
+
 #include <PhEngine.hpp>
-#include <PhPhysicsServer.hpp>
-#include <PhReflection.hpp>
+#include <physics/PhPhysicsServer.hpp>
+#include <reflection/PhReflection.hpp>
+#include "PhBox2dWorld.hpp"
 
 struct PhBox2dPlugin::Impl {
   bool initialized = false;

@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhCursor.hpp"
-#include "PhEvent.hpp"
-#include "PhLayerComponent.hpp"
-#include "PhVector.hpp"
+#include "event/PhEvent.hpp"
+#include "math/PhVector.hpp"
+#include "os/PhCursor.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/composite/PhLayerComponent.hpp"
+
 #include <vector>
 
 // Base for the editor overlays that edit a sibling component's shape by

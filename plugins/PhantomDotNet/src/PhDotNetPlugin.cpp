@@ -1,12 +1,11 @@
+#include <PhEngine.hpp>
+#include <core/PhLog.hpp>
+#include <plugin/PhPlugin.hpp>
+#include <scripting/PhScriptingServer.hpp>
 #include "PhCSharpLanguage.hpp"
 #include "PhDotNetBridge.hpp"
 #include "PhDotNetHost.hpp"
 #include "PhDotNetInterop.hpp"
-
-#include <PhEngine.hpp>
-#include <PhLog.hpp>
-#include <PhPlugin.hpp>
-#include <PhScriptingServer.hpp>
 
 #include <filesystem>
 #include <memory>

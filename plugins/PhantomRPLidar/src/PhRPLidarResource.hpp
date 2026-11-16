@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhDeviceResource.hpp>
+#include <resource/device/PhDeviceResource.hpp>
+
 #include <cstdint>
 #include <memory>
 #include <string>

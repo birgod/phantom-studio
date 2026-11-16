@@ -1,9 +1,11 @@
-#include "PhSharedFrameSurface.hpp"
+#include "viewport/PhSharedFrameSurface.hpp"
+
 #include <PhEngine.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhGpuTexture.hpp>
-#include <PhLog.hpp>
+#include <core/PhLog.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
+
 #include <QQuickWindow>
 #include <QSGRendererInterface>
 #include <QSGTexture>
@@ -26,10 +28,10 @@ void PhSharedFrameSurface::noteEngineRefused() { engineRefused = true; }
 bool PhSharedFrameSurface::engineRefuses() { return engineRefused; }
 
 #if defined(Q_OS_WIN)
+#include <windows.h>
 #include <QtQuick/qsgtexture_platform.h>
 #include <d3d12.h>
 #include <dxgi1_6.h>
-#include <windows.h>
 #include <wrl/client.h>
 
 using Microsoft::WRL::ComPtr;
@@ -187,10 +189,11 @@ void PhSharedFrameSurface::useEngineAdapter() {
 #include <QVulkanDeviceFunctions>
 #include <QVulkanFunctions>
 #include <QVulkanInstance>
-#include <QtQuick/qsgtexture_platform.h>
 #include <cstring>
 #include <mutex>
 #include <span>
+
+#include <QtQuick/qsgtexture_platform.h>
 #include <unistd.h>
 
 namespace {
@@ -643,9 +646,9 @@ void PhSharedFrameSurface::useEngineAdapter() {
 // Metal is spoken in Objective-C: on macOS this file is compiled as
 // Objective-C++, with reference counting left to the compiler (see the
 // editor's CMakeLists).
-#include <QtQuick/qsgtexture_platform.h>
 #import <CoreVideo/CoreVideo.h>
 #import <Metal/Metal.h>
+#include <QtQuick/qsgtexture_platform.h>
 
 namespace {
 
@@ -750,11 +753,10 @@ PhSharedFrameSurface::create(const std::shared_ptr<Device> &device,
         return nullptr;
       }
       buffers.push_back(buffer);
-      id<MTLTexture> texture =
-          [device->metal newTextureWithDescriptor:textureDesc
-                                        iosurface:CVPixelBufferGetIOSurface(
-                                                      buffer)
-                                            plane:0];
+      id<MTLTexture> texture = [device->metal
+          newTextureWithDescriptor:textureDesc
+                         iosurface:CVPixelBufferGetIOSurface(buffer)
+                             plane:0];
       if (!texture) {
         releaseBuffers(buffers);
         return nullptr;

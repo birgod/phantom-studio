@@ -1,10 +1,12 @@
-#include "impl/PhGltfCodec.hpp"
-#include "PhBase64.hpp"
-#include "PhCodecs.hpp"
-#include "PhFilePath.hpp"
-#include "PhLog.hpp"
-#include "PhTransform.hpp"
-#include <PhReflection.hpp>
+#include "codec/3d/impl/PhGltfCodec.hpp"
+
+#include "codec/PhCodecs.hpp"
+#include "core/PhBase64.hpp"
+#include "core/PhLog.hpp"
+#include "math/PhTransform.hpp"
+#include "os/PhFilePath.hpp"
+#include <reflection/PhReflection.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -21,7 +23,6 @@
 #include <vector>
 
 #include <Eigen/Dense>
-
 #include <tiny_gltf_v3.h>
 
 namespace {

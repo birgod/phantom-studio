@@ -1,16 +1,19 @@
-#include "PhApiAgent.hpp"
-#include "PhAiProvider.hpp"
-#include "PhAiServer.hpp"
-#include "PhAiTypes.hpp"
-#include "PhChatModel.hpp"
-#include "PhEmbedder.hpp"
-#include "PhKnowledgeBase.hpp"
-#include "PhToolCatalog.hpp"
-#include <gtest/gtest.h>
+#include "ai/PhApiAgent.hpp"
+
+#include "ai/PhAiProvider.hpp"
+#include "ai/PhAiServer.hpp"
+#include "ai/PhAiTypes.hpp"
+#include "ai/PhChatModel.hpp"
+#include "ai/PhEmbedder.hpp"
+#include "ai/PhKnowledgeBase.hpp"
+#include "ai/PhToolCatalog.hpp"
+
 #include <memory>
-#include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 namespace {
 

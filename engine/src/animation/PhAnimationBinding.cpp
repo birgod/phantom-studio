@@ -1,10 +1,11 @@
-#include "PhAnimationBinding.hpp"
-#include "PhObject.hpp"
-#include "PhPropertyEditSession.hpp"
-#include "PhReflection.hpp"
-#include "PhScene.hpp"
-#include "PhTypeRegistry.hpp"
-#include "PhVariant.hpp"
+#include "animation/PhAnimationBinding.hpp"
+
+#include "command/property/PhPropertyEditSession.hpp"
+#include "core/PhObject.hpp"
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "reflection/PhVariant.hpp"
+#include "scene/PhScene.hpp"
 
 void PhAnimationBinding::setObjectId(std::string id) {
   if (id == _objectId)

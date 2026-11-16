@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhGraphNode.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhGraphNode.hpp"
 
 // Construct node: packs x/y inputs into a PhVector2f output for vector-typed
 // 2D properties (e.g. a node's position/scale).

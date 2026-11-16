@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhProcessorResource.hpp"
-#include "PhRef.hpp"
-#include "PhTimecode.hpp"
+#include "core/PhRef.hpp"
+#include "core/PhTimecode.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/device/PhProcessorResource.hpp"
+
 #include <memory>
 #include <string>
 

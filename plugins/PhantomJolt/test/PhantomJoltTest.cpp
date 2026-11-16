@@ -1,13 +1,15 @@
+#include <core/PhMesh3d.hpp>
+#include <physics/PhPhysicsWorld.hpp>
 #include "PhJoltProvider.hpp"
-#include <PhMesh3d.hpp>
-#include <PhPhysicsWorld.hpp>
+
 #include <array>
 #include <cmath>
-#include <gtest/gtest.h>
 #include <memory>
 #include <numbers>
 #include <tuple>
 #include <unordered_map>
+
+#include <gtest/gtest.h>
 
 namespace {
 
@@ -1713,7 +1715,8 @@ PhPhysicsSceneSnapshot makeCoupledChain(float ratio) {
   snapshot.colliders.push_back(anchorCollider);
 
   // Links are separated along z so the two arm boxes never touch each other.
-  auto addLink = [&](const char *id, const PhVector3f &pos, const char *parent) {
+  auto addLink = [&](const char *id, const PhVector3f &pos,
+                     const char *parent) {
     PhPhysicsBodyDesc body;
     body.bodyId = id;
     body.nodeId = id;
@@ -1764,8 +1767,9 @@ float rotationAngle(const PhQuaternionf &q) {
 }
 } // namespace
 
-// A joint-coupling equality gears two hinges in a chain together: gravity swings
-// the driver joint and the dependent joint tracks it by the coupling ratio.
+// A joint-coupling equality gears two hinges in a chain together: gravity
+// swings the driver joint and the dependent joint tracks it by the coupling
+// ratio.
 TEST(PhantomJoltWorldTest, JointCouplingGearsTwoHinges) {
   PhPhysicsSceneSnapshot snapshot = makeCoupledChain(0.5f);
   PhJoltProvider provider;
@@ -1897,7 +1901,7 @@ TEST(PhantomJoltWorldTest, JointActuatorHoldsHingeAtPositionTarget) {
   act.target = PhPhysicsActuatorTarget::Joint;
   act.targetId = "j_arm";
   act.type = PhPhysicsActuatorType::Position;
-  act.gain = 200.0f; // stiff enough to resist gravity on a light arm
+  act.gain = 200.0f;  // stiff enough to resist gravity on a light arm
   act.control = 0.0f; // hold level
   snapshot.actuators.push_back(act);
 
@@ -1977,7 +1981,7 @@ TEST(PhantomJoltWorldTest, JointActuatorDrivesHingeAtVelocityTarget) {
   act.target = PhPhysicsActuatorTarget::Joint;
   act.targetId = "j_arm";
   act.type = PhPhysicsActuatorType::Velocity;
-  act.gain = 200.0f; // torque limit, high enough to reach the target speed
+  act.gain = 200.0f;  // torque limit, high enough to reach the target speed
   act.control = 1.0f; // target angular velocity, rad/s
   snapshot.actuators.push_back(act);
 

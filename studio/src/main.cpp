@@ -1,8 +1,9 @@
-#include <PhBranding.hpp>
 #include <PhEditor.hpp>
 #include <PhEngine.hpp>
-#include <PhFilePath.hpp>
-#include <PhLog.hpp>
+#include <common/PhBranding.hpp>
+#include <core/PhLog.hpp>
+#include <os/PhFilePath.hpp>
+
 #include <QApplication>
 #include <QMessageBox>
 #include <QStringList>

@@ -1,12 +1,13 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhCalibrationBoardResource.hpp"
-#include "PhEnvironmentMap.hpp"
-#include "PhLensCalibratorResource.hpp"
-#include "PhProcessorResource.hpp"
-#include "PhRef.hpp"
-#include "PhVector.hpp"
+#include "core/PhRef.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+#include "render/PhEnvironmentMap.hpp"
+#include "resource/calibration/PhCalibrationBoardResource.hpp"
+#include "resource/calibration/PhLensCalibratorResource.hpp"
+#include "resource/device/PhProcessorResource.hpp"
+
 #include <functional>
 #include <memory>
 #include <string>

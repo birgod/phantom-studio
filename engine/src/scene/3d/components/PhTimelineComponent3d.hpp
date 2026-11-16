@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhComponent3d.hpp"
-#include "PhRef.hpp"
-#include "PhTimelinePlayer.hpp"
-#include "PhTransportProvider.hpp"
+#include "animation/PhTimelinePlayer.hpp"
+#include "core/PhRef.hpp"
+#include "core/PhTransportProvider.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/3d/PhComponent3d.hpp"
+
 #include <string>
 #include <vector>
 

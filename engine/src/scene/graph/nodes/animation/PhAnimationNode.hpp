@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhAnimationClip.hpp"
-#include "PhApi.hpp"
-#include "PhGraphNode.hpp"
+#include "animation/PhAnimationClip.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+
 #include <memory>
 
 // Plays an embedded animation clip inside a node graph and outputs the sampled

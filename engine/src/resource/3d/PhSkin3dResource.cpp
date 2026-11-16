@@ -1,5 +1,6 @@
-#include "PhSkin3dResource.hpp"
-#include "PhReflection.hpp"
+#include "resource/3d/PhSkin3dResource.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 void PhSkin3dResource::setJoints(std::vector<Joint> joints) {
   _joints = std::move(joints);

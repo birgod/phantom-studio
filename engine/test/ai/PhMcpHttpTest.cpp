@@ -1,20 +1,22 @@
-#include "PhHttpClient.hpp"
-#include "PhJsonRpcPeer.hpp"
-#include "PhMcpServer.hpp"
-#include "PhMethodInfo.hpp"
-#include "PhObject.hpp"
-#include "PhPropertyInfo.hpp"
-#include "PhToolCatalog.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
-#include "PhVariant.hpp"
+#include "ai/PhMcpServer.hpp"
+#include "ai/PhToolCatalog.hpp"
+#include "core/PhObject.hpp"
+#include "network/PhHttpClient.hpp"
+#include "network/PhJsonRpcPeer.hpp"
+#include "reflection/PhMethodInfo.hpp"
+#include "reflection/PhPropertyInfo.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "reflection/PhVariant.hpp"
+
 #include <algorithm>
-#include <gtest/gtest.h>
 #include <memory>
 #include <mutex>
-#include <nlohmann/json.hpp>
 #include <string>
 #include <thread>
+
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 using Json = nlohmann::json;
 

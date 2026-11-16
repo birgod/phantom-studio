@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhQuaternion.hpp"
-#include "PhTransform.hpp"
-#include "PhVector.hpp"
+#include "math/PhQuaternion.hpp"
+#include "math/PhTransform.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <array>
 #include <cstdint>
 #include <memory>

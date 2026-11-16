@@ -4,22 +4,24 @@
 // somewhere else, and the mixer pulled through a null device so the test can
 // read the speakers.
 
-#include <PhAudioBus.hpp>
-#include <PhAudioClip.hpp>
-#include <PhAudioClipResource.hpp>
-#include <PhAudioListenerComponent3d.hpp>
-#include <PhAudioMixSettings.hpp>
-#include <PhAudioServer.hpp>
-#include <PhAudioSourceComponent3d.hpp>
 #include <PhEngine.hpp>
-#include <PhNode3d.hpp>
-#include <PhNullAudioBackend.hpp>
-#include <PhScene3d.hpp>
+#include <audio/PhAudioClip.hpp>
+#include <audio/device/PhAudioBus.hpp>
+#include <audio/device/PhAudioMixSettings.hpp>
+#include <audio/device/PhAudioServer.hpp>
+#include <audio/device/PhNullAudioBackend.hpp>
+#include <resource/audio/PhAudioClipResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhAudioListenerComponent3d.hpp>
+#include <scene/3d/components/PhAudioSourceComponent3d.hpp>
+
 #include <cmath>
-#include <gtest/gtest.h>
 #include <memory>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

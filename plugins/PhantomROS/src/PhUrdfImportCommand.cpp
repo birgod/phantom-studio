@@ -1,12 +1,13 @@
 #include "PhUrdfImportCommand.hpp"
-#include "PhUrdfImporter.hpp"
-#include <PhDropServer.hpp>
+
 #include <PhEngine.hpp>
-#include <PhLog.hpp>
-#include <PhNode3d.hpp>
-#include <PhPhysicsWorldComponent3d.hpp>
-#include <PhReflection.hpp>
-#include <PhScene3d.hpp>
+#include <core/PhLog.hpp>
+#include <reflection/PhReflection.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp>
+#include <scene/PhDropServer.hpp>
+#include "PhUrdfImporter.hpp"
 
 PhUrdfImportCommand::PhUrdfImportCommand(PhNode3d *parent, std::string path,
                                          bool fixedBase)

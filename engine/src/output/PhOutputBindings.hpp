@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhOutputBinding.hpp"
-#include "PhSettings.hpp"
+#include "output/PhOutputBinding.hpp"
+#include "reflection/PhApi.hpp"
+#include "settings/PhSettings.hpp"
+
 #include <string>
 #include <vector>
 

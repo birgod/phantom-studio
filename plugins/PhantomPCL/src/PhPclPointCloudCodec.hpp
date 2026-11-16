@@ -1,6 +1,6 @@
 #pragma once
 
-#include <PhPointCloudCodec.hpp>
+#include <codec/pointcloud/PhPointCloudCodec.hpp>
 
 class PhPclPointCloudCodec : public PhPointCloudCodecInterface {
 public:

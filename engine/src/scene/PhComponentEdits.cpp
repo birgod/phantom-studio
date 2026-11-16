@@ -1,13 +1,15 @@
-#include "PhComponentEdits.hpp"
-#include "PhAddComponentCommand.hpp"
-#include "PhCommandServer.hpp"
-#include "PhComponentClipboard.hpp"
-#include "PhComponentRules.hpp"
-#include "PhNodeComponent.hpp"
-#include "PhRemoveComponentCommand.hpp"
-#include "PhScene.hpp"
-#include "PhSceneNode.hpp"
-#include "PhTypeInfo.hpp"
+#include "scene/PhComponentEdits.hpp"
+
+#include "command/PhCommandServer.hpp"
+#include "command/component/PhAddComponentCommand.hpp"
+#include "command/component/PhRemoveComponentCommand.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "scene/PhComponentClipboard.hpp"
+#include "scene/PhComponentRules.hpp"
+#include "scene/PhNodeComponent.hpp"
+#include "scene/PhScene.hpp"
+#include "scene/PhSceneNode.hpp"
+
 #include <memory>
 #include <optional>
 

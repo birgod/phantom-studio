@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhVariant.hpp>
+#include <reflection/PhVariant.hpp>
+
 #include <QObject>
 #include <QString>
 #include <QVariant>

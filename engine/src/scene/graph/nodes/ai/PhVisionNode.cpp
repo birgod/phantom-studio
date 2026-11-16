@@ -1,11 +1,13 @@
-#include "PhVisionNode.hpp"
-#include "PhBase64.hpp"
-#include "PhByteArray.hpp"
-#include "PhChatModelNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/ai/PhVisionNode.hpp"
+
+#include "core/PhBase64.hpp"
+#include "core/PhByteArray.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/nodes/ai/PhChatModelNode.hpp"
+
 #include <cstdint>
 
 namespace {

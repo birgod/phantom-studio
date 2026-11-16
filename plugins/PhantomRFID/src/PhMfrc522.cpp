@@ -1,6 +1,8 @@
 #include "PhMfrc522.hpp"
-#include <PhLog.hpp>
-#include <PhPinAccess.hpp>
+
+#include <core/PhLog.hpp>
+#include <device/pin/PhPinAccess.hpp>
+
 #include <chrono>
 #include <thread>
 #include <utility>

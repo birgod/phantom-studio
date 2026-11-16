@@ -1,5 +1,9 @@
 #pragma once
 
+#include "common/PhSelectionModel.hpp"
+#include <scene/PhSceneRuntime.hpp>
+
+#include <QHash>
 #include <QObject>
 #include <QString>
 #include <QVariantList>
@@ -10,10 +14,6 @@
 #include <memory>
 #include <optional>
 #include <string>
-
-#include "PhSelectionModel.hpp"
-#include <PhSceneRuntime.hpp>
-#include <QHash>
 #include <utility>
 #include <vector>
 

@@ -1,14 +1,16 @@
-#include "PhDetectObjectsNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
-#include "PhImagePainter.hpp"
-#include "PhMlBackend.hpp"
-#include "PhModelResource.hpp"
-#include "PhObjectDetection.hpp"
-#include "PhReflection.hpp"
-#include "PhString.hpp"
-#include "PhTensor.hpp"
+#include "scene/graph/nodes/cv/PhDetectObjectsNode.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "core/PhImagePainter.hpp"
+#include "core/PhString.hpp"
+#include "core/PhTensor.hpp"
+#include "cv/PhObjectDetection.hpp"
+#include "ml/PhMlBackend.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/ml/PhModelResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -28,8 +30,8 @@ std::vector<std::string> classList(const std::string &classes) {
 // A colour for each class, the same every time.
 PhImagePainter::Colour colourOf(int label) {
   static constexpr PhImagePainter::Colour kColours[] = {
-      {255, 64, 64},  {64, 220, 64},  {64, 128, 255}, {255, 200, 0},
-      {255, 64, 255}, {0, 220, 220},  {255, 140, 0},  {160, 90, 255}};
+      {255, 64, 64},  {64, 220, 64}, {64, 128, 255}, {255, 200, 0},
+      {255, 64, 255}, {0, 220, 220}, {255, 140, 0},  {160, 90, 255}};
   return kColours[static_cast<size_t>(label) % std::size(kColours)];
 }
 
@@ -132,17 +134,16 @@ PH_DETECT_FIELD(float, getMinScore, setMinScore, plan.minScore, "minScore",
                 std::clamp(value, 0.0f, 1.0f))
 PH_DETECT_FIELD(float, getOverlap, setOverlap, plan.overlap, "overlap",
                 std::clamp(value, 0.0f, 1.0f))
-PH_DETECT_FIELD(PhDetectorResize, getResize, setResize, resize, "resize",
-                value)
+PH_DETECT_FIELD(PhDetectorResize, getResize, setResize, resize, "resize", value)
 PH_DETECT_FIELD(PhDetectionMerge, getMerge, setMerge, plan.merge, "merge",
                 value)
-PH_DETECT_FIELD(float, getSoftSigma, setSoftSigma, plan.softSigma,
-                "softSigma", std::max(value, 0.01f))
+PH_DETECT_FIELD(float, getSoftSigma, setSoftSigma, plan.softSigma, "softSigma",
+                std::max(value, 0.01f))
 PH_DETECT_FIELD(bool, getFlip, setFlip, plan.flip, "flip", value)
-PH_DETECT_FIELD(PhVector2f, getFocusMin, setFocusMin, plan.focusMin,
-                "focusMin", value)
-PH_DETECT_FIELD(PhVector2f, getFocusMax, setFocusMax, plan.focusMax,
-                "focusMax", value)
+PH_DETECT_FIELD(PhVector2f, getFocusMin, setFocusMin, plan.focusMin, "focusMin",
+                value)
+PH_DETECT_FIELD(PhVector2f, getFocusMax, setFocusMax, plan.focusMax, "focusMax",
+                value)
 PH_DETECT_FIELD(bool, getFocusOnly, setFocusOnly, plan.focusOnly, "focusOnly",
                 value)
 #undef PH_DETECT_FIELD
@@ -241,14 +242,18 @@ void PhDetectObjectsNode::runJob() {
   if (const PhDetectionPlan &p = _impl->jobPlan;
       _impl->shown && p.focusMin != p.focusMax) {
     const PhImagePainter paint{_impl->shown->data(), w, h};
-    const float x0 = std::clamp(std::min(p.focusMin.x(), p.focusMax.x()),
-                                0.0f, 1.0f) * (w - 1);
-    const float y0 = std::clamp(std::min(p.focusMin.y(), p.focusMax.y()),
-                                0.0f, 1.0f) * (h - 1);
-    const float x1 = std::clamp(std::max(p.focusMin.x(), p.focusMax.x()),
-                                0.0f, 1.0f) * (w - 1);
-    const float y1 = std::clamp(std::max(p.focusMin.y(), p.focusMax.y()),
-                                0.0f, 1.0f) * (h - 1);
+    const float x0 =
+        std::clamp(std::min(p.focusMin.x(), p.focusMax.x()), 0.0f, 1.0f) *
+        (w - 1);
+    const float y0 =
+        std::clamp(std::min(p.focusMin.y(), p.focusMax.y()), 0.0f, 1.0f) *
+        (h - 1);
+    const float x1 =
+        std::clamp(std::max(p.focusMin.x(), p.focusMax.x()), 0.0f, 1.0f) *
+        (w - 1);
+    const float y1 =
+        std::clamp(std::max(p.focusMin.y(), p.focusMax.y()), 0.0f, 1.0f) *
+        (h - 1);
     const PhImagePainter::Colour grey{160, 160, 160};
     paint.line(x0, y0, x1, y0, 1, grey);
     paint.line(x1, y0, x1, y1, 1, grey);

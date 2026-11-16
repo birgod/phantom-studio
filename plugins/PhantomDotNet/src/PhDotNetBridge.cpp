@@ -1,8 +1,7 @@
 #include "PhDotNetBridge.hpp"
 
+#include <core/PhLog.hpp>
 #include "PhDotNetHost.hpp"
-
-#include <PhLog.hpp>
 
 namespace {
 

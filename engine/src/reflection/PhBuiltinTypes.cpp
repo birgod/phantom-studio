@@ -1,8 +1,9 @@
-#include "PhContainerInfo.hpp"
-#include "PhModuleInfo.hpp"
-#include "PhParameterInfo.hpp"
-#include "PhReflection.hpp"
-#include "PhTypeTraits.hpp"
+#include "reflection/PhContainerInfo.hpp"
+#include "reflection/PhModuleInfo.hpp"
+#include "reflection/PhParameterInfo.hpp"
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeTraits.hpp"
+
 #include <cstdint>
 #include <string>
 
@@ -47,8 +48,7 @@ PH_REGISTRATION {
   // PhVariant is the dynamic value type, so properties declared as one are
   // deliberately untyped rather than unresolved. It is registered opaquely:
   // its content is inspected through PhVariant itself, not through reflection.
-  PhTypeInfo *variantType =
-      PhTypeRegistry::registerType<PhVariant>("Variant");
+  PhTypeInfo *variantType = PhTypeRegistry::registerType<PhVariant>("Variant");
   variantType->setSize(sizeof(PhVariant));
   PhTypeRegistry::registerModule("Core")->addType(variantType);
 }

@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhScriptDomain.hpp>
+#include <scripting/PhScriptDomain.hpp>
+
 #include <memory>
 #include <string>
 

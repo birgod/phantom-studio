@@ -1,6 +1,7 @@
-#include "PhSelectNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/math/PhSelectNode.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 PhSelectNode::PhSelectNode() {
   setName("Select");

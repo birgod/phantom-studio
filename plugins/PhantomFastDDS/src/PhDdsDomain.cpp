@@ -1,6 +1,12 @@
 #include "PhDdsDomain.hpp"
+
 #include "PhDdsIdl.hpp"
+
 #include <algorithm>
+#include <map>
+#include <mutex>
+#include <shared_mutex>
+
 #include <fastdds/dds/core/Types.hpp>
 #include <fastdds/dds/domain/DomainParticipant.hpp>
 #include <fastdds/dds/domain/DomainParticipantFactory.hpp>
@@ -23,9 +29,6 @@
 #include <fastdds/dds/xtypes/dynamic_types/TypeDescriptor.hpp>
 #include <fastdds/dds/xtypes/type_representation/ITypeObjectRegistry.hpp>
 #include <fastdds/rtps/common/Guid.hpp>
-#include <map>
-#include <mutex>
-#include <shared_mutex>
 
 using namespace eprosima::fastdds::dds;
 using eprosima::fastdds::rtps::GUID_t;

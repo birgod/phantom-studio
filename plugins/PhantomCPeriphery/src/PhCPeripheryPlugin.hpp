@@ -1,7 +1,8 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
+
 #include <memory>
 
 // Support plugin: it offers no device itself. It exists to house the shared

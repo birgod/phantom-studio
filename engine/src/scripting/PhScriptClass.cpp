@@ -1,5 +1,7 @@
-#include "PhScriptClass.hpp"
-#include "PhReflection.hpp"
+#include "scripting/PhScriptClass.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 
 const PhScriptProperty *

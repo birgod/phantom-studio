@@ -1,8 +1,10 @@
-#include "PhSerialWriteNode.hpp"
+#include "scene/graph/nodes/serial/PhSerialWriteNode.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
-#include "PhSerialServer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "serial/PhSerialServer.hpp"
+
 #include <cstdint>
 
 struct PhSerialWriteNode::Impl {

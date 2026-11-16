@@ -1,13 +1,15 @@
-#include "PhDetectPeopleNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
-#include "PhImagePainter.hpp"
-#include "PhMlBackend.hpp"
-#include "PhModelResource.hpp"
-#include "PhPoseEstimation.hpp"
-#include "PhReflection.hpp"
-#include "PhTensor.hpp"
+#include "scene/graph/nodes/cv/PhDetectPeopleNode.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "core/PhImagePainter.hpp"
+#include "core/PhTensor.hpp"
+#include "cv/PhPoseEstimation.hpp"
+#include "ml/PhMlBackend.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/ml/PhModelResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>

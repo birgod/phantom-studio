@@ -1,10 +1,13 @@
-#include "PhDisplay.hpp"
-#include <SDL3/SDL.h>
+#include "os/PhDisplay.hpp"
+
 #include <algorithm>
 #include <string_view>
 
+#include <SDL3/SDL.h>
+
 #if defined(_WIN32)
 #include <unordered_map>
+
 #include <windows.h>
 #endif
 
@@ -115,9 +118,9 @@ Ports activePorts() {
 }
 
 Port portOf(SDL_DisplayID id, const Ports &ports) {
-  auto *monitor = static_cast<HMONITOR>(
-      SDL_GetPointerProperty(SDL_GetDisplayProperties(id),
-                             SDL_PROP_DISPLAY_WINDOWS_HMONITOR_POINTER, nullptr));
+  auto *monitor = static_cast<HMONITOR>(SDL_GetPointerProperty(
+      SDL_GetDisplayProperties(id), SDL_PROP_DISPLAY_WINDOWS_HMONITOR_POINTER,
+      nullptr));
   MONITORINFOEXW info{};
   info.cbSize = sizeof(info);
   if (!monitor || !GetMonitorInfoW(monitor, &info))
@@ -241,15 +244,14 @@ void PhDisplay::assignLabels(std::vector<PhDisplayInfo> &displays) {
     // "DisplayPort 1". Then where it sits on the desktop, which no two share.
     const bool connectorTells =
         !display.portLabel.empty() &&
-        std::count_if(displays.begin(), displays.end(),
-                      [&](const PhDisplayInfo &other) {
-                        return sameName(other) &&
-                               other.portLabel == display.portLabel;
-                      }) == 1;
+        std::count_if(
+            displays.begin(), displays.end(), [&](const PhDisplayInfo &other) {
+              return sameName(other) && other.portLabel == display.portLabel;
+            }) == 1;
     display.label = display.name + " (" +
                     (connectorTells ? display.portLabel
-                                    : "at " + std::to_string(display.x) +
-                                          ", " + std::to_string(display.y)) +
+                                    : "at " + std::to_string(display.x) + ", " +
+                                          std::to_string(display.y)) +
                     ")";
   }
 }

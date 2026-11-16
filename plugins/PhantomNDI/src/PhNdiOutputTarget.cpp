@@ -1,15 +1,17 @@
 #include "PhNdiOutputTarget.hpp"
-#include "PhNdiRuntime.hpp" // pulls in the SDK headers with their prerequisites
-#include <PhAudioBus.hpp>
+
 #include <PhEngine.hpp>
-#include <PhFrameStamp.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhGpuTexture.hpp>
-#include <PhLog.hpp>
-#include <PhOutputSender.hpp>
-#include <PhSensors.hpp>
+#include <audio/device/PhAudioBus.hpp>
+#include <core/PhFrameStamp.hpp>
+#include <core/PhLog.hpp>
+#include <device/sensor/PhSensors.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
+#include <output/PhOutputSender.hpp>
+#include "PhNdiRuntime.hpp" // pulls in the SDK headers with their prerequisites
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>

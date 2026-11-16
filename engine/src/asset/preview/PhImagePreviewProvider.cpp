@@ -1,8 +1,9 @@
-#include "PhImagePreviewProvider.hpp"
-#include "PhImage.hpp"
-#include "PhImageTextureResource.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
+#include "asset/preview/PhImagePreviewProvider.hpp"
+
+#include "core/PhImage.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "resource/texture/PhImageTextureResource.hpp"
 
 std::shared_ptr<PhImage>
 PhImagePreviewProvider::generate(const PhAsset &asset,

@@ -1,4 +1,5 @@
-#include "PhTwoBoneIk.hpp"
+#include "kinematics/PhTwoBoneIk.hpp"
+
 #include <algorithm>
 #include <cmath>
 

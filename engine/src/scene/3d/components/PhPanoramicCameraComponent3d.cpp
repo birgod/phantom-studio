@@ -1,8 +1,10 @@
-#include "PhPanoramicCameraComponent3d.hpp"
-#include "PhNode3d.hpp"
-#include "PhPrimitiveBatch.hpp"
-#include "PhReflection.hpp"
-#include "PhRenderTextureResource.hpp"
+#include "scene/3d/components/PhPanoramicCameraComponent3d.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "render/PhPrimitiveBatch.hpp"
+#include "resource/texture/PhRenderTextureResource.hpp"
+#include "scene/3d/PhNode3d.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>

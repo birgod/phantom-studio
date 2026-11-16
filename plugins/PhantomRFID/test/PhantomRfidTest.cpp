@@ -1,19 +1,21 @@
+#include <device/rfid/PhRfidAccess.hpp>
+#include <reflection/PhTypeChain.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/PhGraphScene.hpp>
+#include <scene/graph/nodes/device/PhRfidReadNode.hpp>
 #include "PhPort100Reader.hpp"
 #include "PhRfidChipDevices.hpp"
 #include "PhRfidChipProvider.hpp"
-#include <PhGraphPort.hpp>
-#include <PhGraphScene.hpp>
-#include <PhRfidAccess.hpp>
-#include <PhRfidReadNode.hpp>
-#include <PhTypeChain.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
-#include <gtest/gtest.h>
 #include <string>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 // Unlike a PC/SC reader, a Port-100 has to be recognised and driven by this
 // plugin, so what is worth testing is exactly that: whether the chip answers.

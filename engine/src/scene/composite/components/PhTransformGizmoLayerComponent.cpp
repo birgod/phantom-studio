@@ -1,14 +1,16 @@
-#include "PhTransformGizmoLayerComponent.hpp"
-#include "PhCanvasLayerComponent.hpp"
-#include "PhCommandServer.hpp"
+#include "scene/composite/components/PhTransformGizmoLayerComponent.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhLayer.hpp"
-#include "PhLayerSnapLines.hpp"
-#include "PhPrimitiveBatch.hpp"
-#include "PhReflectionArchive.hpp"
-#include "PhSceneComposite.hpp"
-#include "PhSetPropertyCommand.hpp"
+#include "command/PhCommandServer.hpp"
+#include "command/property/PhSetPropertyCommand.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "render/PhPrimitiveBatch.hpp"
+#include "scene/composite/PhLayer.hpp"
+#include "scene/composite/PhLayerSnapLines.hpp"
+#include "scene/composite/PhSceneComposite.hpp"
+#include "scene/composite/components/PhCanvasLayerComponent.hpp"
+#include "serialization/PhReflectionArchive.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>

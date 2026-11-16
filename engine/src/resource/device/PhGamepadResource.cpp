@@ -1,8 +1,10 @@
-#include "PhGamepadResource.hpp"
+#include "resource/device/PhGamepadResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhInputServer.hpp"
-#include "PhReflection.hpp"
+#include "core/PhFrameStamp.hpp"
+#include "input/PhInputServer.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <cctype>

@@ -1,11 +1,12 @@
 #pragma once
 
-#include "PhAABB.hpp"
-#include "PhApi.hpp"
-#include "PhByteArray.hpp"
-#include "PhMesh3d.hpp"
-#include "PhMeshProjection.hpp"
-#include "PhResource.hpp"
+#include "core/PhByteArray.hpp"
+#include "core/PhMesh3d.hpp"
+#include "math/PhAABB.hpp"
+#include "reflection/PhApi.hpp"
+#include "render/PhMeshProjection.hpp"
+#include "resource/PhResource.hpp"
+
 #include <memory>
 #include <vector>
 

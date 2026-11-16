@@ -1,7 +1,9 @@
-#include "PhObjectTracking.hpp"
-#include "PhAssignment.hpp"
-#include "PhCalibrationSolve.hpp"
-#include "PhImage.hpp"
+#include "cv/PhObjectTracking.hpp"
+
+#include "calibration/PhCalibrationSolve.hpp"
+#include "core/PhImage.hpp"
+#include "math/PhAssignment.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -621,9 +623,8 @@ bool maskHolds(const PhTrackingZone &zone, const PhVector2f &spot) {
   const int x = std::clamp(static_cast<int>(spot.x() * mask->width()), 0,
                            mask->width() - 1);
   // The picture's top is the far end.
-  const int y = std::clamp(
-      static_cast<int>((1.0f - spot.y()) * mask->height()), 0,
-      mask->height() - 1);
+  const int y = std::clamp(static_cast<int>((1.0f - spot.y()) * mask->height()),
+                           0, mask->height() - 1);
   return mask->data()[(static_cast<size_t>(y) * mask->width() + x) * 4] >= 128;
 }
 
@@ -653,8 +654,8 @@ bool phZoneHolds(const PhTrackingZone &zone, const PhVector3f &point,
   return !zone.mask || maskHolds(zone, phZoneSpot(zone, point));
 }
 
-bool phZonesKeep(std::span<const PhTrackingZone> zones,
-                 const PhVector3f &point, bool withHeight) {
+bool phZonesKeep(std::span<const PhTrackingZone> zones, const PhVector3f &point,
+                 bool withHeight) {
   bool anyInclude = false;
   bool included = false;
   for (const PhTrackingZone &zone : zones) {
@@ -713,8 +714,7 @@ std::vector<PhVector2f> phZoneOutline(const PhTrackingZone &zone) {
   for (int i = 0; i <= kSteps; ++i)
     outline.push_back(at(zone.radius, zone.fromAngle + span * i / kSteps));
   for (int i = kSteps; i >= 0; --i)
-    outline.push_back(
-        at(zone.innerRadius, zone.fromAngle + span * i / kSteps));
+    outline.push_back(at(zone.innerRadius, zone.fromAngle + span * i / kSteps));
   outline.push_back(outline.front());
   return outline;
 }

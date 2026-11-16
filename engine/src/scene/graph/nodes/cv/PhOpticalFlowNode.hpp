@@ -1,11 +1,12 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhAsyncGraphNode.hpp"
-#include "PhGraphNode.hpp"
-#include "PhOpticalFlow.hpp"
-#include "PhOpticalFlowProvider.hpp"
-#include "PhRef.hpp"
+#include "core/PhRef.hpp"
+#include "cv/PhOpticalFlow.hpp"
+#include "cv/PhOpticalFlowProvider.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhAsyncGraphNode.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+
 #include <memory>
 
 class PhResource;

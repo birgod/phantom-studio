@@ -1,5 +1,6 @@
-#include "PhScriptDomain.hpp"
-#include "PhReflection.hpp"
+#include "scripting/PhScriptDomain.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PhScriptModuleResult
 PhScriptModuleResult::ok(std::string moduleId,

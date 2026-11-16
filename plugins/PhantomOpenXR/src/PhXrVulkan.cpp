@@ -1,5 +1,7 @@
 #include "PhXrVulkan.hpp"
-#include <PhGpuDevice.hpp>
+
+#include <gpu/PhGpuDevice.hpp>
+
 #include <algorithm>
 #include <cstring>
 #include <format>

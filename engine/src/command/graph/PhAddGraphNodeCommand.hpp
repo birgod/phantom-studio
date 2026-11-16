@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhCommand.hpp"
-#include "PhGraphNode.hpp"
-#include "PhGraphScene.hpp"
-#include "PhRef.hpp"
+#include "command/PhCommand.hpp"
+#include "core/PhRef.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+#include "scene/graph/PhGraphScene.hpp"
+
 #include <memory>
 #include <string>
 #include <utility>

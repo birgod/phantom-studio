@@ -1,14 +1,16 @@
-#include <PhBlockCompression.hpp>
 #include <PhEngine.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhGpuTexture.hpp>
-#include <PhImage.hpp>
-#include <PhTextureResource.hpp>
+#include <core/PhBlockCompression.hpp>
+#include <core/PhImage.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
+#include <resource/texture/PhTextureResource.hpp>
+
 #include <cstring>
-#include <gtest/gtest.h>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // Block-compressed frames (HAP) reach the GPU by one of three routes, and which
 // one runs is invisible from the outside -- the caller always ends up with a

@@ -1,15 +1,16 @@
 #pragma once
 
-#include "PhAABB.hpp"
-#include "PhApi.hpp"
-#include "PhColor.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhLighting3d.hpp"
-#include "PhMatrix.hpp"
-#include "PhNodeComponent.hpp"
-#include "PhShadingMode.hpp"
-#include "PhTransform.hpp"
-#include "PhVector.hpp"
+#include "core/PhColor.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "math/PhAABB.hpp"
+#include "math/PhMatrix.hpp"
+#include "math/PhTransform.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+#include "render/PhLighting3d.hpp"
+#include "render/PhShadingMode.hpp"
+#include "scene/PhNodeComponent.hpp"
+
 #include <memory>
 #include <span>
 #include <vector>

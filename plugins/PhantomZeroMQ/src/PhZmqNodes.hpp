@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhGraphNode.hpp"
+#include "scene/graph/PhGraphNode.hpp"
 #include "PhZmq.hpp"
+
 #include <cstdint>
 #include <string>
 

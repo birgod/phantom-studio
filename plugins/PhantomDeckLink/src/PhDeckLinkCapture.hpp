@@ -1,8 +1,9 @@
 #pragma once
 
+#include <media/PhMediaSource.hpp>
+#include <video/PhVideoFrame.hpp>
 #include "PhDeckLinkApi.hpp"
-#include <PhMediaSource.hpp>
-#include <PhVideoFrame.hpp>
+
 #include <memory>
 
 // One DeckLink input being captured: the capture core, not a resource.

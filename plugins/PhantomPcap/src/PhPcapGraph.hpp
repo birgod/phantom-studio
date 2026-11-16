@@ -1,7 +1,8 @@
 #pragma once
 
-#include <PhGraphNode.hpp>
-#include <PhGraphPort.hpp>
+#include <scene/graph/PhGraphNode.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+
 #include <cstdint>
 
 // Whether the exec pin has pulsed since `last`.

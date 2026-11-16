@@ -1,19 +1,22 @@
 #include "PhKimodoRuntime.hpp"
+
+#include <os/PhFilePath.hpp>
+#include <os/PhThread.hpp>
+#include <settings/PhSettingsServer.hpp>
 #include "PhKimodoSettings.hpp"
-#include <PhFilePath.hpp>
-#include <PhSettingsServer.hpp>
-#include <PhThread.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
-#include <kimodo/kimodo_capi.h>
 #include <map>
 #include <mutex>
 #include <sstream>
 #include <system_error>
+
+#include <kimodo/kimodo_capi.h>
 
 namespace {
 

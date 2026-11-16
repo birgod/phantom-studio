@@ -1,4 +1,5 @@
-#include "PhSpriteMaterial2d.hpp"
+#include "render/PhSpriteMaterial2d.hpp"
+
 #include <cstring>
 
 namespace {

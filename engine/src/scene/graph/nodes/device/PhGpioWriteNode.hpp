@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhPinNode.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/nodes/device/PhPinNode.hpp"
+
 #include <memory>
 
 // Output node: drives a single GPIO line of a pin header device. The boolean

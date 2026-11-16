@@ -1,14 +1,16 @@
 #include "PhPcapRecorder.hpp"
+
+#include <PhEngine.hpp>
+#include <core/PhLog.hpp>
+#include <network/PhEndpoint.hpp>
+#include <network/PhIpAddress.hpp>
+#include <network/PhNetworkServer.hpp>
+#include <os/PhFilePath.hpp>
 #include "PhPcapApi.hpp"
 #include "PhPcapRewriter.hpp"
 #include "PhPcapUdpFrame.hpp"
 #include "PhPcapWriter.hpp"
-#include <PhEndpoint.hpp>
-#include <PhEngine.hpp>
-#include <PhFilePath.hpp>
-#include <PhIpAddress.hpp>
-#include <PhLog.hpp>
-#include <PhNetworkServer.hpp>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -17,11 +19,12 @@
 #include <filesystem>
 #include <format>
 #include <mutex>
-#include <pcap/dlt.h>
 #include <set>
 #include <stop_token>
 #include <thread>
 #include <vector>
+
+#include <pcap/dlt.h>
 
 #ifndef _WIN32
 #include <arpa/inet.h>

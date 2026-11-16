@@ -1,6 +1,8 @@
-#include "PhSineNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/math/PhSineNode.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <cmath>
 
 struct PhSineNode::Impl {

@@ -1,7 +1,9 @@
 #include "PhAsioBackend.hpp"
+
+#include <core/PhLog.hpp>
 #include "PhAsioHost.hpp"
 #include "PhAsioStream.hpp"
-#include <PhLog.hpp>
+
 #include <algorithm>
 
 namespace {

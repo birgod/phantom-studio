@@ -1,8 +1,9 @@
-#include "PhTypeChain.hpp"
+#include "reflection/PhTypeChain.hpp"
 
-#include "PhBaseClassInfo.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
+#include "reflection/PhBaseClassInfo.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+
 #include <deque>
 #include <unordered_set>
 

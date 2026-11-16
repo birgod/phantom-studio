@@ -1,7 +1,8 @@
 #pragma once
 
+#include <network/PhIpAddress.hpp>
 #include "PhPcapFrame.hpp"
-#include <PhIpAddress.hpp>
+
 #include <array>
 #include <cstdint>
 #include <map>

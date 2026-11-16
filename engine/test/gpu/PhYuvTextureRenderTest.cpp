@@ -1,16 +1,18 @@
 #include <PhEngine.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhGpuTexture.hpp>
-#include <PhImage.hpp>
-#include <PhImageOps.hpp>
-#include <PhTextureResource.hpp>
-#include <PhYuvConversion.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhImageOps.hpp>
+#include <core/PhYuvConversion.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
+#include <resource/texture/PhTextureResource.hpp>
+
 #include <algorithm>
 #include <cmath>
-#include <gtest/gtest.h>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // Decoded video reaches the GPU as NV12 and is turned into RGB there, with the
 // matrix and range the stream declares. These encode known colours the way an
@@ -73,7 +75,7 @@ PhImage solidNv12(int width, int height, const Rgb &rgb,
 
 // Saturated primaries are where matrices disagree most; the mixed ones catch
 // a swapped chroma pair.
-const Rgb kColours[] = {{255, 0, 0},   {0, 255, 0},    {0, 0, 255},
+const Rgb kColours[] = {{255, 0, 0},    {0, 255, 0},    {0, 0, 255},
                         {200, 100, 50}, {50, 150, 200}, {128, 128, 128}};
 
 const PhYuvEncoding kEncodings[] = {{PhYuvMatrix::BT709, false},

@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhDeviceService.hpp"
-#include "PhRfid.hpp"
+#include "device/PhDeviceService.hpp"
+#include "device/rfid/PhRfid.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <functional>
 #include <string>
 
@@ -19,7 +20,8 @@ class PH_API PhRfidAccess : public PhDeviceService {
 public:
   static constexpr const char *kKind = "rfidAccess";
 
-  explicit PhRfidAccess(std::string name) : PhDeviceService(kKind, std::move(name)) {}
+  explicit PhRfidAccess(std::string name)
+      : PhDeviceService(kKind, std::move(name)) {}
 
   // The tag in the field, when there is one. Safe from any thread.
   virtual bool currentTag(PhRfidTag &tag) const = 0;

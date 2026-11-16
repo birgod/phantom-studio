@@ -1,7 +1,8 @@
-#include "PhValueNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhMath.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/math/PhValueNode.hpp"
+
+#include "math/PhMath.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhValueNode::Impl {
   double value = 0.0;

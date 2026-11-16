@@ -1,12 +1,14 @@
 #include "PhVoicevoxCoreRuntime.hpp"
+
+#include <core/PhLog.hpp>
+#include <os/PhThread.hpp>
+#include <resource/ai/PhAiModelResource.hpp>
+#include <settings/PhSettingsServer.hpp>
 #include "PhVoicevoxCore.hpp"
 #include "PhVoicevoxQuery.hpp"
 #include "PhVoicevoxSettings.hpp"
 #include "PhVoicevoxStream.hpp"
-#include <PhAiModelResource.hpp>
-#include <PhLog.hpp>
-#include <PhSettingsServer.hpp>
-#include <PhThread.hpp>
+
 #include <algorithm>
 #include <charconv>
 #include <chrono>
@@ -15,6 +17,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+
 #include <voicevox_core.h>
 
 namespace fs = std::filesystem;

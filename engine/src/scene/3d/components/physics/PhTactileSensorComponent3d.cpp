@@ -1,5 +1,6 @@
-#include "PhTactileSensorComponent3d.hpp"
-#include "PhReflection.hpp"
+#include "scene/3d/components/physics/PhTactileSensorComponent3d.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 struct PhTactileSensorComponent3d::Impl {
   std::vector<PhVector3f> positions;

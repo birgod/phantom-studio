@@ -1,8 +1,9 @@
 #include "PhOpenAIPlugin.hpp"
-#include "PhOpenAIProvider.hpp"
-#include <PhAiServer.hpp>
+
 #include <PhEngine.hpp>
-#include <PhReflection.hpp>
+#include <ai/PhAiServer.hpp>
+#include <reflection/PhReflection.hpp>
+#include "PhOpenAIProvider.hpp"
 
 struct PhOpenAIPlugin::Impl {
   bool initialized = false;

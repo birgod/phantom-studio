@@ -1,23 +1,23 @@
-#include "PhAssetBrowserModel.hpp"
-#include "PhAssetTreeModel.hpp"
-#include "PhEditorSessionBackend.hpp"
-
-#include <PhAsset.hpp>
-#include <PhAssetServer.hpp>
-#include <PhAssetTypeDesc.hpp>
-#include <PhDropServer.hpp>
+#include "asset/PhAssetBrowserModel.hpp"
+#include "asset/PhAssetTreeModel.hpp"
+#include "common/PhEditorSessionBackend.hpp"
 #include <PhEngine.hpp>
-#include <PhNode3d.hpp>
-#include <PhResourceServer.hpp>
-#include <QTemporaryDir>
-#include <gtest/gtest.h>
+#include <asset/PhAsset.hpp>
+#include <asset/PhAssetServer.hpp>
+#include <asset/PhAssetTypeDesc.hpp>
+#include <resource/PhResourceServer.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/PhDropServer.hpp>
 
+#include <QTemporaryDir>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <set>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // What the "New Asset" menu calls things.
 //

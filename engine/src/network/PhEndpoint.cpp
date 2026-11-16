@@ -1,4 +1,4 @@
-#include "PhEndpoint.hpp"
+#include "network/PhEndpoint.hpp"
 
 std::string PhEndpoint::toString() const {
   if (_address.family() == PhIpAddress::Family::IPv6) {

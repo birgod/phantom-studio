@@ -1,22 +1,22 @@
 #pragma once
 
-#include <PhApi.hpp>
+#include <core/PhByteArray.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhTextureSampling.hpp>
+#include <math/PhMatrix.hpp>
+#include <math/PhQuaternion.hpp>
+#include <math/PhVector.hpp>
+#include <reflection/PhApi.hpp>
+#include <reflection/PhVariant.hpp>
 
-#include <Eigen/Dense>
-
-#include <PhByteArray.hpp>
-#include <PhColor.hpp>
-#include <PhMatrix.hpp>
-#include <PhQuaternion.hpp>
-#include <PhTextureSampling.hpp>
-#include <PhVariant.hpp>
-#include <PhVector.hpp>
 #include <array>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+#include <Eigen/Dense>
 
 // Codec specific, except for what a caller may know about a file that the file
 // itself does not say. A format that states its axes and unit (glTF, FBX,

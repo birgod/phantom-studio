@@ -1,5 +1,6 @@
-#include "PhMaterial3dResource.hpp"
-#include "PhReflection.hpp"
+#include "resource/3d/PhMaterial3dResource.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 struct PhMaterial3dResource::Impl {
   BlendMode blendMode = BlendMode::Opaque;

@@ -1,9 +1,11 @@
 #include "PhDeckLinkInputResource.hpp"
+
+#include <core/PhImage.hpp>
+#include <media/PhMediaService.hpp>
+#include <reflection/PhReflection.hpp>
 #include "PhDeckLinkCapture.hpp"
 #include "PhDeckLinkCaptures.hpp"
-#include <PhImage.hpp>
-#include <PhMediaService.hpp>
-#include <PhReflection.hpp>
+
 #include <chrono>
 
 namespace {

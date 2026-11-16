@@ -1,12 +1,14 @@
+#include <core/PhImage.hpp>
+#include <core/PhImageOps.hpp>
+#include <cv/PhFaceAnalysis.hpp>
+#include <cv/PhFaceTracking.hpp>
 #include "PhDlibFaces.hpp"
 #include "PhDlibModelResource.hpp"
-#include <PhFaceAnalysis.hpp>
-#include <PhFaceTracking.hpp>
-#include <PhImage.hpp>
-#include <PhImageOps.hpp>
+
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+
 #include <gtest/gtest.h>
 
 // With real models and pictures when they are given:

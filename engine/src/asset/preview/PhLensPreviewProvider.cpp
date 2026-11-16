@@ -1,10 +1,12 @@
-#include "PhLensPreviewProvider.hpp"
-#include "PhAssetServer.hpp"
+#include "asset/preview/PhLensPreviewProvider.hpp"
+
 #include "PhEngine.hpp"
-#include "PhImage.hpp"
-#include "PhImagePainter.hpp"
-#include "PhLensResource.hpp"
-#include "PhResourceServer.hpp"
+#include "asset/PhAssetServer.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhImagePainter.hpp"
+#include "resource/PhResourceServer.hpp"
+#include "resource/calibration/PhLensResource.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>

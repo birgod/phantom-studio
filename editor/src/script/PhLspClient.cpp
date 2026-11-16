@@ -1,8 +1,8 @@
-#include "PhLspClient.hpp"
-#include "PhLspTransport.hpp"
+#include "script/PhLspClient.hpp"
 
-#include <PhJsonRpcPeer.hpp>
-#include <PhLog.hpp>
+#include "script/PhLspTransport.hpp"
+#include <core/PhLog.hpp>
+#include <network/PhJsonRpcPeer.hpp>
 
 #include <QFileInfo>
 #include <QProcess>

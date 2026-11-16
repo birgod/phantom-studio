@@ -1,6 +1,7 @@
 #include "PhFeetechPlugin.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhFeetechBusResource.hpp"
-#include <PhReflection.hpp>
 
 bool PhFeetechPlugin::initialize() {
   if (_initialized)

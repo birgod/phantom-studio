@@ -1,10 +1,12 @@
 #include "PhFakeEdsdk.hpp"
-#include <EDSDK.h>
+
 #include <algorithm>
 #include <cstring>
 #include <deque>
 #include <mutex>
 #include <thread>
+
+#include <EDSDK.h>
 
 struct __EdsObject {
   enum Kind { List, Camera, Item, Stream, EvfImage } kind;

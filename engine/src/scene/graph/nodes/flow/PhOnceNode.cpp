@@ -1,6 +1,7 @@
-#include "PhOnceNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/flow/PhOnceNode.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhOnceNode::Impl {
   uint64_t lastInputRevision = 0;

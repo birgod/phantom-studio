@@ -1,28 +1,31 @@
-#include "PhSerializer.hpp"
-#include "PhArchive.hpp"
-#include "PhArchiveFile.hpp"
-#include "PhAsset.hpp"
-#include "PhAssetServer.hpp"
-#include "PhCameraComponent3d.hpp"
-#include "PhFile.hpp"
-#include "PhMesh3dResource.hpp"
-#include "PhNode3d.hpp"
-#include "PhPbrMaterial3dResource.hpp"
-#include "PhReflection.hpp"
-#include "PhReflectionArchive.hpp"
-#include "PhResourceServer.hpp"
-#include "PhScene3d.hpp"
-#include "PhScene3dArchive.hpp"
-#include "PhSceneContainer3dResource.hpp"
-#include "PhSceneIdRemap.hpp"
-#include "PhTransform.hpp"
-#include "PhTypeRegistry.hpp"
-#include "PhVariant.hpp"
+#include "serialization/PhSerializer.hpp"
+
+#include "asset/PhAsset.hpp"
+#include "asset/PhAssetServer.hpp"
+#include "math/PhTransform.hpp"
+#include "os/PhFile.hpp"
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "reflection/PhVariant.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
+#include "resource/3d/PhPbrMaterial3dResource.hpp"
+#include "resource/3d/PhSceneContainer3dResource.hpp"
+#include "resource/PhResourceServer.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhScene3d.hpp"
+#include "scene/3d/PhScene3dArchive.hpp"
+#include "scene/3d/components/PhCameraComponent3d.hpp"
+#include "scene/PhSceneIdRemap.hpp"
+#include "serialization/PhArchive.hpp"
+#include "serialization/PhArchiveFile.hpp"
+#include "serialization/PhReflectionArchive.hpp"
+
 #include <chrono>
 #include <filesystem>
-#include <gtest/gtest.h>
 #include <map>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

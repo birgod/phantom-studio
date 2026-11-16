@@ -1,10 +1,12 @@
 #include "PhNdiReceiver.hpp"
-#include <PhArrivalClock.hpp>
-#include <PhFrameStamp.hpp>
-#include <PhImage.hpp>
-#include <PhLog.hpp>
-#include <PhThread.hpp>
-#include <PhVideoFramePool.hpp>
+
+#include <core/PhArrivalClock.hpp>
+#include <core/PhFrameStamp.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhLog.hpp>
+#include <os/PhThread.hpp>
+#include <video/PhVideoFramePool.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <mutex>

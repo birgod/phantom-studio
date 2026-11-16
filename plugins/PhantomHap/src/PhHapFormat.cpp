@@ -1,4 +1,5 @@
 #include "PhHapFormat.hpp"
+
 #include <hap.h>
 
 PhPixelFormat phHapTextureFormatToPixelFormat(unsigned int textureFormat) {

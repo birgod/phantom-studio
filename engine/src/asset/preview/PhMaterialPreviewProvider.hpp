@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PhPreviewProvider.hpp"
+#include "asset/preview/PhPreviewProvider.hpp"
 
 // Thumbnails for material assets (PhMaterial3dResource and derived): render
 // the shared, already-loaded resource on a preview sphere. Runs on the main

@@ -1,5 +1,6 @@
-#include "PhInsertNodeCommand.hpp"
-#include "PhSceneNode.hpp"
+#include "command/node/PhInsertNodeCommand.hpp"
+
+#include "scene/PhSceneNode.hpp"
 
 PhInsertNodeCommand::PhInsertNodeCommand(PhSceneNode *parent,
                                          std::unique_ptr<PhSceneNode> node,

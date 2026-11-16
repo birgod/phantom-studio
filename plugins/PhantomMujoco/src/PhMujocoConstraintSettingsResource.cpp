@@ -1,5 +1,7 @@
 #include "PhMujocoConstraintSettingsResource.hpp"
-#include <PhReflection.hpp>
+
+#include <reflection/PhReflection.hpp>
+
 #include <algorithm>
 
 struct PhMujocoConstraintSettingsResource::Impl {

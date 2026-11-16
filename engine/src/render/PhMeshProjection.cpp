@@ -1,6 +1,8 @@
-#include "PhMeshProjection.hpp"
-#include "PhMesh3d.hpp"
-#include "PhReflection.hpp"
+#include "render/PhMeshProjection.hpp"
+
+#include "core/PhMesh3d.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>

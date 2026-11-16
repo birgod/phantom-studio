@@ -1,8 +1,9 @@
 #include "PhVoicevoxPlugin.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhVoicevoxCore.hpp"
 #include "PhVoicevoxCoreRuntime.hpp"
 #include "PhVoicevoxSpeakers.hpp"
-#include <PhReflection.hpp>
 
 struct PhVoicevoxPlugin::Impl {
   bool initialized = false;

@@ -1,32 +1,34 @@
-#include <Ph3dCodec.hpp>
-#include <PhAnimationClipResource.hpp>
-#include <PhAnimationComponent3d.hpp>
-#include <PhAnimationPlayer.hpp>
-#include <PhBase64.hpp>
-#include <PhCodecs.hpp>
-#include <PhExpressionsComponent3d.hpp>
-#include <PhFilePath.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhMeshComponent3d.hpp>
-#include <PhMorphTargetsComponent3d.hpp>
-#include <PhNode3d.hpp>
-#include <PhScene3dArchive.hpp>
-#include <PhSceneContainer3dResource.hpp>
-#include <PhSensorSourceResource.hpp>
-#include <PhSensors.hpp>
-#include <PhSkin3dResource.hpp>
-#include <PhSkinComponent3d.hpp>
+#include <animation/PhAnimationPlayer.hpp>
+#include <codec/3d/Ph3dCodec.hpp>
+#include <codec/PhCodecs.hpp>
+#include <core/PhBase64.hpp>
+#include <device/sensor/PhSensors.hpp>
+#include <os/PhFilePath.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhSceneContainer3dResource.hpp>
+#include <resource/3d/PhSkin3dResource.hpp>
+#include <resource/animation/PhAnimationClipResource.hpp>
+#include <resource/device/PhSensorSourceResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3dArchive.hpp>
+#include <scene/3d/components/PhAnimationComponent3d.hpp>
+#include <scene/3d/components/PhExpressionsComponent3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMorphTargetsComponent3d.hpp>
+#include <scene/3d/components/PhSkinComponent3d.hpp>
+
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
-#include <gtest/gtest.h>
 #include <map>
 #include <memory>
 #include <numbers>
 #include <string>
+
+#include <gtest/gtest.h>
 
 // A skinned, animated glTF from the file to a mesh that bends: the codec keeps
 // the hierarchy, the container makes a skin and a clip that name joints by

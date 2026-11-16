@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhComponent3d.hpp"
-#include "PhPhysicsSettingsResource.hpp"
-#include "PhPhysicsTypes.hpp"
-#include "PhRef.hpp"
+#include "core/PhRef.hpp"
+#include "physics/PhPhysicsTypes.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/3d/PhPhysicsSettingsResource.hpp"
+#include "scene/3d/PhComponent3d.hpp"
+
 #include <memory>
 
 class PhJointComponent3d;

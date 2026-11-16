@@ -1,6 +1,8 @@
-#include "PhPhysicsServer.hpp"
-#include "PhProvided.hpp"
-#include "PhReflection.hpp"
+#include "physics/PhPhysicsServer.hpp"
+
+#include "core/PhProvided.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <mutex>
 #include <unordered_map>

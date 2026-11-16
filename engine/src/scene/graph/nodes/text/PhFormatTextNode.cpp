@@ -1,6 +1,8 @@
-#include "PhFormatTextNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/text/PhFormatTextNode.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <cmath>
 #include <cstdio>
 #include <format>
@@ -24,10 +26,9 @@ std::string textOf(const PhVariant &value) {
 
 } // namespace
 
-std::string
-phFormatText(const std::string &pattern,
-             const std::function<bool(const std::string &, std::string &)>
-                 &values) {
+std::string phFormatText(
+    const std::string &pattern,
+    const std::function<bool(const std::string &, std::string &)> &values) {
   std::string out;
   for (size_t i = 0; i < pattern.size(); ++i) {
     const char c = pattern[i];
@@ -84,9 +85,7 @@ PhFormatTextNode::PhFormatTextNode() : _impl(std::make_unique<Impl>()) {
 
 PhFormatTextNode::~PhFormatTextNode() = default;
 
-const std::string &PhFormatTextNode::getFormat() const {
-  return _impl->format;
-}
+const std::string &PhFormatTextNode::getFormat() const { return _impl->format; }
 void PhFormatTextNode::setFormat(const std::string &format) {
   if (_impl->format == format)
     return;

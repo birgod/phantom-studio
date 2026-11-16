@@ -1,8 +1,9 @@
-#include "PhRfidAccessNode.hpp"
-#include "PhLog.hpp"
-#include "PhReflection.hpp"
-#include "PhRfidAccess.hpp"
-#include "PhSensorSourceResource.hpp"
+#include "scene/graph/nodes/device/PhRfidAccessNode.hpp"
+
+#include "core/PhLog.hpp"
+#include "device/rfid/PhRfidAccess.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/device/PhSensorSourceResource.hpp"
 
 struct PhRfidAccessNode::Impl {
   PhRef<PhSensorSourceResource> device;

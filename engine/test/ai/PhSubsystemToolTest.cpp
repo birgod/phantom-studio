@@ -1,23 +1,25 @@
-#include "PhCommandServer.hpp"
 #include "PhEngine.hpp"
-#include "PhGraphPort.hpp"
-#include "PhGraphScene.hpp"
-#include "PhImage.hpp"
-#include "PhMesh3dResource.hpp"
-#include "PhMeta.hpp"
-#include "PhNode3d.hpp"
-#include "PhObject.hpp"
-#include "PhObjectRegistry.hpp"
-#include "PhPrimitiveMesh3d.hpp"
-#include "PhPrimitiveMeshResources.hpp"
-#include "PhReflection.hpp"
-#include "PhScene3d.hpp"
-#include "PhSceneServer.hpp"
-#include "PhTensor.hpp"
-#include "PhToolCatalog.hpp"
-#include <gtest/gtest.h>
+#include "ai/PhToolCatalog.hpp"
+#include "command/PhCommandServer.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhObject.hpp"
+#include "core/PhObjectRegistry.hpp"
+#include "core/PhPrimitiveMesh3d.hpp"
+#include "core/PhTensor.hpp"
+#include "reflection/PhMeta.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
+#include "resource/3d/PhPrimitiveMeshResources.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhScene3d.hpp"
+#include "scene/PhSceneServer.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphScene.hpp"
+
 #include <memory>
 #include <string>
+
+#include <gtest/gtest.h>
 
 // What the engine knows -- its scenes, its undo history, a mesh's size -- is
 // reached through the generic tools by naming a subsystem or an object, not

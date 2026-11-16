@@ -1,8 +1,8 @@
 #include "PhCSharpProject.hpp"
 
-#include <PhFile.hpp>
-#include <PhLog.hpp>
-#include <PhProcess.hpp>
+#include <core/PhLog.hpp>
+#include <os/PhFile.hpp>
+#include <os/PhProcess.hpp>
 
 #include <algorithm>
 #include <cstdlib>

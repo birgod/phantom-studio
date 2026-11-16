@@ -1,8 +1,10 @@
 #include "PhSyphonTextureResource.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhSyphonReceiver.hpp"
 #include "PhSyphonServers.hpp"
 #include "PhSyphonSurface.hpp"
-#include <PhReflection.hpp>
+
 #include <mutex>
 
 struct PhSyphonTextureResource::Impl {

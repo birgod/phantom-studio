@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhSignalGraphNode.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhSignalGraphNode.hpp"
 
 // What the rest of the engine is playing, entering the patch: adc~ for the
 // internal mix rather than a microphone.

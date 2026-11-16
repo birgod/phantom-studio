@@ -1,15 +1,18 @@
-#include "PhBinaryFormat.hpp"
-#include "PhEncodePointCloudNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhPackBinaryNode.hpp"
-#include "PhPointCloud.hpp"
-#include "PhSensorRecording.hpp"
-#include "PhTensor.hpp"
-#include "PhTrackedObjects.hpp"
+#include "network/PhBinaryFormat.hpp"
+
+#include "core/PhPointCloud.hpp"
+#include "core/PhTensor.hpp"
+#include "device/sensor/PhSensorRecording.hpp"
+#include "device/sensor/PhTrackedObjects.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/nodes/network/PhEncodePointCloudNode.hpp"
+#include "scene/graph/nodes/network/PhPackBinaryNode.hpp"
+
 #include <cstring>
-#include <gtest/gtest.h>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

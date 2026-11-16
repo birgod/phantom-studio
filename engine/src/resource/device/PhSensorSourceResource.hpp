@@ -1,12 +1,13 @@
 #pragma once
 
-#include "PhActuator.hpp"
-#include "PhApi.hpp"
-#include "PhDeviceService.hpp"
-#include "PhDiagnostic.hpp"
-#include "PhResource.hpp"
-#include "PhSensors.hpp"
-#include "PhThread.hpp"
+#include "core/PhDiagnostic.hpp"
+#include "device/PhDeviceService.hpp"
+#include "device/actuator/PhActuator.hpp"
+#include "device/sensor/PhSensors.hpp"
+#include "os/PhThread.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/PhResource.hpp"
+
 #include <chrono>
 #include <functional>
 #include <memory>

@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhAiModelResource.hpp>
+#include <resource/ai/PhAiModelResource.hpp>
+
 #include <string>
 
 // What a .bin is, read from its first bytes: its name says nothing (a copy

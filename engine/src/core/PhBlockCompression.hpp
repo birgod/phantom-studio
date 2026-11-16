@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhImage.hpp"
+#include "core/PhImage.hpp"
+#include "reflection/PhApi.hpp"
 
 // CPU decompression of the 4x4 block formats, for GPUs that cannot sample them.
 // Desktop GPUs carry BC; plenty of embedded ones (Mali, VideoCore) do not, and

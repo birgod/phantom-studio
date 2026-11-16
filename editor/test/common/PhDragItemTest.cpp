@@ -1,7 +1,8 @@
-#include "PhDragItem.hpp"
+#include "common/PhDragItem.hpp"
+
+#include <vector>
 
 #include <gtest/gtest.h>
-#include <vector>
 
 // A drag carries one item or a selection's several; targets that make things
 // take them all, and a slot that holds one value takes the first.

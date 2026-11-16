@@ -1,15 +1,18 @@
-#include "PhVisionNode.hpp"
-#include "PhAiProvider.hpp"
-#include "PhAiTypes.hpp"
-#include "PhChatModelNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhGraphScene.hpp"
-#include "PhImage.hpp"
-#include "PhVariant.hpp"
-#include <gtest/gtest.h>
+#include "scene/graph/nodes/ai/PhVisionNode.hpp"
+
+#include "ai/PhAiProvider.hpp"
+#include "ai/PhAiTypes.hpp"
+#include "core/PhImage.hpp"
+#include "reflection/PhVariant.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphScene.hpp"
+#include "scene/graph/nodes/ai/PhChatModelNode.hpp"
+
 #include <memory>
 #include <string>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 

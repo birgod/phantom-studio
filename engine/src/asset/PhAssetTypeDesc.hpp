@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhAsset.hpp"
-#include <PhApi.hpp>
+#include "asset/PhAsset.hpp"
+#include <reflection/PhApi.hpp>
+
 #include <string>
 #include <string_view>
 #include <vector>

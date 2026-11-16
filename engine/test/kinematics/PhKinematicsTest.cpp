@@ -1,24 +1,26 @@
-#include "PhCreateIkTargetCommand.hpp"
 #include "PhEngine.hpp"
-#include "PhForwardKinematicsNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhInverseKinematicsComponent3d.hpp"
-#include "PhInverseKinematicsNode.hpp"
-#include "PhJointComponent3d.hpp"
-#include "PhKinematicModel.hpp"
-#include "PhKinematics3d.hpp"
-#include "PhKinematicsServer.hpp"
-#include "PhLookAtComponent3d.hpp"
-#include "PhNode3d.hpp"
-#include "PhReflectedCommand.hpp"
-#include "PhTensor.hpp"
-#include "PhTwoBoneIkComponent3d.hpp"
-#include "PhVariant.hpp"
+#include "command/PhReflectedCommand.hpp"
+#include "command/kinematics/PhCreateIkTargetCommand.hpp"
+#include "core/PhTensor.hpp"
+#include "kinematics/PhKinematicModel.hpp"
+#include "kinematics/PhKinematicsServer.hpp"
+#include "reflection/PhVariant.hpp"
+#include "scene/3d/PhKinematics3d.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/components/PhInverseKinematicsComponent3d.hpp"
+#include "scene/3d/components/PhLookAtComponent3d.hpp"
+#include "scene/3d/components/PhTwoBoneIkComponent3d.hpp"
+#include "scene/3d/components/physics/PhJointComponent3d.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/nodes/kinematics/PhForwardKinematicsNode.hpp"
+#include "scene/graph/nodes/kinematics/PhInverseKinematicsNode.hpp"
+
 #include <cmath>
-#include <gtest/gtest.h>
 #include <numbers>
 #include <random>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 

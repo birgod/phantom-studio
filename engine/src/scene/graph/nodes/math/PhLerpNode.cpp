@@ -1,6 +1,7 @@
-#include "PhLerpNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/math/PhLerpNode.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 PhLerpNode::PhLerpNode() {
   setName("Lerp");

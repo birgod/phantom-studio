@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhPointCloud.hpp>
+#include <core/PhPointCloud.hpp>
+
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
 

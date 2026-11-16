@@ -1,7 +1,8 @@
 #include "PhFreeDPlugin.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhFreeDReceiverResource.hpp"
 #include "PhFreeDSenderComponent3d.hpp"
-#include <PhReflection.hpp>
 
 bool PhFreeDPlugin::initialize() {
   if (_initialized)

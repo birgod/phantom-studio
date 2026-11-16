@@ -1,8 +1,8 @@
-#include <PhGraphPort.hpp>
-#include <PhImage.hpp>
-#include <PhNode3d.hpp>
-#include <PhQuaternion.hpp>
-#include <PhRange.hpp>
+#include <core/PhImage.hpp>
+#include <device/range/PhRange.hpp>
+#include <math/PhQuaternion.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/graph/PhGraphPort.hpp>
 #include <PhRosBackend.hpp>
 #include <PhRosConvert.hpp>
 #include <PhRosDeviceResource.hpp>
@@ -11,13 +11,15 @@
 #include <PhRosTfComponent3d.hpp>
 #include <PhRosTopicNodes.hpp>
 #include <PhRosValues.hpp>
+
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
-#include <gtest/gtest.h>
 #include <limits>
 #include <thread>
+
+#include <gtest/gtest.h>
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX

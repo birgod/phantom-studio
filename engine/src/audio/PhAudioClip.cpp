@@ -1,4 +1,4 @@
-#include "PhAudioClip.hpp"
+#include "audio/PhAudioClip.hpp"
 
 PhAudioClip::PhAudioClip(std::shared_ptr<const std::vector<float>> samples,
                          int channels, int sampleRate)

@@ -1,20 +1,22 @@
-#include <PhCanvasLayerComponent.hpp>
-#include <PhColor.hpp>
-#include <PhEdgeBlend.hpp>
-#include <PhEdgeBlendLayerComponent.hpp>
 #include <PhEngine.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhGpuTexture.hpp>
-#include <PhImage.hpp>
-#include <PhLayer.hpp>
-#include <PhRendererLayerComponent.hpp>
-#include <PhSceneComposite.hpp>
-#include <PhTextLayerComponent.hpp>
-#include <PhVectorShapeLayerComponent.hpp>
-#include <gtest/gtest.h>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
+#include <render/PhEdgeBlend.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhEdgeBlendLayerComponent.hpp>
+#include <scene/composite/components/PhRendererLayerComponent.hpp>
+#include <scene/composite/components/PhTextLayerComponent.hpp>
+#include <scene/composite/components/PhVectorShapeLayerComponent.hpp>
+
 #include <memory>
+
+#include <gtest/gtest.h>
 
 // What a blend mode is worth can only be read off the pixels where two layers
 // meet. Additive exists here for edge blending, whose whole premise is that the

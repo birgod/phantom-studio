@@ -1,5 +1,7 @@
-#include "PhPhysicsMaterialResource.hpp"
-#include "PhReflection.hpp"
+#include "resource/3d/PhPhysicsMaterialResource.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 
 struct PhPhysicsMaterialResource::Impl {

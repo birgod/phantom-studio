@@ -1,11 +1,13 @@
 #include "PhPcapPlayerNode.hpp"
+
+#include <reflection/PhReflection.hpp>
+#include <scene/graph/PhGraphTransportControl.hpp>
 #include "PhPcapDeviceList.hpp"
 #include "PhPcapFrameSink.hpp"
 #include "PhPcapGraphSink.hpp"
 #include "PhPcapPlayer.hpp"
 #include "PhPcapUdpSink.hpp"
-#include <PhGraphTransportControl.hpp>
-#include <PhReflection.hpp>
+
 #include <chrono>
 
 namespace {

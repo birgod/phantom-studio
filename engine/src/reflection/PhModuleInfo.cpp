@@ -1,6 +1,8 @@
-#include "PhModuleInfo.hpp"
-#include "PhStringMap.hpp"
-#include "PhTypeInfo.hpp"
+#include "reflection/PhModuleInfo.hpp"
+
+#include "reflection/PhStringMap.hpp"
+#include "reflection/PhTypeInfo.hpp"
+
 #include <algorithm>
 
 struct PhModuleInfo::Impl {

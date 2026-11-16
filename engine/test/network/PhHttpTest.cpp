@@ -1,10 +1,12 @@
-#include "PhEndpoint.hpp"
-#include "PhHttpClient.hpp"
-#include "PhHttpServer.hpp"
-#include "PhHttpSseSink.hpp"
-#include "PhIpAddress.hpp"
-#include <gtest/gtest.h>
+#include "network/PhEndpoint.hpp"
+#include "network/PhHttpClient.hpp"
+#include "network/PhHttpServer.hpp"
+#include "network/PhHttpSseSink.hpp"
+#include "network/PhIpAddress.hpp"
+
 #include <string>
+
+#include <gtest/gtest.h>
 
 namespace {
 

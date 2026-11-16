@@ -4,13 +4,15 @@
 // name, a secret masked, a write refused.
 
 #include "PhEngine.hpp"
-#include "PhReflection.hpp"
-#include "PhSettingsServer.hpp"
-#include "PhToolCatalog.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
-#include <gtest/gtest.h>
+#include "ai/PhToolCatalog.hpp"
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "settings/PhSettingsServer.hpp"
+
 #include <string>
+
+#include <gtest/gtest.h>
 
 using Json = PhToolCatalog::Json;
 

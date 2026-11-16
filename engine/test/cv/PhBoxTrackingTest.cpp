@@ -1,17 +1,20 @@
-#include "PhBoxTracking.hpp"
-#include "PhBoxTrackingServer.hpp"
-#include "PhDetectPeopleNode.hpp"
+#include "cv/PhBoxTracking.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhMlBackend.hpp"
-#include "PhMlServer.hpp"
-#include "PhModelResource.hpp"
-#include "PhTensor.hpp"
-#include "PhTrackBoxNode.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhTensor.hpp"
+#include "cv/PhBoxTrackingServer.hpp"
+#include "ml/PhMlBackend.hpp"
+#include "ml/PhMlServer.hpp"
+#include "resource/ml/PhModelResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/nodes/cv/PhDetectPeopleNode.hpp"
+#include "scene/graph/nodes/cv/PhTrackBoxNode.hpp"
+
 #include <algorithm>
 #include <cstring>
 #include <filesystem>
+
 #include <gtest/gtest.h>
 
 namespace {

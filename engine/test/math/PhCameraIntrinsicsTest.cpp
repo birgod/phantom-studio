@@ -1,9 +1,11 @@
-#include <PhCameraIntrinsics.hpp>
-#include <PhMatrix.hpp>
-#include <PhProjection3d.hpp>
+#include <math/PhCameraIntrinsics.hpp>
+#include <math/PhMatrix.hpp>
+#include <math/PhProjection3d.hpp>
+
 #include <cmath>
-#include <gtest/gtest.h>
 #include <numbers>
+
+#include <gtest/gtest.h>
 
 namespace {
 

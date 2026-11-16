@@ -1,12 +1,14 @@
-#include "PhFontPreviewProvider.hpp"
-#include "PhAsset.hpp"
-#include "PhAssetServer.hpp"
+#include "asset/preview/PhFontPreviewProvider.hpp"
+
 #include "PhEngine.hpp"
-#include "PhFontResource.hpp"
-#include "PhImage.hpp"
-#include "PhResourceServer.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
+#include "asset/PhAsset.hpp"
+#include "asset/PhAssetServer.hpp"
+#include "core/PhImage.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "resource/PhResourceServer.hpp"
+#include "resource/font/PhFontResource.hpp"
+
 #include <algorithm>
 
 namespace {

@@ -1,13 +1,15 @@
-#include "PhAudioSourceComponent3d.hpp"
-#include "PhAudioClipResource.hpp"
-#include "PhAudioListenerComponent3d.hpp"
-#include "PhAudioPlayer.hpp"
-#include "PhAudioServer.hpp"
+#include "scene/3d/components/PhAudioSourceComponent3d.hpp"
+
 #include "PhEngine.hpp"
-#include "PhNode3d.hpp"
-#include "PhReflection.hpp"
-#include "PhScene3d.hpp"
-#include "PhSpatialAudioSource.hpp"
+#include "audio/PhAudioPlayer.hpp"
+#include "audio/device/PhAudioServer.hpp"
+#include "audio/device/PhSpatialAudioSource.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/audio/PhAudioClipResource.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhScene3d.hpp"
+#include "scene/3d/components/PhAudioListenerComponent3d.hpp"
+
 #include <cmath>
 
 namespace {

@@ -1,7 +1,9 @@
-#include "PhAudioLevelNode.hpp"
-#include "PhAudioBuffer.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/audio/PhAudioLevelNode.hpp"
+
+#include "audio/PhAudioBuffer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 #include <cmath>
 

@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhScriptClass.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhVariant.hpp"
+#include "reflection/PhApi.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhVariant.hpp"
+#include "scripting/PhScriptClass.hpp"
+
 #include <string>
 #include <vector>
 

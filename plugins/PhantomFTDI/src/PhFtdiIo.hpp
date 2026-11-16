@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhFtdi.hpp"
+
 #include <memory>
 #include <string>
 #include <vector>

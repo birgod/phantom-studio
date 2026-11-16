@@ -1,5 +1,7 @@
-#include "PhImageOps.hpp"
-#include "PhImage.hpp"
+#include "core/PhImageOps.hpp"
+
+#include "core/PhImage.hpp"
+
 #include <gtest/gtest.h>
 
 TEST(PhImageOpsTest, CropExtractsRegion) {

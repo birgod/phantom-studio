@@ -10,8 +10,9 @@
 //
 // --baud <bps> for servos not at the factory's 1000000.
 
+#include <serial/PhSerialPort.hpp>
 #include "PhStsBus.hpp"
-#include <PhSerialPort.hpp>
+
 #include <charconv>
 #include <chrono>
 #include <cstdio>
@@ -43,10 +44,14 @@ bool number(const std::string &text, int &value) {
 
 const char *describe(Result result) {
   switch (result) {
-  case Result::Ok: return "ok";
-  case Result::NoReply: return "no answer";
-  case Result::Corrupt: return "garbled answer";
-  case Result::Dead: return "port failed";
+  case Result::Ok:
+    return "ok";
+  case Result::NoReply:
+    return "no answer";
+  case Result::Corrupt:
+    return "garbled answer";
+  case Result::Dead:
+    return "port failed";
   }
   return "?";
 }
@@ -56,8 +61,8 @@ int scan(PhStsBus &bus) {
   int found = 0;
   for (int id = 0; id < kPhStsBroadcast; ++id) {
     uint16_t model = 0;
-    const Result result = bus.read16(static_cast<uint8_t>(id),
-                                     PhStsRegister::ModelNumber, model);
+    const Result result =
+        bus.read16(static_cast<uint8_t>(id), PhStsRegister::ModelNumber, model);
     if (result == Result::Dead) {
       std::fprintf(stderr, "the port failed\n");
       return 1;
@@ -135,8 +140,8 @@ int watch(PhStsBus &bus, const std::vector<uint8_t> &ids, int seconds) {
         line += std::to_string(id) + ": ---        ";
         continue;
       }
-      const int steps = phStsDecodeSigned(
-          phStsWord(it->second[0], it->second[1]), 15);
+      const int steps =
+          phStsDecodeSigned(phStsWord(it->second[0], it->second[1]), 15);
       char cell[64];
       std::snprintf(cell, sizeof(cell), "%d: %4d (%6.1f deg)  ", id, steps,
                     (steps - 2048) * kDegreesPerStep);

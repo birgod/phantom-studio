@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhChatModelNode.hpp>
-#include <PhEmbedderNode.hpp>
+#include <scene/graph/nodes/ai/PhChatModelNode.hpp>
+#include <scene/graph/nodes/ai/PhEmbedderNode.hpp>
 
 // The OpenAI API's models (or a server with the same API, at the OpenAI
 // settings' base URL), for an LLM, Vision or Agent node.

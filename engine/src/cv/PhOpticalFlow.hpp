@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhOpticalFlowProvider.hpp"
-#include "PhVector.hpp"
+#include "cv/PhOpticalFlowProvider.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstdint>
 #include <memory>
 #include <string>

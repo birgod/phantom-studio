@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhEvent.hpp"
-#include "PhObject.hpp"
+#include "core/PhObject.hpp"
+#include "event/PhEvent.hpp"
+
 #include <cstdint>
 #include <memory>
 #include <string_view>

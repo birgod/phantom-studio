@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhSensorNode.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/nodes/device/PhSensorNode.hpp"
+
 #include <map>
 #include <memory>
 #include <string>

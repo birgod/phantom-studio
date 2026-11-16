@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhPinNode.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/nodes/device/PhPinNode.hpp"
+
 #include <memory>
 
 // SPI transfer node: on a trigger, clocks the "tx" bytes out on (bus, cs) and

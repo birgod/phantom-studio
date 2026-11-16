@@ -1,8 +1,9 @@
 #pragma once
 
-#include <PhDiagnostic.hpp>
-#include <PhResource.hpp>
-#include <PhVector.hpp>
+#include <core/PhDiagnostic.hpp>
+#include <math/PhVector.hpp>
+#include <resource/PhResource.hpp>
+
 #include <memory>
 #include <string>
 #include <vector>

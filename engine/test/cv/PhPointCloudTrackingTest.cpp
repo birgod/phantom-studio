@@ -1,22 +1,24 @@
-#include "PhDepthCamera.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhImage.hpp"
-#include "PhObjectTracking.hpp"
-#include "PhPointCloudTrackerResource.hpp"
-#include "PhRange.hpp"
-#include "PhReflectionArchive.hpp"
-#include "PhTrackingZoneResource.hpp"
+#include "core/PhFrameStamp.hpp"
+#include "core/PhImage.hpp"
+#include "cv/PhObjectTracking.hpp"
+#include "device/depthcamera/PhDepthCamera.hpp"
+#include "device/range/PhRange.hpp"
+#include "resource/cv/PhPointCloudTrackerResource.hpp"
+#include "resource/cv/PhTrackingZoneResource.hpp"
+#include "serialization/PhReflectionArchive.hpp"
+
 #include <chrono>
 #include <cmath>
 #include <cstring>
 #include <functional>
-#include <gtest/gtest.h>
 #include <mutex>
 #include <numbers>
 #include <random>
 #include <set>
 #include <thread>
 #include <tuple>
+
+#include <gtest/gtest.h>
 
 // A floor made up for the purpose, with boxes standing on it, and a depth
 // camera that finds the first thing along each pixel's ray by working it out.

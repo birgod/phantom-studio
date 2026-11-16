@@ -1,7 +1,8 @@
-#include "PhGraphPort.hpp"
-#include "PhGraphNode.hpp"
-#include "PhGraphScene.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+#include "scene/graph/PhGraphScene.hpp"
 
 namespace {
 bool samePortValue(const PhVariant &a, const PhVariant &b) {

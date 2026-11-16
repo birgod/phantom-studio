@@ -1,4 +1,5 @@
-#include "PhAgentTranscriptModel.hpp"
+#include "agent/PhAgentTranscriptModel.hpp"
+
 #include <QJsonDocument>
 #include <QRegularExpression>
 

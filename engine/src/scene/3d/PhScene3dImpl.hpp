@@ -1,17 +1,18 @@
 #pragma once
 
-#include "PhColor.hpp"
-#include "PhEditorOverlayRenderer.hpp"
-#include "PhEnvironmentMap.hpp"
-#include "PhLightMapBaker.hpp"
-#include "PhMatrix.hpp"
-#include "PhMediaPlayback.hpp"
-#include "PhPanoramaRenderer.hpp"
-#include "PhRef.hpp"
-#include "PhResourceClaim.hpp"
-#include "PhScene3d.hpp"
-#include "PhSkyboxRenderer.hpp"
-#include "PhVector.hpp"
+#include "core/PhColor.hpp"
+#include "core/PhRef.hpp"
+#include "math/PhMatrix.hpp"
+#include "math/PhVector.hpp"
+#include "media/PhMediaPlayback.hpp"
+#include "render/PhEnvironmentMap.hpp"
+#include "render/PhLightMapBaker.hpp"
+#include "render/PhPanoramaRenderer.hpp"
+#include "render/PhSkyboxRenderer.hpp"
+#include "resource/PhResourceClaim.hpp"
+#include "scene/3d/PhEditorOverlayRenderer.hpp"
+#include "scene/3d/PhScene3d.hpp"
+
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -23,8 +24,8 @@ class PhRenderTextureResource;
 // the scene proper, the frame graph (PhScene3dRender.cpp) and the physics
 // bridge (PhScene3dPhysics.cpp). One class, three concerns, one file each.
 //
-// Nothing outside those can use this even though every folder of src/ is on the
-// include path: Impl is a private nested type, so naming it is a compile error
+// Nothing outside those can use this even though anyone can include it: Impl
+// is a private nested type, so naming it is a compile error
 // and reaching _impl is another. C++ access control draws the boundary; this
 // header only has to avoid pretending otherwise.
 

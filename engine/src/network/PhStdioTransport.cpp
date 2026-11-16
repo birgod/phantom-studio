@@ -1,5 +1,6 @@
-#include "PhStdioTransport.hpp"
-#include "PhApi.hpp"
+#include "network/PhStdioTransport.hpp"
+
+#include "reflection/PhApi.hpp"
 
 #include <mutex>
 

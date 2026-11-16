@@ -1,9 +1,11 @@
 #include <PhEngine.hpp>
+
 #include <atomic>
-#include <gtest/gtest.h>
 #include <stdexcept>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 class PhEngineTest : public ::testing::Test {
 protected:

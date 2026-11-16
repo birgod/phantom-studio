@@ -1,18 +1,20 @@
-#include <PhEnumInfo.hpp>
-#include <PhLightComponent3d.hpp>
-#include <PhLighting3d.hpp>
-#include <PhMeta.hpp>
-#include <PhNode3d.hpp>
-#include <PhPropertyInfo.hpp>
-#include <PhQuaternion.hpp>
-#include <PhScene3d.hpp>
-#include <PhTransform.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
+#include <math/PhQuaternion.hpp>
+#include <math/PhTransform.hpp>
+#include <reflection/PhEnumInfo.hpp>
+#include <reflection/PhMeta.hpp>
+#include <reflection/PhPropertyInfo.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <render/PhLighting3d.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhLightComponent3d.hpp>
+
 #include <cmath>
-#include <gtest/gtest.h>
 #include <memory>
 #include <numbers>
+
+#include <gtest/gtest.h>
 
 namespace {
 

@@ -27,8 +27,6 @@ function(ph_conan_install)
         get_filename_component(PH_CONAN_CONANFILE "${PH_CONAN_CONANFILE}" ABSOLUTE)
     endif()
     get_filename_component(conanfile_dir "${PH_CONAN_CONANFILE}" DIRECTORY)
-    _ph_conan_export_recipes("${CMAKE_SOURCE_DIR}/conan/recipes")
-    _ph_conan_export_recipes("${conanfile_dir}/conan/recipes")
     set(cmd
         ${PH_CONAN_CMD} install ${PH_CONAN_CONANFILE}
         -of ${CMAKE_BINARY_DIR}
@@ -63,6 +61,9 @@ function(ph_conan_install)
     foreach(config ${PH_CONAN_CONFIGS})
         list(APPEND cmd -c ${config})
     endforeach()
+
+    _ph_conan_export_recipes("${CMAKE_SOURCE_DIR}/conan/recipes")
+    _ph_conan_export_recipes("${conanfile_dir}/conan/recipes")
     execute_process(
         COMMAND ${cmd}
         WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
@@ -72,6 +73,7 @@ function(ph_conan_install)
         message(FATAL_ERROR "Conan install failed")
     endif()
 endfunction()
+
 
 # Exports the recipes kept in a folder of this repository to the local Conan
 # cache, so a requirement that names one resolves to ours rather than to
@@ -109,6 +111,26 @@ function(_ph_conan_export_recipes recipes_dir)
             if(line MATCHES "^  [\"']?([^\"':]+)[\"']?:[ \t]*$")
                 set(version "${CMAKE_MATCH_1}")
             elseif(version AND line MATCHES "^    folder:[ \t]*[\"']?([^\"' \t]+)")
+                # Exported again only when the recipe changed: an export is a
+                # Conan process each, and a configure ran all of them every
+                # time. PH_CONAN_ALWAYS=ON exports regardless (a cleared cache).
+                set(recipe "${recipe_dir}/${CMAKE_MATCH_1}")
+                file(GLOB_RECURSE recipe_files "${recipe}/*")
+                list(SORT recipe_files)
+                set(recipe_hash "${name}/${version}")
+                foreach(recipe_file IN LISTS recipe_files)
+                    file(SHA256 "${recipe_file}" file_hash)
+                    string(APPEND recipe_hash ";${recipe_file}=${file_hash}")
+                endforeach()
+                string(SHA256 recipe_hash "${recipe_hash}")
+                set(stamp "${CMAKE_BINARY_DIR}/conan-stamps/export-${name}-${version}")
+                if(NOT PH_CONAN_ALWAYS AND EXISTS "${stamp}")
+                    file(READ "${stamp}" previous)
+                    if(previous STREQUAL recipe_hash)
+                        set(version "")
+                        continue()
+                    endif()
+                endif()
                 execute_process(
                     COMMAND ${PH_CONAN_CMD} export "${recipe_dir}/${CMAKE_MATCH_1}"
                             --name ${name} --version ${version}
@@ -121,6 +143,7 @@ function(_ph_conan_export_recipes recipes_dir)
                         "Conan export of ${name}/${version} failed:\n${output}")
                 endif()
                 message(STATUS "Conan local recipe: ${name}/${version}")
+                file(WRITE "${stamp}" "${recipe_hash}")
                 set(version "")
             endif()
         endforeach()

@@ -1,5 +1,6 @@
-#include "PhPinAccess.hpp"
-#include "PhReflection.hpp"
+#include "device/pin/PhPinAccess.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 std::string phPinListStr(const std::vector<PhPinInfo> &pins, bool pwmOnly) {
   std::string list;

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <PhOutputTarget.hpp>
+#include <output/PhOutputTarget.hpp>
 
 #include <cstdint>
 #include <memory>

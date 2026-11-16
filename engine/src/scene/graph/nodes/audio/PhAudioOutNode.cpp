@@ -1,11 +1,13 @@
-#include "PhAudioOutNode.hpp"
-#include "PhAudioBuffer.hpp"
-#include "PhAudioQueueSource.hpp"
-#include "PhAudioServer.hpp"
+#include "scene/graph/nodes/audio/PhAudioOutNode.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
-#include "PhResample.hpp"
+#include "audio/PhAudioBuffer.hpp"
+#include "audio/PhAudioQueueSource.hpp"
+#include "audio/PhResample.hpp"
+#include "audio/device/PhAudioServer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 
 namespace {

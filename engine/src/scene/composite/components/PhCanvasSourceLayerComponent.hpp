@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhLayerComponent.hpp"
-#include "PhTextureProvider2d.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/composite/PhLayerComponent.hpp"
+#include "scene/composite/components/PhTextureProvider2d.hpp"
+
 #include <memory>
 #include <string>
 

@@ -1,4 +1,4 @@
-#include "PhGlobalInput.hpp"
+#include "input/PhGlobalInput.hpp"
 
 #ifdef __linux__
 std::unique_ptr<PhGlobalInput> phCreateEvdevGlobalInput(PhInputServer &server);

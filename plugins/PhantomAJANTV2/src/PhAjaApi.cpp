@@ -1,11 +1,11 @@
 #include "PhAjaApi.hpp"
 
-#include <ajabase/system/process.h>
-#include <ntv2debug.h>
-
 #include <algorithm>
 #include <mutex>
 #include <unordered_map>
+
+#include <ajabase/system/process.h>
+#include <ntv2debug.h>
 
 namespace {
 

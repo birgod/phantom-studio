@@ -1,16 +1,18 @@
-#include <PhDepthCamera.hpp>
 #include <PhEngine.hpp>
-#include <PhImage.hpp>
-#include <PhNode3d.hpp>
-#include <PhScene3d.hpp>
-#include <PhSceneCapture.hpp>
-#include <PhSceneRuntime.hpp>
-#include <PhSensorComponent3d.hpp>
-#include <PhSensorSourceResource.hpp>
+#include <core/PhImage.hpp>
+#include <device/depthcamera/PhDepthCamera.hpp>
+#include <resource/device/PhSensorSourceResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhSensorComponent3d.hpp>
+#include <scene/PhSceneCapture.hpp>
+#include <scene/PhSceneRuntime.hpp>
+
 #include <cstdlib>
 #include <filesystem>
-#include <gtest/gtest.h>
 #include <memory>
+
+#include <gtest/gtest.h>
 
 // A sensor placed in a 3D scene, drawn by the real renderer: the points land
 // in front of the node, the right way up and the right way round.

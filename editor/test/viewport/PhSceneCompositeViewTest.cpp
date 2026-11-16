@@ -1,19 +1,22 @@
-#include "PhSceneCompositeView.hpp"
-#include "PhSelectionModel.hpp"
-#include <PhCropEditLayerComponent.hpp>
-#include <PhLayer.hpp>
-#include <PhSceneComposite.hpp>
-#include <PhSceneRuntime.hpp>
-#include <PhSpriteLayerComponent.hpp>
-#include <PhVectorShapeLayerComponent.hpp>
-#include <PhWarpLayerComponent.hpp>
+#include "viewport/PhSceneCompositeView.hpp"
+
+#include "common/PhSelectionModel.hpp"
+#include <scene/PhSceneRuntime.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhCropEditLayerComponent.hpp>
+#include <scene/composite/components/PhSpriteLayerComponent.hpp>
+#include <scene/composite/components/PhVectorShapeLayerComponent.hpp>
+#include <scene/composite/components/PhWarpLayerComponent.hpp>
+
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QGuiApplication>
 #include <chrono>
-#include <gtest/gtest.h>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 template <typename Predicate> bool waitUntil(Predicate predicate) {

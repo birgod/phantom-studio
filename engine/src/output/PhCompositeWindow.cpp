@@ -1,15 +1,18 @@
-#include "PhCompositeWindow.hpp"
-#include "PhDisplayClock.hpp"
+#include "output/PhCompositeWindow.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuServer.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhOutputCompositor.hpp"
-#include "PhWindow.hpp"
-#include <SDL3/SDL.h>
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "os/PhWindow.hpp"
+#include "output/PhDisplayClock.hpp"
+#include "render/PhOutputCompositor.hpp"
+
 #include <atomic>
 #include <mutex>
+
+#include <SDL3/SDL.h>
 
 namespace {
 // Watched by an SDL event filter (runs on the event-pumping thread) to flag a

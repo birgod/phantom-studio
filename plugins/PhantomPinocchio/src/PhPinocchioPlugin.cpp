@@ -1,8 +1,9 @@
 #include "PhPinocchioPlugin.hpp"
-#include "PhPinocchioKinematics.hpp"
+
 #include <PhEngine.hpp>
-#include <PhKinematicsServer.hpp>
-#include <PhReflection.hpp>
+#include <kinematics/PhKinematicsServer.hpp>
+#include <reflection/PhReflection.hpp>
+#include "PhPinocchioKinematics.hpp"
 
 bool PhPinocchioPlugin::initialize() {
   if (_initialized)

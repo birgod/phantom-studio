@@ -1,7 +1,8 @@
-#include "PhDragPreviewProvider.hpp"
+#include "common/PhDragPreviewProvider.hpp"
 
 #include "PhEditor.hpp"
-#include "PhIconProvider.hpp"
+#include "common/PhIconProvider.hpp"
+
 #include <QFontMetricsF>
 #include <QGuiApplication>
 #include <QPainter>
@@ -94,7 +95,8 @@ QImage PhDragPreviewProvider::requestImage(const QString &id, QSize *size,
 
   const qreal pad = kPad * scale;
   const qreal swatch = kSwatch * scale;
-  const QSizeF card(pad + swatch + kGap * scale + std::ceil(textWidth) + pad * 2,
+  const QSizeF card(pad + swatch + kGap * scale + std::ceil(textWidth) +
+                        pad * 2,
                     swatch + pad * 2);
   // A set is a stack: up to two cards behind the front one.
   const int behind = std::min(count - 1, 2);
@@ -146,8 +148,8 @@ QImage PhDragPreviewProvider::requestImage(const QString &id, QSize *size,
   if (!thumb.isNull()) {
     const QSizeF fitted =
         QSizeF(thumb.size()).scaled(swatchRect.size(), Qt::KeepAspectRatio);
-    p.drawImage(QRectF(swatchRect.center() - QPointF(fitted.width() / 2,
-                                                     fitted.height() / 2),
+    p.drawImage(QRectF(swatchRect.center() -
+                           QPointF(fitted.width() / 2, fitted.height() / 2),
                        fitted),
                 thumb);
   } else if (!icon.isEmpty()) {
@@ -156,9 +158,10 @@ QImage PhDragPreviewProvider::requestImage(const QString &id, QSize *size,
     const QImage glyph = icons.requestImage(
         icon + QStringLiteral("?color=%23ffffff"), nullptr,
         QSize(qRound(iconSize * dpr), qRound(iconSize * dpr)));
-    p.drawImage(QRectF(swatchRect.center() - QPointF(iconSize / 2, iconSize / 2),
-                       QSizeF(iconSize, iconSize)),
-                glyph);
+    p.drawImage(
+        QRectF(swatchRect.center() - QPointF(iconSize / 2, iconSize / 2),
+               QSizeF(iconSize, iconSize)),
+        glyph);
   }
   p.restore();
 

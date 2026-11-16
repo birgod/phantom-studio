@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhPinHeaderResource.hpp>
+#include <resource/device/PhPinHeaderResource.hpp>
+
 #include <map>
 #include <string>
 #include <vector>

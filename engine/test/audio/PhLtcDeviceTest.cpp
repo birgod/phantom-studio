@@ -2,28 +2,30 @@
 // generator node on the mix. The engine's own audio server, with devices that
 // are driven by hand.
 
-#include "PhFakeAudioBackend.hpp"
-#include <PhArtNet.hpp>
-#include <PhArtNetTimecodeResource.hpp>
-#include <PhAudioMixSettings.hpp>
-#include <PhAudioOutputLink.hpp>
-#include <PhAudioServer.hpp>
 #include <PhEngine.hpp>
-#include <PhFrameStamp.hpp>
-#include <PhGraphPort.hpp>
-#include <PhGraphScene.hpp>
-#include <PhLtc.hpp>
-#include <PhLtcReaderResource.hpp>
-#include <PhMicrophoneResource.hpp>
-#include <PhResourceClaim.hpp>
-#include <PhSensorSourceResource.hpp>
-#include <PhSensors.hpp>
-#include <PhTimecodeGeneratorNode.hpp>
+#include <audio/PhLtc.hpp>
+#include <audio/device/PhAudioMixSettings.hpp>
+#include <audio/device/PhAudioOutputLink.hpp>
+#include <audio/device/PhAudioServer.hpp>
+#include <core/PhFrameStamp.hpp>
+#include <device/sensor/PhSensors.hpp>
+#include <network/PhArtNet.hpp>
+#include <resource/PhResourceClaim.hpp>
+#include <resource/audio/PhMicrophoneResource.hpp>
+#include <resource/device/PhArtNetTimecodeResource.hpp>
+#include <resource/device/PhLtcReaderResource.hpp>
+#include <resource/device/PhSensorSourceResource.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/PhGraphScene.hpp>
+#include <scene/graph/nodes/time/PhTimecodeGeneratorNode.hpp>
+#include "PhFakeAudioBackend.hpp"
+
 #include <chrono>
-#include <gtest/gtest.h>
 #include <memory>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 class PhLtcDeviceTest : public ::testing::Test {
 protected:

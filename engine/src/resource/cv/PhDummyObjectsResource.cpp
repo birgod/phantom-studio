@@ -1,11 +1,13 @@
-#include "PhDummyObjectsResource.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhObjectTracking.hpp"
-#include "PhReflection.hpp"
-#include "PhSensors.hpp"
-#include "PhThread.hpp"
-#include "PhTrackedObjects.hpp"
-#include "PhTrackingZoneResource.hpp"
+#include "resource/cv/PhDummyObjectsResource.hpp"
+
+#include "core/PhFrameStamp.hpp"
+#include "cv/PhObjectTracking.hpp"
+#include "device/sensor/PhSensors.hpp"
+#include "device/sensor/PhTrackedObjects.hpp"
+#include "os/PhThread.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/cv/PhTrackingZoneResource.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>

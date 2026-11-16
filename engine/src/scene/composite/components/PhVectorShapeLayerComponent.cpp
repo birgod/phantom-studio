@@ -1,12 +1,14 @@
-#include "PhVectorShapeLayerComponent.hpp"
-#include "PhCanvasLayerComponent.hpp"
-#include "PhComponentRules.hpp"
-#include "PhImage.hpp"
-#include "PhImageTextureResource.hpp"
-#include "PhLayer.hpp"
-#include "PhReflection.hpp"
-#include "PhShape2d.hpp"
-#include "PhVectorShapeMaterial2d.hpp"
+#include "scene/composite/components/PhVectorShapeLayerComponent.hpp"
+
+#include "core/PhImage.hpp"
+#include "reflection/PhReflection.hpp"
+#include "render/PhShape2d.hpp"
+#include "resource/texture/PhImageTextureResource.hpp"
+#include "scene/PhComponentRules.hpp"
+#include "scene/composite/PhLayer.hpp"
+#include "scene/composite/components/PhCanvasLayerComponent.hpp"
+#include "scene/composite/components/PhVectorShapeMaterial2d.hpp"
+
 #include <cstring>
 
 struct PhVectorShapeLayerComponent::Impl {

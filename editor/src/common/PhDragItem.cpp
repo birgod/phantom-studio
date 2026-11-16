@@ -1,7 +1,8 @@
-#include "PhDragItem.hpp"
+#include "common/PhDragItem.hpp"
 
-#include <PhAsset.hpp>
 #include <PhEngine.hpp>
+#include <asset/PhAsset.hpp>
+
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <algorithm>

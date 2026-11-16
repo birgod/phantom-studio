@@ -1,13 +1,15 @@
-#include "PhTimelineMarkerNode.hpp"
+#include "scene/graph/nodes/scene/PhTimelineMarkerNode.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGraphPort.hpp"
-#include "PhGraphScene.hpp"
-#include "PhReflection.hpp"
-#include "PhScene.hpp"
-#include "PhSceneRuntime.hpp"
-#include "PhSceneServer.hpp"
-#include "PhSceneTransport.hpp"
-#include "PhTimelinePlayer.hpp"
+#include "animation/PhTimelinePlayer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/PhScene.hpp"
+#include "scene/PhSceneRuntime.hpp"
+#include "scene/PhSceneServer.hpp"
+#include "scene/PhSceneTransport.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphScene.hpp"
+
 #include <atomic>
 #include <mutex>
 #include <vector>

@@ -1,8 +1,10 @@
-#include "PhImageLoadNode.hpp"
-#include "PhFilePath.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/image/PhImageLoadNode.hpp"
+
+#include "core/PhImage.hpp"
+#include "os/PhFilePath.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <memory>
 
 struct PhImageLoadNode::Impl {
@@ -74,5 +76,5 @@ PH_REGISTRATION {
           [](PhImageLoadNode &n, const std::string &v) { n.setPath(v); })
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter,
-                     "Images (*.png *.jpg *.jpeg *.bmp *.tga *.gif *.webp)");
+            "Images (*.png *.jpg *.jpeg *.bmp *.tga *.gif *.webp)");
 }

@@ -1,6 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstdint>
 
 // Scene / timeline frame rate. Drop-frame entries (Fps_2398, Fps_2997, ...) are

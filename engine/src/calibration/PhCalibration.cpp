@@ -1,5 +1,7 @@
-#include "PhCalibration.hpp"
-#include "PhReflection.hpp"
+#include "calibration/PhCalibration.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cmath>
 

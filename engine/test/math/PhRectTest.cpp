@@ -1,4 +1,5 @@
-#include <PhRect.hpp>
+#include <math/PhRect.hpp>
+
 #include <gtest/gtest.h>
 
 TEST(PhRectTest, Accessors) {

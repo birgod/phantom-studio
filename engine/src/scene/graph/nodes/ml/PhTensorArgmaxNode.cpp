@@ -1,8 +1,9 @@
-#include "PhTensorArgmaxNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
-#include "PhTensor.hpp"
-#include "PhTensorOps.hpp"
+#include "scene/graph/nodes/ml/PhTensorArgmaxNode.hpp"
+
+#include "core/PhTensor.hpp"
+#include "core/PhTensorOps.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhTensorArgmaxNode::Impl {
   bool softmax = false;

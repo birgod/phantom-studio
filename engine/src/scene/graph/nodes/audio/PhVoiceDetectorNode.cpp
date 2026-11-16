@@ -1,5 +1,7 @@
-#include "PhVoiceDetectorNode.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/audio/PhVoiceDetectorNode.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 
 PhVoiceDetectorNode::PhVoiceDetectorNode() {

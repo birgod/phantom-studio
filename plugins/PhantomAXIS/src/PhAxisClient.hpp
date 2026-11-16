@@ -1,7 +1,8 @@
 #pragma once
 
+#include <network/PhHttpClient.hpp>
 #include "PhAxisAuth.hpp"
-#include <PhHttpClient.hpp>
+
 #include <cstdint>
 #include <functional>
 #include <optional>

@@ -1,5 +1,7 @@
-#include "PhPrimitiveMesh3d.hpp"
-#include "PhMesh3d.hpp"
+#include "core/PhPrimitiveMesh3d.hpp"
+
+#include "core/PhMesh3d.hpp"
+
 #include <cmath>
 #include <numbers>
 #include <vector>

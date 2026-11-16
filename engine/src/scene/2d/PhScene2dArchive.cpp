@@ -1,11 +1,12 @@
-#include "PhScene2dArchive.hpp"
-#include "PhArchiveFile.hpp"
-#include "PhComponent2d.hpp"
-#include "PhNode2d.hpp"
-#include "PhScene2d.hpp"
-#include "PhSceneIdRemap.hpp"
-#include "PhSceneNodeArchive.hpp"
-#include "PhTypeRegistry.hpp"
+#include "scene/2d/PhScene2dArchive.hpp"
+
+#include "reflection/PhTypeRegistry.hpp"
+#include "scene/2d/PhComponent2d.hpp"
+#include "scene/2d/PhNode2d.hpp"
+#include "scene/2d/PhScene2d.hpp"
+#include "scene/PhSceneIdRemap.hpp"
+#include "scene/PhSceneNodeArchive.hpp"
+#include "serialization/PhArchiveFile.hpp"
 
 namespace {
 std::unique_ptr<PhSceneNode> makeNode2d() {

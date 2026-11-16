@@ -1,7 +1,8 @@
 #pragma once
 
+#include <resource/device/PhRfidReaderResource.hpp>
 #include "PhLogicalAccessProvider.hpp"
-#include <PhRfidReaderResource.hpp>
+
 #include <memory>
 #include <mutex>
 #include <string>

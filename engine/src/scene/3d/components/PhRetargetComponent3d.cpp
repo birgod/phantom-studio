@@ -1,11 +1,13 @@
-#include "PhRetargetComponent3d.hpp"
-#include "PhFullBodySolve3d.hpp"
-#include "PhHumanoid3d.hpp"
-#include "PhNode3d.hpp"
-#include "PhPoseOverride3d.hpp"
-#include "PhReflection.hpp"
-#include "PhSensorSourceResource.hpp"
-#include "PhTwoBoneIk.hpp"
+#include "scene/3d/components/PhRetargetComponent3d.hpp"
+
+#include "kinematics/PhTwoBoneIk.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/device/PhSensorSourceResource.hpp"
+#include "scene/3d/PhFullBodySolve3d.hpp"
+#include "scene/3d/PhHumanoid3d.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhPoseOverride3d.hpp"
+
 #include <algorithm>
 #include <array>
 #include <atomic>

@@ -1,15 +1,17 @@
-#include "PhSkyboxRenderer.hpp"
-#include "PhByteArray.hpp"
+#include "render/PhSkyboxRenderer.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuPipeline.hpp"
-#include "PhGpuSampler.hpp"
-#include "PhGpuServer.hpp"
-#include "PhGpuShader.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhLog.hpp"
-#include "PhPostProcessChain.hpp"
+#include "core/PhByteArray.hpp"
+#include "core/PhLog.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuPipeline.hpp"
+#include "gpu/PhGpuSampler.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuShader.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "render/PhPostProcessChain.hpp"
+
 #include <cstring>
 
 // Fragment uniform block — must match skybox.frag.hlsl SkyboxBlock.

@@ -1,6 +1,8 @@
-#include "PhMlServer.hpp"
-#include "PhProvided.hpp"
-#include "PhReflection.hpp"
+#include "ml/PhMlServer.hpp"
+
+#include "core/PhProvided.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <filesystem>

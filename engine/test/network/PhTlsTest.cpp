@@ -1,15 +1,17 @@
-#include "PhEndpoint.hpp"
-#include "PhHttpClient.hpp"
-#include "PhHttpServer.hpp"
-#include "PhIpAddress.hpp"
+#include "network/PhEndpoint.hpp"
+#include "network/PhHttpClient.hpp"
+#include "network/PhHttpServer.hpp"
+#include "network/PhIpAddress.hpp"
+
 #include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <string>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // HTTPS through cpp-httplib and Mbed TLS, end to end on the loopback: the
 // server presents a certificate, the client verifies it. Since Mbed TLS 4

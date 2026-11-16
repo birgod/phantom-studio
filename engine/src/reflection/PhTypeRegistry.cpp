@@ -1,8 +1,9 @@
-#include "PhTypeRegistry.hpp"
-#include "PhBaseClassInfo.hpp"
-#include "PhEnumInfo.hpp"
-#include "PhModuleInfo.hpp"
-#include "PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+
+#include "reflection/PhBaseClassInfo.hpp"
+#include "reflection/PhEnumInfo.hpp"
+#include "reflection/PhModuleInfo.hpp"
+#include "reflection/PhTypeInfo.hpp"
 
 #include <algorithm>
 #include <mutex>

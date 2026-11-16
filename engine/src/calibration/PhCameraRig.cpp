@@ -1,10 +1,12 @@
-#include "PhCameraRig.hpp"
-#include <Eigen/Dense>
+#include "calibration/PhCameraRig.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <format>
 #include <numbers>
 #include <random>
+
+#include <Eigen/Dense>
 
 namespace {
 

@@ -1,15 +1,17 @@
-#include "PhMultiCameraCalibratorResource.hpp"
-#include "PhCalibrationBoardResource.hpp"
-#include "PhCalibrationServer.hpp"
-#include "PhCalibrationSolve.hpp"
-#include "PhCameraCapture.hpp"
+#include "resource/calibration/PhMultiCameraCalibratorResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhImage.hpp"
-#include "PhLensCalibratorResource.hpp"
-#include "PhReflection.hpp"
-#include "PhSensor.hpp"
-#include "PhSensors.hpp"
-#include "PhThread.hpp"
+#include "calibration/PhCalibrationServer.hpp"
+#include "calibration/PhCalibrationSolve.hpp"
+#include "core/PhImage.hpp"
+#include "device/sensor/PhCameraCapture.hpp"
+#include "device/sensor/PhSensor.hpp"
+#include "device/sensor/PhSensors.hpp"
+#include "os/PhThread.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/calibration/PhCalibrationBoardResource.hpp"
+#include "resource/calibration/PhLensCalibratorResource.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>

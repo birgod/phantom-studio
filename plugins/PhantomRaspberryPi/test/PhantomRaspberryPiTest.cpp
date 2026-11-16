@@ -1,16 +1,18 @@
+#include <device/pin/PhPinAccess.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <reflection/PhVariant.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/nodes/device/PhGpioWriteNode.hpp>
 #include "PhRaspberryPiHeaderResource.hpp"
-#include <PhGpioWriteNode.hpp>
-#include <PhGraphPort.hpp>
-#include <PhPinAccess.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
-#include <PhVariant.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
-#include <gtest/gtest.h>
 #include <memory>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 const PhPinInfo *findPin(const std::vector<PhPinInfo> &pins, int bcm) {

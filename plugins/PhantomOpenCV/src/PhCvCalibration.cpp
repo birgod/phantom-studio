@@ -1,13 +1,16 @@
 #include "PhCvCalibration.hpp"
+
+#include <core/PhImage.hpp>
+#include <core/PhLog.hpp>
 #include "PhCvImage.hpp"
 #include "PhCvSensor.hpp"
-#include <PhImage.hpp>
-#include <PhLog.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <map>
 #include <mutex>
+
 #include <opencv2/calib.hpp>
 #include <opencv2/features.hpp>
 #include <opencv2/geometry.hpp>

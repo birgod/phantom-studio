@@ -1,5 +1,7 @@
 #include "PhStsBus.hpp"
-#include <PhSerialPort.hpp>
+
+#include <serial/PhSerialPort.hpp>
+
 #include <algorithm>
 
 using Clock = std::chrono::steady_clock;

@@ -1,15 +1,18 @@
-#include "PhGpuTexture.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuSdl.hpp"
-#include "PhImage.hpp"
-#include "PhReflection.hpp"
-#include <SDL3/SDL.h>
-#include <SDL3/SDL_gpu.h>
+#include "gpu/PhGpuTexture.hpp"
+
+#include "core/PhImage.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuSdl.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <cstring>
 #include <mutex>
 #include <string_view>
 #include <vector>
+
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_gpu.h>
 
 // The properties an external texture is described to SDL with come from the
 // engine's patch to it (conan/recipes/sdl); an SDL without the patch has none

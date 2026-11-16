@@ -1,5 +1,7 @@
-#include "PhSpatialAudioSource.hpp"
-#include "PhAudioParameters.hpp"
+#include "audio/device/PhSpatialAudioSource.hpp"
+
+#include "audio/dsp/PhAudioParameters.hpp"
+
 #include <algorithm>
 #include <vector>
 

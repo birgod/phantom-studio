@@ -1,8 +1,9 @@
-#include <PhCollisionShapeResource.hpp>
-#include <PhMesh3d.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhPrimitiveMesh3d.hpp>
-#include <PhRef.hpp>
+#include <core/PhMesh3d.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
+#include <core/PhRef.hpp>
+#include <resource/3d/PhCollisionShapeResource.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+
 #include <gtest/gtest.h>
 
 namespace {

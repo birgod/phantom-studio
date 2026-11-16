@@ -1,5 +1,6 @@
-#include "PhVector.hpp"
-#include "PhReflection.hpp"
+#include "math/PhVector.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PH_REGISTRATION {
   PhType<PhVector2f>("Vector2f")

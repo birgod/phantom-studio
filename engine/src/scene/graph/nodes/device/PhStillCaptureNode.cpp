@@ -1,9 +1,10 @@
-#include "PhStillCaptureNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhReflection.hpp"
-#include "PhSensorSourceResource.hpp"
-#include "PhStillCamera.hpp"
+#include "scene/graph/nodes/device/PhStillCaptureNode.hpp"
+
+#include "core/PhImage.hpp"
+#include "device/stillcamera/PhStillCamera.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/device/PhSensorSourceResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhStillCaptureNode::Impl {
   PhRef<PhSensorSourceResource> device;

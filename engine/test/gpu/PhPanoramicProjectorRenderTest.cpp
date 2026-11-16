@@ -1,21 +1,23 @@
-#include <PhCameraComponent3d.hpp>
-#include <PhColor.hpp>
 #include <PhEngine.hpp>
-#include <PhImage.hpp>
-#include <PhImageTextureResource.hpp>
-#include <PhLitMaterial3dResource.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhMeshComponent3d.hpp>
-#include <PhMeshRendererComponent3d.hpp>
-#include <PhNode3d.hpp>
-#include <PhPanoramicProjectorComponent3d.hpp>
-#include <PhPostProcessChain.hpp>
-#include <PhPrimitiveMesh3d.hpp>
-#include <PhScene3d.hpp>
-#include <PhScene3dRenderer.hpp>
-#include <gtest/gtest.h>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
+#include <render/PhPostProcessChain.hpp>
+#include <resource/3d/PhLitMaterial3dResource.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/PhScene3dRenderer.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/3d/components/PhPanoramicProjectorComponent3d.hpp>
+
 #include <memory>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // A panoramic projector throws in every direction instead of through a frustum,
 // and its image is read by direction through the same mapping an environment is
@@ -73,7 +75,8 @@ struct DomeSceneFixture {
     material->setSpecular(0.0f);
     keepAlive.push_back(material);
 
-    auto *ball = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Ball"));
+    auto *ball =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Ball"));
     ball->transform().setPosition(axis * 6.0f);
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(mesh));
@@ -87,7 +90,8 @@ struct DomeSceneFixture {
     texture->prepareGpuResources();
     keepAlive.push_back(texture);
 
-    auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
+    auto *node =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
     auto component = std::make_shared<PhPanoramicProjectorComponent3d>();
     component->setLayout(layout);
     component->setShadingMode(shading);
@@ -99,7 +103,8 @@ struct DomeSceneFixture {
 
     // Between the projector and the ball, so what it sees is the side the
     // projector lights.
-    auto *cameraNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+    auto *cameraNode =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto cam = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(cam);
     cameraNode->transform().setPosition(axis * 1.5f);

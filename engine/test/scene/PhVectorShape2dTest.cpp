@@ -1,12 +1,15 @@
-#include "PhVectorShape2d.hpp"
-#include "PhReflection.hpp"
-#include "PhSerializer.hpp"
-#include "PhShape2d.hpp"
-#include "PhTypeRegistry.hpp"
-#include "PhVectorShapeLayerComponent.hpp"
-#include "PhVectorShapeMaterial2d.hpp"
+#include "render/PhVectorShape2d.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "render/PhShape2d.hpp"
+#include "scene/composite/components/PhVectorShapeLayerComponent.hpp"
+#include "scene/composite/components/PhVectorShapeMaterial2d.hpp"
+#include "serialization/PhSerializer.hpp"
+
 #include <cmath>
 #include <cstring>
+
 #include <gtest/gtest.h>
 
 namespace {

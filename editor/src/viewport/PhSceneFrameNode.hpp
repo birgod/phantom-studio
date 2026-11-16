@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhSceneRuntime.hpp>
+#include <scene/PhSceneRuntime.hpp>
+
 #include <QSGSimpleTextureNode>
 #include <QSGTextureProvider>
 #include <memory>

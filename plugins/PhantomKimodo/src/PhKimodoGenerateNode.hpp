@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhAsyncGraphNode.hpp>
+#include <scene/graph/PhAsyncGraphNode.hpp>
+
 #include <memory>
 #include <string>
 

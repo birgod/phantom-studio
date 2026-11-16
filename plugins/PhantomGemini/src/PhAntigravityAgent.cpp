@@ -1,12 +1,15 @@
 #include "PhAntigravityAgent.hpp"
-#include <PhAgentAttachment.hpp>
-#include <PhProcess.hpp>
-#include <PhRandom.hpp>
+
+#include <ai/PhAgentAttachment.hpp>
+#include <math/PhRandom.hpp>
+#include <os/PhProcess.hpp>
+
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
-#include <nlohmann/json.hpp>
 #include <unordered_map>
+
+#include <nlohmann/json.hpp>
 
 namespace {
 using Json = nlohmann::json;

@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhColor.hpp"
-#include "PhLightSource3d.hpp"
+#include "core/PhColor.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/3d/PhLightSource3d.hpp"
+
 #include <memory>
 
 class PH_API PhLightComponent3d : public PhLightSource3d {

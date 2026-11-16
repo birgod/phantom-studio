@@ -1,8 +1,10 @@
-#include "PhAudioSettings.hpp"
-#include "PhAudioServer.hpp"
+#include "audio/device/PhAudioSettings.hpp"
+
 #include "PhEngine.hpp"
-#include "PhReflection.hpp"
-#include "PhSettingsServer.hpp"
+#include "audio/device/PhAudioServer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "settings/PhSettingsServer.hpp"
+
 #include <algorithm>
 
 void PhAudioSettings::applied() {

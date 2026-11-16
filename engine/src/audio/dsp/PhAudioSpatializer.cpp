@@ -1,4 +1,5 @@
-#include "PhAudioSpatializer.hpp"
+#include "audio/dsp/PhAudioSpatializer.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>

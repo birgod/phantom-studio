@@ -1,7 +1,10 @@
-#include "PhOutputBindings.hpp"
+#include "output/PhOutputBindings.hpp"
+
 #include "PhEngine.hpp"
-#include "PhSettingsServer.hpp"
+#include "settings/PhSettingsServer.hpp"
+
 #include <filesystem>
+
 #include <gtest/gtest.h>
 
 // The only thing settings still hold about an output: which piece of hardware

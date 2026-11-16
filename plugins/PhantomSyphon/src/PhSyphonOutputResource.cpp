@@ -1,6 +1,7 @@
 #include "PhSyphonOutputResource.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhSyphonOutputTarget.hpp"
-#include <PhReflection.hpp>
 
 PhSyphonOutputResource::PhSyphonOutputResource() = default;
 PhSyphonOutputResource::~PhSyphonOutputResource() = default;

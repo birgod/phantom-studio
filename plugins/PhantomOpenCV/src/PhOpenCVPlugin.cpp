@@ -1,15 +1,17 @@
 #include "PhOpenCVPlugin.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include <PhEngine.hpp>
+#include <calibration/PhCalibrationServer.hpp>
+#include <cv/PhBoxTrackingServer.hpp>
+#include <cv/PhFaceServer.hpp>
+#include <cv/PhOpticalFlowServer.hpp>
+#include <plugin/PhPluginBundle.hpp>
 #include "PhCvBoxTracking.hpp"
 #include "PhCvCalibration.hpp"
 #include "PhCvFaces.hpp"
 #include "PhCvOpticalFlow.hpp"
-#include "PhReflection.hpp"
-#include <PhBoxTrackingServer.hpp>
-#include <PhCalibrationServer.hpp>
-#include <PhEngine.hpp>
-#include <PhFaceServer.hpp>
-#include <PhOpticalFlowServer.hpp>
-#include <PhPluginBundle.hpp>
+
 #include <filesystem>
 
 struct PhOpenCVPlugin::Impl {

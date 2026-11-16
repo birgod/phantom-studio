@@ -1,8 +1,9 @@
 #include "PhGPhoto2Plugin.hpp"
+
+#include <core/PhLog.hpp>
+#include <reflection/PhReflection.hpp>
 #include "PhGPhoto2CameraResource.hpp"
 #include "PhGPhoto2Library.hpp"
-#include <PhLog.hpp>
-#include <PhReflection.hpp>
 
 bool PhGPhoto2Plugin::initialize() {
   if (_initialized)

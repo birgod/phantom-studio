@@ -1,21 +1,24 @@
-#include "PhSensorRecording.hpp"
-#include "PhFilePath.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhObjectTrackerResource.hpp"
-#include "PhRange.hpp"
-#include "PhSensorPlaybackResource.hpp"
-#include "PhSensorRecorderResource.hpp"
-#include "PhSensorSourceResource.hpp"
-#include "PhTrackedObjects.hpp"
+#include "device/sensor/PhSensorRecording.hpp"
+
+#include "core/PhFrameStamp.hpp"
+#include "device/range/PhRange.hpp"
+#include "device/sensor/PhTrackedObjects.hpp"
+#include "os/PhFilePath.hpp"
+#include "resource/cv/PhObjectTrackerResource.hpp"
+#include "resource/device/PhSensorPlaybackResource.hpp"
+#include "resource/device/PhSensorRecorderResource.hpp"
+#include "resource/device/PhSensorSourceResource.hpp"
+
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <functional>
-#include <gtest/gtest.h>
 #include <limits>
 #include <numbers>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 

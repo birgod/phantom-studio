@@ -1,9 +1,11 @@
-#include "PhResample.hpp"
+#include "audio/PhResample.hpp"
+
 #include <cmath>
-#include <gtest/gtest.h>
 #include <numbers>
 #include <utility>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 std::vector<float> tone(double hz, int rate, double seconds) {

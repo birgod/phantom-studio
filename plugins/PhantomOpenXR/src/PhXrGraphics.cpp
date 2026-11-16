@@ -1,5 +1,7 @@
 #include "PhXrGraphics.hpp"
-#include <PhGpuDevice.hpp>
+
+#include <gpu/PhGpuDevice.hpp>
+
 #include <format>
 
 namespace {

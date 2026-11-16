@@ -1,10 +1,12 @@
-#include "PhMattingNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhMattingResource.hpp"
-#include "PhMlBackend.hpp"
-#include "PhModelResource.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/cv/PhMattingNode.hpp"
+
+#include "core/PhImage.hpp"
+#include "ml/PhMlBackend.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/cv/PhMattingResource.hpp"
+#include "resource/ml/PhModelResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 
 struct PhMattingNode::Impl {

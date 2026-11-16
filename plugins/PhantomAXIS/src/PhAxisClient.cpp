@@ -1,7 +1,10 @@
 #include "PhAxisClient.hpp"
-#include <PhString.hpp>
-#include <nlohmann/json.hpp>
+
+#include <core/PhString.hpp>
+
 #include <random>
+
+#include <nlohmann/json.hpp>
 
 namespace {
 
@@ -49,9 +52,9 @@ PhHttpClient::Headers PhAxisClient::authorization(const char *method,
                                                   const std::string &uri) {
   if (!_challenge || _user.empty())
     return {};
-  return {{"Authorization",
-           phAxisAuthorization(*_challenge, _user, _password, method, uri,
-                               ++_count, _cnonce)}};
+  return {
+      {"Authorization", phAxisAuthorization(*_challenge, _user, _password,
+                                            method, uri, ++_count, _cnonce)}};
 }
 
 bool PhAxisClient::learn(const PhHttpClient::Response &response) {
@@ -122,19 +125,18 @@ int PhAxisClient::stream(
 }
 
 std::optional<PhAxisDeviceInfo> PhAxisClient::deviceInfo() {
-  const Reply reply = post(
-      "/axis-cgi/basicdeviceinfo.cgi",
-      R"({"apiVersion":"1.0","method":"getAllProperties"})",
-      "application/json");
+  const Reply reply =
+      post("/axis-cgi/basicdeviceinfo.cgi",
+           R"({"apiVersion":"1.0","method":"getAllProperties"})",
+           "application/json");
   if (reply.status == 200) {
     const auto json = nlohmann::json::parse(reply.body, nullptr, false);
     if (!json.is_discarded() && json.contains("data") &&
         json["data"].contains("propertyList")) {
       const auto &p = json["data"]["propertyList"];
       const auto text = [&](const char *key) {
-        return p.contains(key) && p[key].is_string()
-                   ? p[key].get<std::string>()
-                   : std::string();
+        return p.contains(key) && p[key].is_string() ? p[key].get<std::string>()
+                                                     : std::string();
       };
       return PhAxisDeviceInfo{text("ProdFullName"), text("ProdNbr"),
                               text("Version"), text("SerialNumber")};

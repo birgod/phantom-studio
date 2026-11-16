@@ -1,16 +1,19 @@
-#include "PhProcessNode.hpp"
-#include "PhEnumInfo.hpp"
-#include "PhGraphPort.hpp"
-#include "PhGraphScene.hpp"
-#include "PhPropertyInfo.hpp"
-#include "PhTickNode.hpp"
-#include "PhTimerNode.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
+#include "scene/graph/nodes/os/PhProcessNode.hpp"
+
+#include "reflection/PhEnumInfo.hpp"
+#include "reflection/PhPropertyInfo.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphScene.hpp"
+#include "scene/graph/nodes/time/PhTickNode.hpp"
+#include "scene/graph/nodes/time/PhTimerNode.hpp"
+
 #include <chrono>
-#include <gtest/gtest.h>
 #include <string>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 
@@ -303,9 +306,9 @@ TEST(PhProcessNode, SendsEnvironmentAndStdin) {
 #if defined(_WIN32)
   // Delayed expansion (/V), because %LINE% would be expanded before `set /p`
   // had read anything into it.
-  const ProcessCommand command{
-      "cmd", "/V:ON /C \"set /p LINE=&" +
-                 printText("!PH_NODE_VALUE!-!LINE!") + "\""};
+  const ProcessCommand command{"cmd", "/V:ON /C \"set /p LINE=&" +
+                                          printText("!PH_NODE_VALUE!-!LINE!") +
+                                          "\""};
 #else
   const auto command =
       shellCommand("read line; printf %s \"$PH_NODE_VALUE-$line\"");

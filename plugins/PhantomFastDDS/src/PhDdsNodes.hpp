@@ -1,7 +1,8 @@
 #pragma once
 
+#include <scene/graph/PhGraphNode.hpp>
 #include "PhDdsDomain.hpp"
-#include <PhGraphNode.hpp>
+
 #include <atomic>
 #include <cstdint>
 #include <memory>

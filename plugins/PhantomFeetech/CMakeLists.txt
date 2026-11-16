@@ -33,8 +33,7 @@ add_executable(PhFeetechGuard
 )
 target_include_directories(PhFeetechGuard PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../engine/src/serial
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../engine/src/reflection
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../engine/src
 )
 get_target_property(PH_FEETECH_BUNDLE_BIN PhantomFeetech RUNTIME_OUTPUT_DIRECTORY)
 set_target_properties(PhFeetechGuard PROPERTIES

@@ -1,17 +1,18 @@
 #pragma once
 
-#include "PhBaseClassInfo.hpp"
-#include "PhCallableBuilder.hpp"
-#include "PhConstructorInfo.hpp"
-#include "PhContainerInfo.hpp"
-#include "PhEnumInfo.hpp"
-#include "PhModuleInfo.hpp"
-#include "PhSignalInfo.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
-#include "PhTypeTraits.hpp"
-#include "PhVariant.hpp"
-#include "PhVariantCast.hpp"
+#include "reflection/PhBaseClassInfo.hpp"
+#include "reflection/PhCallableBuilder.hpp"
+#include "reflection/PhConstructorInfo.hpp"
+#include "reflection/PhContainerInfo.hpp"
+#include "reflection/PhEnumInfo.hpp"
+#include "reflection/PhModuleInfo.hpp"
+#include "reflection/PhSignalInfo.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "reflection/PhTypeTraits.hpp"
+#include "reflection/PhVariant.hpp"
+#include "reflection/PhVariantCast.hpp"
+
 #include <format>
 #include <list>
 #include <string>

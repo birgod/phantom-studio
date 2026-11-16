@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhAgentLinks.hpp"
-#include "PhApi.hpp"
-#include "PhGraphNode.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+#include "scene/graph/nodes/ai/PhAgentLinks.hpp"
+
 #include <memory>
 #include <string>
 

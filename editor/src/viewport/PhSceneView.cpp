@@ -1,11 +1,13 @@
-#include "PhSceneView.hpp"
-#include "PhAddObjectMenu.hpp"
-#include "PhDragItem.hpp"
-#include "PhInputTranslator.hpp"
-#include "PhSelectionEdits.hpp"
+#include "viewport/PhSceneView.hpp"
+
+#include "common/PhAddObjectMenu.hpp"
+#include "common/PhDragItem.hpp"
+#include "common/PhSelectionEdits.hpp"
+#include "viewport/PhInputTranslator.hpp"
 #include <PhEngine.hpp>
-#include <PhGpuServer.hpp>
-#include <PhSceneRuntime.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <scene/PhSceneRuntime.hpp>
+
 #include <QCursor>
 #include <QGuiApplication>
 #include <QMenu>

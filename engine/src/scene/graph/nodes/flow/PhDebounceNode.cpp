@@ -1,7 +1,9 @@
-#include "PhDebounceNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhMath.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/flow/PhDebounceNode.hpp"
+
+#include "math/PhMath.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 
 struct PhDebounceNode::Impl {

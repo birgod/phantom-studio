@@ -1,8 +1,10 @@
 #include "PhPcapWriteNode.hpp"
+
+#include <reflection/PhReflection.hpp>
+#include <reflection/PhVariant.hpp>
 #include "PhPcapGraph.hpp"
 #include "PhPcapRecorder.hpp"
-#include <PhReflection.hpp>
-#include <PhVariant.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <format>

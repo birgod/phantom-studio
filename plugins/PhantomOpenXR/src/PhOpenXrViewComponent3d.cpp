@@ -1,11 +1,13 @@
 #include "PhOpenXrViewComponent3d.hpp"
-#include "PhOpenXrDeviceResource.hpp"
+
 #include <PhEngine.hpp>
-#include <PhMeta.hpp>
-#include <PhNode3d.hpp>
-#include <PhReflection.hpp>
-#include <PhSceneRuntime.hpp>
-#include <PhSceneServer.hpp>
+#include <reflection/PhMeta.hpp>
+#include <reflection/PhReflection.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/PhSceneRuntime.hpp>
+#include <scene/PhSceneServer.hpp>
+#include "PhOpenXrDeviceResource.hpp"
+
 #include <algorithm>
 
 struct PhOpenXrViewComponent3d::Impl {

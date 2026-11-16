@@ -1,5 +1,7 @@
-#include "PhTimecode.hpp"
-#include "PhReflection.hpp"
+#include "core/PhTimecode.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>

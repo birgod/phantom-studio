@@ -1,25 +1,28 @@
-#include "PhMatting.hpp"
+#include "cv/PhMatting.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
-#include "PhMattingNode.hpp"
-#include "PhMattingResource.hpp"
-#include "PhMlBackend.hpp"
-#include "PhMlServer.hpp"
-#include "PhModelResource.hpp"
-#include "PhMovieResource.hpp"
-#include "PhSensors.hpp"
-#include "PhTensor.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "core/PhTensor.hpp"
+#include "device/sensor/PhSensors.hpp"
+#include "ml/PhMlBackend.hpp"
+#include "ml/PhMlServer.hpp"
+#include "resource/cv/PhMattingResource.hpp"
+#include "resource/media/PhMovieResource.hpp"
+#include "resource/ml/PhModelResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/nodes/cv/PhMattingNode.hpp"
+
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
-#include <gtest/gtest.h>
 #include <mutex>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 

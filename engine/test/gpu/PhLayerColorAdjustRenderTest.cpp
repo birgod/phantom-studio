@@ -1,27 +1,29 @@
-#include <PhCanvasLayerComponent.hpp>
-#include <PhColor.hpp>
-#include <PhColorAdjust.hpp>
-#include <PhColorAdjustLayerComponent.hpp>
-#include <PhColorLut.hpp>
-#include <PhColorLutResource.hpp>
 #include <PhEngine.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhGpuTexture.hpp>
-#include <PhImage.hpp>
-#include <PhImageTextureResource.hpp>
-#include <PhLayer.hpp>
-#include <PhRendererLayerComponent.hpp>
-#include <PhSceneComposite.hpp>
-#include <PhSceneCompositeArchive.hpp>
-#include <PhSpriteLayerComponent.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
+#include <render/PhColorAdjust.hpp>
+#include <render/PhColorLut.hpp>
+#include <resource/color/PhColorLutResource.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/PhSceneCompositeArchive.hpp>
+#include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhColorAdjustLayerComponent.hpp>
+#include <scene/composite/components/PhRendererLayerComponent.hpp>
+#include <scene/composite/components/PhSpriteLayerComponent.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <gtest/gtest.h>
 #include <memory>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // A colour correction is two implementations of one piece of arithmetic -- the
 // shader and PhColorAdjust::apply / PhColorLut::sample -- and whether a value

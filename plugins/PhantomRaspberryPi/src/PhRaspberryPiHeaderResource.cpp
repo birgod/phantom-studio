@@ -1,14 +1,17 @@
 #include "PhRaspberryPiHeaderResource.hpp"
-#include <PhReflection.hpp>
+
+#include <reflection/PhReflection.hpp>
+
 #include <cstdlib>
 
 namespace {
 
 // The Raspberry Pi 40-pin header. Each row is { physical pin, BCM number, PWM
-// channel or -1 }. BCM number is the gpiochip line offset. The four hardware-PWM
-// lines map to sysfs pwmchip channels; the exact channel and whether PWM is
-// usable depends on the active device-tree overlay (e.g. dtoverlay=pwm-2chan),
-// so treat the channel numbers as a sensible default, adjustable per board.
+// channel or -1 }. BCM number is the gpiochip line offset. The four
+// hardware-PWM lines map to sysfs pwmchip channels; the exact channel and
+// whether PWM is usable depends on the active device-tree overlay (e.g.
+// dtoverlay=pwm-2chan), so treat the channel numbers as a sensible default,
+// adjustable per board.
 struct HeaderPin {
   int physical;
   int bcm;

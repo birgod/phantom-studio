@@ -1,17 +1,19 @@
-#include <PhCameraIntrinsics.hpp>
-#include <PhGraphPort.hpp>
-#include <PhImage.hpp>
-#include <PhLensCalibratorResource.hpp>
-#include <PhLensResource.hpp>
-#include <PhUndistort.hpp>
-#include <PhUndistortNode.hpp>
-#include <PhVector.hpp>
+#include <core/PhImage.hpp>
+#include <cv/PhUndistort.hpp>
+#include <math/PhCameraIntrinsics.hpp>
+#include <math/PhVector.hpp>
+#include <resource/calibration/PhLensCalibratorResource.hpp>
+#include <resource/calibration/PhLensResource.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/nodes/cv/PhUndistortNode.hpp>
+
 #include <cmath>
 #include <cstring>
-#include <gtest/gtest.h>
 #include <memory>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // A lens taken out of a picture. Known points are put where the lens puts them
 // and have to come out where a straight lens would: no solving, no OpenCV (the

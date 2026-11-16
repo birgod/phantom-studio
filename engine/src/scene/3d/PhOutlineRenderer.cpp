@@ -1,17 +1,19 @@
-#include "PhOutlineRenderer.hpp"
-#include "PhByteArray.hpp"
+#include "scene/3d/PhOutlineRenderer.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuPipeline.hpp"
-#include "PhGpuSampler.hpp"
-#include "PhGpuServer.hpp"
-#include "PhGpuShader.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhLog.hpp"
-#include "PhMesh3dResource.hpp"
-#include "PhMeshComponent3d.hpp"
-#include "PhNode3d.hpp"
+#include "core/PhByteArray.hpp"
+#include "core/PhLog.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuPipeline.hpp"
+#include "gpu/PhGpuSampler.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuShader.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/components/PhMeshComponent3d.hpp"
+
 #include <cstring>
 #include <functional>
 #include <vector>

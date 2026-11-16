@@ -1,11 +1,13 @@
-#include "PhCalibrationBoardResource.hpp"
-#include "PhCalibrationServer.hpp"
+#include "resource/calibration/PhCalibrationBoardResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhFile.hpp"
-#include "PhFilePath.hpp"
-#include "PhImage.hpp"
-#include "PhLog.hpp"
-#include "PhReflection.hpp"
+#include "calibration/PhCalibrationServer.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhLog.hpp"
+#include "os/PhFile.hpp"
+#include "os/PhFilePath.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <cctype>

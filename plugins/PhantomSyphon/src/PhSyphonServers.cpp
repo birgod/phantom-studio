@@ -1,4 +1,5 @@
 #include "PhSyphonServers.hpp"
+
 #import <Syphon/SyphonServerDirectory.h>
 
 namespace {

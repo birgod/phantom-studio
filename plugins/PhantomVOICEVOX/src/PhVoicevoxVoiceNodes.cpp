@@ -1,11 +1,12 @@
 #include "PhVoicevoxVoiceNodes.hpp"
+
+#include <ai/PhAiChoices.hpp>
+#include <reflection/PhReflection.hpp>
+#include <resource/ai/PhAiModelResource.hpp>
+#include <scene/graph/PhGraphRepublisher.hpp>
 #include "PhVoicevoxApi.hpp"
 #include "PhVoicevoxCoreRuntime.hpp"
 #include "PhVoicevoxSpeakers.hpp"
-#include <PhAiChoices.hpp>
-#include <PhAiModelResource.hpp>
-#include <PhGraphRepublisher.hpp>
-#include <PhReflection.hpp>
 
 namespace {
 class CoreVoice : public PhSpeechSynthesizer {

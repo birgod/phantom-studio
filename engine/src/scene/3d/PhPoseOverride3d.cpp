@@ -1,5 +1,6 @@
-#include "PhPoseOverride3d.hpp"
-#include "PhNode3d.hpp"
+#include "scene/3d/PhPoseOverride3d.hpp"
+
+#include "scene/3d/PhNode3d.hpp"
 
 namespace {
 

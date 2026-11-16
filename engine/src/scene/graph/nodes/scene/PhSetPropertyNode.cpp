@@ -1,16 +1,18 @@
-#include "PhSetPropertyNode.hpp"
+#include "scene/graph/nodes/scene/PhSetPropertyNode.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGraphPort.hpp"
-#include "PhGraphScene.hpp"
-#include "PhObject.hpp"
-#include "PhPropertyEditSession.hpp"
-#include "PhPropertyInfo.hpp"
-#include "PhReflection.hpp"
-#include "PhScene.hpp"
-#include "PhSceneRuntime.hpp"
-#include "PhSceneServer.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
+#include "command/property/PhPropertyEditSession.hpp"
+#include "core/PhObject.hpp"
+#include "reflection/PhPropertyInfo.hpp"
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "scene/PhScene.hpp"
+#include "scene/PhSceneRuntime.hpp"
+#include "scene/PhSceneServer.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphScene.hpp"
+
 #include <cstdint>
 
 struct PhSetPropertyNode::Impl {

@@ -1,8 +1,10 @@
-#include "PhNoiseLayerComponent.hpp"
-#include "PhComponentRules.hpp"
-#include "PhLayer.hpp"
-#include "PhMaterial2d.hpp"
-#include "PhReflection.hpp"
+#include "scene/composite/components/PhNoiseLayerComponent.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "render/PhMaterial2d.hpp"
+#include "scene/PhComponentRules.hpp"
+#include "scene/composite/PhLayer.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>

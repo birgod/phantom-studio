@@ -1,16 +1,17 @@
-#include <PhAssetServer.hpp>
-#include <PhColorLut.hpp>
-#include <PhColorLutResource.hpp>
 #include <PhEngine.hpp>
-#include <PhFile.hpp>
-#include <PhFilePath.hpp>
-#include <PhImage.hpp>
-#include <PhProjectorColor.hpp>
-#include <PhProjectorColorCalibratorResource.hpp>
-#include <PhReflectionArchive.hpp>
-#include <PhSensorSourceResource.hpp>
-#include <PhSensors.hpp>
-#include <PhTestPatternResource.hpp>
+#include <asset/PhAssetServer.hpp>
+#include <calibration/PhProjectorColor.hpp>
+#include <core/PhImage.hpp>
+#include <device/sensor/PhSensors.hpp>
+#include <os/PhFile.hpp>
+#include <os/PhFilePath.hpp>
+#include <render/PhColorLut.hpp>
+#include <resource/calibration/PhProjectorColorCalibratorResource.hpp>
+#include <resource/calibration/PhTestPatternResource.hpp>
+#include <resource/color/PhColorLutResource.hpp>
+#include <resource/device/PhSensorSourceResource.hpp>
+#include <serialization/PhReflectionArchive.hpp>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -18,10 +19,11 @@
 #include <cmath>
 #include <deque>
 #include <filesystem>
-#include <gtest/gtest.h>
 #include <iostream>
 #include <random>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 // A projector and a camera known to the test: what light each colour sent
 // makes is written down before anything is measured, and what is fitted has

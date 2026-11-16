@@ -1,10 +1,10 @@
 #pragma once
 
-#include "PhDiagnostic.hpp"
+#include "calibration/PhLensTable.hpp"
+#include "core/PhDiagnostic.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/PhResource.hpp"
 
-#include "PhApi.hpp"
-#include "PhLensTable.hpp"
-#include "PhResource.hpp"
 #include <memory>
 #include <string>
 #include <vector>

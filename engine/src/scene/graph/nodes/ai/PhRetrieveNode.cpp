@@ -1,9 +1,11 @@
-#include "PhRetrieveNode.hpp"
-#include "PhEmbedderNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhKnowledgeBase.hpp"
-#include "PhKnowledgeBaseResource.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/ai/PhRetrieveNode.hpp"
+
+#include "ai/PhKnowledgeBase.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/ai/PhKnowledgeBaseResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/nodes/ai/PhEmbedderNode.hpp"
+
 #include <cstdint>
 #include <sstream>
 

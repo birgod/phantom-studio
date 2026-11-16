@@ -1,34 +1,37 @@
 #include "PhPythonBindings.hpp"
-#include "PhModuleInfo.hpp"
-#include <PhContainerInfo.hpp>
-#include <PhEnumInfo.hpp>
-#include <PhLog.hpp>
-#include <PhMeta.hpp>
-#include <PhObject.hpp>
-#include <PhObjectAffinity.hpp>
-#include <PhScriptClass.hpp>
-#include <PhScriptHandle.hpp>
-#include <PhScriptNaming.hpp>
-#include <PhScriptOutput.hpp>
-#include <PhScriptTypes.hpp>
-#include <PhSignalInfo.hpp>
-#include <PhType.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
-#include <PhVariant.hpp>
-#include <Python.h>
+
+#include "reflection/PhModuleInfo.hpp"
+#include <core/PhLog.hpp>
+#include <core/PhObject.hpp>
+#include <core/PhObjectAffinity.hpp>
+#include <reflection/PhContainerInfo.hpp>
+#include <reflection/PhEnumInfo.hpp>
+#include <reflection/PhMeta.hpp>
+#include <reflection/PhSignalInfo.hpp>
+#include <reflection/PhType.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <reflection/PhVariant.hpp>
+#include <scripting/PhScriptClass.hpp>
+#include <scripting/PhScriptHandle.hpp>
+#include <scripting/PhScriptNaming.hpp>
+#include <scripting/PhScriptOutput.hpp>
+#include <scripting/PhScriptTypes.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
 #include <format>
 #include <map>
+#include <set>
+#include <unordered_set>
+#include <utility>
+
+#include <Python.h>
 #include <pybind11/embed.h>
 #include <pybind11/functional.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
-#include <set>
-#include <unordered_set>
-#include <utility>
 
 namespace py = pybind11;
 using namespace py::literals;

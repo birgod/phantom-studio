@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhCameraComponent3d.hpp"
-#include "PhComponent3d.hpp"
-#include "PhEvent.hpp"
-#include "PhVector.hpp"
+#include "event/PhEvent.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/3d/PhComponent3d.hpp"
+#include "scene/3d/components/PhCameraComponent3d.hpp"
+
 #include <memory>
 
 // Blender-style orbit/pan/zoom camera controller as a scene component.

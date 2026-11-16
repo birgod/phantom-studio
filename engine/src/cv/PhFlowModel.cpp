@@ -1,12 +1,14 @@
-#include "PhFlowModel.hpp"
+#include "cv/PhFlowModel.hpp"
+
 #include "PhEngine.hpp"
-#include "PhImage.hpp"
-#include "PhMatting.hpp"
-#include "PhMlBackend.hpp"
-#include "PhMlServer.hpp"
-#include "PhOpticalFlow.hpp"
-#include "PhTensor.hpp"
-#include "PhThread.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhTensor.hpp"
+#include "cv/PhMatting.hpp"
+#include "cv/PhOpticalFlow.hpp"
+#include "ml/PhMlBackend.hpp"
+#include "ml/PhMlServer.hpp"
+#include "os/PhThread.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <format>

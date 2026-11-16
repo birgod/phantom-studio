@@ -1,10 +1,11 @@
-#include "PhComponent3d.hpp"
-#include "PhNode3d.hpp"
-#include "PhReflection.hpp"
+#include "scene/3d/PhComponent3d.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/3d/PhNode3d.hpp"
+
 #include <algorithm>
 #include <array>
 #include <limits>
-
 
 namespace {
 

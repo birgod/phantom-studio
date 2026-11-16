@@ -1,12 +1,13 @@
 #pragma once
 
-#include "Ph3dCodec.hpp"
-#include "PhAudioCodec.hpp"
-#include "PhCodecRegistry.hpp"
-#include "PhImageCodec.hpp"
-#include "PhPointCloudCodec.hpp"
-#include "PhVideoCodec.hpp"
-#include <PhApi.hpp>
+#include "codec/3d/Ph3dCodec.hpp"
+#include "codec/PhCodecRegistry.hpp"
+#include "codec/audio/PhAudioCodec.hpp"
+#include "codec/image/PhImageCodec.hpp"
+#include "codec/pointcloud/PhPointCloudCodec.hpp"
+#include "codec/video/PhVideoCodec.hpp"
+#include <reflection/PhApi.hpp>
+
 #include <string>
 #include <string_view>
 #include <vector>

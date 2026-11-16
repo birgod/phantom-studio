@@ -1,10 +1,13 @@
-#include "PhAudioBus.hpp"
-#include "PhAudioServer.hpp"
-#include "PhAudioSource.hpp"
+#include "audio/device/PhAudioBus.hpp"
+
+#include "audio/device/PhAudioServer.hpp"
+#include "audio/device/PhAudioSource.hpp"
+
 #include <cmath>
-#include <gtest/gtest.h>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // Buses exist so a mix can be sent somewhere without being heard, and so the
 // mixer can run with no playback device at all -- an output with its own

@@ -1,13 +1,16 @@
-#include "PhEndpoint.hpp"
-#include "PhIpAddress.hpp"
-#include "PhNetworkServer.hpp"
-#include "PhSocketPoller.hpp"
-#include "PhUdpSocket.hpp"
+#include "network/PhNetworkServer.hpp"
+
+#include "network/PhEndpoint.hpp"
+#include "network/PhIpAddress.hpp"
+#include "network/PhSocketPoller.hpp"
+#include "network/PhUdpSocket.hpp"
+
 #include <atomic>
 #include <chrono>
 #include <future>
-#include <gtest/gtest.h>
 #include <string>
+
+#include <gtest/gtest.h>
 
 TEST(PhNetworkServer, UdpReadinessCallback) {
   PhNetworkServer server;

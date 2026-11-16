@@ -1,4 +1,5 @@
-#include "PhAudioNativeProcessor.hpp"
+#include "audio/dsp/PhAudioNativeProcessor.hpp"
+
 #include <algorithm>
 
 struct PhAudioNativeProcessor::Impl {

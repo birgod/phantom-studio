@@ -1,4 +1,5 @@
-#include "PhImage.hpp"
+#include "core/PhImage.hpp"
+
 #include <gtest/gtest.h>
 
 TEST(PhImageTest, FormatHelpers) {

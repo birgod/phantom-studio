@@ -1,11 +1,14 @@
-#include "PhLayer.hpp"
-#include "PhLayerComponent.hpp"
-#include "PhMath.hpp"
-#include "PhObject.hpp"
-#include "PhReflection.hpp"
-#include <Eigen/Geometry>
+#include "scene/composite/PhLayer.hpp"
+
+#include "core/PhObject.hpp"
+#include "math/PhMath.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/composite/PhLayerComponent.hpp"
+
 #include <algorithm>
 #include <cmath>
+
+#include <Eigen/Geometry>
 
 struct PhLayer::Impl {
   PhVector2f position{0.0f, 0.0f};

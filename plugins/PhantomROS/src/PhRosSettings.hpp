@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhSettings.hpp>
+#include <settings/PhSettings.hpp>
+
 #include <string>
 
 // Where ROS 2 is installed on this machine and how this process joins its

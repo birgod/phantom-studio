@@ -1,8 +1,10 @@
-#include "PhCommandServer.hpp"
-#include "PhCommand.hpp"
-#include "PhCommandGroup.hpp"
-#include "PhLog.hpp"
-#include "PhReflection.hpp"
+#include "command/PhCommandServer.hpp"
+
+#include "command/PhCommand.hpp"
+#include "command/PhCommandGroup.hpp"
+#include "core/PhLog.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <deque>
 #include <functional>
@@ -150,8 +152,8 @@ void PhCommandServer::execute(std::unique_ptr<PhCommand> cmd) {
   if (!cmd)
     return;
   if (tCurrentDispatch)
-    cmd = std::make_unique<PhDispatchedCommand>(std::move(cmd),
-                                                tCurrentDispatch);
+    cmd =
+        std::make_unique<PhDispatchedCommand>(std::move(cmd), tCurrentDispatch);
 
   std::vector<std::function<void()>> callbacks;
   std::vector<std::shared_ptr<PhCommand>> released;

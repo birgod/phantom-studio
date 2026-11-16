@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhComponent3d.hpp"
-#include "PhPhysicsSettingsResource.hpp"
-#include "PhRef.hpp"
-#include "PhTransform.hpp"
+#include "core/PhRef.hpp"
+#include "math/PhTransform.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/3d/PhPhysicsSettingsResource.hpp"
+#include "scene/3d/PhComponent3d.hpp"
+
 #include <memory>
 
 class PhCollisionShapeResource;

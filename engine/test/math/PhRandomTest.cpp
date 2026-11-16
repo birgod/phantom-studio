@@ -1,4 +1,5 @@
-#include "PhRandom.hpp"
+#include "math/PhRandom.hpp"
+
 #include <gtest/gtest.h>
 
 TEST(PhRandomTest, FloatInRange) {

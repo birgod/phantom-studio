@@ -1,5 +1,7 @@
 #include "PhPcapUdpFrame.hpp"
+
 #include "PhPcapRewriter.hpp"
+
 #include <cstring>
 
 namespace {

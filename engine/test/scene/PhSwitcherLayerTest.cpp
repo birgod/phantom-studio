@@ -1,12 +1,14 @@
-#include <PhLayer.hpp>
-#include <PhLayerComponent.hpp>
-#include <PhPropertyEditSession.hpp>
-#include <PhReflection.hpp>
-#include <PhSceneComposite.hpp>
-#include <PhSwitcherLayerComponent.hpp>
-#include <gtest/gtest.h>
+#include <command/property/PhPropertyEditSession.hpp>
+#include <reflection/PhReflection.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhLayerComponent.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhSwitcherLayerComponent.hpp>
+
 #include <memory>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // A switcher decides which of its children take part in the scene. The
 // rendering is checked on the GPU (PhSwitcherRenderTest); what is checked here

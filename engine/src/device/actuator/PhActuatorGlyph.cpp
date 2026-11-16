@@ -1,4 +1,5 @@
-#include "PhActuatorGlyph.hpp"
+#include "device/actuator/PhActuatorGlyph.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -21,9 +22,9 @@ PhVector3f onCircle(float angle, float radius) {
 
 std::vector<PhVector3f> arc(float from, float to, float radius) {
   std::vector<PhVector3f> points;
-  const int segments = std::max(
-      2, static_cast<int>(std::ceil(std::abs(to - from) / (2.0f * kPi) *
-                                    kArcSegments)));
+  const int segments =
+      std::max(2, static_cast<int>(std::ceil(std::abs(to - from) /
+                                             (2.0f * kPi) * kArcSegments)));
   for (int i = 0; i <= segments; ++i)
     points.push_back(onCircle(from + (to - from) * i / segments, radius));
   return points;

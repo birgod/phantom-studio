@@ -1,11 +1,13 @@
-#include "PhLidarCameraCalibratorResource.hpp"
-#include "PhCalibrationBoardResource.hpp"
-#include "PhCalibrationServer.hpp"
-#include "PhCalibrationSolve.hpp"
+#include "resource/calibration/PhLidarCameraCalibratorResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhPointCloud.hpp"
-#include "PhRange.hpp"
-#include "PhReflection.hpp"
+#include "calibration/PhCalibrationServer.hpp"
+#include "calibration/PhCalibrationSolve.hpp"
+#include "core/PhPointCloud.hpp"
+#include "device/range/PhRange.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/calibration/PhCalibrationBoardResource.hpp"
+
 #include <algorithm>
 #include <format>
 #include <mutex>

@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhKinematicsProvider.hpp>
+#include <kinematics/PhKinematicsProvider.hpp>
+
 #include <memory>
 
 inline constexpr const char *kPhPinocchioProvider = "pinocchio";

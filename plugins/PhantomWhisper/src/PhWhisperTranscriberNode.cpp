@@ -1,5 +1,6 @@
 #include "PhWhisperTranscriberNode.hpp"
-#include <PhReflection.hpp>
+
+#include <reflection/PhReflection.hpp>
 
 namespace {
 class Ears : public PhTranscriber {

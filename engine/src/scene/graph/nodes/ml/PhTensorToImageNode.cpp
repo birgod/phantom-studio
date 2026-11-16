@@ -1,8 +1,9 @@
-#include "PhTensorToImageNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhReflection.hpp"
-#include "PhTensorOps.hpp"
+#include "scene/graph/nodes/ml/PhTensorToImageNode.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhTensorOps.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhTensorToImageNode::Impl {
   PhTensorLayout layout = PhTensorLayout::NCHW;

@@ -6,13 +6,15 @@
 // device has captured a block and when the output device asks for one, which
 // is the only way to say anything exact about two clocks.
 
+#include <audio/device/PhAudioInputBridge.hpp>
+#include <audio/device/PhAudioOutputLink.hpp>
+#include <audio/device/PhAudioServer.hpp>
 #include "PhFakeAudioBackend.hpp"
-#include <PhAudioInputBridge.hpp>
-#include <PhAudioOutputLink.hpp>
-#include <PhAudioServer.hpp>
-#include <gtest/gtest.h>
+
 #include <memory>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

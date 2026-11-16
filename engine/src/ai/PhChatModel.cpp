@@ -1,6 +1,7 @@
-#include "PhChatModel.hpp"
-#include "PhApiAgent.hpp"
-#include "PhMcpServer.hpp"
+#include "ai/PhChatModel.hpp"
+
+#include "ai/PhApiAgent.hpp"
+#include "ai/PhMcpServer.hpp"
 
 std::unique_ptr<PhAgentBackend>
 PhChatModel::createAgent(const PhAgentEnvironment &environment) {

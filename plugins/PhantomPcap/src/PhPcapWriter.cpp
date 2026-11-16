@@ -1,6 +1,8 @@
 #include "PhPcapWriter.hpp"
+
+#include <os/PhFilePath.hpp>
 #include "PhPcapFrame.hpp"
-#include <PhFilePath.hpp>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -9,10 +11,11 @@
 #include <cstring>
 #include <format>
 #include <mutex>
-#include <pcap/pcap.h>
 #include <thread>
 #include <utility>
 #include <vector>
+
+#include <pcap/pcap.h>
 
 namespace {
 

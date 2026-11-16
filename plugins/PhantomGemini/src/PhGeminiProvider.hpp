@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhAiProvider.hpp>
+#include <ai/PhAiProvider.hpp>
+
 #include <memory>
 #include <string>
 #include <vector>

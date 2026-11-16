@@ -1,5 +1,6 @@
-#include "PhQuaternion.hpp"
-#include "PhReflection.hpp"
+#include "math/PhQuaternion.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PH_REGISTRATION {
   PhType<PhQuaternionf>("Quaternionf")

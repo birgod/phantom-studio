@@ -1,8 +1,8 @@
 #include "PhAjaOutputResource.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhAjaApi.hpp"
 #include "PhAjaOutputTarget.hpp"
-
-#include <PhReflection.hpp>
 
 #include <algorithm>
 
@@ -43,12 +43,11 @@ PhVector2i PhAjaOutputResource::defaultResolution() const {
 std::unique_ptr<PhOutputTarget>
 PhAjaOutputResource::createTarget(const PhOutputBinding &binding) {
   const std::string &deviceReference =
-      _deviceReference.empty() || _deviceReference == "Auto"
-          ? binding.deviceId
-          : _deviceReference;
-  return std::make_unique<PhAjaOutputTarget>(
-      deviceReference, _channel, _outputDestination, _videoFormat,
-      _pixelFormat);
+      _deviceReference.empty() || _deviceReference == "Auto" ? binding.deviceId
+                                                             : _deviceReference;
+  return std::make_unique<PhAjaOutputTarget>(deviceReference, _channel,
+                                             _outputDestination, _videoFormat,
+                                             _pixelFormat);
 }
 
 void PhAjaOutputResource::setChannel(int channel) {
@@ -79,8 +78,7 @@ std::string PhAjaOutputResource::getDeviceOptions() const {
   return phAjaOutputDeviceOptions();
 }
 
-void PhAjaOutputResource::setOutputDestination(
-    const std::string &destination) {
+void PhAjaOutputResource::setOutputDestination(const std::string &destination) {
   const std::string value = destination.empty() ? "Auto" : destination;
   if (_outputDestination == value)
     return;
@@ -146,8 +144,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "AJA playback device. Auto uses this machine's output binding or "
             "the first available device.")
-      .property("outputDestination",
-                &PhAjaOutputResource::getOutputDestination,
+      .property("outputDestination", &PhAjaOutputResource::getOutputDestination,
                 &PhAjaOutputResource::setOutputDestination)
       .meta("options_method", "getOutputDestinationOptions")
       .meta(PhMeta::Description,

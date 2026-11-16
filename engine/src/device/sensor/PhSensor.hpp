@@ -1,12 +1,13 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhCameraIntrinsics.hpp"
-#include "PhMatrix.hpp"
-#include "PhQuaternion.hpp"
-#include "PhRfid.hpp"
-#include "PhTimecode.hpp"
-#include "PhVector.hpp"
+#include "core/PhTimecode.hpp"
+#include "device/rfid/PhRfid.hpp"
+#include "math/PhCameraIntrinsics.hpp"
+#include "math/PhMatrix.hpp"
+#include "math/PhQuaternion.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <array>
 #include <cmath>
 #include <cstdint>

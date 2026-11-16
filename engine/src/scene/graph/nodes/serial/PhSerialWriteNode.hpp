@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhGraphNode.hpp"
-#include "PhSerial.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+#include "serial/PhSerial.hpp"
+
 #include <memory>
 #include <string>
 
@@ -10,8 +11,8 @@ class PhSerialServer;
 
 // Sink node: on "trigger", writes the "data" input to a serial device via
 // PhSerialServer. The port must be open (opened by a PhSerialReadNode on the
-// same path, or by this node's own config if no reader is present). "appendNewline"
-// terminates each write with '\n' for line-oriented devices.
+// same path, or by this node's own config if no reader is present).
+// "appendNewline" terminates each write with '\n' for line-oriented devices.
 class PH_API PhSerialWriteNode : public PhGraphNode {
 private:
   struct Impl;

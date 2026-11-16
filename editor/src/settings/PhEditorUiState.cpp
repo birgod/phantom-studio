@@ -1,8 +1,9 @@
-#include "PhEditorUiState.hpp"
+#include "settings/PhEditorUiState.hpp"
 
 #include <PhEngine.hpp>
-#include <PhReflection.hpp>
-#include <PhSettingsServer.hpp>
+#include <reflection/PhReflection.hpp>
+#include <settings/PhSettingsServer.hpp>
+
 #include <QCoreApplication>
 #include <QTimer>
 

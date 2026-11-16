@@ -1,14 +1,16 @@
-#include "PhScene2dView.hpp"
-#include "PhDragItem.hpp"
-#include <PhCommandServer.hpp>
-#include <PhDropServer.hpp>
+#include "viewport/PhScene2dView.hpp"
+
+#include "common/PhDragItem.hpp"
 #include <PhEngine.hpp>
-#include <PhInsertNodeCommand.hpp>
-#include <PhNode2d.hpp>
-#include <PhObjectPreset.hpp>
-#include <PhScene2d.hpp>
-#include <PhScene2dRenderer.hpp>
-#include <PhSceneEdits.hpp>
+#include <command/PhCommandServer.hpp>
+#include <command/node/PhInsertNodeCommand.hpp>
+#include <scene/2d/PhNode2d.hpp>
+#include <scene/2d/PhScene2d.hpp>
+#include <scene/2d/PhScene2dRenderer.hpp>
+#include <scene/PhDropServer.hpp>
+#include <scene/PhObjectPreset.hpp>
+#include <scene/PhSceneEdits.hpp>
+
 #include <QCoreApplication>
 #include <QPointer>
 #include <QQmlEngine>

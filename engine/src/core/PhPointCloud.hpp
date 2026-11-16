@@ -1,11 +1,12 @@
 #pragma once
 
-#include "PhAABB.hpp"
-#include "PhApi.hpp"
-#include "PhByteArray.hpp"
-#include "PhColor.hpp"
-#include "PhMatrix.hpp"
-#include "PhVector.hpp"
+#include "core/PhByteArray.hpp"
+#include "core/PhColor.hpp"
+#include "math/PhAABB.hpp"
+#include "math/PhMatrix.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstdint>
 #include <string>
 #include <vector>

@@ -1,8 +1,10 @@
-#include "PhJsonRpcPeer.hpp"
-#include "PhMemoryTransport.hpp"
-#include "PhStdioTransport.hpp"
+#include "network/PhJsonRpcPeer.hpp"
+#include "network/PhMemoryTransport.hpp"
+#include "network/PhStdioTransport.hpp"
+
 #include <chrono>
 #include <future>
+
 #include <gtest/gtest.h>
 
 #ifdef _WIN32

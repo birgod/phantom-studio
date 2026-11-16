@@ -1,8 +1,10 @@
-#include "impl/PhBvhCodec.hpp"
-#include "PhBvh.hpp"
-#include "PhFilePath.hpp"
-#include "PhLog.hpp"
-#include <PhReflection.hpp>
+#include "codec/3d/impl/PhBvhCodec.hpp"
+
+#include "codec/3d/PhBvh.hpp"
+#include "core/PhLog.hpp"
+#include "os/PhFilePath.hpp"
+#include <reflection/PhReflection.hpp>
+
 #include <fstream>
 #include <sstream>
 

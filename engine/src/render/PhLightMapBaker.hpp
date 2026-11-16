@@ -1,11 +1,12 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhCookieAtlas.hpp"
-#include "PhLighting3d.hpp"
-#include "PhMatrix.hpp"
-#include "PhShadowAtlas.hpp"
-#include "PhVector.hpp"
+#include "math/PhMatrix.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+#include "render/PhCookieAtlas.hpp"
+#include "render/PhLighting3d.hpp"
+#include "render/PhShadowAtlas.hpp"
+
 #include <cstdint>
 #include <memory>
 #include <vector>

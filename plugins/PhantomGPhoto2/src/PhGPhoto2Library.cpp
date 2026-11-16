@@ -1,11 +1,14 @@
 #include "PhGPhoto2Library.hpp"
-#include <PhLog.hpp>
+
+#include <core/PhLog.hpp>
+
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <dlfcn.h>
 #include <filesystem>
 #include <format>
+
+#include <dlfcn.h>
 #include <gphoto2/gphoto2.h>
 #include <libusb.h>
 

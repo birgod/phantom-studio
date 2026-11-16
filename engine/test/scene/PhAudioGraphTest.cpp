@@ -1,16 +1,18 @@
-#include <PhAudioBuffer.hpp>
-#include <PhAudioGainNode.hpp>
-#include <PhAudioLevelNode.hpp>
-#include <PhAudioToTensorNode.hpp>
-#include <PhGraphPort.hpp>
-#include <PhGraphScene.hpp>
-#include <PhMicrophoneNode.hpp>
-#include <PhMicrophoneResource.hpp>
-#include <PhTensor.hpp>
+#include <audio/PhAudioBuffer.hpp>
+#include <core/PhTensor.hpp>
+#include <resource/audio/PhMicrophoneResource.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/PhGraphScene.hpp>
+#include <scene/graph/nodes/audio/PhAudioGainNode.hpp>
+#include <scene/graph/nodes/audio/PhAudioLevelNode.hpp>
+#include <scene/graph/nodes/audio/PhMicrophoneNode.hpp>
+#include <scene/graph/nodes/ml/PhAudioToTensorNode.hpp>
+
 #include <cmath>
-#include <gtest/gtest.h>
 #include <memory>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

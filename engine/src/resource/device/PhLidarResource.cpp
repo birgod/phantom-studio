@@ -1,6 +1,8 @@
-#include "PhLidarResource.hpp"
-#include "PhLog.hpp"
-#include "PhReflection.hpp"
+#include "resource/device/PhLidarResource.hpp"
+
+#include "core/PhLog.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <format>

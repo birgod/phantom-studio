@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
 
 // Orbbec depth cameras as sensor devices (PhOrbbecDeviceResource).
 class PhOrbbecPlugin : public PhPlugin, public PhObject {

@@ -1,4 +1,5 @@
-#include "PhAssetTreeModel.hpp"
+#include "asset/PhAssetTreeModel.hpp"
+
 #include <QCoreApplication>
 #include <QQmlEngine>
 #include <functional>

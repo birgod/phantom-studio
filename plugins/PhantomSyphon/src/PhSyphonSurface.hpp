@@ -1,9 +1,11 @@
 #pragma once
 
-#include <IOSurface/IOSurfaceRef.h>
-#include <PhGpuTexture.hpp>
+#include <gpu/PhGpuTexture.hpp>
+
 #include <memory>
 #include <string>
+
+#include <IOSurface/IOSurfaceRef.h>
 
 // Where Syphon's frames and the engine's textures meet.
 //

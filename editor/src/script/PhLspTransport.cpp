@@ -1,6 +1,7 @@
-#include "PhLspTransport.hpp"
+#include "script/PhLspTransport.hpp"
 
-#include <PhLog.hpp>
+#include <core/PhLog.hpp>
+
 #include <charconv>
 
 namespace {

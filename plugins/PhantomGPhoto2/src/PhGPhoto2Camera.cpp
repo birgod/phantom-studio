@@ -1,6 +1,8 @@
 #include "PhGPhoto2Camera.hpp"
+
+#include <core/PhLog.hpp>
 #include "PhGPhoto2Library.hpp"
-#include <PhLog.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -8,8 +10,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <format>
-#include <gphoto2/gphoto2.h>
 #include <thread>
+
+#include <gphoto2/gphoto2.h>
 
 namespace {
 

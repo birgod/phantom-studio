@@ -1,14 +1,15 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhImage.hpp"
-#include "PhTensor.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhTensor.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <array>
 #include <memory>
 #include <vector>
 
-// Reusable CPU tensor operations shared by graph nodes, ml sessions, plugins and
-// tooling. All functions return a new tensor/image (or null on unsupported
+// Reusable CPU tensor operations shared by graph nodes, ml sessions, plugins
+// and tooling. All functions return a new tensor/image (or null on unsupported
 // input) and never mutate their arguments. This is the pre/post-processing
 // substrate ML backends and nodes build on; keep ops here, not duplicated per
 // node or per plugin.
@@ -18,9 +19,9 @@ namespace PhTensorOps {
 // then transformed to (channel - mean) / std. Output tensor is Float32.
 struct ImageToTensorParams {
   PhTensorLayout layout = PhTensorLayout::NCHW;
-  int channels = 3;   // 1 (grayscale via luminance) or 3
-  float mean = 0.0f;  // broadcast over channels
-  float std = 1.0f;   // broadcast over channels
+  int channels = 3;  // 1 (grayscale via luminance) or 3
+  float mean = 0.0f; // broadcast over channels
+  float std = 1.0f;  // broadcast over channels
 };
 
 // Produce a [1, C, H, W] (NCHW) or [1, H, W, C] (NHWC) Float32 tensor.

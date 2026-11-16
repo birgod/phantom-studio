@@ -1,11 +1,13 @@
-#include "PhMeshComponent3d.hpp"
-#include "PhAABB.hpp"
-#include "PhDeformableComponent3d.hpp"
-#include "PhMesh3dResource.hpp"
-#include "PhMorphTargetsComponent3d.hpp"
-#include "PhNode3d.hpp"
-#include "PhReflection.hpp"
-#include "PhSkinComponent3d.hpp"
+#include "scene/3d/components/PhMeshComponent3d.hpp"
+
+#include "math/PhAABB.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/components/PhMorphTargetsComponent3d.hpp"
+#include "scene/3d/components/PhSkinComponent3d.hpp"
+#include "scene/3d/components/physics/PhDeformableComponent3d.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>

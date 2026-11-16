@@ -1,11 +1,13 @@
 #include "PhVoicevoxCore.hpp"
+
+#include <PhEngine.hpp>
+#include <resource/PhResourceServer.hpp>
+#include <settings/PhSettingsServer.hpp>
 #include "PhVoicevoxCoreRuntime.hpp"
 #include "PhVoicevoxModelResource.hpp"
 #include "PhVoicevoxSettings.hpp"
 #include "PhVoicevoxVoiceNodes.hpp"
-#include <PhEngine.hpp>
-#include <PhResourceServer.hpp>
-#include <PhSettingsServer.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -13,6 +15,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 #include <voicevox_core.h>

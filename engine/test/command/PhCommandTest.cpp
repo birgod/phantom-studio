@@ -1,25 +1,27 @@
-#include <PhAddComponentCommand.hpp>
-#include <PhCommandServer.hpp>
-#include <PhComponent3d.hpp>
-#include <PhCreateNodeCommand.hpp>
-#include <PhDeleteNodeCommand.hpp>
-#include <PhInsertNodeCommand.hpp>
-#include <PhLayer.hpp>
-#include <PhLayerComponent.hpp>
-#include <PhMeshRendererComponent3d.hpp>
-#include <PhMoveNodeCommand.hpp>
-#include <PhNode3d.hpp>
-#include <PhPropertyEditSession.hpp>
-#include <PhReflectionArchive.hpp>
-#include <PhRemoveComponentCommand.hpp>
-#include <PhSetPropertyCommand.hpp>
-#include <PhUnlitMaterial3dResource.hpp>
-#include <PhVariant.hpp>
-#include <PhVector.hpp>
-#include <gtest/gtest.h>
+#include <command/PhCommandServer.hpp>
+#include <command/component/PhAddComponentCommand.hpp>
+#include <command/component/PhRemoveComponentCommand.hpp>
+#include <command/node/PhCreateNodeCommand.hpp>
+#include <command/node/PhDeleteNodeCommand.hpp>
+#include <command/node/PhInsertNodeCommand.hpp>
+#include <command/node/PhMoveNodeCommand.hpp>
+#include <command/property/PhPropertyEditSession.hpp>
+#include <command/property/PhSetPropertyCommand.hpp>
+#include <math/PhVector.hpp>
+#include <reflection/PhVariant.hpp>
+#include <resource/3d/PhUnlitMaterial3dResource.hpp>
+#include <scene/3d/PhComponent3d.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhLayerComponent.hpp>
+#include <serialization/PhReflectionArchive.hpp>
+
 #include <memory>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

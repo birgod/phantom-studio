@@ -1,6 +1,7 @@
 #include "PhZmqPlugin.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhZmq.hpp"
-#include <PhReflection.hpp>
 
 bool PhZmqPlugin::initialize() {
   if (_initialized)

@@ -1,9 +1,12 @@
-#include "PhSceneFrameNode.hpp"
-#include "PhSharedFrameSurface.hpp"
-#include <PhLog.hpp>
+#include "viewport/PhSceneFrameNode.hpp"
+
+#include "viewport/PhSharedFrameSurface.hpp"
+#include <core/PhLog.hpp>
+
 #include <QImage>
 #include <QQuickItem>
 #include <QQuickWindow>
+
 #include <QtQuick/private/qsgplaintexture_p.h>
 
 PhSceneFrameNode::PhSceneFrameNode(QQuickItem *item, bool hasAlpha)

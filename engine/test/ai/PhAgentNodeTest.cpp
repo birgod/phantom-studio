@@ -1,33 +1,34 @@
-#include "PhAgentNode.hpp"
-#include "PhAgentActionNode.hpp"
-#include "PhAgentLinks.hpp"
-#include "PhAgentObservationNode.hpp"
-#include "PhAgentToolNode.hpp"
-#include "PhAiProvider.hpp"
-#include "PhAiServer.hpp"
-#include "PhAiTypes.hpp"
-#include "PhAudioBuffer.hpp"
-#include "PhBase64.hpp"
-#include "PhChatModelNode.hpp"
-#include "PhEnergyDetectorNode.hpp"
+#include "scene/graph/nodes/ai/PhAgentNode.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGraphPort.hpp"
-#include "PhGraphScene.hpp"
-#include "PhImage.hpp"
-#include "PhMcpServer.hpp"
-#include "PhSpeechToTextNode.hpp"
-#include "PhToolCatalog.hpp"
-#include "PhTranscriberNode.hpp"
-#include "PhVariant.hpp"
-#include "PhVoiceActivityNode.hpp"
-#include "PhVoiceDetector.hpp"
-#include "PhVoiceDetectorNode.hpp"
+#include "ai/PhAiProvider.hpp"
+#include "ai/PhAiServer.hpp"
+#include "ai/PhAiTypes.hpp"
+#include "ai/PhMcpServer.hpp"
+#include "ai/PhToolCatalog.hpp"
+#include "audio/PhAudioBuffer.hpp"
+#include "audio/PhVoiceDetector.hpp"
+#include "core/PhBase64.hpp"
+#include "core/PhImage.hpp"
+#include "reflection/PhVariant.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphScene.hpp"
+#include "scene/graph/nodes/ai/PhAgentActionNode.hpp"
+#include "scene/graph/nodes/ai/PhAgentLinks.hpp"
+#include "scene/graph/nodes/ai/PhAgentObservationNode.hpp"
+#include "scene/graph/nodes/ai/PhAgentToolNode.hpp"
+#include "scene/graph/nodes/ai/PhChatModelNode.hpp"
+#include "scene/graph/nodes/ai/PhSpeechToTextNode.hpp"
+#include "scene/graph/nodes/ai/PhTranscriberNode.hpp"
+#include "scene/graph/nodes/audio/PhEnergyDetectorNode.hpp"
+#include "scene/graph/nodes/audio/PhVoiceActivityNode.hpp"
+#include "scene/graph/nodes/audio/PhVoiceDetectorNode.hpp"
+
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <functional>
 #include <future>
-#include <gtest/gtest.h>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -36,6 +37,8 @@
 #include <thread>
 #include <utility>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 using Json = nlohmann::json;

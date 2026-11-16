@@ -4,7 +4,7 @@
 // Included exclusively by network/*.cpp so winsock/posix headers never leak
 // into the public engine interface.
 
-#include "PhApi.hpp"
+#include "reflection/PhApi.hpp"
 
 #ifdef PH_PLATFORM_WINDOWS
 #ifndef WIN32_LEAN_AND_MEAN
@@ -13,8 +13,9 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #else
-#include <arpa/inet.h>
 #include <cerrno>
+
+#include <arpa/inet.h>
 #include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -24,8 +25,9 @@
 #include <unistd.h>
 #endif
 
-#include "PhEndpoint.hpp"
-#include "PhIpAddress.hpp"
+#include "network/PhEndpoint.hpp"
+#include "network/PhIpAddress.hpp"
+
 #include <cstdint>
 #include <cstring>
 #include <mutex>
@@ -102,9 +104,9 @@ inline bool toSockaddr(const PhEndpoint &ep, sockaddr_storage &out,
 inline PhEndpoint fromSockaddr(const sockaddr *sa) {
   if (sa->sa_family == AF_INET) {
     const auto *s = reinterpret_cast<const sockaddr_in *>(sa);
-    PhIpAddress a = PhIpAddress::fromBytes(
-        PhIpAddress::Family::IPv4,
-        reinterpret_cast<const uint8_t *>(&s->sin_addr));
+    PhIpAddress a =
+        PhIpAddress::fromBytes(PhIpAddress::Family::IPv4,
+                               reinterpret_cast<const uint8_t *>(&s->sin_addr));
     return PhEndpoint(a, ntohs(s->sin_port));
   }
   if (sa->sa_family == AF_INET6) {

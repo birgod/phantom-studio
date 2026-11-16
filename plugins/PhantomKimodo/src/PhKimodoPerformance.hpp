@@ -1,8 +1,9 @@
 #pragma once
 
-#include <PhBvh.hpp>
-#include <PhQuaternion.hpp>
-#include <PhVector.hpp>
+#include <codec/3d/PhBvh.hpp>
+#include <math/PhQuaternion.hpp>
+#include <math/PhVector.hpp>
+
 #include <deque>
 #include <vector>
 

@@ -1,14 +1,17 @@
 #include "PhClaudeProvider.hpp"
+
+#include <ai/PhAgentAttachment.hpp>
+#include <network/PhHttpClient.hpp>
+#include <settings/PhSettingsServer.hpp>
 #include "PhClaudeCodeAgent.hpp"
 #include "PhClaudeCodeSignIn.hpp"
 #include "PhClaudeSettings.hpp"
-#include <PhAgentAttachment.hpp>
-#include <PhHttpClient.hpp>
-#include <PhSettingsServer.hpp>
+
 #include <cstdlib>
-#include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 
 namespace {
 constexpr const char *kDefaultModel = "claude-opus-5";

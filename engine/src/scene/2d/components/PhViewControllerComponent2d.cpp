@@ -1,8 +1,10 @@
-#include "PhViewControllerComponent2d.hpp"
-#include "PhComponentRules.hpp"
-#include "PhNode2d.hpp"
-#include "PhReflection.hpp"
-#include "PhScene2d.hpp"
+#include "scene/2d/components/PhViewControllerComponent2d.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/2d/PhNode2d.hpp"
+#include "scene/2d/PhScene2d.hpp"
+#include "scene/PhComponentRules.hpp"
+
 #include <algorithm>
 #include <cmath>
 

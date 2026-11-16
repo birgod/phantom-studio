@@ -1,5 +1,7 @@
-#include "PhMemoryVectorIndex.hpp"
+#include "ai/PhMemoryVectorIndex.hpp"
+
 #include <cstdio>
+
 #include <gtest/gtest.h>
 
 TEST(PhMemoryVectorIndex, SearchReturnsNearestByCosine) {

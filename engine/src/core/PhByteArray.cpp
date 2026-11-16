@@ -1,5 +1,7 @@
-#include "PhByteArray.hpp"
-#include "PhReflection.hpp"
+#include "core/PhByteArray.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cstring>
 #include <vector>

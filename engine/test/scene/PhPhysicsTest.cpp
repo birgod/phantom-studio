@@ -1,28 +1,30 @@
-#include <PhColliderComponent3d.hpp>
-#include <PhCollisionShapeResource.hpp>
-#include <PhDeformableComponent3d.hpp>
 #include <PhEngine.hpp>
-#include <PhJointComponent3d.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhMeshComponent3d.hpp>
-#include <PhNode3d.hpp>
-#include <PhPhysicsMaterialResource.hpp>
-#include <PhPhysicsServer.hpp>
-#include <PhPhysicsWorldComponent3d.hpp>
-#include <PhPrimitiveMesh3d.hpp>
-#include <PhRef.hpp>
-#include <PhRigidBodyComponent3d.hpp>
-#include <PhScene3d.hpp>
-#include <PhSceneObjectDirectory.hpp>
-#include <PhSceneRuntime.hpp>
-#include <PhTendonComponent3d.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
+#include <core/PhRef.hpp>
+#include <physics/PhPhysicsServer.hpp>
+#include <resource/3d/PhCollisionShapeResource.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhPhysicsMaterialResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/physics/PhColliderComponent3d.hpp>
+#include <scene/3d/components/physics/PhDeformableComponent3d.hpp>
+#include <scene/3d/components/physics/PhJointComponent3d.hpp>
+#include <scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp>
+#include <scene/3d/components/physics/PhRigidBodyComponent3d.hpp>
+#include <scene/3d/components/physics/PhTendonComponent3d.hpp>
+#include <scene/PhSceneObjectDirectory.hpp>
+#include <scene/PhSceneRuntime.hpp>
+
 #include <algorithm>
 #include <chrono>
-#include <gtest/gtest.h>
 #include <memory>
 #include <string>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

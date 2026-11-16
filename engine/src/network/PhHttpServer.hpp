@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhEndpoint.hpp"
+#include "network/PhEndpoint.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstdint>
 #include <functional>
 #include <memory>

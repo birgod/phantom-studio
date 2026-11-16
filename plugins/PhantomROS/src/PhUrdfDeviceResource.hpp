@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhDeviceResource.hpp>
+#include <resource/device/PhDeviceResource.hpp>
+
 #include <string>
 
 // A URDF robot's simulation as a device: an actuator for every joint that

@@ -1,7 +1,9 @@
 #include "PhVmcPerformer.hpp"
-#include <Eigen/Geometry>
+
 #include <string>
 #include <utility>
+
+#include <Eigen/Geometry>
 
 namespace {
 

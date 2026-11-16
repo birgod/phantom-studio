@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhMaterial3dResource.hpp"
-#include "PhMatrix.hpp"
-#include "PhRef.hpp"
+#include "core/PhRef.hpp"
+#include "math/PhMatrix.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/3d/PhMaterial3dResource.hpp"
+
 #include <cstddef>
 #include <memory>
 #include <span>

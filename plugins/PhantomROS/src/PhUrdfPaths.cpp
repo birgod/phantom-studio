@@ -1,13 +1,16 @@
 #include "PhUrdfPaths.hpp"
+
+#include <os/PhFilePath.hpp>
+#include <settings/PhSettingsServer.hpp>
 #include "PhRosRuntime.hpp"
 #include "PhRosSettings.hpp"
-#include <PhFilePath.hpp>
-#include <PhSettingsServer.hpp>
+
 #include <cctype>
 #include <cstdlib>
 #include <filesystem>
-#include <pugixml.hpp>
 #include <string_view>
+
+#include <pugixml.hpp>
 
 namespace fs = std::filesystem;
 
@@ -24,9 +27,9 @@ std::vector<std::string> splitPaths(std::string_view list, char separator) {
   size_t start = 0;
   while (start <= list.size()) {
     const size_t end = list.find(separator, start);
-    std::string_view part = list.substr(
-        start, end == std::string_view::npos ? std::string_view::npos
-                                             : end - start);
+    std::string_view part = list.substr(start, end == std::string_view::npos
+                                                   ? std::string_view::npos
+                                                   : end - start);
     while (!part.empty() && std::isspace(static_cast<unsigned char>(part[0])))
       part.remove_prefix(1);
     while (!part.empty() &&

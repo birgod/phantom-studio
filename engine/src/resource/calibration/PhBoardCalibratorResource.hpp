@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhCalibration.hpp"
-#include "PhRef.hpp"
-#include "PhWorkflowResource.hpp"
+#include "calibration/PhCalibration.hpp"
+#include "core/PhRef.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/workflow/PhWorkflowResource.hpp"
+
 #include <memory>
 #include <string>
 #include <vector>

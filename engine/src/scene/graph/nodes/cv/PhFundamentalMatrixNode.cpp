@@ -1,8 +1,10 @@
-#include "PhFundamentalMatrixNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
-#include "PhTensor.hpp"
-#include "PhTwoView.hpp"
+#include "scene/graph/nodes/cv/PhFundamentalMatrixNode.hpp"
+
+#include "calibration/PhTwoView.hpp"
+#include "core/PhTensor.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 #include <format>
 

@@ -1,18 +1,20 @@
-#include "PhGraphPort.hpp"
-#include "PhPropertyInfo.hpp"
-#include "PhSerialPort.hpp"
-#include "PhSerialReadNode.hpp"
-#include "PhSerialServer.hpp"
-#include "PhSerialWriteNode.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
-#include "PhVariant.hpp"
+#include "reflection/PhPropertyInfo.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "reflection/PhVariant.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/nodes/serial/PhSerialReadNode.hpp"
+#include "scene/graph/nodes/serial/PhSerialWriteNode.hpp"
+#include "serial/PhSerialPort.hpp"
+#include "serial/PhSerialServer.hpp"
+
 #include <chrono>
-#include <gtest/gtest.h>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // Reflection is platform-independent; the I/O tests below are POSIX-only (they
 // use a pseudo-terminal as a loopback stand-in for a real serial device).
@@ -37,6 +39,7 @@ TEST(PhSerialReadNode, ParityIsEnum) {
 #if !defined(_WIN32)
 
 #include <cstdlib>
+
 #include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>

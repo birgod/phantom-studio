@@ -4,36 +4,38 @@
 // The mixer is pulled through a null device by hand, so the test decides when
 // time passes and reads the speakers sample by sample.
 
-#include <PhAudioClip.hpp>
-#include <PhAudioClipResource.hpp>
-#include <PhAudioPlayer.hpp>
-#include <PhAudioPlayerLayerComponent.hpp>
-#include <PhAudioPlayerNode.hpp>
-#include <PhAudioServer.hpp>
 #include <PhEngine.hpp>
-#include <PhGraphPort.hpp>
-#include <PhGraphScene.hpp>
-#include <PhImage.hpp>
-#include <PhLayer.hpp>
-#include <PhManualTriggerNode.hpp>
-#include <PhMediaPlayer.hpp>
-#include <PhMediaTextureResource.hpp>
-#include <PhMovieResource.hpp>
-#include <PhNullAudioBackend.hpp>
-#include <PhSceneComposite.hpp>
-#include <PhSceneRuntime.hpp>
-#include <PhSceneServer.hpp>
-#include <PhTimelineLayerComponent.hpp>
-#include <PhTransportNode.hpp>
+#include <audio/PhAudioClip.hpp>
+#include <audio/PhAudioPlayer.hpp>
+#include <audio/device/PhAudioServer.hpp>
+#include <audio/device/PhNullAudioBackend.hpp>
+#include <core/PhImage.hpp>
+#include <media/PhMediaPlayer.hpp>
+#include <resource/audio/PhAudioClipResource.hpp>
+#include <resource/media/PhMovieResource.hpp>
+#include <resource/texture/PhMediaTextureResource.hpp>
+#include <scene/PhSceneRuntime.hpp>
+#include <scene/PhSceneServer.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhAudioPlayerLayerComponent.hpp>
+#include <scene/composite/components/PhTimelineLayerComponent.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/PhGraphScene.hpp>
+#include <scene/graph/nodes/audio/PhAudioPlayerNode.hpp>
+#include <scene/graph/nodes/flow/PhManualTriggerNode.hpp>
+#include <scene/graph/nodes/scene/PhTransportNode.hpp>
+
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
-#include <gtest/gtest.h>
 #include <memory>
 #include <string>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhTextureCrop2d.hpp"
+#include "reflection/PhApi.hpp"
+#include "render/PhTextureCrop2d.hpp"
 
 class PhTypeInfo;
 

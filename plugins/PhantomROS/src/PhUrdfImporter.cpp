@@ -1,26 +1,26 @@
 #include "PhUrdfImporter.hpp"
+
+#include <asset/PhAssetServer.hpp>
+#include <codec/PhCodecs.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhLog.hpp>
+#include <core/PhMesh3d.hpp>
+#include <core/PhMeshSimplify.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
+#include <math/PhQuaternion.hpp>
+#include <os/PhFilePath.hpp>
+#include <reflection/PhReflection.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhPbrMaterial3dResource.hpp>
+#include <resource/PhResourceServer.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/PhDropServer.hpp>
 #include "PhRosAxes.hpp"
 #include "PhUrdfModel.hpp"
 #include "PhUrdfPaths.hpp"
-
-#include <PhAssetServer.hpp>
-#include <PhCodecs.hpp>
-#include <PhDropServer.hpp>
-#include <PhFilePath.hpp>
-#include <PhImage.hpp>
-#include <PhImageTextureResource.hpp>
-#include <PhLog.hpp>
-#include <PhMesh3d.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhMeshComponent3d.hpp>
-#include <PhMeshRendererComponent3d.hpp>
-#include <PhMeshSimplify.hpp>
-#include <PhNode3d.hpp>
-#include <PhPbrMaterial3dResource.hpp>
-#include <PhPrimitiveMesh3d.hpp>
-#include <PhQuaternion.hpp>
-#include <PhReflection.hpp>
-#include <PhResourceServer.hpp>
 
 #include <algorithm>
 #include <cstring>
@@ -476,9 +476,9 @@ PH_REGISTRATION {
             "is next loaded.");
 }
 
-std::unique_ptr<PhNode3d>
-importUrdfScene(const std::string &path, PhUrdfContainer3dResource *resources,
-                          const PhUrdfPhysicsOptions &physics) {
+std::unique_ptr<PhNode3d> importUrdfScene(const std::string &path,
+                                          PhUrdfContainer3dResource *resources,
+                                          const PhUrdfPhysicsOptions &physics) {
   if (!looksLikeUrdf(path))
     return nullptr;
 

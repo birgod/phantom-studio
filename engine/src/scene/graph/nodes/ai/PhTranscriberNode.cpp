@@ -1,5 +1,6 @@
-#include "PhTranscriberNode.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/ai/PhTranscriberNode.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PhTranscriberNode::PhTranscriberNode() {
   setName("Transcriber");

@@ -1,8 +1,11 @@
 #include "PhWhisperPlugin.hpp"
+
+#include <core/PhLog.hpp>
+#include <reflection/PhReflection.hpp>
 #include "PhWhisperRuntime.hpp"
-#include <PhLog.hpp>
-#include <PhReflection.hpp>
+
 #include <string>
+
 #include <whisper.h>
 
 namespace {

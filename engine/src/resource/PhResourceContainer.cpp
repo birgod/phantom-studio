@@ -1,7 +1,9 @@
-#include "PhResourceContainer.hpp"
-#include "PhAsset.hpp"
-#include "PhReflection.hpp"
-#include "PhResourceServer.hpp"
+#include "resource/PhResourceContainer.hpp"
+
+#include "asset/PhAsset.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/PhResourceServer.hpp"
+
 #include <unordered_map>
 
 struct PhResourceContainer::Impl {

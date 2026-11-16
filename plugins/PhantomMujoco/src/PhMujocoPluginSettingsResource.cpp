@@ -1,5 +1,7 @@
 #include "PhMujocoPluginSettingsResource.hpp"
-#include <PhReflection.hpp>
+
+#include <reflection/PhReflection.hpp>
+
 #include <algorithm>
 
 struct PhMujocoPluginSettingsResource::Impl {

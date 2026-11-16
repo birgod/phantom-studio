@@ -1,7 +1,8 @@
-#include "PhSplitVec2Node.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
-#include "PhVector.hpp"
+#include "scene/graph/nodes/math/PhSplitVec2Node.hpp"
+
+#include "math/PhVector.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 PhSplitVec2Node::PhSplitVec2Node() {
   setName("Split Vec2");
@@ -14,8 +15,7 @@ PhSplitVec2Node::PhSplitVec2Node() {
 void PhSplitVec2Node::process() {
   auto ins = getInputs();
   auto outs = getOutputs();
-  const auto vec =
-      ins.empty() ? nullptr : ins[0]->value().getAs<PhVector2f>();
+  const auto vec = ins.empty() ? nullptr : ins[0]->value().getAs<PhVector2f>();
   const PhVector2f v = vec ? *vec : PhVector2f::Zero();
   if (outs.size() > 1) {
     outs[0]->setValue(static_cast<double>(v.x()));

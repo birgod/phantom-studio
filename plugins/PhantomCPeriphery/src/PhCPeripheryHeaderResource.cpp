@@ -1,5 +1,6 @@
 #include "PhCPeripheryHeaderResource.hpp"
-#include <PhPinHandles.hpp>
+
+#include <device/pin/PhPinHandles.hpp>
 
 extern "C" {
 #include "gpio.h"

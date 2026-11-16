@@ -1,7 +1,9 @@
 #include "PhDlibSteps.hpp"
+
+#include <exception>
+
 #include <dlib/dnn.h>
 #include <dlib/image_transforms.h>
-#include <exception>
 
 namespace {
 

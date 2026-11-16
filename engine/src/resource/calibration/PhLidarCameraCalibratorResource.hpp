@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhBoardCalibratorResource.hpp"
-#include "PhVector.hpp"
+#include "math/PhVector.hpp"
+#include "resource/calibration/PhBoardCalibratorResource.hpp"
 
 // One view: the board as a plane, seen by each.
 struct PH_API PhLidarCameraView {

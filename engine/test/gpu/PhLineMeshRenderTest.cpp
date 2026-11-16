@@ -1,19 +1,21 @@
-#include <PhCameraComponent3d.hpp>
-#include <PhColor.hpp>
 #include <PhEngine.hpp>
-#include <PhImage.hpp>
-#include <PhLightComponent3d.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhMeshComponent3d.hpp>
-#include <PhMeshRendererComponent3d.hpp>
-#include <PhNode3d.hpp>
-#include <PhPbrMaterial3dResource.hpp>
-#include <PhPostProcessChain.hpp>
-#include <PhScene3d.hpp>
-#include <PhScene3dRenderer.hpp>
-#include <PhUnlitMaterial3dResource.hpp>
-#include <gtest/gtest.h>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <render/PhPostProcessChain.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhPbrMaterial3dResource.hpp>
+#include <resource/3d/PhUnlitMaterial3dResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/PhScene3dRenderer.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhLightComponent3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+
 #include <memory>
+
+#include <gtest/gtest.h>
 
 // A mesh whose indices pair into segments draws as lines, whatever material it
 // wears: lines have no normals, so they are never lit and the vertex colour is
@@ -70,14 +72,16 @@ struct LineSceneFixture {
   LineSceneFixture() {
     scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
 
-    auto *lightNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Light"));
+    auto *lightNode =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Light"));
     lightNode->transform().setPosition({0.0f, 4.0f, 0.0f});
     lightNode->transform().lookAt(PhVector3f::Zero());
     auto light = std::make_shared<PhLightComponent3d>();
     light->setCastShadows(true);
     lightNode->addComponent(light);
 
-    auto *cameraNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+    auto *cameraNode =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 6.0f, 0.01f});
@@ -89,7 +93,8 @@ struct LineSceneFixture {
 
   void add(std::shared_ptr<PhMesh3dResource> mesh,
            std::shared_ptr<PhMaterial3dResource> material) {
-    auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Line"));
+    auto *node =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Line"));
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(std::move(mesh)));
     node->addComponent(std::move(meshComp));

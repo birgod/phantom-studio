@@ -1,9 +1,8 @@
 #pragma once
 
+#include <scripting/PhScriptDomain.hpp>
 #include "PhRustLibrary.hpp"
 #include "PhRustProject.hpp"
-
-#include <PhScriptDomain.hpp>
 
 #include <future>
 #include <map>

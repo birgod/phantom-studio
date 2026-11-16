@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhMlBackend.hpp"
-#include "PhObject.hpp"
-#include "PhSubsystem.hpp"
+#include "core/PhObject.hpp"
+#include "core/PhSubsystem.hpp"
+#include "ml/PhMlBackend.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <memory>
 #include <string>
 #include <vector>

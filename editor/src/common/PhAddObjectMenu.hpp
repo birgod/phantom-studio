@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhEditorApi.hpp"
-#include <PhObjectPreset.hpp>
+#include "common/PhEditorApi.hpp"
+#include <scene/PhObjectPreset.hpp>
+
 #include <QString>
 #include <functional>
 

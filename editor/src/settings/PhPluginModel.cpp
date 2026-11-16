@@ -1,10 +1,10 @@
-#include "PhPluginModel.hpp"
+#include "settings/PhPluginModel.hpp"
 
 #include <PhEngine.hpp>
-#include <PhFilePath.hpp>
-#include <PhPluginServer.hpp>
-#include <PhPluginSettings.hpp>
-#include <PhSettingsServer.hpp>
+#include <os/PhFilePath.hpp>
+#include <plugin/PhPluginServer.hpp>
+#include <plugin/PhPluginSettings.hpp>
+#include <settings/PhSettingsServer.hpp>
 
 #include <algorithm>
 

@@ -1,5 +1,7 @@
-#include "PhSignalOscillatorNode.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/signal/PhSignalOscillatorNode.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>

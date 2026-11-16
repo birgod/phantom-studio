@@ -1,5 +1,7 @@
-#include "PhOutputSender.hpp"
-#include "PhThread.hpp"
+#include "output/PhOutputSender.hpp"
+
+#include "os/PhThread.hpp"
+
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
@@ -143,7 +145,7 @@ void PhOutputSender::collectReleased(
 }
 
 const uint8_t *PhOutputSender::takeLatest(int &width, int &height,
-                                         bool *changed) {
+                                          bool *changed) {
   std::lock_guard lock(_impl->mutex);
   if (changed)
     *changed = false;

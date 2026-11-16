@@ -1,11 +1,12 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhFaceAnalysis.hpp"
-#include "PhFaceProvider.hpp"
-#include "PhFaceTracking.hpp"
-#include "PhProcessorResource.hpp"
-#include "PhRef.hpp"
+#include "core/PhRef.hpp"
+#include "cv/PhFaceAnalysis.hpp"
+#include "cv/PhFaceProvider.hpp"
+#include "cv/PhFaceTracking.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/device/PhProcessorResource.hpp"
+
 #include <memory>
 #include <string>
 #include <vector>

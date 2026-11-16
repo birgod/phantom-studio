@@ -1,5 +1,6 @@
-#include "PhAudioBuffer.hpp"
-#include "PhReflection.hpp"
+#include "audio/PhAudioBuffer.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PhAudioBuffer::PhAudioBuffer(std::vector<float> samples, int channels,
                              int sampleRate, int64_t ptsNs)
@@ -15,6 +16,4 @@ double PhAudioBuffer::duration() const {
                          : 0.0;
 }
 
-PH_REGISTRATION {
-  PhType<PhAudioBuffer>("AudioBuffer").module("Audio");
-}
+PH_REGISTRATION { PhType<PhAudioBuffer>("AudioBuffer").module("Audio"); }

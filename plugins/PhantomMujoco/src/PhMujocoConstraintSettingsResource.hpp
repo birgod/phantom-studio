@@ -1,6 +1,6 @@
 #pragma once
 
-#include <PhPhysicsSettingsResource.hpp>
+#include <resource/3d/PhPhysicsSettingsResource.hpp>
 
 // MuJoCo's solver reference and impedance for one unilateral constraint -- how
 // soft it is and how its stiffness varies with violation. Contacts, joint

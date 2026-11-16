@@ -1,15 +1,17 @@
-#include <Ph3dCodec.hpp>
-#include <PhCodecRegistry.hpp>
-#include <PhCodecs.hpp>
-#include <PhColor.hpp>
-#include <PhImage.hpp>
-#include <PhSceneContainer3dResource.hpp>
-#include <PhTextureResource.hpp>
+#include <codec/3d/Ph3dCodec.hpp>
+#include <codec/PhCodecRegistry.hpp>
+#include <codec/PhCodecs.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <resource/3d/PhSceneContainer3dResource.hpp>
+#include <resource/texture/PhTextureResource.hpp>
+
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <string>
+
+#include <gtest/gtest.h>
 
 // What a model file says about its materials, and what arrives.
 //

@@ -1,6 +1,7 @@
 #include "PhPanasonicPtzPlugin.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhPanasonicPtzResource.hpp"
-#include <PhReflection.hpp>
 
 bool PhPanasonicPtzPlugin::initialize() {
   if (_initialized)

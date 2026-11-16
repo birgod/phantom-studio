@@ -1,17 +1,19 @@
+#include <device/actuator/PhActuator.hpp>
+#include <device/sensor/PhSensors.hpp>
+#include <network/PhHttpServer.hpp>
+#include <network/PhIpAddress.hpp>
 #include "PhPanasonicPtzResource.hpp"
-#include <PhActuator.hpp>
-#include <PhHttpServer.hpp>
-#include <PhIpAddress.hpp>
-#include <PhSensors.hpp>
+
 #include <chrono>
 #include <cmath>
 #include <format>
-#include <gtest/gtest.h>
 #include <memory>
 #include <mutex>
 #include <numbers>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // No camera is needed: a fake one answers as the Interface Specifications say.
 namespace {

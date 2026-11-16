@@ -1,11 +1,12 @@
-#include "PhAssetAction.hpp"
+#include "asset/PhAssetAction.hpp"
 
-#include "PhAssetTypeDesc.hpp"
-#include <PhMethodInfo.hpp>
-#include <PhResource.hpp>
-#include <PhTypeChain.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
+#include "asset/PhAssetTypeDesc.hpp"
+#include <reflection/PhMethodInfo.hpp>
+#include <reflection/PhTypeChain.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <resource/PhResource.hpp>
+
 #include <algorithm>
 
 std::vector<PhAssetAction>

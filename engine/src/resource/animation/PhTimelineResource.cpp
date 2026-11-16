@@ -1,5 +1,6 @@
-#include "PhTimelineResource.hpp"
-#include "PhReflection.hpp"
+#include "resource/animation/PhTimelineResource.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 void PhTimelineResource::setTimeline(PhTimeline timeline) {
   _timeline = std::move(timeline);

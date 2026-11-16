@@ -1,8 +1,11 @@
 #include "PhGeminiApi.hpp"
+
+#include <network/PhHttpClient.hpp>
+#include <settings/PhSettingsServer.hpp>
 #include "PhGeminiSettings.hpp"
-#include <PhHttpClient.hpp>
-#include <PhSettingsServer.hpp>
+
 #include <cstdlib>
+
 #include <nlohmann/json.hpp>
 
 using Json = nlohmann::json;

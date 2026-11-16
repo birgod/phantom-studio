@@ -1,6 +1,8 @@
-#include "PhBoardPrint.hpp"
-#include "PhImage.hpp"
-#include "PhReflection.hpp"
+#include "calibration/PhBoardPrint.hpp"
+
+#include "core/PhImage.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>

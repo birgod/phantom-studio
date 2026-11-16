@@ -1,8 +1,9 @@
 #include "PhClaudePlugin.hpp"
-#include "PhClaudeProvider.hpp"
-#include <PhAiServer.hpp>
+
 #include <PhEngine.hpp>
-#include <PhReflection.hpp>
+#include <ai/PhAiServer.hpp>
+#include <reflection/PhReflection.hpp>
+#include "PhClaudeProvider.hpp"
 
 struct PhClaudePlugin::Impl {
   bool initialized = false;
@@ -34,7 +35,8 @@ void PhClaudePlugin::finalize() {
 }
 
 PH_REGISTRATION {
-  PhType<PhClaudePlugin>("ClaudePlugin").module("Claude")
+  PhType<PhClaudePlugin>("ClaudePlugin")
+      .module("Claude")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()

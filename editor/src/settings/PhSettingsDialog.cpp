@@ -1,10 +1,11 @@
-#include "PhSettingsDialog.hpp"
-#include "PhAudioMixModel.hpp"
+#include "settings/PhSettingsDialog.hpp"
+
 #include "PhEditor.hpp"
-#include "PhIconProvider.hpp"
-#include "PhOutputBindingModel.hpp"
-#include "PhPluginModel.hpp"
-#include "PhSettingsModel.hpp"
+#include "common/PhIconProvider.hpp"
+#include "settings/PhAudioMixModel.hpp"
+#include "settings/PhOutputBindingModel.hpp"
+#include "settings/PhPluginModel.hpp"
+#include "settings/PhSettingsModel.hpp"
 
 #include <QDialog>
 #include <QPointer>

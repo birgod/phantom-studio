@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhFontResource.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/font/PhFontResource.hpp"
+
 #include <string>
 
 // A font referencing an OS-installed face by family/style, resolved through

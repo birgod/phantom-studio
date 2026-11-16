@@ -1,7 +1,9 @@
-#include "PhHttpRequestNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhHttpClient.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/network/PhHttpRequestNode.hpp"
+
+#include "network/PhHttpClient.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <cstdint>
 #include <string>
 #include <utility>

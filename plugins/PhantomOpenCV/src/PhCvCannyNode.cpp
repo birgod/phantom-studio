@@ -1,8 +1,10 @@
 #include "PhCvCannyNode.hpp"
+
+#include <core/PhImage.hpp>
+#include <reflection/PhReflection.hpp>
+#include <scene/graph/PhGraphPort.hpp>
 #include "PhCvImage.hpp"
-#include <PhGraphPort.hpp>
-#include <PhImage.hpp>
-#include <PhReflection.hpp>
+
 #include <opencv2/imgproc.hpp>
 
 namespace {
@@ -65,7 +67,8 @@ void PhCvCannyNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhCvCannyNode>("CvCannyNode").module("OpenCV")
+  PhType<PhCvCannyNode>("CvCannyNode")
+      .module("OpenCV")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")

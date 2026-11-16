@@ -1,6 +1,7 @@
-#include "PhSetKeyframeCommand.hpp"
-#include "PhObject.hpp"
-#include "PhVariant.hpp"
+#include "command/animation/PhSetKeyframeCommand.hpp"
+
+#include "core/PhObject.hpp"
+#include "reflection/PhVariant.hpp"
 
 PhSetKeyframeCommand::PhSetKeyframeCommand(PhObject *target, std::string name,
                                            const ClipEdit &edit,

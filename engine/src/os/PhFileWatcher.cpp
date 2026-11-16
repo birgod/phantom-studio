@@ -1,6 +1,7 @@
-#include "PhFileWatcher.hpp"
-#include "PhFilePath.hpp"
-#include "PhThread.hpp"
+#include "os/PhFileWatcher.hpp"
+
+#include "os/PhFilePath.hpp"
+#include "os/PhThread.hpp"
 
 #include <algorithm>
 #include <chrono>

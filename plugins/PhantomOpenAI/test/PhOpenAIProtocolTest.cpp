@@ -1,21 +1,24 @@
 #include "PhOpenAIProtocol.hpp"
+
+#include <PhEngine.hpp>
+#include <ai/PhAiServer.hpp>
+#include <ai/PhApiAgent.hpp>
+#include <ai/PhChatModel.hpp>
+#include <ai/PhToolCatalog.hpp>
+#include <codec/PhCodecs.hpp>
+#include <network/PhEndpoint.hpp>
+#include <network/PhHttpServer.hpp>
+#include <network/PhIpAddress.hpp>
+#include <reflection/PhReflection.hpp>
+#include <settings/PhSettingsServer.hpp>
 #include "PhOpenAIModelNodes.hpp"
 #include "PhOpenAIProvider.hpp"
 #include "PhOpenAISettings.hpp"
 #include "PhOpenAISpeechNodes.hpp"
-#include <PhAiServer.hpp>
-#include <PhApiAgent.hpp>
-#include <PhChatModel.hpp>
-#include <PhCodecs.hpp>
-#include <PhEndpoint.hpp>
-#include <PhEngine.hpp>
-#include <PhHttpServer.hpp>
-#include <PhIpAddress.hpp>
-#include <PhReflection.hpp>
-#include <PhSettingsServer.hpp>
-#include <PhToolCatalog.hpp>
-#include <gtest/gtest.h>
+
 #include <memory>
+
+#include <gtest/gtest.h>
 
 namespace {
 // A WAV file of interleaved samples, in a string.

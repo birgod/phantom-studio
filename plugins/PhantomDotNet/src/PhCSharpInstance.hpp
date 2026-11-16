@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhScriptClass.hpp>
-#include <PhScriptInstance.hpp>
+#include <scripting/PhScriptClass.hpp>
+#include <scripting/PhScriptInstance.hpp>
 
 #include <cstdint>
 #include <string>

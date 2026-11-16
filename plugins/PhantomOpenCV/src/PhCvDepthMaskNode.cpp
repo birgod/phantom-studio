@@ -1,10 +1,13 @@
 #include "PhCvDepthMaskNode.hpp"
+
+#include <core/PhImage.hpp>
+#include <reflection/PhReflection.hpp>
+#include <scene/graph/PhGraphPort.hpp>
 #include "PhCvImage.hpp"
 #include "PhCvSensor.hpp"
-#include <PhGraphPort.hpp>
-#include <PhImage.hpp>
-#include <PhReflection.hpp>
+
 #include <algorithm>
+
 #include <opencv2/imgproc.hpp>
 
 struct PhCvDepthMaskNode::Impl {
@@ -72,7 +75,8 @@ void PhCvDepthMaskNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhCvDepthMaskNode>("CvDepthMaskNode").module("OpenCV")
+  PhType<PhCvDepthMaskNode>("CvDepthMaskNode")
+      .module("OpenCV")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")

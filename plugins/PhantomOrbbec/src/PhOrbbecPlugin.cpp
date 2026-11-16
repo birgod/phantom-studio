@@ -1,6 +1,7 @@
 #include "PhOrbbecPlugin.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhOrbbecDeviceResource.hpp"
-#include <PhReflection.hpp>
 
 bool PhOrbbecPlugin::initialize() {
   if (_initialized)

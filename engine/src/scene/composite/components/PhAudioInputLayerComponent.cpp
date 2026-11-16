@@ -1,9 +1,10 @@
-#include "PhAudioInputLayerComponent.hpp"
-#include "PhAudioInputBridge.hpp"
-#include "PhAudioServer.hpp"
+#include "scene/composite/components/PhAudioInputLayerComponent.hpp"
+
 #include "PhEngine.hpp"
-#include "PhMicrophoneResource.hpp"
-#include "PhReflection.hpp"
+#include "audio/device/PhAudioInputBridge.hpp"
+#include "audio/device/PhAudioServer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/audio/PhMicrophoneResource.hpp"
 
 struct PhAudioInputLayerComponent::Impl {
   // Held, not enabled: enabling the asset would start its own tap for the

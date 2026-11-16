@@ -1,8 +1,10 @@
-#include "PhImageSaveNode.hpp"
-#include "PhFilePath.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/image/PhImageSaveNode.hpp"
+
+#include "core/PhImage.hpp"
+#include "os/PhFilePath.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <cstdint>
 
 struct PhImageSaveNode::Impl {

@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhConstantInfo.hpp"
-#include "PhMetadataHolder.hpp"
-#include "PhMethodInfo.hpp"
+#include "reflection/PhApi.hpp"
+#include "reflection/PhConstantInfo.hpp"
+#include "reflection/PhMetadataHolder.hpp"
+#include "reflection/PhMethodInfo.hpp"
+
 #include <memory>
 #include <string>
 #include <string_view>

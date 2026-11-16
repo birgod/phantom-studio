@@ -1,16 +1,18 @@
-#include "PhSkinComponent3d.hpp"
+#include "scene/3d/components/PhSkinComponent3d.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGpuBuffer.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuComputePipeline.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuServer.hpp"
-#include "PhMesh3dResource.hpp"
-#include "PhMeshComponent3d.hpp"
-#include "PhMorphTargetsComponent3d.hpp"
-#include "PhNode3d.hpp"
-#include "PhReflection.hpp"
-#include "PhSkin3dResource.hpp"
+#include "gpu/PhGpuBuffer.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuComputePipeline.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
+#include "resource/3d/PhSkin3dResource.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "scene/3d/components/PhMorphTargetsComponent3d.hpp"
+
 #include <array>
 #include <cstring>
 #include <mutex>

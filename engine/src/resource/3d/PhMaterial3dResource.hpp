@@ -1,14 +1,14 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhColor.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhLighting3d.hpp"
-#include "PhMatrix.hpp"
-#include "PhMesh3d.hpp"
-#include "PhResource.hpp"
-#include "PhShadingMode.hpp"
-#include "PhVector.hpp"
+#include "core/PhColor.hpp"
+#include "core/PhMesh3d.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "math/PhMatrix.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+#include "render/PhLighting3d.hpp"
+#include "render/PhShadingMode.hpp"
+#include "resource/PhResource.hpp"
 
 class PhGpuCommandBuffer;
 

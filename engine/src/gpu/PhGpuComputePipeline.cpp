@@ -1,9 +1,12 @@
-#include "PhGpuComputePipeline.hpp"
-#include "PhFile.hpp"
-#include "PhLog.hpp"
-#include <SDL3/SDL_gpu.h>
+#include "gpu/PhGpuComputePipeline.hpp"
+
+#include "core/PhLog.hpp"
+#include "os/PhFile.hpp"
+
 #include <string_view>
 #include <vector>
+
+#include <SDL3/SDL_gpu.h>
 
 struct PhGpuComputePipeline::Impl {
   std::weak_ptr<SDL_GPUDevice> device;

@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhPhysicsTypes.hpp"
-#include "PhRef.hpp"
-#include "PhResource.hpp"
-#include "PhVector.hpp"
+#include "core/PhRef.hpp"
+#include "math/PhVector.hpp"
+#include "physics/PhPhysicsTypes.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/PhResource.hpp"
+
 #include <memory>
 
 class PhMesh3d;

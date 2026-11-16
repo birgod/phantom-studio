@@ -1,5 +1,6 @@
-#include "PhOutputLayout.hpp"
-#include "PhReflection.hpp"
+#include "output/PhOutputLayout.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PH_REGISTRATION {
   PhEnum<PhOutputSignal>("OutputSignal")

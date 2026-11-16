@@ -1,4 +1,5 @@
-#include "PhSpeechSegmenter.hpp"
+#include "audio/PhSpeechSegmenter.hpp"
+
 #include <algorithm>
 #include <cmath>
 

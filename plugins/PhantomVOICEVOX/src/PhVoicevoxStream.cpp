@@ -1,4 +1,5 @@
 #include "PhVoicevoxStream.hpp"
+
 #include <algorithm>
 
 namespace {

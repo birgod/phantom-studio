@@ -1,6 +1,7 @@
-#include "PhSensorNode.hpp"
-#include "PhReflection.hpp"
-#include "PhSensorSourceResource.hpp"
+#include "scene/graph/nodes/device/PhSensorNode.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "resource/device/PhSensorSourceResource.hpp"
 
 struct PhSensorNode::Impl {
   std::string kind;

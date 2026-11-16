@@ -1,7 +1,8 @@
 #pragma once
 
+#include <device/pin/PhPinHandles.hpp>
 #include "PhFtdi.hpp"
-#include <PhPinHandles.hpp>
+
 #include <memory>
 #include <vector>
 

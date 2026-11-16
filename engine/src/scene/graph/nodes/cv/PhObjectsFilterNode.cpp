@@ -1,9 +1,11 @@
-#include "PhObjectsFilterNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhObjectTracking.hpp"
-#include "PhReflection.hpp"
-#include "PhTrackedObjects.hpp"
-#include "PhTrackingZoneResource.hpp"
+#include "scene/graph/nodes/cv/PhObjectsFilterNode.hpp"
+
+#include "cv/PhObjectTracking.hpp"
+#include "device/sensor/PhTrackedObjects.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/cv/PhTrackingZoneResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 
 namespace {

@@ -1,18 +1,21 @@
 #include "PhWhisperRuntime.hpp"
+
+#include <PhEngine.hpp>
+#include <ai/PhAiChoices.hpp>
+#include <asset/PhAssetServer.hpp>
+#include <audio/PhResample.hpp>
+#include <audio/PhVoiceDetector.hpp>
+#include <os/PhThread.hpp>
+#include <resource/ai/PhAiModelResource.hpp>
+#include <settings/PhSettingsServer.hpp>
 #include "PhWhisperModelResource.hpp"
 #include "PhWhisperSettings.hpp"
-#include <PhAiChoices.hpp>
-#include <PhAiModelResource.hpp>
-#include <PhAssetServer.hpp>
-#include <PhEngine.hpp>
-#include <PhResample.hpp>
-#include <PhSettingsServer.hpp>
-#include <PhThread.hpp>
-#include <PhVoiceDetector.hpp>
+
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <mutex>
+
 #include <whisper.h>
 
 namespace {

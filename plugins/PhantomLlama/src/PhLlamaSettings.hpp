@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhSettings.hpp>
+#include <settings/PhSettings.hpp>
+
 #include <string>
 
 // Where the local GGUF model lives. Not a credential, but the same shape of

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhColor.hpp"
-#include "PhMaterial2d.hpp"
+#include "core/PhColor.hpp"
+#include "render/PhMaterial2d.hpp"
 
 class PhTextureResource;
 

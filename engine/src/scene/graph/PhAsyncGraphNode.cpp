@@ -1,8 +1,10 @@
-#include "PhAsyncGraphNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
-#include "PhScriptHook.hpp"
-#include "PhThread.hpp"
+#include "scene/graph/PhAsyncGraphNode.hpp"
+
+#include "os/PhThread.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scripting/PhScriptHook.hpp"
+
 #include <chrono>
 
 PhAsyncGraphNode::~PhAsyncGraphNode() { waitForJob(); }

@@ -1,5 +1,6 @@
-#include "PhTcpSocket.hpp"
-#include "PhSocketPlatform.hpp"
+#include "network/PhTcpSocket.hpp"
+
+#include "network/PhSocketPlatform.hpp"
 
 #ifndef PH_PLATFORM_WINDOWS
 #ifndef MSG_NOSIGNAL
@@ -51,9 +52,9 @@ long PhTcpSocket::send(const void *data, size_t size) {
     return -1;
   }
 #ifdef PH_PLATFORM_WINDOWS
-  const int n = ::send(phnet::toNative(_handle),
-                       reinterpret_cast<const char *>(data),
-                       static_cast<int>(size), 0);
+  const int n =
+      ::send(phnet::toNative(_handle), reinterpret_cast<const char *>(data),
+             static_cast<int>(size), 0);
 #else
   const ssize_t n = ::send(phnet::toNative(_handle), data, size, MSG_NOSIGNAL);
 #endif
@@ -70,9 +71,9 @@ long PhTcpSocket::receive(void *buffer, size_t size) {
     return -1;
   }
 #ifdef PH_PLATFORM_WINDOWS
-  const int n = ::recv(phnet::toNative(_handle),
-                       reinterpret_cast<char *>(buffer),
-                       static_cast<int>(size), 0);
+  const int n =
+      ::recv(phnet::toNative(_handle), reinterpret_cast<char *>(buffer),
+             static_cast<int>(size), 0);
 #else
   const ssize_t n = ::recv(phnet::toNative(_handle), buffer, size, 0);
 #endif

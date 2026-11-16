@@ -1,7 +1,8 @@
 #pragma once
 
+#include <ai/PhSpeech.hpp>
 #include "PhGeminiProtocol.hpp"
-#include <PhSpeech.hpp>
+
 #include <span>
 #include <string>
 #include <vector>

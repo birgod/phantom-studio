@@ -1,5 +1,7 @@
-#include "PhMiniaudioBackend.hpp"
-#include "PhLog.hpp"
+#include "audio/device/PhMiniaudioBackend.hpp"
+
+#include "core/PhLog.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <cctype>

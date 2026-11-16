@@ -1,11 +1,11 @@
 #pragma once
 
-#include "PhReflectionArchive.hpp"
+#include "asset/PhAsset.hpp"
+#include "asset/PhAssetImporter.hpp"
+#include "serialization/PhReflectionArchive.hpp"
+#include <core/PhSubsystem.hpp>
+#include <reflection/PhApi.hpp>
 
-#include "PhAsset.hpp"
-#include "PhAssetImporter.hpp"
-#include <PhApi.hpp>
-#include <PhSubsystem.hpp>
 #include <atomic>
 #include <functional>
 #include <memory>

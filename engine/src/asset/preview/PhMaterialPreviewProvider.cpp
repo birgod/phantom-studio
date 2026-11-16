@@ -1,12 +1,13 @@
-#include "PhMaterialPreviewProvider.hpp"
-#include "PhAsset.hpp"
-#include "PhAssetServer.hpp"
+#include "asset/preview/PhMaterialPreviewProvider.hpp"
+
 #include "PhEngine.hpp"
-#include "PhMaterial3dPreview.hpp"
-#include "PhMaterial3dResource.hpp"
-#include "PhResourceServer.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
+#include "asset/PhAsset.hpp"
+#include "asset/PhAssetServer.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "resource/3d/PhMaterial3dResource.hpp"
+#include "resource/PhResourceServer.hpp"
+#include "scene/3d/PhMaterial3dPreview.hpp"
 
 struct PhMaterialPreviewProvider::Impl {
   PhMaterial3dPreview preview;

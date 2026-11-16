@@ -1,5 +1,6 @@
-#include "PhFaces.hpp"
-#include "PhReflection.hpp"
+#include "device/sensor/PhFaces.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 std::shared_ptr<PhPointCloud> phSensorPoints(const PhFaceFrame &frame,
                                              const PhSensorViewParams &) {

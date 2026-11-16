@@ -1,13 +1,15 @@
-#include "PhZoomSweepCalibratorResource.hpp"
-#include "PhCalibrationBoardResource.hpp"
-#include "PhCalibrationServer.hpp"
-#include "PhCalibrationSolve.hpp"
+#include "resource/calibration/PhZoomSweepCalibratorResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhLensCalibratorResource.hpp"
-#include "PhLensResource.hpp"
-#include "PhReflection.hpp"
-#include "PhSensors.hpp"
+#include "calibration/PhCalibrationServer.hpp"
+#include "calibration/PhCalibrationSolve.hpp"
+#include "core/PhFrameStamp.hpp"
+#include "device/sensor/PhSensors.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/calibration/PhCalibrationBoardResource.hpp"
+#include "resource/calibration/PhLensCalibratorResource.hpp"
+#include "resource/calibration/PhLensResource.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <format>

@@ -1,9 +1,9 @@
-#include "Ph3dCodec.hpp"
-#include "PhAudioCodec.hpp"
-#include "PhImageCodec.hpp"
-#include "PhPointCloudCodec.hpp"
-#include "PhVideoCodec.hpp"
-#include <PhReflection.hpp>
+#include "codec/3d/Ph3dCodec.hpp"
+#include "codec/audio/PhAudioCodec.hpp"
+#include "codec/image/PhImageCodec.hpp"
+#include "codec/pointcloud/PhPointCloudCodec.hpp"
+#include "codec/video/PhVideoCodec.hpp"
+#include <reflection/PhReflection.hpp>
 
 // The codec interfaces are reflected so PhCodecRegistry can discover every
 // codec deriving from them. They are abstract: no constructor is declared, so

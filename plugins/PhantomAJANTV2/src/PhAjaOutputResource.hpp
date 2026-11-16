@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhOutputResource.hpp>
-#include <PhVector.hpp>
+#include <math/PhVector.hpp>
+#include <resource/output/PhOutputResource.hpp>
 
 class PhAjaOutputResource : public PhOutputResource {
 public:

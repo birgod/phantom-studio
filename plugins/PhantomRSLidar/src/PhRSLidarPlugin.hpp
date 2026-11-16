@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
 
 // RoboSense LiDARs as sensor devices (PhRSLidarResource).
 class PhRSLidarPlugin : public PhPlugin, public PhObject {

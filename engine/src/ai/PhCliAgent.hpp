@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhAgentBackend.hpp"
-#include "PhAiProvider.hpp"
-#include "PhApi.hpp"
-#include "PhMcpServer.hpp"
+#include "ai/PhAgentBackend.hpp"
+#include "ai/PhAiProvider.hpp"
+#include "ai/PhMcpServer.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <atomic>
 #include <memory>
 #include <mutex>

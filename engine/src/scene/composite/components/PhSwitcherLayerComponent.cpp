@@ -1,11 +1,13 @@
-#include "PhSwitcherLayerComponent.hpp"
-#include "PhGpuSampler.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhLayer.hpp"
-#include "PhLayerRenderTarget.hpp"
-#include "PhReflection.hpp"
-#include "PhSceneComposite.hpp"
-#include "PhTransitionRenderer.hpp"
+#include "scene/composite/components/PhSwitcherLayerComponent.hpp"
+
+#include "gpu/PhGpuSampler.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "reflection/PhReflection.hpp"
+#include "render/PhTransitionRenderer.hpp"
+#include "scene/composite/PhLayer.hpp"
+#include "scene/composite/PhLayerRenderTarget.hpp"
+#include "scene/composite/PhSceneComposite.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <optional>

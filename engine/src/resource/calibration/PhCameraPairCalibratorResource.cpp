@@ -1,9 +1,11 @@
-#include "PhCameraPairCalibratorResource.hpp"
-#include "PhLensCalibratorResource.hpp"
-#include "PhReflection.hpp"
-#include "PhScanReconstruction.hpp"
-#include "PhStructuredLightResource.hpp"
-#include "PhTwoView.hpp"
+#include "resource/calibration/PhCameraPairCalibratorResource.hpp"
+
+#include "calibration/PhScanReconstruction.hpp"
+#include "calibration/PhTwoView.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/calibration/PhLensCalibratorResource.hpp"
+#include "resource/calibration/PhStructuredLightResource.hpp"
+
 #include <algorithm>
 #include <format>
 #include <mutex>

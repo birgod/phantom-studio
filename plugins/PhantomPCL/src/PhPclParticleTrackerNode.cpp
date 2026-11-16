@@ -1,6 +1,7 @@
 #include "PhPclParticleTrackerNode.hpp"
-#include <PhGraphPort.hpp>
-#include <PhReflection.hpp>
+
+#include <reflection/PhReflection.hpp>
+#include <scene/graph/PhGraphPort.hpp>
 
 namespace {
 

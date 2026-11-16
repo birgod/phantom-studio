@@ -1,8 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhColor.hpp"
-#include "PhImageCodec.hpp"
+#include "codec/image/PhImageCodec.hpp"
+#include "core/PhColor.hpp"
+#include "reflection/PhApi.hpp"
 
 // CPU-side pixel format. Channel count and byte sizes are derived through the
 // helper functions below rather than encoded in the enum value, so float and

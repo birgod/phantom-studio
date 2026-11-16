@@ -1,6 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <string>
 
 // Where a plugin's own files are, asked from its code: the folder of the

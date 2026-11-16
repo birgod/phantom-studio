@@ -1,7 +1,9 @@
-#include "PhObjectSensorNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
-#include "PhTensor.hpp"
+#include "scene/graph/nodes/device/PhObjectSensorNode.hpp"
+
+#include "core/PhTensor.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 #include <deque>
 #include <iterator>
@@ -78,14 +80,13 @@ void PhObjectSensorNode::process() {
         if (!_impl->dwelling.contains(object.id))
           _impl->news.push_back({object.id, News::Dwelled, object.zone});
       }
-      values.insert(values.end(),
-                    {static_cast<float>(object.id), object.position.x(),
-                     object.position.z(), object.velocity.x(),
-                     object.velocity.z(), object.width, object.depth,
-                     static_cast<float>(object.motion), object.height,
-                     static_cast<float>(object.zone), object.spot.x(),
-                     object.spot.y(), object.dwell,
-                     object.dwelling ? 1.0f : 0.0f});
+      values.insert(
+          values.end(),
+          {static_cast<float>(object.id), object.position.x(),
+           object.position.z(), object.velocity.x(), object.velocity.z(),
+           object.width, object.depth, static_cast<float>(object.motion),
+           object.height, static_cast<float>(object.zone), object.spot.x(),
+           object.spot.y(), object.dwell, object.dwelling ? 1.0f : 0.0f});
     }
     std::vector<int> gone;
     std::ranges::set_difference(_impl->known, present,

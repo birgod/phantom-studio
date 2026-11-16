@@ -1,12 +1,15 @@
 #include "PhSpoutOutputTarget.hpp"
-#include "PhSpoutBridge.hpp"
+
 #include <PhEngine.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhLog.hpp>
-#include <SpoutDX.h>
+#include <core/PhLog.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include "PhSpoutBridge.hpp"
+
 #include <mutex>
+
+#include <SpoutDX.h>
 
 using Microsoft::WRL::ComPtr;
 

@@ -1,13 +1,15 @@
-#include "PhAudioClipResource.hpp"
-#include "PhAudioClip.hpp"
-#include "PhAudioServer.hpp"
-#include "PhCodecs.hpp"
+#include "resource/audio/PhAudioClipResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhFile.hpp"
-#include "PhFilePath.hpp"
-#include "PhMediaDecoder.hpp"
-#include "PhReflection.hpp"
-#include "PhResample.hpp"
+#include "audio/PhAudioClip.hpp"
+#include "audio/PhResample.hpp"
+#include "audio/device/PhAudioServer.hpp"
+#include "codec/PhCodecs.hpp"
+#include "media/PhMediaDecoder.hpp"
+#include "os/PhFile.hpp"
+#include "os/PhFilePath.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <string_view>
 #include <vector>
 

@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhSignalGraphNode.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhSignalGraphNode.hpp"
+
 #include <memory>
 
 // The waveform an oscillator produces. Spelled out rather than left to a

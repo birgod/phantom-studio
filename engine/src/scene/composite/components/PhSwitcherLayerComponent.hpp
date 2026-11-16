@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhLayerComponent.hpp"
-#include "PhTransition.hpp"
-#include "PhTween.hpp"
+#include "math/PhTween.hpp"
+#include "reflection/PhApi.hpp"
+#include "render/PhTransition.hpp"
+#include "scene/composite/PhLayerComponent.hpp"
+
 #include <memory>
 
 /**

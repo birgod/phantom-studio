@@ -1,8 +1,11 @@
 #include "PhTorchSession.hpp"
-#include <PhLog.hpp>
-#include <PhTensor.hpp>
+
+#include <core/PhLog.hpp>
+#include <core/PhTensor.hpp>
+
 #include <cstring>
 #include <optional>
+
 #include <torch/cuda.h>
 #include <torch/mps.h>
 #include <torch/script.h>

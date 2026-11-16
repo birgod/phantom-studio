@@ -1,7 +1,7 @@
-#include "PhGroupNodesCommand.hpp"
+#include "command/graph/PhGroupNodesCommand.hpp"
 
-#include "PhGraphScene.hpp"
-#include "PhReflection.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphScene.hpp"
 
 PH_REGISTRATION {
   PhType<PhGroupNodesCommand>("GroupNodesCommand")

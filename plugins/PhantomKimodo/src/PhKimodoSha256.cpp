@@ -1,4 +1,5 @@
 #include "PhKimodoSha256.hpp"
+
 #include <algorithm>
 #include <cstring>
 

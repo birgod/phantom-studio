@@ -4,20 +4,22 @@
 // two signals cannot meet at one operator and no value can reach back a
 // sample; both are ordinary once the whole group is one instruction list.
 
-#include <PhAudioExpression.hpp>
-#include <PhGraphContainer.hpp>
-#include <PhGraphPort.hpp>
-#include <PhGroupNode.hpp>
-#include <PhSignalChainBuilder.hpp>
-#include <PhSignalExpressionCompiler.hpp>
-#include <PhSignalGainNode.hpp>
-#include <PhSignalMixInputNode.hpp>
-#include <PhSignalOperatorNodes.hpp>
-#include <PhSignalOutputNode.hpp>
+#include <audio/dsp/PhAudioExpression.hpp>
+#include <scene/graph/PhGraphContainer.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/PhGroupNode.hpp>
+#include <scene/graph/PhSignalChainBuilder.hpp>
+#include <scene/graph/PhSignalExpressionCompiler.hpp>
+#include <scene/graph/nodes/signal/PhSignalGainNode.hpp>
+#include <scene/graph/nodes/signal/PhSignalMixInputNode.hpp>
+#include <scene/graph/nodes/signal/PhSignalOperatorNodes.hpp>
+#include <scene/graph/nodes/signal/PhSignalOutputNode.hpp>
+
 #include <cmath>
-#include <gtest/gtest.h>
 #include <memory>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

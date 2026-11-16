@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhConsoleTypes.hpp"
-#include "PhObject.hpp"
-#include "PhScriptTypes.hpp"
+#include "core/PhObject.hpp"
+#include "reflection/PhApi.hpp"
+#include "scripting/PhConsoleTypes.hpp"
+#include "scripting/PhScriptTypes.hpp"
+
 #include <cstddef>
 #include <memory>
 #include <string>

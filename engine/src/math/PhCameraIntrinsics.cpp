@@ -1,5 +1,7 @@
-#include "PhCameraIntrinsics.hpp"
-#include "PhReflection.hpp"
+#include "math/PhCameraIntrinsics.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>

@@ -1,8 +1,10 @@
 #include "PhKeyboardWedge.hpp"
+
 #include <chrono>
 #include <deque>
-#include <gtest/gtest.h>
 #include <string>
+
+#include <gtest/gtest.h>
 
 // A keyboard wedge has no protocol to get wrong, so what is left is the
 // decoding -- and the name match, which is the only thing standing between

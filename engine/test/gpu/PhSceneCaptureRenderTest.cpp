@@ -1,24 +1,26 @@
-#include <PhCameraComponent3d.hpp>
-#include <PhCanvasLayerComponent.hpp>
 #include <PhEngine.hpp>
-#include <PhImage.hpp>
-#include <PhLayer.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhMeshComponent3d.hpp>
-#include <PhMeshRendererComponent3d.hpp>
-#include <PhNode3d.hpp>
-#include <PhPrimitiveMesh3d.hpp>
-#include <PhProjectorComponent3d.hpp>
-#include <PhRendererLayerComponent.hpp>
-#include <PhScene3d.hpp>
-#include <PhSceneCapture.hpp>
-#include <PhSceneComposite.hpp>
-#include <PhSceneRuntime.hpp>
-#include <PhSceneServer.hpp>
-#include <PhToolCatalog.hpp>
-#include <PhUnlitMaterial3dResource.hpp>
-#include <gtest/gtest.h>
+#include <ai/PhToolCatalog.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhUnlitMaterial3dResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/3d/components/PhProjectorComponent3d.hpp>
+#include <scene/PhSceneCapture.hpp>
+#include <scene/PhSceneRuntime.hpp>
+#include <scene/PhSceneServer.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhRendererLayerComponent.hpp>
+
 #include <memory>
+
+#include <gtest/gtest.h>
 
 // A picture of a live scene taken on request: through the editor's camera, a
 // free eye, a projector, or -- in 2D -- a world region or one canvas.

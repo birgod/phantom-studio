@@ -1,5 +1,7 @@
 #include "PhNdiRuntime.hpp"
-#include <PhLog.hpp>
+
+#include <core/PhLog.hpp>
+
 #include <mutex>
 
 namespace {

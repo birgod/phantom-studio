@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include <PhVideoFrame.hpp>
+#include "reflection/PhApi.hpp"
+#include <video/PhVideoFrame.hpp>
+
 #include <cstdint>
 #include <string>
 

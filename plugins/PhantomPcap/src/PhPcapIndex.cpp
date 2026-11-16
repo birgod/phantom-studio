@@ -1,6 +1,8 @@
 #include "PhPcapIndex.hpp"
+
+#include <core/PhLog.hpp>
 #include "PhPcapReader.hpp"
-#include <PhLog.hpp>
+
 #include <algorithm>
 #include <atomic>
 #include <mutex>

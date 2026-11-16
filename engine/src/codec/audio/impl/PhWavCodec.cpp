@@ -1,5 +1,7 @@
-#include "impl/PhWavCodec.hpp"
-#include <PhReflection.hpp>
+#include "codec/audio/impl/PhWavCodec.hpp"
+
+#include <reflection/PhReflection.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>

@@ -1,26 +1,28 @@
-#include <PhCountCrossingsNode.hpp>
-#include <PhDetectionTracking.hpp>
 #include <PhEngine.hpp>
-#include <PhGraphPort.hpp>
-#include <PhImage.hpp>
-#include <PhMediaDecoder.hpp>
-#include <PhMlBackend.hpp>
-#include <PhMlServer.hpp>
-#include <PhObjectDetection.hpp>
-#include <PhString.hpp>
-#include <PhTensor.hpp>
-#include <PhTrackDetectionsNode.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhString.hpp>
+#include <core/PhTensor.hpp>
+#include <cv/PhDetectionTracking.hpp>
+#include <cv/PhObjectDetection.hpp>
+#include <media/PhMediaDecoder.hpp>
+#include <ml/PhMlBackend.hpp>
+#include <ml/PhMlServer.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/nodes/cv/PhCountCrossingsNode.hpp>
+#include <scene/graph/nodes/cv/PhTrackDetectionsNode.hpp>
+
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <iostream>
 #include <map>
-#include <nlohmann/json.hpp>
 #include <set>
 #include <vector>
+
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 // Things moving through pictures, made up by the test so where each really is
 // is known: the trackers have to keep one id on each.
@@ -121,9 +123,9 @@ TEST(PhDetectionTracker, TheUnsureCarryATrackOn) {
       for (int step = 0; step < 50; ++step) {
         // Sure, then unsure for 20 steps, then sure again.
         const float score = step >= 15 && step < 35 ? 0.3f : 0.9f;
-        const std::vector<PhDetection> found{
-            box(300.0f, 400.0f - 4.0f * step, 100.0f - step, 70.0f - 0.7f * step,
-                score)};
+        const std::vector<PhDetection> found{box(300.0f, 400.0f - 4.0f * step,
+                                                 100.0f - step,
+                                                 70.0f - 0.7f * step, score)};
         for (const auto &t : tracker.update(found, kFrame))
           if (t.seen)
             ids.insert(t.id);
@@ -175,8 +177,8 @@ TEST(PhDetectionTracker, OcSortRunsTheFilterOverTheGap) {
     std::vector<PhDetection> found;
     // It slows down while hidden: 10 pixels a step before, 4 during and
     // after.
-    const float x = step < 15 ? 100.0f + 10.0f * step
-                              : 240.0f + 4.0f * (step - 14);
+    const float x =
+        step < 15 ? 100.0f + 10.0f * step : 240.0f + 4.0f * (step - 14);
     if (step < 15 || step >= 25)
       found.push_back(box(x, 250.0f, 140.0f, 90.0f));
     tracks = tracker.update(found, kFrame);
@@ -191,8 +193,7 @@ TEST(PhDetectionTracker, OcSortRunsTheFilterOverTheGap) {
   // Ten steps on at the new speed, it has followed it.
   ASSERT_EQ(tracks.size(), 1u);
   EXPECT_NEAR(tracks[0].velocity.x(), 120.0f, 30.0f);
-  EXPECT_NEAR(tracks[0].x + 0.5f * tracks[0].width, 240.0f + 4.0f * 25,
-              1.0f);
+  EXPECT_NEAR(tracks[0].x + 0.5f * tracks[0].width, 240.0f + 4.0f * 25, 1.0f);
 }
 
 // The class it was most found as: a van taken for a truck now and then stays
@@ -292,10 +293,10 @@ std::shared_ptr<PhTensor> rows(const std::vector<PhDetection> &found) {
   for (const PhDetection &d : found)
     values.insert(values.end(), {d.x, d.y, d.width, d.height, d.score,
                                  static_cast<float>(d.label)});
-  return found.empty() ? nullptr
-                       : PhTensor::fromFloats(
-                             {static_cast<int64_t>(found.size()), 6},
-                             values.data());
+  return found.empty()
+             ? nullptr
+             : PhTensor::fromFloats({static_cast<int64_t>(found.size()), 6},
+                                    values.data());
 }
 
 void pulse(PhGraphNode &node, const char *name) {
@@ -367,8 +368,7 @@ TEST(PhCountCrossingsNode, CountsEachWayOnce) {
     EXPECT_EQ(gate.backwardPulses, 1) << nameOf(method);
     ASSERT_EQ(gate.events.size(), 2u);
     EXPECT_NE(std::ranges::find(gate.events, "enter car"), gate.events.end());
-    EXPECT_NE(std::ranges::find(gate.events, "exit truck"),
-              gate.events.end());
+    EXPECT_NE(std::ranges::find(gate.events, "exit truck"), gate.events.end());
   }
 }
 
@@ -411,8 +411,8 @@ TEST(PhCountCrossingsNode, CountsWhatWasMostlyAVehicleAsTheVehicleItMostlyWas) {
   constexpr int kAirplane = 4, kBus = 5;
   Gate gate;
   for (int step = 0; step < 60; ++step) {
-    const int trailer[] = {kCar, kCar, kCar, kBoat, kBoat, kAirplane,
-                           kAirplane, kBoat, kCar, kAirplane};
+    const int trailer[] = {kCar,      kCar,      kCar,  kBoat, kBoat,
+                           kAirplane, kAirplane, kBoat, kCar,  kAirplane};
     const int van[] = {kCar, kTruck, kBus, kCar, kTruck, kCar, kBus};
     gate.step({box(150.0f, 100.0f + 6.0f * step, 100.0f, 50.0f, 0.7f,
                    trailer[step % 10]),
@@ -508,8 +508,7 @@ TEST(PhGateClips, CountWhatWasCountedByEye) {
   // folder.
   const auto resolve = [&](const std::string &p) {
     const std::filesystem::path q(p);
-    return q.is_absolute() || p.find("://") != std::string::npos ? q
-                                                                 : base / q;
+    return q.is_absolute() || p.find("://") != std::string::npos ? q : base / q;
   };
   const char *logDir = std::getenv("PHANTOM_GATE_LOG");
   const auto j = nlohmann::json::parse(std::ifstream(manifest));
@@ -558,17 +557,18 @@ TEST(PhGateClips, CountWhatWasCountedByEye) {
       for (const auto &[option, value] : j["options"].items())
         desc.options[option] = value.get<std::string>();
     auto detector = std::make_unique<PhObjectDetector>(ml->createSession(desc));
-    ASSERT_TRUE(detector->isValid()) << desc.path << ": " << detector->problem();
+    ASSERT_TRUE(detector->isValid())
+        << desc.path << ": " << detector->problem();
     detector->setImageNetValues(j.value("imageNet", false));
     detector->setFreeInputSize(j.value("inputSize", 0));
     detector->setResize(resizeMode);
     std::cout << "detector: " << desc.path << std::endl;
-    tag += std::filesystem::path(desc.path).stem().string() +
-           (detector->imageNetValues() ? "-imagenet" : "") +
-           (j.contains("inputSize")
-                ? "-" + std::to_string(detector->inputSize())
-                : std::string()) +
-           "-";
+    tag +=
+        std::filesystem::path(desc.path).stem().string() +
+        (detector->imageNetValues() ? "-imagenet" : "") +
+        (j.contains("inputSize") ? "-" + std::to_string(detector->inputSize())
+                                 : std::string()) +
+        "-";
     detectors.push_back(detector.get());
     owned.push_back(std::move(detector));
   }

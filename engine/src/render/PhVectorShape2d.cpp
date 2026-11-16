@@ -1,9 +1,12 @@
-#include "PhVectorShape2d.hpp"
-#include "PhReflection.hpp"
+#include "render/PhVectorShape2d.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <numbers>
+
 #include <tesselator.h>
 
 PhVectorShape2d::PhVectorShape2d() {

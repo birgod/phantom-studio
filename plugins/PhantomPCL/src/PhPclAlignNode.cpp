@@ -1,9 +1,11 @@
 #include "PhPclAlignNode.hpp"
-#include <PhColor.hpp>
-#include <PhGraphPort.hpp>
-#include <PhQuaternion.hpp>
-#include <PhReflection.hpp>
-#include <PhTensor.hpp>
+
+#include <core/PhColor.hpp>
+#include <core/PhTensor.hpp>
+#include <math/PhQuaternion.hpp>
+#include <reflection/PhReflection.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+
 #include <algorithm>
 #include <numbers>
 
@@ -197,8 +199,8 @@ PH_REGISTRATION {
           "method",
           [](const N &n) { return static_cast<int>(n.settings.method); },
           [](N &n, int v) {
-            n.settings.method = static_cast<PhPcl::AlignMethod>(
-                std::clamp(v, 0, static_cast<int>(PhPcl::AlignMethod::Generalized)));
+            n.settings.method = static_cast<PhPcl::AlignMethod>(std::clamp(
+                v, 0, static_cast<int>(PhPcl::AlignMethod::Generalized)));
             n.noteSetting("method");
           })
       .meta(PhMeta::Enum, "PclAlignMethod")

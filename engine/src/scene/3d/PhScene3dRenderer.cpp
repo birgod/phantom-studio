@@ -1,15 +1,17 @@
-#include "PhScene3dRenderer.hpp"
-#include "PhCameraComponent3d.hpp"
+#include "scene/3d/PhScene3dRenderer.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuServer.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhLensWarp.hpp"
-#include "PhOutlineRenderer.hpp"
-#include "PhPanoramicCameraComponent3d.hpp"
-#include "PhPostProcessChain.hpp"
-#include "PhScene3d.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "render/PhLensWarp.hpp"
+#include "render/PhPostProcessChain.hpp"
+#include "scene/3d/PhOutlineRenderer.hpp"
+#include "scene/3d/PhScene3d.hpp"
+#include "scene/3d/components/PhCameraComponent3d.hpp"
+#include "scene/3d/components/PhPanoramicCameraComponent3d.hpp"
+
 #include <cmath>
 
 namespace {

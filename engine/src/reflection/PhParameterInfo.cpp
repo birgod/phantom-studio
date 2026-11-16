@@ -1,5 +1,7 @@
-#include "PhParameterInfo.hpp"
-#include "PhTypeRegistry.hpp"
+#include "reflection/PhParameterInfo.hpp"
+
+#include "reflection/PhTypeRegistry.hpp"
+
 #include <unordered_map>
 #include <utility>
 

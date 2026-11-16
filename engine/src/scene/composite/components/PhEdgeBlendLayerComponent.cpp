@@ -1,9 +1,11 @@
-#include "PhEdgeBlendLayerComponent.hpp"
-#include "PhComponentRules.hpp"
-#include "PhEdgeBlendMaterial2d.hpp"
-#include "PhLayer.hpp"
-#include "PhReflection.hpp"
-#include "PhShape2d.hpp"
+#include "scene/composite/components/PhEdgeBlendLayerComponent.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "render/PhEdgeBlendMaterial2d.hpp"
+#include "render/PhShape2d.hpp"
+#include "scene/PhComponentRules.hpp"
+#include "scene/composite/PhLayer.hpp"
+
 #include <algorithm>
 
 struct PhEdgeBlendLayerComponent::Impl {

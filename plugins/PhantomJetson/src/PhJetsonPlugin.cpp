@@ -1,6 +1,7 @@
 #include "PhJetsonPlugin.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhJetsonHeaderResource.hpp"
-#include <PhReflection.hpp>
 
 struct PhJetsonPlugin::Impl {
   bool initialized = false;
@@ -30,7 +31,8 @@ void PhJetsonPlugin::finalize() {
 }
 
 PH_REGISTRATION {
-  PhType<PhJetsonPlugin>("JetsonPlugin").module("Jetson")
+  PhType<PhJetsonPlugin>("JetsonPlugin")
+      .module("Jetson")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()

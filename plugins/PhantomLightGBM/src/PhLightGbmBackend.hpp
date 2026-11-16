@@ -1,10 +1,10 @@
 #pragma once
 
-#include <PhMlBackend.hpp>
+#include <ml/PhMlBackend.hpp>
 
 // LightGBM backend (name "lightgbm"), registered with PhMlServer. Loads saved
-// gradient-boosting text models (.txt / .model / .lgb) for tabular inference and
-// trains new ones via PhLightGbmTrainer. CPU only.
+// gradient-boosting text models (.txt / .model / .lgb) for tabular inference
+// and trains new ones via PhLightGbmTrainer. CPU only.
 class PhLightGbmBackend : public PhMlBackend {
 public:
   std::string name() const override { return "lightgbm"; }

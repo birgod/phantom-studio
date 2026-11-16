@@ -1,5 +1,6 @@
-#include "PhAnimationClipResource.hpp"
-#include "PhReflection.hpp"
+#include "resource/animation/PhAnimationClipResource.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 void PhAnimationClipResource::setClip(PhAnimationClip clip) {
   _clip = std::move(clip);

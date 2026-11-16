@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhCliAgent.hpp>
+#include <ai/PhCliAgent.hpp>
+
 #include <string>
 #include <unordered_map>
 

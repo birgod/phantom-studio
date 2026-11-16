@@ -1,19 +1,17 @@
 #include "PhCSharpDomain.hpp"
 
+#include <core/PhLog.hpp>
+#include <os/PhFilePath.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <scripting/PhScriptStubGenerator.hpp>
 #include "PhCSharpInstance.hpp"
 #include "PhDotNetBridge.hpp"
 #include "PhDotNetInterop.hpp"
 
-#include <PhFilePath.hpp>
-#include <PhLog.hpp>
-#include <PhScriptStubGenerator.hpp>
-#include <PhTypeRegistry.hpp>
-
+#include <filesystem>
 #include <map>
 
 #include <nlohmann/json.hpp>
-
-#include <filesystem>
 
 namespace fs = std::filesystem;
 

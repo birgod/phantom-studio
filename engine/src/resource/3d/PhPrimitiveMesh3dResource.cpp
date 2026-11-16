@@ -1,6 +1,7 @@
-#include "PhPrimitiveMesh3dResource.hpp"
-#include "PhMesh3d.hpp"
-#include "PhReflection.hpp"
+#include "resource/3d/PhPrimitiveMesh3dResource.hpp"
+
+#include "core/PhMesh3d.hpp"
+#include "reflection/PhReflection.hpp"
 
 void PhPrimitiveMesh3dResource::regenerate() { setMesh(buildGeometry()); }
 

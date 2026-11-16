@@ -1,17 +1,18 @@
 #pragma once
 
-#include "PhAABB.hpp"
-#include "PhApi.hpp"
-#include "PhColor.hpp"
-#include "PhComponent3d.hpp"
-#include "PhEditorOverlayRenderer.hpp"
-#include "PhEnvironmentMap.hpp"
-#include "PhMatrix.hpp"
-#include "PhPhysicsTypes.hpp"
-#include "PhRef.hpp"
-#include "PhScene.hpp"
-#include "PhVariant.hpp"
-#include "PhVector.hpp"
+#include "core/PhColor.hpp"
+#include "core/PhRef.hpp"
+#include "math/PhAABB.hpp"
+#include "math/PhMatrix.hpp"
+#include "math/PhVector.hpp"
+#include "physics/PhPhysicsTypes.hpp"
+#include "reflection/PhApi.hpp"
+#include "reflection/PhVariant.hpp"
+#include "render/PhEnvironmentMap.hpp"
+#include "scene/3d/PhComponent3d.hpp"
+#include "scene/3d/PhEditorOverlayRenderer.hpp"
+#include "scene/PhScene.hpp"
+
 #include <map>
 #include <memory>
 #include <string>

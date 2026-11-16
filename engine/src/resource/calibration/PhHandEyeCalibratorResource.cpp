@@ -1,11 +1,13 @@
-#include "PhHandEyeCalibratorResource.hpp"
-#include "PhCalibrationBoardResource.hpp"
-#include "PhCalibrationServer.hpp"
-#include "PhCalibrationSolve.hpp"
+#include "resource/calibration/PhHandEyeCalibratorResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhReflection.hpp"
-#include "PhSensors.hpp"
-#include "PhTransform.hpp"
+#include "calibration/PhCalibrationServer.hpp"
+#include "calibration/PhCalibrationSolve.hpp"
+#include "device/sensor/PhSensors.hpp"
+#include "math/PhTransform.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/calibration/PhCalibrationBoardResource.hpp"
+
 #include <algorithm>
 #include <format>
 #include <mutex>

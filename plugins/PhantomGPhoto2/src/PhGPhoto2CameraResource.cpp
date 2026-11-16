@@ -1,7 +1,8 @@
 #include "PhGPhoto2CameraResource.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhGPhoto2Camera.hpp"
 #include "PhGPhoto2Library.hpp"
-#include <PhReflection.hpp>
 
 PhGPhoto2CameraResource::PhGPhoto2CameraResource() = default;
 

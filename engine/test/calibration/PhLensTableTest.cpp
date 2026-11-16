@@ -1,21 +1,23 @@
-#include <PhArchive.hpp>
-#include <PhCameraComponent3d.hpp>
-#include <PhLensResource.hpp>
-#include <PhLensTable.hpp>
-#include <PhNode3d.hpp>
-#include <PhProjectorComponent3d.hpp>
-#include <PhReflectionArchive.hpp>
-#include <PhScene3d.hpp>
+#include <calibration/PhLensTable.hpp>
+#include <resource/calibration/PhLensResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhProjectorComponent3d.hpp>
+#include <serialization/PhArchive.hpp>
+#include <serialization/PhReflectionArchive.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <memory>
-#include <nlohmann/json.hpp>
 #include <numbers>
 #include <vector>
+
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 namespace {
 

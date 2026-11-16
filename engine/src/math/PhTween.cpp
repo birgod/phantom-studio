@@ -1,5 +1,7 @@
-#include "PhTween.hpp"
-#include "PhReflection.hpp"
+#include "math/PhTween.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cmath>
 

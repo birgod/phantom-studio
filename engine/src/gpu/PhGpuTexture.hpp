@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhColor.hpp"
-#include "PhFrameStamp.hpp"
+#include "core/PhColor.hpp"
+#include "core/PhFrameStamp.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <array>
 #include <cstdint>
 #include <memory>

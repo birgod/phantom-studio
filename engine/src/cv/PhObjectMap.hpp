@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhImage.hpp"
-#include "PhVector.hpp"
+#include "core/PhImage.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstdint>
 
 // An object tracker's picture of its plane from above, for the preview: x to

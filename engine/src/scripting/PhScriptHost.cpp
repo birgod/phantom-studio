@@ -1,11 +1,13 @@
-#include "PhScriptHost.hpp"
+#include "scripting/PhScriptHost.hpp"
+
 #include "PhEngine.hpp"
-#include "PhObject.hpp"
-#include "PhPropertyInfo.hpp"
-#include "PhScriptInstance.hpp"
-#include "PhScriptType.hpp"
-#include "PhScriptingServer.hpp"
-#include "PhTypeInfo.hpp"
+#include "core/PhObject.hpp"
+#include "reflection/PhPropertyInfo.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "scripting/PhScriptInstance.hpp"
+#include "scripting/PhScriptType.hpp"
+#include "scripting/PhScriptingServer.hpp"
+
 #include <map>
 #include <mutex>
 #include <unordered_set>

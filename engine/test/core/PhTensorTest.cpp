@@ -1,6 +1,8 @@
-#include "PhImage.hpp"
-#include "PhTensor.hpp"
-#include "PhTensorOps.hpp"
+#include "core/PhTensor.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhTensorOps.hpp"
+
 #include <gtest/gtest.h>
 
 TEST(PhTensorTest, ConstructsDenseBuffer) {

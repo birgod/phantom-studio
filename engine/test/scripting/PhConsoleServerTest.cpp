@@ -1,11 +1,13 @@
-#include <PhConsoleServer.hpp>
-#include <PhConsoleSession.hpp>
-#include <PhScriptingLanguage.hpp>
-#include <PhScriptingServer.hpp>
+#include <scripting/PhConsoleServer.hpp>
+#include <scripting/PhConsoleSession.hpp>
+#include <scripting/PhScriptingLanguage.hpp>
+#include <scripting/PhScriptingServer.hpp>
+
 #include <algorithm>
-#include <gtest/gtest.h>
 #include <memory>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

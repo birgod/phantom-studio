@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhAgentTranscriptModel.hpp"
-#include <PhAgentAttachment.hpp>
-#include <PhAgentBackend.hpp>
+#include "agent/PhAgentTranscriptModel.hpp"
+#include <ai/PhAgentAttachment.hpp>
+#include <ai/PhAgentBackend.hpp>
+
 #include <QObject>
 #include <QString>
 #include <QStringList>

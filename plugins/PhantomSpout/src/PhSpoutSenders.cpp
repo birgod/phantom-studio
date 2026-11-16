@@ -1,7 +1,9 @@
 #include "PhSpoutSenders.hpp"
-#include <SpoutSenderNames.h>
+
 #include <mutex>
 #include <set>
+
+#include <SpoutSenderNames.h>
 
 std::vector<std::string> PhSpoutSenders::available() {
   // One reader for the process: it caches the shared memory maps it has

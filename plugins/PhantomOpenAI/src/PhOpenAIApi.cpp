@@ -1,9 +1,12 @@
 #include "PhOpenAIApi.hpp"
+
+#include <audio/PhPcm16Decoder.hpp>
+#include <math/PhRandom.hpp>
+#include <settings/PhSettingsServer.hpp>
 #include "PhOpenAISettings.hpp"
-#include <PhPcm16Decoder.hpp>
-#include <PhRandom.hpp>
-#include <PhSettingsServer.hpp>
+
 #include <cstdlib>
+
 #include <nlohmann/json.hpp>
 
 using Json = nlohmann::json;

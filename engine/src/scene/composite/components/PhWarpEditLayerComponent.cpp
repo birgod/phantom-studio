@@ -1,16 +1,18 @@
-#include "PhWarpEditLayerComponent.hpp"
-#include "PhCommandServer.hpp"
+#include "scene/composite/components/PhWarpEditLayerComponent.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhLayer.hpp"
-#include "PhMatrix.hpp"
-#include "PhPrimitiveBatch.hpp"
-#include "PhReflection.hpp"
-#include "PhReflectionArchive.hpp"
-#include "PhSceneComposite.hpp"
-#include "PhSetPropertyCommand.hpp"
-#include "PhWarp2d.hpp"
-#include "PhWarpLayerComponent.hpp"
+#include "command/PhCommandServer.hpp"
+#include "command/property/PhSetPropertyCommand.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "math/PhMatrix.hpp"
+#include "reflection/PhReflection.hpp"
+#include "render/PhPrimitiveBatch.hpp"
+#include "render/PhWarp2d.hpp"
+#include "scene/composite/PhLayer.hpp"
+#include "scene/composite/PhSceneComposite.hpp"
+#include "scene/composite/components/PhWarpLayerComponent.hpp"
+#include "serialization/PhReflectionArchive.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <memory>

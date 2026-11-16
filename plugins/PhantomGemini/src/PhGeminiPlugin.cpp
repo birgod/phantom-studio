@@ -1,8 +1,9 @@
 #include "PhGeminiPlugin.hpp"
-#include "PhGeminiProvider.hpp"
-#include <PhAiServer.hpp>
+
 #include <PhEngine.hpp>
-#include <PhReflection.hpp>
+#include <ai/PhAiServer.hpp>
+#include <reflection/PhReflection.hpp>
+#include "PhGeminiProvider.hpp"
 
 struct PhGeminiPlugin::Impl {
   bool initialized = false;

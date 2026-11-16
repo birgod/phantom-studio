@@ -1,11 +1,12 @@
 #pragma once
 
 #include <cstdint>
-#include <fastdds/dds/xtypes/dynamic_types/DynamicData.hpp>
-#include <fastdds/dds/xtypes/dynamic_types/DynamicType.hpp>
 #include <memory>
 #include <string>
 #include <vector>
+
+#include <fastdds/dds/xtypes/dynamic_types/DynamicData.hpp>
+#include <fastdds/dds/xtypes/dynamic_types/DynamicType.hpp>
 
 namespace eprosima::fastdds::dds {
 class DataReader;

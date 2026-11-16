@@ -1,17 +1,19 @@
-#include <Eigen/Dense>
-#include <PhCameraFromPointsNode.hpp>
-#include <PhCameraIntrinsics.hpp>
-#include <PhEpipolarLinesNode.hpp>
-#include <PhFundamentalMatrixNode.hpp>
-#include <PhGraphPort.hpp>
-#include <PhImage.hpp>
-#include <PhTensor.hpp>
-#include <PhTwoView.hpp>
+#include <calibration/PhTwoView.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhTensor.hpp>
+#include <math/PhCameraIntrinsics.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/nodes/cv/PhCameraFromPointsNode.hpp>
+#include <scene/graph/nodes/cv/PhEpipolarLinesNode.hpp>
+#include <scene/graph/nodes/cv/PhFundamentalMatrixNode.hpp>
+
 #include <cmath>
-#include <gtest/gtest.h>
 #include <iostream>
 #include <random>
 #include <vector>
+
+#include <Eigen/Dense>
+#include <gtest/gtest.h>
 
 // Two views of places known to the test: where each place is, and both
 // cameras, are written down first, and what the nodes find has to come back to

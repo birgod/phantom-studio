@@ -1,13 +1,15 @@
-#include <PhDepthCamera.hpp>
-#include <PhFilePath.hpp>
-#include <PhImage.hpp>
+#include <core/PhImage.hpp>
+#include <device/depthcamera/PhDepthCamera.hpp>
+#include <os/PhFilePath.hpp>
+#include <serialization/PhReflectionArchive.hpp>
 #include <PhOrbbecDeviceResource.hpp>
-#include <PhReflectionArchive.hpp>
+
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
-#include <gtest/gtest.h>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 // Most of what this plugin does needs a camera. Without one, what is checked
 // is everything up to it: the sensors a configuration declares, and the SDK

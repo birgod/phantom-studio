@@ -333,31 +333,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         "LINKER:--exclude-libs,liblz4.a")
 endif()
 
-# Include directories: every folder under src/ is on the include path, so a
-# header is reached as #include "PhFoo.hpp" wherever it sits in the tree and
-# reorganising a folder needs no edit here. Re-globbed on configure.
-# codec impl/ folders are the private half of a codec and stay PRIVATE below.
-file(GLOB_RECURSE PH_SRC_ENTRIES
-    LIST_DIRECTORIES true
-    CONFIGURE_DEPENDS
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/*
-)
-set(PH_PUBLIC_INCLUDE_DIRS "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>")
-foreach(entry IN LISTS PH_SRC_ENTRIES)
-    if(IS_DIRECTORY "${entry}" AND NOT entry MATCHES "/impl(/|$)")
-        list(APPEND PH_PUBLIC_INCLUDE_DIRS "$<BUILD_INTERFACE:${entry}>")
-    endif()
-endforeach()
-
+# One include root: a header is reached by its path from src/
+# (#include "scene/3d/PhNode3d.hpp"), so a line that crosses a layer says so,
+# and adding a folder changes no compiler flags -- with every folder on the
+# path, a new one rebuilt everything that links the engine.
 target_include_directories(PhEngine
     PUBLIC
-        ${PH_PUBLIC_INCLUDE_DIRS}
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/generated>
         $<INSTALL_INTERFACE:include>
-    PRIVATE
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/codec/image/impl>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/codec/3d/impl>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/codec/audio/impl>
 )
 
 # libjpeg-turbo target name depends on whether it was built as shared or static

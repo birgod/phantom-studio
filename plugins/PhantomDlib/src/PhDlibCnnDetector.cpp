@@ -1,6 +1,8 @@
 #include "PhDlibSteps.hpp"
-#include <dlib/dnn.h>
+
 #include <exception>
+
+#include <dlib/dnn.h>
 
 namespace {
 

@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhSerial.hpp"
+#include "reflection/PhApi.hpp"
+#include "serial/PhSerial.hpp"
+
 #include <chrono>
 #include <memory>
 #include <string>

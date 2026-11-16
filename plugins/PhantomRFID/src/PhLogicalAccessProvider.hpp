@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhRfidReader.hpp>
+#include <device/rfid/PhRfidReader.hpp>
+
 #include <memory>
 #include <string>
 #include <vector>

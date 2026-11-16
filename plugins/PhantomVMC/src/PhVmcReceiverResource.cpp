@@ -1,11 +1,13 @@
 #include "PhVmcReceiverResource.hpp"
-#include "PhVmcPerformer.hpp"
+
 #include <PhEngine.hpp>
-#include <PhFrameStamp.hpp>
-#include <PhLog.hpp>
-#include <PhNetworkServer.hpp>
-#include <PhOsc.hpp>
-#include <PhReflection.hpp>
+#include <core/PhFrameStamp.hpp>
+#include <core/PhLog.hpp>
+#include <network/PhNetworkServer.hpp>
+#include <network/PhOsc.hpp>
+#include <reflection/PhReflection.hpp>
+#include "PhVmcPerformer.hpp"
+
 #include <atomic>
 #include <format>
 #include <mutex>

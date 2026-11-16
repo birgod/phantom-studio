@@ -1,8 +1,11 @@
 #include "PhCvOpticalFlow.hpp"
-#include <PhImage.hpp>
+
+#include <core/PhImage.hpp>
+
 #include <algorithm>
 #include <cstring>
 #include <exception>
+
 #include <opencv2/imgproc.hpp>
 #include <opencv2/video.hpp>
 

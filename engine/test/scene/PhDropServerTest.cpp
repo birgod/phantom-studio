@@ -1,25 +1,27 @@
-#include <PhAsset.hpp>
-#include <PhAssetServer.hpp>
-#include <PhDropServer.hpp>
 #include <PhEngine.hpp>
-#include <PhFilePath.hpp>
-#include <PhGraphNode.hpp>
-#include <PhImageTextureResource.hpp>
-#include <PhLayer.hpp>
-#include <PhMediaPlayerLayerComponent.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhMovieResource.hpp>
-#include <PhNode3d.hpp>
-#include <PhReflection.hpp>
-#include <PhRenderTextureResource.hpp>
-#include <PhRendererLayerComponent.hpp>
-#include <PhResourceServer.hpp>
-#include <PhSceneContainer3dResource.hpp>
-#include <PhSpriteLayerComponent.hpp>
+#include <asset/PhAsset.hpp>
+#include <asset/PhAssetServer.hpp>
+#include <os/PhFilePath.hpp>
+#include <reflection/PhReflection.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhSceneContainer3dResource.hpp>
+#include <resource/PhResourceServer.hpp>
+#include <resource/media/PhMovieResource.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
+#include <resource/texture/PhRenderTextureResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/PhDropServer.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
+#include <scene/composite/components/PhRendererLayerComponent.hpp>
+#include <scene/composite/components/PhSpriteLayerComponent.hpp>
+#include <scene/graph/PhGraphNode.hpp>
+
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <memory>
+
+#include <gtest/gtest.h>
 
 namespace fs = std::filesystem;
 

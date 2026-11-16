@@ -1,4 +1,5 @@
-#include "PhTheme.hpp"
+#include "theme/PhTheme.hpp"
+
 #include <QGuiApplication>
 #include <QJSValue>
 #include <QQmlComponent>
@@ -9,8 +10,9 @@
 #include <QTest>
 #include <algorithm>
 #include <cmath>
-#include <gtest/gtest.h>
 #include <memory>
+
+#include <gtest/gtest.h>
 
 namespace {
 QQuickItem *findSlider(QQuickItem *item) {

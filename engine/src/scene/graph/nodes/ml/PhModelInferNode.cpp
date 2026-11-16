@@ -1,9 +1,10 @@
-#include "PhModelInferNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhMlBackend.hpp"
-#include "PhModelResource.hpp"
-#include "PhReflection.hpp"
-#include "PhTensor.hpp"
+#include "scene/graph/nodes/ml/PhModelInferNode.hpp"
+
+#include "core/PhTensor.hpp"
+#include "ml/PhMlBackend.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/ml/PhModelResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhModelInferNode::Impl {
   PhRef<PhModelResource> model;

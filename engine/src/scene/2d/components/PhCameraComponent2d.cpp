@@ -1,11 +1,14 @@
-#include "PhCameraComponent2d.hpp"
-#include "PhComponentRules.hpp"
-#include "PhMath.hpp"
-#include "PhNode2d.hpp"
-#include "PhPrimitiveBatch.hpp"
-#include "PhReflection.hpp"
-#include <Eigen/Geometry>
+#include "scene/2d/components/PhCameraComponent2d.hpp"
+
+#include "math/PhMath.hpp"
+#include "reflection/PhReflection.hpp"
+#include "render/PhPrimitiveBatch.hpp"
+#include "scene/2d/PhNode2d.hpp"
+#include "scene/PhComponentRules.hpp"
+
 #include <algorithm>
+
+#include <Eigen/Geometry>
 
 namespace {
 const PhColor kGizmoColor(1.0f, 1.0f, 1.0f, 0.8f);

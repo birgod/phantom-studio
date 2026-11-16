@@ -1,7 +1,8 @@
-#include "PhScriptResource.hpp"
+#include "resource/script/PhScriptResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhReflection.hpp"
-#include "PhScriptingServer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scripting/PhScriptingServer.hpp"
 
 struct PhScriptResource::Impl {
   std::string language;

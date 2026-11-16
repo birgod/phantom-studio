@@ -1,11 +1,13 @@
-#include "PhTrackedLensComponent3d.hpp"
-#include "PhCameraComponent3d.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhNode3d.hpp"
-#include "PhReflection.hpp"
-#include "PhScene3d.hpp"
-#include "PhSensorSourceResource.hpp"
-#include "PhSensors.hpp"
+#include "scene/3d/components/PhTrackedLensComponent3d.hpp"
+
+#include "core/PhFrameStamp.hpp"
+#include "device/sensor/PhSensors.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/device/PhSensorSourceResource.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhScene3d.hpp"
+#include "scene/3d/components/PhCameraComponent3d.hpp"
+
 #include <algorithm>
 #include <format>
 #include <mutex>

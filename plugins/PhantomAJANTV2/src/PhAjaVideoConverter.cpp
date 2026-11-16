@@ -1,14 +1,12 @@
 #include "PhAjaVideoConverter.hpp"
 
-#include <ntv2utils.h>
-
-#include <libyuv/convert_from_argb.h>
-
 #include <algorithm>
 #include <limits>
 
-bool PhAjaVideoConverter::prepare(int width, int height,
-                                  int destinationStride,
+#include <libyuv/convert_from_argb.h>
+#include <ntv2utils.h>
+
+bool PhAjaVideoConverter::prepare(int width, int height, int destinationStride,
                                   size_t destinationBytes,
                                   NTV2FrameBufferFormat format) {
   _width = 0;
@@ -23,8 +21,7 @@ bool PhAjaVideoConverter::prepare(int width, int height,
   if (width <= 0 || height <= 0 || destinationStride <= 0 ||
       destinationBytes < static_cast<size_t>(destinationStride) * height ||
       destinationBytes % sizeof(ULWord) != 0 ||
-      (format != NTV2_FBF_8BIT_YCBCR &&
-       format != NTV2_FBF_10BIT_YCBCR) ||
+      (format != NTV2_FBF_8BIT_YCBCR && format != NTV2_FBF_10BIT_YCBCR) ||
       width > std::numeric_limits<int>::max() / 2)
     return false;
 
@@ -42,8 +39,8 @@ bool PhAjaVideoConverter::prepare(int width, int height,
   // complete group, and the packer expects those padding samples to exist.
   if (destinationStride % (4 * static_cast<int>(sizeof(ULWord))) != 0)
     return false;
-  _paddedPixels = destinationStride /
-                  (4 * static_cast<int>(sizeof(ULWord))) * 6;
+  _paddedPixels =
+      destinationStride / (4 * static_cast<int>(sizeof(ULWord))) * 6;
   if (_paddedPixels < width)
     return false;
 
@@ -64,16 +61,14 @@ bool PhAjaVideoConverter::convert(const uint8_t *bgra) {
     return false;
 
   if (_format == NTV2_FBF_8BIT_YCBCR)
-    return libyuv::ARGBToUYVY(
-               bgra, _width * 4,
-               reinterpret_cast<uint8_t *>(_output.data()),
-               _destinationStride, _width, _height) == 0;
+    return libyuv::ARGBToUYVY(bgra, _width * 4,
+                              reinterpret_cast<uint8_t *>(_output.data()),
+                              _destinationStride, _width, _height) == 0;
 
-  if (_format != NTV2_FBF_10BIT_YCBCR || _yuv8.empty() ||
-      _yuv10Line.empty())
+  if (_format != NTV2_FBF_10BIT_YCBCR || _yuv8.empty() || _yuv10Line.empty())
     return false;
-  if (libyuv::ARGBToUYVY(bgra, _width * 4, _yuv8.data(), _width * 2,
-                         _width, _height) != 0)
+  if (libyuv::ARGBToUYVY(bgra, _width * 4, _yuv8.data(), _width * 2, _width,
+                         _height) != 0)
     return false;
 
   for (int row = 0; row < _height; ++row) {

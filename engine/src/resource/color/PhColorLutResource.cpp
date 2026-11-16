@@ -1,10 +1,11 @@
-#include "PhColorLutResource.hpp"
-#include "PhFile.hpp"
-#include "PhFilePath.hpp"
-#include "PhImage.hpp"
-#include "PhImageTextureResource.hpp"
-#include "PhReflection.hpp"
-#include <PhLog.hpp>
+#include "resource/color/PhColorLutResource.hpp"
+
+#include "core/PhImage.hpp"
+#include "os/PhFile.hpp"
+#include "os/PhFilePath.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/texture/PhImageTextureResource.hpp"
+#include <core/PhLog.hpp>
 
 struct PhColorLutResource::Impl {
   std::string sourcePath;

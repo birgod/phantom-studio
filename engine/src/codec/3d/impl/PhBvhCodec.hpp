@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Ph3dCodec.hpp"
+#include "codec/3d/Ph3dCodec.hpp"
 
 // BVH motion capture: a skeleton of nodes, unturned at rest, and its take as
 // one animation. No meshes.

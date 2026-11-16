@@ -1,6 +1,8 @@
-#include "PhTimelineEdits.hpp"
-#include <PhTimeline.hpp>
-#include <PhVariant.hpp>
+#include "timeline/PhTimelineEdits.hpp"
+
+#include <animation/PhTimeline.hpp>
+#include <reflection/PhVariant.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -18,7 +20,8 @@ bool validTrack(const std::vector<PhTimelineTrack> &tracks, int track) {
 bool validClip(const std::vector<PhTimelineTrack> &tracks, int track,
                int clip) {
   return validTrack(tracks, track) && clip >= 0 &&
-         clip < static_cast<int>(tracks[static_cast<size_t>(track)].clips.size());
+         clip <
+             static_cast<int>(tracks[static_cast<size_t>(track)].clips.size());
 }
 
 PhTimelineClip *clipIn(std::vector<PhTimelineTrack> &tracks, int track,
@@ -139,9 +142,8 @@ bool packClip(PhTimeline &timeline, int track, int clip) {
     if (static_cast<int>(i) == clip)
       continue;
     const auto &c = clips[i];
-    const bool earlier =
-        c.start < moved.start ||
-        (c.start == moved.start && static_cast<int>(i) < clip);
+    const bool earlier = c.start < moved.start ||
+                         (c.start == moved.start && static_cast<int>(i) < clip);
     if (earlier && (!before || c.start > before->start))
       before = &c;
   }
@@ -224,7 +226,8 @@ bool addKey(PhTimeline &timeline, int track, double time,
     // its own time by as much, so none moves on the timeline.
     index = 0;
     for (size_t i = 1; i < target.clips.size(); ++i)
-      if (target.clips[i].start < target.clips[static_cast<size_t>(index)].start)
+      if (target.clips[i].start <
+          target.clips[static_cast<size_t>(index)].start)
         index = static_cast<int>(i);
     auto &first = target.clips[static_cast<size_t>(index)];
     const double earlier = first.start - time;

@@ -1,15 +1,17 @@
-#include "PhGetPropertyNode.hpp"
+#include "scene/graph/nodes/scene/PhGetPropertyNode.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGraphPort.hpp"
-#include "PhGraphScene.hpp"
-#include "PhObject.hpp"
-#include "PhPropertyInfo.hpp"
-#include "PhReflection.hpp"
-#include "PhSceneObjectDirectory.hpp"
-#include "PhSceneRuntime.hpp"
-#include "PhSceneServer.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
+#include "core/PhObject.hpp"
+#include "reflection/PhPropertyInfo.hpp"
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "scene/PhSceneObjectDirectory.hpp"
+#include "scene/PhSceneRuntime.hpp"
+#include "scene/PhSceneServer.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphScene.hpp"
+
 #include <optional>
 
 struct PhGetPropertyNode::Impl {

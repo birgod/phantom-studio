@@ -1,8 +1,10 @@
-#include "PhEmbedNode.hpp"
-#include "PhEmbedderNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
-#include "PhTensor.hpp"
+#include "scene/graph/nodes/ai/PhEmbedNode.hpp"
+
+#include "core/PhTensor.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/nodes/ai/PhEmbedderNode.hpp"
+
 #include <cstdint>
 
 struct PhEmbedNode::Impl {

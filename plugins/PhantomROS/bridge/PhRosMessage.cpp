@@ -1,13 +1,15 @@
 #include "PhRosMessage.hpp"
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdlib>
 #include <new>
+#include <type_traits>
+
 #include <rclcpp/typesupport_helpers.hpp>
 #include <rosidl_runtime_c/message_type_support_struct.h>
 #include <rosidl_typesupport_introspection_cpp/field_types.hpp>
 #include <rosidl_typesupport_introspection_cpp/message_introspection.hpp>
-#include <type_traits>
 
 namespace ti = rosidl_typesupport_introspection_cpp;
 
@@ -261,8 +263,7 @@ PhRosValue readMember(const ti::MessageMember &member, const void *field) {
   return items;
 }
 
-PhRosValue readMessage(const ti::MessageMembers *members,
-                       const void *message) {
+PhRosValue readMessage(const ti::MessageMembers *members, const void *message) {
   PhRosValue object = PhRosValue::object();
   object.fields.reserve(members->member_count_);
   for (uint32_t i = 0; i < members->member_count_; ++i) {
@@ -300,8 +301,8 @@ bool writeMember(const ti::MessageMember &member, void *field,
   size_t count = value.items.size();
   if (member.resize_function) {
     if (member.is_upper_bound_ && count > member.array_size_) {
-      error = path + ": at most " + std::to_string(member.array_size_) +
-              " items";
+      error =
+          path + ": at most " + std::to_string(member.array_size_) + " items";
       return false;
     }
     member.resize_function(field, count);
@@ -337,8 +338,8 @@ bool writeMessage(const ti::MessageMembers *members, void *message,
   if (value.kind == PhRosValue::Kind::Null)
     return true;
   if (value.kind != PhRosValue::Kind::Object) {
-    error = (path.empty() ? std::string("message") : path) +
-            ": expected an object";
+    error =
+        (path.empty() ? std::string("message") : path) + ": expected an object";
     return false;
   }
   for (const auto &[name, fieldValue] : value.fields) {

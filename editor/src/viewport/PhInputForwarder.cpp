@@ -1,8 +1,10 @@
-#include "PhInputForwarder.hpp"
-#include "PhInputTranslator.hpp"
-#include "PhSceneView.hpp"
+#include "viewport/PhInputForwarder.hpp"
+
+#include "viewport/PhInputTranslator.hpp"
+#include "viewport/PhSceneView.hpp"
 #include <PhEngine.hpp>
-#include <PhInputServer.hpp>
+#include <input/PhInputServer.hpp>
+
 #include <QCursor>
 #include <QGuiApplication>
 #include <QInputMethodQueryEvent>

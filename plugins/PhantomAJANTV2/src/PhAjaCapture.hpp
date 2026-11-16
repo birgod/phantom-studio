@@ -1,8 +1,8 @@
 #pragma once
 
+#include <media/PhMediaSource.hpp>
+#include <video/PhVideoFrame.hpp>
 #include "PhAjaApi.hpp"
-#include <PhMediaSource.hpp>
-#include <PhVideoFrame.hpp>
 
 #include <memory>
 

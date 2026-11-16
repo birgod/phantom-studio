@@ -1,8 +1,10 @@
-#include "PhDepthColorizeNode.hpp"
-#include "PhDepthCamera.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/cv/PhDepthColorizeNode.hpp"
+
+#include "core/PhImage.hpp"
+#include "device/depthcamera/PhDepthCamera.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 
 struct PhDepthColorizeNode::Impl {

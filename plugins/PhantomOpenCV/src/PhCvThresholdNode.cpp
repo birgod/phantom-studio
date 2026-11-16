@@ -1,8 +1,10 @@
 #include "PhCvThresholdNode.hpp"
+
+#include <core/PhImage.hpp>
+#include <reflection/PhReflection.hpp>
+#include <scene/graph/PhGraphPort.hpp>
 #include "PhCvImage.hpp"
-#include <PhGraphPort.hpp>
-#include <PhImage.hpp>
-#include <PhReflection.hpp>
+
 #include <opencv2/imgproc.hpp>
 
 namespace {
@@ -65,7 +67,8 @@ void PhCvThresholdNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhCvThresholdNode>("CvThresholdNode").module("OpenCV")
+  PhType<PhCvThresholdNode>("CvThresholdNode")
+      .module("OpenCV")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")

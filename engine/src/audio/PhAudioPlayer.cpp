@@ -1,10 +1,12 @@
-#include "PhAudioPlayer.hpp"
-#include "PhAudioClip.hpp"
-#include "PhAudioClipResource.hpp"
-#include "PhAudioServer.hpp"
-#include "PhAudioSource.hpp"
+#include "audio/PhAudioPlayer.hpp"
+
 #include "PhEngine.hpp"
-#include "PhResourceClaim.hpp"
+#include "audio/PhAudioClip.hpp"
+#include "audio/device/PhAudioServer.hpp"
+#include "audio/device/PhAudioSource.hpp"
+#include "resource/PhResourceClaim.hpp"
+#include "resource/audio/PhAudioClipResource.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <climits>

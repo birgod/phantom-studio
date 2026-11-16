@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhShapeEditLayerComponent.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/composite/components/PhShapeEditLayerComponent.hpp"
+
 #include <cstdint>
 #include <memory>
 

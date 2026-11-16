@@ -1,4 +1,5 @@
-#include "PhAddObjectMenu.hpp"
+#include "common/PhAddObjectMenu.hpp"
+
 #include <QCoreApplication>
 #include <QMenu>
 
@@ -21,9 +22,8 @@ void phFillAddObjectMenu(QMenu *menu, PhSceneKind kind,
       current = preset.category;
       category = menu->addMenu(QString::fromStdString(current));
     }
-    category->addAction(QString::fromStdString(preset.displayName), menu,
-                        [add, id = QString::fromStdString(preset.id)] {
-                          add(id);
-                        });
+    category->addAction(
+        QString::fromStdString(preset.displayName), menu,
+        [add, id = QString::fromStdString(preset.id)] { add(id); });
   }
 }

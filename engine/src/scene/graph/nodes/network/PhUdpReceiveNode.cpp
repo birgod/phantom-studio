@@ -1,9 +1,11 @@
-#include "PhUdpReceiveNode.hpp"
-#include "PhEndpoint.hpp"
+#include "scene/graph/nodes/network/PhUdpReceiveNode.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGraphPort.hpp"
-#include "PhNetworkServer.hpp"
-#include "PhReflection.hpp"
+#include "network/PhEndpoint.hpp"
+#include "network/PhNetworkServer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <cstdint>
 #include <mutex>
 #include <string>

@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhTransport.hpp"
+#include "core/PhTransport.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstdint>
 #include <optional>
 

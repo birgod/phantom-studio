@@ -1,5 +1,7 @@
 #include "PhLogicalAccessReader.hpp"
-#include <PhLog.hpp>
+
+#include <core/PhLog.hpp>
+
 #include <logicalaccess/cards/chip.hpp>
 #include <logicalaccess/cards/readercardadapter.hpp>
 #include <logicalaccess/lla_fwd.hpp>

@@ -1,5 +1,6 @@
-#include "PhEnergyDetectorNode.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/audio/PhEnergyDetectorNode.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PhEnergyDetectorNode::PhEnergyDetectorNode() { setName("Energy Detector"); }
 

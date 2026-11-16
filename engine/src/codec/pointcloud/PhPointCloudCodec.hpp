@@ -1,9 +1,9 @@
 #pragma once
 
-#include <PhApi.hpp>
+#include "core/PhPointCloud.hpp"
+#include "reflection/PhVariant.hpp"
+#include <reflection/PhApi.hpp>
 
-#include "PhPointCloud.hpp"
-#include "PhVariant.hpp"
 #include <string>
 #include <unordered_map>
 

@@ -1,8 +1,10 @@
-#include "PhSignalExpressionCompiler.hpp"
-#include "PhGraphConnection.hpp"
-#include "PhGraphContainer.hpp"
-#include "PhGraphPort.hpp"
-#include "PhSignalExpressionNode.hpp"
+#include "scene/graph/PhSignalExpressionCompiler.hpp"
+
+#include "scene/graph/PhGraphConnection.hpp"
+#include "scene/graph/PhGraphContainer.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhSignalExpressionNode.hpp"
+
 #include <format>
 #include <map>
 #include <set>

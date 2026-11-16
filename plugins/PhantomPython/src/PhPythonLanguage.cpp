@@ -1,11 +1,12 @@
 #include "PhPythonLanguage.hpp"
 
+#include "reflection/PhReflection.hpp"
+#include "scripting/PhScriptNaming.hpp"
+#include "scripting/PhScriptStubGenerator.hpp"
+#include "scripting/PhScriptType.hpp"
 #include "PhPythonBindings.hpp"
 #include "PhPythonDomain.hpp"
-#include "PhReflection.hpp"
-#include "PhScriptNaming.hpp"
-#include "PhScriptStubGenerator.hpp"
-#include "PhScriptType.hpp"
+
 #include <cctype>
 #include <filesystem>
 #include <fstream>

@@ -1,7 +1,8 @@
 #pragma once
 
+#include <core/PhTransport.hpp>
 #include "PhPcapSink.hpp"
-#include <PhTransport.hpp>
+
 #include <cstdint>
 #include <functional>
 #include <memory>

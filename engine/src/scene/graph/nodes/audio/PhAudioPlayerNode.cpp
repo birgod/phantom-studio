@@ -1,8 +1,9 @@
-#include "PhAudioPlayerNode.hpp"
-#include "PhAudioClipResource.hpp"
-#include "PhAudioPlayer.hpp"
-#include "PhGraphTransportControl.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/audio/PhAudioPlayerNode.hpp"
+
+#include "audio/PhAudioPlayer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/audio/PhAudioClipResource.hpp"
+#include "scene/graph/PhGraphTransportControl.hpp"
 
 struct PhAudioPlayerNode::Impl {
   PhAudioPlayer player; // owned playback core

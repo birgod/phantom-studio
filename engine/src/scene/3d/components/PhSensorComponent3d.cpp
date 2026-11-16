@@ -1,10 +1,12 @@
-#include "PhSensorComponent3d.hpp"
-#include "PhActuatorGlyph.hpp"
-#include "PhNode3d.hpp"
-#include "PhPointCloudResource.hpp"
-#include "PhPrimitiveBatch.hpp"
-#include "PhReflection.hpp"
-#include "PhSensorSourceResource.hpp"
+#include "scene/3d/components/PhSensorComponent3d.hpp"
+
+#include "device/actuator/PhActuatorGlyph.hpp"
+#include "reflection/PhReflection.hpp"
+#include "render/PhPrimitiveBatch.hpp"
+#include "resource/3d/PhPointCloudResource.hpp"
+#include "resource/device/PhSensorSourceResource.hpp"
+#include "scene/3d/PhNode3d.hpp"
+
 #include <algorithm>
 #include <cmath>
 

@@ -1,6 +1,7 @@
 #include "PhViscaPlugin.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhViscaCameraResource.hpp"
-#include <PhReflection.hpp>
 
 bool PhViscaPlugin::initialize() {
   if (_initialized)

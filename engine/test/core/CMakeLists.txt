@@ -131,8 +131,7 @@ foreach(TEST_PLUGIN A B C)
     add_library(${TEST_TARGET} SHARED
         ${CMAKE_CURRENT_SOURCE_DIR}/plugins/${TEST_TARGET}.cpp)
     target_include_directories(${TEST_TARGET} PRIVATE
-        ${CMAKE_SOURCE_DIR}/engine/src/reflection
-        ${CMAKE_SOURCE_DIR}/engine/src/plugin
+        ${CMAKE_SOURCE_DIR}/engine/src
         ${CMAKE_BINARY_DIR}/engine/generated) # PhAppVersion.hpp
     set_target_properties(${TEST_TARGET} PROPERTIES
         LIBRARY_OUTPUT_DIRECTORY "${TEST_BUNDLE}/bin/${PH_TEST_PLATFORM_TAG}/$<0:>"

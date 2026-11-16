@@ -1,9 +1,12 @@
 #include "PhGeminiProtocol.hpp"
+
+#include <codec/PhCodecs.hpp>
+#include <core/PhBase64.hpp>
 #include "PhGeminiProvider.hpp"
 #include "PhGeminiSpeechNodes.hpp"
-#include <PhBase64.hpp>
-#include <PhCodecs.hpp>
+
 #include <cstdint>
+
 #include <gtest/gtest.h>
 
 namespace {

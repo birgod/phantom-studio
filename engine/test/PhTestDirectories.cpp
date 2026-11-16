@@ -1,9 +1,11 @@
-#include "PhFilePath.hpp"
+#include "os/PhFilePath.hpp"
+
 #include <cstdlib>
 #include <filesystem>
-#include <gtest/gtest.h>
 #include <random>
 #include <string>
+
+#include <gtest/gtest.h>
 
 // Compiled into every test executable.
 //

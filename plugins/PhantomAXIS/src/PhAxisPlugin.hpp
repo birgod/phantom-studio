@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
 
 // AXIS network cameras, as devices (PhAxisCameraResource.hpp).
 class PhAxisPlugin : public PhPlugin, public PhObject {

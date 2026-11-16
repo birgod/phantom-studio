@@ -1,9 +1,11 @@
-#include "PhCameraControllerComponent3d.hpp"
-#include "PhCameraComponent3d.hpp"
-#include "PhEvent.hpp"
-#include "PhGridRendererComponent3d.hpp"
-#include "PhNode3d.hpp"
-#include "PhScene3d.hpp"
+#include "scene/3d/components/PhCameraControllerComponent3d.hpp"
+
+#include "event/PhEvent.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhScene3d.hpp"
+#include "scene/3d/components/PhCameraComponent3d.hpp"
+#include "scene/3d/components/PhGridRendererComponent3d.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>

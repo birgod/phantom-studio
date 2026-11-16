@@ -1,11 +1,14 @@
-#include "PhGpuShader.hpp"
-#include "PhByteArray.hpp"
-#include "PhFile.hpp"
-#include "PhLog.hpp"
-#include "PhReflection.hpp"
-#include <SDL3/SDL_gpu.h>
+#include "gpu/PhGpuShader.hpp"
+
+#include "core/PhByteArray.hpp"
+#include "core/PhLog.hpp"
+#include "os/PhFile.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <string>
 #include <string_view>
+
+#include <SDL3/SDL_gpu.h>
 
 struct PhGpuShader::Impl {
   std::weak_ptr<SDL_GPUDevice> device;

@@ -1,6 +1,8 @@
-#include "PhAnimationTrack.hpp"
-#include "PhAnimationValueAdapter.hpp"
-#include "PhReflection.hpp"
+#include "animation/PhAnimationTrack.hpp"
+
+#include "animation/PhAnimationValueAdapter.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 
 PhAnimationValueAdapter *PhAnimationTrack::adapter() const {

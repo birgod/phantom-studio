@@ -1,10 +1,11 @@
+#include <ai/PhAiTypes.hpp>
+#include <audio/PhSpeechSegmenter.hpp>
+#include <audio/PhVoiceDetector.hpp>
 #include "PhSileroDetectorNode.hpp"
 #include "PhWhisperModelResource.hpp"
 #include "PhWhisperRuntime.hpp"
 #include "PhWhisperTranscriberNode.hpp"
-#include <PhAiTypes.hpp>
-#include <PhSpeechSegmenter.hpp>
-#include <PhVoiceDetector.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
@@ -12,10 +13,11 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <iterator>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 // The 16-bit PCM of a plain WAV, mixed to mono (whisper.cpp's samples/jfk.wav).

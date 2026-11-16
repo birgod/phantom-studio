@@ -1,7 +1,9 @@
-#include "PhMethodInfo.hpp"
-#include "PhReflection.hpp"
-#include "PhTypeRegistry.hpp"
-#include "PhVariant.hpp"
+#include "reflection/PhMethodInfo.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "reflection/PhVariant.hpp"
+
 #include <exception>
 #include <format>
 #include <unordered_map>

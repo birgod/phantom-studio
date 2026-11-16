@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhColor.hpp"
-#include "PhSurfaceMaterial3dResource.hpp"
+#include "core/PhColor.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/3d/PhSurfaceMaterial3dResource.hpp"
+
 #include <memory>
 
 // The shadow CG throws on something real: the material for the stand-in of a

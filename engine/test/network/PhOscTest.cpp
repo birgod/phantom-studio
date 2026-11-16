@@ -1,14 +1,17 @@
-#include "PhOsc.hpp"
-#include "PhEndpoint.hpp"
-#include "PhGraphPort.hpp"
-#include "PhIpAddress.hpp"
-#include "PhNetworkServer.hpp"
-#include "PhOscReceiveNode.hpp"
-#include "PhOscSendNode.hpp"
-#include "PhUdpSocket.hpp"
+#include "network/PhOsc.hpp"
+
+#include "network/PhEndpoint.hpp"
+#include "network/PhIpAddress.hpp"
+#include "network/PhNetworkServer.hpp"
+#include "network/PhUdpSocket.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/nodes/network/PhOscReceiveNode.hpp"
+#include "scene/graph/nodes/network/PhOscSendNode.hpp"
+
 #include <chrono>
-#include <gtest/gtest.h>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 

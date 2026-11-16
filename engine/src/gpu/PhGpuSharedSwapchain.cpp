@@ -1,9 +1,12 @@
-#include "PhGpuSharedSwapchain.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhLog.hpp"
-#include <SDL3/SDL_error.h>
+#include "gpu/PhGpuSharedSwapchain.hpp"
+
+#include "core/PhLog.hpp"
+#include "gpu/PhGpuDevice.hpp"
+
 #include <atomic>
 #include <mutex>
+
+#include <SDL3/SDL_error.h>
 
 namespace {
 

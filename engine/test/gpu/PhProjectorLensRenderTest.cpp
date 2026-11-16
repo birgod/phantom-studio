@@ -1,26 +1,28 @@
-#include <PhCameraComponent3d.hpp>
-#include <PhCameraIntrinsics.hpp>
-#include <PhColor.hpp>
 #include <PhEngine.hpp>
-#include <PhImage.hpp>
-#include <PhImageTextureResource.hpp>
-#include <PhLighting3d.hpp>
-#include <PhLitMaterial3dResource.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhMeshComponent3d.hpp>
-#include <PhMeshRendererComponent3d.hpp>
-#include <PhNode3d.hpp>
-#include <PhPostProcessChain.hpp>
-#include <PhPrimitiveMesh3d.hpp>
-#include <PhProjectorComponent3d.hpp>
-#include <PhScene3d.hpp>
-#include <PhScene3dRenderer.hpp>
-#include <PhUnlitMaterial3dResource.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
+#include <math/PhCameraIntrinsics.hpp>
+#include <render/PhLighting3d.hpp>
+#include <render/PhPostProcessChain.hpp>
+#include <resource/3d/PhLitMaterial3dResource.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhUnlitMaterial3dResource.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/PhScene3dRenderer.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/3d/components/PhProjectorComponent3d.hpp>
+
 #include <cmath>
-#include <gtest/gtest.h>
 #include <iostream>
 #include <memory>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // A projector's lens bends what it throws, and the scene draws it so: a spot
 // at one pixel of its picture lands where that pixel's ray through the lens

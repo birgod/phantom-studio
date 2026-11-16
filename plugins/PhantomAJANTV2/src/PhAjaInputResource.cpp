@@ -1,9 +1,9 @@
 #include "PhAjaInputResource.hpp"
+
+#include <media/PhMediaService.hpp>
+#include <reflection/PhReflection.hpp>
 #include "PhAjaCapture.hpp"
 #include "PhAjaCaptures.hpp"
-#include <PhMediaService.hpp>
-
-#include <PhReflection.hpp>
 
 #include <algorithm>
 #include <chrono>

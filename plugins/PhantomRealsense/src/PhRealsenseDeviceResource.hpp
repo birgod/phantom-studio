@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhDepthCameraResource.hpp>
+#include <resource/device/PhDepthCameraResource.hpp>
+
 #include <memory>
 
 // An Intel RealSense camera as a project asset (New Asset > Device > Realsense

@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhEditorApi.hpp"
-#include "PhSelectionSet.hpp"
+#include "common/PhEditorApi.hpp"
+#include "common/PhSelectionSet.hpp"
+
 #include <QObject>
 #include <span>
 #include <string>

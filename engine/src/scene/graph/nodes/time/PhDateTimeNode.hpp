@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhGraphNode.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhGraphNode.hpp"
 
 // Source node: outputs the current local system date/time on each process().
 // Emits the value both as a PhDateTime object ("datetime") and as a Unix

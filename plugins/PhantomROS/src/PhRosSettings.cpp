@@ -1,5 +1,6 @@
 #include "PhRosSettings.hpp"
-#include <PhReflection.hpp>
+
+#include <reflection/PhReflection.hpp>
 
 PH_REGISTRATION {
   PhType<PhRosSettings>("RosSettings")

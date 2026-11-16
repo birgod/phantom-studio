@@ -1,6 +1,7 @@
 #include "PhRaspberryPiPlugin.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhRaspberryPiHeaderResource.hpp"
-#include <PhReflection.hpp>
 
 struct PhRaspberryPiPlugin::Impl {
   bool initialized = false;
@@ -30,7 +31,8 @@ void PhRaspberryPiPlugin::finalize() {
 }
 
 PH_REGISTRATION {
-  PhType<PhRaspberryPiPlugin>("RaspberryPiPlugin").module("RaspberryPi")
+  PhType<PhRaspberryPiPlugin>("RaspberryPiPlugin")
+      .module("RaspberryPi")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhColor.hpp"
-#include "PhMaterial2d.hpp"
+#include "core/PhColor.hpp"
+#include "render/PhMaterial2d.hpp"
 
 // Vector text material: draws glyph triangles (text_poly shader, Pos layout, no
 // texture) filled with `color`. Text is always vector — crisp at any scale and

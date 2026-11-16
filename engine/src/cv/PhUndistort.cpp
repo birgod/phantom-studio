@@ -1,7 +1,9 @@
-#include "PhUndistort.hpp"
-#include "PhImageOps.hpp"
-#include "PhParallel.hpp"
-#include "PhReflection.hpp"
+#include "cv/PhUndistort.hpp"
+
+#include "core/PhImageOps.hpp"
+#include "os/PhParallel.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>

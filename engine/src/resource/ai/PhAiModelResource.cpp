@@ -1,8 +1,10 @@
-#include "PhAiModelResource.hpp"
-#include "PhAssetServer.hpp"
+#include "resource/ai/PhAiModelResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhReflection.hpp"
-#include "PhResourceServer.hpp"
+#include "asset/PhAssetServer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/PhResourceServer.hpp"
+
 #include <filesystem>
 
 struct PhAiModelResource::Impl {

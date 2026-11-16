@@ -1,13 +1,15 @@
-#include <PhArchive.hpp>
-#include <PhObject.hpp>
-#include <PhReflection.hpp>
-#include <PhReflectionArchive.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
+#include <core/PhObject.hpp>
+#include <reflection/PhReflection.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <serialization/PhArchive.hpp>
+#include <serialization/PhReflectionArchive.hpp>
+
 #include <algorithm>
-#include <gtest/gtest.h>
 #include <map>
 #include <string>
+
+#include <gtest/gtest.h>
 
 // A dynamic type stands in for a script class: it has a name, a native base and
 // properties, but no C++ class of its own. These tests use a hand-built one so

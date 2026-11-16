@@ -1,13 +1,14 @@
 #pragma once
 
-#include "PhSceneFrameNode.hpp"
-#include "PhSceneView.hpp"
-#include "PhSelectionModel.hpp"
-#include <PhCameraControllerComponent3d.hpp>
-#include <PhQuaternion.hpp>
-#include <PhShadingMode.hpp>
-#include <PhTransformGizmoComponent3d.hpp>
-#include <PhVector.hpp>
+#include "common/PhSelectionModel.hpp"
+#include "viewport/PhSceneFrameNode.hpp"
+#include "viewport/PhSceneView.hpp"
+#include <math/PhQuaternion.hpp>
+#include <math/PhVector.hpp>
+#include <render/PhShadingMode.hpp>
+#include <scene/3d/components/PhCameraControllerComponent3d.hpp>
+#include <scene/3d/components/PhTransformGizmoComponent3d.hpp>
+
 #include <QPointF>
 #include <QSGSimpleTextureNode>
 #include <QSGTextureProvider>

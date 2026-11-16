@@ -1,8 +1,10 @@
 #include "PhUrgResource.hpp"
-#include <PhFrameStamp.hpp>
-#include <PhRange.hpp>
-#include <PhReflection.hpp>
-#include <PhSensors.hpp>
+
+#include <core/PhFrameStamp.hpp>
+#include <device/range/PhRange.hpp>
+#include <device/sensor/PhSensors.hpp>
+#include <reflection/PhReflection.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <filesystem>

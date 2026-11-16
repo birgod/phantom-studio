@@ -1,7 +1,8 @@
 #include "PhEdsdkPlugin.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhEdsdkCameraResource.hpp"
 #include "PhEdsdkHost.hpp"
-#include <PhReflection.hpp>
 
 bool PhEdsdkPlugin::initialize() {
   if (_initialized)

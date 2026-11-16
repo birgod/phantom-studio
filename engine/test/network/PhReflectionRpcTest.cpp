@@ -1,32 +1,35 @@
-#include "PhReflectionRpc.hpp"
-#include "PhBaseClassInfo.hpp"
-#include "PhImage.hpp"
-#include "PhJsonRpcPeer.hpp"
-#include "PhLookupNode.hpp"
-#include "PhMemoryTransport.hpp"
-#include "PhMesh3dResource.hpp"
-#include "PhMeshComponent3d.hpp"
-#include "PhMeshRendererComponent3d.hpp"
-#include "PhMethodInfo.hpp"
-#include "PhNode3d.hpp"
-#include "PhObject.hpp"
-#include "PhPbrMaterial3dResource.hpp"
-#include "PhPropertyInfo.hpp"
-#include "PhReflection.hpp"
-#include "PhScriptResource.hpp"
-#include "PhTimeline.hpp"
-#include "PhTimelineComponent3d.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
-#include "PhVariant.hpp"
+#include "network/PhReflectionRpc.hpp"
+
+#include "animation/PhTimeline.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhObject.hpp"
+#include "network/PhJsonRpcPeer.hpp"
+#include "network/PhMemoryTransport.hpp"
+#include "reflection/PhBaseClassInfo.hpp"
+#include "reflection/PhMethodInfo.hpp"
+#include "reflection/PhPropertyInfo.hpp"
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "reflection/PhVariant.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
+#include "resource/3d/PhPbrMaterial3dResource.hpp"
+#include "resource/script/PhScriptResource.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "scene/3d/components/PhMeshRendererComponent3d.hpp"
+#include "scene/3d/components/PhTimelineComponent3d.hpp"
+#include "scene/graph/nodes/text/PhLookupNode.hpp"
+
 #include <algorithm>
 #include <cmath>
-#include <gtest/gtest.h>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 using Json = PhReflectionRpc::Json;
 

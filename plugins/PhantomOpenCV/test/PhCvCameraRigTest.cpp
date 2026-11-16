@@ -1,29 +1,31 @@
+#include <PhEngine.hpp>
+#include <calibration/PhCalibrationServer.hpp>
+#include <calibration/PhCameraRig.hpp>
+#include <core/PhImage.hpp>
+#include <cv/PhPanoramaStitcher.hpp>
+#include <device/sensor/PhSensor.hpp>
+#include <device/sensor/PhSensors.hpp>
+#include <media/PhMediaPlayback.hpp>
+#include <os/PhParallel.hpp>
+#include <resource/calibration/PhCalibrationBoardResource.hpp>
+#include <resource/calibration/PhLensCalibratorResource.hpp>
+#include <resource/device/PhCameraRigResource.hpp>
+#include <serialization/PhReflectionArchive.hpp>
+#include <video/PhVideoFrame.hpp>
 #include "PhCvCalibration.hpp"
 #include "PhCvImage.hpp"
-#include <PhCalibrationBoardResource.hpp>
-#include <PhCalibrationServer.hpp>
-#include <PhCameraRig.hpp>
-#include <PhCameraRigResource.hpp>
-#include <PhEngine.hpp>
-#include <PhImage.hpp>
-#include <PhLensCalibratorResource.hpp>
-#include <PhMediaPlayback.hpp>
-#include <PhPanoramaStitcher.hpp>
-#include <PhParallel.hpp>
-#include <PhReflectionArchive.hpp>
-#include <PhSensor.hpp>
-#include <PhSensors.hpp>
-#include <PhVideoFrame.hpp>
+
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <gtest/gtest.h>
 #include <mutex>
 #include <numbers>
-#include <opencv2/imgproc.hpp>
 #include <random>
 #include <thread>
+
+#include <gtest/gtest.h>
+#include <opencv2/imgproc.hpp>
 
 // A rig, whole: cameras that only send pictures, of a world known everywhere,
 // through the asset and OpenCV, and what comes out held against that world.

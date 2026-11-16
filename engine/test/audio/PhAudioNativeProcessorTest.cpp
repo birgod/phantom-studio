@@ -4,13 +4,15 @@
 // plain C, no types shared across the line -- so exercising them here tests
 // the contract itself rather than any one language's spelling of it.
 
-#include <PhAudioChain.hpp>
-#include <PhAudioNativeProcessor.hpp>
-#include <PhAudioParameters.hpp>
+#include <audio/dsp/PhAudioChain.hpp>
+#include <audio/dsp/PhAudioNativeProcessor.hpp>
+#include <audio/dsp/PhAudioParameters.hpp>
+
 #include <algorithm>
-#include <gtest/gtest.h>
 #include <memory>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

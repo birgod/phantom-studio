@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhKeyframe.hpp>
+#include <animation/PhKeyframe.hpp>
+
 #include <string>
 
 class PhTimeline;

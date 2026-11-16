@@ -1,6 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <memory>
 #include <vector>
 
@@ -8,8 +9,8 @@
 // with channel count and sample rate. GPU/device-free, so it can be decoded,
 // analyzed and passed between graph nodes / plugins as shared_ptr<const
 // PhAudioClip>. PhAudioClipResource gives it asset identity; playback lives in
-// PhAudioPlayer (scene side), mirroring the PhImage / PhImageTextureResource and
-// PhMesh3d / PhMesh3dResource data/resource split.
+// PhAudioPlayer (scene side), mirroring the PhImage / PhImageTextureResource
+// and PhMesh3d / PhMesh3dResource data/resource split.
 //
 // The PCM is held as shared_ptr<const vector<float>> so a clip can be shared to
 // a realtime voice without copying and outlive edits to its owning resource.

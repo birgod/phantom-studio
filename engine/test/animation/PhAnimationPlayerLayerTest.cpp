@@ -1,10 +1,11 @@
-#include <PhAnimationClip.hpp>
-#include <PhAnimationLayerComponent.hpp>
-#include <PhKeyframe.hpp>
-#include <PhLayer.hpp>
-#include <PhSceneComposite.hpp>
-#include <PhTypeRegistry.hpp>
-#include <PhVector.hpp>
+#include <animation/PhAnimationClip.hpp>
+#include <animation/PhKeyframe.hpp>
+#include <math/PhVector.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhAnimationLayerComponent.hpp>
+
 #include <gtest/gtest.h>
 
 namespace {

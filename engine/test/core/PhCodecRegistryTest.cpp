@@ -1,9 +1,11 @@
-#include <PhCodecs.hpp>
-#include <PhReflection.hpp>
+#include <codec/PhCodecs.hpp>
+#include <reflection/PhReflection.hpp>
+
 #include <cstring>
-#include <gtest/gtest.h>
 #include <memory>
 #include <string>
+
+#include <gtest/gtest.h>
 
 // Test codecs claim one made-up extension and refuse everything else, so they
 // are discovered by the real registry without disturbing image decoding.
@@ -125,6 +127,7 @@ TEST(PhCodecRegistryTest, UnknownInputResolvesToNull) {
 // The 3D codecs are discovered too (gltf/glb/fbx handled by the built-ins).
 TEST(PhCodecRegistryTest, BuiltIn3dCodecsAreDiscovered) {
   for (const char *ext : {"gltf", "glb", "fbx"}) {
-    EXPECT_NE(Ph3dCodecForExtension(ext), nullptr) << "no 3D codec for ." << ext;
+    EXPECT_NE(Ph3dCodecForExtension(ext), nullptr)
+        << "no 3D codec for ." << ext;
   }
 }

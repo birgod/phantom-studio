@@ -1,8 +1,10 @@
-#include "PhSpeechToTextNode.hpp"
-#include "PhAudioBuffer.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
-#include "PhTranscriberNode.hpp"
+#include "scene/graph/nodes/ai/PhSpeechToTextNode.hpp"
+
+#include "audio/PhAudioBuffer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/nodes/ai/PhTranscriberNode.hpp"
+
 #include <deque>
 
 namespace {

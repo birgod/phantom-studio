@@ -1,4 +1,5 @@
-#include "PhBlockCompression.hpp"
+#include "core/PhBlockCompression.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>

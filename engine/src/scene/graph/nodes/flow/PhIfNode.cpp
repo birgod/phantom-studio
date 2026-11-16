@@ -1,6 +1,7 @@
-#include "PhIfNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/flow/PhIfNode.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 namespace {
 bool truthy(const PhVariant &value) {

@@ -1,6 +1,7 @@
 #include "PhEdsdkHost.hpp"
+
 #include "PhEdsdkValues.hpp"
-#include <EDSDK.h>
+
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
@@ -8,9 +9,11 @@
 #include <thread>
 #include <vector>
 
+#include <EDSDK.h>
+
 #ifdef _WIN32
-#include <objbase.h>
 #include <windows.h>
+#include <objbase.h>
 #endif
 
 namespace {

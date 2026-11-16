@@ -1,13 +1,14 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhMatrix.hpp"
-#include "PhPhysics2d.hpp"
-#include "PhRect.hpp"
-#include "PhScene.hpp"
-#include "PhVariant.hpp"
-#include "PhVector.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "math/PhMatrix.hpp"
+#include "math/PhRect.hpp"
+#include "math/PhVector.hpp"
+#include "physics/PhPhysics2d.hpp"
+#include "reflection/PhApi.hpp"
+#include "reflection/PhVariant.hpp"
+#include "scene/PhScene.hpp"
+
 #include <map>
 #include <memory>
 #include <span>

@@ -1,25 +1,27 @@
-#include <PhCameraComponent3d.hpp>
-#include <PhCameraIntrinsics.hpp>
-#include <PhColor.hpp>
 #include <PhEngine.hpp>
-#include <PhGridRendererComponent3d.hpp>
-#include <PhImage.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhMeshComponent3d.hpp>
-#include <PhMeshRendererComponent3d.hpp>
-#include <PhNode3d.hpp>
-#include <PhPostProcessChain.hpp>
-#include <PhPrimitiveMesh3d.hpp>
-#include <PhScene3d.hpp>
-#include <PhScene3dRenderer.hpp>
-#include <PhSceneRuntime.hpp>
-#include <PhTransform.hpp>
-#include <PhUnlitMaterial3dResource.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
+#include <math/PhCameraIntrinsics.hpp>
+#include <math/PhTransform.hpp>
+#include <render/PhPostProcessChain.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhUnlitMaterial3dResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/PhScene3dRenderer.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhGridRendererComponent3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/PhSceneRuntime.hpp>
+
 #include <algorithm>
-#include <gtest/gtest.h>
 #include <memory>
 #include <numbers>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // Rendering a scene from a camera the caller names, as the runtime would.
 //
@@ -70,7 +72,8 @@ struct TwoCameraFixture {
     material->setBaseColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
     keepAlive.push_back(material);
 
-    auto *floor = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Floor"));
+    auto *floor =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Floor"));
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(mesh));
     floor->addComponent(std::move(meshComp));
@@ -88,7 +91,8 @@ struct TwoCameraFixture {
   std::shared_ptr<PhCameraComponent3d> addCamera(const char *name,
                                                  const PhVector3f &position,
                                                  const PhVector3f &target) {
-    auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>(name));
+    auto *node =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>(name));
     node->transform().setPosition(position);
     node->transform().lookAt(target);
     auto camera = std::make_shared<PhCameraComponent3d>();
@@ -148,7 +152,8 @@ TEST_F(PhNamedCameraRender, IntrinsicsDrawThingsOnThePixelsTheyProjectTo) {
   material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
   material->setDoubleSided(true);
 
-  auto *card = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Card"));
+  auto *card =
+      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Card"));
   card->transform().setPosition(
       PhVector3f(0.5f * (a.x() + b.x()), -0.5f * (a.y() + b.y()), 2.0f));
   // The plane lies flat; stood up, it is square on to the camera.
@@ -225,7 +230,8 @@ TEST_F(PhNamedCameraRender, AnEyeDrawsFromWhereTheRequestSays) {
   rig->transform().setScale(PhVector3f(2.0f, 2.0f, 2.0f));
   const PhMatrix4f eyeOnRig(rig->getWorldMatrix().inverse());
 
-  auto *card = scene->getRootNode()->addChild(std::make_unique<PhNode3d>("Card"));
+  auto *card =
+      scene->getRootNode()->addChild(std::make_unique<PhNode3d>("Card"));
   card->transform().setPosition(
       PhVector3f(0.5f * (a.x() + b.x()), -0.5f * (a.y() + b.y()), 2.0f));
   card->transform().setRotation(PhQuaternionf(
@@ -325,7 +331,8 @@ TEST_F(PhNamedCameraRender, ARuntimeRenderLeavesTheEditorGridOut) {
   ASSERT_NE(floor, nullptr);
   floor->setActive(false);
 
-  auto *gridNode = fixture.scene.getRootNode()->addChild(std::make_unique<PhNode3d>("EditorGrid"));
+  auto *gridNode = fixture.scene.getRootNode()->addChild(
+      std::make_unique<PhNode3d>("EditorGrid"));
   gridNode->setFlag(PhNodeFlag::EditorOnly);
   auto grid = std::make_shared<PhGridRendererComponent3d>();
   grid->setFlag(PhComponentFlag::EditorOnly);

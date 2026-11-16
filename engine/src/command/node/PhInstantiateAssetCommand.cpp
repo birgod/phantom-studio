@@ -1,9 +1,10 @@
-#include "PhInstantiateAssetCommand.hpp"
-#include "PhAssetServer.hpp"
-#include "PhDropServer.hpp"
+#include "command/node/PhInstantiateAssetCommand.hpp"
+
 #include "PhEngine.hpp"
-#include "PhLog.hpp"
-#include "PhReflection.hpp"
+#include "asset/PhAssetServer.hpp"
+#include "core/PhLog.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/PhDropServer.hpp"
 
 PhInstantiateAsset3dCommand::PhInstantiateAsset3dCommand(PhNode3d *parent,
                                                          std::string asset)

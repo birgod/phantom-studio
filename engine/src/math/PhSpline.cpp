@@ -1,5 +1,6 @@
-#include "PhSpline.hpp"
-#include "PhReflection.hpp"
+#include "math/PhSpline.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PH_REGISTRATION {
   PhEnum<PhSplineInterpolation>("SplineInterpolation")

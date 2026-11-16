@@ -1,5 +1,6 @@
-#include "PhBaseClassInfo.hpp"
-#include "PhTypeInfo.hpp"
+#include "reflection/PhBaseClassInfo.hpp"
+
+#include "reflection/PhTypeInfo.hpp"
 
 struct PhBaseClassInfo::Impl {
   PhTypeInfo *type = nullptr;

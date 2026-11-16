@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Ph3dCodec.hpp"
+#include "codec/3d/Ph3dCodec.hpp"
 
 class PhGltfCodec : public Ph3dCodecInterface {
 public:

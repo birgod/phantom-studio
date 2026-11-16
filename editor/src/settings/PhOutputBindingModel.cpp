@@ -1,14 +1,14 @@
-#include "PhOutputBindingModel.hpp"
+#include "settings/PhOutputBindingModel.hpp"
 
-#include <PhAssetServer.hpp>
-#include <PhDisplay.hpp>
 #include <PhEngine.hpp>
-#include <PhOutputBindings.hpp>
-#include <PhOutputResource.hpp>
-#include <PhOutputServer.hpp>
-#include <PhSettingsServer.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
+#include <asset/PhAssetServer.hpp>
+#include <os/PhDisplay.hpp>
+#include <output/PhOutputBindings.hpp>
+#include <output/PhOutputServer.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <resource/output/PhOutputResource.hpp>
+#include <settings/PhSettingsServer.hpp>
 
 #include <QFileInfo>
 #include <algorithm>

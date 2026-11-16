@@ -1,12 +1,14 @@
-#include <PhObject.hpp>
-#include <PhSignalInfo.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
-#include <PhTypeTraits.hpp>
-#include <gtest/gtest.h>
+#include <core/PhObject.hpp>
+#include <reflection/PhSignalInfo.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <reflection/PhTypeTraits.hpp>
+
 #include <memory>
 #include <string>
 #include <utility>
+
+#include <gtest/gtest.h>
 
 // ──────────────────────────────────────────────────────────────────────────
 // PhRef

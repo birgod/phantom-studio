@@ -1,15 +1,17 @@
-#include <PhDepthCameraResource.hpp>
-#include <PhPluginServer.hpp>
-#include <PhReflection.hpp>
-#include <PhTypeChain.hpp>
-#include <PhTypeRegistry.hpp>
+#include <plugin/PhPluginServer.hpp>
+#include <reflection/PhReflection.hpp>
+#include <reflection/PhTypeChain.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <resource/device/PhDepthCameraResource.hpp>
+
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <sstream>
 #include <string>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 // The other test compiles the plugin's sources; this one has none of them, and
 // takes the bundle as it ships: copied somewhere else, loaded the way the

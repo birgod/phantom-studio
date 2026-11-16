@@ -1,12 +1,14 @@
-#include "PhProjectorCalibratorResource.hpp"
-#include "PhCalibrationBoardResource.hpp"
-#include "PhCalibrationServer.hpp"
-#include "PhCalibrationSolve.hpp"
+#include "resource/calibration/PhProjectorCalibratorResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhImage.hpp"
-#include "PhReflection.hpp"
-#include "PhStructuredLightResource.hpp"
-#include "PhTwoView.hpp"
+#include "calibration/PhCalibrationServer.hpp"
+#include "calibration/PhCalibrationSolve.hpp"
+#include "calibration/PhTwoView.hpp"
+#include "core/PhImage.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/calibration/PhCalibrationBoardResource.hpp"
+#include "resource/calibration/PhStructuredLightResource.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>

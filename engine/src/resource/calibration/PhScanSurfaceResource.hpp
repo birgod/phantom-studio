@@ -1,11 +1,12 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhCameraIntrinsics.hpp"
-#include "PhDiagnostic.hpp"
-#include "PhGrayCode.hpp"
-#include "PhPrimitiveMesh3dResource.hpp"
-#include "PhRef.hpp"
+#include "calibration/PhGrayCode.hpp"
+#include "core/PhDiagnostic.hpp"
+#include "core/PhRef.hpp"
+#include "math/PhCameraIntrinsics.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/3d/PhPrimitiveMesh3dResource.hpp"
+
 #include <memory>
 #include <string>
 #include <vector>

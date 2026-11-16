@@ -9,29 +9,30 @@
 #if defined(PH_TEST_JOLT)
 #include <PhJoltProvider.hpp>
 #endif
-#include <PhAssetServer.hpp>
-#include <PhColliderComponent3d.hpp>
-#include <PhCollisionShapeResource.hpp>
 #include <PhEngine.hpp>
-#include <PhFilePath.hpp>
-#include <PhJointComponent3d.hpp>
-#include <PhLightComponent3d.hpp>
-#include <PhMaterial3dResource.hpp>
-#include <PhMesh3d.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhMeshComponent3d.hpp>
-#include <PhMeshRendererComponent3d.hpp>
-#include <PhNode3d.hpp>
-#include <PhPbrMaterial3dResource.hpp>
-#include <PhPhysicsMaterialResource.hpp>
-#include <PhPhysicsServer.hpp>
-#include <PhPhysicsWorld.hpp>
-#include <PhRigidBodyComponent3d.hpp>
-#include <PhScene3d.hpp>
-#include <PhScene3dArchive.hpp>
-#include <PhSceneRuntime.hpp>
-#include <PhTactileSensorComponent3d.hpp>
-#include <PhTransform.hpp>
+#include <asset/PhAssetServer.hpp>
+#include <core/PhMesh3d.hpp>
+#include <math/PhTransform.hpp>
+#include <os/PhFilePath.hpp>
+#include <physics/PhPhysicsServer.hpp>
+#include <physics/PhPhysicsWorld.hpp>
+#include <resource/3d/PhCollisionShapeResource.hpp>
+#include <resource/3d/PhMaterial3dResource.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhPbrMaterial3dResource.hpp>
+#include <resource/3d/PhPhysicsMaterialResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/PhScene3dArchive.hpp>
+#include <scene/3d/components/PhLightComponent3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/3d/components/physics/PhColliderComponent3d.hpp>
+#include <scene/3d/components/physics/PhJointComponent3d.hpp>
+#include <scene/3d/components/physics/PhRigidBodyComponent3d.hpp>
+#include <scene/3d/components/physics/PhTactileSensorComponent3d.hpp>
+#include <scene/PhSceneRuntime.hpp>
+
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -39,16 +40,17 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <limits>
 #include <memory>
-#include <mujoco/mujoco.h>
 #include <numbers>
 #include <set>
 #include <sstream>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+
+#include <gtest/gtest.h>
+#include <mujoco/mujoco.h>
 
 namespace {
 

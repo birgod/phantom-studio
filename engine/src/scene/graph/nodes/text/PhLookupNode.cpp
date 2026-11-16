@@ -1,6 +1,7 @@
-#include "PhLookupNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/text/PhLookupNode.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhLookupNode::Impl {
   std::map<std::string, std::string> table;

@@ -1,6 +1,8 @@
-#include "PhColorLut.hpp"
-#include "PhImage.hpp"
-#include "PhString.hpp"
+#include "render/PhColorLut.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhString.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>

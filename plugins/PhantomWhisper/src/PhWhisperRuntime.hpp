@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhAiTypes.hpp>
+#include <ai/PhAiTypes.hpp>
+
 #include <memory>
 #include <span>
 #include <string>

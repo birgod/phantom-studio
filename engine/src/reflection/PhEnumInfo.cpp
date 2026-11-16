@@ -1,5 +1,7 @@
-#include "PhEnumInfo.hpp"
-#include "PhTypeInfo.hpp"
+#include "reflection/PhEnumInfo.hpp"
+
+#include "reflection/PhTypeInfo.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <cctype>

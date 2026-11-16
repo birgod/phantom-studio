@@ -1,10 +1,12 @@
-#include "PhPinocchioKinematics.hpp"
 #include <PhEngine.hpp>
-#include <PhKinematicsServer.hpp>
-#include <Eigen/Geometry>
-#include <gtest/gtest.h>
+#include <kinematics/PhKinematicsServer.hpp>
+#include "PhPinocchioKinematics.hpp"
+
 #include <numbers>
 #include <random>
+
+#include <Eigen/Geometry>
+#include <gtest/gtest.h>
 
 namespace {
 
@@ -32,16 +34,16 @@ PhKinematicModel sixAxis() {
       link("j1", 0, PhVector3d::Zero(), T::Revolute, PhVector3d::UnitY()));
   model.joints.push_back(link("j2", 1, PhVector3d(0, 0.1, 0), T::Revolute));
   model.joints.push_back(link("j3", 2, PhVector3d(0.3, 0, 0), T::Revolute));
-  model.joints.push_back(link("j4", 3, PhVector3d(0.25, 0, 0), T::Revolute,
-                              PhVector3d::UnitX()));
+  model.joints.push_back(
+      link("j4", 3, PhVector3d(0.25, 0, 0), T::Revolute, PhVector3d::UnitX()));
   model.joints.push_back(link("j5", 4, PhVector3d(0.05, 0, 0), T::Revolute));
-  model.joints.push_back(link("j6", 5, PhVector3d(0.05, 0, 0), T::Revolute,
-                              PhVector3d::UnitX()));
+  model.joints.push_back(
+      link("j6", 5, PhVector3d(0.05, 0, 0), T::Revolute, PhVector3d::UnitX()));
   model.joints.push_back(link("tool", 6, PhVector3d(0.05, 0, 0)));
   // Turned origins and an anchor off the joint's origin, which Pinocchio
   // must carry the same way.
-  model.joints[3].origin.rotation =
-      PhQuaterniond(Eigen::Quaterniond(Eigen::AngleAxisd(0.3, Eigen::Vector3d::UnitX())));
+  model.joints[3].origin.rotation = PhQuaterniond(
+      Eigen::Quaterniond(Eigen::AngleAxisd(0.3, Eigen::Vector3d::UnitX())));
   model.joints[5].anchor = PhVector3d(0.01, 0.02, 0);
   return model;
 }
@@ -139,8 +141,8 @@ TEST(PhantomPinocchio, ItsSolversGoWithIt) {
   auto solver = server.createSolver(model, "pinocchio");
   ASSERT_TRUE(solver);
   PhIkRequest request;
-  request.targets.push_back({7, model.forward({0.2, 0.3, -0.4, 0, 0.5, 0})[7]
-                                    .position});
+  request.targets.push_back(
+      {7, model.forward({0.2, 0.3, -0.4, 0, 0.5, 0})[7].position});
   EXPECT_TRUE(solver->solve(request).reached);
 
   server.unregisterProvider("pinocchio");

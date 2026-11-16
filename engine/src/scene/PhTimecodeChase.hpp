@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhTimelinePlayer.hpp"
+#include "animation/PhTimelinePlayer.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <optional>
 #include <string>
 

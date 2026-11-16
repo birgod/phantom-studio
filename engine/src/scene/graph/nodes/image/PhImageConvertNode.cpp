@@ -1,7 +1,8 @@
-#include "PhImageConvertNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImageOps.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/image/PhImageConvertNode.hpp"
+
+#include "core/PhImageOps.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhImageConvertNode::Impl {
   PhPixelFormat target = PhPixelFormat::RGBA8;

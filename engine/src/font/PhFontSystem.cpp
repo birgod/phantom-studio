@@ -1,14 +1,15 @@
-#include "PhFontSystem.hpp"
-
-#include <fontconfig/fontconfig.h>
+#include "font/PhFontSystem.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <mutex>
 
+#include <fontconfig/fontconfig.h>
+
 #ifndef _WIN32
 #include <cstdio>
 #include <cstdlib>
+
 #include <unistd.h>
 #endif
 

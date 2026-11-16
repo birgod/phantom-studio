@@ -1,14 +1,14 @@
 #include "PhEditorExtensions.hpp"
+
 #include "PhEditor.hpp"
 #include "PhEditorPlugin.hpp"
 #include "common/PhEngineBridge.hpp"
 #include "settings/PhViewportSettings.hpp"
-
-#include <PhAssetServer.hpp>
 #include <PhEngine.hpp>
-#include <PhFilePath.hpp>
-#include <PhPluginManifest.hpp>
-#include <PhSettingsServer.hpp>
+#include <asset/PhAssetServer.hpp>
+#include <os/PhFilePath.hpp>
+#include <plugin/PhPluginManifest.hpp>
+#include <settings/PhSettingsServer.hpp>
 
 #include <QGuiApplication>
 #include <QQmlComponent>
@@ -17,8 +17,9 @@
 #include <QUrl>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <random>
+
+#include <gtest/gtest.h>
 
 // What a plugin adds to the editor: a C++ editor module of its own, QML from
 // its bundle that looks like the editor (PhantomEditor) and reaches the engine

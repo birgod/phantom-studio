@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhTextureResource.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/texture/PhTextureResource.hpp"
+
 #include <memory>
 
 class PhGpuTexture;

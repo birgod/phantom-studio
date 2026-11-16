@@ -1,9 +1,11 @@
-#include "PhSensorRecorderResource.hpp"
-#include "PhFilePath.hpp"
-#include "PhReflection.hpp"
-#include "PhResourceClaim.hpp"
-#include "PhSensorRecording.hpp"
-#include "PhThread.hpp"
+#include "resource/device/PhSensorRecorderResource.hpp"
+
+#include "device/sensor/PhSensorRecording.hpp"
+#include "os/PhFilePath.hpp"
+#include "os/PhThread.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/PhResourceClaim.hpp"
+
 #include <chrono>
 #include <format>
 #include <mutex>

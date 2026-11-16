@@ -1,8 +1,10 @@
-#include "PhTensorReshapeNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
-#include "PhTensor.hpp"
-#include "PhTensorOps.hpp"
+#include "scene/graph/nodes/ml/PhTensorReshapeNode.hpp"
+
+#include "core/PhTensor.hpp"
+#include "core/PhTensorOps.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <charconv>
 
 struct PhTensorReshapeNode::Impl {

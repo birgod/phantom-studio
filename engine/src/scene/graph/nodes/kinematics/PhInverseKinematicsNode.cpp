@@ -1,10 +1,12 @@
-#include "PhInverseKinematicsNode.hpp"
+#include "scene/graph/nodes/kinematics/PhInverseKinematicsNode.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGraphPort.hpp"
-#include "PhKinematicsServer.hpp"
-#include "PhReflection.hpp"
-#include "PhTensor.hpp"
-#include "PhVector.hpp"
+#include "core/PhTensor.hpp"
+#include "kinematics/PhKinematicsServer.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <numbers>
 
 namespace {

@@ -1,11 +1,12 @@
-#include "PhFileAssetImporter.hpp"
+#include "asset/PhFileAssetImporter.hpp"
 
-#include "PhAssetServer.hpp"
-#include "PhAssetTypeDesc.hpp"
-#include <PhFile.hpp>
-#include <PhFilePath.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
+#include "asset/PhAssetServer.hpp"
+#include "asset/PhAssetTypeDesc.hpp"
+#include <os/PhFile.hpp>
+#include <os/PhFilePath.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+
 #include <algorithm>
 #include <filesystem>
 #include <map>

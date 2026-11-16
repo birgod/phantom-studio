@@ -1,14 +1,15 @@
 #pragma once
 
-#include "PhEditorApi.hpp"
-#include "PhSelectionModel.hpp"
-#include <PhDropServer.hpp>
-#include <PhPropertyEditSession.hpp>
-#include <PhQuaternion.hpp>
-#include <PhRef.hpp>
-#include <PhSceneRuntime.hpp>
-#include <PhVariant.hpp>
-#include <PhVector.hpp>
+#include "common/PhEditorApi.hpp"
+#include "common/PhSelectionModel.hpp"
+#include <command/property/PhPropertyEditSession.hpp>
+#include <core/PhRef.hpp>
+#include <math/PhQuaternion.hpp>
+#include <math/PhVector.hpp>
+#include <reflection/PhVariant.hpp>
+#include <scene/PhDropServer.hpp>
+#include <scene/PhSceneRuntime.hpp>
+
 #include <QObject>
 #include <QString>
 #include <QStringList>

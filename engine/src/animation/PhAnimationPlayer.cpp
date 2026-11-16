@@ -1,5 +1,7 @@
-#include "PhAnimationPlayer.hpp"
-#include "PhScene.hpp"
+#include "animation/PhAnimationPlayer.hpp"
+
+#include "scene/PhScene.hpp"
+
 #include <cmath>
 
 PhAnimationBinding *PhAnimationPlayer::findBinding(const std::string &path) {

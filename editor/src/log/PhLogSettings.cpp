@@ -1,5 +1,6 @@
-#include "PhLogSettings.hpp"
-#include <PhReflection.hpp>
+#include "log/PhLogSettings.hpp"
+
+#include <reflection/PhReflection.hpp>
 
 PH_REGISTRATION {
   PhType<PhLogSettings>("LogSettings")

@@ -1,8 +1,9 @@
 #pragma once
 
-#include <PhQuaternion.hpp>
-#include <PhSerial.hpp>
-#include <PhVector.hpp>
+#include <math/PhQuaternion.hpp>
+#include <math/PhVector.hpp>
+#include <serial/PhSerial.hpp>
+
 #include <cstddef>
 #include <cstdint>
 #include <string>

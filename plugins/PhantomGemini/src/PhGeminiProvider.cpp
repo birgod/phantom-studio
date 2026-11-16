@@ -1,16 +1,19 @@
 #include "PhGeminiProvider.hpp"
+
+#include <network/PhHttpClient.hpp>
+#include <os/PhProcess.hpp>
+#include <settings/PhSettingsServer.hpp>
 #include "PhAntigravityAgent.hpp"
 #include "PhGeminiApi.hpp"
 #include "PhGeminiProtocol.hpp"
 #include "PhGeminiSettings.hpp"
-#include <PhHttpClient.hpp>
-#include <PhProcess.hpp>
-#include <PhSettingsServer.hpp>
+
 #include <chrono>
 #include <cstdlib>
 #include <exception>
-#include <nlohmann/json.hpp>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 
 namespace {
 constexpr const char *kEmbeddingModel = "gemini-embedding-2";

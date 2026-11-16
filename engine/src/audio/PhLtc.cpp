@@ -1,5 +1,7 @@
-#include "PhLtc.hpp"
-#include "PhAudioServer.hpp"
+#include "audio/PhLtc.hpp"
+
+#include "audio/device/PhAudioServer.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <cmath>

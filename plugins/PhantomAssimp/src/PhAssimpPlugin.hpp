@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
 
 // PhantomAssimp: mesh formats through the Open Asset Import Library. Mapping
 // the module registers PhAssimpCodec, which PhSceneContainer3dResource picks up

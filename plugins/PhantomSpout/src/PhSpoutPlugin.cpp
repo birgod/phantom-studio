@@ -1,9 +1,10 @@
 #include "PhSpoutPlugin.hpp"
-#include "PhSpoutBridge.hpp"
+
 #include <PhEngine.hpp>
-#include <PhLog.hpp>
-#include <PhOutputServer.hpp>
-#include <PhReflection.hpp>
+#include <core/PhLog.hpp>
+#include <output/PhOutputServer.hpp>
+#include <reflection/PhReflection.hpp>
+#include "PhSpoutBridge.hpp"
 
 bool PhSpoutPlugin::initialize() {
   // Nothing to register: both asset types are reflected, so they exist the

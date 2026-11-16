@@ -1,12 +1,14 @@
-#include "PhWebSocketServerNode.hpp"
-#include "PhEndpoint.hpp"
-#include "PhGraphPort.hpp"
-#include "PhGraphTriggerState.hpp"
-#include "PhIpAddress.hpp"
-#include "PhReflection.hpp"
-#include "PhTcpListener.hpp"
-#include "PhTcpSocket.hpp"
-#include "PhWebSocket.hpp"
+#include "scene/graph/nodes/network/PhWebSocketServerNode.hpp"
+
+#include "network/PhEndpoint.hpp"
+#include "network/PhIpAddress.hpp"
+#include "network/PhTcpListener.hpp"
+#include "network/PhTcpSocket.hpp"
+#include "network/PhWebSocket.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphTriggerState.hpp"
+
 #include <atomic>
 #include <cstdint>
 #include <memory>

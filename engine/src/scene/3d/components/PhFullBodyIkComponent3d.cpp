@@ -1,9 +1,11 @@
-#include "PhFullBodyIkComponent3d.hpp"
-#include "PhFullBodySolve3d.hpp"
-#include "PhHumanoid3d.hpp"
-#include "PhNode3d.hpp"
-#include "PhPoseOverride3d.hpp"
-#include "PhReflection.hpp"
+#include "scene/3d/components/PhFullBodyIkComponent3d.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/3d/PhFullBodySolve3d.hpp"
+#include "scene/3d/PhHumanoid3d.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhPoseOverride3d.hpp"
+
 #include <algorithm>
 #include <array>
 #include <format>

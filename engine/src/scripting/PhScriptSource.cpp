@@ -1,6 +1,7 @@
-#include "PhScriptSource.hpp"
-#include "PhReflection.hpp"
-#include "PhScriptResource.hpp"
+#include "scripting/PhScriptSource.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "resource/script/PhScriptResource.hpp"
 
 namespace {
 const std::string kEmpty;

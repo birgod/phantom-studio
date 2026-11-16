@@ -1,5 +1,6 @@
-#include "PhDeviceResource.hpp"
-#include "PhReflection.hpp"
+#include "resource/device/PhDeviceResource.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PH_REGISTRATION {
   // No constructor: what can be created is a concrete type.

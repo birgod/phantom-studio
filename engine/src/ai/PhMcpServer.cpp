@@ -1,15 +1,17 @@
-#include "PhMcpServer.hpp"
+#include "ai/PhMcpServer.hpp"
+
 #include "PhEngine.hpp"
-#include "PhHttpServer.hpp"
-#include "PhIpAddress.hpp"
-#include "PhJsonRpcPeer.hpp"
-#include "PhLog.hpp"
-#include "PhMcpSettings.hpp"
-#include "PhReflection.hpp"
-#include "PhSettingsServer.hpp"
-#include "PhStdioTransport.hpp"
-#include "PhToolCatalog.hpp"
-#include "PhVersion.hpp"
+#include "ai/PhMcpSettings.hpp"
+#include "ai/PhToolCatalog.hpp"
+#include "core/PhLog.hpp"
+#include "core/PhVersion.hpp"
+#include "network/PhHttpServer.hpp"
+#include "network/PhIpAddress.hpp"
+#include "network/PhJsonRpcPeer.hpp"
+#include "network/PhStdioTransport.hpp"
+#include "reflection/PhReflection.hpp"
+#include "settings/PhSettingsServer.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>

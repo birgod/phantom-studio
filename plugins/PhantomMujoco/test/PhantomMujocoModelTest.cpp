@@ -8,32 +8,34 @@
 #if defined(PH_TEST_JOLT)
 #include <PhJoltProvider.hpp>
 #endif
-#include <PhMaterial3dResource.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhMeshComponent3d.hpp>
-#include <PhMeshRendererComponent3d.hpp>
-#include <PhNode3d.hpp>
-#include <PhPhysicsProvider.hpp>
-#include <PhPhysicsWorld.hpp>
-#include <PhPhysicsWorldComponent3d.hpp>
-#include <PhResourceServer.hpp>
-#include <PhScene3d.hpp>
-#include <PhScene3dArchive.hpp>
+#include <physics/PhPhysicsProvider.hpp>
+#include <physics/PhPhysicsWorld.hpp>
+#include <resource/3d/PhMaterial3dResource.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/PhResourceServer.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/PhScene3dArchive.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <iterator>
 #include <memory>
-#include <mujoco/mujoco.h>
 #include <regex>
 #include <set>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <vector>
+
+#include <gtest/gtest.h>
+#include <mujoco/mujoco.h>
 
 namespace {
 

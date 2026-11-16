@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhAudioParameters.hpp"
-#include "PhAudioProcessor.hpp"
+#include "audio/dsp/PhAudioParameters.hpp"
+#include "audio/dsp/PhAudioProcessor.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <memory>
 
 /**
@@ -15,9 +16,10 @@
  *
  * Not a line. A line cannot express two things heard at once, and squashing a
  * branch into one would be audio that is wrong without looking broken, so the
- * chain is a short program over numbered buffers: clear one, run a processor from
- * one into another, sum one into another. Branching is fan-out (several steps
- * reading the same buffer), joining is summing, and the compiler decides which.
+ * chain is a short program over numbered buffers: clear one, run a processor
+ * from one into another, sum one into another. Branching is fan-out (several
+ * steps reading the same buffer), joining is summing, and the compiler decides
+ * which.
  */
 class PH_API PhAudioChain {
 private:
@@ -43,9 +45,9 @@ public:
   int bufferCount() const;
   int bufferChannels(int buffer) const;
 
-  // Run `processor` reading `inputBuffer` and writing `outputBuffer`. The two must
-  // differ -- a processor that reads while writing the same memory is a bug
-  // that only shows on some inputs. `parameters` is handed to the processor
+  // Run `processor` reading `inputBuffer` and writing `outputBuffer`. The two
+  // must differ -- a processor that reads while writing the same memory is a
+  // bug that only shows on some inputs. `parameters` is handed to the processor
   // each block and may be null; it is what lets a value change without
   // rebuilding the program.
   void

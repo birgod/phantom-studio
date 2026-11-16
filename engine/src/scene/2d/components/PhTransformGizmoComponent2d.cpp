@@ -1,13 +1,15 @@
-#include "PhTransformGizmoComponent2d.hpp"
-#include "PhCommandServer.hpp"
+#include "scene/2d/components/PhTransformGizmoComponent2d.hpp"
+
 #include "PhEngine.hpp"
-#include "PhMath.hpp"
-#include "PhNode2d.hpp"
-#include "PhPrimitiveBatch.hpp"
-#include "PhReflection.hpp"
-#include "PhReflectionArchive.hpp"
-#include "PhScene2d.hpp"
-#include "PhSetPropertyCommand.hpp"
+#include "command/PhCommandServer.hpp"
+#include "command/property/PhSetPropertyCommand.hpp"
+#include "math/PhMath.hpp"
+#include "reflection/PhReflection.hpp"
+#include "render/PhPrimitiveBatch.hpp"
+#include "scene/2d/PhNode2d.hpp"
+#include "scene/2d/PhScene2d.hpp"
+#include "serialization/PhReflectionArchive.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>

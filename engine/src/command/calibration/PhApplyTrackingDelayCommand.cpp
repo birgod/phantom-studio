@@ -1,10 +1,12 @@
-#include "PhApplyTrackingDelayCommand.hpp"
-#include "PhLog.hpp"
-#include "PhReflection.hpp"
-#include "PhSetPropertyCommand.hpp"
-#include "PhTrackedLensComponent3d.hpp"
-#include "PhTrackedPoseComponent3d.hpp"
-#include "PhTrackingDelayResource.hpp"
+#include "command/calibration/PhApplyTrackingDelayCommand.hpp"
+
+#include "command/property/PhSetPropertyCommand.hpp"
+#include "core/PhLog.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/calibration/PhTrackingDelayResource.hpp"
+#include "scene/3d/components/PhTrackedLensComponent3d.hpp"
+#include "scene/3d/components/PhTrackedPoseComponent3d.hpp"
+
 #include <algorithm>
 
 PhApplyTrackingDelayCommand::PhApplyTrackingDelayCommand(PhObject *workflow,

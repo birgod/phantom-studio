@@ -1,4 +1,4 @@
-#include "PhArtNet.hpp"
+#include "network/PhArtNet.hpp"
 
 namespace {
 constexpr char kId[8] = {'A', 'r', 't', '-', 'N', 'e', 't', '\0'};

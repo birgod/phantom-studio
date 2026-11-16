@@ -1,7 +1,8 @@
 #pragma once
 
-#include <PhEvent.hpp>
-#include <PhInput.hpp>
+#include <event/PhEvent.hpp>
+#include <input/PhInput.hpp>
+
 #include <QInputDevice>
 #include <QKeyEvent>
 #include <QMouseEvent>

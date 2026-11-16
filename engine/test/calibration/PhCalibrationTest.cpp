@@ -1,30 +1,32 @@
-#include <PhApplyCalibrationCommand.hpp>
-#include <PhArchive.hpp>
-#include <PhBoardPrint.hpp>
-#include <PhCalibration.hpp>
-#include <PhCalibrationBoardResource.hpp>
-#include <PhCalibrationProvider.hpp>
-#include <PhCalibrationServer.hpp>
-#include <PhCameraComponent3d.hpp>
-#include <PhCommandServer.hpp>
 #include <PhEngine.hpp>
-#include <PhFrameStamp.hpp>
-#include <PhImage.hpp>
-#include <PhLensCalibratorResource.hpp>
-#include <PhLensResource.hpp>
-#include <PhNode3d.hpp>
-#include <PhReflectedCommand.hpp>
-#include <PhReflectionArchive.hpp>
-#include <PhScene3d.hpp>
-#include <PhSensors.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhWorkflowResource.hpp>
+#include <calibration/PhBoardPrint.hpp>
+#include <calibration/PhCalibration.hpp>
+#include <calibration/PhCalibrationProvider.hpp>
+#include <calibration/PhCalibrationServer.hpp>
+#include <command/PhCommandServer.hpp>
+#include <command/PhReflectedCommand.hpp>
+#include <command/calibration/PhApplyCalibrationCommand.hpp>
+#include <core/PhFrameStamp.hpp>
+#include <core/PhImage.hpp>
+#include <device/sensor/PhSensors.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <resource/calibration/PhCalibrationBoardResource.hpp>
+#include <resource/calibration/PhLensCalibratorResource.hpp>
+#include <resource/calibration/PhLensResource.hpp>
+#include <resource/workflow/PhWorkflowResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <serialization/PhArchive.hpp>
+#include <serialization/PhReflectionArchive.hpp>
+
 #include <atomic>
 #include <chrono>
 #include <cmath>
-#include <gtest/gtest.h>
 #include <memory>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 // The engine's half of calibrating, against a provider that answers from a
 // script: what is asked, what is kept, and where the answers go. Whether the

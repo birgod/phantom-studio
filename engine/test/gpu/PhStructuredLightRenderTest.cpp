@@ -1,28 +1,30 @@
-#include <PhCanvasLayerComponent.hpp>
-#include <PhColor.hpp>
 #include <PhEngine.hpp>
-#include <PhFitWarpToScanCommand.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhGpuTexture.hpp>
-#include <PhGrayCode.hpp>
-#include <PhImage.hpp>
-#include <PhImageTextureResource.hpp>
-#include <PhLayer.hpp>
-#include <PhRendererLayerComponent.hpp>
-#include <PhSceneComposite.hpp>
-#include <PhSpriteLayerComponent.hpp>
-#include <PhStructuredLightResource.hpp>
-#include <PhTestPatternResource.hpp>
-#include <PhWarpLayerComponent.hpp>
+#include <calibration/PhGrayCode.hpp>
+#include <command/calibration/PhFitWarpToScanCommand.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
+#include <resource/calibration/PhStructuredLightResource.hpp>
+#include <resource/calibration/PhTestPatternResource.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhRendererLayerComponent.hpp>
+#include <scene/composite/components/PhSpriteLayerComponent.hpp>
+#include <scene/composite/components/PhWarpLayerComponent.hpp>
+
 #include <cmath>
 #include <cstring>
 #include <functional>
-#include <gtest/gtest.h>
 #include <iostream>
 #include <memory>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // Through the real thing: a Test Pattern on a Sprite on a canvas, as it goes to
 // a projector. A scan is only as good as each projector pixel being the

@@ -1,7 +1,9 @@
-#include "PhTestPatternResource.hpp"
-#include "PhImage.hpp"
-#include "PhImagePainter.hpp"
-#include "PhReflection.hpp"
+#include "resource/calibration/PhTestPatternResource.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhImagePainter.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>

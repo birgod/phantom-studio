@@ -1,11 +1,12 @@
-#include "PhEngineBridge.hpp"
+#include "common/PhEngineBridge.hpp"
 
-#include <PhAssetServer.hpp>
-#include <PhCommandServer.hpp>
 #include <PhEngine.hpp>
-#include <PhLog.hpp>
-#include <PhSceneServer.hpp>
-#include <PhToolCatalog.hpp>
+#include <ai/PhToolCatalog.hpp>
+#include <asset/PhAssetServer.hpp>
+#include <command/PhCommandServer.hpp>
+#include <core/PhLog.hpp>
+#include <scene/PhSceneServer.hpp>
+
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonValue>

@@ -4,6 +4,13 @@ project(PhantomMujoco)
 
 ph_plugin_begin(Mujoco)
 
+# lld refuses libmujoco.so ("version definition index 0 ... out of bounds": the
+# library gives some of its defined symbols the local version). The GNU linker
+# takes it, so what links MuJoCo here -- the plugin and its tests -- uses that.
+if(CMAKE_LINKER_TYPE STREQUAL "LLD")
+    set(CMAKE_LINKER_TYPE BFD)
+endif()
+
 if(PH_USE_CONAN)
     ph_conan_install()
 endif()

@@ -1,16 +1,18 @@
+#include <asset/PhAssetTypeDesc.hpp>
+#include <codec/PhCodecs.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhSceneContainer3dResource.hpp>
 #include "PhAssimpCodec.hpp"
-#include <PhAssetTypeDesc.hpp>
-#include <PhCodecs.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhSceneContainer3dResource.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <string>
+
+#include <gtest/gtest.h>
 
 namespace fs = std::filesystem;
 
@@ -109,10 +111,9 @@ TEST(PhAssimpCodecTest, ReadsAsciiStlInMillimetresWithYUp) {
   const auto &a = mesh.vertices[mesh.indices[0]];
   const auto &b = mesh.vertices[mesh.indices[1]];
   const auto &c = mesh.vertices[mesh.indices[2]];
-  EXPECT_GT((b.position - a.position)
-                .cross(c.position - a.position)
-                .dot(a.normal),
-            0.0f);
+  EXPECT_GT(
+      (b.position - a.position).cross(c.position - a.position).dot(a.normal),
+      0.0f);
 }
 
 TEST(PhAssimpCodecTest, ReadsBinaryStl) {

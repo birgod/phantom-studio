@@ -1,13 +1,15 @@
 #pragma once
 
-#include "PhAgentBackend.hpp"
-#include "PhAgentTranscript.hpp"
-#include "PhApi.hpp"
+#include "ai/PhAgentBackend.hpp"
+#include "ai/PhAgentTranscript.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <nlohmann/json.hpp>
 #include <string>
+
+#include <nlohmann/json.hpp>
 
 class PhAiServer;
 class PhChatModel;

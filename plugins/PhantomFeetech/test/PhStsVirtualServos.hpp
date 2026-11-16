@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhStsBus.hpp"
+
 #include <array>
 #include <condition_variable>
 #include <map>
@@ -51,7 +52,10 @@ public:
   }
 
   // How the line behaves.
-  void setEcho(bool echo) { std::lock_guard<std::mutex> l(_mutex); _echo = echo; }
+  void setEcho(bool echo) {
+    std::lock_guard<std::mutex> l(_mutex);
+    _echo = echo;
+  }
   void setSilent(uint8_t id, bool silent) {
     std::lock_guard<std::mutex> lock(_mutex);
     if (silent)
@@ -171,8 +175,8 @@ private:
       for (size_t i = 2; i < p.size(); ++i) {
         const auto it = _servos.find(p[i]);
         if (it != _servos.end())
-          answer(p[i], {it->second.begin() + p[0],
-                        it->second.begin() + p[0] + p[1]});
+          answer(p[i],
+                 {it->second.begin() + p[0], it->second.begin() + p[0] + p[1]});
       }
       return;
     }

@@ -1,11 +1,12 @@
-#include "PhAsset.hpp"
-#include "PhArchiveFile.hpp"
-#include "PhEnum.hpp"
-#include "PhRandom.hpp"
-#include "PhReflection.hpp"
-#include "PhReflectionArchive.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
+#include "asset/PhAsset.hpp"
+
+#include "math/PhRandom.hpp"
+#include "reflection/PhEnum.hpp"
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "serialization/PhArchiveFile.hpp"
+#include "serialization/PhReflectionArchive.hpp"
 
 namespace {
 

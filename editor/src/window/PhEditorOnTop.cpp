@@ -1,6 +1,7 @@
-#include "PhEditorOnTop.hpp"
+#include "window/PhEditorOnTop.hpp"
 
-#include <PhCompositeWindow.hpp>
+#include <output/PhCompositeWindow.hpp>
+
 #include <QEvent>
 #include <QGuiApplication>
 #include <QWindow>

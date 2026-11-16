@@ -1,12 +1,14 @@
-#include "PhRobotComponent3d.hpp"
-#include "PhActuatorComponent3d.hpp"
-#include "PhJointComponent3d.hpp"
-#include "PhKinematics3d.hpp"
-#include "PhNode3d.hpp"
-#include "PhQuaternion.hpp"
-#include "PhReflection.hpp"
-#include "PhRigidBodyComponent3d.hpp"
-#include "PhSensorSourceResource.hpp"
+#include "scene/3d/components/physics/PhRobotComponent3d.hpp"
+
+#include "math/PhQuaternion.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/device/PhSensorSourceResource.hpp"
+#include "scene/3d/PhKinematics3d.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/components/physics/PhActuatorComponent3d.hpp"
+#include "scene/3d/components/physics/PhJointComponent3d.hpp"
+#include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
+
 #include <functional>
 #include <mutex>
 #include <vector>

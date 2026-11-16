@@ -1,13 +1,14 @@
-#include "PhSharedFrameSurface.hpp"
+#include "viewport/PhSharedFrameSurface.hpp"
 
 #include <PhEditor.hpp>
 #include <PhEngine.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhGpuSharedSwapchain.hpp>
-#include <PhGpuTexture.hpp>
-#include <PhImage.hpp>
+#include <core/PhImage.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuSharedSwapchain.hpp>
+#include <gpu/PhGpuTexture.hpp>
+
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QGuiApplication>
@@ -18,11 +19,12 @@
 #include <atomic>
 #include <chrono>
 #include <functional>
-#include <gtest/gtest.h>
 #include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // The textures a view shares with the engine, with Qt Quick's own renderer on
 // the other side of them: whatever it is on this machine -- Direct3D 12,

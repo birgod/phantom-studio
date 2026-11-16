@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhGrayCode.hpp"
-#include "PhVector.hpp"
+#include "calibration/PhGrayCode.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstddef>
 #include <string>
 #include <vector>

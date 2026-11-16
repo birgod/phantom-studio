@@ -1,8 +1,9 @@
-#include "PhScriptHandle.hpp"
-#include "PhObject.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
-#include "PhVariant.hpp"
+#include "scripting/PhScriptHandle.hpp"
+
+#include "core/PhObject.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "reflection/PhVariant.hpp"
 
 namespace {
 

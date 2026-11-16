@@ -1,11 +1,12 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhObject.hpp"
-#include "PhPluginManifest.hpp"
-#include "PhPluginTypes.hpp"
-#include "PhProjectExport.hpp"
-#include "PhSubsystem.hpp"
+#include "core/PhObject.hpp"
+#include "core/PhSubsystem.hpp"
+#include "plugin/PhPluginManifest.hpp"
+#include "plugin/PhPluginTypes.hpp"
+#include "plugin/PhProjectExport.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <memory>
 #include <string>
 #include <vector>

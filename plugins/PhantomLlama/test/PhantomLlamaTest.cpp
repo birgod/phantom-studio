@@ -1,16 +1,18 @@
+#include <PhEngine.hpp>
+#include <ai/PhAiProvider.hpp>
+#include <ai/PhAiServer.hpp>
+#include <ai/PhAiTypes.hpp>
+#include <ai/PhEmbedder.hpp>
+#include <ai/PhKnowledgeBase.hpp>
+#include <ai/PhMemoryVectorIndex.hpp>
+#include <reflection/PhReflection.hpp>
+#include <resource/PhResourceServer.hpp>
 #include "PhLlamaModelNodes.hpp"
 #include "PhLlamaModelResource.hpp"
 #include "PhLlamaProvider.hpp"
-#include <PhAiProvider.hpp>
-#include <PhAiServer.hpp>
-#include <PhAiTypes.hpp>
-#include <PhEmbedder.hpp>
-#include <PhEngine.hpp>
-#include <PhKnowledgeBase.hpp>
-#include <PhMemoryVectorIndex.hpp>
-#include <PhReflection.hpp>
-#include <PhResourceServer.hpp>
+
 #include <cstdlib>
+
 #include <gtest/gtest.h>
 
 TEST(PhLlamaProviderTest, Metadata) {

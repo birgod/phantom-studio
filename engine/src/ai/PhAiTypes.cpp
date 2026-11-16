@@ -1,4 +1,4 @@
-#include "PhAiTypes.hpp"
+#include "ai/PhAiTypes.hpp"
 
 const char *phAiRoleName(PhAiRole role) {
   switch (role) {

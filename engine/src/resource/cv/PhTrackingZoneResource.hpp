@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhObjectTracking.hpp"
-#include "PhRef.hpp"
-#include "PhResource.hpp"
+#include "core/PhRef.hpp"
+#include "cv/PhObjectTracking.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/PhResource.hpp"
+
 #include <memory>
 
 class PhPaintMaskResource;

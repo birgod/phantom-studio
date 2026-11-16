@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhColor.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhLayerComponent.hpp"
-#include "PhRef.hpp"
+#include "core/PhColor.hpp"
+#include "core/PhRef.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/composite/PhLayerComponent.hpp"
+
 #include <memory>
 
 class PhGpuCommandBuffer;

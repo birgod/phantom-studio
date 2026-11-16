@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhMatrix.hpp"
-#include "PhRange.hpp"
-#include "PhTrackedObjects.hpp"
-#include "PhVector.hpp"
+#include "device/range/PhRange.hpp"
+#include "device/sensor/PhTrackedObjects.hpp"
+#include "math/PhMatrix.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstdint>
 #include <memory>
 #include <span>

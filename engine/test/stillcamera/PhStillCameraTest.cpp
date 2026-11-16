@@ -1,24 +1,26 @@
-#include <PhAsyncGraphNode.hpp>
-#include <PhByteArray.hpp>
-#include <PhColor.hpp>
-#include <PhGraphPort.hpp>
-#include <PhImage.hpp>
-#include <PhImageOps.hpp>
-#include <PhSensors.hpp>
-#include <PhStillCamera.hpp>
-#include <PhStillCameraResource.hpp>
-#include <PhStillCaptureNode.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
+#include <core/PhByteArray.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhImageOps.hpp>
+#include <device/sensor/PhSensors.hpp>
+#include <device/stillcamera/PhStillCamera.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <resource/device/PhStillCameraResource.hpp>
+#include <scene/graph/PhAsyncGraphNode.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/nodes/device/PhStillCaptureNode.hpp>
+
 #include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <functional>
-#include <gtest/gtest.h>
 #include <map>
 #include <mutex>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 

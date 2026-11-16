@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhConsoleTypes.hpp>
+#include <scripting/PhConsoleTypes.hpp>
+
 #include <QAbstractListModel>
 #include <QString>
 #include <QStringList>

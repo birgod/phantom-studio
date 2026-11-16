@@ -1,5 +1,7 @@
 #include "PhCvSensor.hpp"
-#include <PhImage.hpp>
+
+#include <core/PhImage.hpp>
+
 #include <cstring>
 
 namespace PhCv {

@@ -1,7 +1,9 @@
 #include "PhRosProcess.hpp"
+
+#include <core/PhLog.hpp>
+#include <os/PhProcess.hpp>
 #include "PhRosRuntime.hpp"
-#include <PhLog.hpp>
-#include <PhProcess.hpp>
+
 #include <atomic>
 #include <cstdlib>
 #include <filesystem>
@@ -121,9 +123,8 @@ std::string PhRosProcess::script(const std::string &command,
   return text;
 }
 
-bool PhRosProcess::start(const std::string &command,
-                         const std::string &rosRoot, int domainId,
-                         std::string &error) {
+bool PhRosProcess::start(const std::string &command, const std::string &rosRoot,
+                         int domainId, std::string &error) {
   stop();
   _impl->stopping = false;
   {

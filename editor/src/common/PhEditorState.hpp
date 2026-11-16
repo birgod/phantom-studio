@@ -12,8 +12,8 @@ class PhEditorState : public QObject {
   Q_OBJECT
   Q_PROPERTY(bool projectOpen READ projectOpen NOTIFY projectOpenChanged)
   Q_PROPERTY(QString projectName READ projectName NOTIFY projectOpenChanged)
-  Q_PROPERTY(
-      QVariantList recentProjects READ recentProjects NOTIFY recentProjectsChanged)
+  Q_PROPERTY(QVariantList recentProjects READ recentProjects NOTIFY
+                 recentProjectsChanged)
 
 public:
   using QObject::QObject;

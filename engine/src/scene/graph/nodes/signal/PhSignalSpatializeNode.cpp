@@ -1,6 +1,7 @@
-#include "PhSignalSpatializeNode.hpp"
-#include "PhAudioSpatializer.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/signal/PhSignalSpatializeNode.hpp"
+
+#include "audio/dsp/PhAudioSpatializer.hpp"
+#include "reflection/PhReflection.hpp"
 
 struct PhSignalSpatializeNode::Impl {
   float azimuth = 0.0f;

@@ -1,24 +1,26 @@
-#include <Eigen/Geometry>
-#include <PhApplyTrackingDelayCommand.hpp>
-#include <PhDelayMeasure.hpp>
 #include <PhEngine.hpp>
-#include <PhFrameStamp.hpp>
-#include <PhImage.hpp>
-#include <PhSensorSourceResource.hpp>
-#include <PhSensors.hpp>
-#include <PhTrackedLensComponent3d.hpp>
-#include <PhTrackedPoseComponent3d.hpp>
-#include <PhTrackingDelayResource.hpp>
+#include <calibration/PhDelayMeasure.hpp>
+#include <command/calibration/PhApplyTrackingDelayCommand.hpp>
+#include <core/PhFrameStamp.hpp>
+#include <core/PhImage.hpp>
+#include <device/sensor/PhSensors.hpp>
+#include <resource/calibration/PhTrackingDelayResource.hpp>
+#include <resource/device/PhSensorSourceResource.hpp>
+#include <scene/3d/components/PhTrackedLensComponent3d.hpp>
+#include <scene/3d/components/PhTrackedPoseComponent3d.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <gtest/gtest.h>
 #include <iostream>
 #include <memory>
 #include <numbers>
 #include <random>
 #include <thread>
 #include <vector>
+
+#include <Eigen/Geometry>
+#include <gtest/gtest.h>
 
 namespace {
 

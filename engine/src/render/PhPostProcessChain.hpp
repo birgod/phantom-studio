@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhToneMapping.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "reflection/PhApi.hpp"
+#include "render/PhToneMapping.hpp"
+
 #include <cstdint>
 #include <memory>
 

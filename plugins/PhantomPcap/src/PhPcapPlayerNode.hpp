@@ -1,7 +1,8 @@
 #pragma once
 
-#include <PhGraphNode.hpp>
-#include <PhTransportProvider.hpp>
+#include <core/PhTransportProvider.hpp>
+#include <scene/graph/PhGraphNode.hpp>
+
 #include <cstdint>
 #include <memory>
 #include <string>

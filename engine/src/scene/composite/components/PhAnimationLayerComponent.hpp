@@ -1,11 +1,12 @@
 #pragma once
 
-#include "PhAnimationBinding.hpp"
-#include "PhAnimationClip.hpp"
-#include "PhAnimationPlayer.hpp"
-#include "PhApi.hpp"
-#include "PhLayerComponent.hpp"
-#include "PhRef.hpp"
+#include "animation/PhAnimationBinding.hpp"
+#include "animation/PhAnimationClip.hpp"
+#include "animation/PhAnimationPlayer.hpp"
+#include "core/PhRef.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/composite/PhLayerComponent.hpp"
+
 #include <string>
 #include <vector>
 

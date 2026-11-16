@@ -1,27 +1,29 @@
-#include <PhCameraComponent3d.hpp>
-#include <PhColor.hpp>
 #include <PhEngine.hpp>
-#include <PhImage.hpp>
-#include <PhImageTextureResource.hpp>
-#include <PhLitMaterial3dResource.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhMeshComponent3d.hpp>
-#include <PhMeshRendererComponent3d.hpp>
-#include <PhNode3d.hpp>
-#include <PhPostProcessChain.hpp>
-#include <PhPrimitiveMesh3d.hpp>
-#include <PhProjectorComponent3d.hpp>
-#include <PhQuaternion.hpp>
-#include <PhScene3d.hpp>
-#include <PhScene3dRenderer.hpp>
-#include <PhUnlitMaterial3dResource.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
+#include <math/PhQuaternion.hpp>
+#include <render/PhPostProcessChain.hpp>
+#include <resource/3d/PhLitMaterial3dResource.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhUnlitMaterial3dResource.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/PhScene3dRenderer.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/3d/components/PhProjectorComponent3d.hpp>
+
 #include <algorithm>
 #include <cmath>
-#include <gtest/gtest.h>
 #include <memory>
 #include <numbers>
 #include <unordered_map>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // A projector set to Light is a light: it emits into the scene through the same
 // path a lamp does. That is not a detail of the implementation -- it decides
@@ -67,7 +69,8 @@ struct ProjectorSceneFixture {
     material->setSpecular(0.0f);
     keepAlive.push_back(material);
 
-    auto *floor = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Floor"));
+    auto *floor =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Floor"));
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(mesh));
     floor->addComponent(std::move(meshComp));
@@ -75,7 +78,8 @@ struct ProjectorSceneFixture {
     renderer->setMaterialAt(0, material);
     floor->addComponent(std::move(renderer));
 
-    auto *cameraNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+    auto *cameraNode =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 9.0f, 0.01f});
@@ -98,7 +102,8 @@ struct ProjectorSceneFixture {
     texture->prepareGpuResources();
     keepAlive.push_back(texture);
 
-    auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
+    auto *node =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
     node->transform().setPosition({0.0f, 4.0f, 0.01f});
     node->transform().lookAt(PhVector3f::Zero());
 

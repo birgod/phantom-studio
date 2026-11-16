@@ -1,4 +1,5 @@
 #include "PhDeckLinkApi.hpp"
+
 #include <algorithm>
 #include <sstream>
 

@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhImage.hpp"
+#include "core/PhImage.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <memory>
 
 // Reusable CPU image operations shared by graph nodes, plugins and tooling.

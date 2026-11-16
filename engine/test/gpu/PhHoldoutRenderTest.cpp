@@ -1,30 +1,32 @@
-#include <PhCameraComponent3d.hpp>
-#include <PhColor.hpp>
 #include <PhEngine.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhGpuTexture.hpp>
-#include <PhHoldoutMaterial3dResource.hpp>
-#include <PhImage.hpp>
-#include <PhLightComponent3d.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhMeshComponent3d.hpp>
-#include <PhMeshRendererComponent3d.hpp>
-#include <PhNode3d.hpp>
-#include <PhPostProcessChain.hpp>
-#include <PhPrimitiveMesh3d.hpp>
-#include <PhRenderTextureResource.hpp>
-#include <PhScene3d.hpp>
-#include <PhScene3dRenderer.hpp>
-#include <PhShadowCatcherMaterial3dResource.hpp>
-#include <PhUnlitMaterial3dResource.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
+#include <render/PhPostProcessChain.hpp>
+#include <resource/3d/PhHoldoutMaterial3dResource.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhShadowCatcherMaterial3dResource.hpp>
+#include <resource/3d/PhUnlitMaterial3dResource.hpp>
+#include <resource/texture/PhRenderTextureResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/PhScene3dRenderer.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhLightComponent3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+
 #include <array>
 #include <cmath>
-#include <gtest/gtest.h>
 #include <memory>
 #include <numbers>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // CG meeting a real picture: what stands in for something real hides the CG
 // behind it and leaves a hole, and takes the CG's shadow as a veil. Read as the
@@ -67,7 +69,8 @@ struct Stage {
     // Nothing behind: what a layer over a frame would be given.
     scene.setClearColor(PhColor(0.0f, 0.0f, 0.0f, 0.0f));
     scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
-    cameraNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+    cameraNode =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     camera = std::make_shared<PhCameraComponent3d>();
     camera->setResolution({kWidth, kHeight});
     camera->setPerspective(50.0f, 0.1f, 100.0f);
@@ -121,7 +124,8 @@ struct Stage {
 
   bool draw() {
     // What draws target textures: a view of anything else.
-    auto *other = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Other"));
+    auto *other =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Other"));
     auto viewer = std::make_shared<PhCameraComponent3d>();
     viewer->setPerspective(50.0f, 0.1f, 50.0f);
     other->addComponent(viewer);

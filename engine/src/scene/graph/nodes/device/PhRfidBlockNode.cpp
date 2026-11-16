@@ -1,7 +1,9 @@
-#include "PhRfidBlockNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
-#include "PhRfidReader.hpp"
+#include "scene/graph/nodes/device/PhRfidBlockNode.hpp"
+
+#include "device/rfid/PhRfidReader.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <cstdint>
 
 // ── Read ─────────────────────────────────────────────────────────────────

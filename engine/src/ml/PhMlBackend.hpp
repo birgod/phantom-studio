@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhMlTrainer.hpp"
-#include "PhMlTypes.hpp"
+#include "ml/PhMlTrainer.hpp"
+#include "ml/PhMlTypes.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <memory>
 #include <string>
 #include <vector>
@@ -44,9 +45,10 @@ public:
   virtual bool supportsTraining() const { return false; }
 
   // Load a model into a resident session. Null on failure.
-  virtual std::unique_ptr<PhMlSession> createSession(const PhModelDesc &desc) = 0;
+  virtual std::unique_ptr<PhMlSession>
+  createSession(const PhModelDesc &desc) = 0;
 
-  // Create a trainer. Null unless supportsTraining(). The trained model is saved
-  // to a file that createSession() can then load.
+  // Create a trainer. Null unless supportsTraining(). The trained model is
+  // saved to a file that createSession() can then load.
   virtual std::unique_ptr<PhMlTrainer> createTrainer() { return nullptr; }
 };

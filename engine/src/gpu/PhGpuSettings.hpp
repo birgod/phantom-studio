@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhSettings.hpp"
+#include "reflection/PhApi.hpp"
+#include "settings/PhSettings.hpp"
 
 // Requested multisampling. Auto takes the best the device supports; an explicit
 // count that the device cannot do falls back to Auto rather than failing.

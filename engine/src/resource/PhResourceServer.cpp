@@ -1,6 +1,8 @@
-#include "PhResourceServer.hpp"
-#include "PhReflection.hpp"
-#include "PhTypeRegistry.hpp"
+#include "resource/PhResourceServer.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+
 #include <chrono>
 #include <condition_variable>
 #include <functional>

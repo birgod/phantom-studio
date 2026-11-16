@@ -1,8 +1,10 @@
-#include "PhObject.hpp"
-#include "PhObjectRegistry.hpp"
-#include "PhRandom.hpp"
-#include "PhReflection.hpp"
-#include "PhScriptHost.hpp"
+#include "core/PhObject.hpp"
+
+#include "core/PhObjectRegistry.hpp"
+#include "math/PhRandom.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scripting/PhScriptHost.hpp"
+
 #include <atomic>
 #include <format>
 #include <stdexcept>

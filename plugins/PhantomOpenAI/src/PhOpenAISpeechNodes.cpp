@@ -1,7 +1,8 @@
 #include "PhOpenAISpeechNodes.hpp"
+
+#include <ai/PhAiChoices.hpp>
+#include <reflection/PhReflection.hpp>
 #include "PhOpenAIApi.hpp"
-#include <PhAiChoices.hpp>
-#include <PhReflection.hpp>
 
 namespace {
 class Voice : public PhSpeechSynthesizer {

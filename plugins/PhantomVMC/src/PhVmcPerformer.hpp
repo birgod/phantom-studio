@@ -1,8 +1,9 @@
 #pragma once
 
-#include <PhHumanoid.hpp>
-#include <PhOsc.hpp>
-#include <PhSensor.hpp>
+#include <device/sensor/PhSensor.hpp>
+#include <kinematics/PhHumanoid.hpp>
+#include <network/PhOsc.hpp>
+
 #include <array>
 #include <map>
 #include <memory>

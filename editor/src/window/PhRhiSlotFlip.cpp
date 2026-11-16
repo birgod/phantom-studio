@@ -1,8 +1,10 @@
-#include "PhRhiSlotFlip.hpp"
+#include "window/PhRhiSlotFlip.hpp"
+
 #include <QApplication>
 #include <QQuickWidget>
 #include <QQuickWindow>
 #include <QSet>
+
 #include <rhi/qrhi.h>
 
 PhRhiSlotFlip::PhRhiSlotFlip() {

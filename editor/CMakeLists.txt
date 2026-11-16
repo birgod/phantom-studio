@@ -136,22 +136,6 @@ target_compile_definitions(PhEditor
 target_include_directories(PhEditor
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/window>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/property>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/timeline>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/outliner>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/graph>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/asset>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/log>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/history>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/console>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/output>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/viewport>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/common>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/agent>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/theme>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/settings>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/script>
 )
 
 target_link_libraries(PhEditor PUBLIC Qt6::Widgets Qt6::Quick Qt6::QuickControls2 Qt6::QuickWidgets Qt6::Svg)

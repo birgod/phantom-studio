@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhGpuSharedSwapchain.hpp>
+#include <gpu/PhGpuSharedSwapchain.hpp>
+
 #include <QSize>
 #include <memory>
 

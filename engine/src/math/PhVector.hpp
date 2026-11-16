@@ -1,8 +1,10 @@
 #pragma once
 
-#include "PhMatrix.hpp"
-#include <Eigen/Dense>
+#include "math/PhMatrix.hpp"
+
 #include <cmath>
+
+#include <Eigen/Dense>
 
 // Forward declarations
 template <typename Scalar, int Size> class PhVector;

@@ -1,18 +1,15 @@
 #include "PhPythonDomain.hpp"
-#include "PhPythonBindings.hpp"
-#include <PhScriptNaming.hpp>
-#include <PhScriptType.hpp>
 
 #include <PhEngine.hpp>
-#include <PhFilePath.hpp>
-#include <PhLog.hpp>
-#include <PhObject.hpp>
-#include <PhScriptInstance.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
-
-#include <pybind11/embed.h>
-#include <pybind11/pybind11.h>
+#include <core/PhLog.hpp>
+#include <core/PhObject.hpp>
+#include <os/PhFilePath.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <scripting/PhScriptInstance.hpp>
+#include <scripting/PhScriptNaming.hpp>
+#include <scripting/PhScriptType.hpp>
+#include "PhPythonBindings.hpp"
 
 #include <filesystem>
 #include <format>
@@ -20,6 +17,9 @@
 #include <set>
 #include <source_location>
 #include <vector>
+
+#include <pybind11/embed.h>
+#include <pybind11/pybind11.h>
 
 namespace py = pybind11;
 

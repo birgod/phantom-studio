@@ -1,17 +1,19 @@
-#include <PhCanvasLayerComponent.hpp>
-#include <PhCommandServer.hpp>
 #include <PhEngine.hpp>
-#include <PhGuideLayerComponent.hpp>
-#include <PhLayer.hpp>
-#include <PhOutputLayerComponent.hpp>
-#include <PhOutputResource.hpp>
-#include <PhPropertyEditSession.hpp>
-#include <PhRendererLayerComponent.hpp>
-#include <PhSceneComposite.hpp>
-#include <PhSceneCompositeArchive.hpp>
-#include <PhWindowOutputResource.hpp>
-#include <gtest/gtest.h>
+#include <command/PhCommandServer.hpp>
+#include <command/property/PhPropertyEditSession.hpp>
+#include <resource/output/PhOutputResource.hpp>
+#include <resource/output/PhWindowOutputResource.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/PhSceneCompositeArchive.hpp>
+#include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhGuideLayerComponent.hpp>
+#include <scene/composite/components/PhOutputLayerComponent.hpp>
+#include <scene/composite/components/PhRendererLayerComponent.hpp>
+
 #include <memory>
+
+#include <gtest/gtest.h>
 
 // Adding a component should leave the node at a size worth starting from. The
 // alternative is what it used to be: everything arrives 100x100 and the first

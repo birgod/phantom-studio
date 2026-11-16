@@ -1,15 +1,17 @@
 #include "PhKimodoMotionResource.hpp"
+
+#include <PhEngine.hpp>
+#include <asset/PhAssetServer.hpp>
+#include <codec/3d/PhBvh.hpp>
+#include <os/PhFilePath.hpp>
+#include <reflection/PhReflection.hpp>
+#include <reflection/PhVariant.hpp>
+#include <resource/PhResourceServer.hpp>
+#include <settings/PhSettingsServer.hpp>
 #include "PhKimodoDownload.hpp"
 #include "PhKimodoRuntime.hpp"
 #include "PhKimodoSettings.hpp"
-#include <PhAssetServer.hpp>
-#include <PhBvh.hpp>
-#include <PhEngine.hpp>
-#include <PhFilePath.hpp>
-#include <PhReflection.hpp>
-#include <PhResourceServer.hpp>
-#include <PhSettingsServer.hpp>
-#include <PhVariant.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>

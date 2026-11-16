@@ -1,5 +1,7 @@
-#include "PhPhysicsTypes.hpp"
-#include "PhReflection.hpp"
+#include "physics/PhPhysicsTypes.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <map>

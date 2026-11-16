@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhQuaternion.hpp"
-#include "PhRef.hpp"
-#include "PhVector.hpp"
+#include "core/PhRef.hpp"
+#include "math/PhQuaternion.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <vector>
 
 class PhNode3d;

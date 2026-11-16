@@ -1,5 +1,6 @@
 #include "PhRfidChipSettings.hpp"
-#include <PhReflection.hpp>
+
+#include <reflection/PhReflection.hpp>
 
 PH_REGISTRATION {
   PhType<PhRfidChipSettings>("RfidChipSettings")

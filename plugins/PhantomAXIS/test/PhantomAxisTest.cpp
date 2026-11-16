@@ -1,22 +1,24 @@
+#include <core/PhImage.hpp>
+#include <device/sensor/PhSensors.hpp>
+#include <network/PhHttpServer.hpp>
+#include <network/PhIpAddress.hpp>
 #include "PhAxisAuth.hpp"
 #include "PhAxisCameraResource.hpp"
 #include "PhAxisClient.hpp"
 #include "PhAxisMjpeg.hpp"
-#include <PhHttpServer.hpp>
-#include <PhImage.hpp>
-#include <PhIpAddress.hpp>
-#include <PhSensors.hpp>
+
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <iterator>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // No camera is needed: the hashes against their RFCs' own examples, and a
 // fake camera that challenges and streams as VAPIX does.

@@ -1,11 +1,14 @@
 #include "PhClaudeCodeAgent.hpp"
-#include <PhAgentAttachment.hpp>
-#include <PhProcess.hpp>
-#include <PhRandom.hpp>
-#include <PhToolCatalog.hpp>
+
+#include <ai/PhAgentAttachment.hpp>
+#include <ai/PhToolCatalog.hpp>
+#include <math/PhRandom.hpp>
+#include <os/PhProcess.hpp>
+
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+
 #include <nlohmann/json.hpp>
 
 namespace {

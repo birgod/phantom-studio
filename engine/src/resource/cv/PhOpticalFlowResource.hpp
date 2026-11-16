@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhOpticalFlow.hpp"
-#include "PhOpticalFlowProvider.hpp"
-#include "PhProcessorResource.hpp"
-#include "PhRef.hpp"
+#include "core/PhRef.hpp"
+#include "cv/PhOpticalFlow.hpp"
+#include "cv/PhOpticalFlowProvider.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/device/PhProcessorResource.hpp"
+
 #include <memory>
 #include <string>
 

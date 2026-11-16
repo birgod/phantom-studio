@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PhPreviewProvider.hpp"
+#include "asset/preview/PhPreviewProvider.hpp"
 
 // Thumbnails for container subresources — synthetic assets whose id is
 // "<containerId>#<localId>" (mesh:/mat:/tex: fragments of a 3D scene

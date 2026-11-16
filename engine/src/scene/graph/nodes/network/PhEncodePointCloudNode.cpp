@@ -1,8 +1,10 @@
-#include "PhEncodePointCloudNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhPointCloud.hpp"
-#include "PhReflection.hpp"
-#include "PhSensorRecording.hpp"
+#include "scene/graph/nodes/network/PhEncodePointCloudNode.hpp"
+
+#include "core/PhPointCloud.hpp"
+#include "device/sensor/PhSensorRecording.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>

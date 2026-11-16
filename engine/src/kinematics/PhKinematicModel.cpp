@@ -1,5 +1,7 @@
-#include "PhKinematicModel.hpp"
-#include "PhReflection.hpp"
+#include "kinematics/PhKinematicModel.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -51,9 +53,9 @@ PhVector3d phLimitBallTurn(const PhVector3d &turn, double swing, double twist,
                                         : turn;
   const Eigen::Vector3d a = axis.toEigen().normalized();
   const Eigen::Quaterniond q =
-      angle > 1e-12 ? Eigen::Quaterniond(
-                          Eigen::AngleAxisd(angle, turn.toEigen() / angle))
-                    : Eigen::Quaterniond::Identity();
+      angle > 1e-12
+          ? Eigen::Quaterniond(Eigen::AngleAxisd(angle, turn.toEigen() / angle))
+          : Eigen::Quaterniond::Identity();
   // q = swing * twist: the twist about the axis first, then the swing.
   const double along = q.vec().dot(a);
   double twistAngle = 2.0 * std::atan2(along, q.w());
@@ -64,8 +66,8 @@ PhVector3d phLimitBallTurn(const PhVector3d &turn, double swing, double twist,
     swung.coeffs() = -swung.coeffs();
   double swingAngle = 2.0 * std::atan2(swung.vec().norm(), swung.w());
   if (swing > 0.0 && swingAngle > swing && swung.vec().norm() > 1e-12) {
-    swung = Eigen::Quaterniond(
-        Eigen::AngleAxisd(swing, swung.vec().normalized()));
+    swung =
+        Eigen::Quaterniond(Eigen::AngleAxisd(swing, swung.vec().normalized()));
     swingAngle = swing;
   }
   twistAngle = std::clamp(twistAngle, -twist, twist);
@@ -75,8 +77,9 @@ PhVector3d phLimitBallTurn(const PhVector3d &turn, double swing, double twist,
     out.coeffs() = -out.coeffs();
   const double s = out.vec().norm();
   return PhVector3d(Eigen::Vector3d(
-      s > 1e-12 ? Eigen::Vector3d(out.vec() * (2.0 * std::atan2(s, out.w()) / s))
-                : Eigen::Vector3d(out.vec() * 2.0)));
+      s > 1e-12
+          ? Eigen::Vector3d(out.vec() * (2.0 * std::atan2(s, out.w()) / s))
+          : Eigen::Vector3d(out.vec() * 2.0)));
 }
 
 double PhKinematicJoint::clamp(double coordinate) const {
@@ -234,8 +237,7 @@ bool PhKinematicModel::operator==(const PhKinematicModel &other) const {
                samePose(a.origin, b.origin) &&
                a.axis.toEigen() == b.axis.toEigen() &&
                a.anchor.toEigen() == b.anchor.toEigen() && a.lower == b.lower &&
-               a.upper == b.upper && a.twist == b.twist &&
-               a.weight == b.weight;
+               a.upper == b.upper && a.twist == b.twist && a.weight == b.weight;
       });
 }
 

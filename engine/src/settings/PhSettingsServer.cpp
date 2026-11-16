@@ -1,15 +1,17 @@
-#include "PhSettingsServer.hpp"
-#include "PhArchive.hpp"
-#include "PhAtomicFile.hpp"
-#include "PhBaseClassInfo.hpp"
-#include "PhFile.hpp"
-#include "PhFilePath.hpp"
-#include "PhLog.hpp"
-#include "PhPropertyInfo.hpp"
-#include "PhReflection.hpp"
-#include "PhReflectionArchive.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhVariant.hpp"
+#include "settings/PhSettingsServer.hpp"
+
+#include "core/PhLog.hpp"
+#include "os/PhAtomicFile.hpp"
+#include "os/PhFile.hpp"
+#include "os/PhFilePath.hpp"
+#include "reflection/PhBaseClassInfo.hpp"
+#include "reflection/PhPropertyInfo.hpp"
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhVariant.hpp"
+#include "serialization/PhArchive.hpp"
+#include "serialization/PhReflectionArchive.hpp"
+
 #include <map>
 #include <string>
 #include <utility>

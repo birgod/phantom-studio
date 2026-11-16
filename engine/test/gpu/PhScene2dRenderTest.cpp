@@ -1,16 +1,18 @@
-#include <PhCameraComponent2d.hpp>
 #include <PhEngine.hpp>
-#include <PhGpuServer.hpp>
-#include <PhImage.hpp>
-#include <PhImageTextureResource.hpp>
-#include <PhNode2d.hpp>
-#include <PhScene2d.hpp>
-#include <PhScene2dRenderer.hpp>
-#include <PhSpriteComponent2d.hpp>
+#include <core/PhImage.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
+#include <scene/2d/PhNode2d.hpp>
+#include <scene/2d/PhScene2d.hpp>
+#include <scene/2d/PhScene2dRenderer.hpp>
+#include <scene/2d/components/PhCameraComponent2d.hpp>
+#include <scene/2d/components/PhSpriteComponent2d.hpp>
+
 #include <algorithm>
 #include <cmath>
-#include <gtest/gtest.h>
 #include <memory>
+
+#include <gtest/gtest.h>
 
 // A 2D scene seen through a camera, drawn for real and read back: sprites
 // land where the camera's pixels say, in sorting order, and what is picked is

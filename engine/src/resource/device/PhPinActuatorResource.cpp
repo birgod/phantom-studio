@@ -1,7 +1,9 @@
-#include "PhPinActuatorResource.hpp"
-#include "PhLog.hpp"
-#include "PhPinAccess.hpp"
-#include "PhReflection.hpp"
+#include "resource/device/PhPinActuatorResource.hpp"
+
+#include "core/PhLog.hpp"
+#include "device/pin/PhPinAccess.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <mutex>
 #include <numbers>

@@ -1,7 +1,8 @@
-#include "PhPhysicsWorldComponent3d.hpp"
+#include "scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp"
+
 #include "PhEngine.hpp"
-#include "PhPhysicsServer.hpp"
-#include "PhReflection.hpp"
+#include "physics/PhPhysicsServer.hpp"
+#include "reflection/PhReflection.hpp"
 
 struct PhPhysicsWorldComponent3d::Impl {
   PhVector3f gravity{0.0f, -9.80665f, 0.0f};

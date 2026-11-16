@@ -1,6 +1,8 @@
-#include "PhRigidBodyComponent2d.hpp"
-#include "PhNode2d.hpp"
-#include "PhReflection.hpp"
+#include "scene/2d/components/PhRigidBodyComponent2d.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/2d/PhNode2d.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>

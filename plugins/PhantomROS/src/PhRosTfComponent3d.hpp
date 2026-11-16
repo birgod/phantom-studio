@@ -1,8 +1,9 @@
 #pragma once
 
-#include <PhComponent3d.hpp>
-#include <PhDiagnostic.hpp>
-#include <PhMatrix.hpp>
+#include <core/PhDiagnostic.hpp>
+#include <math/PhMatrix.hpp>
+#include <scene/3d/PhComponent3d.hpp>
+
 #include <memory>
 #include <string>
 

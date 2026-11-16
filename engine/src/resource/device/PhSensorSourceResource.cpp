@@ -1,8 +1,10 @@
-#include "PhSensorSourceResource.hpp"
-#include "PhLog.hpp"
-#include "PhMeta.hpp"
-#include "PhReflection.hpp"
-#include "PhTypeInfo.hpp"
+#include "resource/device/PhSensorSourceResource.hpp"
+
+#include "core/PhLog.hpp"
+#include "reflection/PhMeta.hpp"
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeInfo.hpp"
+
 #include <atomic>
 #include <cctype>
 #include <condition_variable>

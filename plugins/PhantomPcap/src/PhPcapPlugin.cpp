@@ -1,8 +1,9 @@
 #include "PhPcapPlugin.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhPcapDeviceList.hpp"
 #include "PhPcapPlayer.hpp"
 #include "PhPcapRecorder.hpp"
-#include <PhReflection.hpp>
 
 bool PhPcapPlugin::initialize() {
   if (_initialized)

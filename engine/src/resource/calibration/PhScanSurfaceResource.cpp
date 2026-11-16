@@ -1,10 +1,12 @@
-#include "PhScanSurfaceResource.hpp"
-#include "PhCameraPairCalibratorResource.hpp"
-#include "PhMesh3d.hpp"
-#include "PhProjectorCalibratorResource.hpp"
-#include "PhReflection.hpp"
-#include "PhScanReconstruction.hpp"
-#include "PhStructuredLightResource.hpp"
+#include "resource/calibration/PhScanSurfaceResource.hpp"
+
+#include "calibration/PhScanReconstruction.hpp"
+#include "core/PhMesh3d.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/calibration/PhCameraPairCalibratorResource.hpp"
+#include "resource/calibration/PhProjectorCalibratorResource.hpp"
+#include "resource/calibration/PhStructuredLightResource.hpp"
+
 #include <algorithm>
 #include <format>
 #include <mutex>

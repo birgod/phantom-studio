@@ -1,5 +1,6 @@
-#include "PhSceneSettings.hpp"
-#include "PhReflection.hpp"
+#include "scene/PhSceneSettings.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PH_REGISTRATION {
   PhType<PhSceneSettings>("SceneSettings")

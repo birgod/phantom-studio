@@ -1,7 +1,9 @@
-#include "PhTrackingZoneResource.hpp"
-#include "PhImage.hpp"
-#include "PhPaintMaskResource.hpp"
-#include "PhReflection.hpp"
+#include "resource/cv/PhTrackingZoneResource.hpp"
+
+#include "core/PhImage.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/texture/PhPaintMaskResource.hpp"
+
 #include <algorithm>
 #include <mutex>
 

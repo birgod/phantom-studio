@@ -1,11 +1,12 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhCalibration.hpp"
-#include "PhCameraIntrinsics.hpp"
-#include "PhMatrix.hpp"
-#include "PhRef.hpp"
-#include "PhWorkflowResource.hpp"
+#include "calibration/PhCalibration.hpp"
+#include "core/PhRef.hpp"
+#include "math/PhCameraIntrinsics.hpp"
+#include "math/PhMatrix.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/workflow/PhWorkflowResource.hpp"
+
 #include <functional>
 #include <memory>
 #include <string>

@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhArchive.hpp"
-#include "PhReflectionArchive.hpp"
+#include "reflection/PhApi.hpp"
+#include "serialization/PhArchive.hpp"
+#include "serialization/PhReflectionArchive.hpp"
+
 #include <memory>
 #include <string>
 

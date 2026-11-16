@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhBoxTrackingProvider.hpp>
+#include <cv/PhBoxTrackingProvider.hpp>
+
 #include <memory>
 
 inline constexpr const char *kPhCvBoxProvider = "opencv";

@@ -1,8 +1,11 @@
-#include "PhKnowledgeBase.hpp"
-#include "PhEmbedder.hpp"
-#include <gtest/gtest.h>
+#include "ai/PhKnowledgeBase.hpp"
+
+#include "ai/PhEmbedder.hpp"
+
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

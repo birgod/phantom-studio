@@ -1,8 +1,9 @@
-#include "PhTimecodeChase.hpp"
-#include "PhAudioServer.hpp"
+#include "scene/PhTimecodeChase.hpp"
+
 #include "PhEngine.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhSensorSourceResource.hpp"
+#include "audio/device/PhAudioServer.hpp"
+#include "core/PhFrameStamp.hpp"
+#include "resource/device/PhSensorSourceResource.hpp"
 
 std::optional<PhTimelinePlayer::Chase>
 phTimecodeChase(PhSensorSourceResource *device, const std::string &offset) {

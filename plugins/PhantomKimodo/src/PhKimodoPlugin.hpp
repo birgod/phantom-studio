@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
 
 // PhantomKimodo: text to motion with NVIDIA's Kimodo, run here on GGML (CPU or
 // Vulkan) through kimodo.cpp. Brings the Generate Motion node and the Kimodo

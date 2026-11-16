@@ -1,13 +1,16 @@
-#include "PhDisplayClock.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhThread.hpp"
-#include <SDL3/SDL.h>
+#include "output/PhDisplayClock.hpp"
+
+#include "core/PhFrameStamp.hpp"
+#include "os/PhThread.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <map>
 #include <mutex>
 #include <stop_token>
 #include <thread>
+
+#include <SDL3/SDL.h>
 
 #if defined(_WIN32)
 // clang-format off: windows.h goes first
@@ -16,7 +19,8 @@
 #include <wrl/client.h>
 // clang-format on
 #elif defined(__linux__)
-#include "PhDrmVBlank.hpp"
+#include "output/PhDrmVBlank.hpp"
+
 #include <string>
 #elif defined(__APPLE__) && defined(__OBJC__)
 // Display links are AppKit's, which is spoken in Objective-C: on macOS this
@@ -373,12 +377,12 @@ std::jthread watchScreen(NSScreen *screen, PhDisplayClock &clock) {
     @autoreleasepool {
       // A link calls on the run loop of the thread it is added from: this
       // one's, which nothing else holds up.
-      [link addToRunLoop:NSRunLoop.currentRunLoop
-                 forMode:NSDefaultRunLoopMode];
+      [link addToRunLoop:NSRunLoop.currentRunLoop forMode:NSDefaultRunLoopMode];
       // Asked to stop, the run loop is told to return rather than left to
       // find out: whoever closes an output waits for this thread.
       const CFRunLoopRef runLoop = CFRunLoopGetCurrent();
-      const std::stop_callback wake(stop, [runLoop] { CFRunLoopStop(runLoop); });
+      const std::stop_callback wake(stop,
+                                    [runLoop] { CFRunLoopStop(runLoop); });
       while (!stop.stop_requested()) {
         @autoreleasepool {
           // Gives up every so often all the same, should it have been told

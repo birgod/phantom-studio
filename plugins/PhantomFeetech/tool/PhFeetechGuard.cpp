@@ -13,6 +13,7 @@
 // nothing to go wrong but this.
 
 #include "PhStsBus.hpp"
+
 #include <charconv>
 #include <chrono>
 #include <string>
@@ -24,6 +25,7 @@
 #include <windows.h>
 #else
 #include <csignal>
+
 #include <unistd.h>
 #endif
 
@@ -45,8 +47,7 @@ bool number(const std::string &text, unsigned long &value) {
 
 void waitForEndOf(unsigned long process) {
 #if defined(_WIN32)
-  HANDLE handle =
-      OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(process));
+  HANDLE handle = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(process));
   if (!handle)
     return; // gone already
   WaitForSingleObject(handle, INFINITE);

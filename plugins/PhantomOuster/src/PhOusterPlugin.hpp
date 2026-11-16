@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
 
 // Ouster LiDARs as sensor devices (PhOusterLidarResource).
 class PhOusterPlugin : public PhPlugin, public PhObject {

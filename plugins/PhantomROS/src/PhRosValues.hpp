@@ -1,7 +1,8 @@
 #pragma once
 
+#include <reflection/PhVariant.hpp>
 #include "PhRosBackend.hpp"
-#include <PhVariant.hpp>
+
 #include <string>
 
 // A message's values (PhRosValue) and what a graph carries: JSON text for a

@@ -1,18 +1,21 @@
 #include "PhLlamaProvider.hpp"
+
+#include <ai/PhAiTypes.hpp>
+#include <core/PhLog.hpp>
+#include <resource/ai/PhAiModelResource.hpp>
+#include <settings/PhSettingsServer.hpp>
 #include "PhLlamaSettings.hpp"
-#include <PhAiModelResource.hpp>
-#include <PhAiTypes.hpp>
-#include <PhLog.hpp>
-#include <PhSettingsServer.hpp>
+
 #include <algorithm>
-#include <chat.h>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
-#include <llama.h>
 #include <mutex>
 #include <string>
 #include <vector>
+
+#include <chat.h>
+#include <llama.h>
 
 namespace {
 

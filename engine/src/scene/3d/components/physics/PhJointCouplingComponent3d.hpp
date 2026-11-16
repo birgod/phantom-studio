@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhComponent3d.hpp"
-#include "PhRef.hpp"
+#include "core/PhRef.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/3d/PhComponent3d.hpp"
+
 #include <array>
 #include <memory>
 
@@ -11,10 +12,11 @@ class PhPhysicsSettingsResource;
 
 // A bilateral equality coupling two joint coordinates by a polynomial:
 // qpos[jointA] = polycoef(qpos[jointB]) -- A follows B, as MuJoCo's joint1
-// follows joint2 and every backend reads it. It expresses a parallel linkage or a
-// mechanical gearing between degrees of freedom -- MuJoCo's <equality><joint>.
-// With no second joint it constrains the first alone to the constant term.
-// Lives on the model root, like a tendon, since it is not owned by one body.
+// follows joint2 and every backend reads it. It expresses a parallel linkage or
+// a mechanical gearing between degrees of freedom -- MuJoCo's
+// <equality><joint>. With no second joint it constrains the first alone to the
+// constant term. Lives on the model root, like a tendon, since it is not owned
+// by one body.
 class PH_API PhJointCouplingComponent3d : public PhComponent3d {
 private:
   struct Impl;

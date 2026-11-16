@@ -1,8 +1,9 @@
 #include "PhDlibPlugin.hpp"
-#include "PhDlibFaces.hpp"
+
 #include <PhEngine.hpp>
-#include <PhFaceServer.hpp>
-#include <PhReflection.hpp>
+#include <cv/PhFaceServer.hpp>
+#include <reflection/PhReflection.hpp>
+#include "PhDlibFaces.hpp"
 
 bool PhDlibPlugin::initialize() {
   if (_initialized)

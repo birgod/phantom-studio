@@ -1,9 +1,10 @@
-#include "PhImageToBase64Node.hpp"
-#include "PhBase64.hpp"
-#include "PhByteArray.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/image/PhImageToBase64Node.hpp"
+
+#include "core/PhBase64.hpp"
+#include "core/PhByteArray.hpp"
+#include "core/PhImage.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 namespace {
 const char *extFor(PhImageToBase64Node::Format f) {

@@ -1,13 +1,14 @@
-#include "PhConsoleModel.hpp"
+#include "console/PhConsoleModel.hpp"
 
-#include <PhConsoleServer.hpp>
-#include <PhConsoleSession.hpp>
-#include <PhContainerInfo.hpp>
 #include <PhEngine.hpp>
-#include <PhScriptingServer.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
-#include <PhVariant.hpp>
+#include <reflection/PhContainerInfo.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <reflection/PhVariant.hpp>
+#include <scripting/PhConsoleServer.hpp>
+#include <scripting/PhConsoleSession.hpp>
+#include <scripting/PhScriptingServer.hpp>
+
 #include <QVariantMap>
 #include <map>
 #include <sstream>

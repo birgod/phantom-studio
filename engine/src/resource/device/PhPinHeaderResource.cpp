@@ -1,7 +1,9 @@
-#include "PhPinHeaderResource.hpp"
-#include "PhPinAccess.hpp"
-#include "PhPinHandles.hpp"
-#include "PhReflection.hpp"
+#include "resource/device/PhPinHeaderResource.hpp"
+
+#include "device/pin/PhPinAccess.hpp"
+#include "device/pin/PhPinHandles.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <map>
 #include <mutex>
 #include <utility>

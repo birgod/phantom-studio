@@ -1,14 +1,17 @@
-#include "PhPwmWriteNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhPinAccess.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/device/PhPwmWriteNode.hpp"
+
+#include "device/pin/PhPinAccess.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 
 struct PhPwmWriteNode::Impl {
   int pin = -1;
   int frequencyHz = 1000;
 
-  std::shared_ptr<PhPinAccess> access; // claimed at start, held so release matches
+  std::shared_ptr<PhPinAccess>
+      access; // claimed at start, held so release matches
   int acquiredPin = -1;
 };
 

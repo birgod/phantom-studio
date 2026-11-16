@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhSerial.hpp"
-#include "PhSubsystem.hpp"
+#include "core/PhSubsystem.hpp"
+#include "reflection/PhApi.hpp"
+#include "serial/PhSerial.hpp"
+
 #include <cstdint>
 #include <functional>
 #include <memory>

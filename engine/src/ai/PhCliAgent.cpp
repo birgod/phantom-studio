@@ -1,9 +1,11 @@
-#include "PhCliAgent.hpp"
-#include "PhChatModel.hpp"
+#include "ai/PhCliAgent.hpp"
+
 #include "PhEngine.hpp"
-#include "PhProcess.hpp"
-#include "PhRandom.hpp"
-#include "PhToolCatalog.hpp"
+#include "ai/PhChatModel.hpp"
+#include "ai/PhToolCatalog.hpp"
+#include "math/PhRandom.hpp"
+#include "os/PhProcess.hpp"
+
 #include <algorithm>
 #include <filesystem>
 

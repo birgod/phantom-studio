@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PhPreviewProvider.hpp"
+#include "asset/preview/PhPreviewProvider.hpp"
 
 // Thumbnails for media textures (PhMediaTextureResource): follow the texture's
 // source ref to a movie file and decode a poster frame — no playback is

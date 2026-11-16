@@ -1,5 +1,7 @@
-#include "PhStillCamera.hpp"
-#include "PhReflection.hpp"
+#include "device/stillcamera/PhStillCamera.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <cmath>
 #include <cstdlib>
 #include <format>

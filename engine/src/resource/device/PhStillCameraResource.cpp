@@ -1,8 +1,10 @@
-#include "PhStillCameraResource.hpp"
-#include "PhFilePath.hpp"
-#include "PhImage.hpp"
-#include "PhLog.hpp"
-#include "PhReflection.hpp"
+#include "resource/device/PhStillCameraResource.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhLog.hpp"
+#include "os/PhFilePath.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>

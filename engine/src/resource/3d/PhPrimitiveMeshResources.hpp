@@ -1,13 +1,14 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhPrimitiveMesh3dResource.hpp"
-#include "PhVector.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/3d/PhPrimitiveMesh3dResource.hpp"
 
 // Concrete parametric primitives. Each exposes only its own shape parameters as
 // reflected properties and builds geometry via PhPrimitiveMesh3d. The type is
-// the shape (no shape enum), so adding a primitive is a new self-contained type.
-// A PhMeshComponent3d references any of these as an ordinary PhMesh3dResource.
+// the shape (no shape enum), so adding a primitive is a new self-contained
+// type. A PhMeshComponent3d references any of these as an ordinary
+// PhMesh3dResource.
 
 class PH_API PhBoxMesh3dResource : public PhPrimitiveMesh3dResource {
   PhVector3f _size{1.0f, 1.0f, 1.0f};

@@ -1,21 +1,23 @@
-#include "PhAnimationClipResource.hpp"
-#include "PhAnimationPlayer.hpp"
-#include "PhFootPlacementComponent3d.hpp"
-#include "PhHumanoid3d.hpp"
-#include "PhMesh3dResource.hpp"
-#include "PhMeshComponent3d.hpp"
-#include "PhNode3d.hpp"
-#include "PhPoseOverride3d.hpp"
-#include "PhPrimitiveMesh3d.hpp"
-#include "PhScene3d.hpp"
-#include "PhScene3dArchive.hpp"
-#include "PhSceneContainer3dResource.hpp"
-#include <Eigen/Geometry>
+#include "animation/PhAnimationPlayer.hpp"
+#include "core/PhPrimitiveMesh3d.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
+#include "resource/3d/PhSceneContainer3dResource.hpp"
+#include "resource/animation/PhAnimationClipResource.hpp"
+#include "scene/3d/PhHumanoid3d.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhPoseOverride3d.hpp"
+#include "scene/3d/PhScene3d.hpp"
+#include "scene/3d/PhScene3dArchive.hpp"
+#include "scene/3d/components/PhFootPlacementComponent3d.hpp"
+#include "scene/3d/components/PhMeshComponent3d.hpp"
+
 #include <cstdlib>
-#include <gtest/gtest.h>
 #include <map>
 #include <numbers>
 #include <string>
+
+#include <Eigen/Geometry>
+#include <gtest/gtest.h>
 
 namespace {
 

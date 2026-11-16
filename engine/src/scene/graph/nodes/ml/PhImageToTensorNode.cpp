@@ -1,8 +1,9 @@
-#include "PhImageToTensorNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhReflection.hpp"
-#include "PhTensorOps.hpp"
+#include "scene/graph/nodes/ml/PhImageToTensorNode.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhTensorOps.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhImageToTensorNode::Impl {
   int channels = 3;

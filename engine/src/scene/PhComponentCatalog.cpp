@@ -1,9 +1,11 @@
-#include "PhComponentCatalog.hpp"
-#include "PhBaseClassInfo.hpp"
-#include "PhMeta.hpp"
-#include "PhPropertyInfo.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
+#include "scene/PhComponentCatalog.hpp"
+
+#include "reflection/PhBaseClassInfo.hpp"
+#include "reflection/PhMeta.hpp"
+#include "reflection/PhPropertyInfo.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+
 #include <algorithm>
 #include <memory>
 

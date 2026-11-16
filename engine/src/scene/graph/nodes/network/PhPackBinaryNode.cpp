@@ -1,9 +1,11 @@
-#include "PhPackBinaryNode.hpp"
-#include "PhBinaryFormat.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
-#include "PhTensor.hpp"
-#include "PhTrackedObjects.hpp"
+#include "scene/graph/nodes/network/PhPackBinaryNode.hpp"
+
+#include "core/PhTensor.hpp"
+#include "device/sensor/PhTrackedObjects.hpp"
+#include "network/PhBinaryFormat.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <array>
 #include <charconv>
 #include <cstring>

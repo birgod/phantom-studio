@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhBaseClassInfo.hpp"
-#include "PhTypeChain.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
+#include "reflection/PhApi.hpp"
+#include "reflection/PhBaseClassInfo.hpp"
+#include "reflection/PhTypeChain.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+
 #include <memory>
 #include <string>
 #include <vector>

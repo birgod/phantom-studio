@@ -1,10 +1,12 @@
-#include "PhTextLayerComponent.hpp"
-#include "PhComponentRules.hpp"
-#include "PhFontResource.hpp"
-#include "PhLayer.hpp"
-#include "PhReflection.hpp"
-#include "PhShape2d.hpp"
-#include "PhTextMaterial2d.hpp"
+#include "scene/composite/components/PhTextLayerComponent.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "render/PhShape2d.hpp"
+#include "render/PhTextMaterial2d.hpp"
+#include "resource/font/PhFontResource.hpp"
+#include "scene/PhComponentRules.hpp"
+#include "scene/composite/PhLayer.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>

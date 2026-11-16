@@ -1,5 +1,6 @@
 #include "PhLlamaSettings.hpp"
-#include <PhReflection.hpp>
+
+#include <reflection/PhReflection.hpp>
 
 PH_REGISTRATION {
   PhType<PhLlamaSettings>("LlamaSettings")

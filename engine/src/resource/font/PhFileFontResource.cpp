@@ -1,6 +1,7 @@
-#include "PhFileFontResource.hpp"
-#include "PhFilePath.hpp"
-#include "PhReflection.hpp"
+#include "resource/font/PhFileFontResource.hpp"
+
+#include "os/PhFilePath.hpp"
+#include "reflection/PhReflection.hpp"
 
 void PhFileFontResource::setSourcePath(const std::string &path) {
   const std::string shortened = PhFilePath::shorten(path);

@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
 
 // ROS 2 inside Phantom Studio: composable nodes run in this process and their
 // topics arrive as sensors (PhRosDeviceResource). ROS itself starts on first

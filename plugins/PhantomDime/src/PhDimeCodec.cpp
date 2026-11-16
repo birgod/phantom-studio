@@ -1,7 +1,9 @@
 #include "PhDimeCodec.hpp"
-#include <PhFilePath.hpp>
-#include <PhLog.hpp>
-#include <PhReflection.hpp>
+
+#include <core/PhLog.hpp>
+#include <os/PhFilePath.hpp>
+#include <reflection/PhReflection.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -49,11 +51,27 @@ constexpr int ByLayer = 256;
 constexpr int White = 7;
 
 // Metres per unit for $INSUNITS 0..20. Unitless (0) is left to the caller.
-constexpr std::array<double, 21> InsUnitsToMetres = {
-    0.0,      0.0254, 0.3048, 1609.344, 0.001,    0.01,  1.0,
-    1000.0,   2.54e-8, 2.54e-5, 0.9144,  1e-10,    1e-9,  1e-6,
-    0.1,      10.0,   100.0,  1e9,      1.495978707e11,
-    9.4607304725808e15, 3.0856775814913673e16};
+constexpr std::array<double, 21> InsUnitsToMetres = {0.0,
+                                                     0.0254,
+                                                     0.3048,
+                                                     1609.344,
+                                                     0.001,
+                                                     0.01,
+                                                     1.0,
+                                                     1000.0,
+                                                     2.54e-8,
+                                                     2.54e-5,
+                                                     0.9144,
+                                                     1e-10,
+                                                     1e-9,
+                                                     1e-6,
+                                                     0.1,
+                                                     10.0,
+                                                     100.0,
+                                                     1e9,
+                                                     1.495978707e11,
+                                                     9.4607304725808e15,
+                                                     3.0856775814913673e16};
 
 // A drawing with no declared unit is almost always millimetres.
 constexpr double DefaultUnitScale = 0.001;
@@ -230,7 +248,7 @@ bool PhDimeCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
     return false;
   }
   const std::unique_ptr<std::FILE, int (*)(std::FILE *)> closer(file,
-                                                               std::fclose);
+                                                                std::fclose);
 
   dimeInput input;
   dimeModel model;
@@ -306,10 +324,10 @@ bool PhDimeCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
       Ph3dDecodeVertex vertex;
       // DXF is Z-up; the engine is Y-up. The drawing plane lies on the ground,
       // read the right way round from the Top view after ph3dMirrorDepth.
-      vertex.position = PhVector3f(
-          static_cast<float>((point.position.x - cx) * unitScale),
-          static_cast<float>((point.position.z - cz) * unitScale),
-          static_cast<float>(-(point.position.y - cy) * unitScale));
+      vertex.position =
+          PhVector3f(static_cast<float>((point.position.x - cx) * unitScale),
+                     static_cast<float>((point.position.z - cz) * unitScale),
+                     static_cast<float>(-(point.position.y - cy) * unitScale));
       vertex.normal = PhVector3f::Zero();
       vertex.color = aciToColor(point.color);
       vertex.texCoord = PhVector2f::Zero();

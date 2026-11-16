@@ -1,14 +1,16 @@
 // Parameters that move without a rebuild, and placing a source among speakers.
 
-#include <PhAudioParameters.hpp>
-#include <PhAudioSpatializer.hpp>
+#include <audio/dsp/PhAudioParameters.hpp>
+#include <audio/dsp/PhAudioSpatializer.hpp>
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>
-#include <gtest/gtest.h>
 #include <numbers>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

@@ -1,7 +1,8 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
+
 #include <memory>
 
 // PhantomWhisper: whisper.cpp on this machine, as graph nodes -- the Whisper

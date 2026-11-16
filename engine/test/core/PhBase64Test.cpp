@@ -1,6 +1,8 @@
-#include "PhBase64.hpp"
-#include <gtest/gtest.h>
+#include "core/PhBase64.hpp"
+
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 std::string enc(const std::string &s) {

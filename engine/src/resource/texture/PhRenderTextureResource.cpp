@@ -1,13 +1,15 @@
-#include "PhRenderTextureResource.hpp"
+#include "resource/texture/PhRenderTextureResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuServer.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhImage.hpp"
-#include "PhLensWarp.hpp"
-#include "PhPostProcessChain.hpp"
-#include "PhReflection.hpp"
+#include "core/PhImage.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "reflection/PhReflection.hpp"
+#include "render/PhLensWarp.hpp"
+#include "render/PhPostProcessChain.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <cmath>

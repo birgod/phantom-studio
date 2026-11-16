@@ -1,4 +1,5 @@
-#include "PhObjectRegistry.hpp"
+#include "core/PhObjectRegistry.hpp"
+
 #include <mutex>
 #include <unordered_map>
 

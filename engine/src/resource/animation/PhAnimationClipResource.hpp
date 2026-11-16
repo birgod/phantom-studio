@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhAnimationClip.hpp"
-#include "PhApi.hpp"
-#include "PhResource.hpp"
+#include "animation/PhAnimationClip.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/PhResource.hpp"
+
 #include <string>
 
 // Asset wrapper for a reusable animation clip. Holds a PhAnimationClip (the

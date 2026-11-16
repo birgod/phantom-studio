@@ -1,7 +1,9 @@
-#include "PhAiServer.hpp"
-#include "PhAiProvider.hpp"
-#include "PhProvided.hpp"
-#include "PhReflection.hpp"
+#include "ai/PhAiServer.hpp"
+
+#include "ai/PhAiProvider.hpp"
+#include "core/PhProvided.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <mutex>
 #include <thread>

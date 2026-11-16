@@ -1,7 +1,9 @@
-#include "PhBoxTracking.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
+#include "cv/PhBoxTracking.hpp"
+
+#include "core/PhFrameStamp.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+
 #include <algorithm>
 #include <cmath>
 

@@ -1,7 +1,8 @@
 #pragma once
 
-#include <PhCommand.hpp>
-#include <PhRef.hpp>
+#include <command/PhCommand.hpp>
+#include <core/PhRef.hpp>
+
 #include <memory>
 #include <string>
 
@@ -16,8 +17,8 @@ class PhUrdfImportCommand : public PhCommand {
   PhRef<PhNode3d> _parentRef;
   std::string _path;
   bool _fixedBase;
-  std::unique_ptr<PhNode3d> _node; // non-null when the command owns the robot
-  PhRef<PhNode3d> _nodeRef;        // valid while the robot is alive
+  std::unique_ptr<PhNode3d> _node;  // non-null when the command owns the robot
+  PhRef<PhNode3d> _nodeRef;         // valid while the robot is alive
   std::unique_ptr<PhNode3d> _world; // the world it added, while undone
   PhRef<PhNode3d> _worldRef;
 

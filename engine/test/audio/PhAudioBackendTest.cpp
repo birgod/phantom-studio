@@ -4,28 +4,30 @@
 // decides when a callback happens and can read back exactly what the mixer
 // wrote. Every assertion here would otherwise need hardware and a wait.
 
+#include <audio/device/PhAudioBus.hpp>
+#include <audio/device/PhAudioMixSettings.hpp>
+#include <audio/device/PhAudioOutputLink.hpp>
+#include <audio/device/PhAudioServer.hpp>
+#include <audio/device/PhAudioSettings.hpp>
+#include <audio/device/PhAudioSource.hpp>
+#include <audio/device/PhMiniaudioBackend.hpp>
+#include <audio/device/PhNullAudioBackend.hpp>
+#include <audio/dsp/PhAudioChain.hpp>
+#include <audio/dsp/PhAudioClockBridge.hpp>
+#include <audio/dsp/PhAudioProcessor.hpp>
+#include <settings/PhSettingsServer.hpp>
 #include "PhFakeAudioBackend.hpp"
-#include <PhAudioBus.hpp>
-#include <PhAudioChain.hpp>
-#include <PhAudioClockBridge.hpp>
-#include <PhAudioMixSettings.hpp>
-#include <PhAudioOutputLink.hpp>
-#include <PhAudioProcessor.hpp>
-#include <PhAudioServer.hpp>
-#include <PhAudioSettings.hpp>
-#include <PhAudioSource.hpp>
-#include <PhMiniaudioBackend.hpp>
-#include <PhNullAudioBackend.hpp>
-#include <PhSettingsServer.hpp>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
-#include <gtest/gtest.h>
 #include <memory>
 #include <string>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

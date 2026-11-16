@@ -1,10 +1,12 @@
-#include "PhMediaPreviewProvider.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
-#include "PhMediaDecoder.hpp"
-#include "PhMovieResource.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
+#include "asset/preview/PhMediaPreviewProvider.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "media/PhMediaDecoder.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "resource/media/PhMovieResource.hpp"
+
 #include <algorithm>
 
 std::shared_ptr<PhImage>

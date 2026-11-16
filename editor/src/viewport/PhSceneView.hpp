@@ -1,14 +1,15 @@
 #pragma once
 
-#include "PhEditorApi.hpp"
-#include "PhSelectionModel.hpp"
-#include "PhSharedFrameSurface.hpp"
-#include <PhCursor.hpp>
-#include <PhDropServer.hpp>
-#include <PhInputServer.hpp>
-#include <PhObjectPreset.hpp>
-#include <PhScene.hpp>
-#include <PhSceneRuntime.hpp>
+#include "common/PhEditorApi.hpp"
+#include "common/PhSelectionModel.hpp"
+#include "viewport/PhSharedFrameSurface.hpp"
+#include <input/PhInputServer.hpp>
+#include <os/PhCursor.hpp>
+#include <scene/PhDropServer.hpp>
+#include <scene/PhObjectPreset.hpp>
+#include <scene/PhScene.hpp>
+#include <scene/PhSceneRuntime.hpp>
+
 #include <QPointF>
 #include <QQuickItem>
 #include <QRectF>

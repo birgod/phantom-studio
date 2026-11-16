@@ -1,7 +1,9 @@
-#include "PhColorAdjustMaterial2d.hpp"
-#include "PhColorLutResource.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhTextureResource.hpp"
+#include "render/PhColorAdjustMaterial2d.hpp"
+
+#include "gpu/PhGpuTexture.hpp"
+#include "resource/color/PhColorLutResource.hpp"
+#include "resource/texture/PhTextureResource.hpp"
+
 #include <cstring>
 
 namespace {

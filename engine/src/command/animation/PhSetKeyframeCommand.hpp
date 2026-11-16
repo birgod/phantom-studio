@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhAnimationClip.hpp"
-#include "PhApi.hpp"
-#include "PhCommand.hpp"
-#include "PhKeyframe.hpp"
-#include "PhRef.hpp"
+#include "animation/PhAnimationClip.hpp"
+#include "animation/PhKeyframe.hpp"
+#include "command/PhCommand.hpp"
+#include "core/PhRef.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <functional>
 #include <memory>
 #include <string>

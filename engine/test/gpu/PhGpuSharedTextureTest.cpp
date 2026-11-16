@@ -1,27 +1,29 @@
-#include <PhCameraComponent3d.hpp>
 #include <PhEngine.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuSampler.hpp>
-#include <PhGpuServer.hpp>
-#include <PhGpuSharedSwapchain.hpp>
-#include <PhGpuTexture.hpp>
-#include <PhImage.hpp>
-#include <PhNode3d.hpp>
-#include <PhPremultipliedBlit.hpp>
-#include <PhScene3d.hpp>
-#include <PhSceneRuntime.hpp>
+#include <core/PhImage.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuSampler.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuSharedSwapchain.hpp>
+#include <gpu/PhGpuTexture.hpp>
+#include <render/PhPremultipliedBlit.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/PhSceneRuntime.hpp>
+
 #include <chrono>
 #include <cstring>
-#include <gtest/gtest.h>
 #include <memory>
 #include <thread>
 #include <vector>
 
+#include <gtest/gtest.h>
+
 #if defined(_WIN32)
+#include <windows.h>
 #include <d3d12.h>
 #include <dxgi1_6.h>
-#include <windows.h>
 #include <wrl/client.h>
 #elif defined(PH_TEST_METAL)
 // Metal is spoken in Objective-C: on macOS this file is compiled as
@@ -437,11 +439,10 @@ public:
       // The storage mode is left as the descriptor has it, which is one a
       // texture in a surface can have on every device.
       descriptor.usage = MTLTextureUsageShaderRead;
-      shared->texture =
-          [_device newTextureWithDescriptor:descriptor
-                                  iosurface:CVPixelBufferGetIOSurface(
-                                                shared->buffer)
-                                      plane:0];
+      shared->texture = [_device
+          newTextureWithDescriptor:descriptor
+                         iosurface:CVPixelBufferGetIOSurface(shared->buffer)
+                             plane:0];
       if (!shared->texture)
         return nullptr;
       shared->external = {PhGpuExternalTexture::Kind::MetalPixelBuffer,
@@ -891,7 +892,8 @@ std::vector<uint8_t> bytesOf(const PhImage &image) {
 // A scene with nothing in it but a camera: every pixel is the clear colour.
 std::shared_ptr<PhScene3d> emptyScene(std::string &cameraId) {
   auto scene = std::make_shared<PhScene3d>();
-  auto *cameraNode = scene->getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+  auto *cameraNode =
+      scene->getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
   cameraNode->transform().setPosition({0.0f, 0.0f, 5.0f});
   cameraNode->transform().lookAt(PhVector3f::Zero());
   auto camera = std::make_shared<PhCameraComponent3d>();

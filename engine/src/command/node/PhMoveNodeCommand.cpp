@@ -1,8 +1,9 @@
-#include "PhMoveNodeCommand.hpp"
-#include "PhPropertyInfo.hpp"
-#include "PhReflection.hpp"
-#include "PhSceneNode.hpp"
-#include "PhTypeInfo.hpp"
+#include "command/node/PhMoveNodeCommand.hpp"
+
+#include "reflection/PhPropertyInfo.hpp"
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "scene/PhSceneNode.hpp"
 
 namespace {
 PhVariant getProp(PhSceneNode *n, std::string_view name) {

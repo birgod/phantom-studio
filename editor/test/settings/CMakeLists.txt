@@ -6,10 +6,6 @@ add_executable(PhOutputBindingModelTest
 target_link_libraries(PhOutputBindingModelTest PRIVATE
     PhEditor PhEngine Qt6::Core GTest::gtest GTest::gtest_main)
 
-target_include_directories(PhOutputBindingModelTest PRIVATE
-    ${CMAKE_SOURCE_DIR}/editor/src/settings
-    ${CMAKE_SOURCE_DIR}/editor/src/common)
-
 set_target_properties(PhOutputBindingModelTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
@@ -24,10 +20,6 @@ add_executable(PhSettingsModelTest
 # The settings window's own commits, against the engine's settings server.
 target_link_libraries(PhSettingsModelTest PRIVATE
     PhEditor PhEngine Qt6::Core GTest::gtest GTest::gtest_main)
-
-target_include_directories(PhSettingsModelTest PRIVATE
-    ${CMAKE_SOURCE_DIR}/editor/src/settings
-    ${CMAKE_SOURCE_DIR}/editor/src/property)
 
 set_target_properties(PhSettingsModelTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"

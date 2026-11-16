@@ -1,21 +1,23 @@
-#include "PhEndpoint.hpp"
-#include "PhGraphPort.hpp"
-#include "PhIpAddress.hpp"
-#include "PhNetworkServer.hpp"
-#include "PhPropertyInfo.hpp"
-#include "PhSocketPoller.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
-#include "PhUdpReceiveNode.hpp"
-#include "PhUdpSendNode.hpp"
-#include "PhUdpSocket.hpp"
-#include "PhVariant.hpp"
+#include "network/PhEndpoint.hpp"
+#include "network/PhIpAddress.hpp"
+#include "network/PhNetworkServer.hpp"
+#include "network/PhSocketPoller.hpp"
+#include "network/PhUdpSocket.hpp"
+#include "reflection/PhPropertyInfo.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "reflection/PhVariant.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/nodes/network/PhUdpReceiveNode.hpp"
+#include "scene/graph/nodes/network/PhUdpSendNode.hpp"
+
 #include <atomic>
 #include <chrono>
-#include <gtest/gtest.h>
 #include <mutex>
 #include <string>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 

@@ -1,17 +1,19 @@
-#include <PhColor.hpp>
 #include <PhEngine.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuSampler.hpp>
-#include <PhGpuServer.hpp>
-#include <PhGpuTexture.hpp>
-#include <PhImage.hpp>
-#include <PhShape2d.hpp>
-#include <PhShapeRenderer2d.hpp>
-#include <PhSpriteMaterial2d.hpp>
-#include <gtest/gtest.h>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuSampler.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
+#include <render/PhShape2d.hpp>
+#include <render/PhShapeRenderer2d.hpp>
+#include <render/PhSpriteMaterial2d.hpp>
+
 #include <memory>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // The 2D shape renderer is told everything it draws: no layer, no sibling
 // components. These draw with it alone, the way a scene other than the

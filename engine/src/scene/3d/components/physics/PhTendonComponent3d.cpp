@@ -1,9 +1,11 @@
-#include "PhTendonComponent3d.hpp"
-#include "PhNode3d.hpp"
-#include "PhObjectRegistry.hpp"
-#include "PhPrimitiveBatch.hpp"
-#include "PhReflection.hpp"
-#include "PhRigidBodyComponent3d.hpp"
+#include "scene/3d/components/physics/PhTendonComponent3d.hpp"
+
+#include "core/PhObjectRegistry.hpp"
+#include "reflection/PhReflection.hpp"
+#include "render/PhPrimitiveBatch.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
+
 #include <algorithm>
 #include <vector>
 

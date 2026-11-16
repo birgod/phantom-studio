@@ -1,8 +1,9 @@
-#include "PhAnimationValueAdapter.hpp"
-#include "PhColor.hpp"
-#include "PhQuaternion.hpp"
-#include "PhReflection.hpp"
-#include "PhVector.hpp"
+#include "animation/PhAnimationValueAdapter.hpp"
+#include "core/PhColor.hpp"
+#include "math/PhQuaternion.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <array>
 #include <memory>
 

@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhFaceProvider.hpp>
+#include <cv/PhFaceProvider.hpp>
+
 #include <memory>
 
 inline constexpr const char *kPhDlibProvider = "dlib";

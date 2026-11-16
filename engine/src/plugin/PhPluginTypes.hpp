@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhPluginManifest.hpp"
+#include "plugin/PhPluginManifest.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <string>
 #include <vector>
 

@@ -1,25 +1,26 @@
-#include "PhTimelineModel.hpp"
-#include "PhSelectionModel.hpp"
+#include "timeline/PhTimelineModel.hpp"
 
-#include <PhAnimationClip.hpp>
-#include <PhAnimationComponent3d.hpp>
-#include <PhCommandServer.hpp>
+#include "common/PhSelectionModel.hpp"
 #include <PhEngine.hpp>
-#include <PhKeyframe.hpp>
-#include <PhNode3d.hpp>
-#include <PhScene3d.hpp>
-#include <PhSceneRuntime.hpp>
-#include <PhSceneServer.hpp>
-#include <PhTimeline.hpp>
-#include <PhTimelineComponent3d.hpp>
-#include <PhVector.hpp>
+#include <animation/PhAnimationClip.hpp>
+#include <animation/PhKeyframe.hpp>
+#include <animation/PhTimeline.hpp>
+#include <command/PhCommandServer.hpp>
+#include <math/PhVector.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhAnimationComponent3d.hpp>
+#include <scene/3d/components/PhTimelineComponent3d.hpp>
+#include <scene/PhSceneRuntime.hpp>
+#include <scene/PhSceneServer.hpp>
+
 #include <QCoreApplication>
 #include <QVariantMap>
-#include <gtest/gtest.h>
-
 #include <memory>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

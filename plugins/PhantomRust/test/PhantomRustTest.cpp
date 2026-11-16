@@ -1,19 +1,20 @@
 #include <PhEngine.hpp>
-#include <PhLog.hpp>
-#include <PhNode3d.hpp>
-#include <PhObject.hpp>
-#include <PhScene3d.hpp>
-#include <PhScriptDomain.hpp>
-#include <PhScriptInstance.hpp>
-#include <PhTypeRegistry.hpp>
+#include <core/PhLog.hpp>
+#include <core/PhObject.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scripting/PhScriptDomain.hpp>
+#include <scripting/PhScriptInstance.hpp>
 #include <scripting/PhScriptingServer.hpp>
 
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <mutex>
 #include <random>
+
+#include <gtest/gtest.h>
 #include <spdlog/sinks/base_sink.h>
 
 namespace fs = std::filesystem;

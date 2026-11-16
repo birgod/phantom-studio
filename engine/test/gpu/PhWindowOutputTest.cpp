@@ -1,17 +1,19 @@
-#include "PhDisplayClock.hpp"
-#include "PhDrmVBlank.hpp"
 #include "PhEngine.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuServer.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhWindow.hpp"
-#include <SDL3/SDL.h>
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "os/PhWindow.hpp"
+#include "output/PhDisplayClock.hpp"
+#include "output/PhDrmVBlank.hpp"
+
 #include <chrono>
 #include <cmath>
-#include <gtest/gtest.h>
 #include <iostream>
 #include <thread>
+
+#include <SDL3/SDL.h>
+#include <gtest/gtest.h>
 
 // Manual smoke check for the GPU swapchain plumbing (P1): opens a real window,
 // claims it for the GPU device, and presents an animated clear color for a

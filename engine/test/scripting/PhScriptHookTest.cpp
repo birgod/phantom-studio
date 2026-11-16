@@ -1,21 +1,21 @@
-#include "PhFakeScriptLanguage.hpp"
-
-#include <PhArchive.hpp>
-#include <PhComponent3d.hpp>
 #include <PhEngine.hpp>
-#include <PhNode3d.hpp>
-#include <PhReflectionArchive.hpp>
-#include <PhSceneObject.hpp>
-#include <PhScriptHost.hpp>
-#include <PhScriptSource.hpp>
-#include <PhScriptType.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
-#include <gtest/gtest.h>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <scene/3d/PhComponent3d.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/PhSceneObject.hpp>
+#include <scripting/PhScriptHost.hpp>
+#include <scripting/PhScriptSource.hpp>
+#include <scripting/PhScriptType.hpp>
 #include <scripting/PhScriptingServer.hpp>
+#include <serialization/PhArchive.hpp>
+#include <serialization/PhReflectionArchive.hpp>
+#include "PhFakeScriptLanguage.hpp"
 
 #include <memory>
 #include <string>
+
+#include <gtest/gtest.h>
 
 // A script overriding an engine virtual, on an object of an ordinary type.
 //

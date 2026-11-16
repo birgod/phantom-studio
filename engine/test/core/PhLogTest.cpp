@@ -1,6 +1,8 @@
-#include "PhLog.hpp"
-#include <gtest/gtest.h>
+#include "core/PhLog.hpp"
+
 #include <mutex>
+
+#include <gtest/gtest.h>
 #include <spdlog/sinks/base_sink.h>
 
 namespace {

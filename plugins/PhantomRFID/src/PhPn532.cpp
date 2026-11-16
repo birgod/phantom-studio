@@ -1,8 +1,10 @@
 #include "PhPn532.hpp"
+
+#include <core/PhLog.hpp>
+#include <serial/PhSerial.hpp>
+#include <serial/PhSerialServer.hpp>
 #include "PhIso14443a.hpp"
-#include <PhLog.hpp>
-#include <PhSerial.hpp>
-#include <PhSerialServer.hpp>
+
 #include <mutex>
 #include <thread>
 

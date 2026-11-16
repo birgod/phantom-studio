@@ -1,6 +1,6 @@
-#include "PhScriptToolingConfig.hpp"
+#include "script/PhScriptToolingConfig.hpp"
 
-#include <PhLog.hpp>
+#include <core/PhLog.hpp>
 
 #include <QDir>
 #include <QFile>

@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhRfidAccessNode.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/nodes/device/PhRfidAccessNode.hpp"
+
 #include <memory>
 
 // Read the NDEF message off the tag in the field. "text" and "uri" carry the

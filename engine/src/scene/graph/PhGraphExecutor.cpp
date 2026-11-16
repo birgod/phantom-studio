@@ -1,16 +1,18 @@
-#include "PhGraphExecutor.hpp"
-#include "PhAudioServer.hpp"
+#include "scene/graph/PhGraphExecutor.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGraphConnection.hpp"
-#include "PhGraphContainer.hpp"
-#include "PhGraphInterfaceNode.hpp"
-#include "PhGraphNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhGraphScene.hpp"
-#include "PhGroupNode.hpp"
-#include "PhLog.hpp"
-#include "PhSignalChainBuilder.hpp"
-#include "PhVariant.hpp"
+#include "audio/device/PhAudioServer.hpp"
+#include "core/PhLog.hpp"
+#include "reflection/PhVariant.hpp"
+#include "scene/graph/PhGraphConnection.hpp"
+#include "scene/graph/PhGraphContainer.hpp"
+#include "scene/graph/PhGraphInterfaceNode.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphScene.hpp"
+#include "scene/graph/PhGroupNode.hpp"
+#include "scene/graph/PhSignalChainBuilder.hpp"
+
 #include <algorithm>
 #include <deque>
 #include <optional>

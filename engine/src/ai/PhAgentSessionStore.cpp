@@ -1,8 +1,11 @@
-#include "PhAgentSessionStore.hpp"
-#include "PhAgentSession.hpp"
-#include "PhFilePath.hpp"
+#include "ai/PhAgentSessionStore.hpp"
+
+#include "ai/PhAgentSession.hpp"
+#include "os/PhFilePath.hpp"
+
 #include <algorithm>
 #include <fstream>
+
 #include <nlohmann/json.hpp>
 
 namespace fs = std::filesystem;

@@ -1,11 +1,13 @@
 #include "PhRosDeviceResource.hpp"
-#include "PhDepthCamera.hpp"
-#include "PhRange.hpp"
+
+#include "device/depthcamera/PhDepthCamera.hpp"
+#include "device/range/PhRange.hpp"
+#include <core/PhLog.hpp>
+#include <reflection/PhReflection.hpp>
 #include "PhRosBackend.hpp"
 #include "PhRosProcess.hpp"
 #include "PhRosRuntime.hpp"
-#include <PhLog.hpp>
-#include <PhReflection.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>

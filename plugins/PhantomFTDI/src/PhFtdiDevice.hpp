@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhFtdiIo.hpp"
+
 #include <map>
 #include <memory>
 #include <mutex>

@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhRect.hpp"
+#include "math/PhRect.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <string_view>
 
 class PhTextureResource;

@@ -1,24 +1,27 @@
-#include "PhOpticalFlow.hpp"
+#include "cv/PhOpticalFlow.hpp"
+
 #include "PhEngine.hpp"
-#include "PhFlowModel.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhMlBackend.hpp"
-#include "PhModelResource.hpp"
-#include "PhOpticalFlowNode.hpp"
-#include "PhOpticalFlowResource.hpp"
-#include "PhOpticalFlowServer.hpp"
-#include "PhReflectionArchive.hpp"
-#include "PhSensors.hpp"
-#include "PhTensor.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhTensor.hpp"
+#include "cv/PhFlowModel.hpp"
+#include "cv/PhOpticalFlowServer.hpp"
+#include "device/sensor/PhSensors.hpp"
+#include "ml/PhMlBackend.hpp"
+#include "resource/cv/PhOpticalFlowResource.hpp"
+#include "resource/ml/PhModelResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/nodes/cv/PhOpticalFlowNode.hpp"
+#include "serialization/PhReflectionArchive.hpp"
+
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <functional>
-#include <gtest/gtest.h>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 

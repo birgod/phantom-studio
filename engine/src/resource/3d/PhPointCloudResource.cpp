@@ -1,11 +1,13 @@
-#include "PhPointCloudResource.hpp"
-#include "PhCodecs.hpp"
+#include "resource/3d/PhPointCloudResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhFilePath.hpp"
-#include "PhGpuBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuServer.hpp"
-#include "PhReflection.hpp"
+#include "codec/PhCodecs.hpp"
+#include "gpu/PhGpuBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "os/PhFilePath.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cstring>

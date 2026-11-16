@@ -1,5 +1,6 @@
 #include "PhGeminiModelNodes.hpp"
-#include <PhReflection.hpp>
+
+#include <reflection/PhReflection.hpp>
 
 PhGeminiModelNode::PhGeminiModelNode() : PhProviderChatModelNode("gemini") {
   setName("Gemini Model");

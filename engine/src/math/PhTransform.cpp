@@ -1,5 +1,6 @@
-#include "PhTransform.hpp"
-#include "PhReflection.hpp"
+#include "math/PhTransform.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PH_REGISTRATION {
   PhType<PhTransformf>("Transformf")

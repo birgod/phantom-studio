@@ -1,9 +1,11 @@
-#include "PhComponentRules.hpp"
-#include "PhMeta.hpp"
-#include "PhNodeComponent.hpp"
-#include "PhSceneNode.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
+#include "scene/PhComponentRules.hpp"
+
+#include "reflection/PhMeta.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "scene/PhNodeComponent.hpp"
+#include "scene/PhSceneNode.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <utility>

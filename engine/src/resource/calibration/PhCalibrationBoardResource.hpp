@@ -1,11 +1,11 @@
 #pragma once
 
-#include "PhDiagnostic.hpp"
+#include "calibration/PhBoardPrint.hpp"
+#include "calibration/PhCalibration.hpp"
+#include "core/PhDiagnostic.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/texture/PhTextureResource.hpp"
 
-#include "PhApi.hpp"
-#include "PhBoardPrint.hpp"
-#include "PhCalibration.hpp"
-#include "PhTextureResource.hpp"
 #include <memory>
 #include <string>
 

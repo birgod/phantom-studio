@@ -1,8 +1,9 @@
 #include "PhBulletPlugin.hpp"
-#include "PhBulletProvider.hpp"
+
 #include <PhEngine.hpp>
-#include <PhPhysicsServer.hpp>
-#include <PhReflection.hpp>
+#include <physics/PhPhysicsServer.hpp>
+#include <reflection/PhReflection.hpp>
+#include "PhBulletProvider.hpp"
 
 struct PhBulletPlugin::Impl {
   bool initialized = false;
@@ -30,7 +31,8 @@ void PhBulletPlugin::finalize() {
 }
 
 PH_REGISTRATION {
-  PhType<PhBulletPlugin>("BulletPlugin").module("Bullet")
+  PhType<PhBulletPlugin>("BulletPlugin")
+      .module("Bullet")
       .constructor<>()
       .base_class<PhPlugin>()
       .base_class<PhObject>()

@@ -1,17 +1,19 @@
-#include "PhGraphNode.hpp"
-#include "PhGraphConnection.hpp"
-#include "PhGraphContainer.hpp"
-#include "PhGraphScene.hpp"
-#include "PhGroupNode.hpp"
-#include "PhMath.hpp"
-#include "PhPropertyEditSession.hpp"
-#include "PhReflection.hpp"
-#include "PhScriptClass.hpp"
-#include "PhScriptHook.hpp"
-#include "PhScriptHost.hpp"
-#include "PhScriptInstance.hpp"
-#include "PhScriptType.hpp"
-#include "PhTypeInfo.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+
+#include "command/property/PhPropertyEditSession.hpp"
+#include "math/PhMath.hpp"
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "scene/graph/PhGraphConnection.hpp"
+#include "scene/graph/PhGraphContainer.hpp"
+#include "scene/graph/PhGraphScene.hpp"
+#include "scene/graph/PhGroupNode.hpp"
+#include "scripting/PhScriptClass.hpp"
+#include "scripting/PhScriptHook.hpp"
+#include "scripting/PhScriptHost.hpp"
+#include "scripting/PhScriptInstance.hpp"
+#include "scripting/PhScriptType.hpp"
+
 #include <algorithm>
 #include <map>
 

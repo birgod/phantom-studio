@@ -1,20 +1,22 @@
 #include <PhEngine.hpp>
-#include <PhFaceServer.hpp>
-#include <PhFaceTrackerResource.hpp>
-#include <PhImage.hpp>
-#include <PhImageOps.hpp>
-#include <PhPluginServer.hpp>
-#include <PhPropertyClipboard.hpp>
-#include <PhTypeRegistry.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhImageOps.hpp>
+#include <cv/PhFaceServer.hpp>
+#include <plugin/PhPluginServer.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <resource/cv/PhFaceTrackerResource.hpp>
+#include <scene/PhPropertyClipboard.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
-#include <gtest/gtest.h>
 #include <sstream>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 // The built bundle loaded as the engine loads it, its ways used through the
 // face server by a Face Tracker. With PHANTOM_DLIB_MODELS and

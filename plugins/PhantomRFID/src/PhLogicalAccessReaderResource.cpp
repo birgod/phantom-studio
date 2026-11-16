@@ -1,5 +1,6 @@
 #include "PhLogicalAccessReaderResource.hpp"
-#include <PhReflection.hpp>
+
+#include <reflection/PhReflection.hpp>
 
 PhLogicalAccessReaderResource::~PhLogicalAccessReaderResource() {
   // The reader thread calls openReader() and the handle: this type's code.

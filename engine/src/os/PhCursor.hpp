@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PhApi.hpp"
+#include "reflection/PhApi.hpp"
 
 // Semantic, frontend-agnostic cursor shapes. The engine decides *intent*
 // (e.g. a gizmo handle wants a diagonal resize cursor); each frontend applies

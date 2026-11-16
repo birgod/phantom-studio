@@ -1,10 +1,12 @@
-#include "PhLogPanelModel.hpp"
+#include "log/PhLogPanelModel.hpp"
+
 #include "PhEditor.hpp"
-#include "PhEditorUiState.hpp"
-#include "PhLogSettings.hpp"
+#include "log/PhLogSettings.hpp"
+#include "settings/PhEditorUiState.hpp"
 #include "theme/PhTheme.hpp"
-#include <PhLog.hpp>
-#include <PhSettingsServer.hpp>
+#include <core/PhLog.hpp>
+#include <settings/PhSettingsServer.hpp>
+
 #include <QClipboard>
 #include <QCursor>
 #include <QFileInfo>
@@ -12,6 +14,7 @@
 #include <QMenu>
 #include <QWidget>
 #include <algorithm>
+
 #include <spdlog/spdlog.h>
 
 PhLogPanelModel::PhLogPanelModel(QObject *parent) : QAbstractListModel(parent) {

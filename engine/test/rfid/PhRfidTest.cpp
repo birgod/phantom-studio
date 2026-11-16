@@ -1,30 +1,32 @@
-#include <PhAsyncGraphNode.hpp>
-#include <PhGraphPort.hpp>
-#include <PhMeta.hpp>
-#include <PhPropertyInfo.hpp>
-#include <PhRfid.hpp>
-#include <PhRfidAccess.hpp>
-#include <PhRfidBlockNode.hpp>
-#include <PhRfidNdef.hpp>
-#include <PhRfidNdefNode.hpp>
-#include <PhRfidReadNode.hpp>
-#include <PhRfidReader.hpp>
-#include <PhRfidReaderResource.hpp>
-#include <PhRfidSettings.hpp>
-#include <PhSensorSourceResource.hpp>
-#include <PhSettingsServer.hpp>
-#include <PhTypeChain.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
-#include <PhVariant.hpp>
+#include <device/rfid/PhRfid.hpp>
+#include <device/rfid/PhRfidAccess.hpp>
+#include <device/rfid/PhRfidNdef.hpp>
+#include <device/rfid/PhRfidReader.hpp>
+#include <device/rfid/PhRfidSettings.hpp>
+#include <reflection/PhMeta.hpp>
+#include <reflection/PhPropertyInfo.hpp>
+#include <reflection/PhTypeChain.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <reflection/PhVariant.hpp>
+#include <resource/device/PhRfidReaderResource.hpp>
+#include <resource/device/PhSensorSourceResource.hpp>
+#include <scene/graph/PhAsyncGraphNode.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/nodes/device/PhRfidBlockNode.hpp>
+#include <scene/graph/nodes/device/PhRfidNdefNode.hpp>
+#include <scene/graph/nodes/device/PhRfidReadNode.hpp>
+#include <settings/PhSettingsServer.hpp>
+
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
-#include <gtest/gtest.h>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 

@@ -5,14 +5,16 @@
 // opened through PhMiniaudioBackend calls back at the width it reports, from
 // its first block, and stops when the device goes away.
 
-#include <PhAudioBackend.hpp>
-#include <PhMiniaudioBackend.hpp>
+#include <audio/device/PhAudioBackend.hpp>
+#include <audio/device/PhMiniaudioBackend.hpp>
+
 #include <atomic>
 #include <chrono>
-#include <gtest/gtest.h>
 #include <set>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

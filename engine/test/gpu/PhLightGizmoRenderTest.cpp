@@ -1,18 +1,20 @@
-#include <PhBonesComponent3d.hpp>
-#include <PhCameraComponent3d.hpp>
-#include <PhColor.hpp>
 #include <PhEngine.hpp>
-#include <PhImage.hpp>
-#include <PhLightComponent3d.hpp>
-#include <PhNode3d.hpp>
-#include <PhPostProcessChain.hpp>
-#include <PhScene3d.hpp>
-#include <PhScene3dRenderer.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <render/PhPostProcessChain.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/PhScene3dRenderer.hpp>
+#include <scene/3d/components/PhBonesComponent3d.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhLightComponent3d.hpp>
+
 #include <cstdio>
-#include <gtest/gtest.h>
 #include <memory>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // The light gizmo is what tells you a light is there and lets you click it.
 // It is drawn in the overlay pass, so it is untouched by tone mapping and its

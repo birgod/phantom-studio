@@ -1,5 +1,6 @@
-#include "PhCanvasTextureResource.hpp"
-#include "PhReflection.hpp"
+#include "resource/texture/PhCanvasTextureResource.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PhCanvasTextureResource::PhCanvasTextureResource()
     : PhTextureResource(PhTextureWrap::ClampToEdge) {}

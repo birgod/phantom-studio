@@ -1,5 +1,6 @@
-#include "PhViewportSettings.hpp"
-#include <PhReflection.hpp>
+#include "settings/PhViewportSettings.hpp"
+
+#include <reflection/PhReflection.hpp>
 
 PH_REGISTRATION {
   PhType<PhViewportSettings>("ViewportSettings")

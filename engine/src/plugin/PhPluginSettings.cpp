@@ -1,6 +1,8 @@
-#include "PhPluginSettings.hpp"
-#include "PhMeta.hpp"
-#include "PhReflection.hpp"
+#include "plugin/PhPluginSettings.hpp"
+
+#include "reflection/PhMeta.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 
 bool PhPluginSettings::isDisabled(const std::string &id) const {

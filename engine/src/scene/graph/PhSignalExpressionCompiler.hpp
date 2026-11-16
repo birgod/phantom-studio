@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhAudioExpression.hpp"
+#include "audio/dsp/PhAudioExpression.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <string>
 
 class PhGraphContainer;

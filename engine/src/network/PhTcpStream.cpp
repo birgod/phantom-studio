@@ -1,7 +1,8 @@
-#include "PhTcpStream.hpp"
-#include "PhNetworkServer.hpp"
-#include "PhSocketPoller.hpp"
-#include "PhTcpSocket.hpp"
+#include "network/PhTcpStream.hpp"
+
+#include "network/PhNetworkServer.hpp"
+#include "network/PhSocketPoller.hpp"
+#include "network/PhTcpSocket.hpp"
 
 #include <mutex>
 
@@ -33,7 +34,8 @@ void PhTcpStream::start(PhNetworkServer *server,
     _impl->buffer.clear();
     handle = _impl->socket->handle();
   }
-  server->watch(handle, PhSocketPoller::Read, [this](uint32_t) { onReadable(); });
+  server->watch(handle, PhSocketPoller::Read,
+                [this](uint32_t) { onReadable(); });
 }
 
 void PhTcpStream::onReadable() {

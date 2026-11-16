@@ -1,12 +1,14 @@
-#include "PhCameraComponent3d.hpp"
-#include "PhComponent3d.hpp"
-#include "PhLensResource.hpp"
-#include "PhLensedOptics.hpp"
-#include "PhNode3d.hpp"
-#include "PhPrimitiveBatch.hpp"
-#include "PhProjection3d.hpp"
-#include "PhReflection.hpp"
-#include "PhRenderTextureResource.hpp"
+#include "scene/3d/components/PhCameraComponent3d.hpp"
+
+#include "math/PhProjection3d.hpp"
+#include "reflection/PhReflection.hpp"
+#include "render/PhPrimitiveBatch.hpp"
+#include "resource/calibration/PhLensResource.hpp"
+#include "resource/texture/PhRenderTextureResource.hpp"
+#include "scene/3d/PhComponent3d.hpp"
+#include "scene/3d/PhLensedOptics.hpp"
+#include "scene/3d/PhNode3d.hpp"
+
 #include <algorithm>
 #include <array>
 #include <atomic>

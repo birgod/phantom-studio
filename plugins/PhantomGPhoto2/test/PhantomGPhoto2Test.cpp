@@ -1,18 +1,20 @@
+#include <core/PhByteArray.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhImageOps.hpp>
+#include <device/sensor/PhSensors.hpp>
+#include <resource/device/PhStillCameraResource.hpp>
 #include "PhGPhoto2Camera.hpp"
 #include "PhGPhoto2Library.hpp"
-#include <PhByteArray.hpp>
-#include <PhColor.hpp>
-#include <PhImage.hpp>
-#include <PhImageOps.hpp>
-#include <PhSensors.hpp>
-#include <PhStillCameraResource.hpp>
+
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
-#include <gtest/gtest.h>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 

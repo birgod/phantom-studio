@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhImage.hpp"
+#include "core/PhImage.hpp"
+#include "reflection/PhApi.hpp"
 
 class PhGpuCommandBuffer;
 class PhGpuSampler;
@@ -21,6 +21,5 @@ public:
   static bool resolve(PhGpuCommandBuffer &commandBuffer, PhGpuTexture &luma,
                       PhGpuSampler &lumaSampler, PhGpuTexture &chroma,
                       PhGpuSampler &chromaSampler,
-                      const PhYuvEncoding &encoding,
-                      PhGpuTexture &destination);
+                      const PhYuvEncoding &encoding, PhGpuTexture &destination);
 };

@@ -1,17 +1,18 @@
-#include <PhFilePath.hpp>
-#include <PhIpAddress.hpp>
+#include <core/PhPointCloud.hpp>
+#include <device/range/PhRange.hpp>
+#include <network/PhIpAddress.hpp>
+#include <network/PhUdpSocket.hpp>
+#include <os/PhFilePath.hpp>
+#include <serialization/PhReflectionArchive.hpp>
 #include <PhOusterLidarResource.hpp>
-#include <PhPointCloud.hpp>
-#include <PhRange.hpp>
-#include <PhReflectionArchive.hpp>
-#include <PhUdpSocket.hpp>
+
 #include <chrono>
 #include <cmath>
 #include <filesystem>
-#include <gtest/gtest.h>
 #include <thread>
 #include <vector>
 
+#include <gtest/gtest.h>
 #include <ouster/core/lidar_frame.h>
 #include <ouster/core/xyzlut.h>
 #include <ouster/pcap/pcap_packet_source.h>

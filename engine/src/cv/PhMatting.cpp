@@ -1,10 +1,12 @@
-#include "PhMatting.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
-#include "PhMlBackend.hpp"
-#include "PhReflection.hpp"
-#include "PhTensor.hpp"
+#include "cv/PhMatting.hpp"
+
+#include "core/PhFrameStamp.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "core/PhTensor.hpp"
+#include "ml/PhMlBackend.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>

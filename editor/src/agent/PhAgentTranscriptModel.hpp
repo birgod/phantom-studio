@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhAgentTranscript.hpp>
+#include <ai/PhAgentTranscript.hpp>
+
 #include <QAbstractListModel>
 #include <QSet>
 #include <functional>

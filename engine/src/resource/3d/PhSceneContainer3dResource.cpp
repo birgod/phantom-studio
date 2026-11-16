@@ -1,17 +1,19 @@
-#include "PhSceneContainer3dResource.hpp"
-#include "PhAnimationClipResource.hpp"
-#include "PhCodecs.hpp"
-#include "PhFilePath.hpp"
-#include "PhImage.hpp"
-#include "PhImageTextureResource.hpp"
-#include "PhLog.hpp"
-#include "PhMaterial3dResource.hpp"
-#include "PhMesh3dResource.hpp"
-#include "PhPbrMaterial3dResource.hpp"
-#include "PhReflection.hpp"
-#include "PhSkin3dResource.hpp"
-#include "PhTextureResource.hpp"
-#include "PhUnlitMaterial3dResource.hpp"
+#include "resource/3d/PhSceneContainer3dResource.hpp"
+
+#include "codec/PhCodecs.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhLog.hpp"
+#include "os/PhFilePath.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/3d/PhMaterial3dResource.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
+#include "resource/3d/PhPbrMaterial3dResource.hpp"
+#include "resource/3d/PhSkin3dResource.hpp"
+#include "resource/3d/PhUnlitMaterial3dResource.hpp"
+#include "resource/animation/PhAnimationClipResource.hpp"
+#include "resource/texture/PhImageTextureResource.hpp"
+#include "resource/texture/PhTextureResource.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cstring>

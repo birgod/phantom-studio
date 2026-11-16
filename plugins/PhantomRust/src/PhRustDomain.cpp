@@ -1,21 +1,20 @@
 #include "PhRustDomain.hpp"
-#include <mutex>
 
+#include <core/PhLog.hpp>
+#include <os/PhFilePath.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <reflection/PhVariant.hpp>
+#include <scripting/PhScriptStubGenerator.hpp>
 #include "PhRustInstance.hpp"
 #include "PhRustInterop.hpp"
-
-#include <PhFilePath.hpp>
-#include <PhLog.hpp>
-#include <PhScriptStubGenerator.hpp>
-#include <PhTypeRegistry.hpp>
-#include <PhVariant.hpp>
-
-#include <nlohmann/json.hpp>
 
 #include <chrono>
 #include <filesystem>
 #include <format>
 #include <map>
+#include <mutex>
+
+#include <nlohmann/json.hpp>
 
 namespace fs = std::filesystem;
 

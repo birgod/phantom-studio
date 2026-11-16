@@ -1,5 +1,6 @@
-#include "PhPluginTypes.hpp"
-#include "PhReflection.hpp"
+#include "plugin/PhPluginTypes.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PH_REGISTRATION {
   PhEnum<PhPluginState>("PluginState")

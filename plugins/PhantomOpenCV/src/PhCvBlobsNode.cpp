@@ -1,12 +1,15 @@
 #include "PhCvBlobsNode.hpp"
+
+#include <core/PhImage.hpp>
+#include <core/PhImageOps.hpp>
+#include <core/PhImagePainter.hpp>
+#include <core/PhTensor.hpp>
+#include <reflection/PhReflection.hpp>
+#include <scene/graph/PhGraphPort.hpp>
 #include "PhCvImage.hpp"
-#include <PhGraphPort.hpp>
-#include <PhImage.hpp>
-#include <PhImageOps.hpp>
-#include <PhImagePainter.hpp>
-#include <PhReflection.hpp>
-#include <PhTensor.hpp>
+
 #include <algorithm>
+
 #include <opencv2/geometry.hpp>
 #include <opencv2/imgproc.hpp>
 
@@ -95,9 +98,8 @@ void PhCvBlobsNode::process() {
   if (_impl->blur > 0.0f)
     cv::GaussianBlur(mat, mat, cv::Size(0, 0), _impl->blur);
   cv::Mat binary;
-  const int kind =
-      (_impl->invert ? cv::THRESH_BINARY_INV : cv::THRESH_BINARY) |
-      (_impl->automatic ? cv::THRESH_OTSU : 0);
+  const int kind = (_impl->invert ? cv::THRESH_BINARY_INV : cv::THRESH_BINARY) |
+                   (_impl->automatic ? cv::THRESH_OTSU : 0);
   cv::threshold(mat, binary, _impl->threshold, 255, kind);
   if (const cv::Mat where = maskOf(findInput("mask")->value().getAs<PhImage>(),
                                    binary.cols, binary.rows);
@@ -134,9 +136,8 @@ void PhCvBlobsNode::process() {
     cv::minEnclosingCircle(outlines[i], round, blob.radius);
     blobs.push_back(blob);
   }
-  std::ranges::sort(blobs, [](const Blob &a, const Blob &b) {
-    return a.area > b.area;
-  });
+  std::ranges::sort(
+      blobs, [](const Blob &a, const Blob &b) { return a.area > b.area; });
   if (blobs.size() > static_cast<size_t>(_impl->maxBlobs))
     blobs.resize(static_cast<size_t>(_impl->maxBlobs));
 

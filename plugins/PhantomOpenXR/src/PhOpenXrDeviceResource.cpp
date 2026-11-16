@@ -1,17 +1,19 @@
 #include "PhOpenXrDeviceResource.hpp"
+
+#include <PhEngine.hpp>
+#include <core/PhFrameStamp.hpp>
+#include <core/PhLog.hpp>
+#include <device/sensor/PhSensors.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <os/PhThread.hpp>
+#include <reflection/PhMeta.hpp>
+#include <reflection/PhReflection.hpp>
+#include <resource/device/PhGamepadResource.hpp>
+#include <scene/PhSceneRuntime.hpp>
 #include "PhOpenXrMath.hpp"
 #include "PhXrGraphics.hpp"
-#include <PhEngine.hpp>
-#include <PhFrameStamp.hpp>
-#include <PhGamepadResource.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhLog.hpp>
-#include <PhMeta.hpp>
-#include <PhReflection.hpp>
-#include <PhSceneRuntime.hpp>
-#include <PhSensors.hpp>
-#include <PhThread.hpp>
+
 #include <algorithm>
 #include <array>
 #include <atomic>

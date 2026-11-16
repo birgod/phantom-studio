@@ -1,4 +1,5 @@
 #include "PhVoicevoxQuery.hpp"
+
 #include <cmath>
 #include <numbers>
 

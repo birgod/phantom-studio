@@ -1,5 +1,6 @@
-#include "PhCubeFace.hpp"
-#include "PhProjection3d.hpp"
+#include "math/PhCubeFace.hpp"
+
+#include "math/PhProjection3d.hpp"
 
 namespace PhCubeFace {
 

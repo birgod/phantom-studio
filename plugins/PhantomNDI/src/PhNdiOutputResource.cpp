@@ -1,6 +1,7 @@
 #include "PhNdiOutputResource.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhNdiOutputTarget.hpp"
-#include <PhReflection.hpp>
 
 PhNdiOutputResource::PhNdiOutputResource() = default;
 PhNdiOutputResource::~PhNdiOutputResource() = default;

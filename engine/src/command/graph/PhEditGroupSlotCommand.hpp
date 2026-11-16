@@ -1,12 +1,13 @@
 #pragma once
 
-#include "PhCommand.hpp"
-#include "PhGraphConnection.hpp"
-#include "PhGraphContainer.hpp"
-#include "PhGraphPort.hpp"
-#include "PhGraphScene.hpp"
-#include "PhGroupNode.hpp"
-#include "PhRef.hpp"
+#include "command/PhCommand.hpp"
+#include "core/PhRef.hpp"
+#include "scene/graph/PhGraphConnection.hpp"
+#include "scene/graph/PhGraphContainer.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphScene.hpp"
+#include "scene/graph/PhGroupNode.hpp"
+
 #include <string>
 #include <utility>
 #include <vector>
@@ -74,8 +75,9 @@ public:
 private:
   PhGroupNode *resolveGroup() {
     auto *scene = _scene.get();
-    return scene ? dynamic_cast<PhGroupNode *>(scene->findNodeRecursive(_groupId))
-                 : nullptr;
+    return scene
+               ? dynamic_cast<PhGroupNode *>(scene->findNodeRecursive(_groupId))
+               : nullptr;
   }
 
   static PhGraphContainer *enclosingContainer(PhGraphScene &scene,

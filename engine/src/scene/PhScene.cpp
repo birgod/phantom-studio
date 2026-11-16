@@ -1,9 +1,10 @@
-#include "PhScene.hpp"
-#include "PhCameraFeed.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhReflection.hpp"
-#include "PhSceneSettings.hpp"
-#include "PhSettingsServer.hpp"
+#include "scene/PhScene.hpp"
+
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/PhCameraFeed.hpp"
+#include "scene/PhSceneSettings.hpp"
+#include "settings/PhSettingsServer.hpp"
 
 struct PhScene::Impl {
   SceneType sceneType;

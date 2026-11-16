@@ -1,14 +1,15 @@
 #pragma once
 
-#include "PhCommand.hpp"
-#include "PhGraphConnection.hpp"
-#include "PhGraphContainer.hpp"
-#include "PhGraphInterfaceNode.hpp"
-#include "PhGraphNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhGraphScene.hpp"
-#include "PhGroupNode.hpp"
-#include "PhRef.hpp"
+#include "command/PhCommand.hpp"
+#include "core/PhRef.hpp"
+#include "scene/graph/PhGraphConnection.hpp"
+#include "scene/graph/PhGraphContainer.hpp"
+#include "scene/graph/PhGraphInterfaceNode.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphScene.hpp"
+#include "scene/graph/PhGroupNode.hpp"
+
 #include <memory>
 #include <string>
 #include <utility>
@@ -89,12 +90,14 @@ public:
 private:
   PhGroupNode *resolveGroup() {
     auto *scene = _scene.get();
-    return scene ? dynamic_cast<PhGroupNode *>(scene->findNodeRecursive(_groupId))
-                 : nullptr;
+    return scene
+               ? dynamic_cast<PhGroupNode *>(scene->findNodeRecursive(_groupId))
+               : nullptr;
   }
   PhGraphInterfaceNode *anchorOf(PhGroupNode &group) const {
-    return _slot.direction == PhGraphPortDirection::Input ? group.inputAnchor()
-                                                          : group.outputAnchor();
+    return _slot.direction == PhGraphPortDirection::Input
+               ? group.inputAnchor()
+               : group.outputAnchor();
   }
   static PhGraphContainer *enclosingContainer(PhGraphScene &scene,
                                               PhGroupNode &group) {

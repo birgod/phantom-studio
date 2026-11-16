@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
 
 // ZeroMQ sockets as graph nodes (PhZmqNodes.hpp).
 class PhZmqPlugin : public PhPlugin, public PhObject {

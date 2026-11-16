@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhCalibration.hpp"
+#include "calibration/PhCalibration.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstdint>
 #include <string>
 

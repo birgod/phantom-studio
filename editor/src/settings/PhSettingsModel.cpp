@@ -1,14 +1,14 @@
-#include "PhSettingsModel.hpp"
+#include "settings/PhSettingsModel.hpp"
+
 #include "PhEditor.hpp"
 #include "PhEditorExtensions.hpp"
-#include "PhEditorUiState.hpp"
-#include "PhPropertyEdits.hpp"
-#include "PhReflectedProperties.hpp"
-
+#include "property/PhPropertyEdits.hpp"
+#include "property/PhReflectedProperties.hpp"
+#include "settings/PhEditorUiState.hpp"
 #include <PhEngine.hpp>
-#include <PhPropertyInfo.hpp>
-#include <PhSettingsServer.hpp>
-#include <PhTypeInfo.hpp>
+#include <reflection/PhPropertyInfo.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <settings/PhSettingsServer.hpp>
 
 #include <utility>
 

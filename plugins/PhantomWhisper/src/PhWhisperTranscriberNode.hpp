@@ -1,9 +1,9 @@
 #pragma once
 
+#include <core/PhRef.hpp>
+#include <scene/graph/nodes/ai/PhTranscriberNode.hpp>
 #include "PhWhisperModelResource.hpp"
 #include "PhWhisperRuntime.hpp"
-#include <PhRef.hpp>
-#include <PhTranscriberNode.hpp>
 
 // whisper.cpp on this machine, for a Speech to Text node: a Whisper model
 // asset of the project, and hints.

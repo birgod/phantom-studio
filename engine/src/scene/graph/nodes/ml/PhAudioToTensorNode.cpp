@@ -1,8 +1,10 @@
-#include "PhAudioToTensorNode.hpp"
-#include "PhAudioBuffer.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
-#include "PhTensor.hpp"
+#include "scene/graph/nodes/ml/PhAudioToTensorNode.hpp"
+
+#include "audio/PhAudioBuffer.hpp"
+#include "core/PhTensor.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <vector>
 
 struct PhAudioToTensorNode::Impl {

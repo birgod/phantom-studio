@@ -1,5 +1,7 @@
-#include "PhSocketPoller.hpp"
-#include "PhSocketPlatform.hpp"
+#include "network/PhSocketPoller.hpp"
+
+#include "network/PhSocketPlatform.hpp"
+
 #include <unordered_map>
 #include <vector>
 
@@ -54,7 +56,8 @@ int PhSocketPoller::poll(int timeoutMs, std::vector<Entry> &ready) {
   }
 
 #ifdef PH_PLATFORM_WINDOWS
-  const int r = ::WSAPoll(fds.data(), static_cast<ULONG>(fds.size()), timeoutMs);
+  const int r =
+      ::WSAPoll(fds.data(), static_cast<ULONG>(fds.size()), timeoutMs);
 #else
   const int r = ::poll(fds.data(), static_cast<nfds_t>(fds.size()), timeoutMs);
 #endif

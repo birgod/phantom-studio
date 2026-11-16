@@ -1,8 +1,8 @@
 #pragma once
 
+#include <scene/graph/nodes/ai/PhTranscriberNode.hpp>
+#include <scene/graph/nodes/ai/PhVoiceNode.hpp>
 #include "PhGeminiProtocol.hpp"
-#include <PhTranscriberNode.hpp>
-#include <PhVoiceNode.hpp>
 
 // Gemini's voices, for a Text to Speech node: a model, one of its prebuilt
 // voices, and how to say it as a style (never mixed into the words, which are

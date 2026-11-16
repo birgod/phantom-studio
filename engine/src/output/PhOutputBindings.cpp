@@ -1,7 +1,9 @@
-#include "PhOutputBindings.hpp"
+#include "output/PhOutputBindings.hpp"
+
 #include "PhEngine.hpp"
-#include "PhOutputServer.hpp"
-#include "PhReflection.hpp"
+#include "output/PhOutputServer.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 
 void PhOutputBindings::applied() {

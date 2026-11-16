@@ -1,4 +1,4 @@
-#include "PhIconProvider.hpp"
+#include "common/PhIconProvider.hpp"
 
 #include <QColor>
 #include <QPainter>

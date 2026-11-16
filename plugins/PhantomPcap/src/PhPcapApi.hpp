@@ -1,7 +1,8 @@
 #pragma once
 
-#include <pcap/pcap.h>
 #include <string>
+
+#include <pcap/pcap.h>
 
 // libpcap's capturing half, as a table of functions.
 //

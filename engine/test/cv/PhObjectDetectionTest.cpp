@@ -1,15 +1,17 @@
 #include <PhEngine.hpp>
-#include <PhImage.hpp>
-#include <PhMlBackend.hpp>
-#include <PhMlServer.hpp>
-#include <PhObjectDetection.hpp>
-#include <PhTensor.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhTensor.hpp>
+#include <cv/PhObjectDetection.hpp>
+#include <ml/PhMlBackend.hpp>
+#include <ml/PhMlServer.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
@@ -363,8 +365,8 @@ struct HeadOutput {
 TEST(PhObjectDetection, ReadsABareHeadsQueries) {
   const HeadOutput categories(91, {{3, 2.0f, 0.5f, 0.5f, 0.2f, 0.4f},
                                    {8, -3.0f, 0.1f, 0.1f, 0.1f, 0.1f}});
-  const auto found = phDecodeDetrHead(*categories.logits, *categories.boxes,
-                                      100, 50, 0.3f);
+  const auto found =
+      phDecodeDetrHead(*categories.logits, *categories.boxes, 100, 50, 0.3f);
   ASSERT_EQ(found.size(), 1u);
   EXPECT_EQ(phCocoLabel(found[0].label), "car");
   EXPECT_NEAR(found[0].score, 1.0f / (1.0f + std::exp(-2.0f)), 1e-5f);
@@ -481,8 +483,7 @@ namespace {
 // fractions of its input, whatever the picture.
 class OneBoxSession final : public PhMlSession {
 public:
-  OneBoxSession(float cx, float cy, float w, float h)
-      : _box{cx, cy, w, h} {}
+  OneBoxSession(float cx, float cy, float w, float h) : _box{cx, cy, w, h} {}
   bool isValid() const override { return true; }
   std::vector<PhTensorSpec> inputSpecs() const override {
     return {{"pixel_values", {-1, 3, 512, 512}, PhTensorDType::Float32}};
@@ -493,8 +494,7 @@ public:
   }
   PhTensorMap run(const PhTensorMap &inputs) override {
     given.push_back(inputs.at("pixel_values"));
-    const HeadOutput out(
-        80, {{2, 3.0f, _box[0], _box[1], _box[2], _box[3]}});
+    const HeadOutput out(80, {{2, 3.0f, _box[0], _box[1], _box[2], _box[3]}});
     return {{"logits", out.logits}, {"pred_boxes", out.boxes}};
   }
 
@@ -530,7 +530,7 @@ TEST(PhObjectDetection, ALetterboxedDetrKeepsThePicturesAspect) {
   EXPECT_NEAR(found[0].width, 100.0f, 1e-3f);
   EXPECT_NEAR(found[0].height, 100.0f, 1e-3f);
   const float *in = seen->given.front()->floatData();
-  EXPECT_NEAR(in[100 * 512 + 100], 0.2f, 0.01f);           // the picture
+  EXPECT_NEAR(in[100 * 512 + 100], 0.2f, 0.01f);            // the picture
   EXPECT_NEAR(in[400 * 512 + 100], 114.0f / 255.0f, 1e-4f); // below it
 }
 

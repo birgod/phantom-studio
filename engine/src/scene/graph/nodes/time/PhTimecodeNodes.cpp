@@ -1,7 +1,9 @@
-#include "PhTimecodeNodes.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/time/PhTimecodeNodes.hpp"
+
+#include "core/PhFrameStamp.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <optional>

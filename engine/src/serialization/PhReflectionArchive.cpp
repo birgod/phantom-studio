@@ -1,12 +1,13 @@
-#include "PhReflectionArchive.hpp"
-#include "PhBaseClassInfo.hpp"
-#include "PhContainerInfo.hpp"
-#include "PhEnumInfo.hpp"
-#include "PhMeta.hpp"
-#include "PhPropertyInfo.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
-#include "PhVariant.hpp"
+#include "serialization/PhReflectionArchive.hpp"
+
+#include "reflection/PhBaseClassInfo.hpp"
+#include "reflection/PhContainerInfo.hpp"
+#include "reflection/PhEnumInfo.hpp"
+#include "reflection/PhMeta.hpp"
+#include "reflection/PhPropertyInfo.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "reflection/PhVariant.hpp"
 
 namespace {
 

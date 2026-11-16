@@ -1,7 +1,9 @@
-#include "PhPointCloudRendererComponent3d.hpp"
-#include "PhNode3d.hpp"
-#include "PhPointCloudResource.hpp"
-#include "PhReflection.hpp"
+#include "scene/3d/components/PhPointCloudRendererComponent3d.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "resource/3d/PhPointCloudResource.hpp"
+#include "scene/3d/PhNode3d.hpp"
+
 #include <algorithm>
 #include <cstddef>
 #include <cstring>

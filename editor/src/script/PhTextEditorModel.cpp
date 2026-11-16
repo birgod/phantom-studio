@@ -1,20 +1,18 @@
-#include "PhTextEditorModel.hpp"
+#include "script/PhTextEditorModel.hpp"
 
-#include "PhLspClient.hpp"
-
-#include <PhAssetServer.hpp>
+#include "script/PhLspClient.hpp"
 #include <PhEngine.hpp>
-#include <PhObjectRegistry.hpp>
-#include <PhScene.hpp>
-#include <PhSceneRuntime.hpp>
-#include <PhSceneServer.hpp>
-#include <PhScriptHost.hpp>
-#include <PhScriptResource.hpp>
-#include <PhScriptSource.hpp>
-#include <PhScriptingServer.hpp>
-#include <PhTextResource.hpp>
-
-#include <PhFilePath.hpp>
+#include <asset/PhAssetServer.hpp>
+#include <core/PhObjectRegistry.hpp>
+#include <os/PhFilePath.hpp>
+#include <resource/script/PhScriptResource.hpp>
+#include <resource/text/PhTextResource.hpp>
+#include <scene/PhScene.hpp>
+#include <scene/PhSceneRuntime.hpp>
+#include <scene/PhSceneServer.hpp>
+#include <scripting/PhScriptHost.hpp>
+#include <scripting/PhScriptSource.hpp>
+#include <scripting/PhScriptingServer.hpp>
 
 #include <QDir>
 #include <QFile>

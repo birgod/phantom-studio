@@ -1,9 +1,9 @@
+#include <scripting/PhScriptOutput.hpp>
 #include "PhLogCapture.hpp"
 
-#include <PhScriptOutput.hpp>
+#include <string>
 
 #include <gtest/gtest.h>
-#include <string>
 
 TEST(PhScriptOutputTest, AssemblesFragmentsIntoOneLine) {
   auto sink = installSink();

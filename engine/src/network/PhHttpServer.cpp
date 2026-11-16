@@ -1,12 +1,15 @@
-#include "PhHttpServer.hpp"
-#include "PhHttpSseSink.hpp"
+#include "network/PhHttpServer.hpp"
+
+#include "network/PhHttpSseSink.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <cctype>
-#include <httplib.h>
 #include <memory>
 #include <thread>
 #include <vector>
+
+#include <httplib.h>
 
 std::string PhHttpServer::Request::header(const std::string &key) const {
   // Header names are case-insensitive, and clients do lowercase them (Node's

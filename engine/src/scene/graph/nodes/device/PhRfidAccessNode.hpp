@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhAsyncGraphNode.hpp"
-#include "PhRef.hpp"
-#include "PhRfid.hpp"
+#include "core/PhRef.hpp"
+#include "device/rfid/PhRfid.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/PhAsyncGraphNode.hpp"
+
 #include <functional>
 #include <memory>
 #include <string>

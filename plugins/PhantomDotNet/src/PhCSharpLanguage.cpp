@@ -1,14 +1,13 @@
 #include "PhCSharpLanguage.hpp"
 
-#include "PhCSharpDomain.hpp"
-
 #include <PhEngine.hpp>
-#include <PhModuleInfo.hpp>
-#include <PhParameterInfo.hpp>
-#include <PhScriptNaming.hpp>
-#include <PhScriptType.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
+#include <reflection/PhModuleInfo.hpp>
+#include <reflection/PhParameterInfo.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <scripting/PhScriptNaming.hpp>
+#include <scripting/PhScriptType.hpp>
+#include "PhCSharpDomain.hpp"
 
 #include <cctype>
 #include <map>

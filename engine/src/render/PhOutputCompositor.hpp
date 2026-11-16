@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhColor.hpp"
-#include "PhEdgeBlend.hpp"
-#include "PhOutputSignal.hpp"
+#include "core/PhColor.hpp"
+#include "reflection/PhApi.hpp"
+#include "render/PhEdgeBlend.hpp"
+#include "render/PhOutputSignal.hpp"
+
 #include <memory>
 #include <optional>
 #include <vector>

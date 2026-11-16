@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhMlBackend.hpp>
+#include <ml/PhMlBackend.hpp>
+
 #include <memory>
 
 // A resident LightGBM model (gradient-boosted trees for tabular data). Wraps a

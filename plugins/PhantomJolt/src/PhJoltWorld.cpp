@@ -1,9 +1,12 @@
 #include "PhJoltWorld.hpp"
-#include <Eigen/SVD>
-#include <PhMesh3d.hpp>
-#include <PhPhysicsMuscle.hpp>
+
+#include <core/PhMesh3d.hpp>
+#include <physics/PhPhysicsMuscle.hpp>
+
 #include <cfloat>
 #include <numbers>
+
+#include <Eigen/SVD>
 
 // clang-format off
 #include <Jolt/Jolt.h>

@@ -1,14 +1,17 @@
 #include "PhEdsdkCamera.hpp"
+
+#include <core/PhLog.hpp>
 #include "PhEdsdkHost.hpp"
 #include "PhEdsdkValues.hpp"
-#include <EDSDK.h>
-#include <PhLog.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <format>
 #include <functional>
 #include <thread>
+
+#include <EDSDK.h>
 
 namespace {
 

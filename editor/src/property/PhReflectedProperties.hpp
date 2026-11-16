@@ -1,7 +1,8 @@
 #pragma once
 
-#include <PhSceneRuntime.hpp>
-#include <PhVariant.hpp>
+#include <reflection/PhVariant.hpp>
+#include <scene/PhSceneRuntime.hpp>
+
 #include <QString>
 #include <QVariantList>
 #include <functional>

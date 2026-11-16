@@ -1,7 +1,8 @@
 #pragma once
 
-#include <PhColor.hpp>
-#include <PhVector.hpp>
+#include <core/PhColor.hpp>
+#include <math/PhVector.hpp>
+
 #include <map>
 #include <optional>
 #include <string>
@@ -20,10 +21,10 @@ struct PhUrdfPose {
 struct PhUrdfGeometry {
   enum class Type { None, Box, Cylinder, Sphere, Mesh };
   Type type = Type::None;
-  PhVector3f size = PhVector3f::Zero(); // box, full lengths
-  float radius = 0.0f;                  // cylinder, sphere
-  float length = 0.0f;                  // cylinder, along z
-  std::string filename;                 // mesh, as written (package://...)
+  PhVector3f size = PhVector3f::Zero();  // box, full lengths
+  float radius = 0.0f;                   // cylinder, sphere
+  float length = 0.0f;                   // cylinder, along z
+  std::string filename;                  // mesh, as written (package://...)
   PhVector3f scale = PhVector3f::Ones(); // mesh
 };
 

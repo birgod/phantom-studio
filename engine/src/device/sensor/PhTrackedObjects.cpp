@@ -1,5 +1,7 @@
-#include "PhTrackedObjects.hpp"
-#include "PhReflection.hpp"
+#include "device/sensor/PhTrackedObjects.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 
 std::shared_ptr<PhPointCloud> phSensorPoints(const PhObjectFrame &frame,

@@ -3,8 +3,9 @@
 // Devices with no hardware behind them, for tests of what the audio server
 // does with devices: which it opens, what it does when one goes away.
 
-#include <PhAudioBackend.hpp>
-#include <PhNullAudioBackend.hpp>
+#include <audio/device/PhAudioBackend.hpp>
+#include <audio/device/PhNullAudioBackend.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <memory>

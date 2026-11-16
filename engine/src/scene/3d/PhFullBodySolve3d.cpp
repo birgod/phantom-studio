@@ -1,8 +1,10 @@
-#include "PhFullBodySolve3d.hpp"
+#include "scene/3d/PhFullBodySolve3d.hpp"
+
 #include "PhEngine.hpp"
-#include "PhHumanoid3d.hpp"
-#include "PhKinematicsServer.hpp"
-#include "PhNode3d.hpp"
+#include "kinematics/PhKinematicsServer.hpp"
+#include "scene/3d/PhHumanoid3d.hpp"
+#include "scene/3d/PhNode3d.hpp"
+
 #include <cmath>
 #include <format>
 

@@ -1,10 +1,12 @@
 #pragma once
 
-#include <PhGpuTexture.hpp>
-#include <d3d11.h>
-#include <dxgi.h>
+#include <gpu/PhGpuTexture.hpp>
+
 #include <memory>
 #include <string>
+
+#include <d3d11.h>
+#include <dxgi.h>
 #include <wrl/client.h>
 
 // Where Spout's textures and the engine's meet.

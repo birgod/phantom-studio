@@ -1,12 +1,14 @@
-#include "PhActuatorComponent3d.hpp"
-#include "PhDeformableComponent3d.hpp"
-#include "PhJointComponent3d.hpp"
-#include "PhNode3d.hpp"
-#include "PhObjectRegistry.hpp"
-#include "PhPrimitiveBatch.hpp"
-#include "PhReflection.hpp"
-#include "PhRigidBodyComponent3d.hpp"
-#include "PhTendonComponent3d.hpp"
+#include "scene/3d/components/physics/PhActuatorComponent3d.hpp"
+
+#include "core/PhObjectRegistry.hpp"
+#include "reflection/PhReflection.hpp"
+#include "render/PhPrimitiveBatch.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/components/physics/PhDeformableComponent3d.hpp"
+#include "scene/3d/components/physics/PhJointComponent3d.hpp"
+#include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
+#include "scene/3d/components/physics/PhTendonComponent3d.hpp"
+
 #include <algorithm>
 
 struct PhActuatorComponent3d::Impl {

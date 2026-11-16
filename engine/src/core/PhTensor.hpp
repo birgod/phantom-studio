@@ -1,6 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -38,7 +39,8 @@ private:
 
 public:
   PhTensor();
-  PhTensor(std::vector<int64_t> shape, PhTensorDType dtype = PhTensorDType::Float32);
+  PhTensor(std::vector<int64_t> shape,
+           PhTensorDType dtype = PhTensorDType::Float32);
   ~PhTensor();
 
   PhTensor(PhTensor &&) noexcept;
@@ -75,7 +77,8 @@ public:
 
   // Factories.
   static std::shared_ptr<PhTensor>
-  zeros(std::vector<int64_t> shape, PhTensorDType dtype = PhTensorDType::Float32);
+  zeros(std::vector<int64_t> shape,
+        PhTensorDType dtype = PhTensorDType::Float32);
   static std::shared_ptr<PhTensor> fromFloats(std::vector<int64_t> shape,
                                               const float *values);
 };

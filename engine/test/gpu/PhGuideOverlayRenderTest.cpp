@@ -1,17 +1,19 @@
-#include <PhCanvasLayerComponent.hpp>
-#include <PhColor.hpp>
 #include <PhEngine.hpp>
-#include <PhGpuCommandBuffer.hpp>
-#include <PhGpuDevice.hpp>
-#include <PhGpuServer.hpp>
-#include <PhGpuTexture.hpp>
-#include <PhGuideLayerComponent.hpp>
-#include <PhImage.hpp>
-#include <PhLayer.hpp>
-#include <PhSceneComposite.hpp>
-#include <PhSceneCompositeRenderer.hpp>
-#include <gtest/gtest.h>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/PhSceneCompositeRenderer.hpp>
+#include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhGuideLayerComponent.hpp>
+
 #include <memory>
+
+#include <gtest/gtest.h>
 
 // A guide that does not draw is not a guide. The first attempt at this one
 // registered itself the way the selection editors do -- through the priority

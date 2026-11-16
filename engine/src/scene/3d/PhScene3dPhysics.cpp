@@ -1,18 +1,19 @@
-#include "PhActuatorComponent3d.hpp"
-#include "PhColliderComponent3d.hpp"
-#include "PhCollisionShapeResource.hpp"
-#include "PhDeformableComponent3d.hpp"
-#include "PhJointComponent3d.hpp"
-#include "PhJointCouplingComponent3d.hpp"
-#include "PhMesh3dResource.hpp"
-#include "PhNode3d.hpp"
-#include "PhPhysicsMaterialResource.hpp"
-#include "PhPhysicsWorldComponent3d.hpp"
-#include "PhRigidBodyComponent3d.hpp"
-#include "PhScene3d.hpp"
-#include "PhScene3dImpl.hpp"
-#include "PhTactileSensorComponent3d.hpp"
-#include "PhTendonComponent3d.hpp"
+#include "resource/3d/PhCollisionShapeResource.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
+#include "resource/3d/PhPhysicsMaterialResource.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhScene3d.hpp"
+#include "scene/3d/PhScene3dImpl.hpp"
+#include "scene/3d/components/physics/PhActuatorComponent3d.hpp"
+#include "scene/3d/components/physics/PhColliderComponent3d.hpp"
+#include "scene/3d/components/physics/PhDeformableComponent3d.hpp"
+#include "scene/3d/components/physics/PhJointComponent3d.hpp"
+#include "scene/3d/components/physics/PhJointCouplingComponent3d.hpp"
+#include "scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp"
+#include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
+#include "scene/3d/components/physics/PhTactileSensorComponent3d.hpp"
+#include "scene/3d/components/physics/PhTendonComponent3d.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -318,8 +319,7 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           } else if (auto *joint = actuator->getTargetJoint().get()) {
             desc.target = PhPhysicsActuatorTarget::Joint;
             desc.targetId = joint->getId();
-          } else if (auto *deformable =
-                         actuator->getTargetDeformable().get()) {
+          } else if (auto *deformable = actuator->getTargetDeformable().get()) {
             desc.target = PhPhysicsActuatorTarget::DeformableTwist;
             desc.targetId = deformable->getId();
             desc.twistEdge = actuator->getTwistEdge();

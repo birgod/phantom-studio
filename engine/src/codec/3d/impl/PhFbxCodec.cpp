@@ -1,7 +1,9 @@
-#include "impl/PhFbxCodec.hpp"
-#include "PhCodecs.hpp"
-#include "PhFilePath.hpp"
-#include <PhReflection.hpp>
+#include "codec/3d/impl/PhFbxCodec.hpp"
+
+#include "codec/PhCodecs.hpp"
+#include "os/PhFilePath.hpp"
+#include <reflection/PhReflection.hpp>
+
 #include <array>
 #include <cmath>
 #include <cstring>

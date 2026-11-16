@@ -1,5 +1,7 @@
-#include "PhMesh3d.hpp"
-#include "PhReflection.hpp"
+#include "core/PhMesh3d.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 
 void PhMesh3d::clear() {

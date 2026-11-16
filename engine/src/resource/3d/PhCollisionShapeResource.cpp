@@ -1,9 +1,11 @@
-#include "PhCollisionShapeResource.hpp"
-#include "PhLog.hpp"
-#include "PhMesh3d.hpp"
-#include "PhMesh3dResource.hpp"
-#include "PhMeshSimplify.hpp"
-#include "PhReflection.hpp"
+#include "resource/3d/PhCollisionShapeResource.hpp"
+
+#include "core/PhLog.hpp"
+#include "core/PhMesh3d.hpp"
+#include "core/PhMeshSimplify.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
+
 #include <algorithm>
 #include <mutex>
 

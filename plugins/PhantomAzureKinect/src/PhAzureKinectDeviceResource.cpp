@@ -1,22 +1,25 @@
 #include "PhAzureKinectDeviceResource.hpp"
+
+#include <core/PhImage.hpp>
+#include <core/PhLog.hpp>
+#include <device/depthcamera/PhDepthCamera.hpp>
+#include <os/PhFilePath.hpp>
+#include <os/PhThread.hpp>
+#include <reflection/PhReflection.hpp>
 #include "PhAzureKinectConvert.hpp"
-#include <PhDepthCamera.hpp>
-#include <PhFilePath.hpp>
-#include <PhImage.hpp>
-#include <PhLog.hpp>
-#include <PhReflection.hpp>
-#include <PhThread.hpp>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
-#include <k4a/k4a.hpp>
-#include <k4arecord/playback.hpp>
 #include <map>
 #include <mutex>
 #include <optional>
 #include <thread>
+
+#include <k4a/k4a.hpp>
+#include <k4arecord/playback.hpp>
 
 namespace {
 

@@ -1,5 +1,7 @@
-#include "PhAgentSignIn.hpp"
-#include <PhAiSignIn.hpp>
+#include "agent/PhAgentSignIn.hpp"
+
+#include <ai/PhAiSignIn.hpp>
+
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QPointer>

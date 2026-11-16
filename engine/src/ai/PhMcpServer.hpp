@@ -1,13 +1,15 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhSubsystem.hpp"
+#include "core/PhSubsystem.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 
 class PhToolCatalog;
 class PhRpcTransport;

@@ -1,18 +1,21 @@
-#include "PhInputServer.hpp"
+#include "input/PhInputServer.hpp"
+
 #include "PhEngine.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhGlobalInput.hpp"
-#include "PhLog.hpp"
-#include "PhOutputServer.hpp"
-#include "PhReflection.hpp"
-#include "PhSettingsServer.hpp"
-#include <SDL3/SDL.h>
+#include "core/PhFrameStamp.hpp"
+#include "core/PhLog.hpp"
+#include "input/PhGlobalInput.hpp"
+#include "output/PhOutputServer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "settings/PhSettingsServer.hpp"
+
 #include <algorithm>
 #include <bitset>
 #include <cmath>
 #include <deque>
 #include <mutex>
 #include <thread>
+
+#include <SDL3/SDL.h>
 
 namespace {
 

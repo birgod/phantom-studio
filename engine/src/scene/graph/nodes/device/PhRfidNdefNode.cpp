@@ -1,8 +1,10 @@
-#include "PhRfidNdefNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
-#include "PhRfidNdef.hpp"
-#include "PhRfidReader.hpp"
+#include "scene/graph/nodes/device/PhRfidNdefNode.hpp"
+
+#include "device/rfid/PhRfidNdef.hpp"
+#include "device/rfid/PhRfidReader.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <cstdint>
 
 namespace {

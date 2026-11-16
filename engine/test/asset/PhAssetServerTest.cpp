@@ -1,25 +1,26 @@
-#include <PhAsset.hpp>
-#include <PhAssetImporter.hpp>
-#include <PhAssetServer.hpp>
-#include <PhAssetTypeDesc.hpp>
-#include <PhFile.hpp>
-#include <PhFilePath.hpp>
-#include <PhImage.hpp>
-#include <PhImageTextureResource.hpp>
-#include <PhPbrMaterial3dResource.hpp>
-#include <PhPrimitiveMeshResources.hpp>
-#include <PhReflection.hpp>
-#include <PhResourceServer.hpp>
-#include <PhSceneContainer3dResource.hpp>
-#include <PhTextResource.hpp>
+#include <asset/PhAsset.hpp>
+#include <asset/PhAssetImporter.hpp>
+#include <asset/PhAssetServer.hpp>
+#include <asset/PhAssetTypeDesc.hpp>
+#include <core/PhImage.hpp>
+#include <os/PhFile.hpp>
+#include <os/PhFilePath.hpp>
+#include <reflection/PhReflection.hpp>
+#include <resource/3d/PhPbrMaterial3dResource.hpp>
+#include <resource/3d/PhPrimitiveMeshResources.hpp>
+#include <resource/3d/PhSceneContainer3dResource.hpp>
+#include <resource/PhResourceServer.hpp>
+#include <resource/text/PhTextResource.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
 
 #include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
-#include <gtest/gtest.h>
 #include <memory>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 namespace fs = std::filesystem;

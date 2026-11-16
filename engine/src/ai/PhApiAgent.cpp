@@ -1,7 +1,9 @@
-#include "PhApiAgent.hpp"
-#include "PhChatModel.hpp"
-#include "PhKnowledgeBase.hpp"
-#include "PhToolCatalog.hpp"
+#include "ai/PhApiAgent.hpp"
+
+#include "ai/PhChatModel.hpp"
+#include "ai/PhKnowledgeBase.hpp"
+#include "ai/PhToolCatalog.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <cstddef>

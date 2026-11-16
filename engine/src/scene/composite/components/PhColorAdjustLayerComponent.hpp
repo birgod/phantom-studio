@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhColorAdjust.hpp"
-#include "PhLayerComponent.hpp"
-#include "PhMaterialProvider2d.hpp"
-#include "PhRef.hpp"
+#include "core/PhRef.hpp"
+#include "reflection/PhApi.hpp"
+#include "render/PhColorAdjust.hpp"
+#include "scene/composite/PhLayerComponent.hpp"
+#include "scene/composite/components/PhMaterialProvider2d.hpp"
+
 #include <memory>
 
 class PhColorLutResource;

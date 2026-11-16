@@ -1,15 +1,16 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhCameraIntrinsics.hpp"
-#include "PhColor.hpp"
-#include "PhEvent.hpp"
-#include "PhFrameRate.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhRef.hpp"
-#include "PhScene.hpp"
-#include "PhShadingMode.hpp"
-#include "PhVariant.hpp"
+#include "core/PhColor.hpp"
+#include "core/PhFrameStamp.hpp"
+#include "core/PhRef.hpp"
+#include "event/PhEvent.hpp"
+#include "math/PhCameraIntrinsics.hpp"
+#include "reflection/PhApi.hpp"
+#include "reflection/PhVariant.hpp"
+#include "render/PhShadingMode.hpp"
+#include "scene/PhFrameRate.hpp"
+#include "scene/PhScene.hpp"
+
 #include <cstdint>
 #include <functional>
 #include <memory>

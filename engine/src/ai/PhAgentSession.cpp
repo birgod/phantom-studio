@@ -1,10 +1,12 @@
-#include "PhAgentSession.hpp"
-#include "PhAiServer.hpp"
-#include "PhChatModel.hpp"
-#include "PhCommandServer.hpp"
+#include "ai/PhAgentSession.hpp"
+
 #include "PhEngine.hpp"
-#include "PhMcpServer.hpp"
-#include "PhRandom.hpp"
+#include "ai/PhAiServer.hpp"
+#include "ai/PhChatModel.hpp"
+#include "ai/PhMcpServer.hpp"
+#include "command/PhCommandServer.hpp"
+#include "math/PhRandom.hpp"
+
 #include <atomic>
 #include <chrono>
 #include <mutex>

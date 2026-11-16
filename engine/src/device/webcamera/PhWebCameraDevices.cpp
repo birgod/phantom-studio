@@ -1,5 +1,7 @@
-#include "PhWebCameraDevices.hpp"
-#include "PhWebCamera.hpp"
+#include "device/webcamera/PhWebCameraDevices.hpp"
+
+#include "device/webcamera/PhWebCamera.hpp"
+
 #include <mutex>
 #include <unordered_map>
 

@@ -1,5 +1,7 @@
 #include "PhRealsenseRegistration.hpp"
-#include <PhImage.hpp>
+
+#include <core/PhImage.hpp>
+
 #include <algorithm>
 #include <cmath>
 

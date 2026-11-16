@@ -1,11 +1,13 @@
 #include "PhRfidPlugin.hpp"
+
+#include <PhEngine.hpp>
+#include <core/PhLog.hpp>
+#include <plugin/PhPluginManifest.hpp>
+#include <plugin/PhPluginServer.hpp>
+#include <reflection/PhReflection.hpp>
 #include "PhLogicalAccessReaderResource.hpp"
 #include "PhRfidChipDevices.hpp"
-#include <PhEngine.hpp>
-#include <PhLog.hpp>
-#include <PhPluginManifest.hpp>
-#include <PhPluginServer.hpp>
-#include <PhReflection.hpp>
+
 #include <logicalaccess/plugins/llacommon/settings.hpp>
 
 namespace {

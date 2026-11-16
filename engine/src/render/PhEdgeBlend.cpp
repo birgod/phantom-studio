@@ -1,5 +1,6 @@
-#include "PhEdgeBlend.hpp"
-#include "PhReflection.hpp"
+#include "render/PhEdgeBlend.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PH_REGISTRATION {
   PhType<PhEdgeBlend>("EdgeBlend")

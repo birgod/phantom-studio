@@ -1,12 +1,13 @@
 #pragma once
 
-#include <PhLog.hpp>
+#include <core/PhLog.hpp>
 
 #include <memory>
 #include <mutex>
-#include <spdlog/sinks/base_sink.h>
 #include <string>
 #include <vector>
+
+#include <spdlog/sinks/base_sink.h>
 
 // Reads what actually reached the log, rather than a stand-in for it.
 //

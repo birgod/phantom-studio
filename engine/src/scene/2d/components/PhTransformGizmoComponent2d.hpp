@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhComponent2d.hpp"
-#include "PhCursor.hpp"
-#include "PhEvent.hpp"
-#include "PhTransformGizmoMode.hpp"
+#include "event/PhEvent.hpp"
+#include "os/PhCursor.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/2d/PhComponent2d.hpp"
+#include "scene/PhTransformGizmoMode.hpp"
+
 #include <memory>
 #include <string>
 #include <vector>

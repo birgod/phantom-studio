@@ -1,8 +1,10 @@
-#include "PhString.hpp"
+#include "core/PhString.hpp"
+
 #include <clocale>
 #include <cmath>
-#include <gtest/gtest.h>
 #include <string>
+
+#include <gtest/gtest.h>
 
 TEST(PhStringTest, Trim) {
   EXPECT_EQ(PhString::trim("  hello \t\r\n"), "hello");
@@ -24,7 +26,8 @@ TEST(PhStringTest, TrimReturnsViewIntoSource) {
 TEST(PhStringTest, Case) {
   EXPECT_EQ(PhString::toLower("MixedCase123"), "mixedcase123");
   EXPECT_EQ(PhString::toUpper("MixedCase123"), "MIXEDCASE123");
-  EXPECT_TRUE(PhString::equalsIgnoreCase("Sec-WebSocket-Key", "sec-websocket-key"));
+  EXPECT_TRUE(
+      PhString::equalsIgnoreCase("Sec-WebSocket-Key", "sec-websocket-key"));
   EXPECT_FALSE(PhString::equalsIgnoreCase("abc", "abcd"));
   EXPECT_FALSE(PhString::equalsIgnoreCase("abc", "abd"));
   EXPECT_TRUE(PhString::equalsIgnoreCase("", ""));

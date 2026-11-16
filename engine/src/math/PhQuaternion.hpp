@@ -1,11 +1,13 @@
 #pragma once
 
-#include "PhMath.hpp"
-#include "PhMatrix.hpp"
-#include "PhRandom.hpp"
-#include "PhVector.hpp"
-#include <Eigen/Geometry>
+#include "math/PhMath.hpp"
+#include "math/PhMatrix.hpp"
+#include "math/PhRandom.hpp"
+#include "math/PhVector.hpp"
+
 #include <limits>
+
+#include <Eigen/Geometry>
 
 // Forward declaration
 template <typename Scalar> class PhQuaternion;
@@ -136,10 +138,9 @@ public:
   // lock is at X = +-90 (looking straight up or down).
   static PhQuaternion fromEulerYXZ(const Vector3 &angles) {
     PhQuaternion result;
-    result._data =
-        AngleAxis(angles.y(), Eigen::Vector3<Scalar>::UnitY()) *
-        AngleAxis(angles.x(), Eigen::Vector3<Scalar>::UnitX()) *
-        AngleAxis(angles.z(), Eigen::Vector3<Scalar>::UnitZ());
+    result._data = AngleAxis(angles.y(), Eigen::Vector3<Scalar>::UnitY()) *
+                   AngleAxis(angles.x(), Eigen::Vector3<Scalar>::UnitX()) *
+                   AngleAxis(angles.z(), Eigen::Vector3<Scalar>::UnitZ());
     return result;
   }
 
@@ -336,8 +337,8 @@ public:
     // up or down), the right axis collapses. Fall back to a non-parallel up so
     // the rotation stays valid instead of producing NaNs.
     if (r.norm() < Scalar(1e-6)) {
-      Vector3 alt = std::abs(f.z()) < Scalar(0.999) ? Vector3::UnitZ()
-                                                    : Vector3::UnitX();
+      Vector3 alt =
+          std::abs(f.z()) < Scalar(0.999) ? Vector3::UnitZ() : Vector3::UnitX();
       r = cross(alt, f);
     }
     r = r.normalized();

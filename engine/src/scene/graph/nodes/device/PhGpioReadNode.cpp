@@ -1,7 +1,9 @@
-#include "PhGpioReadNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhPinAccess.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/device/PhGpioReadNode.hpp"
+
+#include "device/pin/PhPinAccess.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <cstdint>
 
 struct PhGpioReadNode::Impl {
@@ -9,7 +11,8 @@ struct PhGpioReadNode::Impl {
   PhPinPull pull = PhPinPull::None;
   bool activeLow = false;
 
-  std::shared_ptr<PhPinAccess> access; // claimed at start, held so release matches
+  std::shared_ptr<PhPinAccess>
+      access; // claimed at start, held so release matches
   int acquiredPin = -1;
   bool lastLevel = false; // last logical level, for edge detection
   bool hasLast = false;   // false until the first sample after start
@@ -111,8 +114,9 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhPinNode>()
       .type_meta(PhMeta::Category, "Device")
-      .method("getPinListStr", static_cast<std::string (PhGpioReadNode::*)()
-                                               const>(&PhGpioReadNode::getPinListStr))
+      .method("getPinListStr",
+              static_cast<std::string (PhGpioReadNode::*)() const>(
+                  &PhGpioReadNode::getPinListStr))
       .property(
           "pin", [](const PhGpioReadNode &n) { return n.pin(); },
           [](PhGpioReadNode &n, int v) { n.setPin(v); })

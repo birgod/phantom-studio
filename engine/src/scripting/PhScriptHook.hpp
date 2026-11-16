@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhObject.hpp"
-#include "PhScriptHost.hpp"
-#include "PhVariant.hpp"
+#include "core/PhObject.hpp"
+#include "reflection/PhApi.hpp"
+#include "reflection/PhVariant.hpp"
+#include "scripting/PhScriptHost.hpp"
+
 #include <optional>
 #include <span>
 #include <string_view>

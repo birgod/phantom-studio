@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhArchive.hpp"
-#include "PhEvent.hpp"
-#include "PhFrameRate.hpp"
-#include "PhObject.hpp"
+#include "core/PhObject.hpp"
+#include "event/PhEvent.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/PhFrameRate.hpp"
+#include "serialization/PhArchive.hpp"
+
 #include <cstdint>
 #include <memory>
 #include <optional>

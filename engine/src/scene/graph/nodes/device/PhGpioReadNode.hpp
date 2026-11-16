@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhPin.hpp"
-#include "PhPinNode.hpp"
+#include "device/pin/PhPin.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/nodes/device/PhPinNode.hpp"
+
 #include <memory>
 
 // Input node: samples a single GPIO line of a pin header device every frame and

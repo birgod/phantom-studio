@@ -1,6 +1,8 @@
-#include "PhContainerInfo.hpp"
-#include "PhTypeRegistry.hpp"
-#include "PhVariant.hpp"
+#include "reflection/PhContainerInfo.hpp"
+
+#include "reflection/PhTypeRegistry.hpp"
+#include "reflection/PhVariant.hpp"
+
 #include <functional>
 
 struct PhContainerInfo::Impl {

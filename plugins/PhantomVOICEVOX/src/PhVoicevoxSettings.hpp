@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhSettings.hpp>
+#include <settings/PhSettings.hpp>
+
 #include <string>
 
 // Where VOICEVOX is on this machine: the engine an app runs, and how the core

@@ -1,7 +1,7 @@
 #pragma once
 
-#include <PhObject.hpp>
-#include <PhPlugin.hpp>
+#include <core/PhObject.hpp>
+#include <plugin/PhPlugin.hpp>
 
 // Slamtec RPLIDARs as sensor devices (PhRPLidarResource).
 class PhRPLidarPlugin : public PhPlugin, public PhObject {

@@ -1,20 +1,22 @@
+#include <device/range/PhRange.hpp>
+#include <network/PhEndpoint.hpp>
+#include <network/PhTcpListener.hpp>
+#include <network/PhTcpSocket.hpp>
+#include <serialization/PhReflectionArchive.hpp>
 #include "PhRPLidarResource.hpp"
-#include <PhEndpoint.hpp>
-#include <PhRange.hpp>
-#include <PhReflectionArchive.hpp>
-#include <PhTcpListener.hpp>
-#include <PhTcpSocket.hpp>
+
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <functional>
-#include <gtest/gtest.h>
 #include <mutex>
 #include <numbers>
 #include <string>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // An RPLIDAR is its binary protocol at the far end of a serial line or a
 // socket, so this plays one over TCP, written from the protocol: the real SDK

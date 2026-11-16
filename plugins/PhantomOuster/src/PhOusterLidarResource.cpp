@@ -1,9 +1,11 @@
 #include "PhOusterLidarResource.hpp"
-#include "PhRange.hpp"
-#include <PhFilePath.hpp>
-#include <PhLog.hpp>
-#include <PhPointCloud.hpp>
-#include <PhReflection.hpp>
+
+#include "device/range/PhRange.hpp"
+#include <core/PhLog.hpp>
+#include <core/PhPointCloud.hpp>
+#include <os/PhFilePath.hpp>
+#include <reflection/PhReflection.hpp>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>

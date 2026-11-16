@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhSocket.hpp"
+#include "network/PhSocket.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <memory>

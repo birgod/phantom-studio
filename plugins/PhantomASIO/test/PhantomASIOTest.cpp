@@ -8,13 +8,15 @@
 
 #include <PhAsioSamples.hpp>
 #include <PhAsioStream.hpp>
+
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
-#include <gtest/gtest.h>
 #include <memory>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 namespace {
 

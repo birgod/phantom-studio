@@ -1,13 +1,16 @@
 #include "PhCvBoxTracking.hpp"
-#include <PhImage.hpp>
+
+#include <core/PhImage.hpp>
+
 #include <cmath>
 #include <exception>
 #include <functional>
+#include <type_traits>
+
 #include <opencv2/imgproc.hpp>
 #include <opencv2/tracking.hpp>
 #include <opencv2/tracking/tracking_legacy.hpp>
 #include <opencv2/video/tracking.hpp>
-#include <type_traits>
 
 namespace {
 

@@ -1,20 +1,22 @@
-#include "PhGpioReadNode.hpp"
-#include "PhGpioWriteNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhI2cNode.hpp"
-#include "PhPinAccess.hpp"
-#include "PhPinHandles.hpp"
-#include "PhPinHeaderResource.hpp"
-#include "PhPropertyInfo.hpp"
-#include "PhPwmWriteNode.hpp"
-#include "PhSpiNode.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
-#include "PhVariant.hpp"
-#include <gtest/gtest.h>
+#include "device/pin/PhPinAccess.hpp"
+#include "device/pin/PhPinHandles.hpp"
+#include "reflection/PhPropertyInfo.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "reflection/PhVariant.hpp"
+#include "resource/device/PhPinHeaderResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/nodes/device/PhGpioReadNode.hpp"
+#include "scene/graph/nodes/device/PhGpioWriteNode.hpp"
+#include "scene/graph/nodes/device/PhI2cNode.hpp"
+#include "scene/graph/nodes/device/PhPwmWriteNode.hpp"
+#include "scene/graph/nodes/device/PhSpiNode.hpp"
+
 #include <map>
 #include <memory>
 #include <mutex>
+
+#include <gtest/gtest.h>
 
 namespace {
 

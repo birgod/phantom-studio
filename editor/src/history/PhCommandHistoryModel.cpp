@@ -1,5 +1,7 @@
-#include "PhCommandHistoryModel.hpp"
-#include <PhCommandServer.hpp>
+#include "history/PhCommandHistoryModel.hpp"
+
+#include <command/PhCommandServer.hpp>
+
 #include <QMetaObject>
 #include <QPointer>
 
@@ -48,13 +50,9 @@ QHash<int, QByteArray> PhCommandHistoryModel::roleNames() const {
   return {{NameRole, "name"}, {IsAppliedRole, "isApplied"}};
 }
 
-bool PhCommandHistoryModel::canUndo() const {
-  return _cs && _cs->canUndo();
-}
+bool PhCommandHistoryModel::canUndo() const { return _cs && _cs->canUndo(); }
 
-bool PhCommandHistoryModel::canRedo() const {
-  return _cs && _cs->canRedo();
-}
+bool PhCommandHistoryModel::canRedo() const { return _cs && _cs->canRedo(); }
 
 int PhCommandHistoryModel::cursorPosition() const { return _cursor; }
 

@@ -1,21 +1,23 @@
-#include <PhCameraComponent3d.hpp>
-#include <PhColor.hpp>
 #include <PhEngine.hpp>
-#include <PhEnvironmentMap.hpp>
-#include <PhImage.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhMeshComponent3d.hpp>
-#include <PhMeshRendererComponent3d.hpp>
-#include <PhNode3d.hpp>
-#include <PhPanoramicCameraComponent3d.hpp>
-#include <PhPrimitiveMesh3d.hpp>
-#include <PhRenderTextureResource.hpp>
-#include <PhScene3d.hpp>
-#include <PhScene3dRenderer.hpp>
-#include <PhUnlitMaterial3dResource.hpp>
-#include <gtest/gtest.h>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
+#include <render/PhEnvironmentMap.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhUnlitMaterial3dResource.hpp>
+#include <resource/texture/PhRenderTextureResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/PhScene3dRenderer.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/3d/components/PhPanoramicCameraComponent3d.hpp>
+
 #include <memory>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // A panoramic camera photographs every direction from where it stands and folds
 // the six views into one of the layouts an environment is read from. What makes
@@ -66,7 +68,8 @@ struct PanoramaSceneFixture {
     target->setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
     keepAlive.push_back(target);
 
-    auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Panorama"));
+    auto *node =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Panorama"));
     auto component = std::make_shared<PhPanoramicCameraComponent3d>();
     component->setLayout(layout);
     component->setFaceSize(128);
@@ -77,7 +80,8 @@ struct PanoramaSceneFixture {
     // A panoramic camera is not a viewport camera -- it has no view-projection
     // to show a frame with -- so the scene still needs an ordinary one for the
     // frame that carries this work.
-    auto *viewNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("View"));
+    auto *viewNode =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("View"));
     auto view = std::make_shared<PhCameraComponent3d>();
     viewNode->addComponent(view);
     viewNode->transform().setPosition({0.0f, 0.0f, 12.0f});
@@ -101,7 +105,8 @@ struct PanoramaSceneFixture {
     material->setBaseColor(color);
     keepAlive.push_back(material);
 
-    auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Plate"));
+    auto *node =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Plate"));
     node->transform().setPosition(position);
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(mesh));
@@ -368,7 +373,8 @@ TEST_F(PhPanoramicCameraRender, EveryLayoutHasTheWorldTheRightWayRound) {
       PhPrimitiveMesh3d::makeSphereGeometry(0.3f, 24, 16));
   auto material = std::make_shared<PhUnlitMaterial3dResource>();
   material->setBaseColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
-  auto *target = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Target"));
+  auto *target =
+      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Target"));
   // Ahead and to the right, facing -z, and up a little: looking along -z with y
   // up, the right hand is -x.
   const PhVector3f where(-2.0f, 1.0f, -4.0f);
@@ -383,7 +389,8 @@ TEST_F(PhPanoramicCameraRender, EveryLayoutHasTheWorldTheRightWayRound) {
 
   // A plain camera, as the anchor.
   {
-    auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Eye"));
+    auto *node =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Eye"));
     node->transform().lookAt(PhVector3f(0.0f, 0.0f, -1.0f));
     auto camera = std::make_shared<PhCameraComponent3d>();
     camera->setResolution({320, 180});
@@ -407,7 +414,8 @@ TEST_F(PhPanoramicCameraRender, EveryLayoutHasTheWorldTheRightWayRound) {
     EXPECT_GT(sum / count, 160.0) << "the plain camera's right";
   }
 
-  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Panorama"));
+  auto *node =
+      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Panorama"));
   auto panorama = std::make_shared<PhPanoramicCameraComponent3d>();
   auto *raw = panorama.get();
   node->addComponent(std::move(panorama));

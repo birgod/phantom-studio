@@ -1,6 +1,8 @@
-#include "PhCameraCapture.hpp"
-#include "PhImageOps.hpp"
-#include "PhSensors.hpp"
+#include "device/sensor/PhCameraCapture.hpp"
+
+#include "core/PhImageOps.hpp"
+#include "device/sensor/PhSensors.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>

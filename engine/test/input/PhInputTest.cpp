@@ -1,20 +1,22 @@
 #include <PhEngine.hpp>
-#include <PhGamepadResource.hpp>
-#include <PhGlobalInput.hpp>
-#include <PhGraphPort.hpp>
-#include <PhInput.hpp>
-#include <PhInputNodes.hpp>
-#include <PhInputServer.hpp>
-#include <PhOutputCompositor.hpp>
-#include <PhPropertyInfo.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
-#include <PhVector.hpp>
-#include <SDL3/SDL.h>
+#include <input/PhGlobalInput.hpp>
+#include <input/PhInput.hpp>
+#include <input/PhInputServer.hpp>
+#include <math/PhVector.hpp>
+#include <reflection/PhPropertyInfo.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <render/PhOutputCompositor.hpp>
+#include <resource/device/PhGamepadResource.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/nodes/input/PhInputNodes.hpp>
+
 #include <chrono>
-#include <gtest/gtest.h>
 #include <memory>
 #include <thread>
+
+#include <SDL3/SDL.h>
+#include <gtest/gtest.h>
 
 namespace {
 

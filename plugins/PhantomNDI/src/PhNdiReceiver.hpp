@@ -1,18 +1,19 @@
 #pragma once
 
+#include <media/PhMediaSource.hpp>
+#include <video/PhVideoFrame.hpp>
 #include "PhNdiRuntime.hpp"
-#include <PhMediaSource.hpp>
-#include <PhVideoFrame.hpp>
+
 #include <memory>
 #include <string>
 #include <vector>
 
 // One NDI source being received: the capture core, not a resource.
 //
-// The same split as the webcam's capture: this owns the connection and a thread, and the
-// resource classes above decide whose lifecycle it follows. A receiver is worth
-// sharing -- two textures showing one stream must not open it twice, because
-// each connection is a second copy over the network.
+// The same split as the webcam's capture: this owns the connection and a
+// thread, and the resource classes above decide whose lifecycle it follows. A
+// receiver is worth sharing -- two textures showing one stream must not open it
+// twice, because each connection is a second copy over the network.
 class PhNdiReceiver : public PhMediaSource {
 public:
   PhNdiReceiver();

@@ -1,51 +1,49 @@
-#include "PhPropertyEdits.hpp"
-#include "PhFakeScriptLanguage.hpp"
-#include "PhPropertyModel.hpp"
-#include "PhReflectedProperties.hpp"
-#include "PhSelectionModel.hpp"
+#include "property/PhPropertyEdits.hpp"
 
 #include "PhEditor.hpp"
-
-#include <PhAiModelResource.hpp>
-#include <PhCameraComponent3d.hpp>
-#include <PhCanvasLayerComponent.hpp>
-#include <PhCanvasSourceLayerComponent.hpp>
-#include <PhCommandServer.hpp>
-#include <PhComponent3d.hpp>
-#include <PhContainerInfo.hpp>
+#include "common/PhSelectionModel.hpp"
+#include "property/PhPropertyModel.hpp"
+#include "property/PhReflectedProperties.hpp"
 #include <PhEngine.hpp>
-#include <PhGraphNode.hpp>
-#include <PhGuideLayerComponent.hpp>
-#include <PhLayer.hpp>
-#include <PhLitMaterial3dResource.hpp>
-#include <PhLookupNode.hpp>
-#include <PhMediaPlayerComponent3d.hpp>
-#include <PhMediaPlayerLayerComponent.hpp>
-#include <PhMovieResource.hpp>
-#include <PhNode3d.hpp>
-#include <PhPrimitiveMeshResources.hpp>
-#include <PhProjectorCalibratorResource.hpp>
-#include <PhPropertyInfo.hpp>
-#include <PhRef.hpp>
-#include <PhReflection.hpp>
-#include <PhRfidBlockNode.hpp>
-#include <PhScene3d.hpp>
-#include <PhSceneComposite.hpp>
-#include <PhSceneObjectDirectory.hpp>
-#include <PhSceneRuntime.hpp>
-#include <PhSceneServer.hpp>
-#include <PhScriptHost.hpp>
-#include <PhScriptType.hpp>
-#include <PhSetPropertyNode.hpp>
-#include <PhTypeInfo.hpp>
-#include <PhTypeRegistry.hpp>
-#include <PhWarpLayerComponent.hpp>
-#include <PhWebCameraResource.hpp>
+#include <command/PhCommandServer.hpp>
+#include <core/PhRef.hpp>
+#include <reflection/PhContainerInfo.hpp>
+#include <reflection/PhPropertyInfo.hpp>
+#include <reflection/PhReflection.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <resource/3d/PhLitMaterial3dResource.hpp>
+#include <resource/3d/PhPrimitiveMeshResources.hpp>
+#include <resource/ai/PhAiModelResource.hpp>
+#include <resource/calibration/PhProjectorCalibratorResource.hpp>
+#include <resource/device/PhWebCameraResource.hpp>
+#include <resource/media/PhMovieResource.hpp>
+#include <scene/3d/PhComponent3d.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhMediaPlayerComponent3d.hpp>
+#include <scene/PhSceneObjectDirectory.hpp>
+#include <scene/PhSceneRuntime.hpp>
+#include <scene/PhSceneServer.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhCanvasSourceLayerComponent.hpp>
+#include <scene/composite/components/PhGuideLayerComponent.hpp>
+#include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
+#include <scene/composite/components/PhWarpLayerComponent.hpp>
+#include <scene/graph/PhGraphNode.hpp>
+#include <scene/graph/nodes/device/PhRfidBlockNode.hpp>
+#include <scene/graph/nodes/scene/PhSetPropertyNode.hpp>
+#include <scene/graph/nodes/text/PhLookupNode.hpp>
+#include <scripting/PhScriptHost.hpp>
+#include <scripting/PhScriptType.hpp>
+#include <scripting/PhScriptingServer.hpp>
+#include "PhFakeScriptLanguage.hpp"
+
 #include <QCoreApplication>
 #include <QElapsedTimer>
-#include <gtest/gtest.h>
-#include <scripting/PhScriptingServer.hpp>
-
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -56,6 +54,8 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 // The panel's own edits, with no panel.
 //

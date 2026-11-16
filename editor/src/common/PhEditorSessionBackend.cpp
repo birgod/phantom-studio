@@ -1,11 +1,14 @@
-#include "PhEditorSessionBackend.hpp"
-#include <PhAtomicFile.hpp>
-#include <PhFile.hpp>
-#include <PhFilePath.hpp>
-#include <PhLog.hpp>
+#include "common/PhEditorSessionBackend.hpp"
+
+#include <core/PhLog.hpp>
+#include <os/PhAtomicFile.hpp>
+#include <os/PhFile.hpp>
+#include <os/PhFilePath.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <sstream>
+
 #include <toml++/toml.hpp>
 
 std::string PhEditorSessionBackend::savedScenePath(const std::string &path) {

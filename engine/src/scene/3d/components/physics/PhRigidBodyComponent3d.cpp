@@ -1,5 +1,7 @@
-#include "PhRigidBodyComponent3d.hpp"
-#include "PhReflection.hpp"
+#include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 
 struct PhRigidBodyComponent3d::Impl {

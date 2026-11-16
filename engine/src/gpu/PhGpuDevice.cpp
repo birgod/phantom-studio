@@ -1,14 +1,16 @@
-#include "PhGpuDevice.hpp"
-#include "PhGpuBuffer.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuComputePipeline.hpp"
-#include "PhGpuPipeline.hpp"
-#include "PhGpuSampler.hpp"
-#include "PhGpuSdl.hpp"
-#include "PhGpuShader.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhLog.hpp"
-#include "PhReflection.hpp"
+#include "gpu/PhGpuDevice.hpp"
+
+#include "core/PhLog.hpp"
+#include "gpu/PhGpuBuffer.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuComputePipeline.hpp"
+#include "gpu/PhGpuPipeline.hpp"
+#include "gpu/PhGpuSampler.hpp"
+#include "gpu/PhGpuSdl.hpp"
+#include "gpu/PhGpuShader.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <SDL3/SDL_gpu.h>
 
 struct PhGpuDevice::Impl {

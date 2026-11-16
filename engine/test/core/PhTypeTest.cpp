@@ -1,10 +1,12 @@
-#include <PhReflection.hpp>
-#include <PhSignal.hpp>
-#include <PhSignalInfo.hpp>
-#include <PhTypeTraits.hpp>
-#include <gtest/gtest.h>
+#include <core/PhSignal.hpp>
+#include <reflection/PhReflection.hpp>
+#include <reflection/PhSignalInfo.hpp>
+#include <reflection/PhTypeTraits.hpp>
+
 #include <stdexcept>
 #include <string>
+
+#include <gtest/gtest.h>
 
 // --- Test Classes ---
 class TestBase {

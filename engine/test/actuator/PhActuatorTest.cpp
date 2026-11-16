@@ -1,29 +1,32 @@
-#include "PhActuator.hpp"
-#include "PhActuatorArrayNode.hpp"
-#include "PhActuatorGlyph.hpp"
-#include "PhActuatorNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhOmniBaseNode.hpp"
-#include "PhPinAccess.hpp"
-#include "PhPinActuatorResource.hpp"
-#include "PhPinHandles.hpp"
-#include "PhPinHeaderResource.hpp"
-#include "PhSensorComponent3d.hpp"
-#include "PhSplitVec2Node.hpp"
-#include "PhTensor.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
-#include "PhVariant.hpp"
-#include "PhVector.hpp"
+#include "device/actuator/PhActuator.hpp"
+
+#include "core/PhTensor.hpp"
+#include "device/actuator/PhActuatorGlyph.hpp"
+#include "device/pin/PhPinAccess.hpp"
+#include "device/pin/PhPinHandles.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "reflection/PhVariant.hpp"
+#include "resource/device/PhPinActuatorResource.hpp"
+#include "resource/device/PhPinHeaderResource.hpp"
+#include "scene/3d/components/PhSensorComponent3d.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/nodes/device/PhActuatorArrayNode.hpp"
+#include "scene/graph/nodes/device/PhActuatorNode.hpp"
+#include "scene/graph/nodes/device/PhOmniBaseNode.hpp"
+#include "scene/graph/nodes/math/PhSplitVec2Node.hpp"
+
 #include <chrono>
 #include <cmath>
-#include <gtest/gtest.h>
 #include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <numbers>
 #include <thread>
+
+#include <gtest/gtest.h>
 
 namespace {
 

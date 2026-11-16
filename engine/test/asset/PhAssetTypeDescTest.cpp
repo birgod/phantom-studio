@@ -1,4 +1,5 @@
-#include <PhAssetTypeDesc.hpp>
+#include <asset/PhAssetTypeDesc.hpp>
+
 #include <gtest/gtest.h>
 
 // The descriptor is what the asset browser and property preview read instead of

@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhColor.hpp"
+#include "core/PhColor.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <memory>
 #include <vector>
 

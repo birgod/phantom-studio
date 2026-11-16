@@ -1,5 +1,6 @@
-#include "PhVariantCast.hpp"
-#include "PhPropertyInfo.hpp"
+#include "reflection/PhVariantCast.hpp"
+
+#include "reflection/PhPropertyInfo.hpp"
 
 namespace PhVariantCast {
 

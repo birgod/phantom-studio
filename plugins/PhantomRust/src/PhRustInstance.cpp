@@ -37,8 +37,8 @@ bool PhRustInstance::hasMember(std::string_view name) const {
 PhVariant PhRustInstance::get(std::string_view name) const {
   if (!_handle)
     return {};
-  return takeScriptValue(*_library,
-                         _library->api().get(_handle, std::string(name).c_str()));
+  return takeScriptValue(
+      *_library, _library->api().get(_handle, std::string(name).c_str()));
 }
 
 bool PhRustInstance::set(std::string_view name, const PhVariant &value) {
@@ -63,9 +63,9 @@ PhVariant PhRustInstance::call(std::string_view name,
   for (const PhVariant &arg : args)
     converted.push_back(phToRustValue(arg));
 
-  PhRustValue answer = _library->api().call(
-      _handle, std::string(name).c_str(), converted.data(),
-      static_cast<int32_t>(converted.size()));
+  PhRustValue answer =
+      _library->api().call(_handle, std::string(name).c_str(), converted.data(),
+                           static_cast<int32_t>(converted.size()));
 
   for (const PhRustValue &value : converted)
     phFreeRustValue(value);

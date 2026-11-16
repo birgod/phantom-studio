@@ -1,10 +1,12 @@
+#include <core/PhTensor.hpp>
+#include <ml/PhMlBackend.hpp>
 #include "PhOnnxBackend.hpp"
-#include <PhMlBackend.hpp>
-#include <PhTensor.hpp>
+
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <random>
+
+#include <gtest/gtest.h>
 
 namespace {
 

@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhLidarResource.hpp>
+#include <resource/device/PhLidarResource.hpp>
+
 #include <memory>
 #include <string>
 

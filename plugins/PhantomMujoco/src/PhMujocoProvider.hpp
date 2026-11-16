@@ -1,6 +1,6 @@
 #pragma once
 
-#include <PhPhysicsProvider.hpp>
+#include <physics/PhPhysicsProvider.hpp>
 
 class PhMujocoProvider : public PhPhysicsProvider {
 public:

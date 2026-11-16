@@ -1,5 +1,7 @@
 #include "PhVoicevoxSpeakers.hpp"
+
 #include "PhVoicevoxApi.hpp"
+
 #include <chrono>
 #include <map>
 #include <mutex>

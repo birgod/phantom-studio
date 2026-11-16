@@ -1,8 +1,11 @@
 #include "PhPcapFrame.hpp"
-#include <PhLog.hpp>
+
+#include <core/PhLog.hpp>
+
 #include <mutex>
-#include <pcap/pcap.h>
 #include <type_traits>
+
+#include <pcap/pcap.h>
 
 void phPcapPrepareLibrary() {
 #ifdef _WIN32

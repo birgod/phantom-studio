@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhResource.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/PhResource.hpp"
 
 // Base for a physics backend's own tuning (solver choice, iteration counts,
 // tolerances -- whatever one engine exposes and another has no equivalent for).

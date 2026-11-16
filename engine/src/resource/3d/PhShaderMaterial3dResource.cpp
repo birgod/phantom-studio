@@ -1,17 +1,19 @@
-#include "PhShaderMaterial3dResource.hpp"
-#include "PhByteArray.hpp"
+#include "resource/3d/PhShaderMaterial3dResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuPipeline.hpp"
-#include "PhGpuSampler.hpp"
-#include "PhGpuServer.hpp"
-#include "PhGpuShader.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhPostProcessChain.hpp"
-#include "PhMesh3dResource.hpp"
-#include "PhReflection.hpp"
-#include "PhTextureResource.hpp"
+#include "core/PhByteArray.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuPipeline.hpp"
+#include "gpu/PhGpuSampler.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuShader.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "reflection/PhReflection.hpp"
+#include "render/PhPostProcessChain.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
+#include "resource/texture/PhTextureResource.hpp"
+
 #include <unordered_map>
 #include <vector>
 

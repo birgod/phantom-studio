@@ -1,4 +1,5 @@
-#include "PhPointCloud.hpp"
+#include "core/PhPointCloud.hpp"
+
 #include <algorithm>
 #include <cstddef>
 #include <cstring>

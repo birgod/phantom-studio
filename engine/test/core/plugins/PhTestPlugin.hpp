@@ -1,6 +1,7 @@
 #pragma once
 
-#include <PhPlugin.hpp>
+#include <plugin/PhPlugin.hpp>
+
 #include <cstdlib>
 #include <fstream>
 #include <string>

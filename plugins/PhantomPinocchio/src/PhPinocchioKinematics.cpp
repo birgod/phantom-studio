@@ -1,15 +1,17 @@
 #include "PhPinocchioKinematics.hpp"
-#include <pinocchio/algorithm/jacobian.hpp>
-#include <pinocchio/algorithm/joint-configuration.hpp>
-#include <pinocchio/algorithm/kinematics.hpp>
-#include <pinocchio/multibody/data.hpp>
-#include <pinocchio/multibody/model.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <random>
 #include <span>
 #include <string>
+
+#include <pinocchio/algorithm/jacobian.hpp>
+#include <pinocchio/algorithm/joint-configuration.hpp>
+#include <pinocchio/algorithm/kinematics.hpp>
+#include <pinocchio/multibody/data.hpp>
+#include <pinocchio/multibody/model.hpp>
 
 namespace pin = pinocchio;
 
@@ -72,9 +74,9 @@ public:
       const std::string name = "joint" + std::to_string(i);
       switch (joint.type) {
       case PhKinematicJointType::Revolute:
-        _pinJoint[i] = _model.addJoint(
-            parent.joint, pin::JointModelRevoluteUnaligned(axis),
-            at * toAnchor, name);
+        _pinJoint[i] = _model.addJoint(parent.joint,
+                                       pin::JointModelRevoluteUnaligned(axis),
+                                       at * toAnchor, name);
         _links[i] = {_pinJoint[i], toAnchor.inverse()};
         break;
       case PhKinematicJointType::Prismatic:
@@ -180,9 +182,9 @@ private:
       pin::getJointJacobian(_model, _data, link.joint, pin::LOCAL_WORLD_ALIGNED,
                             joint);
       // From the joint's origin to the link's: v = v_o + w x (p - o).
-      const Vec3 offset = linkFrame(static_cast<size_t>(target.link))
-                              .translation() -
-                          _data.oMi[link.joint].translation();
+      const Vec3 offset =
+          linkFrame(static_cast<size_t>(target.link)).translation() -
+          _data.oMi[link.joint].translation();
       const Eigen::MatrixXd linear =
           joint.topRows<3>() - skew(offset) * joint.bottomRows<3>();
       const auto row = static_cast<Eigen::Index>(t * 6);
@@ -290,7 +292,8 @@ private:
             continue;
           if (candidate[k] < joint.lower || candidate[k] > joint.upper) {
             held[k] = true;
-            forced[k] = std::clamp(candidate[k], joint.lower, joint.upper) - c[k];
+            forced[k] =
+                std::clamp(candidate[k], joint.lower, joint.upper) - c[k];
             newlyHeld = true;
           }
         }

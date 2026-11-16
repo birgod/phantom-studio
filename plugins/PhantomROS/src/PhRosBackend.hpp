@@ -1,8 +1,9 @@
 #pragma once
 
-#include <PhDepthCamera.hpp>
-#include <PhRange.hpp>
-#include <PhSensor.hpp>
+#include <device/depthcamera/PhDepthCamera.hpp>
+#include <device/range/PhRange.hpp>
+#include <device/sensor/PhSensor.hpp>
+
 #include <functional>
 #include <memory>
 #include <optional>

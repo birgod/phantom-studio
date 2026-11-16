@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhNodeComponent.hpp"
-#include "PhSceneObject.hpp"
-#include "PhVariant.hpp"
+#include "reflection/PhApi.hpp"
+#include "reflection/PhVariant.hpp"
+#include "scene/PhNodeComponent.hpp"
+#include "scene/PhSceneObject.hpp"
+
 #include <concepts>
 #include <cstdint>
 #include <map>

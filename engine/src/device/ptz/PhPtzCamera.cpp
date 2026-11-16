@@ -1,4 +1,5 @@
-#include "PhPtzCamera.hpp"
+#include "device/ptz/PhPtzCamera.hpp"
+
 #include <cmath>
 #include <numbers>
 

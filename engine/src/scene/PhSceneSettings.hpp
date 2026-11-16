@@ -1,8 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhFrameRate.hpp"
-#include "PhSettings.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/PhFrameRate.hpp"
+#include "settings/PhSettings.hpp"
 
 // Committed with the project: a scene's rate is part of what the project is,
 // and a team producing 25fps content should not each set it per scene.

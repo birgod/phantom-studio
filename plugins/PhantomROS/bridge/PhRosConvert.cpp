@@ -1,6 +1,8 @@
 #include "PhRosConvert.hpp"
-#include "PhRange.hpp"
-#include <PhByteArray.hpp>
+
+#include "device/range/PhRange.hpp"
+#include <core/PhByteArray.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>

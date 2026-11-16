@@ -1,6 +1,6 @@
 #pragma once
 
-#include <PhScriptDomain.hpp>
+#include <scripting/PhScriptDomain.hpp>
 
 #include <set>
 #include <string>

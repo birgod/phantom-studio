@@ -1,16 +1,18 @@
 #include "PhCvBoxTracking.hpp"
-#include "PhCvCornersNode.hpp"
-#include <PhBoxTracking.hpp>
-#include <PhBoxTrackingServer.hpp>
-#include <PhDetectPeopleNode.hpp>
+
 #include <PhEngine.hpp>
-#include <PhGraphPort.hpp>
-#include <PhImage.hpp>
-#include <PhImageOps.hpp>
-#include <PhModelResource.hpp>
-#include <PhTensor.hpp>
-#include <PhTrackBoxNode.hpp>
-#include <PhVariant.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhImageOps.hpp>
+#include <core/PhTensor.hpp>
+#include <cv/PhBoxTracking.hpp>
+#include <cv/PhBoxTrackingServer.hpp>
+#include <reflection/PhVariant.hpp>
+#include <resource/ml/PhModelResource.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/nodes/cv/PhDetectPeopleNode.hpp>
+#include <scene/graph/nodes/cv/PhTrackBoxNode.hpp>
+#include "PhCvCornersNode.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -18,6 +20,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+
 #include <gtest/gtest.h>
 
 // With the networks when they are given:

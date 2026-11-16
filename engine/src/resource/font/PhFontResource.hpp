@@ -1,8 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhFontFace.hpp"
-#include "PhResource.hpp"
+#include "font/PhFontFace.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/PhResource.hpp"
+
 #include <string>
 
 // A font as an asset: the face (PhFontFace) a subclass names --

@@ -1,5 +1,7 @@
-#include "PhInput.hpp"
-#include "PhReflection.hpp"
+#include "input/PhInput.hpp"
+
+#include "reflection/PhReflection.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cctype>

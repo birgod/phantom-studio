@@ -1,11 +1,12 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhColor.hpp"
-#include "PhGpuTexture.hpp"
-#include "PhMaterial2d.hpp"
-#include "PhMatrix.hpp"
-#include "PhRect.hpp"
+#include "core/PhColor.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "math/PhMatrix.hpp"
+#include "math/PhRect.hpp"
+#include "reflection/PhApi.hpp"
+#include "render/PhMaterial2d.hpp"
+
 #include <cstdint>
 #include <memory>
 #include <optional>

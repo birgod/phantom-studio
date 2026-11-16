@@ -1,7 +1,9 @@
-#include "PhComponent2d.hpp"
-#include "PhNode2d.hpp"
-#include "PhReflection.hpp"
-#include "PhScriptHook.hpp"
+#include "scene/2d/PhComponent2d.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/2d/PhNode2d.hpp"
+#include "scripting/PhScriptHook.hpp"
+
 #include <memory>
 
 PhComponent2d::PhComponent2d() = default;

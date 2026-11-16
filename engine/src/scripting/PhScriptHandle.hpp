@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhRef.hpp"
+#include "core/PhRef.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <memory>
 #include <stdexcept>
 #include <string>

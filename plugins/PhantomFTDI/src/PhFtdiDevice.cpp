@@ -1,6 +1,7 @@
 #include "PhFtdiDevice.hpp"
 
-#include <PhLog.hpp>
+#include <core/PhLog.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <thread>

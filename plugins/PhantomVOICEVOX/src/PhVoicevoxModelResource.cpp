@@ -1,6 +1,7 @@
 #include "PhVoicevoxModelResource.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhVoicevoxCore.hpp"
-#include <PhReflection.hpp>
 
 void PhVoicevoxModelResource::sourceChanged() {
   _error.clear();

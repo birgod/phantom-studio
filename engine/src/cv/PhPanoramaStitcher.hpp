@@ -1,11 +1,12 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhCameraIntrinsics.hpp"
-#include "PhCameraRig.hpp"
-#include "PhEnvironmentMap.hpp"
-#include "PhImage.hpp"
-#include "PhQuaternion.hpp"
+#include "calibration/PhCameraRig.hpp"
+#include "core/PhImage.hpp"
+#include "math/PhCameraIntrinsics.hpp"
+#include "math/PhQuaternion.hpp"
+#include "reflection/PhApi.hpp"
+#include "render/PhEnvironmentMap.hpp"
+
 #include <array>
 #include <cstdint>
 #include <memory>

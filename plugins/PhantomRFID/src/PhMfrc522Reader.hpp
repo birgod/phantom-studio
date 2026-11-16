@@ -1,7 +1,8 @@
 #pragma once
 
+#include <device/rfid/PhRfidReader.hpp>
 #include "PhMfrc522.hpp"
-#include <PhRfidReader.hpp>
+
 #include <memory>
 
 // An MFRC522 as one of the engine's readers.

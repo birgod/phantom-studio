@@ -1,11 +1,13 @@
-#include "PhSceneBoard.hpp"
+#include "scene/PhSceneBoard.hpp"
+
 #include "PhEngine.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhPropertyInfo.hpp"
-#include "PhReflection.hpp"
-#include "PhResource.hpp"
-#include "PhResourceServer.hpp"
-#include "PhTypeInfo.hpp"
+#include "core/PhFrameStamp.hpp"
+#include "reflection/PhPropertyInfo.hpp"
+#include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "resource/PhResource.hpp"
+#include "resource/PhResourceServer.hpp"
+
 #include <algorithm>
 #include <condition_variable>
 #include <functional>

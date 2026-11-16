@@ -1,12 +1,13 @@
 #include "PhNdiPlugin.hpp"
+
+#include <PhEngine.hpp>
+#include <core/PhLog.hpp>
+#include <output/PhOutputServer.hpp>
+#include <reflection/PhReflection.hpp>
 #include "PhNdiOutputResource.hpp"
 #include "PhNdiOutputTarget.hpp"
 #include "PhNdiRuntime.hpp"
 #include "PhNdiSources.hpp"
-#include <PhEngine.hpp>
-#include <PhLog.hpp>
-#include <PhOutputServer.hpp>
-#include <PhReflection.hpp>
 
 PhNdiPlugin::~PhNdiPlugin() {
   // Discovery first, then the runtime: the finder is an NDI object like any

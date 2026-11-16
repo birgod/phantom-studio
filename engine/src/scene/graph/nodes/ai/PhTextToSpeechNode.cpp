@@ -1,10 +1,12 @@
-#include "PhTextToSpeechNode.hpp"
-#include "PhAudioBuffer.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
-#include "PhSpeechText.hpp"
-#include "PhThread.hpp"
-#include "PhVoiceNode.hpp"
+#include "scene/graph/nodes/ai/PhTextToSpeechNode.hpp"
+
+#include "ai/PhSpeechText.hpp"
+#include "audio/PhAudioBuffer.hpp"
+#include "os/PhThread.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/nodes/ai/PhVoiceNode.hpp"
+
 #include <atomic>
 #include <deque>
 #include <future>

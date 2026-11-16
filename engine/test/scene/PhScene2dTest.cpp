@@ -1,25 +1,27 @@
-#include <PhCameraComponent2d.hpp>
-#include <PhColliderComponent2d.hpp>
-#include <PhComponent2d.hpp>
-#include <PhCreateNodeCommand.hpp>
-#include <PhDeleteNodeCommand.hpp>
-#include <PhJointComponent2d.hpp>
-#include <PhLayer.hpp>
-#include <PhLayerComponent.hpp>
-#include <PhMath.hpp>
-#include <PhMoveNodeCommand.hpp>
-#include <PhNode2d.hpp>
-#include <PhNode3d.hpp>
-#include <PhRigidBodyComponent2d.hpp>
-#include <PhScene2d.hpp>
-#include <PhScene2dArchive.hpp>
-#include <PhScene3d.hpp>
-#include <PhSpriteComponent2d.hpp>
-#include <PhTransformGizmoComponent2d.hpp>
-#include <PhTypeRegistry.hpp>
-#include <PhViewControllerComponent2d.hpp>
-#include <gtest/gtest.h>
+#include <command/node/PhCreateNodeCommand.hpp>
+#include <command/node/PhDeleteNodeCommand.hpp>
+#include <command/node/PhMoveNodeCommand.hpp>
+#include <math/PhMath.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <scene/2d/PhComponent2d.hpp>
+#include <scene/2d/PhNode2d.hpp>
+#include <scene/2d/PhScene2d.hpp>
+#include <scene/2d/PhScene2dArchive.hpp>
+#include <scene/2d/components/PhCameraComponent2d.hpp>
+#include <scene/2d/components/PhColliderComponent2d.hpp>
+#include <scene/2d/components/PhJointComponent2d.hpp>
+#include <scene/2d/components/PhRigidBodyComponent2d.hpp>
+#include <scene/2d/components/PhSpriteComponent2d.hpp>
+#include <scene/2d/components/PhTransformGizmoComponent2d.hpp>
+#include <scene/2d/components/PhViewControllerComponent2d.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhLayerComponent.hpp>
+
 #include <memory>
+
+#include <gtest/gtest.h>
 
 // The free 2D scene: nodes in world units (y up), cameras that see a part of
 // it, and play sessions that put back what they changed.

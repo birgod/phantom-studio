@@ -1,18 +1,20 @@
-#include <PhCameraComponent3d.hpp>
-#include <PhColor.hpp>
 #include <PhEngine.hpp>
-#include <PhImage.hpp>
-#include <PhLightComponent3d.hpp>
-#include <PhMesh3dResource.hpp>
-#include <PhMeshComponent3d.hpp>
-#include <PhMeshRendererComponent3d.hpp>
-#include <PhNode3d.hpp>
-#include <PhPbrMaterial3dResource.hpp>
-#include <PhPrimitiveMesh3d.hpp>
-#include <PhScene3d.hpp>
-#include <PhScene3dRenderer.hpp>
-#include <gtest/gtest.h>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhPbrMaterial3dResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/PhScene3dRenderer.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhLightComponent3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+
 #include <memory>
+
+#include <gtest/gtest.h>
 
 // The unit tests pin light collection and uniform packing. These render a lit
 // plane on the GPU and read the pixel back, so what is pinned is that a light
@@ -58,7 +60,8 @@ struct LitSceneFixture {
     material->setBaseMetalness(0.0f);
     material->setSpecularRoughness(1.0f);
 
-    auto *planeNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Plane"));
+    auto *planeNode =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Plane"));
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(plane));
     planeNode->addComponent(std::move(meshComp));
@@ -66,7 +69,8 @@ struct LitSceneFixture {
     renderer->setMaterialAt(0, material);
     planeNode->addComponent(std::move(renderer));
 
-    auto *cameraNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+    auto *cameraNode =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 6.0f, 0.01f});
@@ -79,7 +83,8 @@ struct LitSceneFixture {
   // A light pointing straight down at the plane.
   PhLightComponent3d *addLight(PhLightComponent3d::LightType type,
                                const PhColor &color, float intensity) {
-    auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Light"));
+    auto *node =
+        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Light"));
     node->transform().setPosition({0.0f, 4.0f, 0.0f});
     // lookAt aims the node's forward axis, which is the direction the light
     // travels -- straight down onto the plane.
@@ -205,7 +210,8 @@ TEST_F(PhLightingRender, AmbientLightsUnlitFacing) {
   LitSceneFixture fixture;
   // A light pointing away from the plane contributes nothing, leaving ambient
   // as the only term -- and keeps the headlight fallback out of the picture.
-  auto *node = fixture.scene.getRootNode()->addChild(std::make_unique<PhNode3d>("AwayLight"));
+  auto *node = fixture.scene.getRootNode()->addChild(
+      std::make_unique<PhNode3d>("AwayLight"));
   node->transform().setPosition({0.0f, 4.0f, 0.0f});
   node->transform().lookAt(PhVector3f(0.0f, 40.0f, 0.0f));
   auto away = std::make_shared<PhLightComponent3d>();
@@ -288,7 +294,8 @@ TEST_F(PhLightingRender, DirectionalShadowIgnoresLightPosition) {
   auto blocker = std::make_shared<PhMesh3dResource>(
       PhPrimitiveMesh3d::makePlaneGeometry(2.0f, 2.0f));
   auto blockerMaterial = std::make_shared<PhPbrMaterial3dResource>();
-  auto *blockerNode = fixture.scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Blocker"));
+  auto *blockerNode = fixture.scene.getRootNode()->addChild(
+      std::make_unique<PhNode3d>("Blocker"));
   blockerNode->transform().setPosition({0.0f, 2.0f, 0.0f});
   auto meshComp = std::make_shared<PhMeshComponent3d>();
   meshComp->setMesh(PhRef<PhMesh3dResource>(blocker));

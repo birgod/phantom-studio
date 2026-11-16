@@ -1,28 +1,30 @@
-#include <PhCameraComponent2d.hpp>
 #include <PhEngine.hpp>
-#include <PhGpuServer.hpp>
-#include <PhImage.hpp>
-#include <PhImageOps.hpp>
-#include <PhImageTextureResource.hpp>
-#include <PhMlBackend.hpp>
-#include <PhMlServer.hpp>
-#include <PhModelResource.hpp>
-#include <PhNode2d.hpp>
-#include <PhObjectDetectorComponent2d.hpp>
-#include <PhScene2d.hpp>
-#include <PhSceneRuntime.hpp>
-#include <PhSceneServer.hpp>
-#include <PhSpriteComponent2d.hpp>
-#include <PhTensor.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhImageOps.hpp>
+#include <core/PhTensor.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <ml/PhMlBackend.hpp>
+#include <ml/PhMlServer.hpp>
+#include <resource/ml/PhModelResource.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
+#include <scene/2d/PhNode2d.hpp>
+#include <scene/2d/PhScene2d.hpp>
+#include <scene/2d/components/PhCameraComponent2d.hpp>
+#include <scene/2d/components/PhObjectDetectorComponent2d.hpp>
+#include <scene/2d/components/PhSpriteComponent2d.hpp>
+#include <scene/PhSceneRuntime.hpp>
+#include <scene/PhSceneServer.hpp>
+
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <functional>
+#include <thread>
+
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
-#include <thread>
 
 // A detector on a 2D scene's camera: the scene's runtime draws the camera's
 // picture, the component reads it back and runs the model, and what it finds

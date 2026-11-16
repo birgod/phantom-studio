@@ -6,7 +6,8 @@
 #if defined(PH_TEST_JOLT)
 #include <PhJoltProvider.hpp>
 #endif
-#include <PhPhysicsWorld.hpp>
+#include <physics/PhPhysicsWorld.hpp>
+
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -14,16 +15,17 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <limits>
 #include <memory>
-#include <mujoco/mujoco.h>
 #include <numbers>
 #include <set>
 #include <sstream>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+
+#include <gtest/gtest.h>
+#include <mujoco/mujoco.h>
 
 namespace {
 
@@ -371,7 +373,8 @@ namespace {
 
 // A second box hinged to the first, with a servo on the hinge: a robot's link,
 // as PhRobotComponent3d leaves it when it follows one.
-void addHingedBox(PhPhysicsSceneSnapshot &snapshot, PhPhysicsBodyMotion motion) {
+void addHingedBox(PhPhysicsSceneSnapshot &snapshot,
+                  PhPhysicsBodyMotion motion) {
   PhPhysicsColliderDesc collider = snapshot.colliders[0];
   collider.colliderId = "link-collider";
   collider.nodeId = "link-node";

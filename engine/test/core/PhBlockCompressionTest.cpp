@@ -1,6 +1,8 @@
-#include <PhBlockCompression.hpp>
-#include <PhImage.hpp>
+#include <core/PhBlockCompression.hpp>
+#include <core/PhImage.hpp>
+
 #include <cstring>
+
 #include <gtest/gtest.h>
 
 // Block-compressed images size and decompress differently from pixel images,

@@ -1,9 +1,10 @@
-#include "PhTextResource.hpp"
+#include "resource/text/PhTextResource.hpp"
 
-#include "PhFile.hpp"
-#include "PhFilePath.hpp"
-#include "PhReflection.hpp"
-#include <PhLog.hpp>
+#include "os/PhFile.hpp"
+#include "os/PhFilePath.hpp"
+#include "reflection/PhReflection.hpp"
+#include <core/PhLog.hpp>
+
 #include <algorithm>
 #include <stdexcept>
 #include <typeinfo>

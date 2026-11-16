@@ -1,7 +1,9 @@
-#include "PhAgentObservationNode.hpp"
-#include "PhAgentLinks.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/ai/PhAgentObservationNode.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/nodes/ai/PhAgentLinks.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <limits>

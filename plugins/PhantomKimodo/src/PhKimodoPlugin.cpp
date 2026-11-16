@@ -1,6 +1,7 @@
 #include "PhKimodoPlugin.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhKimodoPerformerComponent3d.hpp"
-#include <PhReflection.hpp>
 
 bool PhKimodoPlugin::initialize() { return true; }
 

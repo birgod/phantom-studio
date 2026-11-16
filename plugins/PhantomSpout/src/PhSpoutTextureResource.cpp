@@ -1,8 +1,10 @@
 #include "PhSpoutTextureResource.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhSpoutBridge.hpp"
 #include "PhSpoutReceiver.hpp"
 #include "PhSpoutSenders.hpp"
-#include <PhReflection.hpp>
+
 #include <mutex>
 
 struct PhSpoutTextureResource::Impl {

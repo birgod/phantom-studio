@@ -1,11 +1,13 @@
-#include "PhTrackingDelayResource.hpp"
-#include "PhDelayMeasure.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhMediaPlayback.hpp"
-#include "PhReflection.hpp"
-#include "PhSensors.hpp"
-#include "PhThread.hpp"
-#include "PhVideoFrame.hpp"
+#include "resource/calibration/PhTrackingDelayResource.hpp"
+
+#include "calibration/PhDelayMeasure.hpp"
+#include "core/PhFrameStamp.hpp"
+#include "device/sensor/PhSensors.hpp"
+#include "media/PhMediaPlayback.hpp"
+#include "os/PhThread.hpp"
+#include "reflection/PhReflection.hpp"
+#include "video/PhVideoFrame.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <format>

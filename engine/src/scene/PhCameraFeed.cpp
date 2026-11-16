@@ -1,5 +1,7 @@
-#include "PhCameraFeed.hpp"
-#include "PhRenderTextureResource.hpp"
+#include "scene/PhCameraFeed.hpp"
+
+#include "resource/texture/PhRenderTextureResource.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <mutex>

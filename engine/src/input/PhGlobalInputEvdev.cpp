@@ -1,24 +1,26 @@
 #ifdef __linux__
 
-#include "PhGlobalInput.hpp"
-#include "PhInputServer.hpp"
-#include "PhLog.hpp"
-#include "PhThread.hpp"
+#include "core/PhLog.hpp"
+#include "input/PhGlobalInput.hpp"
+#include "input/PhInputServer.hpp"
+#include "os/PhThread.hpp"
+
 #include <algorithm>
 #include <array>
 #include <bitset>
 #include <cerrno>
 #include <cstring>
-#include <fcntl.h>
 #include <filesystem>
-#include <linux/input.h>
 #include <mutex>
 #include <optional>
+#include <thread>
+
+#include <fcntl.h>
+#include <linux/input.h>
 #include <poll.h>
 #include <sys/eventfd.h>
 #include <sys/inotify.h>
 #include <sys/ioctl.h>
-#include <thread>
 #include <unistd.h>
 
 namespace {

@@ -1,8 +1,9 @@
 #pragma once
 
-#include <librealsense2/rs.hpp>
 #include <optional>
 #include <vector>
+
+#include <librealsense2/rs.hpp>
 
 class PhImage;
 

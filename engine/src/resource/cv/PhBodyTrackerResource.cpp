@@ -1,15 +1,17 @@
-#include "PhBodyTrackerResource.hpp"
-#include "PhDepthCamera.hpp"
+#include "resource/cv/PhBodyTrackerResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhImage.hpp"
-#include "PhLog.hpp"
-#include "PhMlServer.hpp"
-#include "PhModelResource.hpp"
-#include "PhOneEuroFilter.hpp"
-#include "PhPoseEstimation.hpp"
-#include "PhReflection.hpp"
-#include "PhThread.hpp"
+#include "core/PhFrameStamp.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhLog.hpp"
+#include "cv/PhPoseEstimation.hpp"
+#include "device/depthcamera/PhDepthCamera.hpp"
+#include "math/PhOneEuroFilter.hpp"
+#include "ml/PhMlServer.hpp"
+#include "os/PhThread.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/ml/PhModelResource.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>

@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhRef.hpp"
-#include "PhSensorSourceResource.hpp"
-#include "PhWorkflowResource.hpp"
+#include "core/PhRef.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/device/PhSensorSourceResource.hpp"
+#include "resource/workflow/PhWorkflowResource.hpp"
+
 #include <memory>
 #include <string>
 

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhPhysicsTypes.hpp"
+#include "physics/PhPhysicsTypes.hpp"
+#include "reflection/PhApi.hpp"
 
 // Advance the muscle's activation state by one simulation substep.
 PH_API float phPhysicsMuscleActivation(const PhPhysicsMuscleDesc &muscle,

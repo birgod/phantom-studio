@@ -1,12 +1,14 @@
 #include "PhFreeDReceiverResource.hpp"
-#include "PhFreeD.hpp"
-#include <PhArrivalClock.hpp>
+
 #include <PhEngine.hpp>
-#include <PhFrameStamp.hpp>
-#include <PhLog.hpp>
-#include <PhNetworkServer.hpp>
-#include <PhReflection.hpp>
-#include <PhSerialServer.hpp>
+#include <core/PhArrivalClock.hpp>
+#include <core/PhFrameStamp.hpp>
+#include <core/PhLog.hpp>
+#include <network/PhNetworkServer.hpp>
+#include <reflection/PhReflection.hpp>
+#include <serial/PhSerialServer.hpp>
+#include "PhFreeD.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <format>

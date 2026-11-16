@@ -1,14 +1,16 @@
-#include "PhObjectTrackerResource.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhImage.hpp"
-#include "PhObjectMap.hpp"
-#include "PhObjectTracking.hpp"
-#include "PhReflection.hpp"
-#include "PhSensor.hpp"
-#include "PhSensors.hpp"
-#include "PhThread.hpp"
-#include "PhTrackingZoneResource.hpp"
-#include "PhVideoFramePool.hpp"
+#include "resource/cv/PhObjectTrackerResource.hpp"
+
+#include "core/PhFrameStamp.hpp"
+#include "core/PhImage.hpp"
+#include "cv/PhObjectMap.hpp"
+#include "cv/PhObjectTracking.hpp"
+#include "device/sensor/PhSensor.hpp"
+#include "device/sensor/PhSensors.hpp"
+#include "os/PhThread.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/cv/PhTrackingZoneResource.hpp"
+#include "video/PhVideoFramePool.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>

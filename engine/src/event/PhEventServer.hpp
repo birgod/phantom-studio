@@ -1,10 +1,11 @@
 #pragma once
 
-#include "../core/PhObject.hpp"
-#include "../core/PhSubsystem.hpp"
-#include "../reflection/PhApi.hpp"
-#include "PhEvent.hpp"
-#include "PhEventQueue.hpp"
+#include "core/PhObject.hpp"
+#include "core/PhSubsystem.hpp"
+#include "event/PhEvent.hpp"
+#include "event/PhEventQueue.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <functional>
 #include <memory>
 #include <typeindex>

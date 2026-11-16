@@ -1,10 +1,12 @@
-#include "PhKinematicsServer.hpp"
-#include <Eigen/Cholesky>
-#include <Eigen/Geometry>
+#include "kinematics/PhKinematicsServer.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <random>
+
+#include <Eigen/Cholesky>
+#include <Eigen/Geometry>
 
 // Damped least squares: each step solves J dq = e for the stacked weighted
 // errors of every target, damped by lambda so that a step near a singularity
@@ -269,7 +271,8 @@ private:
             free.col(c) /= _joints[_movers[c]].weight;
         Eigen::MatrixXd a = free * free.transpose();
         a.diagonal().array() += damping * damping;
-        Eigen::VectorXd dq = free.transpose() * a.ldlt().solve(at.error - j * forced);
+        Eigen::VectorXd dq =
+            free.transpose() * a.ldlt().solve(at.error - j * forced);
         for (int c = 0; c < n; ++c)
           dq[c] /= _joints[_movers[c]].weight;
         dq += forced;

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhImageCodec.hpp"
+#include "codec/image/PhImageCodec.hpp"
+#include "reflection/PhApi.hpp"
 
 class PH_API PhPngCodec : public PhImageCodecInterface {
 public:

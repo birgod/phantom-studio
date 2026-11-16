@@ -1,4 +1,5 @@
-#include "PhDrmVBlank.hpp"
+#include "output/PhDrmVBlank.hpp"
+
 #include <algorithm>
 
 // The kernel's own headers, and no libdrm: what is used here is a handful of
@@ -11,19 +12,21 @@
 #endif
 
 #if PH_DRM_VBLANK
-#include "PhFrameStamp.hpp"
-#include <SDL3/SDL.h>
+#include "core/PhFrameStamp.hpp"
+
 #include <cerrno>
 #include <chrono>
 #include <cstring>
+#include <filesystem>
+#include <string_view>
+#include <thread>
+
+#include <SDL3/SDL.h>
 #include <drm/drm.h>
 #include <drm/drm_mode.h>
 #include <fcntl.h>
-#include <filesystem>
 #include <poll.h>
-#include <string_view>
 #include <sys/ioctl.h>
-#include <thread>
 #include <unistd.h>
 
 namespace {

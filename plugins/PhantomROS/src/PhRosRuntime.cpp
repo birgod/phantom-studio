@@ -1,8 +1,10 @@
 #include "PhRosRuntime.hpp"
+
+#include <core/PhLog.hpp>
+#include <settings/PhSettingsServer.hpp>
 #include "PhRosBackend.hpp"
 #include "PhRosSettings.hpp"
-#include <PhLog.hpp>
-#include <PhSettingsServer.hpp>
+
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -56,9 +58,8 @@ std::vector<std::string> splitPaths(const std::string &list) {
   size_t start = 0;
   while (start <= list.size()) {
     const size_t end = list.find(kPathSeparator, start);
-    std::string part = list.substr(start, end == std::string::npos
-                                              ? std::string::npos
-                                              : end - start);
+    std::string part = list.substr(
+        start, end == std::string::npos ? std::string::npos : end - start);
     if (!part.empty())
       paths.push_back(part);
     if (end == std::string::npos)
@@ -191,8 +192,7 @@ std::string lastErrorText() {
                  reinterpret_cast<char *>(&text), 0, nullptr);
   std::string message = text ? text : "";
   LocalFree(text);
-  while (!message.empty() &&
-         (message.back() == '\n' || message.back() == '\r'))
+  while (!message.empty() && (message.back() == '\n' || message.back() == '\r'))
     message.pop_back();
   return message + " (error " + std::to_string(code) + ")";
 }

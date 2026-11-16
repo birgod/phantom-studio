@@ -1,12 +1,14 @@
-#include "PhSensorNodes.hpp"
-#include "PhDepthCamera.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhPointCloud.hpp"
-#include "PhRange.hpp"
-#include "PhReflection.hpp"
-#include "PhTensor.hpp"
+#include "scene/graph/nodes/device/PhSensorNodes.hpp"
+
+#include "core/PhFrameStamp.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhPointCloud.hpp"
+#include "core/PhTensor.hpp"
+#include "device/depthcamera/PhDepthCamera.hpp"
+#include "device/range/PhRange.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <cmath>
 #include <numbers>
 

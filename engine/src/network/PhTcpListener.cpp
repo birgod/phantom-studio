@@ -1,6 +1,7 @@
-#include "PhTcpListener.hpp"
-#include "PhSocketPlatform.hpp"
-#include "PhTcpSocket.hpp"
+#include "network/PhTcpListener.hpp"
+
+#include "network/PhSocketPlatform.hpp"
+#include "network/PhTcpSocket.hpp"
 
 PhTcpListener::PhTcpListener() = default;
 
@@ -9,9 +10,9 @@ bool PhTcpListener::listen(const PhEndpoint &endpoint, int backlog) {
     return false;
   }
   phnet::ensureInit();
-  const int af =
-      endpoint.address().family() == PhIpAddress::Family::IPv6 ? AF_INET6
-                                                               : AF_INET;
+  const int af = endpoint.address().family() == PhIpAddress::Family::IPv6
+                     ? AF_INET6
+                     : AF_INET;
   const phnet::native_t s = ::socket(af, SOCK_STREAM, IPPROTO_TCP);
   if (s == phnet::kInvalid) {
     setLastErrorFromSystem();
@@ -25,8 +26,8 @@ bool PhTcpListener::listen(const PhEndpoint &endpoint, int backlog) {
   if (!phnet::toSockaddr(endpoint, ss, len)) {
     return false;
   }
-  if (::bind(phnet::toNative(_handle), reinterpret_cast<sockaddr *>(&ss), len) !=
-      0) {
+  if (::bind(phnet::toNative(_handle), reinterpret_cast<sockaddr *>(&ss),
+             len) != 0) {
     setLastErrorFromSystem();
     return false;
   }
@@ -44,8 +45,8 @@ std::unique_ptr<PhTcpSocket> PhTcpListener::accept() {
   }
   sockaddr_storage ss;
   socklen_t len = sizeof(ss);
-  const phnet::native_t c = ::accept(
-      phnet::toNative(_handle), reinterpret_cast<sockaddr *>(&ss), &len);
+  const phnet::native_t c = ::accept(phnet::toNative(_handle),
+                                     reinterpret_cast<sockaddr *>(&ss), &len);
   if (c == phnet::kInvalid) {
     setLastErrorFromSystem();
     return nullptr;

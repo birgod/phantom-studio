@@ -1,10 +1,11 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhLensTable.hpp"
-#include "PhProjection3d.hpp"
-#include "PhRef.hpp"
-#include "PhVector.hpp"
+#include "calibration/PhLensTable.hpp"
+#include "core/PhRef.hpp"
+#include "math/PhProjection3d.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <cstdint>
 #include <optional>
 
@@ -38,9 +39,7 @@ public:
   // The rings looked through: the live ones while something moves them.
   float zoomInEffect() const { return _live ? _liveZoom : _zoom; }
   float focusInEffect() const { return _live ? _liveFocus : _focus; }
-  float irisInEffect() const {
-    return _live && _liveIris ? *_liveIris : _iris;
-  }
+  float irisInEffect() const { return _live && _liveIris ? *_liveIris : _iris; }
 
   // The lens now. Invalid intrinsics when it has nothing measured.
   const PhLensState &state() const;

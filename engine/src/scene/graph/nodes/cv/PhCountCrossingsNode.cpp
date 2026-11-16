@@ -1,12 +1,14 @@
-#include "PhCountCrossingsNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhImage.hpp"
-#include "PhImageOps.hpp"
-#include "PhImagePainter.hpp"
-#include "PhObjectDetection.hpp"
-#include "PhReflection.hpp"
-#include "PhString.hpp"
-#include "PhTensor.hpp"
+#include "scene/graph/nodes/cv/PhCountCrossingsNode.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "core/PhImagePainter.hpp"
+#include "core/PhString.hpp"
+#include "core/PhTensor.hpp"
+#include "cv/PhObjectDetection.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <deque>
@@ -115,8 +117,8 @@ struct PhCountCrossingsNode::Impl {
       counts = *best > 0.0f && *best >= minShare * total;
       // One that does not count is in the summary as what it was found as
       // most of what is in no group, when there is any.
-      label = counts || otherMost.first < 0 ? groupMost[g].first
-                                            : otherMost.first;
+      label =
+          counts || otherMost.first < 0 ? groupMost[g].first : otherMost.first;
     }
     auto &[f, b] = tally[label];
     ++(isForward ? f : b);
@@ -140,10 +142,9 @@ struct PhCountCrossingsNode::Impl {
         if (r[kSeen] < 0.5f)
           continue;
         Side &s = sides[id];
-        const int foundAs =
-            width > kFoundAs && r[kFoundAs] >= 0.0f
-                ? static_cast<int>(std::lround(r[kFoundAs]))
-                : static_cast<int>(std::lround(r[kLabel]));
+        const int foundAs = width > kFoundAs && r[kFoundAs] >= 0.0f
+                                ? static_cast<int>(std::lround(r[kFoundAs]))
+                                : static_cast<int>(std::lround(r[kLabel]));
         s.foundAs[foundAs] += std::max(r[kScore], 1e-3f);
 
         const PhVector2f p(r[kX] + 0.5f * r[kWidth],
@@ -166,13 +167,13 @@ struct PhCountCrossingsNode::Impl {
         s.at = p;
       }
     }
-    std::erase_if(sides,
-                  [&](const auto &entry) { return !present.contains(entry.first); });
+    std::erase_if(sides, [&](const auto &entry) {
+      return !present.contains(entry.first);
+    });
   }
 };
 
-PhCountCrossingsNode::PhCountCrossingsNode()
-    : _impl(std::make_unique<Impl>()) {
+PhCountCrossingsNode::PhCountCrossingsNode() : _impl(std::make_unique<Impl>()) {
   setName("Count Crossings");
   setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
   addExecInput("step");
@@ -300,14 +301,15 @@ void PhCountCrossingsNode::process() {
 
   findOutput("forwardCount")->setValue(static_cast<double>(impl.forward));
   findOutput("backwardCount")->setValue(static_cast<double>(impl.backward));
-  findOutput("net")->setValue(static_cast<double>(impl.forward - impl.backward));
+  findOutput("net")->setValue(
+      static_cast<double>(impl.forward - impl.backward));
   std::string summary;
   for (const auto &[label, counts] : impl.tally) {
     if (!summary.empty())
       summary += ", ";
-    summary += std::string(phCocoLabel(label)) + " " +
-               impl.forwardName + " " + std::to_string(counts.first) + " " +
-               impl.backwardName + " " + std::to_string(counts.second);
+    summary += std::string(phCocoLabel(label)) + " " + impl.forwardName + " " +
+               std::to_string(counts.first) + " " + impl.backwardName + " " +
+               std::to_string(counts.second);
   }
   findOutput("summary")->setValue(summary);
 
@@ -407,6 +409,5 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "What `event` says for a forward crossing.")
       .property("backwardName", &PhCountCrossingsNode::getBackwardName,
                 &PhCountCrossingsNode::setBackwardName)
-      .meta(PhMeta::Description,
-            "What `event` says for a backward crossing.");
+      .meta(PhMeta::Description, "What `event` says for a backward crossing.");
 }

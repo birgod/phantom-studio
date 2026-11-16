@@ -1,19 +1,22 @@
-#include "PhWebCamera.hpp"
-#include "PhImage.hpp"
-#include "PhLog.hpp"
-#include <PhVideoFramePool.hpp>
-#include <SDL3/SDL.h>
-#include <SDL3/SDL_camera.h>
+#include "device/webcamera/PhWebCamera.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhLog.hpp"
+#include <video/PhVideoFramePool.hpp>
+
 #include <atomic>
 #include <chrono>
 #include <cstring>
 #include <format>
-#include <libyuv/convert_argb.h>
-#include <libyuv/convert_from_argb.h>
 #include <mutex>
 #include <thread>
 #include <utility>
 #include <vector>
+
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_camera.h>
+#include <libyuv/convert_argb.h>
+#include <libyuv/convert_from_argb.h>
 
 namespace {
 

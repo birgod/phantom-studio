@@ -1,6 +1,7 @@
 #include "PhSpoutOutputResource.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhSpoutOutputTarget.hpp"
-#include <PhReflection.hpp>
 
 PhSpoutOutputResource::PhSpoutOutputResource() = default;
 PhSpoutOutputResource::~PhSpoutOutputResource() = default;

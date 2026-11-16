@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhEnumInfo.hpp"
-#include "PhModuleInfo.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
+#include "reflection/PhEnumInfo.hpp"
+#include "reflection/PhModuleInfo.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+
 #include <type_traits>
 
 template <typename E>

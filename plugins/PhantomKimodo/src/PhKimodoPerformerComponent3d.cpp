@@ -1,8 +1,10 @@
 #include "PhKimodoPerformerComponent3d.hpp"
+
+#include <reflection/PhReflection.hpp>
+#include <scene/3d/PhNode3d.hpp>
 #include "PhKimodoPerformance.hpp"
 #include "PhKimodoRuntime.hpp"
-#include <PhNode3d.hpp>
-#include <PhReflection.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>

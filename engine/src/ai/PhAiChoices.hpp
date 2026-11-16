@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhAiProvider.hpp"
-#include "PhApi.hpp"
+#include "ai/PhAiProvider.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <functional>
 #include <string>
 #include <vector>

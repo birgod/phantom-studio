@@ -1,8 +1,10 @@
-#include "PhRfidReaderResource.hpp"
-#include "PhLog.hpp"
-#include "PhReflection.hpp"
-#include "PhRfidAccess.hpp"
-#include "PhRfidReader.hpp"
+#include "resource/device/PhRfidReaderResource.hpp"
+
+#include "core/PhLog.hpp"
+#include "device/rfid/PhRfidAccess.hpp"
+#include "device/rfid/PhRfidReader.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <chrono>
 #include <condition_variable>
 #include <mutex>

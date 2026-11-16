@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhPluginAbi.hpp"
+#include "plugin/PhPluginAbi.hpp"
+#include "reflection/PhApi.hpp"
+
 #include <QtGlobal>
 
 class PhEditor;

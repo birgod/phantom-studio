@@ -1,7 +1,8 @@
 #include "PhFtdiHeaderResource.hpp"
+
+#include <reflection/PhReflection.hpp>
 #include "PhFtdiProvider.hpp"
 
-#include <PhReflection.hpp>
 #include <algorithm>
 
 PhFtdiHeaderResource::PhFtdiHeaderResource()

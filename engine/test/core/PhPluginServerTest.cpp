@@ -1,15 +1,17 @@
-#include <PhFilePath.hpp>
-#include <PhPluginAbi.hpp>
-#include <PhPluginManifest.hpp>
-#include <PhPluginServer.hpp>
-#include <PhProvided.hpp>
+#include <core/PhProvided.hpp>
+#include <os/PhFilePath.hpp>
+#include <plugin/PhPluginAbi.hpp>
+#include <plugin/PhPluginManifest.hpp>
+#include <plugin/PhPluginServer.hpp>
+
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 #ifdef _WIN32
 #include <process.h>

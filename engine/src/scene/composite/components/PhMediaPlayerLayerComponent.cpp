@@ -1,11 +1,12 @@
-#include "PhMediaPlayerLayerComponent.hpp"
-#include "PhComponentRules.hpp"
-#include "PhImage.hpp"
-#include "PhImageTextureResource.hpp"
-#include "PhMediaPlayback.hpp"
-#include "PhReflection.hpp"
-#include "PhTextureCrop2d.hpp"
-#include "PhVideoFrame.hpp"
+#include "scene/composite/components/PhMediaPlayerLayerComponent.hpp"
+
+#include "core/PhImage.hpp"
+#include "media/PhMediaPlayback.hpp"
+#include "reflection/PhReflection.hpp"
+#include "render/PhTextureCrop2d.hpp"
+#include "resource/texture/PhImageTextureResource.hpp"
+#include "scene/PhComponentRules.hpp"
+#include "video/PhVideoFrame.hpp"
 
 struct PhMediaPlayerLayerComponent::Impl {
   PhMediaPlayback playback;

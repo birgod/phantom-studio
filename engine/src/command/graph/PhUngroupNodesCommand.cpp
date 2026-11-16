@@ -1,7 +1,7 @@
-#include "PhUngroupNodesCommand.hpp"
+#include "command/graph/PhUngroupNodesCommand.hpp"
 
-#include "PhGraphScene.hpp"
-#include "PhReflection.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphScene.hpp"
 
 PH_REGISTRATION {
   PhType<PhUngroupNodesCommand>("UngroupNodesCommand")

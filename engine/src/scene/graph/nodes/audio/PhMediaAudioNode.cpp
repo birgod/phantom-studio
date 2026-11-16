@@ -1,10 +1,11 @@
-#include "PhMediaAudioNode.hpp"
-#include "PhAudioBuffer.hpp"
-#include "PhGraphPort.hpp"
-#include "PhGraphTransportControl.hpp"
-#include "PhMediaPlayer.hpp"
-#include "PhMovieResource.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/audio/PhMediaAudioNode.hpp"
+
+#include "audio/PhAudioBuffer.hpp"
+#include "media/PhMediaPlayer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/media/PhMovieResource.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphTransportControl.hpp"
 
 struct PhMediaAudioNode::Impl {
   PhMediaPlayer player; // owned playback core

@@ -1,11 +1,13 @@
-#include "PhFitWarpToScanCommand.hpp"
-#include "PhGrayCode.hpp"
-#include "PhLayer.hpp"
-#include "PhLog.hpp"
-#include "PhReflection.hpp"
-#include "PhSetPropertyCommand.hpp"
-#include "PhStructuredLightResource.hpp"
-#include "PhWarpLayerComponent.hpp"
+#include "command/calibration/PhFitWarpToScanCommand.hpp"
+
+#include "calibration/PhGrayCode.hpp"
+#include "command/property/PhSetPropertyCommand.hpp"
+#include "core/PhLog.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/calibration/PhStructuredLightResource.hpp"
+#include "scene/composite/PhLayer.hpp"
+#include "scene/composite/components/PhWarpLayerComponent.hpp"
+
 #include <cmath>
 
 namespace {

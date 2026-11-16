@@ -1,4 +1,5 @@
-#include "PhGpuFence.hpp"
+#include "gpu/PhGpuFence.hpp"
+
 #include <SDL3/SDL_gpu.h>
 
 struct PhGpuFence::Impl {

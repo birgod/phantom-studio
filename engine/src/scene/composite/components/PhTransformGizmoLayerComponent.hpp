@@ -1,12 +1,13 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhCursor.hpp"
-#include "PhEvent.hpp"
-#include "PhLayerComponent.hpp"
-#include "PhMatrix.hpp"
-#include "PhRect.hpp"
-#include "PhVector.hpp"
+#include "event/PhEvent.hpp"
+#include "math/PhMatrix.hpp"
+#include "math/PhRect.hpp"
+#include "math/PhVector.hpp"
+#include "os/PhCursor.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/composite/PhLayerComponent.hpp"
+
 #include <memory>
 #include <optional>
 #include <string>

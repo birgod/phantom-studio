@@ -1,8 +1,10 @@
-#include "PhImage.hpp"
-#include "PhByteArray.hpp"
-#include "PhCodecs.hpp"
-#include "PhFile.hpp"
-#include "PhReflection.hpp"
+#include "core/PhImage.hpp"
+
+#include "codec/PhCodecs.hpp"
+#include "core/PhByteArray.hpp"
+#include "os/PhFile.hpp"
+#include "reflection/PhReflection.hpp"
+
 #include <cstring>
 
 int phChannelCount(PhPixelFormat format) {

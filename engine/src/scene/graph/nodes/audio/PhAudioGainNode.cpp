@@ -1,7 +1,9 @@
-#include "PhAudioGainNode.hpp"
-#include "PhAudioBuffer.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/audio/PhAudioGainNode.hpp"
+
+#include "audio/PhAudioBuffer.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
+
 #include <vector>
 
 struct PhAudioGainNode::Impl {

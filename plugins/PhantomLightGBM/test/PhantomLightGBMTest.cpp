@@ -1,11 +1,13 @@
+#include <core/PhTensor.hpp>
+#include <ml/PhMlBackend.hpp>
+#include <ml/PhMlTrainer.hpp>
 #include "PhLightGbmBackend.hpp"
-#include <LightGBM/c_api.h>
-#include <PhMlBackend.hpp>
-#include <PhMlTrainer.hpp>
-#include <PhTensor.hpp>
+
 #include <filesystem>
-#include <gtest/gtest.h>
 #include <vector>
+
+#include <LightGBM/c_api.h>
+#include <gtest/gtest.h>
 
 // Metadata and graceful failure on a missing model so a bad path never crashes
 // the graph.
@@ -70,8 +72,8 @@ std::string trainTinyModel() {
   const std::string path =
       (std::filesystem::temp_directory_path() / "ph_lgbm_test_model.txt")
           .string();
-  EXPECT_EQ(LGBM_BoosterSaveModel(booster, 0, 0,
-                                  C_API_FEATURE_IMPORTANCE_SPLIT, path.c_str()),
+  EXPECT_EQ(LGBM_BoosterSaveModel(booster, 0, 0, C_API_FEATURE_IMPORTANCE_SPLIT,
+                                  path.c_str()),
             0);
 
   LGBM_BoosterFree(booster);
@@ -145,9 +147,9 @@ TEST(PhLightGbmBackendTest, TrainerFitSaveLoadPredict) {
                    {"min_data_in_bin", "1"}};
 
   std::vector<PhMlTrainMetric> metrics;
-  ASSERT_TRUE(trainer->fit(data, config,
-                           [&](const PhMlTrainMetric &m) { metrics.push_back(m); }));
-  EXPECT_FALSE(metrics.empty());       // per-iteration metrics streamed
+  ASSERT_TRUE(trainer->fit(
+      data, config, [&](const PhMlTrainMetric &m) { metrics.push_back(m); }));
+  EXPECT_FALSE(metrics.empty()); // per-iteration metrics streamed
   EXPECT_EQ(metrics.back().iteration, 29);
 
   const std::string path =

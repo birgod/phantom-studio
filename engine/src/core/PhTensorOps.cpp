@@ -1,5 +1,7 @@
-#include "PhTensorOps.hpp"
-#include "PhColor.hpp"
+#include "core/PhTensorOps.hpp"
+
+#include "core/PhColor.hpp"
+
 #include <algorithm>
 #include <cmath>
 
@@ -20,8 +22,8 @@ float channelAt(const PhColor &c, int channel) {
   }
 }
 
-// Resolve C/H/W from a tensor shape given a layout. Leading batch dims of size 1
-// are tolerated. Returns false when the shape is not image-like.
+// Resolve C/H/W from a tensor shape given a layout. Leading batch dims of size
+// 1 are tolerated. Returns false when the shape is not image-like.
 bool resolveCHW(const PhTensor &t, PhTensorLayout layout, int &C, int &H,
                 int &W) {
   const auto &s = t.shape();
@@ -53,10 +55,9 @@ std::shared_ptr<PhTensor> imageToTensor(const PhImage &src,
   const int W = src.width();
   const float inv = params.std != 0.0f ? 1.0f / params.std : 1.0f;
 
-  std::vector<int64_t> shape =
-      params.layout == PhTensorLayout::NHWC
-          ? std::vector<int64_t>{1, H, W, C}
-          : std::vector<int64_t>{1, C, H, W};
+  std::vector<int64_t> shape = params.layout == PhTensorLayout::NHWC
+                                   ? std::vector<int64_t>{1, H, W, C}
+                                   : std::vector<int64_t>{1, C, H, W};
   auto out = std::make_shared<PhTensor>(shape, PhTensorDType::Float32);
   out->setLayout(params.layout);
   float *dst = out->floatData();
@@ -125,9 +126,9 @@ std::shared_ptr<PhImage> tensorToImage(const PhTensor &src,
         const float g = sample(0, y, x);
         out->setPixel(x, y, PhColor(g, g, g, 1.0f));
       } else {
-        out->setPixel(x, y,
-                      PhColor(sample(0, y, x), sample(1, y, x), sample(2, y, x),
-                              1.0f));
+        out->setPixel(
+            x, y,
+            PhColor(sample(0, y, x), sample(1, y, x), sample(2, y, x), 1.0f));
       }
     }
   }

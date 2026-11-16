@@ -1,6 +1,7 @@
-#include "PhAddComponentCommand.hpp"
-#include "PhNodeComponent.hpp"
-#include "PhSceneNode.hpp"
+#include "command/component/PhAddComponentCommand.hpp"
+
+#include "scene/PhNodeComponent.hpp"
+#include "scene/PhSceneNode.hpp"
 
 PhAddComponentCommand::PhAddComponentCommand(
     PhSceneNode *node, std::shared_ptr<PhNodeComponent> component, size_t index)

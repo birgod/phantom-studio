@@ -1,5 +1,6 @@
-#include "PhMediaResource.hpp"
-#include "PhReflection.hpp"
+#include "resource/media/PhMediaResource.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 PH_REGISTRATION {
   // Abstract, so no constructor. The preview is the playback's frames; a movie

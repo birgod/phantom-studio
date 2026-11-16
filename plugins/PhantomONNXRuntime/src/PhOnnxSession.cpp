@@ -1,9 +1,12 @@
 #include "PhOnnxSession.hpp"
-#include <PhFilePath.hpp>
-#include <PhLog.hpp>
-#include <PhTensor.hpp>
+
+#include <core/PhLog.hpp>
+#include <core/PhTensor.hpp>
+#include <os/PhFilePath.hpp>
+
 #include <algorithm>
 #include <cstring>
+
 #include <onnxruntime_cxx_api.h>
 
 namespace {

@@ -1,8 +1,10 @@
-#include "PhAiChoices.hpp"
-#include "PhAiProvider.hpp"
-#include "PhAiServer.hpp"
-#include "PhAssetServer.hpp"
+#include "ai/PhAiChoices.hpp"
+
 #include "PhEngine.hpp"
+#include "ai/PhAiProvider.hpp"
+#include "ai/PhAiServer.hpp"
+#include "asset/PhAssetServer.hpp"
+
 #include <filesystem>
 
 namespace {

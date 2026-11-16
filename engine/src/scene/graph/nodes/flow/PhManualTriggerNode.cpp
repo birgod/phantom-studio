@@ -1,6 +1,7 @@
-#include "PhManualTriggerNode.hpp"
-#include "PhGraphPort.hpp"
-#include "PhReflection.hpp"
+#include "scene/graph/nodes/flow/PhManualTriggerNode.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 
 struct PhManualTriggerNode::Impl {
   uint64_t pulseCount = 0;

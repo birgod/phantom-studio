@@ -1,15 +1,17 @@
-#include "PhBox2dWorld.hpp"
-#include <PhColliderComponent2d.hpp>
 #include <PhEngine.hpp>
-#include <PhJointComponent2d.hpp>
-#include <PhNode2d.hpp>
-#include <PhPhysicsComponent2d.hpp>
-#include <PhPhysicsServer.hpp>
-#include <PhRigidBodyComponent2d.hpp>
-#include <PhScene2d.hpp>
+#include <physics/PhPhysicsServer.hpp>
+#include <scene/2d/PhNode2d.hpp>
+#include <scene/2d/PhScene2d.hpp>
+#include <scene/2d/components/PhColliderComponent2d.hpp>
+#include <scene/2d/components/PhJointComponent2d.hpp>
+#include <scene/2d/components/PhPhysicsComponent2d.hpp>
+#include <scene/2d/components/PhRigidBodyComponent2d.hpp>
+#include "PhBox2dWorld.hpp"
+
 #include <cmath>
-#include <gtest/gtest.h>
 #include <numbers>
+
+#include <gtest/gtest.h>
 
 // Box2D under the engine's 2D physics: first the world on its own, against
 // what the physics should do (a fall, a pendulum's period), then whole scenes

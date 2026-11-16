@@ -1,5 +1,7 @@
 #include "PhDeckLinkCaptures.hpp"
+
 #include "PhDeckLinkCapture.hpp"
+
 #include <mutex>
 #include <unordered_map>
 

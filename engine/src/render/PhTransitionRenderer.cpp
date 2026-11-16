@@ -1,13 +1,15 @@
-#include "PhTransitionRenderer.hpp"
-#include "PhByteArray.hpp"
+#include "render/PhTransitionRenderer.hpp"
+
 #include "PhEngine.hpp"
-#include "PhGpuBuffer.hpp"
-#include "PhGpuCommandBuffer.hpp"
-#include "PhGpuDevice.hpp"
-#include "PhGpuPipeline.hpp"
-#include "PhGpuServer.hpp"
-#include "PhGpuShader.hpp"
-#include "PhGpuTexture.hpp"
+#include "core/PhByteArray.hpp"
+#include "gpu/PhGpuBuffer.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuPipeline.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuShader.hpp"
+#include "gpu/PhGpuTexture.hpp"
+
 #include <cstring>
 
 namespace {
@@ -118,8 +120,8 @@ bool PhTransitionRenderer::Impl::ensure() {
   idxBuf->setSize(sizeof(indices));
   if (!idxBuf->create())
     return false;
-  idxBuf->update(PhByteArray(reinterpret_cast<const uint8_t *>(indices),
-                             sizeof(indices)));
+  idxBuf->update(
+      PhByteArray(reinterpret_cast<const uint8_t *>(indices), sizeof(indices)));
 
   shader = std::move(sh);
   pipeline = std::move(pipe);
@@ -128,7 +130,8 @@ bool PhTransitionRenderer::Impl::ensure() {
   return true;
 }
 
-PhTransitionRenderer::PhTransitionRenderer() : _impl(std::make_unique<Impl>()) {}
+PhTransitionRenderer::PhTransitionRenderer()
+    : _impl(std::make_unique<Impl>()) {}
 PhTransitionRenderer::~PhTransitionRenderer() = default;
 
 void PhTransitionRenderer::draw(PhGpuCommandBuffer &cb, const PhMatrix4f &mvp,

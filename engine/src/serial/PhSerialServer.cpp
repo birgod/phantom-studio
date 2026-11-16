@@ -1,6 +1,8 @@
-#include "PhSerialServer.hpp"
-#include "PhReflection.hpp"
-#include "PhSerialPort.hpp"
+#include "serial/PhSerialServer.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "serial/PhSerialPort.hpp"
+
 #include <chrono>
 #include <map>
 #include <mutex>

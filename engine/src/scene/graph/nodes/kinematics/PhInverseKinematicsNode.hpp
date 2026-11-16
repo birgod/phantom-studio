@@ -1,7 +1,8 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhKinematicsNode.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/graph/nodes/kinematics/PhKinematicsNode.hpp"
+
 #include <memory>
 #include <string>
 

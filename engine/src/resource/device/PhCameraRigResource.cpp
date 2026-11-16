@@ -1,17 +1,19 @@
-#include "PhCameraRigResource.hpp"
-#include "PhCalibrationServer.hpp"
-#include "PhCameraCapture.hpp"
-#include "PhCameraRig.hpp"
+#include "resource/device/PhCameraRigResource.hpp"
+
 #include "PhEngine.hpp"
-#include "PhFrameStamp.hpp"
-#include "PhImage.hpp"
-#include "PhPanoramaStitcher.hpp"
-#include "PhQuaternion.hpp"
-#include "PhReflection.hpp"
-#include "PhSensor.hpp"
-#include "PhSensors.hpp"
-#include "PhThread.hpp"
-#include "PhVideoFramePool.hpp"
+#include "calibration/PhCalibrationServer.hpp"
+#include "calibration/PhCameraRig.hpp"
+#include "core/PhFrameStamp.hpp"
+#include "core/PhImage.hpp"
+#include "cv/PhPanoramaStitcher.hpp"
+#include "device/sensor/PhCameraCapture.hpp"
+#include "device/sensor/PhSensor.hpp"
+#include "device/sensor/PhSensors.hpp"
+#include "math/PhQuaternion.hpp"
+#include "os/PhThread.hpp"
+#include "reflection/PhReflection.hpp"
+#include "video/PhVideoFramePool.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>

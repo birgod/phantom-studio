@@ -1,8 +1,9 @@
-#include "PhScene3dPreviewProvider.hpp"
-#include "PhScene3dPreview.hpp"
-#include "PhSceneContainer3dResource.hpp"
-#include "PhTypeInfo.hpp"
-#include "PhTypeRegistry.hpp"
+#include "asset/preview/PhScene3dPreviewProvider.hpp"
+
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "resource/3d/PhSceneContainer3dResource.hpp"
+#include "scene/3d/PhScene3dPreview.hpp"
 
 // The preview session (and its GPU targets) is reused across jobs; the
 // provider only ever runs on the single thumbnail worker thread.

@@ -1,9 +1,10 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhColor.hpp"
-#include "PhToneMapping.hpp"
-#include "PhVector.hpp"
+#include "core/PhColor.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+#include "render/PhToneMapping.hpp"
+
 #include <cstdint>
 #include <memory>
 

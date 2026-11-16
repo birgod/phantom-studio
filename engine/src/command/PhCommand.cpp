@@ -1,5 +1,6 @@
-#include "PhCommand.hpp"
-#include "PhReflection.hpp"
+#include "command/PhCommand.hpp"
+
+#include "reflection/PhReflection.hpp"
 
 // Commands are the engine's editing operations: each does the work and knows
 // how to take it back. They are reflected so the whole set can be listed and

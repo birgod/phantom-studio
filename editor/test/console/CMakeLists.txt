@@ -8,7 +8,6 @@ target_link_libraries(PhConsoleLanguagesTest PRIVATE
     PhEditor PhEngine Qt6::Core GTest::gtest GTest::gtest_main)
 
 target_include_directories(PhConsoleLanguagesTest PRIVATE
-    ${CMAKE_SOURCE_DIR}/editor/src/console
     ${CMAKE_SOURCE_DIR}/engine/test/scripting)
 
 set_target_properties(PhConsoleLanguagesTest PROPERTIES

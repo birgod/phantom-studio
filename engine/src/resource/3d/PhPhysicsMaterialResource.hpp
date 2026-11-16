@@ -1,9 +1,9 @@
 #pragma once
 
-#include "PhApi.hpp"
-#include "PhPhysicsSettingsResource.hpp"
-#include "PhRef.hpp"
-#include "PhResource.hpp"
+#include "core/PhRef.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/3d/PhPhysicsSettingsResource.hpp"
+#include "resource/PhResource.hpp"
 
 class PH_API PhPhysicsMaterialResource : public PhResource {
 private:

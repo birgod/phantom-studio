@@ -1,25 +1,27 @@
-#include <PhCameraComponent3d.hpp>
-#include <PhComponentRules.hpp>
-#include <PhLayer.hpp>
-#include <PhMaterialProvider2d.hpp>
-#include <PhMediaPlayerLayerComponent.hpp>
-#include <PhMeta.hpp>
-#include <PhNode3d.hpp>
-#include <PhObjectPreset.hpp>
-#include <PhProjectorComponent3d.hpp>
-#include <PhRendererLayerComponent.hpp>
-#include <PhShapeEditLayerComponent.hpp>
-#include <PhShapeProvider2d.hpp>
-#include <PhSpriteLayerComponent.hpp>
-#include <PhTextLayerComponent.hpp>
-#include <PhTextureProvider2d.hpp>
-#include <PhTypeRegistry.hpp>
-#include <PhVectorShapeLayerComponent.hpp>
-#include <PhWarpLayerComponent.hpp>
-#include <gtest/gtest.h>
+#include <reflection/PhMeta.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhProjectorComponent3d.hpp>
+#include <scene/PhComponentRules.hpp>
+#include <scene/PhObjectPreset.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/components/PhMaterialProvider2d.hpp>
+#include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
+#include <scene/composite/components/PhRendererLayerComponent.hpp>
+#include <scene/composite/components/PhShapeEditLayerComponent.hpp>
+#include <scene/composite/components/PhShapeProvider2d.hpp>
+#include <scene/composite/components/PhSpriteLayerComponent.hpp>
+#include <scene/composite/components/PhTextLayerComponent.hpp>
+#include <scene/composite/components/PhTextureProvider2d.hpp>
+#include <scene/composite/components/PhVectorShapeLayerComponent.hpp>
+#include <scene/composite/components/PhWarpLayerComponent.hpp>
+
 #include <memory>
 #include <string>
 #include <utility>
+
+#include <gtest/gtest.h>
 
 // A node resolves one component per provider interface (getComponent<T> returns
 // the first match), so a second one must be rejected rather than sit on the
