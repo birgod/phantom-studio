@@ -59,12 +59,15 @@ concept PhVariantContainer = requires(T t) {
 class PH_API PhTypeInfo : public PhMetadataHolder {
 private:
   friend class PhModuleInfo;
+  friend class PhTypeRegistry;
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
   // Set through PhModuleInfo::addType only, which keeps both directions of the
   // membership link in step.
   void setModuleInternal(PhModuleInfo *module);
+  // By PhTypeRegistry only, which keeps its name index in step.
+  void setName(std::string_view name);
 
   PhVariant createImpl(std::span<const PhVariant> args);
   PhCreateResult tryCreateImpl(std::span<const PhVariant> args);

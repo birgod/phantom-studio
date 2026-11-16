@@ -29,7 +29,8 @@ private:
 
   // Internal implementation
   static PhTypeInfo *registerTypeImpl(const std::type_info &typeInfo,
-                                      std::string_view name, PhTypeKind kind);
+                                      std::string_view name, PhTypeKind kind,
+                                      bool provisional = false);
 
 public:
   // What kind a C++ type registers as. Containers are recognised only once
@@ -127,6 +128,15 @@ public:
 
   template <typename T> static PhTypeInfo *registerType(std::string_view name) {
     return registerTypeImpl(typeid(T), name, kindOf<T>());
+  }
+  // A type reached before it is declared -- a property's type, a base --
+  // entered under a name of its own (its C++ one), which its declaration
+  // (PhType, PhEnum) replaces whenever that runs. The order in which
+  // translation units register is unspecified: link-time optimisation changed
+  // it, and a nested enum then kept the name `Scene::SceneState`.
+  template <typename T>
+  static PhTypeInfo *registerProvisionalType(std::string_view name) {
+    return registerTypeImpl(typeid(T), name, kindOf<T>(), true);
   }
 
   template <typename T> static PhTypeInfo *getType() {

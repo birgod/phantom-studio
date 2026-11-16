@@ -83,14 +83,16 @@ private:
       using E = PhTypeTraits::pointer_element_type_t<D>;
       auto *info = PhTypeRegistry::getType<E>();
       if (!info)
-        info = PhTypeRegistry::registerType<E>(PhTypeTraits::typeNameOf<E>());
+        info = PhTypeRegistry::registerProvisionalType<E>(
+            PhTypeTraits::typeNameOf<E>());
       return info;
     } else if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {
       return PhReflectionDetail::ensureContainerRegistered<D>();
     } else if constexpr (std::is_enum_v<D>) {
       auto *info = PhTypeRegistry::getType<D>();
       if (!info)
-        info = PhTypeRegistry::registerType<D>(PhTypeTraits::typeNameOf<D>());
+        info = PhTypeRegistry::registerProvisionalType<D>(
+            PhTypeTraits::typeNameOf<D>());
       return info;
     } else {
       auto *info = PhTypeRegistry::getType<D>();
@@ -98,7 +100,8 @@ private:
       // primitive registration block having run first -- static init order
       // across translation units is unspecified.
       if (!info && PhTypeRegistry::kindOf<D>() == PhTypeKind::Primitive)
-        info = PhTypeRegistry::registerType<D>(PhTypeTraits::typeNameOf<D>());
+        info = PhTypeRegistry::registerProvisionalType<D>(
+            PhTypeTraits::typeNameOf<D>());
       return info;
     }
   }
@@ -808,8 +811,8 @@ public:
 
     PhTypeInfo *baseType = PhTypeRegistry::getType<Base>();
     if (!baseType) {
-      baseType =
-          PhTypeRegistry::registerType<Base>(PhTypeTraits::typeNameOf<Base>());
+      baseType = PhTypeRegistry::registerProvisionalType<Base>(
+          PhTypeTraits::typeNameOf<Base>());
     }
 
     PhTypeRegistry::registerInheritance(_typeInfo, baseType);

@@ -28,7 +28,8 @@ private:
   template <typename T> static PhTypeInfo *ensureTypeRegistered() {
     PhTypeInfo *type = PhTypeRegistry::getType<T>();
     if (!type)
-      type = PhTypeRegistry::registerType<T>(PhTypeTraits::typeNameOf<T>());
+      type = PhTypeRegistry::registerProvisionalType<T>(
+          PhTypeTraits::typeNameOf<T>());
     return type;
   }
 

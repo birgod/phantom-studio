@@ -97,6 +97,8 @@ PhTypeInfo::~PhTypeInfo() = default;
 
 const std::string &PhTypeInfo::getName() const { return _impl->name; }
 
+void PhTypeInfo::setName(std::string_view name) { _impl->name = name; }
+
 const std::type_info &PhTypeInfo::getTypeInfo() const {
   return *_impl->typeInfo;
 }

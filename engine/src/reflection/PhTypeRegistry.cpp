@@ -17,6 +17,8 @@ struct PhTypeRegistry::Impl {
   // be keyed by type_index -- they all share one typeid.
   std::unordered_map<std::string, std::unique_ptr<PhTypeInfo>> dynamicTypes;
   std::unordered_map<std::string, PhTypeInfo *> typesByName;
+  // Entered before their declaration, under a name it replaces.
+  std::unordered_set<PhTypeInfo *> provisional;
   std::unordered_map<PhTypeInfo *, std::vector<PhTypeInfo *>> derivedTypes;
   std::unordered_map<PhTypeInfo *, std::vector<PhTypeInfo *>> baseTypes;
   std::unordered_map<std::string, std::unique_ptr<PhModuleInfo>> modules;
@@ -33,22 +35,36 @@ PhTypeRegistry &PhTypeRegistry::getInstance() {
 
 PhTypeInfo *PhTypeRegistry::registerTypeImpl(const std::type_info &typeInfo,
                                              std::string_view name,
-                                             PhTypeKind kind) {
+                                             PhTypeKind kind,
+                                             bool provisional) {
   auto &registry = getInstance();
+  auto &impl = *registry._impl;
   std::type_index typeIndex(typeInfo);
-  std::unique_lock lock(registry._impl->mutex);
+  std::unique_lock lock(impl.mutex);
 
-  if (auto it = registry._impl->typesByIndex.find(typeIndex);
-      it != registry._impl->typesByIndex.end()) {
-    return it->second.get();
+  if (auto it = impl.typesByIndex.find(typeIndex);
+      it != impl.typesByIndex.end()) {
+    PhTypeInfo *type = it->second.get();
+    // Declared after it was reached: the declaration names it.
+    if (!provisional && impl.provisional.erase(type) &&
+        type->getName() != name) {
+      if (auto named = impl.typesByName.find(type->getName());
+          named != impl.typesByName.end() && named->second == type)
+        impl.typesByName.erase(named);
+      type->setName(name);
+      impl.typesByName.emplace(std::string(name), type);
+    }
+    return type;
   }
 
   auto typeInfoObj = std::make_unique<PhTypeInfo>(name, typeInfo);
   typeInfoObj->setKind(kind);
   auto *ptr = typeInfoObj.get();
 
-  registry._impl->typesByIndex[typeIndex] = std::move(typeInfoObj);
-  registry._impl->typesByName.emplace(std::string(name), ptr);
+  impl.typesByIndex[typeIndex] = std::move(typeInfoObj);
+  impl.typesByName.emplace(std::string(name), ptr);
+  if (provisional)
+    impl.provisional.insert(ptr);
 
   return ptr;
 }
@@ -396,6 +412,7 @@ bool PhTypeRegistry::unregisterType(std::string_view name) {
     std::erase(registry._impl->baseTypes[derived], type);
   registry._impl->baseTypes.erase(type);
   registry._impl->derivedTypes.erase(type);
+  registry._impl->provisional.erase(type);
 
   if (PhModuleInfo *module = type->getModule())
     module->removeType(type);
@@ -430,5 +447,6 @@ void PhTypeRegistry::clear() {
   registry._impl->derivedTypes.clear();
   registry._impl->baseTypes.clear();
   registry._impl->typesByName.clear();
+  registry._impl->provisional.clear();
   registry._impl->modules.clear();
 }

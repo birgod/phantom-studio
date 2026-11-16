@@ -32,7 +32,24 @@ struct ScopedTarget {
   int secondMethod(int a) { return a; }
 };
 
+// An enum a property reaches before the enum itself is declared: the order
+// translation units register in is unspecified.
+struct LateHolder {
+  enum class Shade { Light, Dark };
+  Shade shade = Shade::Light;
+};
+
 } // namespace
+
+PH_REGISTRATION {
+  PhType<LateHolder>("LateHolder").property("shade", &LateHolder::shade);
+}
+
+PH_REGISTRATION {
+  PhEnum<LateHolder::Shade>("LateShade")
+      .value("Light", LateHolder::Shade::Light)
+      .value("Dark", LateHolder::Shade::Dark);
+}
 
 PH_REGISTRATION {
   PhType<ModuleWidget>("ModuleWidget")
@@ -257,4 +274,21 @@ TEST(PhModuleTest, ScopedModifiersBindToTheirOwnMember) {
   PhInvokeResult called = second->tryCall(&target, std::vector<PhVariant>{});
   ASSERT_TRUE(called.success) << called.diagnostic;
   EXPECT_EQ(called.value.toInteger(), 7);
+}
+
+TEST(PhModuleTest, ATypeReachedBeforeItsDeclarationTakesTheDeclaredName) {
+  PhTypeInfo *shade = PhTypeRegistry::getType<LateHolder::Shade>();
+  ASSERT_NE(shade, nullptr);
+  EXPECT_EQ(shade->getName(), "LateShade");
+  EXPECT_EQ(PhTypeRegistry::getTypeByName("LateShade"), shade);
+  EXPECT_EQ(PhTypeRegistry::getTypeByName(
+                PhTypeTraits::typeNameOf<LateHolder::Shade>()),
+            nullptr);
+  ASSERT_NE(shade->getEnumInfo(), nullptr);
+  EXPECT_EQ(shade->getEnumInfo()->getName(), "LateShade");
+
+  PhPropertyInfo *property =
+      PhTypeRegistry::getType<LateHolder>()->getProperty("shade");
+  ASSERT_NE(property, nullptr);
+  EXPECT_EQ(property->getType(), shade);
 }
