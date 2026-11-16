@@ -49,8 +49,36 @@ if(NOT PH_INSTALL_BIN_DIR)
     set(PH_INSTALL_LIB_DIR "${PH_INSTALL_DIR}")
 endif()
 
+# Link-time optimisation for what ships, for a build directory that makes
+# packages: the engine comes out 18% smaller and no slower
+# (polish/design-size.md). Off otherwise, since the engine then takes two
+# minutes to link. Only the installed binaries: tests link as before.
+option(PH_LTO "Link-time optimisation for the binaries that are installed" OFF)
+
+function(ph_link_time_optimize TARGET_NAME)
+    if(NOT PH_LTO)
+        return()
+    endif()
+    set_property(TARGET ${TARGET_NAME} PROPERTY INTERPROCEDURAL_OPTIMIZATION ON)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        # lld cannot read what GCC compiles for it; mold and the GNU linker can.
+        get_target_property(LINKER ${TARGET_NAME} LINKER_TYPE)
+        if(LINKER STREQUAL "LLD")
+            set_property(TARGET ${TARGET_NAME} PROPERTY LINKER_TYPE BFD)
+        endif()
+        # GCC writes the pieces it optimises to TMPDIR, hundreds of megabytes
+        # for the engine: more than a /tmp held in memory may have room for.
+        set(TEMP_DIR "${CMAKE_BINARY_DIR}/lto")
+        file(MAKE_DIRECTORY "${TEMP_DIR}")
+        set_property(TARGET ${TARGET_NAME} PROPERTY CXX_LINKER_LAUNCHER
+            "${CMAKE_COMMAND};-E;env;TMPDIR=${TEMP_DIR}")
+    endif()
+endfunction()
+
 # Installs one of the application's own binaries beside the others.
 function(ph_install_target TARGET_NAME)
+    ph_link_time_optimize(${TARGET_NAME})
+
     # Installing drops the build tree's run path, which is all absolute paths
     # into this machine. What is left has to find its neighbours by itself.
     if(APPLE)
@@ -72,5 +100,25 @@ function(ph_install_target TARGET_NAME)
         LIBRARY DESTINATION "${PH_INSTALL_LIB_DIR}"
             COMPONENT ${PH_INSTALL_COMPONENT}
             NAMELINK_SKIP
+    )
+endfunction()
+
+# Strips the binaries a directory rule installed under DESTINATION, as
+# `cmake --install --strip` (and so a package, CPACK_STRIP_FILES) strips the
+# targets. A symbol table is a sixth of a binary, and nothing reads it at run
+# time: the dynamic symbols stay.
+#
+# ELF only. An MSVC binary keeps its symbols in a .pdb that is never installed,
+# and a Mach-O one is signed as it is installed (cmake/PhMacBundle.cmake),
+# which a strip afterwards would break.
+function(ph_install_strip DESTINATION)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_STRIP)
+        return()
+    endif()
+    install(CODE "
+        set(PH_STRIP \"${CMAKE_STRIP}\")
+        set(PH_STRIP_DIR \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${DESTINATION}\")
+        include(\"${CMAKE_SOURCE_DIR}/cmake/PhStrip.cmake\")"
+        COMPONENT ${PH_INSTALL_COMPONENT}
     )
 endfunction()

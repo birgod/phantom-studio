@@ -4,10 +4,12 @@
 #include "reflection/PhMetadataHolder.hpp"
 #include "reflection/PhParameterInfo.hpp"
 
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <typeinfo>
 #include <vector>
 
@@ -33,6 +35,8 @@ public:
 
   const std::vector<PhParameterInfo> &getParameters() const;
   void setParameters(std::vector<PhParameterInfo> parameters);
+  // Names the parameters in order; extra names are ignored.
+  void setParameterNames(std::initializer_list<std::string_view> names);
 
   const std::vector<const std::type_info *> &getParameterTypes() const;
   void setParameterTypes(const std::vector<const std::type_info *> &types);

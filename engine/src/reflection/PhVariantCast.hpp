@@ -59,6 +59,18 @@ inline void *toRaw(const PhVariant &value, PhTypeInfo *target) {
   return PhTypeChain::upcast(actualType, target, pointer);
 }
 
+// The object a variant holds, as `target` (following inheritance), and what
+// owns it: the variant's shared ownership when it holds the object that way,
+// nothing for a borrowed pointer. An object of a class reflection does not
+// know is taken when it is held as exactly `exact`. What a reference property
+// is set from, worked out here once rather than in every property's setter.
+struct PhObjectCast {
+  void *pointer = nullptr;
+  std::shared_ptr<void> owner;
+};
+PH_API PhObjectCast toObject(const PhVariant &value, PhTypeInfo *target,
+                             const std::type_info &exact);
+
 // An element, from a variant that holds it loosely: text for a string, any
 // number for a number. What a container arriving from outside is made of.
 template <typename T> std::optional<T> element(const PhVariant &value) {

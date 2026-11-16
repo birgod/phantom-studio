@@ -24,9 +24,9 @@ public:
   }
 
   // Annotates the enumerator declared by the preceding value().
-  PhEnum &value_meta(std::string_view key, PhVariant meta) {
+  template <typename V> PhEnum &value_meta(std::string_view key, V &&meta) {
     if (_lastValue)
-      _lastValue->addMetadata(key, std::move(meta));
+      _lastValue->addMetadata(key, std::forward<V>(meta));
     return *this;
   }
 

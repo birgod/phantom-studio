@@ -103,15 +103,6 @@ private:
     }
   }
 
-  // Assign a property's type. The resolved pointer is set eagerly when the type
-  // is already registered, and the typeid always, so a type registered later
-  // still resolves on first access.
-  template <typename PropType> static void applyPropType(PhPropertyInfo &info) {
-    using D = std::decay_t<PropType>;
-    info.setType(resolvePropType<D>());
-    info.setTypeId(&typeid(PhTypeTraits::get_reflected_type_t<D>));
-  }
-
   // Build a getter function from a raw accessor callable (void* -> PropType).
   // ByRef=true: class types returned via fromReference instead of shared_ptr
   // copy.
@@ -171,19 +162,13 @@ private:
         // Shared ownership is handed on (the reference keeps it if the object
         // is an asset); a borrowed pointer is watched.
         return [rawSet](void *obj, const PhVariant &v) {
-          if (v.isObjectRef())
-            if (auto shared = PhVariantCast::to<E>(v)) {
-              rawSet(obj, D(std::move(shared)));
-              return;
-            }
-          auto *raw = static_cast<E *>(
-              PhVariantCast::toRaw(v, PhTypeRegistry::getType<E>()));
-          // An object of a class reflection does not know, held as exactly the
-          // declared type.
-          if (!raw && v.getTypeInfo() == typeid(E))
-            raw = static_cast<E *>(v.isRawRef() ? v.getRawPtr()
-                                                : v.getObjectRef().get());
-          rawSet(obj, D(raw));
+          auto [pointer, owner] = PhVariantCast::toObject(
+              v, PhTypeRegistry::getType<E>(), typeid(E));
+          auto *object = static_cast<E *>(pointer);
+          if (owner)
+            rawSet(obj, D(std::shared_ptr<E>(std::move(owner), object)));
+          else
+            rawSet(obj, D(object));
         };
       } else if constexpr (PhTypeTraits::SharedPointer<D>) {
         return [rawSet](void *obj, const PhVariant &v) {
@@ -295,9 +280,10 @@ private:
     }
 
     // Annotates the enumerator declared by the preceding value().
-    EnumBuilder &value_meta(std::string_view key, PhVariant meta) {
+    template <typename V>
+    EnumBuilder &value_meta(std::string_view key, V &&meta) {
       if (_lastValue)
-        _lastValue->addMetadata(key, std::move(meta));
+        _lastValue->addMetadata(key, std::forward<V>(meta));
       return *this;
     }
 
@@ -368,15 +354,7 @@ public:
         : Scope(type), _callable(callable) {}
 
     CallableScope &params(std::initializer_list<std::string_view> names) {
-      auto parameters = _callable->getParameters();
-      size_t index = 0;
-      for (std::string_view name : names) {
-        if (index >= parameters.size())
-          break;
-        parameters[index].setName(std::string(name));
-        ++index;
-      }
-      _callable->setParameters(std::move(parameters));
+      _callable->setParameterNames(names);
       return *this;
     }
 
@@ -386,8 +364,8 @@ public:
       return *this;
     }
 
-    CallableScope &meta(std::string_view key, PhVariant value) {
-      _callable->addMetadata(key, std::move(value));
+    template <typename V> CallableScope &meta(std::string_view key, V &&value) {
+      _callable->addMetadata(key, std::forward<V>(value));
       return *this;
     }
 
@@ -422,8 +400,8 @@ public:
     PropertyScope(PhType &type, PhPropertyInfo *property)
         : Scope(type), _property(property) {}
 
-    PropertyScope &meta(std::string_view key, PhVariant value) {
-      _property->addMetadata(key, std::move(value));
+    template <typename V> PropertyScope &meta(std::string_view key, V &&value) {
+      _property->addMetadata(key, std::forward<V>(value));
       return *this;
     }
   };
@@ -435,8 +413,8 @@ public:
     ConstantScope(PhType &type, PhConstantInfo *constant)
         : Scope(type), _constant(constant) {}
 
-    ConstantScope &meta(std::string_view key, PhVariant value) {
-      _constant->addMetadata(key, std::move(value));
+    template <typename V> ConstantScope &meta(std::string_view key, V &&value) {
+      _constant->addMetadata(key, std::forward<V>(value));
       return *this;
     }
   };
@@ -446,9 +424,28 @@ private:
     return CallableScope(
         *this, _typeInfo->getMethodAt(_typeInfo->getMethodCount() - 1));
   }
-  PropertyScope lastPropertyScope() {
-    return PropertyScope(
-        *this, _typeInfo->getPropertyAt(_typeInfo->getPropertyCount() - 1));
+
+  // Hands a property to the type: everything that does not depend on D is
+  // done by PhTypeInfo::addProperty, once rather than in every declaration.
+  // The declared typeid goes along with the resolved type, so a type
+  // registered after this property still resolves on first access.
+  template <typename D>
+  PropertyScope
+  declareProperty(std::string_view name,
+                  std::function<PhVariant(void *)> &&getter,
+                  std::function<void(void *, const PhVariant &)> &&setter) {
+    auto add = [&](std::string_view refType) {
+      return PropertyScope(*this,
+                           _typeInfo->addProperty(
+                               name, resolvePropType<D>(),
+                               &typeid(PhTypeTraits::get_reflected_type_t<D>),
+                               std::move(getter), std::move(setter), refType));
+    };
+    if constexpr (PhTypeTraits::PhRefPointer<D>)
+      return add(
+          PhTypeTraits::typeNameOf<PhTypeTraits::pointer_element_type_t<D>>());
+    else
+      return add({});
   }
 
 public:
@@ -519,29 +516,14 @@ public:
                   "Getter return type and setter parameter type must match "
                   "after cv/ref.");
     checkPropertyType<D, true>();
-
-    PhPropertyInfo propInfo;
-    propInfo.setName(std::string(name));
-    applyPropType<D>(propInfo);
-
-    if constexpr (PhTypeTraits::PhRefPointer<D>) {
-      using E = PhTypeTraits::pointer_element_type_t<D>;
-      propInfo.addMetadata(PhMeta::RefType,
-                           PhVariant(PhTypeTraits::typeNameOf<E>()));
-    }
-
-    propInfo.setGetter(makeGetter<D>([getter](void *obj) {
-      return (static_cast<const T *>(obj)->*getter)();
-    }));
-
-    if (setter) {
-      propInfo.setSetter(makeSetter<D>([setter](void *obj, const D &val) {
-        (static_cast<T *>(obj)->*setter)(val);
-      }));
-    }
-
-    _typeInfo->addProperty(std::move(propInfo));
-    return lastPropertyScope();
+    return declareProperty<D>(
+        name, makeGetter<D>([getter](void *obj) {
+          return (static_cast<const T *>(obj)->*getter)();
+        }),
+        setter ? makeSetter<D>([setter](void *obj, const D &val) {
+          (static_cast<T *>(obj)->*setter)(val);
+        })
+               : nullptr);
   }
 
   // property(memberPtr) — direct member variable binding
@@ -550,33 +532,19 @@ public:
     using D = std::decay_t<PropType>;
     checkPropertyType<D, true>();
 
-    PhPropertyInfo propInfo;
-    propInfo.setName(std::string(name));
-    applyPropType<D>(propInfo);
-
-    if constexpr (PhTypeTraits::PhRefPointer<D>) {
-      using E = PhTypeTraits::pointer_element_type_t<D>;
-      propInfo.addMetadata(PhMeta::RefType,
-                           PhVariant(PhTypeTraits::typeNameOf<E>()));
-    }
-
     // Class members returned by reference for in-place mutation.
     constexpr bool byRef = std::is_class_v<D> &&
                            !std::is_same_v<D, std::string> &&
                            !PhTypeTraits::AnyPointer<D> &&
                            !SequentialContainer<D> && !AssociativeContainer<D>;
 
-    propInfo.setGetter(
-        makeGetter<D, byRef>([memberPtr](void *obj) -> decltype(auto) {
+    return declareProperty<D>(
+        name, makeGetter<D, byRef>([memberPtr](void *obj) -> decltype(auto) {
           return static_cast<T *>(obj)->*memberPtr;
+        }),
+        makeSetter<D>([memberPtr](void *obj, const D &val) {
+          static_cast<T *>(obj)->*memberPtr = val;
         }));
-
-    propInfo.setSetter(makeSetter<D>([memberPtr](void *obj, const D &val) {
-      static_cast<T *>(obj)->*memberPtr = val;
-    }));
-
-    _typeInfo->addProperty(std::move(propInfo));
-    return lastPropertyScope();
   }
 
   // readonly_property(getter) — const member function, no setter
@@ -585,23 +553,10 @@ public:
                                   PropType (T::*getter)() const) {
     using D = std::decay_t<PropType>;
     checkPropertyType<D, false>();
-
-    PhPropertyInfo propInfo;
-    propInfo.setName(std::string(name));
-    applyPropType<D>(propInfo);
-
-    if constexpr (PhTypeTraits::PhRefPointer<D>) {
-      using E = PhTypeTraits::pointer_element_type_t<D>;
-      propInfo.addMetadata(PhMeta::RefType,
-                           PhVariant(PhTypeTraits::typeNameOf<E>()));
-    }
-
-    propInfo.setGetter(makeGetter<D>([getter](void *obj) {
-      return (static_cast<const T *>(obj)->*getter)();
-    }));
-
-    _typeInfo->addProperty(std::move(propInfo));
-    return lastPropertyScope();
+    return declareProperty<D>(name, makeGetter<D>([getter](void *obj) {
+                                return (static_cast<const T *>(obj)->*getter)();
+                              }),
+                              nullptr);
   }
 
   // An inherited getter: a base's member, read off a T. What a kind of node
@@ -626,57 +581,53 @@ public:
                   "a reference property must be registered through member "
                   "functions (a PhRef getter and setter)");
 
-    PhPropertyInfo propInfo;
-    propInfo.setName(std::string(name));
-    applyPropType<PropType>(propInfo);
-
-    propInfo.setGetter(
+    std::function<PhVariant(void *)> getter =
         [gfn = std::forward<GetFn>(getter_fn)](void *obj) -> PhVariant {
-          const T *instance = static_cast<const T *>(obj);
-          if constexpr (std::is_same_v<PropType, PhVariant>) {
-            return gfn(*instance);
-          } else if constexpr (std::is_class_v<PropType> &&
-                               !std::is_same_v<PropType, std::string>) {
-            return PhVariant(std::make_shared<PropType>(gfn(*instance)));
-          } else {
-            return PhVariant(gfn(*instance));
-          }
-        });
-
-    propInfo.setSetter([sfn = std::forward<SetFn>(setter_fn)](
-                           void *obj, const PhVariant &value) {
-      T *instance = static_cast<T *>(obj);
+      const T *instance = static_cast<const T *>(obj);
       if constexpr (std::is_same_v<PropType, PhVariant>) {
-        sfn(*instance, value);
+        return gfn(*instance);
       } else if constexpr (std::is_class_v<PropType> &&
                            !std::is_same_v<PropType, std::string>) {
-        if (auto ptr = value.getAs<PropType>()) {
-          sfn(*instance, *ptr);
-        } else if (const auto *rawPtr =
-                       static_cast<const PropType *>(value.getRawPtr())) {
-          sfn(*instance, *rawPtr);
-        } else if constexpr (SequentialContainer<PropType> ||
-                             AssociativeContainer<PropType>) {
-          // The same refilling as makeSetter: a script's dict or a JSON
-          // object arrives with loose elements.
-          if (auto converted = PhVariantCast::container<PropType>(value))
-            sfn(*instance, *converted);
-        } else if constexpr (std::is_default_constructible_v<PropType>) {
-          // And a value given as its fields, as makeSetter fills one.
-          if (auto fields = value.getAs<std::map<std::string, PhVariant>>()) {
-            PropType built{};
-            if (PhVariantCast::fillFields(PhTypeRegistry::getType<PropType>(),
-                                          &built, *fields))
-              sfn(*instance, built);
-          }
-        }
+        return PhVariant(std::make_shared<PropType>(gfn(*instance)));
       } else {
-        sfn(*instance, value.getValue<PropType>());
+        return PhVariant(gfn(*instance));
       }
-    });
+    };
 
-    _typeInfo->addProperty(std::move(propInfo));
-    return lastPropertyScope();
+    return declareProperty<PropType>(
+        name, std::move(getter),
+        [sfn = std::forward<SetFn>(setter_fn)](void *obj,
+                                               const PhVariant &value) {
+          T *instance = static_cast<T *>(obj);
+          if constexpr (std::is_same_v<PropType, PhVariant>) {
+            sfn(*instance, value);
+          } else if constexpr (std::is_class_v<PropType> &&
+                               !std::is_same_v<PropType, std::string>) {
+            if (auto ptr = value.getAs<PropType>()) {
+              sfn(*instance, *ptr);
+            } else if (const auto *rawPtr =
+                           static_cast<const PropType *>(value.getRawPtr())) {
+              sfn(*instance, *rawPtr);
+            } else if constexpr (SequentialContainer<PropType> ||
+                                 AssociativeContainer<PropType>) {
+              // The same refilling as makeSetter: a script's dict or a JSON
+              // object arrives with loose elements.
+              if (auto converted = PhVariantCast::container<PropType>(value))
+                sfn(*instance, *converted);
+            } else if constexpr (std::is_default_constructible_v<PropType>) {
+              // And a value given as its fields, as makeSetter fills one.
+              if (auto fields =
+                      value.getAs<std::map<std::string, PhVariant>>()) {
+                PropType built{};
+                if (PhVariantCast::fillFields(
+                        PhTypeRegistry::getType<PropType>(), &built, *fields))
+                  sfn(*instance, built);
+              }
+            }
+          } else {
+            sfn(*instance, value.getValue<PropType>());
+          }
+        });
   }
 
   // readonly_property(getter_fn) — lambda-based getter only
@@ -690,25 +641,19 @@ public:
                   "a reference property must be registered through member "
                   "functions (a PhRef getter and setter)");
 
-    PhPropertyInfo propInfo;
-    propInfo.setName(std::string(name));
-    applyPropType<PropType>(propInfo);
-
-    propInfo.setGetter(
+    std::function<PhVariant(void *)> getter =
         [gfn = std::forward<GetFn>(getter_fn)](void *obj) -> PhVariant {
-          const T *instance = static_cast<const T *>(obj);
-          if constexpr (std::is_same_v<PropType, PhVariant>) {
-            return gfn(*instance);
-          } else if constexpr (std::is_class_v<PropType> &&
-                               !std::is_same_v<PropType, std::string>) {
-            return PhVariant(std::make_shared<PropType>(gfn(*instance)));
-          } else {
-            return PhVariant(gfn(*instance));
-          }
-        });
-
-    _typeInfo->addProperty(std::move(propInfo));
-    return lastPropertyScope();
+      const T *instance = static_cast<const T *>(obj);
+      if constexpr (std::is_same_v<PropType, PhVariant>) {
+        return gfn(*instance);
+      } else if constexpr (std::is_class_v<PropType> &&
+                           !std::is_same_v<PropType, std::string>) {
+        return PhVariant(std::make_shared<PropType>(gfn(*instance)));
+      } else {
+        return PhVariant(gfn(*instance));
+      }
+    };
+    return declareProperty<PropType>(name, std::move(getter), nullptr);
   }
 
   // virtual_method() — a method a script may override.
@@ -913,8 +858,8 @@ public:
     return ConstantScope(*this, _typeInfo->getConstant(name));
   }
 
-  PhType &type_meta(std::string_view key, PhVariant value) {
-    _typeInfo->addMetadata(key, std::move(value));
+  template <typename V> PhType &type_meta(std::string_view key, V &&value) {
+    _typeInfo->addMetadata(key, std::forward<V>(value));
     return *this;
   }
 

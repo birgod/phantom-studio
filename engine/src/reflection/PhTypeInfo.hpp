@@ -16,6 +16,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <typeindex>
 #include <unordered_map>
 #include <vector>
@@ -158,6 +159,16 @@ public:
   const std::vector<PhConstantInfo> &getConstants() const;
 
   void addProperty(PhPropertyInfo &&prop);
+  // A property in one call: what PhType<T>::property() is made of, kept out of
+  // the template so that each declaration does not repeat it. refType names
+  // the type a reference property refers to (PhMeta::RefType); a property
+  // without a setter is read-only.
+  PhPropertyInfo *
+  addProperty(std::string_view name, PhTypeInfo *type,
+              const std::type_info *typeId,
+              std::function<PhVariant(void *)> &&getter,
+              std::function<void(void *, const PhVariant &)> &&setter,
+              std::string_view refType = {});
   PhPropertyInfo *getProperty(std::string_view name);
 
   // Drop every member declared directly on this type. Only a type whose

@@ -9,6 +9,8 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 // Annotations attached to a reflected entity, shared by every Info class so
@@ -26,6 +28,30 @@ public:
   PhMetadataHolder &operator=(PhMetadataHolder &&) noexcept;
 
   void addMetadata(std::string_view key, PhVariant value);
+  // The values a registration writes by hand, each made into a PhVariant here
+  // rather than where it is written. A temporary PhVariant costs its caller
+  // ~250 bytes of construction and destruction, and the engine's registrations
+  // write ~3400 of them. The same PhVariant comes of each as before; anything
+  // else takes the template, and is made where it is written.
+  void addMetadata(std::string_view key, bool value);
+  void addMetadata(std::string_view key, int8_t value);
+  void addMetadata(std::string_view key, int16_t value);
+  void addMetadata(std::string_view key, int32_t value);
+  void addMetadata(std::string_view key, int64_t value);
+  void addMetadata(std::string_view key, uint8_t value);
+  void addMetadata(std::string_view key, uint16_t value);
+  void addMetadata(std::string_view key, uint32_t value);
+  void addMetadata(std::string_view key, uint64_t value);
+  void addMetadata(std::string_view key, float value);
+  void addMetadata(std::string_view key, double value);
+  void addMetadata(std::string_view key, const char *value);
+  void addMetadata(std::string_view key, std::string value);
+  template <typename V>
+    requires(!std::is_same_v<std::decay_t<V>, PhVariant>)
+  void addMetadata(std::string_view key, V &&value) {
+    addMetadata(key, PhVariant(std::forward<V>(value)));
+  }
+
   PhVariant getMetadata(std::string_view key) const;
   bool hasMetadata(std::string_view key) const;
   std::vector<std::string> getMetadataKeys() const;

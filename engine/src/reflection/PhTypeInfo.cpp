@@ -363,6 +363,25 @@ void PhTypeInfo::addProperty(PhPropertyInfo &&prop) {
       _impl->properties.size() - 1;
 }
 
+PhPropertyInfo *
+PhTypeInfo::addProperty(std::string_view name, PhTypeInfo *type,
+                        const std::type_info *typeId,
+                        std::function<PhVariant(void *)> &&getter,
+                        std::function<void(void *, const PhVariant &)> &&setter,
+                        std::string_view refType) {
+  PhPropertyInfo info;
+  info.setName(std::string(name));
+  info.setType(type);
+  info.setTypeId(typeId);
+  if (!refType.empty())
+    info.addMetadata(PhMeta::RefType, std::string(refType));
+  info.setGetter(std::move(getter));
+  if (setter)
+    info.setSetter(std::move(setter));
+  addProperty(std::move(info));
+  return &_impl->properties.back();
+}
+
 void PhTypeInfo::clearProperties() {
   _impl->properties.clear();
   _impl->propertyMap.clear();

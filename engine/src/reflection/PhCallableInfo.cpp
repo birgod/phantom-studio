@@ -75,6 +75,18 @@ void PhCallableInfo::setParameters(std::vector<PhParameterInfo> parameters) {
   _impl->applyDefaultArguments();
 }
 
+void PhCallableInfo::setParameterNames(
+    std::initializer_list<std::string_view> names) {
+  auto parameters = _impl->parameters;
+  size_t index = 0;
+  for (std::string_view name : names) {
+    if (index >= parameters.size())
+      break;
+    parameters[index++].setName(std::string(name));
+  }
+  setParameters(std::move(parameters));
+}
+
 const std::vector<const std::type_info *> &
 PhCallableInfo::getParameterTypes() const {
   return _impl->parameterTypes;

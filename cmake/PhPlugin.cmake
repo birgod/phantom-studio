@@ -229,6 +229,7 @@ function(ph_add_plugin PLUGIN_ID)
     source_group("" FILES ${ARG_SOURCES} ${PLUGIN_HEADERS})
 
     add_library(${TARGET_NAME} SHARED ${ARG_SOURCES} ${PLUGIN_HEADERS})
+    ph_link_time_optimize(${TARGET_NAME})
     target_include_directories(${TARGET_NAME}
         PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
     if(ARG_INCLUDE)
@@ -323,6 +324,7 @@ function(ph_add_plugin PLUGIN_ID)
         PATTERN "*.pdb" EXCLUDE
         PATTERN "*.ilk" EXCLUDE
     )
+    ph_install_strip("${PH_INSTALL_DIR}/plugins/${PLUGIN_ID}")
     # Where the libraries it carries end up, for a packager that has to be
     # told: see cmake/PhPackage.cmake.
     set_property(GLOBAL APPEND PROPERTY PH_PLUGIN_LIBRARY_DIRS

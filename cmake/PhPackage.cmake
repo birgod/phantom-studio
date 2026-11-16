@@ -50,6 +50,10 @@ set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_SOURCE_DIR}/LICENSE")
 set(CPACK_INSTALL_CMAKE_PROJECTS
     "${CMAKE_BINARY_DIR};${PROJECT_NAME};${PH_INSTALL_COMPONENT};/")
 
+# Installed as `cmake --install --strip` does: without the symbol tables, which
+# were a sixth of the application on Linux. A build tree keeps them.
+set(CPACK_STRIP_FILES ON)
+
 # Named as the application names itself (PH_APP_NAME), with the space: this is
 # the folder under Program Files and in the Start menu.
 set(CPACK_PACKAGE_INSTALL_DIRECTORY "Phantom Studio")

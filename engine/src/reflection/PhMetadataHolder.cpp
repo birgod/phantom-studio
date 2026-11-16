@@ -26,6 +26,25 @@ void PhMetadataHolder::addMetadata(std::string_view key, PhVariant value) {
   _impl->metadata[std::string(key)] = std::move(value);
 }
 
+#define PH_ADD_METADATA(Type)                                                  \
+  void PhMetadataHolder::addMetadata(std::string_view key, Type value) {       \
+    addMetadata(key, PhVariant(std::move(value)));                             \
+  }
+PH_ADD_METADATA(bool)
+PH_ADD_METADATA(int8_t)
+PH_ADD_METADATA(int16_t)
+PH_ADD_METADATA(int32_t)
+PH_ADD_METADATA(int64_t)
+PH_ADD_METADATA(uint8_t)
+PH_ADD_METADATA(uint16_t)
+PH_ADD_METADATA(uint32_t)
+PH_ADD_METADATA(uint64_t)
+PH_ADD_METADATA(float)
+PH_ADD_METADATA(double)
+PH_ADD_METADATA(const char *)
+PH_ADD_METADATA(std::string)
+#undef PH_ADD_METADATA
+
 PhVariant PhMetadataHolder::getMetadata(std::string_view key) const {
   auto it = _impl->metadata.find(key);
   return it != _impl->metadata.end() ? it->second : PhVariant();
