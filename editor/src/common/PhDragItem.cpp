@@ -69,11 +69,9 @@ QString PhDragItem::describe(std::span<const PhDragItem> items) {
 
 bool PhDragItem::canDropAny(const QString &descriptor, PhDropTarget target,
                             const PhDropSlot &slot) {
-  auto *drops = PhEditor::engine().findSubsystem<PhDropServer>();
-  if (!drops)
-    return false;
+  auto &drops = PhEditor::engine().getSubsystem<PhDropServer>();
   return std::ranges::any_of(parseAll(descriptor), [&](const PhDragItem &item) {
-    return drops->canAccept(target, item.toPayload(), slot);
+    return drops.canAccept(target, item.toPayload(), slot);
   });
 }
 

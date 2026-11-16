@@ -101,11 +101,11 @@ QString PhTextEditorModel::stageForLsp() const {
     return {};
 
   QString extension;
-  if (auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>())
-    for (const PhScriptLanguageInfo &info :
-         scripting->getRegisteredLanguageInfos())
-      if (QString::fromStdString(info.name) == _objectLanguage)
-        extension = QString::fromStdString(info.extension);
+  for (const PhScriptLanguageInfo &info : PhEditor::engine()
+                                              .getSubsystem<PhScriptingServer>()
+                                              .getRegisteredLanguageInfos())
+    if (QString::fromStdString(info.name) == _objectLanguage)
+      extension = QString::fromStdString(info.extension);
   if (extension.isEmpty())
     return {};
 
@@ -153,9 +153,8 @@ bool PhTextEditorModel::open(const QString &assetPath) {
 
 bool PhTextEditorModel::openObjectScript(const QString &sceneId,
                                          const QString &objectId) {
-  auto *scenes = PhEditor::engine().findSubsystem<PhSceneServer>();
-  auto runtime =
-      scenes ? scenes->getRuntimeForSceneId(sceneId.toStdString()) : nullptr;
+  auto &scenes = PhEditor::engine().getSubsystem<PhSceneServer>();
+  auto runtime = scenes.getRuntimeForSceneId(sceneId.toStdString());
   if (!runtime)
     return false;
 
@@ -287,9 +286,8 @@ bool PhTextEditorModel::save() {
 // No undo entry, for the same reason the asset path has none: this is a save of
 // the text, and the editor's own undo is what steps through the text.
 bool PhTextEditorModel::saveObjectScript() {
-  auto *scenes = PhEditor::engine().findSubsystem<PhSceneServer>();
-  auto runtime =
-      scenes ? scenes->getRuntimeForSceneId(_sceneId.toStdString()) : nullptr;
+  auto &scenes = PhEditor::engine().getSubsystem<PhSceneServer>();
+  auto runtime = scenes.getRuntimeForSceneId(_sceneId.toStdString());
   if (!runtime) {
     setStatus(tr("Save failed"), true);
     return false;
@@ -416,12 +414,10 @@ QVariantList PhTextEditorModel::complete(const QString &text,
   if (!script)
     return items;
 
-  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
-  if (!scripting)
-    return items;
+  auto &scripting = PhEditor::engine().getSubsystem<PhScriptingServer>();
 
   const PhScriptCompletionResult result =
-      scripting->complete(text.toStdString(), script->language(), cursor);
+      scripting.complete(text.toStdString(), script->language(), cursor);
   if (!result.success)
     return items;
 

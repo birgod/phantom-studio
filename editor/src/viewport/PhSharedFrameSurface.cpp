@@ -611,8 +611,8 @@ void PhSharedFrameSurface::useEngineAdapter() {
 
   if (qEnvironmentVariableIsSet("QT_VK_PHYSICAL_DEVICE_INDEX"))
     return;
-  auto *gpu = PhEditor::engine().findSubsystem<PhGpuServer>();
-  PhGpuDevice *engineDevice = gpu ? gpu->getDevice() : nullptr;
+  auto &gpu = PhEditor::engine().getSubsystem<PhGpuServer>();
+  PhGpuDevice *engineDevice = gpu.getDevice();
   const PhGpuAdapterId engineAdapter =
       engineDevice ? engineDevice->adapterId() : PhGpuAdapterId{};
   if (!engineAdapter.isValid())

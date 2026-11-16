@@ -34,9 +34,8 @@ PhAudioBusConfig *busAt(int index) {
 }
 
 std::string masterName() {
-  auto *audio = PhEditor::engine().findSubsystem<PhAudioServer>();
-  return audio && audio->masterBus() ? audio->masterBus()->name()
-                                     : std::string("Master");
+  auto &audio = PhEditor::engine().getSubsystem<PhAudioServer>();
+  return audio.masterBus() ? audio.masterBus()->name() : std::string("Master");
 }
 
 PhAudioRoute *routeAt(int index) {
@@ -100,8 +99,8 @@ void PhAudioMixModel::setMasterGain(double gain) {
 }
 
 int PhAudioMixModel::masterChannels() const {
-  auto *audio = PhEditor::engine().findSubsystem<PhAudioServer>();
-  return audio ? audio->channels() : 0;
+  auto &audio = PhEditor::engine().getSubsystem<PhAudioServer>();
+  return audio.channels();
 }
 
 void PhAudioMixModel::addBus() {
@@ -189,8 +188,8 @@ void PhAudioMixModel::commit() {
     return;
   // Heard before it is written: the file is the record of what was applied.
   section->applied();
-  if (auto *settings = PhEditor::engine().findSubsystem<PhSettingsServer>())
-    settings->saveScope(PhSettingsScope::Project);
+  PhEditor::engine().getSubsystem<PhSettingsServer>().saveScope(
+      PhSettingsScope::Project);
 }
 
 QStringList PhAudioMixModel::routeBuses() const {
@@ -209,16 +208,16 @@ std::vector<std::pair<const PhAsset *, std::shared_ptr<PhMicrophoneResource>>>
 microphones() {
   std::vector<std::pair<const PhAsset *, std::shared_ptr<PhMicrophoneResource>>>
       found;
-  auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
+  auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("MicrophoneResource");
-  if (!assets || !base)
+  if (!base)
     return found;
-  for (const PhAsset *asset : assets->allAssets()) {
+  for (const PhAsset *asset : assets.allAssets()) {
     PhTypeInfo *type = PhTypeRegistry::getTypeByName(asset->typeName);
     if (!type || !type->isDerivedFrom(base))
       continue;
     if (auto input = std::dynamic_pointer_cast<PhMicrophoneResource>(
-            assets->openAssetById(asset->id)))
+            assets.openAssetById(asset->id)))
       found.emplace_back(asset, std::move(input));
   }
   return found;
@@ -229,12 +228,12 @@ microphones() {
 QVariantList PhAudioMixModel::inputs() const {
   QVariantList out;
   auto *audio = audioServer();
-  auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
-  if (!audio || !assets)
+  auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
+  if (!audio)
     return out;
   for (const auto &[asset, input] : microphones()) {
     const PhAudioInputInfo info = audio->getInput(asset->id);
-    const std::string path = assets->pathForId(asset->id);
+    const std::string path = assets.pathForId(asset->id);
     QVariantMap row;
     row["id"] = QString::fromStdString(asset->id);
     row["name"] =
@@ -274,12 +273,12 @@ QVariantMap PhAudioMixModel::inputState(const QString &inputId) const {
 
 double PhAudioMixModel::inputLevel(const QString &inputId) const {
   auto *audio = audioServer();
-  auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
-  if (!audio || !assets)
+  auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
+  if (!audio)
     return 0.0;
   const std::string id = inputId.toStdString();
-  auto input = std::dynamic_pointer_cast<PhMicrophoneResource>(
-      assets->openAssetById(id));
+  auto input =
+      std::dynamic_pointer_cast<PhMicrophoneResource>(assets.openAssetById(id));
   if (!input)
     return 0.0;
   const std::vector<float> levels = audio->getInputLevels(id);
@@ -595,8 +594,8 @@ void PhAudioMixModel::commitMachine() {
   machine->applied();
   // The User scope and only that one: which sound card this computer has must
   // never be written into the project.
-  if (auto *settings = PhEditor::engine().findSubsystem<PhSettingsServer>())
-    settings->saveScope(PhSettingsScope::User);
+  PhEditor::engine().getSubsystem<PhSettingsServer>().saveScope(
+      PhSettingsScope::User);
 }
 
 void PhAudioMixModel::refresh() {

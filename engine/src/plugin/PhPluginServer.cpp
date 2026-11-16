@@ -88,40 +88,6 @@ bool alreadyMapped([[maybe_unused]] const fs::path &fileName) {
 #endif
 }
 
-// Recovery switches, read from the environment so a build that will not start
-// can be rescued without rebuilding it, and so the editor and a headless run
-// answer to the same thing:
-//
-//   PH_SAFE_MODE=1              load no plugins at all
-//   PH_DISABLE_PLUGINS=A,B      load everything except these
-bool safeModeRequested() {
-  const char *value = std::getenv("PH_SAFE_MODE");
-  return value && *value && std::string(value) != "0";
-}
-
-std::unordered_set<std::string> disabledByEnvironment() {
-  std::unordered_set<std::string> ids;
-  const char *value = std::getenv("PH_DISABLE_PLUGINS");
-  if (!value)
-    return ids;
-
-  std::string_view list(value);
-  while (!list.empty()) {
-    const size_t comma = list.find(',');
-    auto piece = list.substr(0, comma);
-    while (!piece.empty() && piece.front() == ' ')
-      piece.remove_prefix(1);
-    while (!piece.empty() && piece.back() == ' ')
-      piece.remove_suffix(1);
-    if (!piece.empty())
-      ids.emplace(piece);
-    if (comma == std::string_view::npos)
-      break;
-    list.remove_prefix(comma + 1);
-  }
-  return ids;
-}
-
 long currentProcessId() {
 #ifdef PH_PLATFORM_WINDOWS
   return static_cast<long>(GetCurrentProcessId());
@@ -190,6 +156,9 @@ std::string describeDependency(const PhPluginDependency &dependency) {
 } // namespace
 
 struct PhPluginServer::Impl {
+  // Recovery: load nothing, or nothing of these.
+  bool safeMode = false;
+  std::unordered_set<std::string> disabledIds;
   struct Plugin {
     PhPluginManifest manifest;
     PhPluginInfo info;
@@ -454,8 +423,6 @@ void PhPluginServer::Impl::quarantineCrashedPlugins() {
 // its entry with the reason, so nothing disappears without an explanation.
 void PhPluginServer::Impl::resolve() {
   const auto platform = PhPluginManifest::platformTag();
-  const bool safeMode = safeModeRequested();
-  const auto disabledIds = disabledByEnvironment();
   const auto *localSettings =
       PhSettingsServer::section<PhLocalPluginSettings>();
 
@@ -738,7 +705,12 @@ bool PhPluginServer::Impl::map(Plugin &plugin) {
   return true;
 }
 
-PhPluginServer::PhPluginServer() : _impl(std::make_unique<Impl>()) {}
+PhPluginServer::PhPluginServer(const PhEngineConfig &config)
+    : _impl(std::make_unique<Impl>()) {
+  _impl->safeMode = config.safeMode;
+  _impl->disabledIds = {config.disabledPlugins.begin(),
+                        config.disabledPlugins.end()};
+}
 
 // Not defaulted: a server destroyed without an explicit finalize() (a test, a
 // tool) still has to finalize its plugins and unmap their libraries in order.

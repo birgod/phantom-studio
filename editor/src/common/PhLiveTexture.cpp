@@ -61,8 +61,8 @@ void PhLiveTextureFeed::stopSharing() {
 bool PhLiveTextureFeed::step() {
   if (!_texture || !_device || _unavailable || _displaySize.isEmpty())
     return false;
-  auto *gs = PhEditor::engine().findSubsystem<PhGpuServer>();
-  PhGpuDevice *device = gs ? gs->getDevice() : nullptr;
+  auto &gs = PhEditor::engine().getSubsystem<PhGpuServer>();
+  PhGpuDevice *device = gs.getDevice();
   if (!device)
     return false;
 

@@ -38,8 +38,8 @@ sceneIdGuardedTask(std::string sceneId, std::function<void(PhScene &)> task) {
 } // namespace
 
 bool PhSceneView::hasGpuDevice() {
-  auto *gs = PhEditor::engine().findSubsystem<PhGpuServer>();
-  return gs && gs->getDevice();
+  auto &gs = PhEditor::engine().getSubsystem<PhGpuServer>();
+  return gs.getDevice();
 }
 
 Qt::CursorShape PhSceneView::toQtCursor(PhCursorShape shape) {

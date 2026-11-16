@@ -558,8 +558,8 @@ void PhTimelineModel::setCommandServer(PhCommandServer *cs) {
 std::shared_ptr<PhSceneRuntime> PhTimelineModel::runtime() const {
   if (_sceneId.empty())
     return nullptr;
-  auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>();
-  return ss ? ss->getRuntimeForSceneId(_sceneId) : nullptr;
+  auto &ss = PhEditor::engine().getSubsystem<PhSceneServer>();
+  return ss.getRuntimeForSceneId(_sceneId);
 }
 
 void PhTimelineModel::setSelection(

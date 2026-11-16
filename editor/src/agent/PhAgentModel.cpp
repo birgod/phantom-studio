@@ -80,10 +80,10 @@ struct ResolvedObject {
 };
 
 ResolvedObject resolveObject(const std::string &id) {
-  auto *scenes = PhEditor::engine().findSubsystem<PhSceneServer>();
-  if (!scenes || id.empty())
+  auto &scenes = PhEditor::engine().getSubsystem<PhSceneServer>();
+  if (id.empty())
     return {};
-  auto runtime = scenes->findRuntimeForObject(id);
+  auto runtime = scenes.findRuntimeForObject(id);
   if (!runtime)
     return {};
   ResolvedObject resolved;
@@ -119,12 +119,12 @@ PhAgentModel::PhAgentModel(PhSelectionModel *selection, QObject *parent)
       [this](const QString &id) { return nameOfObject(id); });
 
   loadSettings();
-  if (auto *settings = PhEditor::engine().findSubsystem<PhSettingsServer>())
-    _settingsCallback = settings->addChangedCallback(
-        [this](PhTypeInfo *type, const std::string &) {
-          if (type == PhTypeRegistry::getType<PhAgentSettings>())
-            loadSettings();
-        });
+  _settingsCallback =
+      PhEditor::engine().getSubsystem<PhSettingsServer>().addChangedCallback(
+          [this](PhTypeInfo *type, const std::string &) {
+            if (type == PhTypeRegistry::getType<PhAgentSettings>())
+              loadSettings();
+          });
 
   if (_selection)
     connect(_selection, &PhSelectionModel::changed, this,
@@ -359,8 +359,8 @@ void PhAgentModel::joinWorker() {
 // --- Approvals ---------------------------------------------------------------
 
 bool PhAgentModel::requestApproval(const PhAgentToolUse &use) {
-  auto *mcp = PhEditor::engine().findSubsystem<PhMcpServer>();
-  const bool phantomTool = mcp && mcp->catalog().has(use.name);
+  auto &mcp = PhEditor::engine().getSubsystem<PhMcpServer>();
+  const bool phantomTool = mcp.catalog().has(use.name);
   if (_approval.load() ==
           static_cast<int>(PhAgentApproval::EditAutomatically) &&
       phantomTool)
@@ -461,16 +461,16 @@ void PhAgentModel::loadSettings() {
 }
 
 void PhAgentModel::writeSetting(const char *property) {
-  auto *server = PhEditor::engine().findSubsystem<PhSettingsServer>();
+  auto &server = PhEditor::engine().getSubsystem<PhSettingsServer>();
   auto *settings = PhSettingsServer::section<PhAgentSettings>();
-  if (!server || !settings)
+  if (!settings)
     return;
   settings->provider = _backend.toStdString();
   settings->model = _model.toStdString();
   settings->approval = static_cast<PhAgentApproval>(_approval.load());
   auto *type = PhTypeRegistry::getType<PhAgentSettings>();
-  server->notifyChanged(type, property);
-  server->saveScope(PhSettingsServer::scopeOf(type));
+  server.notifyChanged(type, property);
+  server.saveScope(PhSettingsServer::scopeOf(type));
 }
 
 void PhAgentModel::setBackend(const QString &backend) {
@@ -512,11 +512,11 @@ void PhAgentModel::setApproval(int approval) {
   emit approvalChanged();
   // Switching to automatic answers what is already waiting on Phantom tools.
   if (approval == static_cast<int>(PhAgentApproval::EditAutomatically)) {
-    auto *mcp = PhEditor::engine().findSubsystem<PhMcpServer>();
+    auto &mcp = PhEditor::engine().getSubsystem<PhMcpServer>();
     {
       std::lock_guard lock(_approvalMutex);
       for (auto &[id, pending] : _pending)
-        if (!pending.decision && mcp && mcp->catalog().has(pending.toolName))
+        if (!pending.decision && mcp.catalog().has(pending.toolName))
           pending.decision = true;
     }
     _approvalCv.notify_all();
@@ -598,13 +598,13 @@ void PhAgentModel::refreshSelectionChip() {
 
     if (_dismissedObject.empty() &&
         selection.kind == PhSelectionModel::Kind::Scene) {
-      if (auto *scenes = PhEditor::engine().findSubsystem<PhSceneServer>())
-        for (const auto &info : scenes->getSceneInfos())
-          if (info.id == selection.sceneId)
-            objects << QVariantMap{{"id", sceneId},
-                                   {"name", QString::fromStdString(info.name)},
-                                   {"type", "Scene"},
-                                   {"scene", sceneId}};
+      for (const auto &info :
+           PhEditor::engine().getSubsystem<PhSceneServer>().getSceneInfos())
+        if (info.id == selection.sceneId)
+          objects << QVariantMap{{"id", sceneId},
+                                 {"name", QString::fromStdString(info.name)},
+                                 {"type", "Scene"},
+                                 {"scene", sceneId}};
     } else if (_dismissedObject.empty()) {
       for (const auto &objectId : selection.objectIds()) {
         const auto resolved = resolveObject(objectId);
@@ -711,9 +711,8 @@ QString PhAgentModel::attachDroppedItem(const PhDragItem &item) {
     return QStringLiteral("a scene object goes with the message by selecting "
                           "it, not by dropping it here");
 
-  auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
-  const PhAsset *asset =
-      assets ? assets->getByPath(item.path.toStdString()) : nullptr;
+  auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
+  const PhAsset *asset = assets.getByPath(item.path.toStdString());
   if (!asset)
     return QStringLiteral("%1 is not an asset of this project").arg(item.path);
   const std::string id =

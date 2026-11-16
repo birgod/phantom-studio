@@ -67,8 +67,7 @@ PhSceneFlowModel::PhSceneFlowModel(QObject *parent) : QObject(parent) {
 }
 
 void PhSceneFlowModel::resetStats() {
-  if (auto *outputs = PhEditor::engine().findSubsystem<PhOutputServer>())
-    outputs->resetOutputStats();
+  PhEditor::engine().getSubsystem<PhOutputServer>().resetOutputStats();
   refresh();
 }
 
@@ -122,30 +121,29 @@ void PhSceneFlowModel::refresh() {
     });
 
   QVariantList outputRows;
-  if (auto *outputs = PhEditor::engine().findSubsystem<PhOutputServer>()) {
-    for (const auto &stats : outputs->getOutputStats()) {
-      // "Show / Program": the scene and the canvas that goes out.
-      QString canvas = QString::fromStdString(stats.canvasId);
-      for (const auto &scene : scenes)
-        if (scene.id == stats.sceneId && scene.directory)
-          if (const auto *entry = scene.directory->findObject(stats.canvasId))
-            canvas = QString::fromStdString(entry->name);
-      outputRows.append(QVariantMap{
-          {"label", nameOf(stats.sceneId) + " / " + canvas},
-          {"origin", stats.originSceneId.empty() ? QString()
-                                                 : nameOf(stats.originSceneId)},
-          {"framesShown", static_cast<qulonglong>(stats.framesShown)},
-          {"latencyAvg", stats.latencyAvgMs},
-          {"latencyMax", stats.latencyMaxMs},
-          {"handoverAvg", stats.handoverAvgMs},
-          {"repeated", static_cast<qulonglong>(stats.repeatedFrames)},
-          {"skipped", static_cast<qulonglong>(stats.skippedFrames)},
-          {"intervalAvg", stats.intervalAvgMs},
-          {"jitter", stats.intervalJitterMs},
-          {"intervalMax", stats.intervalMaxMs},
-          {"retried", static_cast<qulonglong>(stats.retriedPresents)},
-      });
-    }
+  auto &outputs = PhEditor::engine().getSubsystem<PhOutputServer>();
+  for (const auto &stats : outputs.getOutputStats()) {
+    // "Show / Program": the scene and the canvas that goes out.
+    QString canvas = QString::fromStdString(stats.canvasId);
+    for (const auto &scene : scenes)
+      if (scene.id == stats.sceneId && scene.directory)
+        if (const auto *entry = scene.directory->findObject(stats.canvasId))
+          canvas = QString::fromStdString(entry->name);
+    outputRows.append(QVariantMap{
+        {"label", nameOf(stats.sceneId) + " / " + canvas},
+        {"origin",
+         stats.originSceneId.empty() ? QString() : nameOf(stats.originSceneId)},
+        {"framesShown", static_cast<qulonglong>(stats.framesShown)},
+        {"latencyAvg", stats.latencyAvgMs},
+        {"latencyMax", stats.latencyMaxMs},
+        {"handoverAvg", stats.handoverAvgMs},
+        {"repeated", static_cast<qulonglong>(stats.repeatedFrames)},
+        {"skipped", static_cast<qulonglong>(stats.skippedFrames)},
+        {"intervalAvg", stats.intervalAvgMs},
+        {"jitter", stats.intervalJitterMs},
+        {"intervalMax", stats.intervalMaxMs},
+        {"retried", static_cast<qulonglong>(stats.retriedPresents)},
+    });
   }
 
   if (sceneRows == _scenes && edgeRows == _edges && outputRows == _outputs &&

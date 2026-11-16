@@ -109,25 +109,23 @@ PhDropSlot materialSlot() {
 // A drag of one material and nothing else. A set goes in as nodes, as before:
 // which of several materials would go where has no answer.
 bool isMaterialDrag(const QString &descriptor) {
-  auto *drops = PhEditor::engine().findSubsystem<PhDropServer>();
-  if (!drops)
-    return false;
+  auto &drops = PhEditor::engine().getSubsystem<PhDropServer>();
   const auto items = PhDragItem::parseAll(descriptor);
   // An empty type passes a slot's check unseen; a material says what it is.
   return items.size() == 1 && !items.front().typeName.isEmpty() &&
-         drops->canAccept(PhDropTarget::PropertySlot, items.front().toPayload(),
-                          materialSlot());
+         drops.canAccept(PhDropTarget::PropertySlot, items.front().toPayload(),
+                         materialSlot());
 }
 
 std::shared_ptr<PhMaterial3dResource> materialOf(const QString &descriptor) {
-  auto *drops = PhEditor::engine().findSubsystem<PhDropServer>();
-  if (!drops || !isMaterialDrag(descriptor))
+  auto &drops = PhEditor::engine().getSubsystem<PhDropServer>();
+  if (!isMaterialDrag(descriptor))
     return nullptr;
   return std::dynamic_pointer_cast<PhMaterial3dResource>(
       drops
-          ->resolve(PhDropTarget::PropertySlot,
-                    PhDragItem::parseAll(descriptor).front().toPayload(),
-                    materialSlot())
+          .resolve(PhDropTarget::PropertySlot,
+                   PhDragItem::parseAll(descriptor).front().toPayload(),
+                   materialSlot())
           .resource);
 }
 
@@ -231,12 +229,12 @@ struct PhScene3dView::MaterialDrag {
 PhScene3dView::PhScene3dView(QQuickItem *parent) : PhSceneView(parent) {
   // Navigation preferences take effect while the viewport is open, like every
   // other setting.
-  if (auto *settings = PhEditor::engine().findSubsystem<PhSettingsServer>())
-    _settingsCallback = settings->addChangedCallback(
-        [this](PhTypeInfo *type, const std::string &) {
-          if (type == PhTypeRegistry::getType<PhViewportSettings>())
-            applyViewportSettings();
-        });
+  _settingsCallback =
+      PhEditor::engine().getSubsystem<PhSettingsServer>().addChangedCallback(
+          [this](PhTypeInfo *type, const std::string &) {
+            if (type == PhTypeRegistry::getType<PhViewportSettings>())
+              applyViewportSettings();
+          });
 }
 
 PhScene3dView::~PhScene3dView() {
@@ -504,12 +502,9 @@ void PhScene3dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
   }
   auto made = std::make_shared<std::vector<std::unique_ptr<PhNode3d>>>();
   if (previewId.empty()) {
-    auto *drops = PhEditor::engine().findSubsystem<PhDropServer>();
-    if (!drops)
-      return;
+    auto &drops = PhEditor::engine().getSubsystem<PhDropServer>();
     for (const PhDragItem &item : PhDragItem::parseAll(descriptor))
-      if (auto outcome =
-              drops->resolve(PhDropTarget::Scene3d, item.toPayload());
+      if (auto outcome = drops.resolve(PhDropTarget::Scene3d, item.toPayload());
           outcome.node3d)
         made->push_back(std::move(outcome.node3d));
     if (made->empty())
@@ -686,16 +681,14 @@ void PhScene3dView::beginDropPreview(const QString &descriptor, qreal vpX,
     sendDropPreviewMove();
     return;
   }
-  auto *drops = PhEditor::engine().findSubsystem<PhDropServer>();
-  if (!drops)
-    return;
+  auto &drops = PhEditor::engine().getSubsystem<PhDropServer>();
 
   // One editor-only holder for the whole set; the items under it are the
   // nodes the drop would insert, made the same way.
   auto preview = std::make_unique<PhNode3d>(kDropPreviewName);
   preview->setFlags(kDropPreviewFlags);
   for (const PhDragItem &item : PhDragItem::parseAll(descriptor))
-    if (auto outcome = drops->resolve(PhDropTarget::Scene3d, item.toPayload());
+    if (auto outcome = drops.resolve(PhDropTarget::Scene3d, item.toPayload());
         outcome.node3d)
       preview->addChild(std::move(outcome.node3d));
   if (preview->getChildCount() == 0)

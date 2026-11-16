@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/PhObject.hpp"
+#include "PhEngineConfig.hpp"
 #include "core/PhSubsystem.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "reflection/PhApi.hpp"
@@ -18,7 +18,9 @@ private:
   std::unique_ptr<Impl> _impl;
 
 public:
-  PhGpuServer();
+  // config.gpu says whether failing to get a device fails initialize();
+  // config.gpuValidation asks for the API's validation layer.
+  explicit PhGpuServer(const PhEngineConfig &config = {});
   ~PhGpuServer() override;
 
   PhGpuServer(const PhGpuServer &) = delete;
@@ -31,7 +33,8 @@ public:
 
   bool isInitialized() const;
 
-  // Get PhGpuDevice
+  // Null when the engine runs without a GPU (PhEngineConfig::gpu): everything
+  // that draws asks and does nothing.
   PhGpuDevice *getDevice();
   const PhGpuDevice *getDevice() const;
 

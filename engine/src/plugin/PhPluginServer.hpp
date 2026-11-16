@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/PhObject.hpp"
+#include "PhEngineConfig.hpp"
 #include "core/PhSubsystem.hpp"
 #include "plugin/PhPluginManifest.hpp"
 #include "plugin/PhPluginTypes.hpp"
@@ -41,7 +41,9 @@ private:
   std::unique_ptr<Impl> _impl;
 
 public:
-  PhPluginServer();
+  // config.safeMode / config.disabledPlugins: the recovery switches, which
+  // answer to nothing else.
+  explicit PhPluginServer(const PhEngineConfig &config = {});
   ~PhPluginServer() override;
 
   // Delete copy/move to avoid DLL boundary issues

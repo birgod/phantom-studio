@@ -362,12 +362,10 @@ bool PhEditor::canDropOnSlot(const QString &descriptor,
   const PhDragItem item = PhDragItem::parse(descriptor);
   if (!item.isValid())
     return false;
-  auto *drops = PhEditor::engine().findSubsystem<PhDropServer>();
-  if (!drops)
-    return false;
+  auto &drops = PhEditor::engine().getSubsystem<PhDropServer>();
   PhDropSlot slot;
   slot.acceptedTypeName = refTypeName.toStdString();
-  return drops->canAccept(PhDropTarget::PropertySlot, item.toPayload(), slot);
+  return drops.canAccept(PhDropTarget::PropertySlot, item.toPayload(), slot);
 }
 
 QString PhEditor::objectChoiceForDrop(const QString &dragged,
@@ -378,9 +376,8 @@ QString PhEditor::objectChoiceForDrop(const QString &dragged,
   const PhDragItem item = PhDragItem::parse(dragged);
   // An asset from the browser stands for its id (a sub-asset's, with one).
   if (item.isValid() && item.kind == PhDragItem::Kind::Asset) {
-    auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
-    const PhAsset *asset =
-        assets ? assets->getByPath(item.path.toStdString()) : nullptr;
+    auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
+    const PhAsset *asset = assets.getByPath(item.path.toStdString());
     if (!asset)
       return {};
     const QString id = QString::fromStdString(
@@ -398,12 +395,10 @@ QString PhEditor::objectChoiceForDrop(const QString &dragged,
 
   // Not a choice itself: perhaps the node one of them sits on. Read from the
   // snapshots the scenes publish, as everything here that looks at a scene.
-  auto *scenes = PhEditor::engine().findSubsystem<PhSceneServer>();
-  if (!scenes)
-    return {};
+  auto &scenes = PhEditor::engine().getSubsystem<PhSceneServer>();
   const std::string id = objectId.toStdString();
-  for (const auto &info : scenes->getSceneInfos()) {
-    const auto runtime = scenes->getRuntimeForSceneId(info.id);
+  for (const auto &info : scenes.getSceneInfos()) {
+    const auto runtime = scenes.getRuntimeForSceneId(info.id);
     const auto directory = runtime ? runtime->latestObjectDirectory() : nullptr;
     if (!directory || !directory->findObject(id))
       continue;
@@ -421,15 +416,13 @@ QString PhEditor::thumbnailForResource(const QString &resourceId,
   if (resourceId.isEmpty())
     return {};
   auto &engine = PhEditor::engine();
-  auto *as = engine.findSubsystem<PhAssetServer>();
-  auto *ts = engine.findSubsystem<PhPreviewServer>();
-  if (!as || !ts)
-    return {};
+  auto &as = engine.getSubsystem<PhAssetServer>();
+  auto &ts = engine.getSubsystem<PhPreviewServer>();
 
   // A "<owner>#<sub>" id is a container subresource; the owner asset backs the
   // source file and drives cache freshness. A plain id is an asset itself.
   const std::string id = resourceId.toStdString();
-  const PhAsset *owner = as->getById(PhSubAsset::ownerOf(id));
+  const PhAsset *owner = as.getById(PhSubAsset::ownerOf(id));
   if (!owner)
     return {};
 
@@ -438,12 +431,12 @@ QString PhEditor::thumbnailForResource(const QString &resourceId,
     asset.id = id;          // synthetic sub-asset id
     asset.typeName.clear(); // dispatched on sub-asset identity, not type
   }
-  if (!ts->supports(asset))
+  if (!ts.supports(asset))
     return {};
 
-  std::string path = ts->cachedPath(asset, size);
+  std::string path = ts.cachedPath(asset, size);
   if (path.empty())
-    path = ts->requestThumbnail(asset, size); // cached or kicks off generation
+    path = ts.requestThumbnail(asset, size); // cached or kicks off generation
   if (path.empty())
     return {};
   return QUrl::fromLocalFile(QString::fromStdString(path)).toString() + "?v=" +
@@ -463,14 +456,12 @@ void PhEditor::revealResource(const QString &resourceId) {
     PH_LOG_WARN("Cannot show an asset: no editor window is attached");
     return;
   }
-  auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
-  if (!assets)
-    return;
+  auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
 
   // Resources that came from an asset have a path; anything built at runtime
   // has nowhere to go. Said out loud rather than ignored -- a button that does
   // nothing and explains nothing is worse than no button.
-  const std::string path = assets->pathForId(resourceId.toStdString());
+  const std::string path = assets.pathForId(resourceId.toStdString());
   if (path.empty() && revealSceneObject(resourceId))
     return;
   if (path.empty()) {
@@ -484,12 +475,12 @@ void PhEditor::revealResource(const QString &resourceId) {
 // An object reference points into a scene rather than at an asset: show the
 // node, or the node a component is on, the way the outliner would.
 bool PhEditor::revealSceneObject(const QString &objectId) {
-  auto *scenes = PhEditor::engine().findSubsystem<PhSceneServer>();
-  if (!scenes || !_host)
+  auto &scenes = PhEditor::engine().getSubsystem<PhSceneServer>();
+  if (!_host)
     return false;
   const std::string id = objectId.toStdString();
-  for (const auto &info : scenes->getSceneInfos()) {
-    const auto runtime = scenes->getRuntimeForSceneId(info.id);
+  for (const auto &info : scenes.getSceneInfos()) {
+    const auto runtime = scenes.getRuntimeForSceneId(info.id);
     const auto directory = runtime ? runtime->latestObjectDirectory() : nullptr;
     const auto *entry = directory ? directory->findObject(id) : nullptr;
     if (!entry)
@@ -740,10 +731,8 @@ QStringList PhEditor::listSerialPorts() const {
 
 QVariantList PhEditor::listAudioDevices(bool capture) const {
   QVariantList devices;
-  auto *as = PhEditor::engine().findSubsystem<PhAudioServer>();
-  if (!as)
-    return devices;
-  for (const PhAudioDeviceInfo &device : as->getDevices(
+  auto &as = PhEditor::engine().getSubsystem<PhAudioServer>();
+  for (const PhAudioDeviceInfo &device : as.getDevices(
            capture ? PhAudioDirection::Capture : PhAudioDirection::Playback)) {
     QVariantMap entry;
     entry["label"] = QString::fromStdString(device.name);
@@ -758,10 +747,8 @@ QVariantList PhEditor::listAudioDevices(bool capture) const {
 
 QStringList PhEditor::listAudioBuses() const {
   QStringList buses;
-  auto *as = PhEditor::engine().findSubsystem<PhAudioServer>();
-  if (!as)
-    return buses;
-  const std::vector<std::string> names = as->getBusNames();
+  auto &as = PhEditor::engine().getSubsystem<PhAudioServer>();
+  const std::vector<std::string> names = as.getBusNames();
   // The first one is the master mix.
   for (size_t i = 1; i < names.size(); ++i)
     buses << QString::fromStdString(names[i]);

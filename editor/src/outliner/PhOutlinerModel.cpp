@@ -604,10 +604,8 @@ bool PhOutlinerModel::addScriptComponent(const std::string &sceneId,
                                          PhScene::SceneType sceneType,
                                          const PhDropPayload &payload,
                                          const PhDragItem &item) {
-  auto *drops = PhEditor::engine().findSubsystem<PhDropServer>();
-  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
-  if (!drops || !scripting)
-    return false;
+  auto &drops = PhEditor::engine().getSubsystem<PhDropServer>();
+  auto &scripting = PhEditor::engine().getSubsystem<PhScriptingServer>();
 
   const PhDropTarget target = PhDropTarget::Component;
   PhDropSlot slot;
@@ -620,13 +618,13 @@ bool PhOutlinerModel::addScriptComponent(const std::string &sceneId,
   if (fragment.starts_with("class:"))
     slot.scriptClassName = fragment.substr(6);
 
-  PhDropOutcome outcome = drops->resolve(target, payload, slot);
+  PhDropOutcome outcome = drops.resolve(target, payload, slot);
   if (!outcome.component) {
     // Ambiguous: the script defines several classes and none was named. Ask,
     // then resolve again with the answer.
     auto script = std::dynamic_pointer_cast<PhScriptResource>(
-        drops->resolveResource(payload));
-    const auto classes = scripting->classesOfScript(script);
+        drops.resolveResource(payload));
+    const auto classes = scripting.classesOfScript(script);
     if (classes.size() < 2)
       return false;
 
@@ -639,7 +637,7 @@ bool PhOutlinerModel::addScriptComponent(const std::string &sceneId,
       return false;
 
     slot.scriptClassName = chosen->text().toStdString();
-    outcome = drops->resolve(target, payload, slot);
+    outcome = drops.resolve(target, payload, slot);
     if (!outcome.component)
       return false;
   }
@@ -784,9 +782,7 @@ QModelIndex PhOutlinerModel::dropOne(const PhDragItem &item,
   auto sceneType = _ss ? _ss->getSceneTypeForId(sceneId) : std::nullopt;
   if (!sceneType)
     return {};
-  auto *drops = PhEditor::engine().findSubsystem<PhDropServer>();
-  if (!drops)
-    return {};
+  auto &drops = PhEditor::engine().getSubsystem<PhDropServer>();
   const PhDropPayload payload = item.toPayload();
 
   if (*sceneType == PhScene::SceneType::SceneGraph) {
@@ -798,14 +794,14 @@ QModelIndex PhOutlinerModel::dropOne(const PhDragItem &item,
 
   // Dropped ON a node (rather than on the scene row) and the payload is a
   // script: the class becomes a component of that node instead of a new node.
-  if (!parentId.empty() && drops->canAccept(PhDropTarget::Component, payload)) {
+  if (!parentId.empty() && drops.canAccept(PhDropTarget::Component, payload)) {
     if (addScriptComponent(sceneId, parentId, *sceneType, payload, item))
       return indexFromObjectId(QString::fromStdString(parentId));
     return {};
   }
 
   if (*sceneType == PhScene::SceneType::SceneComposite) {
-    auto outcome = drops->resolve(PhDropTarget::SceneComposite, payload);
+    auto outcome = drops.resolve(PhDropTarget::SceneComposite, payload);
     PhLayer *node = outcome.node2d.release();
     if (!node)
       return {};
@@ -851,7 +847,7 @@ QModelIndex PhOutlinerModel::dropOne(const PhDragItem &item,
   }
 
   if (*sceneType == PhScene::SceneType::Scene2D) {
-    auto outcome = drops->resolve(PhDropTarget::Scene2d, payload);
+    auto outcome = drops.resolve(PhDropTarget::Scene2d, payload);
     if (!outcome.node)
       return {};
     const QString insertedId = QString::fromStdString(outcome.node->getId());
@@ -883,7 +879,7 @@ QModelIndex PhOutlinerModel::dropOne(const PhDragItem &item,
   }
   if (*sceneType != PhScene::SceneType::Scene3D)
     return {};
-  auto outcome = drops->resolve(PhDropTarget::Scene3d, payload);
+  auto outcome = drops.resolve(PhDropTarget::Scene3d, payload);
   if (!outcome.node3d)
     return {};
   const QString insertedId = QString::fromStdString(outcome.node3d->getId());
@@ -1656,11 +1652,9 @@ void PhOutlinerModel::removeSubtree(Item *root) {
 void PhOutlinerModel::sendOutputToScreen(const std::string &targetId,
                                          const std::string &screen,
                                          bool fullscreen) {
-  auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
-  if (!assets)
-    return;
+  auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
   auto device = std::dynamic_pointer_cast<PhWindowOutputResource>(
-      assets->openAssetById(targetId));
+      assets.openAssetById(targetId));
   if (!device)
     return;
 
@@ -1669,8 +1663,7 @@ void PhOutlinerModel::sendOutputToScreen(const std::string &targetId,
 
   // The device changed, so the window built from it is rebuilt on the spot
   // rather than at the next thing that happens to sync.
-  if (auto *outputs = PhEditor::engine().findSubsystem<PhOutputServer>())
-    outputs->syncOutputs();
+  PhEditor::engine().getSubsystem<PhOutputServer>().syncOutputs();
   refresh();
 }
 
@@ -1825,10 +1818,10 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
       std::string name;
     };
     std::vector<WindowDevice> windows;
-    auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
+    auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
     const PhTypeInfo *windowType =
         PhTypeRegistry::getTypeByName("WindowOutputResource");
-    if (auto dir = latestObjectDirectoryForSceneId(sceneId); dir && assets) {
+    if (auto dir = latestObjectDirectoryForSceneId(sceneId); dir) {
       for (const auto *comp :
            dir->childObjects(nodeId, PhSceneObjectKind::Component, true)) {
         if (comp->typeName != "OutputLayerComponent")
@@ -1836,7 +1829,7 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
         for (const auto &ref : comp->resourceReferences) {
           if (ref.propertyName != "target" || ref.resourceId.empty())
             continue;
-          const PhAsset *asset = assets->getById(ref.resourceId);
+          const PhAsset *asset = assets.getById(ref.resourceId);
           const PhTypeInfo *type =
               asset ? PhTypeRegistry::getTypeByName(asset->typeName) : nullptr;
           const bool listed = std::any_of(

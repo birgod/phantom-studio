@@ -376,12 +376,10 @@ QSGNode *PhScene2dView::doUpdatePaintNode(QSGNode *oldNode) {
 void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
   if (!_hasScene)
     return;
-  auto *drops = PhEditor::engine().findSubsystem<PhDropServer>();
-  if (!drops)
-    return;
+  auto &drops = PhEditor::engine().getSubsystem<PhDropServer>();
   auto made = std::make_shared<std::vector<std::unique_ptr<PhNode2d>>>();
   for (const PhDragItem &item : PhDragItem::parseAll(descriptor))
-    if (auto outcome = drops->resolve(PhDropTarget::Scene2d, item.toPayload());
+    if (auto outcome = drops.resolve(PhDropTarget::Scene2d, item.toPayload());
         outcome.node)
       if (auto *node = dynamic_cast<PhNode2d *>(outcome.node.get())) {
         outcome.node.release();

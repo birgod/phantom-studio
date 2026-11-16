@@ -640,10 +640,9 @@ void PhAssetBrowserModel::refresh() {
   // Plugin bundles the AssetServer has mounted. Named after the plugin rather
   // than after its directory, which is always called "assets".
   if (_as) {
-    auto *plugins = PhEditor::engine().findSubsystem<PhPluginServer>();
+    auto &plugins = PhEditor::engine().getSubsystem<PhPluginServer>();
     for (const PhAssetMount &mount : _as->mounts()) {
-      const PhPluginInfo *info =
-          plugins ? plugins->pluginInfo(mount.pluginId) : nullptr;
+      const PhPluginInfo *info = plugins.pluginInfo(mount.pluginId);
       addRoot(QString::fromStdString(mount.root),
               QString::fromStdString(info ? info->name : mount.pluginId), true);
     }
@@ -682,13 +681,12 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
       dir.entryInfoList(QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot,
                         QDir::DirsFirst | QDir::Name);
 
-  auto *instancer = PhEditor::engine().findSubsystem<PhDropServer>();
+  auto &instancer = PhEditor::engine().getSubsystem<PhDropServer>();
   for (const QFileInfo &fi : entries) {
     const QString suffix = fi.suffix().toLower();
     // Show engine asset/prefab files, plus any file a plugin can import into
     // the scene (e.g. a MuJoCo MJCF), so those can be dragged in.
-    const bool importable =
-        instancer && instancer->hasFileImporter3d(suffix.toStdString());
+    const bool importable = instancer.hasFileImporter3d(suffix.toStdString());
     // importAsCopy copies the source next to a <name>.asset; hide the raw copy
     // so the .asset entry (which routes to the same importer) is the only one.
     bool backedByAsset = false;
@@ -777,16 +775,14 @@ void PhAssetBrowserModel::buildScriptClassChildren(
     AssetNode *assetNode, const std::string &assetPath) {
   if (!assetNode || !_as)
     return;
-  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
-  if (!scripting)
-    return;
+  auto &scripting = PhEditor::engine().getSubsystem<PhScriptingServer>();
 
   auto script =
       std::dynamic_pointer_cast<PhScriptResource>(_as->openAsset(assetPath));
   if (!script)
     return;
 
-  const auto classes = scripting->classesOfScript(script);
+  const auto classes = scripting.classesOfScript(script);
 
   // Only when there is a choice to make. A file with one class *is* that class,
   // and expanding it to a single child named almost the same thing says nothing
@@ -1339,14 +1335,14 @@ bool PhAssetBrowserModel::renameByPath(const QString &assetPath,
   // other -- and a class name is a namespace shared with the engine's own
   // types, so the new one has to be free. Asked before the file moves: a
   // rename that half happened is worse than one that did not.
-  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
+  auto &scripting = PhEditor::engine().getSubsystem<PhScriptingServer>();
   std::shared_ptr<PhScriptResource> script;
   std::string oldClass;
-  if (!isDirectory && scripting &&
+  if (!isDirectory &&
       PhTypeChain::derivesFrom(n.typeName.toStdString(), "ScriptResource")) {
     script = std::dynamic_pointer_cast<PhScriptResource>(
         _as->openAsset(oldPath.toStdString()));
-    oldClass = scripting->classFollowingAsset(script, n.name.toStdString());
+    oldClass = scripting.classFollowingAsset(script, n.name.toStdString());
   }
   const std::string newClass =
       oldClass.empty() ? std::string()
@@ -1379,7 +1375,7 @@ bool PhAssetBrowserModel::renameByPath(const QString &assetPath,
   // class is re-pointed rather than left missing, so an open scene keeps its
   // scripts.
   if (!oldClass.empty() && newClass != oldClass)
-    if (const std::string failed = scripting->renameScriptClass(
+    if (const std::string failed = scripting.renameScriptClass(
             script, oldClass, newClass, n.name.toStdString(),
             base.toStdString());
         !failed.empty())
@@ -1818,13 +1814,11 @@ PhAssetBrowserModel::languagesFor(const QString &typeName) const {
   if (PhAssetTypes::describe(typeName.toStdString()).kind != "script")
     return {};
 
-  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
-  if (!scripting)
-    return {};
+  auto &scripting = PhEditor::engine().getSubsystem<PhScriptingServer>();
 
   std::vector<std::pair<QString, QString>> languages;
   for (const PhScriptLanguageInfo &info :
-       scripting->getRegisteredLanguageInfos()) {
+       scripting.getRegisteredLanguageInfos()) {
     const QString label = QString::fromStdString(
         info.displayName.empty() ? info.name : info.displayName);
     languages.emplace_back(tr("%1 Script").arg(label),

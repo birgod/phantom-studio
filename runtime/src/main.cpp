@@ -9,6 +9,10 @@
 //                  [--user-dir <folder>]   settings, logs and cache of
 //                                          this machine (default: the user's)
 //                  [--safe-mode] [--disable-plugin <id>]...
+//                  [--headless]            never look for a display
+//                  [--gpu required|optional|off]
+//                                          what to do without a GPU
+//                                          (default: run without drawing)
 //                  [--export <folder>]     write the project as a folder that
 //                                          runs on its own, and stop
 //
@@ -50,10 +54,9 @@ constexpr int kUsage = 64;
 struct Arguments {
   std::string project;
   std::vector<std::string> scenes;
-  std::vector<std::string> disabledPlugins;
-  std::string userDir;
   std::string exportFolder;
-  bool safeMode = false;
+  // What the engine is started with; the environment first, the flags over it.
+  PhEngineConfig engine = PhEngineConfig::fromEnvironment();
 };
 
 void printUsage() {
@@ -62,6 +65,7 @@ void printUsage() {
               "                      [--scene <scene asset>]...\n"
               "                      [--user-dir <folder>]\n"
               "                      [--safe-mode] [--disable-plugin <id>]...\n"
+              "                      [--headless] [--gpu required|optional|off]\n"
               "                      [--export <folder>]\n");
 }
 
@@ -71,13 +75,30 @@ bool parse(int argc, char *argv[], Arguments &out) {
     if (argument == "--scene" && i + 1 < argc)
       out.scenes.push_back(argv[++i]);
     else if (argument == "--user-dir" && i + 1 < argc)
-      out.userDir = argv[++i];
+      out.engine.userDir = argv[++i];
     else if (argument == "--export" && i + 1 < argc)
       out.exportFolder = argv[++i];
     else if (argument == "--disable-plugin" && i + 1 < argc)
-      out.disabledPlugins.push_back(argv[++i]);
+      out.engine.disabledPlugins.push_back(argv[++i]);
     else if (argument == "--safe-mode")
-      out.safeMode = true;
+      out.engine.safeMode = true;
+    else if (argument == "--headless")
+      out.engine.display = PhEngineDisplay::Off;
+    else if (argument == "--gpu" && i + 1 < argc) {
+      const std::string mode = argv[++i];
+      if (mode == "required")
+        out.engine.gpu = PhEngineGpu::Required;
+      else if (mode == "optional")
+        out.engine.gpu = PhEngineGpu::Optional;
+      else if (mode == "off")
+        out.engine.gpu = PhEngineGpu::Off;
+      else {
+        std::fprintf(stderr, "PhantomRuntime: --gpu is required, optional or "
+                             "off, not '%s'\n",
+                     mode.c_str());
+        return false;
+      }
+    }
     else if (argument == "--help" || argument == "-h")
       return false;
     else if (!argument.starts_with("--") && out.project.empty())
@@ -95,26 +116,6 @@ bool parse(int argc, char *argv[], Arguments &out) {
       out.project = PhFilePath::toUtf8(bundled);
   }
   return !out.project.empty();
-}
-
-void setEnvironment(const char *name, const std::string &value) {
-#ifdef _WIN32
-  _putenv_s(name, value.c_str());
-#else
-  setenv(name, value.c_str(), 1);
-#endif
-}
-
-// The recovery flags, onto the variables the plugin server reads (as the
-// editor does with the same flags).
-void applyRecoveryFlags(const Arguments &arguments) {
-  if (arguments.safeMode)
-    setEnvironment("PH_SAFE_MODE", "1");
-  std::string disabled;
-  for (const auto &id : arguments.disabledPlugins)
-    disabled += (disabled.empty() ? "" : ",") + id;
-  if (!disabled.empty())
-    setEnvironment("PH_DISABLE_PLUGINS", disabled);
 }
 
 // The project file a folder or a file names; empty when there is none.
@@ -226,16 +227,10 @@ int main(int argc, char *argv[]) {
                  arguments.project.c_str());
     return kCouldNotStart;
   }
-  applyRecoveryFlags(arguments);
-  if (!arguments.userDir.empty()) {
-    const fs::path dir = fs::absolute(PhFilePath::fromUtf8(arguments.userDir));
-    PhFilePath::setUserRoot(dir);
-    PhFilePath::setCacheRoot(dir / "cache");
-  }
   handleStopRequests();
 
   auto &engine = PhEngine::getInstance();
-  if (!engine.initialize()) {
+  if (!engine.initialize(arguments.engine)) {
     std::fprintf(stderr, "PhantomRuntime: the engine did not start\n");
     finished();
     return kCouldNotStart;
@@ -246,20 +241,19 @@ int main(int argc, char *argv[]) {
                  PhFilePath::toUtf8(projectFile));
     code = kCouldNotStart;
   } else if (!arguments.exportFolder.empty()) {
-    if (auto *plugins = engine.findSubsystem<PhPluginServer>())
-      code = exportProject(*plugins, arguments.exportFolder);
+    auto &plugins = engine.getSubsystem<PhPluginServer>();
+    code = exportProject(plugins, arguments.exportFolder);
   } else {
     // Remote management, if this machine's settings serve it (MCP > In the
     // Runtime; off unless asked for).
-    if (auto *mcp = engine.findSubsystem<PhMcpServer>())
-      mcp->serveFor(PhMcpHost::Runtime);
-    auto *scenes = engine.findSubsystem<PhSceneServer>();
+    engine.getSubsystem<PhMcpServer>().serveFor(PhMcpHost::Runtime);
+    auto &scenes = engine.getSubsystem<PhSceneServer>();
     size_t running = 0;
-    if (scenes && arguments.scenes.empty())
-      running = scenes->runLaunchScenes();
-    else if (scenes)
+    if (arguments.scenes.empty())
+      running = scenes.runLaunchScenes();
+    else
       for (const auto &scene : arguments.scenes) {
-        if (!scenes->runSceneAsset(sceneAssetPath(scene)).empty())
+        if (!scenes.runSceneAsset(sceneAssetPath(scene)).empty())
           ++running;
         else
           PH_LOG_ERROR("PhantomRuntime: the scene '{}' did not open", scene);

@@ -233,27 +233,26 @@ void PhConsoleModel::setPrelude(const QString &prelude) {
 void PhConsoleModel::refreshLanguages() {
   QStringList languages;
   QVariantList languageInfos;
-  if (auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>()) {
-    for (const PhScriptLanguageInfo &info :
-         scripting->getRegisteredLanguageInfos()) {
-      const QString name = QString::fromStdString(info.name);
-      if (name.isEmpty() || languages.contains(name))
-        continue;
-      // A prompt is for a language that can run a line. A compiled one defines
-      // classes and nothing else, so offering it here would hand the author a
-      // cursor that answers every line with "this language has no expression
-      // evaluation" -- an offer the console cannot keep. Which languages can is
-      // theirs to say, not a list kept here.
-      if (!scripting->languageCaps(info.name).evaluate)
-        continue;
+  auto &scripting = PhEditor::engine().getSubsystem<PhScriptingServer>();
+  for (const PhScriptLanguageInfo &info :
+       scripting.getRegisteredLanguageInfos()) {
+    const QString name = QString::fromStdString(info.name);
+    if (name.isEmpty() || languages.contains(name))
+      continue;
+    // A prompt is for a language that can run a line. A compiled one defines
+    // classes and nothing else, so offering it here would hand the author a
+    // cursor that answers every line with "this language has no expression
+    // evaluation" -- an offer the console cannot keep. Which languages can is
+    // theirs to say, not a list kept here.
+    if (!scripting.languageCaps(info.name).evaluate)
+      continue;
 
-      QVariantMap data;
-      data.insert(QStringLiteral("name"), name);
-      data.insert(QStringLiteral("extension"),
-                  QString::fromStdString(info.extension));
-      languageInfos.push_back(data);
-      languages.push_back(name);
-    }
+    QVariantMap data;
+    data.insert(QStringLiteral("name"), name);
+    data.insert(QStringLiteral("extension"),
+                QString::fromStdString(info.extension));
+    languageInfos.push_back(data);
+    languages.push_back(name);
   }
 
   if (!languages.contains(_language) && !languages.empty()) {
@@ -387,8 +386,8 @@ void PhConsoleModel::clear() {
 void PhConsoleModel::resetSession() {
   resetHistoryNavigation();
 
-  if (auto *console = PhEditor::engine().findSubsystem<PhConsoleServer>())
-    console->closeSession(kEditorConsoleSessionId);
+  PhEditor::engine().getSubsystem<PhConsoleServer>().closeSession(
+      kEditorConsoleSessionId);
 
   _session.reset();
   if (!_entries.empty()) {
@@ -405,15 +404,11 @@ bool PhConsoleModel::ensureSession() {
   if (_session)
     return true;
 
-  auto *console = PhEditor::engine().findSubsystem<PhConsoleServer>();
-  if (!console) {
-    setReady(false);
-    return false;
-  }
+  auto &console = PhEditor::engine().getSubsystem<PhConsoleServer>();
 
-  _session = console->getSession(kEditorConsoleSessionId);
+  _session = console.getSession(kEditorConsoleSessionId);
   if (!_session)
-    _session = console->createSession(kEditorConsoleSessionId);
+    _session = console.createSession(kEditorConsoleSessionId);
   if (!_session) {
     setReady(false);
     return false;

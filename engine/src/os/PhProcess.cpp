@@ -105,14 +105,17 @@ bool PhProcess::start(const std::string &program,
   std::string envBlock;
   if (LPCH env = GetEnvironmentStringsA()) {
     for (LPCH e = env; *e; e += std::strlen(e) + 1) {
+      // A name that is set goes from the inherited ones too: two entries for
+      // one name and the child reads the first.
       bool drop = false;
-      for (const auto &name : envUnset) {
+      auto named = [e](const std::string &name) {
         const size_t n = name.size();
-        if (std::strncmp(e, name.c_str(), n) == 0 && e[n] == '=') {
-          drop = true;
-          break;
-        }
-      }
+        return _strnicmp(e, name.c_str(), n) == 0 && e[n] == '=';
+      };
+      for (const auto &name : envUnset)
+        drop = drop || named(name);
+      for (const auto &[name, value] : envSet)
+        drop = drop || named(name);
       if (!drop) {
         envBlock.append(e);
         envBlock.push_back('\0');
@@ -442,13 +445,20 @@ bool PhProcess::start(const std::string &program,
     argv.push_back(s.data());
   argv.push_back(nullptr);
 
-  // Build the child environment from ours, applying unset then set.
+  // Build the child environment from ours, applying unset then set. A name
+  // that is set goes from the inherited ones too: two entries for one name
+  // and getenv() reads the first, so ours would not override.
+  auto named = [](const char *entry, const std::string &name) {
+    const size_t n = name.size();
+    return std::strncmp(entry, name.c_str(), n) == 0 && entry[n] == '=';
+  };
   auto keep = [&](const char *entry) {
-    for (const auto &name : envUnset) {
-      const size_t n = name.size();
-      if (std::strncmp(entry, name.c_str(), n) == 0 && entry[n] == '=')
+    for (const auto &name : envUnset)
+      if (named(entry, name))
         return false;
-    }
+    for (const auto &[name, value] : envSet)
+      if (named(entry, name))
+        return false;
     return true;
   };
   std::vector<std::string> envStore;

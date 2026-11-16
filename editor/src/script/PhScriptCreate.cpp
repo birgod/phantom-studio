@@ -18,11 +18,9 @@
 
 QList<QPair<QString, QString>> phScriptLanguageChoices() {
   QList<QPair<QString, QString>> choices;
-  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
-  if (!scripting)
-    return choices;
+  auto &scripting = PhEditor::engine().getSubsystem<PhScriptingServer>();
   for (const PhScriptLanguageInfo &info :
-       scripting->getRegisteredLanguageInfos()) {
+       scripting.getRegisteredLanguageInfos()) {
     const QString label = QString::fromStdString(
         info.displayName.empty() ? info.name : info.displayName);
     choices.append({label, QString::fromStdString(info.extension)});
@@ -33,9 +31,7 @@ QList<QPair<QString, QString>> phScriptLanguageChoices() {
 PhNewScript phCreateScriptAsset(const QString &languageExtension,
                                 const QString &languageLabel,
                                 const QString &baseTypeName) {
-  auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
-  if (!assets)
-    return {};
+  auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
   const QString assetsRoot =
       QString::fromStdString(PhFilePath::toUtf8(PhFilePath::assetsRoot()));
   if (assetsRoot.isEmpty())
@@ -110,11 +106,11 @@ PhNewScript phCreateScriptAsset(const QString &languageExtension,
   // The file name is free of collisions in its folder even though the class
   // name is: an asset of another type could be sitting on it.
   base = QString::fromStdString(
-      assets->uniqueAssetBaseName(directory.toStdString(), base.toStdString()));
+      assets.uniqueAssetBaseName(directory.toStdString(), base.toStdString()));
   const QString assetPath = QDir(directory).filePath(base + ".asset");
-  if (!assets->createAsset("ScriptResource", assetPath.toStdString(),
-                           languageExtension.toStdString(),
-                           baseTypeName.toStdString()))
+  if (!assets.createAsset("ScriptResource", assetPath.toStdString(),
+                          languageExtension.toStdString(),
+                          baseTypeName.toStdString()))
     return {};
 
   // Described here rather than left to whoever uses it, so a template that does
@@ -126,12 +122,12 @@ PhNewScript phCreateScriptAsset(const QString &languageExtension,
   // the compiler rejected is still what the user asked for -- it goes where it
   // was going and shows the error there, which is where they can fix it.
   PhNewScript created{assetPath, {}};
-  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
+  auto &scripting = PhEditor::engine().getSubsystem<PhScriptingServer>();
   if (auto script = std::dynamic_pointer_cast<PhScriptResource>(
-          assets->openAsset(assetPath.toStdString()));
-      scripting && script) {
+          assets.openAsset(assetPath.toStdString()));
+      script) {
     const std::vector<PhScriptClass> classes =
-        scripting->classesOfScript(script);
+        scripting.classesOfScript(script);
     if (!classes.empty())
       created.className = QString::fromStdString(classes.front().name);
   }

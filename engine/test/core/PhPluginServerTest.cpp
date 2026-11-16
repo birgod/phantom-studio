@@ -508,10 +508,10 @@ TEST_F(PluginDependencies, UnloadingForgetsThePluginsTypes) {
 // it.
 
 TEST_F(PluginLifecycle, SafeModeLoadsNothing) {
-  setTestEnvironment("PH_SAFE_MODE", "1");
-  PhPluginServer server;
+  PhEngineConfig config;
+  config.safeMode = true;
+  PhPluginServer server(config);
   server.loadPluginsFromDirectory(PH_TEST_PLUGIN_DIR);
-  unsetTestEnvironment("PH_SAFE_MODE");
 
   EXPECT_EQ(server.loadedPluginCount(), 0u);
   ASSERT_FALSE(server.plugins().empty());
@@ -522,10 +522,11 @@ TEST_F(PluginLifecycle, SafeModeLoadsNothing) {
 }
 
 TEST_F(PluginLifecycle, NamedPluginsCanBeKeptOut) {
+  // Through the variable, as a person rescuing a build would say it.
   setTestEnvironment("PH_DISABLE_PLUGINS", "TestA, TestC");
-  PhPluginServer server;
-  server.loadPluginsFromDirectory(PH_TEST_PLUGIN_DIR);
+  PhPluginServer server(PhEngineConfig::fromEnvironment());
   unsetTestEnvironment("PH_DISABLE_PLUGINS");
+  server.loadPluginsFromDirectory(PH_TEST_PLUGIN_DIR);
 
   EXPECT_FALSE(server.isLoaded("TestA"));
   EXPECT_TRUE(server.isLoaded("TestB"));

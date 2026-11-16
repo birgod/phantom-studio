@@ -230,11 +230,11 @@ protected:
   }
 };
 
-// Per-scene threaded runtimes are the default: each opened scene runs on its
-// own runtime thread. Set PH_SCENE_THREADED=0 to opt out (fall back to driving
-// the scenes from the editor frame loop). Must be applied before start().
+// Each opened scene on its own runtime thread unless the engine was started
+// otherwise (PhEngineConfig::sceneThreads). Must be applied before start().
 void applySceneThreadingPolicy(const std::shared_ptr<PhSceneRuntime> &runtime) {
-  if (runtime && PhSceneServer::threadsScenes())
+  if (runtime &&
+      PhEditor::engine().getSubsystem<PhSceneServer>().threadsScenes())
     runtime->setThreaded(true);
 }
 
@@ -512,91 +512,88 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   }
   connect(_assetModel, &PhAssetBrowserModel::sceneAssetActivated, this,
           &PhMainWindow::openSceneAsset);
-  if (auto *ss = engine.findSubsystem<PhSceneServer>())
-    _sceneOpenedCallback = ss->addOpenedCallback(
-        [self = QPointer<PhMainWindow>(this)](const std::string &assetPath,
-                                              const std::string &) {
-          if (!self || (QThread::currentThread() == self->thread() &&
-                        self->_openingScene))
-            return;
-          QMetaObject::invokeMethod(
-              self,
-              [self, path = QString::fromStdString(assetPath)] {
-                if (self)
-                  self->openSceneAsset(path);
-              },
-              Qt::QueuedConnection);
-        });
+  _sceneOpenedCallback = engine.getSubsystem<PhSceneServer>().addOpenedCallback(
+      [self = QPointer<PhMainWindow>(this)](const std::string &assetPath,
+                                            const std::string &) {
+        if (!self ||
+            (QThread::currentThread() == self->thread() && self->_openingScene))
+          return;
+        QMetaObject::invokeMethod(
+            self,
+            [self, path = QString::fromStdString(assetPath)] {
+              if (self)
+                self->openSceneAsset(path);
+            },
+            Qt::QueuedConnection);
+      });
   // What holds something its file does not is marked where it is shown: a
   // scene on its tab, an asset in the browser, anything in the title.
   // A scene played or stopped by anyone -- a script, a remote tool -- shows as
   // it is, not as the editor's own buttons last left it.
-  if (auto *ss = engine.findSubsystem<PhSceneServer>())
-    _sceneStateCallback = ss->addStateCallback(
-        [self = QPointer<PhMainWindow>(this)](
-            const std::string &, const std::string &, PhScene::SceneState) {
-          if (!self)
-            return;
-          QMetaObject::invokeMethod(
-              self,
-              [self] {
-                if (!self)
-                  return;
-                self->_outlinerModel->refresh();
-                self->_propertyModel->refreshSelection();
-              },
-              Qt::QueuedConnection);
-        });
-  if (auto *ss = engine.findSubsystem<PhSceneServer>())
-    _sceneModifiedCallback = ss->addModifiedCallback(
-        [self = QPointer<PhMainWindow>(this)](
-            const std::string &assetPath, const std::string &, bool modified) {
-          // On the scene's own thread.
-          if (!self)
-            return;
-          QMetaObject::invokeMethod(
-              self,
-              [self, path = QString::fromStdString(assetPath), modified] {
-                if (self)
-                  self->setSceneModified(path, modified);
-              },
-              Qt::QueuedConnection);
-        });
-  if (auto *as = engine.findSubsystem<PhAssetServer>()) {
-    _assetModifiedCallback = as->addModifiedCallback(
-        [this](const std::string &assetPath, bool modified) {
-          // On this thread: the engine's update is driven from here.
-          _assetModel->setAssetModified(QString::fromStdString(assetPath),
-                                        modified);
-          refreshWindowModified();
-        });
-    // On whichever thread changed them (a remote tool's, say): queued, and one
-    // refresh for however many changes came before it ran.
-    _assetChangedCallback =
-        as->addChangedCallback([self = QPointer<PhMainWindow>(this)](
-                                   const std::vector<std::string> &) {
-          PhMainWindow *window = self.data();
-          if (!window)
-            return;
-          QMetaObject::invokeMethod(
-              window,
-              [self] {
-                if (!self || self->_assetRefreshQueued)
-                  return;
-                self->_assetRefreshQueued = true;
-                QMetaObject::invokeMethod(
-                    self,
-                    [self] {
-                      if (!self)
-                        return;
-                      self->_assetRefreshQueued = false;
-                      self->_assetModel->refresh();
-                    },
-                    Qt::QueuedConnection);
-              },
-              Qt::QueuedConnection);
-        });
-  }
+  _sceneStateCallback = engine.getSubsystem<PhSceneServer>().addStateCallback(
+      [self = QPointer<PhMainWindow>(this)](
+          const std::string &, const std::string &, PhScene::SceneState) {
+        if (!self)
+          return;
+        QMetaObject::invokeMethod(
+            self,
+            [self] {
+              if (!self)
+                return;
+              self->_outlinerModel->refresh();
+              self->_propertyModel->refreshSelection();
+            },
+            Qt::QueuedConnection);
+      });
+  _sceneModifiedCallback =
+      engine.getSubsystem<PhSceneServer>().addModifiedCallback(
+          [self = QPointer<PhMainWindow>(this)](const std::string &assetPath,
+                                                const std::string &,
+                                                bool modified) {
+            // On the scene's own thread.
+            if (!self)
+              return;
+            QMetaObject::invokeMethod(
+                self,
+                [self, path = QString::fromStdString(assetPath), modified] {
+                  if (self)
+                    self->setSceneModified(path, modified);
+                },
+                Qt::QueuedConnection);
+          });
+  auto &as = engine.getSubsystem<PhAssetServer>();
+  _assetModifiedCallback = as.addModifiedCallback(
+      [this](const std::string &assetPath, bool modified) {
+        // On this thread: the engine's update is driven from here.
+        _assetModel->setAssetModified(QString::fromStdString(assetPath),
+                                      modified);
+        refreshWindowModified();
+      });
+  // On whichever thread changed them (a remote tool's, say): queued, and one
+  // refresh for however many changes came before it ran.
+  _assetChangedCallback = as.addChangedCallback(
+      [self = QPointer<PhMainWindow>(this)](const std::vector<std::string> &) {
+        PhMainWindow *window = self.data();
+        if (!window)
+          return;
+        QMetaObject::invokeMethod(
+            window,
+            [self] {
+              if (!self || self->_assetRefreshQueued)
+                return;
+              self->_assetRefreshQueued = true;
+              QMetaObject::invokeMethod(
+                  self,
+                  [self] {
+                    if (!self)
+                      return;
+                    self->_assetRefreshQueued = false;
+                    self->_assetModel->refresh();
+                  },
+                  Qt::QueuedConnection);
+            },
+            Qt::QueuedConnection);
+      });
   connect(_assetModel, &PhAssetBrowserModel::assetEditorRequested, this,
           &PhMainWindow::openAssetEditor);
   connect(_assetModel, &PhAssetBrowserModel::assetRenamed, this,
@@ -663,15 +660,11 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
 
   // Undo/Redo shortcuts
   auto *undoShortcut = new QShortcut(QKeySequence::Undo, this);
-  connect(undoShortcut, &QShortcut::activated, this, [&engine]() {
-    if (auto *cs = engine.findSubsystem<PhCommandServer>())
-      cs->undo();
-  });
+  connect(undoShortcut, &QShortcut::activated, this,
+          [&engine]() { engine.getSubsystem<PhCommandServer>().undo(); });
   auto *redoShortcut = new QShortcut(QKeySequence::Redo, this);
-  connect(redoShortcut, &QShortcut::activated, this, [&engine]() {
-    if (auto *cs = engine.findSubsystem<PhCommandServer>())
-      cs->redo();
-  });
+  connect(redoShortcut, &QShortcut::activated, this,
+          [&engine]() { engine.getSubsystem<PhCommandServer>().redo(); });
 
   _dockManager = new QFlexDock::DockManager(this);
   // The window restores its own geometry, and layout changes are not among
@@ -864,8 +857,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
 
   // Host the MCP server so external AI tools can drive the editor: as the
   // settings say (they apply again when edited), calls on the engine's thread.
-  if (auto *mcp = PhEditor::engine().findSubsystem<PhMcpServer>())
-    mcp->serveFor(PhMcpHost::Editor);
+  PhEditor::engine().getSubsystem<PhMcpServer>().serveFor(PhMcpHost::Editor);
 
   // PhEditor attaches this window as host after construction, once the dock
   // manager exists and plugin-contributed panels can be realized.
@@ -1033,11 +1025,10 @@ void PhMainWindow::activateSceneForId(const std::string &sceneId) {
 }
 
 std::string PhMainWindow::sceneIdForPath(const QString &assetPath) const {
-  if (auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>()) {
-    std::string sceneId = ss->getSceneId(assetPath.toStdString());
-    if (!sceneId.empty())
-      return sceneId;
-  }
+  auto &ss = PhEditor::engine().getSubsystem<PhSceneServer>();
+  std::string sceneId = ss.getSceneId(assetPath.toStdString());
+  if (!sceneId.empty())
+    return sceneId;
   if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end())
     return it->second.sceneId;
   return {};
@@ -1045,8 +1036,8 @@ std::string PhMainWindow::sceneIdForPath(const QString &assetPath) const {
 
 std::shared_ptr<PhSceneRuntime>
 PhMainWindow::runtimeForPath(const QString &assetPath) const {
-  if (auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>())
-    return ss->getRuntimeForSceneId(sceneIdForPath(assetPath));
+  return PhEditor::engine().getSubsystem<PhSceneServer>().getRuntimeForSceneId(
+      sceneIdForPath(assetPath));
   return nullptr;
 }
 
@@ -1073,11 +1064,9 @@ void PhMainWindow::openAssetEditor(const QString &assetPath,
   // Python server does not degrade into "no completion" -- it reports every
   // line as an error, starting with `using`. Anything else keeps the engine's
   // own completion, which is language-agnostic.
-  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
-  const QString documentLanguage =
-      scripting ? QString::fromStdString(
-                      scripting->getLanguageForPath(assetPath.toStdString()))
-                : QString();
+  auto &scripting = PhEditor::engine().getSubsystem<PhScriptingServer>();
+  const QString documentLanguage = QString::fromStdString(
+      scripting.getLanguageForPath(assetPath.toStdString()));
   const auto server = _lspClients.find(documentLanguage);
   model->setLspClient(documentLanguage.isEmpty() || server == _lspClients.end()
                           ? nullptr
@@ -1197,21 +1186,19 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   }
 
   auto &engine = PhEditor::engine();
-  auto *as = engine.findSubsystem<PhAssetServer>();
-  auto *ss = engine.findSubsystem<PhSceneServer>();
-  if (!as || !ss)
-    return;
+  auto &as = engine.getSubsystem<PhAssetServer>();
+  auto &ss = engine.getSubsystem<PhSceneServer>();
 
-  const PhAsset *asset = as->getByPath(assetPath.toStdString());
+  const PhAsset *asset = as.getByPath(assetPath.toStdString());
   if (!asset) {
     PH_LOG_WARN("No scene asset at '{}' to open", assetPath.toStdString());
     return;
   }
   _openingScene = true;
-  const std::string sceneId = ss->openSceneAsset(assetPath.toStdString());
+  const std::string sceneId = ss.openSceneAsset(assetPath.toStdString());
   _openingScene = false;
   std::shared_ptr<PhSceneRuntime> sceneRuntime =
-      ss->getRuntimeForSceneId(sceneId);
+      ss.getRuntimeForSceneId(sceneId);
   if (!sceneRuntime)
     return;
   // Runs on the calling thread until the threading policy is applied below,
@@ -1520,12 +1507,11 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
   // (shown in reference fields / search). The asset id is stable across a
   // rename, so re-sync the loaded resource's name and refresh the Inspector.
   auto &engine = PhEditor::engine();
-  auto *as = engine.findSubsystem<PhAssetServer>();
-  auto *rs = engine.findSubsystem<PhResourceServer>();
-  if (as && rs)
-    if (const PhAsset *asset = as->getByPath(newPath.toStdString()))
-      if (auto res = rs->getById(asset->id))
-        res->setName(asset->originalName);
+  auto &as = engine.getSubsystem<PhAssetServer>();
+  auto &rs = engine.getSubsystem<PhResourceServer>();
+  if (const PhAsset *asset = as.getByPath(newPath.toStdString()))
+    if (auto res = rs.getById(asset->id))
+      res->setName(asset->originalName);
 
   auto it = _sceneEntries.find(oldPath);
   if (it == _sceneEntries.end()) {
@@ -1536,8 +1522,8 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
   const QString newSceneName = QFileInfo(newPath).completeBaseName();
 
   // The scene follows its file: new path, new name.
-  if (auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>())
-    ss->renameScene(oldPath.toStdString(), newPath.toStdString());
+  PhEditor::engine().getSubsystem<PhSceneServer>().renameScene(
+      oldPath.toStdString(), newPath.toStdString());
 
   // The tab follows; its id is the asset's, which a rename leaves alone.
   it->second.panel->setTitle(newSceneName);
@@ -1591,7 +1577,7 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
 }
 
 void PhMainWindow::closeSceneByPath(const QString &assetPath) {
-  auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>();
+  auto &ss = PhEditor::engine().getSubsystem<PhSceneServer>();
 
   if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end()) {
     const std::string closingSceneId = sceneIdForPath(assetPath);
@@ -1621,8 +1607,7 @@ void PhMainWindow::closeSceneByPath(const QString &assetPath) {
     if (_activeView == it->second.view)
       _activeView = nullptr;
 
-    if (ss)
-      ss->unregisterScene(assetPath.toStdString());
+    ss.unregisterScene(assetPath.toStdString());
 
     // A closed scene is a scene that is gone, so its panel goes too, content
     // and all: opening the asset again makes a new one.
@@ -1745,7 +1730,7 @@ void PhMainWindow::clearAllScenes() {
   // projects doesn't overwrite the outgoing project's session.
   _suspendScenePersist = true;
 
-  auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>();
+  auto &ss = PhEditor::engine().getSubsystem<PhSceneServer>();
   const auto forget = QFlexDock::DockManager::PlacementMemory::Forget;
 
   // Move entries out first: unregistering a panel reports it closed, which
@@ -1765,8 +1750,7 @@ void PhMainWindow::clearAllScenes() {
       if (auto *graphModel = qw->findChild<PhGraphModel *>())
         graphModel->setSceneId({});
     }
-    if (ss)
-      ss->unregisterScene(path.toStdString());
+    ss.unregisterScene(path.toStdString());
     // Gone with its place: the next project's layout has no use for it.
     _dockManager->unregisterPanel(entry.panel->id(), forget);
   }
@@ -2007,14 +1991,13 @@ bool PhMainWindow::saveProject() {
   auto &engine = PhEditor::engine();
   const bool ok = engine.save(_phantomTomlPath.toStdString());
 
-  auto *as = engine.findSubsystem<PhAssetServer>();
-  if (as)
-    as->saveAssets();
+  auto &as = engine.getSubsystem<PhAssetServer>();
+  as.saveAssets();
   QStringList failedScenes;
-  if (auto *ss = engine.findSubsystem<PhSceneServer>())
-    for (const auto &[assetPath, entry] : _sceneEntries)
-      if (!ss->saveSceneAsset(assetPath.toStdString()))
-        failedScenes << QFileInfo(assetPath).completeBaseName();
+  for (const auto &[assetPath, entry] : _sceneEntries)
+    if (!engine.getSubsystem<PhSceneServer>().saveSceneAsset(
+            assetPath.toStdString()))
+      failedScenes << QFileInfo(assetPath).completeBaseName();
 
   saveSession(QString::fromLatin1(PhEditorSessionBackend::standardPath()));
 
@@ -2091,10 +2074,10 @@ void PhMainWindow::exportProject() {
 
   // An export reads the project as saved.
   auto &engine = PhEditor::engine();
-  auto *scenes = engine.findSubsystem<PhSceneServer>();
-  auto *assets = engine.findSubsystem<PhAssetServer>();
-  if ((scenes && !scenes->getModifiedScenes().empty()) ||
-      (assets && !assets->getModifiedAssets().empty())) {
+  auto &scenes = engine.getSubsystem<PhSceneServer>();
+  auto &assets = engine.getSubsystem<PhAssetServer>();
+  if ((!scenes.getModifiedScenes().empty()) ||
+      (!assets.getModifiedAssets().empty())) {
     const auto answer = QMessageBox::question(
         this, tr("Export Project"),
         tr("The project has unsaved changes, which an export does not "
@@ -2415,8 +2398,8 @@ void PhMainWindow::updateWindowTitle() {
 }
 
 void PhMainWindow::requestCloseScene(const QString &assetPath) {
-  auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>();
-  if (ss && ss->isSceneModified(assetPath.toStdString())) {
+  auto &ss = PhEditor::engine().getSubsystem<PhSceneServer>();
+  if (ss.isSceneModified(assetPath.toStdString())) {
     if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end())
       _dockManager->activatePanel(it->second.panel->id());
     const auto answer = QMessageBox::question(
@@ -2429,7 +2412,7 @@ void PhMainWindow::requestCloseScene(const QString &assetPath) {
     if (answer == QMessageBox::Cancel || !_sceneEntries.contains(assetPath))
       return;
     if (answer == QMessageBox::Save &&
-        !ss->saveSceneAsset(assetPath.toStdString())) {
+        !ss.saveSceneAsset(assetPath.toStdString())) {
       QMessageBox::warning(this, tr("Save Failed"),
                            tr("Failed to save scene:\n%1").arg(assetPath));
       return;
@@ -2447,22 +2430,20 @@ bool PhMainWindow::confirmUnsavedChanges(const QString &question) {
         QMetaObject::invokeMethod(root, "commit");
 
   auto &engine = PhEditor::engine();
-  auto *ss = engine.findSubsystem<PhSceneServer>();
-  auto *as = engine.findSubsystem<PhAssetServer>();
+  auto &ss = engine.getSubsystem<PhSceneServer>();
+  auto &as = engine.getSubsystem<PhAssetServer>();
   const auto unsavedFiles = [&] {
     QStringList names;
-    if (as)
-      for (const auto &path : as->getModifiedAssets())
-        names << QFileInfo(QString::fromStdString(path)).completeBaseName();
+    for (const auto &path : as.getModifiedAssets())
+      names << QFileInfo(QString::fromStdString(path)).completeBaseName();
     for (const auto &[_, entry] : _textEntries)
       if (entry.model->dirty())
         names << entry.model->title();
     return names;
   };
   QStringList names = unsavedFiles();
-  if (ss)
-    for (const auto &path : ss->getModifiedScenes())
-      names << QFileInfo(QString::fromStdString(path)).completeBaseName();
+  for (const auto &path : ss.getModifiedScenes())
+    names << QFileInfo(QString::fromStdString(path)).completeBaseName();
   if (names.isEmpty())
     return true;
 
@@ -2505,15 +2486,14 @@ bool PhMainWindow::openInExternalEditor(const QString &assetPath, int line) {
   // The asset points at the file; opening the .asset itself would show the
   // metadata rather than the script.
   QString file = assetPath;
-  if (auto *as = PhEditor::engine().findSubsystem<PhAssetServer>()) {
-    if (auto resource = std::dynamic_pointer_cast<PhTextResource>(
-            as->openAsset(assetPath.toStdString()))) {
-      if (!resource->sourcePath().empty())
-        file = QString::fromStdString(
-            PhFilePath::toUtf8(PhFilePath::resolve(resource->sourcePath())));
-      else
-        return false; // nothing on disk to open
-    }
+  auto &as = PhEditor::engine().getSubsystem<PhAssetServer>();
+  if (auto resource = std::dynamic_pointer_cast<PhTextResource>(
+          as.openAsset(assetPath.toStdString()))) {
+    if (!resource->sourcePath().empty())
+      file = QString::fromStdString(
+          PhFilePath::toUtf8(PhFilePath::resolve(resource->sourcePath())));
+    else
+      return false; // nothing on disk to open
   }
 
   return launchExternalEditor(file, line, true);
@@ -2526,27 +2506,26 @@ void PhMainWindow::openSourceLocation(const QString &file, int line) {
 
   // A file that is an asset's source opens where that asset opens, so a script
   // error lands in the same editor the script is written in.
-  if (auto *as = PhEditor::engine().findSubsystem<PhAssetServer>()) {
-    for (const std::string &path : as->assetPaths()) {
-      const PhAsset *asset = as->getByPath(path);
-      if (!asset || asset->source.empty())
-        continue;
-      const std::string &surface = PhAssetTypes::describe(*asset).editorSurface;
-      if (surface.empty())
-        continue;
-      const QString source = QString::fromStdString(
-          PhFilePath::resolveString(PhAssetServer::resolveSource(*asset)));
-      if (QFileInfo(source).canonicalFilePath() != canonical)
-        continue;
+  auto &as = PhEditor::engine().getSubsystem<PhAssetServer>();
+  for (const std::string &path : as.assetPaths()) {
+    const PhAsset *asset = as.getByPath(path);
+    if (!asset || asset->source.empty())
+      continue;
+    const std::string &surface = PhAssetTypes::describe(*asset).editorSurface;
+    if (surface.empty())
+      continue;
+    const QString source = QString::fromStdString(
+        PhFilePath::resolveString(PhAssetServer::resolveSource(*asset)));
+    if (QFileInfo(source).canonicalFilePath() != canonical)
+      continue;
 
-      const QString assetPath = QString::fromStdString(path);
-      if (openInExternalEditor(assetPath, line))
-        return;
-      openAssetEditor(assetPath, QString::fromStdString(surface));
-      if (auto it = _textEntries.find(assetPath); it != _textEntries.end())
-        it->second.model->revealLine(line);
+    const QString assetPath = QString::fromStdString(path);
+    if (openInExternalEditor(assetPath, line))
       return;
-    }
+    openAssetEditor(assetPath, QString::fromStdString(surface));
+    if (auto it = _textEntries.find(assetPath); it != _textEntries.end())
+      it->second.model->revealLine(line);
+    return;
   }
 
   // Anything else -- an engine source, most likely -- has no editor here.
@@ -2616,22 +2595,20 @@ bool PhMainWindow::launchExternalEditor(const QString &file, int line,
 // Rebuilding the objects is marshalled into each scene's runtime, because a
 // script instance may only be touched on the thread that owns its object.
 void PhMainWindow::pollScriptReloads() {
-  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
-  auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>();
-  if (!scripting)
-    return;
+  auto &scripting = PhEditor::engine().getSubsystem<PhScriptingServer>();
+  auto &ss = PhEditor::engine().getSubsystem<PhSceneServer>();
 
-  scripting->pollWatchedFiles();
-  const std::vector<std::string> changed = scripting->reloadQueuedModules();
+  scripting.pollWatchedFiles();
+  const std::vector<std::string> changed = scripting.reloadQueuedModules();
   if (changed.empty())
     return;
 
   for (const auto &[assetPath, entry] : _sceneEntries) {
-    auto runtime = ss ? ss->getRuntimeForSceneId(entry.sceneId) : nullptr;
+    auto runtime = ss.getRuntimeForSceneId(entry.sceneId);
     if (!runtime)
       continue;
-    runtime->runTaskSync([scripting, &changed](PhScene &scene) {
-      scripting->rebuildHosts(changed, [&scene](PhScriptHost *host) {
+    runtime->runTaskSync([&scripting, &changed](PhScene &scene) {
+      scripting.rebuildHosts(changed, [&scene](PhScriptHost *host) {
         // Only the objects this scene owns: everyone else's belong to another
         // runtime thread.
         PhObject *owner = host ? host->scriptOwnerObject() : nullptr;
@@ -2794,13 +2771,11 @@ void PhMainWindow::captureSceneViewState(const QString &assetPath) {
 // that arrives with a plugin brings its own setting and is honoured with no
 // change here.
 void PhMainWindow::refreshLanguageServers(const QString &projectRoot) {
-  auto *settings = PhEditor::engine().findSubsystem<PhSettingsServer>();
-  if (!settings)
-    return;
+  auto &settings = PhEditor::engine().getSubsystem<PhSettingsServer>();
 
   std::map<QString, QString> commands;
-  for (PhTypeInfo *type : settings->getSections()) {
-    void *section = settings->getSection(type);
+  for (PhTypeInfo *type : settings.getSections()) {
+    void *section = settings.getSection(type);
     if (!section)
       continue;
     for (size_t i = 0; i < type->getPropertyCount(); ++i) {
@@ -2905,17 +2880,16 @@ void PhMainWindow::restoreOpenScenes(bool atLaunch) {
 }
 
 void PhMainWindow::setLaunchScenes(const std::vector<std::string> &assetPaths) {
-  auto *settings = PhEditor::engine().findSubsystem<PhSettingsServer>();
+  auto &settings = PhEditor::engine().getSubsystem<PhSettingsServer>();
   auto *launch = PhSettingsServer::section<PhLaunchSettings>();
-  if (!settings || !launch)
+  if (!launch)
     return;
   std::vector<std::string> scenes;
   for (const auto &path : assetPaths)
     scenes.push_back(PhEditorSessionBackend::savedScenePath(path));
   launch->scenes = std::move(scenes);
-  settings->notifyChanged(PhTypeRegistry::getType<PhLaunchSettings>(),
-                          "scenes");
-  settings->saveScope(PhSettingsScope::Project);
+  settings.notifyChanged(PhTypeRegistry::getType<PhLaunchSettings>(), "scenes");
+  settings.saveScope(PhSettingsScope::Project);
 }
 
 void PhMainWindow::setupLayoutButton() {

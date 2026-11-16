@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #ifdef _WIN32
@@ -21,23 +22,21 @@
 
 namespace {
 
-// The recovery flags, mapped onto the environment variables PhPluginServer
-// reads. Handled here rather than in the engine because argv is the editor's
-// to parse; a headless run sets the same variables directly.
+// What the engine is started with: the environment, and the recovery flags
+// over it. argv is the editor's to parse, so they are read here.
 //
 //   --safe-mode              start with no plugins at all
 //   --disable-plugin <id>    start without this one (repeatable)
-void applyRecoveryFlags(int argc, char *argv[]) {
-  QStringList disabled;
+PhEngineConfig engineConfig(int argc, char *argv[]) {
+  PhEngineConfig config = PhEngineConfig::fromEnvironment();
   for (int i = 1; i < argc; ++i) {
-    const QString argument = QString::fromLocal8Bit(argv[i]);
-    if (argument == QLatin1String("--safe-mode"))
-      qputenv("PH_SAFE_MODE", "1");
-    else if (argument == QLatin1String("--disable-plugin") && i + 1 < argc)
-      disabled.append(QString::fromLocal8Bit(argv[++i]));
+    const std::string_view argument = argv[i];
+    if (argument == "--safe-mode")
+      config.safeMode = true;
+    else if (argument == "--disable-plugin" && i + 1 < argc)
+      config.disabledPlugins.emplace_back(argv[++i]);
   }
-  if (!disabled.isEmpty())
-    qputenv("PH_DISABLE_PLUGINS", disabled.join(QLatin1Char(',')).toUtf8());
+  return config;
 }
 
 // `--run <project> [...]`: the project played as a show, by PhantomRuntime
@@ -101,7 +100,6 @@ int main(int argc, char *argv[]) {
   if (const int code = runInsteadIfAsked(argc, argv); code >= 0)
     return code;
   qInstallMessageHandler(routeQtMessagesToTheLog);
-  applyRecoveryFlags(argc, argv);
   PhEditor::configureQtQuickControlsStyle();
 
   QApplication app(argc, argv);
@@ -119,7 +117,7 @@ int main(int argc, char *argv[]) {
   auto &engine = PhEngine::getInstance();
   auto &editor = PhEditor::getInstance();
 
-  if (!engine.initialize() && !engine.isInitialized()) {
+  if (!engine.initialize(engineConfig(argc, argv)) && !engine.isInitialized()) {
     QMessageBox::critical(nullptr, "Phantom Studio",
                           "Failed to initialize Phantom Engine.");
     return 1;

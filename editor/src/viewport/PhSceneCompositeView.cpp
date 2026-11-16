@@ -909,12 +909,10 @@ void PhSceneCompositeView::dropItem(const QString &descriptor, qreal vpX,
   }
   auto made = std::make_shared<std::vector<std::unique_ptr<PhLayer>>>();
   if (holderIds.empty()) {
-    auto *drops = PhEditor::engine().findSubsystem<PhDropServer>();
-    if (!drops)
-      return;
+    auto &drops = PhEditor::engine().getSubsystem<PhDropServer>();
     for (const PhDragItem &item : PhDragItem::parseAll(descriptor))
       if (auto outcome =
-              drops->resolve(PhDropTarget::SceneComposite, item.toPayload());
+              drops.resolve(PhDropTarget::SceneComposite, item.toPayload());
           outcome.node2d)
         made->push_back(std::move(outcome.node2d));
     if (made->empty())
@@ -1041,9 +1039,7 @@ void PhSceneCompositeView::beginDropPreview(const QString &descriptor,
   endDropPreview();
   if (!_hasSceneComposite)
     return;
-  auto *drops = PhEditor::engine().findSubsystem<PhDropServer>();
-  if (!drops)
-    return;
+  auto &drops = PhEditor::engine().getSubsystem<PhDropServer>();
 
   // An editor-only holder for each item, the node the drop would insert under
   // it: the items of a set can land in different canvases, and each holder
@@ -1052,7 +1048,7 @@ void PhSceneCompositeView::beginDropPreview(const QString &descriptor,
   std::vector<std::string> ids;
   for (const PhDragItem &item : PhDragItem::parseAll(descriptor))
     if (auto outcome =
-            drops->resolve(PhDropTarget::SceneComposite, item.toPayload());
+            drops.resolve(PhDropTarget::SceneComposite, item.toPayload());
         outcome.node2d) {
       auto holder = std::make_unique<PhLayer>(kDropPreviewName);
       holder->setFlags(kDropPreviewFlags);

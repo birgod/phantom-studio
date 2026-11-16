@@ -442,6 +442,15 @@ type Core.Diagnostic
   property actions: List<string>
   property message: string
   property severity: Severity
+type Core.EngineConfig
+  constructor()
+  property disabledPlugins: List<string>
+  property display: EngineDisplay
+  property gpu: EngineGpu
+  property gpuValidation: bool
+  property safeMode: bool
+  property sceneThreads: bool
+  property userDir: string
 type Core.Image
   constructor()
   constructor(arg0: int, arg1: int, arg2: PixelFormat)
@@ -4307,6 +4316,8 @@ enum CullMode: Back=0 Front=1 None=2
 enum DetectionMerge: NMS=0 Soft-NMS=1 WBF=2
 enum DetectionTrackerMethod: ByteTrack=0 OC-SORT=1 BoT-SORT=2
 enum DetectorResize: Native=0 Letterbox=1 Stretch=2
+enum EngineDisplay: Auto=0 Off=1
+enum EngineGpu: Required=0 Optional=1 Off=2
 enum EnvironmentLayout: Equirectangular=0 CubemapCross=1 Domemaster=2
 enum EpipolarSide: First=0 Second=1
 enum FaceLandmarks: None=0 EyeCorners5=1 Points5=2 Ibug68=3

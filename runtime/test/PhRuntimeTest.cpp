@@ -13,6 +13,7 @@
 #include <scene/PhSceneServer.hpp>
 #include <settings/PhSettingsServer.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -83,12 +84,39 @@ protected:
   }
 
   bool start(PhProcess &process, std::vector<std::string> args,
-             const std::string &program = "PhantomRuntime") {
+             const std::string &program = "PhantomRuntime",
+             std::vector<PhProcess::EnvVar> environment = {}) {
     args.push_back("--user-dir");
     args.push_back(PhFilePath::toUtf8(root / "user"));
-    return process.start(
-        executable(program), args,
-        {{"SDL_VIDEO_DRIVER", "offscreen"}, {"SDL_AUDIO_DRIVER", "dummy"}});
+    // A test's own replace these.
+    for (PhProcess::EnvVar fallback :
+         {PhProcess::EnvVar{"SDL_VIDEO_DRIVER", "offscreen"},
+          PhProcess::EnvVar{"SDL_AUDIO_DRIVER", "dummy"}})
+      if (std::ranges::find(environment, fallback.first,
+                            &PhProcess::EnvVar::first) == environment.end())
+        environment.push_back(std::move(fallback));
+    return process.start(executable(program), args, environment);
+  }
+
+  // Runs the launch scene as `args` and `environment` say, and stops it.
+  // Returns its log; `code` is how it exited.
+  std::string runShow(std::vector<std::string> args,
+                      std::vector<PhProcess::EnvVar> environment, int &code) {
+    makeProject(true);
+    args.insert(args.begin(), PhFilePath::toUtf8(root / "project"));
+    PhProcess process;
+    if (!start(process, args, "PhantomRuntime", environment)) {
+      code = -3;
+      return {};
+    }
+    std::string seen;
+    if (waitForLine(process, "PhantomRuntime: running", 120s, seen))
+      process.terminate();
+    code = exitCode(process);
+    std::string line;
+    while (process.readLineFor(line, 100ms))
+      seen += line + "\n";
+    return seen;
   }
 
   // Lines of its log until one holds `text`, or `timeout` passes.
@@ -158,6 +186,44 @@ TEST_F(PhRuntimeTest, ASceneNamedOnTheCommandLineRunsInstead) {
       << seen;
   process.terminate();
   EXPECT_EQ(exitCode(process), 0) << seen;
+}
+
+// A machine with no display -- a server, a box in a rack, CI -- still runs
+// the show: SDL's offscreen driver stands in, and the outputs show nowhere.
+TEST_F(PhRuntimeTest, WithoutADisplayTheShowStillRuns) {
+  int code = -1;
+  const std::string seen =
+      runShow({}, {{"SDL_VIDEO_DRIVER", "no-such-display"}}, code);
+  EXPECT_NE(seen.find("PhantomRuntime: running"), std::string::npos) << seen;
+  EXPECT_NE(seen.find("no display"), std::string::npos) << seen;
+  EXPECT_EQ(code, 0) << seen;
+}
+
+// Without a GPU the scenes still step -- a graph, a sensor, the network --
+// and nothing draws.
+TEST_F(PhRuntimeTest, WithoutAGpuTheShowStillRuns) {
+  int code = -1;
+  const std::string seen =
+      runShow({}, {{"SDL_GPU_DRIVER", "no-such-gpu"}}, code);
+  EXPECT_NE(seen.find("PhantomRuntime: running"), std::string::npos) << seen;
+  EXPECT_NE(seen.find("no GPU"), std::string::npos) << seen;
+  EXPECT_EQ(code, 0) << seen;
+}
+
+TEST_F(PhRuntimeTest, AShowThatRequiresAGpuDoesNotStartWithoutOne) {
+  int code = -1;
+  const std::string seen =
+      runShow({"--gpu", "required"}, {{"SDL_GPU_DRIVER", "no-such-gpu"}}, code);
+  EXPECT_EQ(seen.find("PhantomRuntime: running"), std::string::npos) << seen;
+  EXPECT_EQ(code, 1) << seen;
+}
+
+TEST_F(PhRuntimeTest, TheGpuAndTheDisplayCanBeLeftOut) {
+  int code = -1;
+  const std::string seen = runShow({"--headless", "--gpu", "off"}, {}, code);
+  EXPECT_NE(seen.find("PhantomRuntime: running"), std::string::npos) << seen;
+  EXPECT_NE(seen.find("PhGpuServer: off"), std::string::npos) << seen;
+  EXPECT_EQ(code, 0) << seen;
 }
 
 TEST_F(PhRuntimeTest, NoProjectAndNoArgumentsAreRefused) {

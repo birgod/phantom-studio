@@ -47,15 +47,15 @@ bool PhOutputBindingModel::projectOpen() const {
 
 QVariantList PhOutputBindingModel::devices() const {
   QVariantList out;
-  auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
+  auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
   auto *section = bindings();
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("OutputResource");
-  if (!assets || !section || !base)
+  if (!section || !base)
     return out;
 
   const std::vector<PhDisplayInfo> screens = PhDisplay::list();
 
-  for (const PhAsset *asset : assets->allAssets()) {
+  for (const PhAsset *asset : assets.allAssets()) {
     PhTypeInfo *type = PhTypeRegistry::getTypeByName(asset->typeName);
     // Not an output device, or its plugin is not loaded -- in which case the
     // asset is still the project's and its binding is still kept; there is
@@ -63,11 +63,11 @@ QVariantList PhOutputBindingModel::devices() const {
     if (!type || !type->isDerivedFrom(base))
       continue;
 
-    const std::string path = assets->pathForId(asset->id);
+    const std::string path = assets.pathForId(asset->id);
     // Opened, not probed with a throwaway: what screen this takes depends on
     // the screen *this* device names, so only the real one can answer.
     auto device = std::dynamic_pointer_cast<PhOutputResource>(
-        assets->openAssetById(asset->id));
+        assets.openAssetById(asset->id));
 
     const bool patched = std::any_of(
         section->bindings.begin(), section->bindings.end(),
@@ -134,12 +134,11 @@ void PhOutputBindingModel::clearBinding(const QString &deviceId) {
 void PhOutputBindingModel::commit() {
   // Rebuild the live outputs before saving: an edit here is meant to be seen on
   // the wall, and the file is the record of what was seen.
-  if (auto *outputs = PhEditor::engine().findSubsystem<PhOutputServer>())
-    outputs->syncOutputs();
+  PhEditor::engine().getSubsystem<PhOutputServer>().syncOutputs();
   // The User scope and only that one: this must never rewrite a committed
   // project file as a side effect.
-  if (auto *settings = PhEditor::engine().findSubsystem<PhSettingsServer>())
-    settings->saveScope(PhSettingsScope::User);
+  PhEditor::engine().getSubsystem<PhSettingsServer>().saveScope(
+      PhSettingsScope::User);
   emit changed();
 }
 

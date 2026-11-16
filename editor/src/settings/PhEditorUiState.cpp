@@ -34,8 +34,8 @@ void phPersistUiState() {
 
 void phFlushUiState() {
   persistTimer()->stop();
-  if (auto *settings = PhEditor::engine().findSubsystem<PhSettingsServer>())
-    settings->saveScope(PhSettingsScope::User);
+  PhEditor::engine().getSubsystem<PhSettingsServer>().saveScope(
+      PhSettingsScope::User);
 }
 
 PH_REGISTRATION {

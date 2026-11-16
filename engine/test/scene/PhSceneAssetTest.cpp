@@ -315,7 +315,7 @@ TEST_F(PhSceneAssetTest, TheLaunchScenesRunAsTheyWereSaved) {
 
   const auto running = scenes->getRuntimeForSceneId(scenes->getSceneId(show));
   ASSERT_TRUE(running);
-  EXPECT_EQ(running->isThreaded(), PhSceneServer::threadsScenes());
+  EXPECT_EQ(running->isThreaded(), scenes->threadsScenes());
   EXPECT_EQ(running->lifecycleSnapshot().sceneState,
             PhScene::SceneState::Running);
   const auto stopped = scenes->getRuntimeForSceneId(scenes->getSceneId(spare));

@@ -1590,6 +1590,13 @@ for subsystem_name in subsystems:
     assert engine.get_subsystem(subsystem_name) is not None
 assert engine.get_subsystem("__MissingSubsystem") is None
 
+config = engine.get_config()
+assert config.gpu in (PhantomEngine.Core.PhEngineGpu.Required,
+                      PhantomEngine.Core.PhEngineGpu.Optional,
+                      PhantomEngine.Core.PhEngineGpu.Off)
+assert config.scene_threads in (True, False)
+assert isinstance(config.disabled_plugins, list)
+
 resource_server = engine.get_subsystem("ResourceServer")
 assert resource_server is not None
 assert resource_server.type_name == "ResourceServer"

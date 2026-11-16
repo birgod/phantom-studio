@@ -64,6 +64,7 @@ struct PhSceneEntry {
 };
 
 struct PhSceneServer::Impl {
+  bool threadsScenes = true;
   bool initialized = false;
   mutable std::shared_mutex mutex;
   std::unordered_map<std::string, PhSceneEntry> entries;
@@ -118,7 +119,10 @@ struct PhSceneServer::Impl {
   }
 };
 
-PhSceneServer::PhSceneServer() : _impl(std::make_unique<Impl>()) {}
+PhSceneServer::PhSceneServer(const PhEngineConfig &config)
+    : _impl(std::make_unique<Impl>()) {
+  _impl->threadsScenes = config.sceneThreads;
+}
 PhSceneServer::~PhSceneServer() { finalize(); }
 
 bool PhSceneServer::initialize() {
@@ -400,13 +404,7 @@ std::string PhSceneServer::openSceneAsset(const std::string &assetPath) {
   return scene->getId();
 }
 
-bool PhSceneServer::threadsScenes() {
-  static const bool threads = [] {
-    const char *value = std::getenv("PH_SCENE_THREADED");
-    return !(value && std::string_view(value) == "0");
-  }();
-  return threads;
-}
+bool PhSceneServer::threadsScenes() const { return _impl->threadsScenes; }
 
 std::string PhSceneServer::runSceneAsset(const std::string &assetPath) {
   const std::string sceneId = openSceneAsset(assetPath);

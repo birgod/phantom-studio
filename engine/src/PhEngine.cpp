@@ -124,6 +124,7 @@ struct PhEngine::Impl {
   // In the order they came up; they go down in the reverse.
   std::vector<Entry> subsystems;
   bool initialized = false;
+  PhEngineConfig config;
 
   // post(): run at the start of the next update().
   std::mutex postedMutex;
@@ -141,6 +142,39 @@ struct PhEngine::Impl {
   }
 };
 
+namespace {
+
+// Video first and on its own: what has no display falls back to SDL's
+// offscreen driver, which still gives the GPU a device (and outputs windows
+// that show nowhere). The camera and pads come up apart, so missing one of
+// them never costs the display.
+void initializeSdl(PhEngineDisplay display) {
+  bool video = false;
+  if (display == PhEngineDisplay::Auto) {
+    video = SDL_InitSubSystem(SDL_INIT_VIDEO);
+    if (!video)
+      PH_LOG_WARN("PhEngine: no display ({}); outputs open on SDL's "
+                  "offscreen driver and show nowhere",
+                  SDL_GetError());
+  }
+  if (!video) {
+    // Over SDL_VIDEO_DRIVER too: a variable naming a driver that is not there
+    // is exactly the case this is for.
+    SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, "offscreen",
+                            SDL_HINT_OVERRIDE);
+    video = SDL_InitSubSystem(SDL_INIT_VIDEO);
+    if (!video)
+      PH_LOG_WARN("PhEngine: no video at all ({}); no windows, no GPU",
+                  SDL_GetError());
+  }
+  if (!SDL_InitSubSystem(SDL_INIT_CAMERA))
+    PH_LOG_WARN("PhEngine: no cameras ({})", SDL_GetError());
+  if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD))
+    PH_LOG_WARN("PhEngine: no gamepads ({})", SDL_GetError());
+}
+
+} // namespace
+
 PhEngine &PhEngine::getInstance() {
   static PhEngine instance;
   return instance;
@@ -150,10 +184,17 @@ PhEngine::PhEngine() : _impl(std::make_unique<Impl>()) {}
 
 PhEngine::~PhEngine() { finalize(); }
 
-bool PhEngine::initialize() {
+bool PhEngine::initialize(const PhEngineConfig &config) {
   if (_impl->initialized)
     return false;
+  _impl->config = config;
 
+  if (!config.userDir.empty()) {
+    const auto dir =
+        std::filesystem::absolute(PhFilePath::fromUtf8(config.userDir));
+    PhFilePath::setUserRoot(dir);
+    PhFilePath::setCacheRoot(dir / "cache");
+  }
   PhLog::initialize(
       PhFilePath::toUtf8(PhFilePath::userRoot() / "logs" / "phantom.log"));
   PH_LOG_INFO("PhEngine initializing");
@@ -202,24 +243,20 @@ bool PhEngine::initialize() {
   // requestQuit().
   SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
 
-  if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_CAMERA | SDL_INIT_GAMEPAD)) {
-    PH_LOG_ERROR("SDL_Init failed: {}", SDL_GetError());
-    PhLog::finalize();
-    return false;
-  }
+  initializeSdl(config.display);
 
   // The order they come up in, and the reverse of the order they go down.
   // Plugins first: the libraries stay mapped until everything they made has
   // been destroyed by the servers after them. Settings right after, so every
   // server may read its section while initializing.
-  registerSubsystem(std::make_unique<PhPluginServer>());
+  registerSubsystem(std::make_unique<PhPluginServer>(config));
   registerSubsystem(std::make_unique<PhSettingsServer>());
   registerSubsystem(std::make_unique<PhEventServer>());
   registerSubsystem(std::make_unique<PhInputServer>());
   registerSubsystem(std::make_unique<PhCommandServer>());
   registerSubsystem(std::make_unique<PhNetworkServer>());
   registerSubsystem(std::make_unique<PhSerialServer>());
-  registerSubsystem(std::make_unique<PhGpuServer>());
+  registerSubsystem(std::make_unique<PhGpuServer>(config));
   registerSubsystem(std::make_unique<PhAudioServer>());
   registerSubsystem(std::make_unique<PhResourceServer>());
   registerSubsystem(std::make_unique<PhAssetServer>());
@@ -232,7 +269,7 @@ bool PhEngine::initialize() {
   registerSubsystem(std::make_unique<PhOpticalFlowServer>());
   registerSubsystem(std::make_unique<PhBoxTrackingServer>());
   registerSubsystem(std::make_unique<PhMlServer>());
-  registerSubsystem(std::make_unique<PhSceneServer>());
+  registerSubsystem(std::make_unique<PhSceneServer>(config));
   registerSubsystem(std::make_unique<PhOutputServer>());
   registerSubsystem(std::make_unique<PhScriptingServer>());
   registerSubsystem(std::make_unique<PhConsoleServer>());
@@ -398,6 +435,8 @@ void PhEngine::removeSubsystemsOf(const std::string &pluginId) {
 
 bool PhEngine::isInitialized() const { return _impl && _impl->initialized; }
 
+const PhEngineConfig &PhEngine::getConfig() const { return _impl->config; }
+
 void PhEngine::post(std::function<void()> task) {
   if (!_impl || !task)
     return;
@@ -561,7 +600,14 @@ PH_REGISTRATION {
   PhType<PhEngine>("Engine")
       .singleton_instance(&PhEngine::getInstance)
       .method("initialize", &PhEngine::initialize)
+      .params({"config"})
       .meta(PhMeta::Internal, true)
+      .method("getConfig", &PhEngine::getConfig)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "What the engine was started with: this machine's settings "
+            "folder, plugins held back, and whether there is a display and a "
+            "GPU.")
       .method("finalize", &PhEngine::finalize)
       .meta(PhMeta::Internal, true)
       .method("update", &PhEngine::update)

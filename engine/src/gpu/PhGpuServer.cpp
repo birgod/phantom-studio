@@ -15,6 +15,8 @@ struct PhGpuServer::Impl {
   std::unique_ptr<PhGpuDevice> device;
   PhGpuSampleCount msaaSampleCount = PhGpuSampleCount::Count1;
   bool initialized = false;
+  PhEngineGpu requirement = PhEngineGpu::Optional;
+  bool validation = false;
   std::vector<std::function<void()>> deviceTeardownHandlers;
 };
 
@@ -57,20 +59,13 @@ PhGpuSampleCount queryMsaaSampleCount(PhGpuDevice &device) {
   return PhGpuSampleCount::Count1;
 }
 
-// The graphics API's validation (the Direct3D 12 debug layer), asked for with
-// PH_GPU_VALIDATION=1. Off otherwise: it checks every call on the CPU -- the
-// Qt side's too, since the layer is the process's -- and it was on for every
-// run, shipped builds included, wherever the machine had the layer installed
-// (Windows' Graphics Tools). Elsewhere it was asked for and not there. Every
-// test executable turns it on (PhTestDirectories.cpp).
-bool validationRequested() {
-  const char *env = std::getenv("PH_GPU_VALIDATION");
-  return env && env[0] == '1';
-}
-
 } // namespace
 
-PhGpuServer::PhGpuServer() : _impl(std::make_unique<Impl>()) {}
+PhGpuServer::PhGpuServer(const PhEngineConfig &config)
+    : _impl(std::make_unique<Impl>()) {
+  _impl->requirement = config.gpu;
+  _impl->validation = config.gpuValidation;
+}
 
 PhGpuServer::~PhGpuServer() { finalize(); }
 
@@ -78,14 +73,25 @@ bool PhGpuServer::initialize() {
   if (_impl->initialized)
     return false;
 
-  _impl->device = std::make_unique<PhGpuDevice>();
-
-  const bool validation = validationRequested();
-  if (!_impl->device->initialize(validation)) {
-    _impl->device.reset();
-    return false;
+  if (_impl->requirement == PhEngineGpu::Off) {
+    PH_LOG_INFO("PhGpuServer: off; scenes step and nothing draws");
+    _impl->initialized = true;
+    return true;
   }
-  if (validation)
+
+  // Off everywhere unless asked for: it checks every call on the CPU -- the Qt
+  // side's too, since the layer is the process's. Every test executable asks
+  // (PhTestDirectories.cpp).
+  _impl->device = std::make_unique<PhGpuDevice>();
+  if (!_impl->device->initialize(_impl->validation)) {
+    _impl->device.reset();
+    if (_impl->requirement == PhEngineGpu::Required)
+      return false;
+    PH_LOG_WARN("PhGpuServer: no GPU; scenes step and nothing draws");
+    _impl->initialized = true;
+    return true;
+  }
+  if (_impl->validation)
     PH_LOG_INFO("GPU validation requested (PH_GPU_VALIDATION=1)");
 
   _impl->msaaSampleCount = queryMsaaSampleCount(*_impl->device);

@@ -178,10 +178,8 @@ void PhGraphModel::refresh() { rebuildSnapshots(true); }
 bool PhGraphModel::hasCurrentGraphScene() const {
   if (_sceneId.empty())
     return false;
-  auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>();
-  if (!ss)
-    return false;
-  auto type = ss->getSceneTypeForId(_sceneId);
+  auto &ss = PhEditor::engine().getSubsystem<PhSceneServer>();
+  auto type = ss.getSceneTypeForId(_sceneId);
   return type && *type == PhScene::SceneType::SceneGraph;
 }
 
@@ -198,8 +196,8 @@ std::shared_ptr<PhSceneRuntime>
 PhGraphModel::runtimeForSceneId(const std::string &sceneId) const {
   if (sceneId.empty())
     return nullptr;
-  auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>();
-  return ss ? ss->getRuntimeForSceneId(sceneId) : nullptr;
+  auto &ss = PhEditor::engine().getSubsystem<PhSceneServer>();
+  return ss.getRuntimeForSceneId(sceneId);
 }
 
 void PhGraphModel::finishPropertyEdit(bool refreshAfterCommit) {
@@ -983,8 +981,8 @@ void PhGraphModel::showPreviewPortMenu(const QString &id) {
 
 bool PhGraphModel::addEmbeddedScript(const QString &nodeId,
                                      const QString &language) {
-  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
-  if (!scripting || nodeId.isEmpty())
+  auto &scripting = PhEditor::engine().getSubsystem<PhScriptingServer>();
+  if (nodeId.isEmpty())
     return false;
 
   // The base is the node's own kind: a script extends what the object already
@@ -1016,7 +1014,7 @@ bool PhGraphModel::addEmbeddedScript(const QString &nodeId,
     return false;
   }
 
-  const std::string code = scripting->getSourceTemplate(
+  const std::string code = scripting.getSourceTemplate(
       language.toStdString(), name.trimmed().toStdString(),
       baseType.toStdString());
   if (code.empty())
@@ -1044,9 +1042,9 @@ void PhGraphModel::editNodeScript(const QString &nodeId) {
 }
 
 void PhGraphModel::reassignNodeScript(const QString &nodeId) {
-  auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
-  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
-  if (!assets || !scripting || nodeId.isEmpty())
+  auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
+  auto &scripting = PhEditor::engine().getSubsystem<PhScriptingServer>();
+  if (nodeId.isEmpty())
     return;
 
   const QString assetsRoot =
@@ -1058,10 +1056,9 @@ void PhGraphModel::reassignNodeScript(const QString &nodeId) {
     return;
 
   auto script = std::dynamic_pointer_cast<PhScriptResource>(
-      assets->openAsset(chosen.toStdString()));
+      assets.openAsset(chosen.toStdString()));
   const std::vector<PhScriptClass> classes =
-      script ? scripting->classesOfScript(script)
-             : std::vector<PhScriptClass>{};
+      script ? scripting.classesOfScript(script) : std::vector<PhScriptClass>{};
   if (classes.empty()) {
     PhEditor::getInstance().warn(
         tr("Reassign Script"),

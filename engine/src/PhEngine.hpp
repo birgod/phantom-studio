@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PhEngineConfig.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <functional>
@@ -30,9 +31,13 @@ public:
 
   static PhEngine &getInstance();
 
-  bool initialize();
+  // The machine's display and GPU are used when there are any: without, it
+  // comes up all the same (config.display, config.gpu) and says so.
+  bool initialize(const PhEngineConfig &config = PhEngineConfig::fromEnvironment());
   void finalize();
   bool isInitialized() const;
+  // What initialize() was given.
+  const PhEngineConfig &getConfig() const;
 
   // One step of the thread that called initialize(): what was posted, input,
   // resource reloads, scenes without a thread of their own, outputs. For a
