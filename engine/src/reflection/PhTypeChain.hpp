@@ -13,9 +13,9 @@ class PhTypeInfo;
 //
 // Every "type -> behaviour" lookup in the engine goes through this, so a
 // declaration on a derived type always beats one on its base and the answer
-// never depends on registration order. Behaviour that used to be an if-else
-// ladder over type names (preview kind, browser category, thumbnail provider,
-// drop factory) is expressed as metadata or a binding resolved from here.
+// never depends on registration order. Behaviour keyed on a type (preview
+// kind, browser category, thumbnail provider, drop factory) is metadata or a
+// binding resolved from here, not an if-else ladder over type names.
 namespace PhTypeChain {
 
 // Visit `type`, then its bases, breadth-first (nearest first). Stops as soon as

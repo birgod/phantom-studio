@@ -275,9 +275,8 @@ void PhNdiOutputTarget::present(PhOutputCompositor &compositor,
     return;
 
   // Borrowed, not copied: the pixels stay in the transfer buffer the GPU wrote
-  // them into and the sender reads them there, so the 8 MB copy this used to
-  // make on the main thread is not made anywhere. Invalid while the pipeline
-  // primes.
+  // them into and the sender reads them there, so no 8 MB copy is made on the
+  // main thread. Invalid while the pipeline primes.
   const auto frame = _impl->surface->downloadBorrowed(*cb);
   if (frame.isValid())
     _impl->thread.submit(frame.pixels, w, h, frame.slot);

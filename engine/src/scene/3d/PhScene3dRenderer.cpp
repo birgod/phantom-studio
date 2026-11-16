@@ -112,8 +112,8 @@ void PhScene3dRenderer::setSize(int width, int height) {
   }
 
   // Everything here is single-sampled. The post chain's FXAA does the
-  // anti-aliasing MSAA used to, and in exchange the depth buffer survives into
-  // the overlay pass -- an MSAA depth buffer cannot be attached to the
+  // anti-aliasing instead of MSAA, so the depth buffer survives into the
+  // overlay pass -- an MSAA depth buffer cannot be attached to the
   // single-sampled pass that draws over the tone-mapped image.
   auto sceneTarget = newSceneTarget(*gs->getDevice(), width, height,
                                     toLinear(_impl->clearColor));

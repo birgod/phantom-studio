@@ -49,8 +49,8 @@ PhLayer *PhCanvasSourceLayerComponent::sourceCanvasLayer() const {
 
   // A name, from a scene saved before canvases were referred to by id. Never
   // the canvas this layer is drawn into: a layer cannot show that one, so of
-  // two canvases sharing the name it is never the one that was meant -- and
-  // being first in the hierarchy is exactly how it used to win.
+  // two canvases sharing the name it is never the one that was meant, even when
+  // it comes first in the hierarchy.
   const PhLayer *own = PhSceneComposite::enclosingCanvas(node);
   for (auto *canvas : scene->getCanvases())
     if (canvas != own && canvas->getName() == ref)

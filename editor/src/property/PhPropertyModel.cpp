@@ -4539,15 +4539,12 @@ PhPropertyInfo *phResolveAndConvert(PhObject *target, const std::string &name,
   return prop;
 }
 
-// Why an object is broken, for the non-threaded path. Mirrors what
-// describeSceneObject puts on a directory entry, so the panel reads one field
-// whichever way it got its snapshot.
-// What is wrong with this object's script, if anything.
+// What is wrong with this object's script, if anything, for the non-threaded
+// path. Mirrors what describeSceneObject puts on a directory entry, so the
+// panel reads one field whichever way it got its snapshot.
 //
-// Through scriptHost(), not a cast: a host is something an object *has*, and
-// has been since any object could be scripted. The cast this used to do never
-// matched, so a component whose script was deleted or would not compile said
-// nothing at all here.
+// Through scriptHost(), not a cast: a host is something an object *has*, not
+// something it is, so a cast to it never matches.
 QString phObjectError(const PhObject *object) {
   const PhScriptHost *host = object ? object->scriptHost() : nullptr;
   if (!host)

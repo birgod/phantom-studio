@@ -66,11 +66,11 @@ public:
   // The blend this material only makes sense under, if it has one. Most have
   // none and the renderer's authored mode is used.
   //
-  // ⚠️ Declared by the material rather than arranged by whoever adds it. The
-  // edge blend used to reach over and set its renderer's mode from onStart --
-  // which never runs in a stopped editor, and would have depended on the
-  // renderer already existing anyway. A ramp composited alpha-over is an opaque
-  // white rectangle across the show, so this cannot be left to go wrong.
+  // ⚠️ Declared by the material rather than arranged by whoever adds it. Set on
+  // the renderer from onStart, it never applies in a stopped editor and
+  // depends on the renderer already existing. A ramp composited alpha-over is
+  // an opaque white rectangle across the show, so this cannot be left to go
+  // wrong.
   virtual std::optional<PhBlendMode2d> requiredBlendMode() const {
     return std::nullopt;
   }

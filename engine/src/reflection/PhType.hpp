@@ -187,8 +187,8 @@ private:
         if (auto ptr = v.getAs<D>())
           rawSet(obj, *ptr);
         // A script's dict or a JSON object holds loose elements. Refilled here,
-        // once, for every binding; before, the setter was simply not called and
-        // the write still reported success.
+        // once, for every binding; skipping it leaves the setter uncalled while
+        // the write still reports success.
         else if (auto converted = PhVariantCast::container<D>(v))
           rawSet(obj, *converted);
       };
@@ -210,8 +210,8 @@ private:
           rawSet(obj, *sharedPtr);
         } else if constexpr (std::is_default_constructible_v<D>) {
           // A script's dict or a JSON object, field by field ({"x": 1, "y": 2}
-          // for a vector). ⚠️ Before, the setter was not called and the write
-          // still reported success, as containers once did.
+          // for a vector). ⚠️ Without it the setter is not called and the write
+          // still reports success.
           if (auto fields = v.getAs<std::map<std::string, PhVariant>>()) {
             D built{};
             if (PhVariantCast::fillFields(PhTypeRegistry::getType<D>(), &built,

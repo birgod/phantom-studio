@@ -10,9 +10,9 @@ class PhWebCamera;
 // The one place a camera is opened, keyed by what identifies it: the device and
 // the format asked of it.
 //
-// Two resources naming one camera used to open it twice -- two captures of one
-// device, which the OS may refuse outright and which wastes a device that is
-// often exclusive. Going through here makes that impossible to express.
+// Two resources naming one camera must not open it twice -- two captures of
+// one device, which the OS may refuse outright and which wastes a device that
+// is often exclusive. Going through here makes that impossible to express.
 //
 // The format is part of the key because it is part of the request: two
 // resources wanting the same camera at different resolutions are not asking for

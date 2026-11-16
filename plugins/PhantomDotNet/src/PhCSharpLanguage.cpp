@@ -93,7 +93,7 @@ std::string PhCSharpLanguage::getSourceTemplate(const std::string &className,
 
   // `protected override`, not `public`: these mirror the engine's own virtuals,
   // so the generated base declares them protected and overriding one is what
-  // makes it run. Written as `public void` -- as this template used to -- the
+  // makes it run. Written as `public void`, the
   // compiler reports CS0114 and the method only works because the engine looks
   // it up by name.
   //

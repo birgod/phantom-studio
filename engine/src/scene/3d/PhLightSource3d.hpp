@@ -15,7 +15,7 @@ class PhGpuTexture;
 //
 // Collecting through the base rather than through each concrete type is what
 // lets a plugin add a light source with no change here, and is why a projector
-// set to light no longer needs a pass of its own.
+// set to light needs no pass of its own.
 class PH_API PhLightSource3d : public PhComponent3d {
 public:
   // Resolve against the node's world transform. False when this source cannot

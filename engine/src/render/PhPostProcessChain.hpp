@@ -12,10 +12,9 @@ class PhGpuCommandBuffer;
 // Screen-space passes between the scene's HDR colour and the display image:
 // exposure and tone mapping, then FXAA over the result.
 //
-// The chain exists so tone mapping happens once. Each lit material used to
-// Reinhard and gamma its own output, which capped every surface at one
-// independently -- a highlight could not be brighter than a wall, and two
-// materials could not be compared.
+// The chain exists so tone mapping happens once. A lit material tone mapping
+// its own output caps every surface at one independently -- a highlight
+// cannot be brighter than a wall, and two materials cannot be compared.
 //
 // Ping-pongs between two intermediate targets so a pass never samples the
 // texture it is writing.

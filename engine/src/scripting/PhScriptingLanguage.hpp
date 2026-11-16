@@ -69,8 +69,8 @@ public:
                                   const std::string &from,
                                   const std::string &to);
 
-  // Defaults describe the interpreter this interface used to assume, so an
-  // existing evaluate-only backend keeps working without saying anything.
+  // Defaults describe an evaluate-only interpreter, so such a backend overrides
+  // nothing.
   virtual PhScriptLanguageCaps caps() const;
 
   // The execution world for this language in this project. Null when the

@@ -11,9 +11,8 @@
 // reflected type's metadata through PhTypeChain (nearest declaration in the
 // base-class chain wins).
 //
-// This replaces the if-else ladders that used to live in the asset browser and
-// the property model. Adding an asset type -- including from a plugin -- is a
-// matter of declaring metadata on its reflected type; no editor code changes.
+// Adding an asset type -- including from a plugin -- is a matter of declaring
+// metadata on its reflected type; no editor code changes.
 //
 //   PhType<PhMyResource>("MyResource")
 //       .base_class<PhResource>()

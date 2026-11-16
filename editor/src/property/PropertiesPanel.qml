@@ -68,8 +68,7 @@ Rectangle {
 
     // A node's transform and each of its components, in one frame. One
     // definition, so the rows in every card start and end at the same x and
-    // the values line up across them -- the transform used to sit outside any
-    // card, 8px wider on each side than the components below it.
+    // the values line up across them.
     //
     // The header is Unity's: a fold arrow (Alt folds every card), the
     // component's enabled switch, its title, its own edit lock and a menu

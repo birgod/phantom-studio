@@ -30,11 +30,10 @@ PhGpuCommandBuffer::PhGpuCommandBuffer() : _impl(std::make_unique<Impl>()) {}
 
 // A command buffer SDL handed out must go back to it -- submitted or cancelled
 // -- or it is never recycled, together with its allocator and whatever it
-// holds on to. Callers that bail out early (no swapchain image this frame, a
-// failed pass) used to drop it on the floor: harmless while every frame waited
-// for the GPU to go idle and an image was always ready, but once nothing
-// waited, an output window skipping frames leaked one per skip -- ~24MB/s,
-// until the process ran out of commit and the device was lost.
+// holds on to. A caller that bails out early (no swapchain image this frame, a
+// failed pass) and drops it leaks one per skip of an output window skipping
+// frames -- ~24MB/s, until the process runs out of commit and the device is
+// lost.
 PhGpuCommandBuffer::~PhGpuCommandBuffer() {
   const std::shared_ptr<SDL_GPUDevice> gpu =
       _impl ? _impl->device.lock() : nullptr;

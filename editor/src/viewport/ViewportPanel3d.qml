@@ -8,7 +8,7 @@ Rectangle {
     color: theme.color.viewport.background
 
     // objectName, not declaration order: C++ finds the panel's main view with
-    // findChild, and this panel now holds two PhSceneView items.
+    // findChild, and this panel holds two PhSceneView items.
     PhScene3dView { id: scene3dView; objectName: "sceneView"; anchors.fill: parent }
     PhMarqueeRect { area: scene3dView.marqueeRect }
     ViewportCaptureFrame { view: scene3dView }

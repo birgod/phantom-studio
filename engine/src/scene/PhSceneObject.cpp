@@ -74,9 +74,8 @@ bool PhSceneObject::isStarted() const { return _impl->started; }
 // throws the instance away -- the authored values stay on the object, so
 // whatever the script did to them while playing is discarded. That is what
 // makes playing a scene non-destructive.
-//
-// This used to belong to a class written per kind of scriptable object. It is
-// the scene's own lifecycle, so it belongs to the scene object.
+// It is the scene's own lifecycle, so it belongs to the scene object, not to
+// each kind of scriptable object.
 void PhSceneObject::load() {
   if (_impl->loaded)
     return;

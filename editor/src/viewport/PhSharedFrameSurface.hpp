@@ -10,8 +10,7 @@ class QSGTexture;
 
 // The textures a scene view shares with the engine: made on the GPU device Qt
 // Quick draws with, drawn into by the scene's runtime on the engine's, and
-// shown here as they are. The picture never passes through CPU memory, where
-// it used to be read back on one device and uploaded again on the other.
+// shown here as they are. The picture never passes through CPU memory.
 //
 // Which side may touch which texture when is PhGpuSharedSwapchain's business;
 // this is the Qt half of it -- making the textures, and wrapping them for the

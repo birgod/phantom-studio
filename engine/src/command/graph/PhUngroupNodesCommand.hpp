@@ -16,7 +16,7 @@
 #include <vector>
 
 // Dissolves a group: its children move out to the enclosing container and every
-// edge that used to cross the boundary via an interface slot is reconnected
+// edge that crossed the boundary via an interface slot is reconnected
 // directly (outside producer -> inside consumer, and vice versa). Undo
 // re-groups by moving the children back into the (kept-alive) group and
 // restoring the original boundary edges. Mirrors PhGroupNodesCommand in

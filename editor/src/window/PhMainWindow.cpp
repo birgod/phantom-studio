@@ -271,9 +271,9 @@ QFlexDock::DockPlacement besidePanel(const QString &panel, DockArea area,
   return placement;
 }
 
-// The documents used to dock in a workspace of their own, inside a fixed panel
-// in the middle of the tool panels. A layout saved then has no place for them
-// here, and is not restored.
+// A layout whose documents dock in a workspace of their own (a "documents"
+// window inside a fixed panel) has no place for them here, and is not
+// restored.
 bool isNestedDocumentsLayout(const QByteArray &state) {
   const QJsonArray windows =
       QJsonDocument::fromJson(state).object().value("windows").toArray();

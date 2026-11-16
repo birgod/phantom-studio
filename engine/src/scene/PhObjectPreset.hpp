@@ -17,10 +17,9 @@ enum class PhSceneKind { Scene3d, SceneComposite, Scene2d, Graph };
 
 // One entry in the "what can I add here?" catalog, whatever it is made of.
 //
-// The editor used to build two separate lists -- tagged components for 3D/2D
-// scenes, reflected node types for graph scenes -- with their own menu code and
-// their own signal each. They are the same question, so they are one list now,
-// and `source` says how to instantiate the chosen entry.
+// Tagged components for 3D/2D scenes and reflected node types for graph scenes
+// answer the same question, so they are one list, and `source` says how to
+// instantiate the chosen entry.
 struct PH_API PhObjectPreset {
   // Dispatch key: the reflected component type, the graph node type, or the
   // prefab's asset path.

@@ -94,8 +94,8 @@ RowLayout {
     // `ticks` steps up or down from what the field shows: wheel notches or
     // the arrow keys, Shift x10. Both only reach a focused field (WheelHandler
     // enabled: activeFocus), so the focus edit-session is already open — just
-    // commit into it. A separate wheel session used to end on a timer, which
-    // committed mid-edit and rebuilt the delegate, stealing focus. The new
+    // commit into it. A separate wheel session ending on a timer would commit
+    // mid-edit and rebuild the delegate, stealing focus. The new
     // value is left selected, ready to be typed over.
     function stepBy(ticks, modifiers) {
         var s = (modifiers & Qt.ShiftModifier) ? step * 10 : step

@@ -61,7 +61,7 @@ void PhScriptSource::setAsset(PhRef<PhScriptResource> resource) {
 
 // Where a scripted object's script comes from, as one value.
 //
-// One property on PhObject rather than five, because every object now has this
+// One property on PhObject rather than five, because every object has this
 // whether or not it is scripted: five strings on everything would be five rows
 // in every panel, five entries in every describe, and five lines in every
 // scene file.

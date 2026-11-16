@@ -86,9 +86,9 @@ concept WeakPointer = requires {
   typename T::element_type;
 } && std::is_same_v<T, std::weak_ptr<typename T::element_type>>;
 
-// The Ph*Ref types, by name. These used to be matched by shape (element_type
-// plus get()/shared()/getId()/isValid()), which any unrelated type with the
-// same members would have matched too -- and been saved as a reference.
+// The Ph*Ref types, by name, not by shape (element_type plus
+// get()/shared()/getId()/isValid()): any unrelated type with the same members
+// would match too -- and be saved as a reference.
 template <typename T, template <typename> class Template>
 inline constexpr bool isSpecializationOf = false;
 template <typename U, template <typename> class Template>

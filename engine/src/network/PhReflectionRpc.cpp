@@ -518,8 +518,8 @@ std::vector<PhVariant> argsFromJson(const Json &params,
 }
 
 // The result, or the reason there is none. PhMethodInfo::call() keeps only the
-// value, so a method that threw or refused its arguments used to come back as
-// a successful null.
+// value, so a method that threw or refused its arguments would come back as a
+// successful null.
 Json invokeOrThrow(const PhMethodInfo &info, void *self, const Json &params) {
   std::vector<PhVariant> args;
   try {

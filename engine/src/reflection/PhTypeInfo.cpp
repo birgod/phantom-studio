@@ -53,9 +53,9 @@ struct PhTypeInfo::Impl {
   std::vector<PhBaseClassInfo> baseClasses;
   std::vector<PhConstantInfo> constants;
   PhStringMap<size_t> constantMap;
-  // Name -> position, not name -> pointer: appending to the vectors would
-  // invalidate pointers, which used to force a full map rebuild on every single
-  // add. Indices stay valid, so registration is linear instead of quadratic.
+  // Name -> position, not name -> pointer: appending to the vectors
+  // invalidates pointers, and rebuilding the map on every add makes
+  // registration quadratic. Indices stay valid.
   PhStringMap<size_t> propertyMap;
   // A method name maps to every overload declared under it, in order.
   PhStringMap<std::vector<size_t>> methodMap;

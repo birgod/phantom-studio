@@ -575,7 +575,7 @@ void PhDeckLinkOutputTarget::present(PhOutputCompositor &compositor,
     return;
 
   // Borrowed, not copied: the card's callback reads the transfer buffer
-  // directly, so the 8 MB copy this used to make on the main thread is gone.
+  // directly, so no 8 MB copy is made on the main thread.
   const auto frame = _impl->surface->downloadBorrowed(*cb);
   if (frame.isValid())
     _impl->sender.submit(frame.pixels, w, h, frame.slot);

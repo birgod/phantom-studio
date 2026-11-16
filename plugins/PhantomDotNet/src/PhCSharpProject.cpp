@@ -67,7 +67,7 @@ bool PhCSharpProject::writeProjectFile() {
   if (ec)
     return false;
 
-  // Where this file used to live. Two .csproj in one tree is worse than none:
+  // A .csproj at the build root. Two .csproj in one tree is worse than none:
   // a C# tool finding both asks which to load, or loads the stale one.
   fs::remove(fs::path(_buildRoot) / "PhantomScripts.csproj", ec);
 
@@ -87,7 +87,7 @@ bool PhCSharpProject::writeProjectFile() {
       fs::remove(entry.path(), ec);
   }
 
-  // Relative to the .csproj, which now sits at the project root: a generated
+  // Relative to the .csproj, which sits at the project root: a generated
   // file full of absolute paths is not one a teammate can check out.
   const fs::path root = fs::path(_projectRoot);
   const auto relative = [&root](const fs::path &path) {

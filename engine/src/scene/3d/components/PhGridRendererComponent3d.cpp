@@ -153,13 +153,13 @@ void PhGridRendererComponent3d::render3d(const PhRender3dContext &context) {
 
   cb.bindGraphicsPipeline(*pipeline);
 
-  // Two things put this pass' accuracy at the mercy of the far plane, and both
-  // had to go. Unlike ordinary geometry, which is transformed forwards from its
-  // own local space, the grid rebuilds a world position from the inverse
-  // view-projection -- so its error is set by the absolute magnitude of the
-  // points it reconstructs, and the far plane puts those a thousand units out.
-  // At a deep zoom one fp32 ulp there is several pixels here, and the lattice
-  // slides around as the camera orbits while the polygons beside it stay put.
+  // Two things put this pass' accuracy at the mercy of the far plane. Unlike
+  // ordinary geometry, which is transformed forwards from its own local space,
+  // the grid rebuilds a world position from the inverse view-projection -- so
+  // its error is set by the absolute magnitude of the points it reconstructs,
+  // and the far plane puts those a thousand units out. At a deep zoom one fp32
+  // ulp there is several pixels here, and the lattice slides around as the
+  // camera orbits while the polygons beside it stay put.
   //
   // First: reconstruct camera-relative. Moving the camera to the origin before
   // inverting keeps every quantity the size of what is on screen, and the world
@@ -168,11 +168,11 @@ void PhGridRendererComponent3d::render3d(const PhRender3dContext &context) {
   // by ~1e6 once the near plane closes in.
   //
   // Second -- and this is the one that actually shows -- the ray itself is
-  // rebuilt in the fragment shader. It used to be built per-vertex and
-  // interpolated, and its far end is a thousand units long: the hardware
-  // interpolator is not exact fp32, and the error it leaves on a vector that
-  // large survives being multiplied by the tiny ray parameter. Measured on the
-  // editor camera at its closest, the whole lattice sat 3 px off the world.
+  // rebuilt in the fragment shader. Built per-vertex and interpolated, its far
+  // end is a thousand units long: the hardware interpolator is not exact fp32,
+  // and the error it leaves on a vector that large survives being multiplied
+  // by the tiny ray parameter -- the whole lattice sits 3 px off the world with
+  // the editor camera at its closest.
   Eigen::Matrix4d toWorld = Eigen::Matrix4d::Identity();
   toWorld.block<3, 1>(0, 3) = cameraPosition.toEigen().cast<double>();
   const Eigen::Matrix4d vpRel =

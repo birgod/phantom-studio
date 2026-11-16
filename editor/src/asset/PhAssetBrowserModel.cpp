@@ -678,8 +678,6 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
   if (!dir.exists())
     return;
 
-  // unused after ID migration — isLoaded now uses rs->isCreated(id)
-
   const auto entries =
       dir.entryInfoList(QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot,
                         QDir::DirsFirst | QDir::Name);
@@ -1196,8 +1194,8 @@ bool PhAssetBrowserModel::createAsset(const QString &typeName,
 }
 
 // One wording for the menu entry and the file it creates: the entry that says
-// "3D Scene" makes "New 3D Scene". Scenes used to spell theirs out here as
-// well, which is how the menu came to disagree with the file it wrote.
+// "3D Scene" makes "New 3D Scene". A type spelling its own out here as well
+// lets the menu disagree with the file it writes.
 QString PhAssetBrowserModel::defaultAssetName(const QString &typeName) const {
   const QString words = displayTypeName(typeName);
   return QStringLiteral("New %1").arg(words.isEmpty() ? QStringLiteral("Asset")

@@ -632,8 +632,8 @@ bool PhScriptStubGenerator::writePython(const std::string &projectRoot) {
   const fs::path package = fs::path(pythonStubPath(projectRoot));
 
   // Start clean. A type or module that no longer exists must not keep
-  // answering completions, and an older layout left in place (the single
-  // PhantomEngine.pyi this used to write) would shadow the package.
+  // answering completions, and a single PhantomEngine.pyi beside the package
+  // would shadow it.
   std::error_code ec;
   fs::remove_all(package, ec);
   fs::remove(package.parent_path() / "PhantomEngine.pyi", ec);
