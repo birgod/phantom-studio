@@ -12,6 +12,9 @@ find_package(PCL CONFIG REQUIRED COMPONENTS common io octree filters search
     segmentation tracking)
 
 ph_add_plugin(PCL)
+# PCL's package hands its users -mcrc32, which the shared precompiled header
+# (PhPrecompiledHeaders) was not built with.
+set_target_properties(PhantomPCL PROPERTIES PH_NO_SHARED_PCH ON)
 
 # PCL's package exports a different target name depending on how it was built,
 # and older ones export none at all.

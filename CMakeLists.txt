@@ -74,8 +74,13 @@ endif()
 if(NOT DEFINED CMAKE_CXX_COMPILER_LAUNCHER)
     find_program(PH_CCACHE ccache)
     if(PH_CCACHE)
-        set(CMAKE_C_COMPILER_LAUNCHER "${PH_CCACHE}")
-        set(CMAKE_CXX_COMPILER_LAUNCHER "${PH_CCACHE}")
+        # A precompiled header is a compiler input ccache cannot hash, so it
+        # is told which of its checks to relax for one.
+        set(PH_CCACHE_LAUNCHER "${CMAKE_COMMAND}" -E env
+            "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime"
+            "${PH_CCACHE}")
+        set(CMAKE_C_COMPILER_LAUNCHER ${PH_CCACHE_LAUNCHER})
+        set(CMAKE_CXX_COMPILER_LAUNCHER ${PH_CCACHE_LAUNCHER})
     endif()
 endif()
 
@@ -132,6 +137,7 @@ include(PhInstall)
 include(PhConanInstall)
 include(PhWindowsQt)
 include(PhPlugin)
+include(PhPrecompiledHeaders)
 
 if(PH_USE_SYSTEM_QT)
     ph_detect_windows_qt(MIN_VERSION 6.9)
@@ -189,6 +195,8 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/runtime)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/studio)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/plugins)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/3rdparty)
+
+ph_precompile_headers()
 
 # The licences of everything this build links against, per component: the
 # engine, the editor and each enabled plugin, each resolved from its own

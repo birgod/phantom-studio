@@ -4,6 +4,9 @@ target_include_directories(PhantomJoltTest PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../src
 )
 
+# Jolt's -mavx2 does not match the shared precompiled header.
+set_target_properties(PhantomJoltTest PROPERTIES PH_NO_SHARED_PCH ON)
+
 target_link_libraries(PhantomJoltTest PRIVATE
     PhantomJolt
     PhEngine

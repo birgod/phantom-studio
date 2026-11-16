@@ -31,6 +31,8 @@ else()
 endif()
 
 set_target_properties(PhantomPCLTest PROPERTIES
+    # PCL's -mcrc32 does not match the shared precompiled header.
+    PH_NO_SHARED_PCH ON
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"

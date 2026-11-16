@@ -78,7 +78,7 @@ constexpr size_t kMainDeviceEvent = 2;
 
 // What the proxy is given in place of the caller's listener.
 struct FeedbackListener {
-  Slot slots[kFeedbackEvents];
+  Slot events[kFeedbackEvents];
   Slot mainDevice;
 };
 
@@ -138,11 +138,11 @@ Slot *correctedListener(Slot *implementation) {
   std::lock_guard lock(mutex);
   auto [it, inserted] = listeners.try_emplace(implementation);
   if (inserted) {
-    std::memcpy(it->second.slots, implementation, sizeof(it->second.slots));
+    std::memcpy(it->second.events, implementation, sizeof(it->second.events));
     it->second.mainDevice = implementation[kMainDeviceEvent];
-    it->second.slots[kMainDeviceEvent] = reinterpret_cast<Slot>(&onMainDevice);
+    it->second.events[kMainDeviceEvent] = reinterpret_cast<Slot>(&onMainDevice);
   }
-  return it->second.slots;
+  return it->second.events;
 }
 
 bool correctsFeedback() {
