@@ -67,10 +67,6 @@ bool PhCSharpProject::writeProjectFile() {
   if (ec)
     return false;
 
-  // A .csproj at the build root. Two .csproj in one tree is worse than none:
-  // a C# tool finding both asks which to load, or loads the stale one.
-  fs::remove(fs::path(_buildRoot) / "PhantomScripts.csproj", ec);
-
   // Staged files are a copy of what is loaded right now, and the whole
   // directory compiles. One left from a previous session -- an object that was
   // deleted, a script that became an asset -- belongs to nothing and would

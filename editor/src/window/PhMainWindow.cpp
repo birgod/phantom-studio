@@ -78,9 +78,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QInputDialog>
-#include <QJsonArray>
 #include <QJsonDocument>
-#include <QJsonObject>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
@@ -269,18 +267,6 @@ QFlexDock::DockPlacement besidePanel(const QString &panel, DockArea area,
       inWorkspace(kMainWorkspace, area, fraction);
   placement.relativeTo = panel;
   return placement;
-}
-
-// A layout whose documents dock in a workspace of their own (a "documents"
-// window inside a fixed panel) has no place for them here, and is not
-// restored.
-bool isNestedDocumentsLayout(const QByteArray &state) {
-  const QJsonArray windows =
-      QJsonDocument::fromJson(state).object().value("windows").toArray();
-  for (const QJsonValue &window : windows)
-    if (window.toObject().value("id").toString() == "documents")
-      return true;
-  return false;
 }
 
 // Bundled Tabler icon name for each fixed panel, by its id (a plugin's panel
@@ -2239,9 +2225,6 @@ void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
   _session = PhEditorSession{};
   _unopenedScenes.clear();
   loadSession(QString::fromLatin1(PhEditorSessionBackend::standardPath()));
-  std::erase_if(_session.layout.templates, [](const auto &tpl) {
-    return isNestedDocumentsLayout(QByteArray::fromStdString(tpl.state));
-  });
 
   applyProjectToUi();
   // From the default arrangement, which is what a session without a layout of
@@ -3029,10 +3012,10 @@ std::string PhMainWindow::captureLayoutState() const {
 // at its default placement: an open document it was saved without, a panel
 // that is new to it. (A panel the user closed is one it knows, and closes.)
 void PhMainWindow::applyLayoutState(const QByteArray &state) {
-  if (state.isEmpty() || !_dockManager || isNestedDocumentsLayout(state))
+  if (state.isEmpty() || !_dockManager)
     return;
-  // Refused, it is not a layout this build reads (a session from before the
-  // docking changed, say), and the arrangement stays as it is.
+  // Refused, it is not a layout this build reads, and the arrangement stays as
+  // it is.
   if (const QFlexDock::DockResult restored = _dockManager->restoreLayout(state);
       !restored)
     PH_LOG_WARN("The saved panel layout was not restored: {}",
