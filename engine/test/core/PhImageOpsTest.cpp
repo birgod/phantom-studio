@@ -2,6 +2,13 @@
 
 #include "core/PhImage.hpp"
 
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <format>
+#include <string>
+#include <utility>
+
 #include <gtest/gtest.h>
 
 TEST(PhImageOpsTest, CropExtractsRegion) {
@@ -123,4 +130,165 @@ TEST(PhImageOps, ConvertMovesEveryChannelToItsPlaceInEveryPair) {
       }
     }
   }
+}
+
+// ── The faster loops give what the plain ones gave ──────────────────────────
+// resize and blend were rewritten for speed (formats and modes chosen outside
+// the loop, columns worked out once). These are the loops they replaced, kept
+// as the definition: every pixel must come out the same.
+namespace reference {
+
+const PhPixelFormat kFormats[] = {PhPixelFormat::R8,   PhPixelFormat::RG8,
+                                  PhPixelFormat::RGB8, PhPixelFormat::RGBA8,
+                                  PhPixelFormat::BGR8, PhPixelFormat::BGRA8};
+
+PhImage noise(int width, int height, PhPixelFormat format, uint32_t seed) {
+  PhImage image(width, height, format);
+  for (size_t i = 0; i < image.totalBytes(); ++i) {
+    seed = seed * 1664525u + 1013904223u;
+    image.data()[i] = static_cast<uint8_t>(seed >> 24);
+  }
+  return image;
+}
+
+PhImage resize(const PhImage &src, int width, int height, bool bilinear) {
+  const int bpp = src.bytesPerPixel();
+  const int srcW = src.width();
+  const int srcH = src.height();
+  PhImage dst(width, height, src.format());
+  const uint8_t *sp = src.data();
+  uint8_t *dp = dst.data();
+  if (!bilinear) {
+    for (int y = 0; y < height; ++y) {
+      const int sy = std::min(srcH - 1, y * srcH / height);
+      for (int x = 0; x < width; ++x) {
+        const int sx = std::min(srcW - 1, x * srcW / width);
+        std::memcpy(dp + (static_cast<size_t>(y) * width + x) * bpp,
+                    sp + (static_cast<size_t>(sy) * srcW + sx) * bpp, bpp);
+      }
+    }
+    return dst;
+  }
+  const float scaleX = srcW > 1 ? static_cast<float>(srcW - 1) / width : 0.0f;
+  const float scaleY = srcH > 1 ? static_cast<float>(srcH - 1) / height : 0.0f;
+  for (int y = 0; y < height; ++y) {
+    const float fy = (y + 0.5f) * scaleY;
+    const int y0 = static_cast<int>(fy);
+    const int y1 = std::min(srcH - 1, y0 + 1);
+    const float wy = fy - y0;
+    for (int x = 0; x < width; ++x) {
+      const float fx = (x + 0.5f) * scaleX;
+      const int x0 = static_cast<int>(fx);
+      const int x1 = std::min(srcW - 1, x0 + 1);
+      const float wx = fx - x0;
+      uint8_t *out = dp + (static_cast<size_t>(y) * width + x) * bpp;
+      for (int c = 0; c < bpp; ++c) {
+        const float p00 = sp[(static_cast<size_t>(y0) * srcW + x0) * bpp + c];
+        const float p10 = sp[(static_cast<size_t>(y0) * srcW + x1) * bpp + c];
+        const float p01 = sp[(static_cast<size_t>(y1) * srcW + x0) * bpp + c];
+        const float p11 = sp[(static_cast<size_t>(y1) * srcW + x1) * bpp + c];
+        const float top = p00 + (p10 - p00) * wx;
+        const float bot = p01 + (p11 - p01) * wx;
+        out[c] = static_cast<uint8_t>(std::lround(top + (bot - top) * wy));
+      }
+    }
+  }
+  return dst;
+}
+
+float unit(uint8_t v) { return static_cast<float>(v) / 255.0f; }
+uint8_t byte(float v) {
+  return static_cast<uint8_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f);
+}
+
+// Both RGBA8; the result is base's size.
+PhImage blend(const PhImage &b, const PhImage &o, PhImageOps::BlendMode mode,
+              float opacity) {
+  PhImage dst(b.width(), b.height(), PhPixelFormat::RGBA8);
+  std::memcpy(dst.data(), b.data(), b.totalBytes());
+  opacity = std::clamp(opacity, 0.0f, 1.0f);
+  for (int y = 0; y < std::min(b.height(), o.height()); ++y)
+    for (int x = 0; x < std::min(b.width(), o.width()); ++x) {
+      const uint8_t *bp =
+          b.data() + (static_cast<size_t>(y) * b.width() + x) * 4;
+      const uint8_t *op =
+          o.data() + (static_cast<size_t>(y) * o.width() + x) * 4;
+      uint8_t *out = dst.data() + (static_cast<size_t>(y) * b.width() + x) * 4;
+      const float a = unit(op[3]) * opacity;
+      for (int c = 0; c < 3; ++c) {
+        const float bc = unit(bp[c]);
+        const float oc = unit(op[c]);
+        float blended = oc;
+        switch (mode) {
+        case PhImageOps::BlendMode::Add:
+          blended = std::min(1.0f, bc + oc);
+          break;
+        case PhImageOps::BlendMode::Multiply:
+          blended = bc * oc;
+          break;
+        case PhImageOps::BlendMode::Screen:
+          blended = 1.0f - (1.0f - bc) * (1.0f - oc);
+          break;
+        default:
+          break;
+        }
+        out[c] = byte(blended * a + bc * (1.0f - a));
+      }
+      out[3] = byte(a + unit(bp[3]) * (1.0f - a));
+    }
+  return dst;
+}
+
+void expectSamePixels(const PhImage &expected, const PhImage &actual,
+                      const std::string &what) {
+  ASSERT_EQ(expected.width(), actual.width()) << what;
+  ASSERT_EQ(expected.height(), actual.height()) << what;
+  ASSERT_EQ(expected.format(), actual.format()) << what;
+  for (size_t i = 0; i < expected.totalBytes(); ++i)
+    ASSERT_EQ(expected.data()[i], actual.data()[i])
+        << what << ", byte " << i << " of " << expected.totalBytes();
+}
+
+} // namespace reference
+
+TEST(PhImageOpsTest, ResizeGivesWhatThePlainLoopGave) {
+  const std::pair<int, int> sizes[] = {{1, 1}, {7, 5}, {64, 48}, {333, 211}};
+  uint32_t seed = 1;
+  for (PhPixelFormat format : reference::kFormats)
+    for (auto [w, h] : sizes)
+      for (auto [tw, th] : sizes) {
+        const PhImage src = reference::noise(w, h, format, ++seed);
+        for (bool bilinear : {true, false}) {
+          auto out =
+              PhImageOps::resize(src, tw, th,
+                                 bilinear ? PhImageOps::ResizeFilter::Bilinear
+                                          : PhImageOps::ResizeFilter::Nearest);
+          ASSERT_TRUE(out);
+          reference::expectSamePixels(
+              reference::resize(src, tw, th, bilinear), *out,
+              std::format("{} {}x{} -> {}x{} {}", phChannelCount(format), w, h,
+                          tw, th, bilinear ? "bilinear" : "nearest"));
+        }
+      }
+}
+
+TEST(PhImageOpsTest, BlendGivesWhatThePlainLoopGave) {
+  using PhImageOps::BlendMode;
+  const std::pair<int, int> overSizes[] = {{1, 1}, {97, 61}, {131, 89}};
+  uint32_t seed = 100;
+  for (BlendMode mode : {BlendMode::Normal, BlendMode::Add, BlendMode::Multiply,
+                         BlendMode::Screen})
+    for (float opacity : {0.0f, 0.37f, 1.0f, 1.5f})
+      for (auto [ow, oh] : overSizes) {
+        const PhImage base =
+            reference::noise(113, 79, PhPixelFormat::RGBA8, ++seed);
+        const PhImage over =
+            reference::noise(ow, oh, PhPixelFormat::RGBA8, ++seed);
+        auto out = PhImageOps::blend(base, over, mode, opacity);
+        ASSERT_TRUE(out);
+        reference::expectSamePixels(reference::blend(base, over, mode, opacity),
+                                    *out,
+                                    std::format("mode {} opacity {} over {}x{}",
+                                                int(mode), opacity, ow, oh));
+      }
 }

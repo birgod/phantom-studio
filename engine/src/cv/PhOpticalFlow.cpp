@@ -127,17 +127,26 @@ std::shared_ptr<PhImage> phColorizeFlow(const PhImage &flow, float maxMotion,
   const float *v = flowData(flow);
   uint8_t *dst = out->data();
   const size_t n = static_cast<size_t>(w) * h;
-  for (size_t i = 0; i < n; ++i) {
-    float dx = v[i * 2], dy = v[i * 2 + 1];
+  // std::lround for 0..255 without the library call (the largest float below
+  // a half, as GCC expands lround; the same for every float in range).
+  auto toByte = [](float value) {
+    return static_cast<uint8_t>(value * 255.0f + 0x1.fffffep-2f);
+  };
+  auto motion = [&](size_t i, float &dx, float &dy) {
+    dx = v[i * 2];
+    dy = v[i * 2 + 1];
     if (!std::isfinite(dx) || !std::isfinite(dy))
       dx = dy = 0.0f;
-    const float radius = std::sqrt(dx * dx + dy * dy) * scale;
-    if (colours == PhFlowColours::Dark) {
+  };
+  if (colours == PhFlowColours::Dark) {
+    for (size_t i = 0; i < n; ++i, dst += 3) {
+      float dx, dy;
+      motion(i, dx, dy);
       // Hue the angle (0 right, 90 down), value the speed.
       float hue = std::atan2(dy, dx) * (3.0f / std::numbers::pi_v<float>);
       if (hue < 0.0f)
         hue += 6.0f;
-      const float value = std::min(radius, 1.0f);
+      const float value = std::min(std::sqrt(dx * dx + dy * dy) * scale, 1.0f);
       const int sector = std::min(static_cast<int>(hue), 5);
       const float f = hue - static_cast<float>(sector);
       const float rising = value * f, falling = value * (1.0f - f);
@@ -148,23 +157,28 @@ std::shared_ptr<PhImage> phColorizeFlow(const PhImage &flow, float maxMotion,
                                                      {rising, 0.0f, value},
                                                      {value, 0.0f, falling}}};
       for (int c = 0; c < 3; ++c)
-        dst[i * 3 + c] =
-            static_cast<uint8_t>(std::lround(rgb[sector][c] * 255.0f));
-      continue;
+        dst[c] = toByte(rgb[sector][c]);
     }
+    return out;
+  }
+  for (size_t i = 0; i < n; ++i, dst += 3) {
+    float dx, dy;
+    motion(i, dx, dy);
+    const float radius = std::sqrt(dx * dx + dy * dy) * scale;
     // atan2(-v, -u) as the benchmark's code: right is the wheel's start.
     const float a = std::atan2(-dy, -dx) / std::numbers::pi_v<float>;
+    // Never negative, so truncating is the floor.
     const float fk = (a + 1.0f) * 0.5f * static_cast<float>(steps - 1);
-    const int k0 = static_cast<int>(std::floor(fk)) % steps;
+    const int whole = static_cast<int>(fk);
+    const int k0 = whole % steps;
     const int k1 = (k0 + 1) % steps;
-    const float f = fk - std::floor(fk);
+    const float f = fk - static_cast<float>(whole);
     for (int c = 0; c < 3; ++c) {
       float colour = (1.0f - f) * wheel[k0][c] + f * wheel[k1][c];
       // Still is white; full strength the wheel's colour; past it, darker.
       colour =
           radius <= 1.0f ? 1.0f - radius * (1.0f - colour) : colour * 0.75f;
-      dst[i * 3 + c] = static_cast<uint8_t>(
-          std::lround(std::clamp(colour, 0.0f, 1.0f) * 255.0f));
+      dst[c] = toByte(std::clamp(colour, 0.0f, 1.0f));
     }
   }
   return out;

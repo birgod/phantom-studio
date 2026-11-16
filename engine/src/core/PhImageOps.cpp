@@ -1,92 +1,18 @@
 #include "core/PhImageOps.hpp"
 
 #include "core/PhBlockCompression.hpp"
-#include "core/PhColor.hpp"
 #include "core/PhYuvConversion.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <type_traits>
+#include <vector>
 
 namespace {
 
 bool is8bit(PhPixelFormat fmt) {
   return phBytesPerChannel(fmt) == 1 && phChannelCount(fmt) >= 1;
-}
-
-// Read a pixel as RGBA bytes for the supported 8-bit formats.
-bool readRGBA(const PhImage &img, int x, int y, uint8_t out[4]) {
-  const int bpp = img.bytesPerPixel();
-  const uint8_t *p =
-      img.data() + (static_cast<size_t>(y) * img.width() + x) * bpp;
-  switch (img.format()) {
-  case PhPixelFormat::R8:
-    out[0] = out[1] = out[2] = p[0];
-    out[3] = 255;
-    return true;
-  case PhPixelFormat::RGB8:
-    out[0] = p[0];
-    out[1] = p[1];
-    out[2] = p[2];
-    out[3] = 255;
-    return true;
-  case PhPixelFormat::RGBA8:
-    out[0] = p[0];
-    out[1] = p[1];
-    out[2] = p[2];
-    out[3] = p[3];
-    return true;
-  case PhPixelFormat::BGR8:
-    out[0] = p[2];
-    out[1] = p[1];
-    out[2] = p[0];
-    out[3] = 255;
-    return true;
-  case PhPixelFormat::BGRA8:
-    out[0] = p[2];
-    out[1] = p[1];
-    out[2] = p[0];
-    out[3] = p[3];
-    return true;
-  default:
-    return false;
-  }
-}
-
-void writeRGBA(PhImage &img, int x, int y, const uint8_t rgba[4]) {
-  const int bpp = img.bytesPerPixel();
-  uint8_t *p = img.data() + (static_cast<size_t>(y) * img.width() + x) * bpp;
-  switch (img.format()) {
-  case PhPixelFormat::R8:
-    p[0] = static_cast<uint8_t>(
-        (rgba[0] * 299 + rgba[1] * 587 + rgba[2] * 114) / 1000);
-    break;
-  case PhPixelFormat::RGB8:
-    p[0] = rgba[0];
-    p[1] = rgba[1];
-    p[2] = rgba[2];
-    break;
-  case PhPixelFormat::RGBA8:
-    p[0] = rgba[0];
-    p[1] = rgba[1];
-    p[2] = rgba[2];
-    p[3] = rgba[3];
-    break;
-  case PhPixelFormat::BGR8:
-    p[0] = rgba[2];
-    p[1] = rgba[1];
-    p[2] = rgba[0];
-    break;
-  case PhPixelFormat::BGRA8:
-    p[0] = rgba[2];
-    p[1] = rgba[1];
-    p[2] = rgba[0];
-    p[3] = rgba[3];
-    break;
-  default:
-    break;
-  }
 }
 
 // Where an 8-bit format keeps red, green, blue and alpha (-1: none); grey
@@ -114,8 +40,7 @@ constexpr Layout layoutOf(PhPixelFormat format) {
 }
 
 // Every pixel from one 8-bit format to another, the formats known while
-// compiling: the same as readRGBA then writeRGBA, without asking each pixel
-// what it is (a 720p frame took 24 ms so).
+// compiling rather than asked of each pixel (a 720p frame took 24 ms so).
 template <PhPixelFormat From, PhPixelFormat To>
 void convertPixels(const uint8_t *src, uint8_t *dst, size_t count) {
   constexpr Layout s = layoutOf(From), d = layoutOf(To);
@@ -168,17 +93,143 @@ template <typename Fn> bool withFormat(PhPixelFormat format, Fn &&fn) {
   }
 }
 
-float applyBlend(PhImageOps::BlendMode mode, float base, float over) {
-  switch (mode) {
-  case PhImageOps::BlendMode::Add:
-    return std::min(1.0f, base + over);
-  case PhImageOps::BlendMode::Multiply:
-    return base * over;
-  case PhImageOps::BlendMode::Screen:
-    return 1.0f - (1.0f - base) * (1.0f - over);
-  case PhImageOps::BlendMode::Normal:
+// What std::lround gives for a value 0..256, without the library call that
+// keeps a loop from being vectorised: the largest float below a half, added
+// before truncating, is what GCC itself expands lround to (checked against
+// lround for every float below 256).
+inline uint8_t roundToByte(float value) {
+  return static_cast<uint8_t>(value + 0x1.fffffep-2f);
+}
+
+inline float unitOf(uint8_t value) {
+  return static_cast<float>(value) / 255.0f;
+}
+inline uint8_t byteOf(float value) {
+  return static_cast<uint8_t>(std::clamp(value, 0.0f, 1.0f) * 255.0f + 0.5f);
+}
+
+// Bilinear rows of a BPP-byte format: each column's two source pixels and
+// weight worked out once, not once a pixel and channel.
+struct Column {
+  size_t left, right;
+  float weight;
+};
+
+template <int BPP>
+void resizeBilinear(const uint8_t *src, int srcW, int srcH, uint8_t *dst,
+                    int width, int height) {
+  const float scaleX = srcW > 1 ? static_cast<float>(srcW - 1) / width : 0.0f;
+  const float scaleY = srcH > 1 ? static_cast<float>(srcH - 1) / height : 0.0f;
+  std::vector<Column> columns(width);
+  for (int x = 0; x < width; ++x) {
+    const float fx = (x + 0.5f) * scaleX;
+    const int x0 = static_cast<int>(fx);
+    const int x1 = std::min(srcW - 1, x0 + 1);
+    columns[x] = {static_cast<size_t>(x0) * BPP, static_cast<size_t>(x1) * BPP,
+                  fx - x0};
+  }
+  const size_t rowBytes = static_cast<size_t>(srcW) * BPP;
+  for (int y = 0; y < height; ++y) {
+    const float fy = (y + 0.5f) * scaleY;
+    const int y0 = static_cast<int>(fy);
+    const int y1 = std::min(srcH - 1, y0 + 1);
+    const float wy = fy - y0;
+    const uint8_t *top = src + y0 * rowBytes;
+    const uint8_t *bottom = src + y1 * rowBytes;
+    uint8_t *out = dst + static_cast<size_t>(y) * width * BPP;
+    for (int x = 0; x < width; ++x, out += BPP) {
+      const Column &column = columns[x];
+      for (int c = 0; c < BPP; ++c) {
+        const float p00 = top[column.left + c];
+        const float p10 = top[column.right + c];
+        const float p01 = bottom[column.left + c];
+        const float p11 = bottom[column.right + c];
+        const float upper = p00 + (p10 - p00) * column.weight;
+        const float lower = p01 + (p11 - p01) * column.weight;
+        out[c] = roundToByte(upper + (lower - upper) * wy);
+      }
+    }
+  }
+}
+
+template <int BPP>
+void resizeNearest(const uint8_t *src, int srcW, int srcH, uint8_t *dst,
+                   int width, int height) {
+  std::vector<size_t> columns(width);
+  for (int x = 0; x < width; ++x)
+    columns[x] =
+        static_cast<size_t>(std::min(srcW - 1, x * srcW / width)) * BPP;
+  for (int y = 0; y < height; ++y) {
+    const int sy = std::min(srcH - 1, y * srcH / height);
+    const uint8_t *row = src + static_cast<size_t>(sy) * srcW * BPP;
+    uint8_t *out = dst + static_cast<size_t>(y) * width * BPP;
+    for (int x = 0; x < width; ++x, out += BPP)
+      std::memcpy(out, row + columns[x], BPP);
+  }
+}
+
+// Calls `fn` with the bytes a pixel as a compile-time constant (1 to 16, every
+// format's); false for anything else.
+template <typename Fn> bool withPixelBytes(int bytes, Fn &&fn) {
+  switch (bytes) {
+  case 1:
+    fn(std::integral_constant<int, 1>{});
+    return true;
+  case 2:
+    fn(std::integral_constant<int, 2>{});
+    return true;
+  case 3:
+    fn(std::integral_constant<int, 3>{});
+    return true;
+  case 4:
+    fn(std::integral_constant<int, 4>{});
+    return true;
+  case 6:
+    fn(std::integral_constant<int, 6>{});
+    return true;
+  case 8:
+    fn(std::integral_constant<int, 8>{});
+    return true;
+  case 12:
+    fn(std::integral_constant<int, 12>{});
+    return true;
+  case 16:
+    fn(std::integral_constant<int, 16>{});
+    return true;
   default:
+    return false;
+  }
+}
+
+template <PhImageOps::BlendMode Mode>
+float blendChannel(float base, float over) {
+  if constexpr (Mode == PhImageOps::BlendMode::Add)
+    return std::min(1.0f, base + over);
+  else if constexpr (Mode == PhImageOps::BlendMode::Multiply)
+    return base * over;
+  else if constexpr (Mode == PhImageOps::BlendMode::Screen)
+    return 1.0f - (1.0f - base) * (1.0f - over);
+  else
     return over;
+}
+
+// `over` onto the RGBA8 rows of `dst` (which hold base already), where the two
+// overlap: the mode chosen once, not once a channel.
+template <PhImageOps::BlendMode Mode>
+void blendRows(uint8_t *dst, int dstW, const uint8_t *over, int overW,
+               int width, int height, float opacity) {
+  for (int y = 0; y < height; ++y) {
+    uint8_t *d = dst + static_cast<size_t>(y) * dstW * 4;
+    const uint8_t *o = over + static_cast<size_t>(y) * overW * 4;
+    for (int x = 0; x < width; ++x, d += 4, o += 4) {
+      const float a = unitOf(o[3]) * opacity;
+      for (int c = 0; c < 3; ++c) {
+        const float bc = unitOf(d[c]);
+        d[c] =
+            byteOf(blendChannel<Mode>(bc, unitOf(o[c])) * a + bc * (1.0f - a));
+      }
+      d[3] = byteOf(a + unitOf(d[3]) * (1.0f - a));
+    }
   }
 }
 
@@ -199,50 +250,16 @@ std::shared_ptr<PhImage> resize(const PhImage &src, int width, int height,
   if (!dst->isValid())
     return nullptr;
 
-  const uint8_t *sp = src.data();
-  uint8_t *dp = dst->data();
-
   const bool bilinear =
       filter == ResizeFilter::Bilinear && phBytesPerChannel(fmt) == 1;
-
-  if (!bilinear) {
-    for (int y = 0; y < height; ++y) {
-      const int sy = std::min(srcH - 1, y * srcH / height);
-      for (int x = 0; x < width; ++x) {
-        const int sx = std::min(srcW - 1, x * srcW / width);
-        std::memcpy(dp + (static_cast<size_t>(y) * width + x) * bpp,
-                    sp + (static_cast<size_t>(sy) * srcW + sx) * bpp, bpp);
-      }
-    }
-    return dst;
-  }
-
-  const float scaleX = srcW > 1 ? static_cast<float>(srcW - 1) / (width) : 0.0f;
-  const float scaleY =
-      srcH > 1 ? static_cast<float>(srcH - 1) / (height) : 0.0f;
-  for (int y = 0; y < height; ++y) {
-    const float fy = (y + 0.5f) * scaleY;
-    const int y0 = static_cast<int>(fy);
-    const int y1 = std::min(srcH - 1, y0 + 1);
-    const float wy = fy - y0;
-    for (int x = 0; x < width; ++x) {
-      const float fx = (x + 0.5f) * scaleX;
-      const int x0 = static_cast<int>(fx);
-      const int x1 = std::min(srcW - 1, x0 + 1);
-      const float wx = fx - x0;
-      uint8_t *out = dp + (static_cast<size_t>(y) * width + x) * bpp;
-      for (int c = 0; c < bpp; ++c) {
-        const float p00 = sp[(static_cast<size_t>(y0) * srcW + x0) * bpp + c];
-        const float p10 = sp[(static_cast<size_t>(y0) * srcW + x1) * bpp + c];
-        const float p01 = sp[(static_cast<size_t>(y1) * srcW + x0) * bpp + c];
-        const float p11 = sp[(static_cast<size_t>(y1) * srcW + x1) * bpp + c];
-        const float top = p00 + (p10 - p00) * wx;
-        const float bot = p01 + (p11 - p01) * wx;
-        out[c] = static_cast<uint8_t>(std::lround(top + (bot - top) * wy));
-      }
-    }
-  }
-  return dst;
+  const bool resized = withPixelBytes(bpp, [&](auto bytes) {
+    constexpr int BPP = decltype(bytes)::value;
+    if (bilinear)
+      resizeBilinear<BPP>(src.data(), srcW, srcH, dst->data(), width, height);
+    else
+      resizeNearest<BPP>(src.data(), srcW, srcH, dst->data(), width, height);
+  });
+  return resized ? dst : nullptr;
 }
 
 std::shared_ptr<PhImage> crop(const PhImage &src, int x, int y, int width,
@@ -337,26 +354,26 @@ std::shared_ptr<PhImage> blend(const PhImage &base, const PhImage &over,
   std::memcpy(dst->data(), b.data(), b.totalBytes());
 
   opacity = std::clamp(opacity, 0.0f, 1.0f);
-  const int ow = o.width();
-  const int oh = o.height();
-  uint8_t bp[4];
-  uint8_t op[4];
-  for (int y = 0; y < std::min(h, oh); ++y)
-    for (int x = 0; x < std::min(w, ow); ++x) {
-      readRGBA(b, x, y, bp);
-      readRGBA(o, x, y, op);
-      const float a = PhColor::byteToFloat(op[3]) * opacity;
-      uint8_t out[4];
-      for (int c = 0; c < 3; ++c) {
-        const float bc = PhColor::byteToFloat(bp[c]);
-        const float oc = PhColor::byteToFloat(op[c]);
-        const float blended = applyBlend(mode, bc, oc);
-        out[c] = PhColor::floatToByte(blended * a + bc * (1.0f - a));
-      }
-      const float ba = PhColor::byteToFloat(bp[3]);
-      out[3] = PhColor::floatToByte(a + ba * (1.0f - a));
-      writeRGBA(*dst, x, y, out);
-    }
+  const int width = std::min(w, o.width());
+  const int height = std::min(h, o.height());
+  auto run = [&](auto rows) {
+    rows(dst->data(), w, o.data(), o.width(), width, height, opacity);
+  };
+  switch (mode) {
+  case BlendMode::Add:
+    run(blendRows<BlendMode::Add>);
+    break;
+  case BlendMode::Multiply:
+    run(blendRows<BlendMode::Multiply>);
+    break;
+  case BlendMode::Screen:
+    run(blendRows<BlendMode::Screen>);
+    break;
+  case BlendMode::Normal:
+  default:
+    run(blendRows<BlendMode::Normal>);
+    break;
+  }
   return dst;
 }
 
