@@ -397,3 +397,31 @@ TEST(PhSubsystemTool, ACallThatOnlyReadsNeedsNoApproval) {
   EXPECT_FALSE(reads(
       {{"object", resource->getId()}, {"method", "prepareGpuResources"}}));
 }
+
+// The engine itself is named as a service is, and answers what only it knows:
+// the project it runs and what it was started with. What it keeps for itself
+// -- its lifecycle -- stays out of reach.
+TEST(PhSubsystemTool, TheEngineIsNamedAsItsServicesAre) {
+  SubsystemToolFixture f;
+
+  const Json config = f.catalog.call(
+      "object_call", {{"subsystem", "Engine"}, {"method", "getConfig"}});
+  ASSERT_TRUE(config.is_object()) << config.dump();
+  EXPECT_TRUE(config.contains("gpu")) << config.dump();
+  EXPECT_TRUE(config.contains("display")) << config.dump();
+
+  EXPECT_TRUE(f.catalog
+                  .call("object_call",
+                        {{"subsystem", "Engine"}, {"method", "getProjectName"}})
+                  .is_string());
+
+  EXPECT_THROW(f.catalog.call("object_call", {{"subsystem", "Engine"},
+                                              {"method", "finalize"}}),
+               std::runtime_error);
+  const Json description =
+      f.catalog.call("object_describe", {{"subsystem", "Engine"}});
+  EXPECT_EQ(description.dump().find("\"finalize\""), std::string::npos)
+      << description.dump();
+  EXPECT_NE(description.dump().find("\"getConfig\""), std::string::npos)
+      << description.dump();
+}

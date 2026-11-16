@@ -613,11 +613,26 @@ PH_REGISTRATION {
       .method("update", &PhEngine::update)
       .meta(PhMeta::Internal, true)
       .method("isInitialized", &PhEngine::isInitialized)
+      .meta(PhMeta::ReadOnly, true)
+      .method("getProjectName", &PhEngine::getProjectName)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "The name the open project declares; empty when none is open.")
+      .method("getProjectRoot", &PhEngine::getProjectRoot)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "The folder of the open project (where phantom.toml is); empty "
+            "when none is open.")
       .method("getSubsystemTypeNames", &PhEngine::getSubsystemTypeNames)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "The subsystems running, by name: the engine's own and those "
+            "plugins brought.")
       .method("getSubsystem",
               static_cast<PhVariant (PhEngine::*)(const std::string &) const>(
                   &PhEngine::getSubsystem))
       .params({"typeName"})
+      .meta(PhMeta::ReadOnly, true)
       // What it hands back is the subsystem the name picks out. The signature
       // can only say PhVariant, so without this a script author gets no
       // completion on the result and no idea which names are valid.

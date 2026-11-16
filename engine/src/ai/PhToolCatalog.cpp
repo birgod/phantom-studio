@@ -415,7 +415,9 @@ void PhToolCatalog::installReflectionTools() {
        "live object, or an asset, opened on demand), { subsystem: <name> } (an "
        "engine service such as SceneServer, AssetServer, PluginServer, "
        "PhysicsServer or CommandServer; engine_list_types { base: "
-       "\"Subsystem\" } lists them) or { settings: <section> } (one settings "
+       "\"Subsystem\" } lists them -- or \"Engine\" itself: the project it "
+       "runs and what it was started with) or { settings: <section> } (one "
+       "settings "
        "section; SettingsServer.sections() lists them). Start here to find the "
        "methods that answer a question about the engine.",
        targetSchema({}),
@@ -517,7 +519,8 @@ void PhToolCatalog::installReflectionTools() {
   add({"object_call",
        "Call a reflected method: on { object: <id> } (a live object, or an "
        "asset, opened on demand), on { subsystem: <name> } (an engine service: "
-       "e.g. SceneServer.getSceneInfos, AssetServer.allAssets, PluginServer."
+       "e.g. Engine.getConfig, SceneServer.getSceneInfos, "
+       "AssetServer.allAssets, PluginServer."
        "plugins, PhysicsServer.getProviders, CommandServer.undo, "
        "ScriptingServer.runString to write and run Python, SceneServer.capture "
        "to see a scene, PreviewServer.thumbnail to see an asset), or a static "

@@ -155,6 +155,27 @@ struct Target {
   PhTypeInfo *settings = nullptr; // set when the target is a settings section
 };
 
+// What { subsystem: <name> } names: a subsystem the engine runs, or else a
+// reflected singleton by its type name -- the engine itself, "Engine". One
+// way to name a service, whichever it is, so a caller learns nothing new.
+struct Service {
+  void *instance = nullptr;
+  PhTypeInfo *type = nullptr;
+};
+
+Service findService(const std::string &name) {
+  const PhVariant subsystem = PhEngine::getInstance().getSubsystem(name);
+  if (subsystem.isValid())
+    return {subsystem.getRawPtr(),
+            PhTypeRegistry::getType(&subsystem.getTypeInfo())};
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName(name);
+  if (!type || !type->isSingleton())
+    return {};
+  const PhVariant instance = type->getInstance();
+  void *held = instance.isValid() ? heldPointer(instance) : nullptr;
+  return held ? Service{held, type} : Service{};
+}
+
 // { object: <id> }, { subsystem: <type name> } or { settings: <section> }.
 Target resolveTarget(const Json &params) {
   if (params.contains("settings")) {
@@ -173,19 +194,20 @@ Target resolveTarget(const Json &params) {
   }
   if (params.contains("subsystem")) {
     const std::string name = params.at("subsystem").get<std::string>();
-    PhEngine &engine = PhEngine::getInstance();
-    PhVariant subsystem = engine.getSubsystem(name);
-    if (!subsystem.isValid()) {
+    const Service service = findService(name);
+    if (!service.instance) {
       // Say what there is: the names are the thing a caller cannot guess.
       std::string running;
-      for (const auto &each : engine.getSubsystemTypeNames())
+      for (PhTypeInfo *type : PhTypeRegistry::getAllTypes())
+        if (type && type->isSingleton())
+          running += (running.empty() ? "" : ", ") + type->getName();
+      for (const auto &each : PhEngine::getInstance().getSubsystemTypeNames())
         running += (running.empty() ? "" : ", ") + each;
       throw Error{PhJsonRpcPeer::kInvalidParams,
                   "no subsystem named " + name + " (running: " + running + ")",
                   {}};
     }
-    return {subsystem.getRawPtr(),
-            PhTypeRegistry::getType(&subsystem.getTypeInfo()), nullptr};
+    return {service.instance, service.type, nullptr};
   }
   if (!params.contains("object"))
     throw Error{
@@ -1061,10 +1083,7 @@ bool PhReflectionRpc::isReadOnlyCall(const Json &params) {
   // asset, and it runs on whatever thread the agent's loop is on.
   PhTypeInfo *type = nullptr;
   if (params.contains("subsystem") && params["subsystem"].is_string()) {
-    const PhVariant subsystem = PhEngine::getInstance().getSubsystem(
-        params["subsystem"].get<std::string>());
-    if (subsystem.isValid())
-      type = PhTypeRegistry::getType(&subsystem.getTypeInfo());
+    type = findService(params["subsystem"].get<std::string>()).type;
   } else if (params.contains("object") && params["object"].is_string()) {
     const std::string id = params["object"].get<std::string>();
     if (PhObject *object = PhObjectRegistry::resolve(id))
