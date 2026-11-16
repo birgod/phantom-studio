@@ -224,7 +224,7 @@ TEST(PhDropServerTest, SceneCompositeDropBuildsALayer) {
   auto &engine = PhEngine::getInstance();
   if (!engine.initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
-  auto *rs = engine.getSubsystem<PhResourceServer>();
+  auto *rs = engine.findSubsystem<PhResourceServer>();
   ASSERT_NE(rs, nullptr);
 
   PhDropServer drops;
@@ -306,8 +306,8 @@ TEST(PhDropServerTest, AFragmentResolvesToThePublishedSubresource) {
   const fs::path assetPath = dir / "cube.asset";
   ASSERT_TRUE(owner.save(PhFilePath::toUtf8(assetPath)));
 
-  auto *as = engine.getSubsystem<PhAssetServer>();
-  auto *rs = engine.getSubsystem<PhResourceServer>();
+  auto *as = engine.findSubsystem<PhAssetServer>();
+  auto *rs = engine.findSubsystem<PhResourceServer>();
   ASSERT_TRUE(as && rs);
   ASSERT_TRUE(as->loadAsset(PhFilePath::toUtf8(assetPath)));
   ASSERT_NE(as->openAssetById(owner.id), nullptr);

@@ -494,25 +494,25 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
 
   _assetModel = new PhAssetBrowserModel(this);
   _assetTreeModel = new PhAssetTreeModel(_assetModel, this);
-  auto &engine = PhEngine::getInstance();
-  _assetModel->setResourceServer(engine.getSubsystem<PhResourceServer>());
-  _assetModel->setAssetServer(engine.getSubsystem<PhAssetServer>());
-  _assetModel->setPreviewServer(engine.getSubsystem<PhPreviewServer>());
-  _outlinerModel->setSceneServer(engine.getSubsystem<PhSceneServer>());
-  _outlinerModel->setAssetServer(engine.getSubsystem<PhAssetServer>());
-  _outlinerModel->setResourceServer(engine.getSubsystem<PhResourceServer>());
-  _outlinerModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
-  _propertyModel->setAssetServer(engine.getSubsystem<PhAssetServer>());
-  _propertyModel->setResourceServer(engine.getSubsystem<PhResourceServer>());
-  _propertyModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
-  _historyModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
+  auto &engine = PhEditor::engine();
+  _assetModel->setResourceServer(engine.findSubsystem<PhResourceServer>());
+  _assetModel->setAssetServer(engine.findSubsystem<PhAssetServer>());
+  _assetModel->setPreviewServer(engine.findSubsystem<PhPreviewServer>());
+  _outlinerModel->setSceneServer(engine.findSubsystem<PhSceneServer>());
+  _outlinerModel->setAssetServer(engine.findSubsystem<PhAssetServer>());
+  _outlinerModel->setResourceServer(engine.findSubsystem<PhResourceServer>());
+  _outlinerModel->setCommandServer(engine.findSubsystem<PhCommandServer>());
+  _propertyModel->setAssetServer(engine.findSubsystem<PhAssetServer>());
+  _propertyModel->setResourceServer(engine.findSubsystem<PhResourceServer>());
+  _propertyModel->setCommandServer(engine.findSubsystem<PhCommandServer>());
+  _historyModel->setCommandServer(engine.findSubsystem<PhCommandServer>());
   const QString projectRoot = QString::fromStdString(engine.getProjectRoot());
   if (!projectRoot.isEmpty()) {
     _assetModel->setRootPath(QDir(projectRoot).filePath("assets"));
   }
   connect(_assetModel, &PhAssetBrowserModel::sceneAssetActivated, this,
           &PhMainWindow::openSceneAsset);
-  if (auto *ss = engine.getSubsystem<PhSceneServer>())
+  if (auto *ss = engine.findSubsystem<PhSceneServer>())
     _sceneOpenedCallback = ss->addOpenedCallback(
         [self = QPointer<PhMainWindow>(this)](const std::string &assetPath,
                                               const std::string &) {
@@ -531,7 +531,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // scene on its tab, an asset in the browser, anything in the title.
   // A scene played or stopped by anyone -- a script, a remote tool -- shows as
   // it is, not as the editor's own buttons last left it.
-  if (auto *ss = engine.getSubsystem<PhSceneServer>())
+  if (auto *ss = engine.findSubsystem<PhSceneServer>())
     _sceneStateCallback = ss->addStateCallback(
         [self = QPointer<PhMainWindow>(this)](
             const std::string &, const std::string &, PhScene::SceneState) {
@@ -547,7 +547,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
               },
               Qt::QueuedConnection);
         });
-  if (auto *ss = engine.getSubsystem<PhSceneServer>())
+  if (auto *ss = engine.findSubsystem<PhSceneServer>())
     _sceneModifiedCallback = ss->addModifiedCallback(
         [self = QPointer<PhMainWindow>(this)](
             const std::string &assetPath, const std::string &, bool modified) {
@@ -562,7 +562,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
               },
               Qt::QueuedConnection);
         });
-  if (auto *as = engine.getSubsystem<PhAssetServer>()) {
+  if (auto *as = engine.findSubsystem<PhAssetServer>()) {
     _assetModifiedCallback = as->addModifiedCallback(
         [this](const std::string &assetPath, bool modified) {
           // On this thread: the engine's update is driven from here.
@@ -616,7 +616,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // reflects the result itself, so this is the only place that fans selection
   // out to the Inspector — adding a new scene type needs no change here.
   _timelineModel = new PhTimelineModel(this);
-  _timelineModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
+  _timelineModel->setCommandServer(engine.findSubsystem<PhCommandServer>());
 
   _selection = new PhSelectionModel(this);
   _outlinerModel->setSelectionModel(_selection);
@@ -664,12 +664,12 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // Undo/Redo shortcuts
   auto *undoShortcut = new QShortcut(QKeySequence::Undo, this);
   connect(undoShortcut, &QShortcut::activated, this, [&engine]() {
-    if (auto *cs = engine.getSubsystem<PhCommandServer>())
+    if (auto *cs = engine.findSubsystem<PhCommandServer>())
       cs->undo();
   });
   auto *redoShortcut = new QShortcut(QKeySequence::Redo, this);
   connect(redoShortcut, &QShortcut::activated, this, [&engine]() {
-    if (auto *cs = engine.getSubsystem<PhCommandServer>())
+    if (auto *cs = engine.findSubsystem<PhCommandServer>())
       cs->redo();
   });
 
@@ -864,7 +864,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
 
   // Host the MCP server so external AI tools can drive the editor: as the
   // settings say (they apply again when edited), calls on the engine's thread.
-  if (auto *mcp = PhEngine::getInstance().getSubsystem<PhMcpServer>())
+  if (auto *mcp = PhEditor::engine().findSubsystem<PhMcpServer>())
     mcp->serveFor(PhMcpHost::Editor);
 
   // PhEditor attaches this window as host after construction, once the dock
@@ -909,19 +909,19 @@ void PhMainWindow::realizePanel(const PhPanelDescriptor &desc) {
 }
 
 PhMainWindow::~PhMainWindow() {
-  if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>()) {
+  if (auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>()) {
     ss->removeOpenedCallback(_sceneOpenedCallback);
     ss->removeModifiedCallback(_sceneModifiedCallback);
     ss->removeStateCallback(_sceneStateCallback);
   }
-  if (auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>()) {
+  if (auto *as = PhEditor::engine().findSubsystem<PhAssetServer>()) {
     as->removeModifiedCallback(_assetModifiedCallback);
     as->removeChangedCallback(_assetChangedCallback);
   }
 
   // Stop the MCP server first so no HTTP worker is blocked waiting on the GUI
   // thread while we tear the window down.
-  if (auto *mcp = PhEngine::getInstance().getSubsystem<PhMcpServer>())
+  if (auto *mcp = PhEditor::engine().findSubsystem<PhMcpServer>())
     mcp->stop();
 
   // Nothing the teardown does to the panels is an arrangement to keep.
@@ -1033,7 +1033,7 @@ void PhMainWindow::activateSceneForId(const std::string &sceneId) {
 }
 
 std::string PhMainWindow::sceneIdForPath(const QString &assetPath) const {
-  if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>()) {
+  if (auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>()) {
     std::string sceneId = ss->getSceneId(assetPath.toStdString());
     if (!sceneId.empty())
       return sceneId;
@@ -1045,7 +1045,7 @@ std::string PhMainWindow::sceneIdForPath(const QString &assetPath) const {
 
 std::shared_ptr<PhSceneRuntime>
 PhMainWindow::runtimeForPath(const QString &assetPath) const {
-  if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>())
+  if (auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>())
     return ss->getRuntimeForSceneId(sceneIdForPath(assetPath));
   return nullptr;
 }
@@ -1073,7 +1073,7 @@ void PhMainWindow::openAssetEditor(const QString &assetPath,
   // Python server does not degrade into "no completion" -- it reports every
   // line as an error, starting with `using`. Anything else keeps the engine's
   // own completion, which is language-agnostic.
-  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
   const QString documentLanguage =
       scripting ? QString::fromStdString(
                       scripting->getLanguageForPath(assetPath.toStdString()))
@@ -1196,9 +1196,9 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     return;
   }
 
-  auto &engine = PhEngine::getInstance();
-  auto *as = engine.getSubsystem<PhAssetServer>();
-  auto *ss = engine.getSubsystem<PhSceneServer>();
+  auto &engine = PhEditor::engine();
+  auto *as = engine.findSubsystem<PhAssetServer>();
+  auto *ss = engine.findSubsystem<PhSceneServer>();
   if (!as || !ss)
     return;
 
@@ -1363,7 +1363,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     qw->setFocusPolicy(Qt::StrongFocus);
 
     auto *graphModel = new PhGraphModel(qw);
-    graphModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
+    graphModel->setCommandServer(engine.findSubsystem<PhCommandServer>());
     graphModel->setSceneId(sceneId);
     graphModel->setSelectionModel(_selection);
     // A script node written from the graph's own menu is a new asset, and the
@@ -1519,9 +1519,9 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
   // Source-backed resources cache the asset's file name as their object name
   // (shown in reference fields / search). The asset id is stable across a
   // rename, so re-sync the loaded resource's name and refresh the Inspector.
-  auto &engine = PhEngine::getInstance();
-  auto *as = engine.getSubsystem<PhAssetServer>();
-  auto *rs = engine.getSubsystem<PhResourceServer>();
+  auto &engine = PhEditor::engine();
+  auto *as = engine.findSubsystem<PhAssetServer>();
+  auto *rs = engine.findSubsystem<PhResourceServer>();
   if (as && rs)
     if (const PhAsset *asset = as->getByPath(newPath.toStdString()))
       if (auto res = rs->getById(asset->id))
@@ -1536,7 +1536,7 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
   const QString newSceneName = QFileInfo(newPath).completeBaseName();
 
   // The scene follows its file: new path, new name.
-  if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>())
+  if (auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>())
     ss->renameScene(oldPath.toStdString(), newPath.toStdString());
 
   // The tab follows; its id is the asset's, which a rename leaves alone.
@@ -1591,7 +1591,7 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
 }
 
 void PhMainWindow::closeSceneByPath(const QString &assetPath) {
-  auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>();
 
   if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end()) {
     const std::string closingSceneId = sceneIdForPath(assetPath);
@@ -1745,7 +1745,7 @@ void PhMainWindow::clearAllScenes() {
   // projects doesn't overwrite the outgoing project's session.
   _suspendScenePersist = true;
 
-  auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>();
   const auto forget = QFlexDock::DockManager::PlacementMemory::Forget;
 
   // Move entries out first: unregistering a panel reports it closed, which
@@ -2004,14 +2004,14 @@ bool PhMainWindow::saveProject() {
     return !_phantomTomlPath.isEmpty();
   }
 
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEditor::engine();
   const bool ok = engine.save(_phantomTomlPath.toStdString());
 
-  auto *as = engine.getSubsystem<PhAssetServer>();
+  auto *as = engine.findSubsystem<PhAssetServer>();
   if (as)
     as->saveAssets();
   QStringList failedScenes;
-  if (auto *ss = engine.getSubsystem<PhSceneServer>())
+  if (auto *ss = engine.findSubsystem<PhSceneServer>())
     for (const auto &[assetPath, entry] : _sceneEntries)
       if (!ss->saveSceneAsset(assetPath.toStdString()))
         failedScenes << QFileInfo(assetPath).completeBaseName();
@@ -2090,9 +2090,9 @@ void PhMainWindow::exportProject() {
     return;
 
   // An export reads the project as saved.
-  auto &engine = PhEngine::getInstance();
-  auto *scenes = engine.getSubsystem<PhSceneServer>();
-  auto *assets = engine.getSubsystem<PhAssetServer>();
+  auto &engine = PhEditor::engine();
+  auto *scenes = engine.findSubsystem<PhSceneServer>();
+  auto *assets = engine.findSubsystem<PhAssetServer>();
   if ((scenes && !scenes->getModifiedScenes().empty()) ||
       (assets && !assets->getModifiedAssets().empty())) {
     const auto answer = QMessageBox::question(
@@ -2167,7 +2167,7 @@ void PhMainWindow::saveProjectAs() {
 
   _phantomTomlPath = dir.filePath("phantom.toml");
 
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEditor::engine();
   engine.load(_phantomTomlPath.toStdString());
 
   saveSession(QString::fromLatin1(PhEditorSessionBackend::standardPath()));
@@ -2199,7 +2199,7 @@ void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
   // engine switches roots — project:// would already resolve into the new one.
   persistOpenScenes();
 
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEditor::engine();
   if (!engine.load(phantomTomlPath.toStdString())) {
     // The editor was waiting on this project to say how to come up; it has
     // nothing to say, and the failure needs a window to be read in.
@@ -2317,19 +2317,19 @@ void PhMainWindow::drawAtShownSize() {
 }
 
 void PhMainWindow::applyProjectToUi() {
-  auto &engine = PhEngine::getInstance();
-  _assetModel->setResourceServer(engine.getSubsystem<PhResourceServer>());
-  _assetModel->setAssetServer(engine.getSubsystem<PhAssetServer>());
-  _assetModel->setPreviewServer(engine.getSubsystem<PhPreviewServer>());
-  _outlinerModel->setSceneServer(engine.getSubsystem<PhSceneServer>());
-  _outlinerModel->setAssetServer(engine.getSubsystem<PhAssetServer>());
-  _outlinerModel->setResourceServer(engine.getSubsystem<PhResourceServer>());
-  _outlinerModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
+  auto &engine = PhEditor::engine();
+  _assetModel->setResourceServer(engine.findSubsystem<PhResourceServer>());
+  _assetModel->setAssetServer(engine.findSubsystem<PhAssetServer>());
+  _assetModel->setPreviewServer(engine.findSubsystem<PhPreviewServer>());
+  _outlinerModel->setSceneServer(engine.findSubsystem<PhSceneServer>());
+  _outlinerModel->setAssetServer(engine.findSubsystem<PhAssetServer>());
+  _outlinerModel->setResourceServer(engine.findSubsystem<PhResourceServer>());
+  _outlinerModel->setCommandServer(engine.findSubsystem<PhCommandServer>());
   _outlinerModel->refresh();
-  _propertyModel->setAssetServer(engine.getSubsystem<PhAssetServer>());
-  _propertyModel->setResourceServer(engine.getSubsystem<PhResourceServer>());
-  _propertyModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
-  _historyModel->setCommandServer(engine.getSubsystem<PhCommandServer>());
+  _propertyModel->setAssetServer(engine.findSubsystem<PhAssetServer>());
+  _propertyModel->setResourceServer(engine.findSubsystem<PhResourceServer>());
+  _propertyModel->setCommandServer(engine.findSubsystem<PhCommandServer>());
+  _historyModel->setCommandServer(engine.findSubsystem<PhCommandServer>());
 
   const QString projectRoot = QString::fromStdString(engine.getProjectRoot());
   if (!projectRoot.isEmpty()) {
@@ -2415,7 +2415,7 @@ void PhMainWindow::updateWindowTitle() {
 }
 
 void PhMainWindow::requestCloseScene(const QString &assetPath) {
-  auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>();
   if (ss && ss->isSceneModified(assetPath.toStdString())) {
     if (auto it = _sceneEntries.find(assetPath); it != _sceneEntries.end())
       _dockManager->activatePanel(it->second.panel->id());
@@ -2446,9 +2446,9 @@ bool PhMainWindow::confirmUnsavedChanges(const QString &question) {
       if (auto *root = qw->rootObject())
         QMetaObject::invokeMethod(root, "commit");
 
-  auto &engine = PhEngine::getInstance();
-  auto *ss = engine.getSubsystem<PhSceneServer>();
-  auto *as = engine.getSubsystem<PhAssetServer>();
+  auto &engine = PhEditor::engine();
+  auto *ss = engine.findSubsystem<PhSceneServer>();
+  auto *as = engine.findSubsystem<PhAssetServer>();
   const auto unsavedFiles = [&] {
     QStringList names;
     if (as)
@@ -2505,7 +2505,7 @@ bool PhMainWindow::openInExternalEditor(const QString &assetPath, int line) {
   // The asset points at the file; opening the .asset itself would show the
   // metadata rather than the script.
   QString file = assetPath;
-  if (auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>()) {
+  if (auto *as = PhEditor::engine().findSubsystem<PhAssetServer>()) {
     if (auto resource = std::dynamic_pointer_cast<PhTextResource>(
             as->openAsset(assetPath.toStdString()))) {
       if (!resource->sourcePath().empty())
@@ -2526,7 +2526,7 @@ void PhMainWindow::openSourceLocation(const QString &file, int line) {
 
   // A file that is an asset's source opens where that asset opens, so a script
   // error lands in the same editor the script is written in.
-  if (auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>()) {
+  if (auto *as = PhEditor::engine().findSubsystem<PhAssetServer>()) {
     for (const std::string &path : as->assetPaths()) {
       const PhAsset *asset = as->getByPath(path);
       if (!asset || asset->source.empty())
@@ -2574,7 +2574,7 @@ bool PhMainWindow::launchExternalEditor(const QString &file, int line,
   // for completion: an editor with no workspace never reads the project's
   // .vscode/settings.json, and so never finds the generated stubs.
   const QString projectRoot =
-      QString::fromStdString(PhEngine::getInstance().getProjectRoot());
+      QString::fromStdString(PhEditor::engine().getProjectRoot());
 
   bool namesFile = false;
   bool namesProject = false;
@@ -2616,8 +2616,8 @@ bool PhMainWindow::launchExternalEditor(const QString &file, int line,
 // Rebuilding the objects is marshalled into each scene's runtime, because a
 // script instance may only be touched on the thread that owns its object.
 void PhMainWindow::pollScriptReloads() {
-  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
-  auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
+  auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>();
   if (!scripting)
     return;
 
@@ -2794,7 +2794,7 @@ void PhMainWindow::captureSceneViewState(const QString &assetPath) {
 // that arrives with a plugin brings its own setting and is honoured with no
 // change here.
 void PhMainWindow::refreshLanguageServers(const QString &projectRoot) {
-  auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+  auto *settings = PhEditor::engine().findSubsystem<PhSettingsServer>();
   if (!settings)
     return;
 
@@ -2905,7 +2905,7 @@ void PhMainWindow::restoreOpenScenes(bool atLaunch) {
 }
 
 void PhMainWindow::setLaunchScenes(const std::vector<std::string> &assetPaths) {
-  auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+  auto *settings = PhEditor::engine().findSubsystem<PhSettingsServer>();
   auto *launch = PhSettingsServer::section<PhLaunchSettings>();
   if (!settings || !launch)
     return;

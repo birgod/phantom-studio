@@ -194,7 +194,7 @@ protected:
   void SetUp() override {
     if (!_ready)
       GTEST_SKIP() << "engine init failed";
-    server = PhEngine::getInstance().getSubsystem<PhBoxTrackingServer>();
+    server = PhEngine::getInstance().findSubsystem<PhBoxTrackingServer>();
     ASSERT_NE(server, nullptr);
     for (const std::string &name : server->getProviderNames())
       server->unregisterProvider(name);
@@ -325,7 +325,7 @@ TEST_F(PhBoxTrackingFixture, ANetworkWayNeedsItsModelsAndIsLostWhenUnsure) {
 }
 
 TEST_F(PhBoxTrackingFixture, DetectPeopleFindsPeopleAndOnlyPeople) {
-  auto *ml = PhEngine::getInstance().getSubsystem<PhMlServer>();
+  auto *ml = PhEngine::getInstance().findSubsystem<PhMlServer>();
   ASSERT_NE(ml, nullptr);
   ml->registerBackend(std::make_shared<FakePeopleBackend>());
   PhDetectPeopleNode node;

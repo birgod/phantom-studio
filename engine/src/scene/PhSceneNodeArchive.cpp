@@ -73,9 +73,9 @@ PhSceneNodeArchive::resolver(PhResourceServer *rs, PhAssetServer *as,
         return it->second;
       }
     PhResourceServer *res =
-        rs ? rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
+        rs ? rs : PhEngine::getInstance().findSubsystem<PhResourceServer>();
     PhAssetServer *assets =
-        as ? as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+        as ? as : PhEngine::getInstance().findSubsystem<PhAssetServer>();
     // A resource already loaded comes from its server, owned: whoever holds
     // the reference keeps it alive, and a weak pointer made from it lives as
     // long as it does. Resources are in the object registry too, so asking it

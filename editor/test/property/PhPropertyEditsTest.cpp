@@ -57,6 +57,13 @@
 
 #include <gtest/gtest.h>
 
+namespace {
+// Editor code reaches the engine through the editor, which a test without the
+// window never initializes.
+const bool g_engineAttached =
+    (PhEditor::attachEngine(&PhEngine::getInstance()), true);
+} // namespace
+
 // The panel's own edits, with no panel.
 //
 // A list numbers its rows and a map names them, and code that assumes the first
@@ -150,7 +157,7 @@ protected:
   static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
 
   void SetUp() override {
-    server = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+    server = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
     ASSERT_NE(server, nullptr);
     language = std::make_shared<FakeLanguage>();
     server->registerLanguage(language);
@@ -265,7 +272,7 @@ TEST_F(PhPropertyEditsTest,
 // the node it is on. The drop resolves to the component -- and a node with no
 // such choice on it is turned away.
 TEST_F(PhPropertyEditsTest, ANodeDroppedOnAnObjectChoiceStandsForItsComponent) {
-  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
   auto studio = std::make_shared<PhScene3d>();
   auto *cameraNode =
@@ -597,7 +604,7 @@ TEST_F(PhPropertyEditsTest, WarpOnlyShowsTheSplineRowsInWarpMode) {
 // test.
 TEST_F(PhPropertyEditsTest,
        AThreadedEditReachesTheRowsWithoutASecondInteraction) {
-  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
 
   constexpr auto sceneName = "property-visibility-publish-test";
@@ -650,7 +657,7 @@ TEST_F(PhPropertyEditsTest,
 // viewport showed it) while the panel kept drawing the pre-edit rows until the
 // user clicked something else.
 TEST_F(PhPropertyEditsTest, AnOpenGestureHoldsTheRowsUntilItCloses) {
-  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
 
   constexpr auto sceneName = "property-open-gesture-test";
@@ -876,7 +883,7 @@ TEST_F(PhPropertyEditsTest, ATypeNameLosesOnlyThePhPrefix) {
 // others differ, keeps only the components all of them have, and an edit
 // reaches every one -- each from its own value.
 TEST_F(PhPropertyEditsTest, AnEditReachesEverySelectedNode) {
-  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
   constexpr auto sceneName = "property-multi-edit-test";
   auto scene = std::make_shared<PhSceneComposite>();
@@ -931,7 +938,7 @@ TEST_F(PhPropertyEditsTest, AnEditReachesEverySelectedNode) {
 }
 
 TEST_F(PhPropertyEditsTest, ThreeDimensionalNodesShareTheirEditsToo) {
-  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
   constexpr auto sceneName = "property-multi-edit-3d-test";
   auto scene = std::make_shared<PhScene3d>();
@@ -968,7 +975,7 @@ TEST_F(PhPropertyEditsTest, ThreeDimensionalNodesShareTheirEditsToo) {
 // back as it was typed: Y 180 is not shown as X 180, Z 180, and Y 90 is no
 // lock (the lock is at X 90, looking straight up or down).
 TEST_F(PhPropertyEditsTest, RotationAnglesStayAsTyped) {
-  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
   constexpr auto sceneName = "property-rotation-test";
   auto scene = std::make_shared<PhScene3d>();
@@ -1031,7 +1038,7 @@ TEST_F(PhPropertyEditsTest, RotationAnglesStayAsTyped) {
 
 // The rotation and the angles it was typed as go back together, in one step.
 TEST_F(PhPropertyEditsTest, UndoingARotationTakesItsAnglesBack) {
-  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
   constexpr auto sceneName = "property-rotation-undo-test";
   auto scene = std::make_shared<PhScene3d>();
@@ -1039,7 +1046,7 @@ TEST_F(PhPropertyEditsTest, UndoingARotationTakesItsAnglesBack) {
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
   auto runtime = scenes->getRuntimeForSceneId(scene->getId());
   ASSERT_NE(runtime, nullptr);
-  auto *commands = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+  auto *commands = PhEngine::getInstance().findSubsystem<PhCommandServer>();
   ASSERT_NE(commands, nullptr);
 
   PhSelectionModel selection;
@@ -1067,7 +1074,7 @@ TEST_F(PhPropertyEditsTest, UndoingARotationTakesItsAnglesBack) {
 // Adding or removing a component with several selected does it to each, as one
 // step to undo; a node that cannot take it is left out.
 TEST_F(PhPropertyEditsTest, AComponentGoesOnEverySelectedNodeThatTakesIt) {
-  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
   constexpr auto sceneName = "property-multi-component-test";
   auto scene = std::make_shared<PhSceneComposite>();
@@ -1081,7 +1088,7 @@ TEST_F(PhPropertyEditsTest, AComponentGoesOnEverySelectedNodeThatTakesIt) {
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
   auto runtime = scenes->getRuntimeForSceneId(scene->getId());
   ASSERT_NE(runtime, nullptr);
-  auto *commands = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+  auto *commands = PhEngine::getInstance().findSubsystem<PhCommandServer>();
   ASSERT_NE(commands, nullptr);
 
   PhSelectionModel selection;

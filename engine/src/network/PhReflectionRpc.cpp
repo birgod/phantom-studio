@@ -162,7 +162,7 @@ Target resolveTarget(const Json &params) {
     // only way in, which is what keeps a credential out of a generic sweep.
     const std::string name = params.at("settings").get<std::string>();
     PhTypeInfo *type = PhTypeRegistry::getTypeByName(name);
-    auto *server = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+    auto *server = PhEngine::getInstance().findSubsystem<PhSettingsServer>();
     void *section = server && type ? server->getSection(type) : nullptr;
     if (!section)
       throw Error{PhJsonRpcPeer::kInvalidParams,
@@ -1070,7 +1070,7 @@ bool PhReflectionRpc::isReadOnlyCall(const Json &params) {
     if (PhObject *object = PhObjectRegistry::resolve(id))
       type = object->getTypeInfo();
     else if (auto *assets =
-                 PhEngine::getInstance().getSubsystem<PhAssetServer>())
+                 PhEngine::getInstance().findSubsystem<PhAssetServer>())
       if (const PhAsset *asset = assets->getById(id))
         type = PhTypeRegistry::getTypeByName(asset->typeName);
   } else if (params.contains("type") && params["type"].is_string()) {
@@ -1219,7 +1219,7 @@ Json PhReflectionRpc::setProperty(const Json &params) {
     // follows the value and writes the scope's file.
     if (property->isReadOnly())
       throw Error{PhJsonRpcPeer::kInvalidParams, name + " is read-only", {}};
-    auto *server = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+    auto *server = PhEngine::getInstance().findSubsystem<PhSettingsServer>();
     if (!server || !server->setValue(target.settings, name, value))
       throw Error{PhJsonRpcPeer::kInvalidParams, "could not set " + name, {}};
     server->saveScope(PhSettingsServer::scopeOf(target.settings));

@@ -17,7 +17,7 @@ struct PH_API PhPhysicsProviderInfo {
   bool isDefault = false;
 };
 
-class PH_API PhPhysicsServer : public PhSubsystem, public PhObject {
+class PH_API PhPhysicsServer : public PhSubsystem {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

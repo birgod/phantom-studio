@@ -112,7 +112,8 @@ protected:
   static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
 
   void SetUp() override {
-    scriptingServer = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+    scriptingServer =
+        PhEngine::getInstance().findSubsystem<PhScriptingServer>();
     if (!scriptingServer || !scriptingServer->hasLanguage("python")) {
       FAIL() << "Python not available";
     }
@@ -813,7 +814,7 @@ TEST_F(PhantomPythonTest, ContainerAnnotationsDescribeWhatTheyHold) {
 // edits a container in place.
 TEST_F(PhantomPythonTest, DeclaredContainersReachEveryComponentSeparately) {
   auto *resourceServer =
-      PhEngine::getInstance().getSubsystem<PhResourceServer>();
+      PhEngine::getInstance().findSubsystem<PhResourceServer>();
   ASSERT_NE(resourceServer, nullptr);
 
   // Asset-backed, because that is the only kind another object can be given:
@@ -921,7 +922,7 @@ TEST_F(PhantomPythonTest, ExportedMembersCarryEditorHints) {
 // Both languages are configured the same way, and neither leaves a field behind
 // in a build that cannot run it.
 TEST_F(PhantomPythonTest, ContributesItsOwnLanguageServerSetting) {
-  auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+  auto *settings = PhEngine::getInstance().findSubsystem<PhSettingsServer>();
   ASSERT_NE(settings, nullptr);
 
   PhTypeInfo *type = PhTypeRegistry::getTypeByName("PythonEditorSettings");
@@ -1568,7 +1569,7 @@ assert type(also).__name__ == "PhMeshComponent3d", type(also).__name__
 
 TEST_F(PhantomPythonTest, EngineGetsSubsystemByTypeName) {
   auto *resourceServer =
-      PhEngine::getInstance().getSubsystem<PhResourceServer>();
+      PhEngine::getInstance().findSubsystem<PhResourceServer>();
   ASSERT_NE(resourceServer, nullptr);
 
   const std::string resourceId = "python-subsystem-script-resource";
@@ -1583,15 +1584,11 @@ import PhantomEngine
 
 engine = PhantomEngine.PhEngine()
 subsystems = engine.get_subsystem_type_names()
-assert len(subsystems) <= engine.get_subsystem_count()
 assert "ResourceServer" in subsystems
 assert "AssetServer" in subsystems
 for subsystem_name in subsystems:
-    assert engine.has_subsystem(subsystem_name)
     assert engine.get_subsystem(subsystem_name) is not None
-assert engine.has_subsystem("ResourceServer")
-assert engine.has_subsystem("AssetServer")
-assert not engine.has_subsystem("__MissingSubsystem")
+assert engine.get_subsystem("__MissingSubsystem") is None
 
 resource_server = engine.get_subsystem("ResourceServer")
 assert resource_server is not None
@@ -1627,7 +1624,7 @@ _phantom_cleanup(
 }
 
 TEST_F(PhantomPythonTest, AssetServerSnapshotsArePythonAccessible) {
-  auto *assetServer = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assetServer = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assetServer, nullptr);
 
   const auto oldAssetsRoot = PhFilePath::assetsRoot();
@@ -1693,9 +1690,9 @@ _phantom_cleanup(
 
 TEST_F(PhantomPythonTest,
        AssetServerCanOpenAndPersistScriptResourceFromPython) {
-  auto *assetServer = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assetServer = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   auto *resourceServer =
-      PhEngine::getInstance().getSubsystem<PhResourceServer>();
+      PhEngine::getInstance().findSubsystem<PhResourceServer>();
   ASSERT_NE(assetServer, nullptr);
   ASSERT_NE(resourceServer, nullptr);
 
@@ -1825,7 +1822,8 @@ raise RuntimeError('boom')
 }
 
 TEST_F(PhantomPythonTest, ConsoleSessionRunsPython) {
-  auto *consoleServer = PhEngine::getInstance().getSubsystem<PhConsoleServer>();
+  auto *consoleServer =
+      PhEngine::getInstance().findSubsystem<PhConsoleServer>();
   ASSERT_NE(consoleServer, nullptr);
 
   const std::string sessionId = "phantom-python-console-test";
@@ -1917,7 +1915,8 @@ except NameError:
 }
 
 TEST_F(PhantomPythonTest, ConsoleSessionAutoImportsPhEnginePrelude) {
-  auto *consoleServer = PhEngine::getInstance().getSubsystem<PhConsoleServer>();
+  auto *consoleServer =
+      PhEngine::getInstance().findSubsystem<PhConsoleServer>();
   ASSERT_NE(consoleServer, nullptr);
 
   const std::string sessionId = "phantom-python-console-prelude-test";
@@ -1950,7 +1949,8 @@ TEST_F(PhantomPythonTest, ConsoleSessionAutoImportsPhEnginePrelude) {
 }
 
 TEST_F(PhantomPythonTest, ConsoleSessionCompletesPythonSymbols) {
-  auto *consoleServer = PhEngine::getInstance().getSubsystem<PhConsoleServer>();
+  auto *consoleServer =
+      PhEngine::getInstance().findSubsystem<PhConsoleServer>();
   ASSERT_NE(consoleServer, nullptr);
 
   const std::string sessionId = "phantom-python-completion-test";
@@ -2716,7 +2716,7 @@ assert scene.get_output_value(source, "missing") is None
 // a string of code could do and the class-based one could not: a script that
 // takes a moment has to keep the graph ticking while it does.
 TEST_F(PhantomPythonTest, AScriptCanDoItsWorkOffTheGraphThread) {
-  auto *assetServer = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assetServer = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assetServer, nullptr);
 
   const auto oldAssetsRoot = PhFilePath::assetsRoot();
@@ -2806,7 +2806,7 @@ scene.unload()
 // else when it is done. Without trigger() the outgoing pin was decoration --
 // declared, drawn, and impossible to fire from the language that declared it.
 TEST_F(PhantomPythonTest, AScriptNodeWaitsForAPulseAndSendsOneOn) {
-  auto *assetServer = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assetServer = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assetServer, nullptr);
 
   const auto oldAssetsRoot = PhFilePath::assetsRoot();
@@ -2889,7 +2889,7 @@ scene.unload()
 }
 
 TEST_F(PhantomPythonTest, AScriptClassIsANodeKindTheGraphRuns) {
-  auto *assetServer = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assetServer = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assetServer, nullptr);
 
   const auto oldAssetsRoot = PhFilePath::assetsRoot();
@@ -3468,9 +3468,9 @@ class Walker(PhLayerComponent):
 // A script asset importing another script asset. Neither is on sys.path: the
 // import goes through the domain's resolver, which reaches the asset server.
 TEST_F(PhantomPythonTest, ScriptAssetsCanImportEachOther) {
-  auto *assetServer = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assetServer = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   auto *resourceServer =
-      PhEngine::getInstance().getSubsystem<PhResourceServer>();
+      PhEngine::getInstance().findSubsystem<PhResourceServer>();
   ASSERT_NE(assetServer, nullptr);
   ASSERT_NE(resourceServer, nullptr);
 
@@ -3539,7 +3539,7 @@ class Importer(PhLayerComponent):
 // recompiled, and the object keeps the value the user had set on it.
 TEST_F(PhantomPythonTest, EditingAScriptFileReloadsItsObjects) {
   auto *resourceServer =
-      PhEngine::getInstance().getSubsystem<PhResourceServer>();
+      PhEngine::getInstance().findSubsystem<PhResourceServer>();
   ASSERT_NE(resourceServer, nullptr);
 
   const auto path =
@@ -3701,7 +3701,7 @@ assert source.empty is True
 // makes has to be carried there -- and must neither deadlock on the GIL nor
 // wait out a frame each.
 TEST_F(PhantomPythonTest, AScriptReachesASceneRunningOnItsOwnThread) {
-  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
   auto scene = std::make_shared<PhScene3d>();
   const std::string path = "scenes/agent-script.scene";

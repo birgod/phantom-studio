@@ -22,9 +22,9 @@ TEST(PhCanvasOutputTest, DISABLED_PresentsCanvasInWindow) {
   if (!PhEngine::getInstance().initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
 
-  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
-  auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>();
-  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+  auto *outputs = PhEngine::getInstance().findSubsystem<PhOutputServer>();
+  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
   ASSERT_NE(scenes, nullptr);
   ASSERT_NE(outputs, nullptr);
   ASSERT_NE(resources, nullptr);

@@ -63,7 +63,7 @@ void PhTransportNode::process() {
       return;
     }
 
-  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
   auto runtime = scenes ? scenes->findRuntimeForObject(id) : nullptr;
   if (!runtime) {
     // In no scene: a resource -- a media texture on a material. Its player

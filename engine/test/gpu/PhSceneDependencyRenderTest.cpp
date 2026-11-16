@@ -111,7 +111,7 @@ protected:
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed";
-    _scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+    _scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
     ASSERT_NE(_scenes, nullptr);
 
     _studio = std::make_shared<PhScene3d>();
@@ -159,7 +159,7 @@ protected:
   void TearDown() override {
     if (!_engineReady)
       return;
-    if (auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>())
+    if (auto *outputs = PhEngine::getInstance().findSubsystem<PhOutputServer>())
       outputs->clear();
     PhSceneBoard::setOutputScenes({});
     _scenes->unregisterScene(kShowPath);
@@ -167,7 +167,7 @@ protected:
     _show.reset();
     _studio.reset();
     if (auto *resources =
-            PhEngine::getInstance().getSubsystem<PhResourceServer>())
+            PhEngine::getInstance().findSubsystem<PhResourceServer>())
       for (const auto &id : _materials)
         resources->destroy(id);
     _materials.clear();
@@ -203,7 +203,7 @@ protected:
     edit(*show(), [&] { _canvas->setTargetTexture(texture); });
     // A material asset, as a project has it: the inference looks inside it
     // through the resource server.
-    auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+    auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
     ASSERT_NE(resources, nullptr);
     auto material =
         resources->create<PhUnlitMaterial3dResource>("materials/program");
@@ -514,8 +514,8 @@ TEST_F(PhSceneDependencyRender, AThreadedSceneKeepsItsPlaceInTheRefresh) {
 // An output on a canvas showing a camera counts its frames back to the
 // camera's: stepped in order, every studio frame reaches it once.
 TEST_F(PhSceneDependencyRender, AnOutputCountsItsFramesBackToTheCamera) {
-  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
-  auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>();
+  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
+  auto *outputs = PhEngine::getInstance().findSubsystem<PhOutputServer>();
   ASSERT_NE(resources, nullptr);
   ASSERT_NE(outputs, nullptr);
   auto device = resources->create<SinkOutputResource>("devices/sink");
@@ -574,8 +574,8 @@ TEST_F(PhSceneDependencyRender, AnOutputCountsItsFramesBackToTheCamera) {
 //   PhSceneDependencyRenderTest --gtest_also_run_disabled_tests
 //     --gtest_filter=*Measure*
 TEST_F(PhSceneDependencyRender, DISABLED_MeasureALiveRunWithAndWithoutWaiting) {
-  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
-  auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>();
+  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
+  auto *outputs = PhEngine::getInstance().findSubsystem<PhOutputServer>();
   auto device =
       resources->create<WorkerSinkOutputResource>("devices/worker-sink");
   ASSERT_NE(device, nullptr);

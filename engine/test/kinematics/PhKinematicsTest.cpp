@@ -91,12 +91,12 @@ double angleBetween(const PhQuaterniond &a, const PhQuaterniond &b) {
 
 PhKinematicsServer *ensureServer() {
   auto &engine = PhEngine::getInstance();
-  if (!engine.getSubsystem<PhKinematicsServer>()) {
+  if (!engine.findSubsystem<PhKinematicsServer>()) {
     auto server = std::make_unique<PhKinematicsServer>();
     server->initialize();
     engine.registerSubsystem(std::move(server));
   }
-  return engine.getSubsystem<PhKinematicsServer>();
+  return engine.findSubsystem<PhKinematicsServer>();
 }
 
 } // namespace

@@ -46,7 +46,7 @@ protected:
       GTEST_SKIP() << "engine init failed";
     if (!PhSpoutD3D11::available())
       GTEST_SKIP() << PhSpoutD3D11::unavailableReason();
-    _device = PhEngine::getInstance().getSubsystem<PhGpuServer>()->getDevice();
+    _device = PhEngine::getInstance().getSubsystem<PhGpuServer>().getDevice();
   }
   PhGpuDevice *_device = nullptr;
 };

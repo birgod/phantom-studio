@@ -119,7 +119,7 @@ std::string PhCompositeWindow::describe() const {
 }
 
 bool PhCompositeWindow::open() {
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
 
@@ -194,7 +194,7 @@ void PhCompositeWindow::close() {
   // a blank screen and then a blank rectangle.
   _impl->window.hide();
   if (_impl->claimed) {
-    if (auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    if (auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
         gs && gs->getDevice())
       gs->getDevice()->releaseWindow(_impl->window.nativeWindow());
     _impl->claimed = false;
@@ -216,7 +216,7 @@ void PhCompositeWindow::present(PhOutputCompositor &compositor,
   _impl->delivered = false;
   if (!_impl->claimed)
     return;
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return;
   auto *device = gs->getDevice();

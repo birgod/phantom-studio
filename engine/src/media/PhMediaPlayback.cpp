@@ -197,7 +197,7 @@ bool PhMediaPlayback::isSourceType(const std::string &typeName) {
 }
 
 std::string PhMediaPlayback::sourceChoices() {
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   if (!assets)
     return {};
   std::string choices;

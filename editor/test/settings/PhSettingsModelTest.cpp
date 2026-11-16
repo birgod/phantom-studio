@@ -1,5 +1,6 @@
 #include "settings/PhSettingsModel.hpp"
 
+#include "PhEditor.hpp"
 #include "settings/PhEditorUiState.hpp"
 #include <PhEngine.hpp>
 #include <device/rfid/PhRfidSettings.hpp>
@@ -16,6 +17,13 @@
 #include <string>
 
 #include <gtest/gtest.h>
+
+namespace {
+// Editor code reaches the engine through the editor, which a test without the
+// window never initializes.
+const bool g_engineAttached =
+    (PhEditor::attachEngine(&PhEngine::getInstance()), true);
+} // namespace
 
 // The settings window draws the same rows as the property panel and has to
 // commit them the same way. It used to hand the rows nothing but a scalar

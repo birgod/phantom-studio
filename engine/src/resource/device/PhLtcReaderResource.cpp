@@ -240,7 +240,7 @@ struct PhLtcReaderResource::Impl : public PhAudioCallback {
   }
 
   bool start(std::string &why) {
-    server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+    server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
     if (!server) {
       why = "No audio.";
       return false;

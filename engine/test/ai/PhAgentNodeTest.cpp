@@ -163,19 +163,19 @@ protected:
 
   void SetUp() override {
     auto &engine = PhEngine::getInstance();
-    if (!engine.getSubsystem<PhAiServer>())
+    if (!engine.findSubsystem<PhAiServer>())
       engine.registerSubsystem(std::make_unique<PhAiServer>());
-    if (!engine.getSubsystem<PhMcpServer>()) {
+    if (!engine.findSubsystem<PhMcpServer>()) {
       engine.registerSubsystem(std::make_unique<PhMcpServer>());
-      engine.getSubsystem<PhMcpServer>()->initialize();
+      engine.getSubsystem<PhMcpServer>().initialize();
     }
-    engine.getSubsystem<PhMcpServer>()->catalog().add(
+    engine.getSubsystem<PhMcpServer>().catalog().add(
         {"mock_edit", "Edits something", Json{{"type", "object"}},
          [this](const Json &) {
            ++edits;
            return Json{{"ok", true}};
          }});
-    engine.getSubsystem<PhAiServer>()->registerProvider(provider);
+    engine.getSubsystem<PhAiServer>().registerProvider(provider);
     agent = add<PhAgentNode>();
     model = add<ScriptedModelNode>();
     wire(model, "model", agent, "model");
@@ -184,8 +184,8 @@ protected:
   void TearDown() override {
     scene.stop();
     auto &engine = PhEngine::getInstance();
-    engine.getSubsystem<PhMcpServer>()->catalog().remove("mock_edit");
-    engine.getSubsystem<PhAiServer>()->unregisterProvider(
+    engine.getSubsystem<PhMcpServer>().catalog().remove("mock_edit");
+    engine.getSubsystem<PhAiServer>().unregisterProvider(
         provider->providerName);
   }
 

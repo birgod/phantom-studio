@@ -16,7 +16,7 @@ PhOpenAIPlugin::~PhOpenAIPlugin() = default;
 bool PhOpenAIPlugin::initialize() {
   if (_impl->initialized)
     return false;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>()) {
+  if (auto *server = PhEngine::getInstance().findSubsystem<PhAiServer>()) {
     server->registerProvider(std::make_shared<PhOpenAIProvider>());
     server->registerProvider(std::make_shared<PhCodexProvider>());
   }
@@ -27,7 +27,7 @@ bool PhOpenAIPlugin::initialize() {
 void PhOpenAIPlugin::finalize() {
   if (!_impl->initialized)
     return;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>()) {
+  if (auto *server = PhEngine::getInstance().findSubsystem<PhAiServer>()) {
     server->unregisterProvider("openai");
     server->unregisterProvider("codex");
   }

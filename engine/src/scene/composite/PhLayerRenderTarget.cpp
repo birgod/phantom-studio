@@ -98,7 +98,7 @@ void PhLayerRenderTarget::reset() {
 bool PhLayerRenderTarget::ensure(int w, int h, bool mipmaps,
                                  const PhColor &clear) {
   Impl &impl = *_impl;
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice() || w <= 0 || h <= 0)
     return false;
 

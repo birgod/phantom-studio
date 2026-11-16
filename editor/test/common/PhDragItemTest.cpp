@@ -1,8 +1,18 @@
 #include "common/PhDragItem.hpp"
 
+#include "PhEditor.hpp"
+#include "PhEngine.hpp"
+
 #include <vector>
 
 #include <gtest/gtest.h>
+
+namespace {
+// Editor code reaches the engine through the editor, which a test without the
+// window never initializes.
+const bool g_engineAttached =
+    (PhEditor::attachEngine(&PhEngine::getInstance()), true);
+} // namespace
 
 // A drag carries one item or a selection's several; targets that make things
 // take them all, and a slot that holds one value takes the first.

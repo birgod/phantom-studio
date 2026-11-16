@@ -15,7 +15,7 @@
 namespace {
 
 PhPluginServer *pluginServer() {
-  return PhEngine::getInstance().getSubsystem<PhPluginServer>();
+  return PhEditor::engine().findSubsystem<PhPluginServer>();
 }
 
 QString fileUrl(const std::string &bundle, const std::string &relative) {

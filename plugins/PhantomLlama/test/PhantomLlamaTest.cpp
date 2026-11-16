@@ -183,11 +183,11 @@ TEST(PhLlamaProviderTest, RunsAModelAssetNamedByItsId) {
   if (!model || !*model)
     GTEST_SKIP() << "PHANTOM_LLAMA_MODEL not set";
   auto &engine = PhEngine::getInstance();
-  if (!engine.getSubsystem<PhResourceServer>()) {
+  if (!engine.findSubsystem<PhResourceServer>()) {
     engine.registerSubsystem(std::make_unique<PhResourceServer>());
-    engine.getSubsystem<PhResourceServer>()->initialize();
+    engine.getSubsystem<PhResourceServer>().initialize();
   }
-  auto *resources = engine.getSubsystem<PhResourceServer>();
+  auto *resources = engine.findSubsystem<PhResourceServer>();
   auto asset = resources->createInternal("llama-model-asset", [] {
     return std::make_shared<PhLlamaModelResource>();
   });
@@ -208,16 +208,16 @@ TEST(PhLlamaProviderTest, RunsAModelAssetNamedByItsId) {
 // provider with what it holds; there is no name field to type into.
 TEST(PhLlamaModelNode, NamesItsModelAsAnAsset) {
   auto &engine = PhEngine::getInstance();
-  if (!engine.getSubsystem<PhResourceServer>()) {
+  if (!engine.findSubsystem<PhResourceServer>()) {
     engine.registerSubsystem(std::make_unique<PhResourceServer>());
-    engine.getSubsystem<PhResourceServer>()->initialize();
+    engine.getSubsystem<PhResourceServer>().initialize();
   }
-  if (!engine.getSubsystem<PhAiServer>())
+  if (!engine.findSubsystem<PhAiServer>())
     engine.registerSubsystem(std::make_unique<PhAiServer>());
-  auto *server = engine.getSubsystem<PhAiServer>();
+  auto *server = engine.findSubsystem<PhAiServer>();
   if (!server->hasProvider("llama"))
     server->registerProvider(std::make_shared<PhLlamaProvider>());
-  auto *resources = engine.getSubsystem<PhResourceServer>();
+  auto *resources = engine.findSubsystem<PhResourceServer>();
   auto asset = std::static_pointer_cast<PhLlamaModelResource>(
       resources->createInternal("llama-node-asset", [] {
         return std::make_shared<PhLlamaModelResource>();

@@ -278,7 +278,6 @@ PH_REGISTRATION {
       .module("Physics")
       .constructor<>()
       .base_class<PhSubsystem>()
-      .base_class<PhObject>()
       .method("initialize", &PhPhysicsServer::initialize)
       .method("finalize", &PhPhysicsServer::finalize)
       .method("hasProvider", &PhPhysicsServer::hasProvider)

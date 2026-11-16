@@ -8,6 +8,7 @@
 #include "calibration/PhCalibrationServer.hpp"
 #include "command/PhCommandServer.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhProvided.hpp"
 #include "core/PhSubsystem.hpp"
 #include "cv/PhBoxTrackingServer.hpp"
 #include "cv/PhFaceServer.hpp"
@@ -38,11 +39,13 @@
 #include "simd/PhSimd.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <mutex>
 #include <thread>
+#include <typeindex>
 #include <unordered_map>
 #include <vector>
 
@@ -86,10 +89,41 @@ bool writeProjectFile(const ProjectFile &in, const std::string &path) {
 
 } // namespace
 
+namespace {
+
+// Slots are handed out per type for the life of the process and never reused,
+// so a slot a module cached (PhEngine::findSubsystem) stays the type's even
+// across a plugin being unloaded and loaded again.
+constexpr size_t kSlotCount = 256;
+
+struct SlotTable {
+  std::mutex mutex;
+  std::unordered_map<std::type_index, size_t> slots;
+};
+
+// Never destroyed: ~PhEngine runs at exit and finalize() looks subsystems up,
+// and a table made after the engine would already be gone by then.
+SlotTable &slotTable() {
+  static auto *table = new SlotTable;
+  return *table;
+}
+
+// Read lock-free from any thread; written on the engine's thread.
+std::array<std::atomic<PhSubsystem *>, kSlotCount> g_subsystems{};
+
+} // namespace
+
 struct PhEngine::Impl {
-  std::unordered_map<std::type_index, std::unique_ptr<PhSubsystem>> servers;
+  struct Entry {
+    const std::type_info *type;
+    size_t slot;
+    std::unique_ptr<PhSubsystem> subsystem;
+    // The plugin that registered it; empty for the engine's own.
+    std::string plugin;
+  };
+  // In the order they came up; they go down in the reverse.
+  std::vector<Entry> subsystems;
   bool initialized = false;
-  bool running = false;
 
   // post(): run at the start of the next update().
   std::mutex postedMutex;
@@ -98,48 +132,12 @@ struct PhEngine::Impl {
   std::string projectRoot;
   ProjectFile projectFile;
 
-  std::vector<std::type_index> initializationOrder;
-
-  void setupInitializationOrder() {
-    initializationOrder.clear();
-    initializationOrder.reserve(servers.size());
-
-    auto addIfExists = [this](const std::type_index &idx) {
-      if (servers.contains(idx))
-        initializationOrder.push_back(idx);
-    };
-
-    // Plugins register types and implementations used by every subsystem.
-    // Keep their shared libraries loaded until all plugin-owned objects have
-    // been finalized and destroyed by the dependent subsystems.
-    addIfExists(std::type_index(typeid(PhPluginServer)));
-    // Right after plugins: every section type is registered by then, and every
-    // other subsystem may read its settings while initializing.
-    addIfExists(std::type_index(typeid(PhSettingsServer)));
-    addIfExists(std::type_index(typeid(PhEventServer)));
-    addIfExists(std::type_index(typeid(PhInputServer)));
-    addIfExists(std::type_index(typeid(PhCommandServer)));
-    addIfExists(std::type_index(typeid(PhNetworkServer)));
-    addIfExists(std::type_index(typeid(PhSerialServer)));
-    addIfExists(std::type_index(typeid(PhGpuServer)));
-    addIfExists(std::type_index(typeid(PhResourceServer)));
-    addIfExists(std::type_index(typeid(PhAssetServer)));
-    addIfExists(std::type_index(typeid(PhDropServer)));
-    addIfExists(std::type_index(typeid(PhPreviewServer)));
-    addIfExists(std::type_index(typeid(PhPhysicsServer)));
-    addIfExists(std::type_index(typeid(PhSceneServer)));
-    addIfExists(std::type_index(typeid(PhOutputServer)));
-    addIfExists(std::type_index(typeid(PhScriptingServer)));
-    addIfExists(std::type_index(typeid(PhConsoleServer)));
-    addIfExists(std::type_index(typeid(PhAiServer)));
-    addIfExists(std::type_index(typeid(PhMcpServer)));
-
-    for (const auto &[typeIdx, server] : servers) {
-      if (std::find(initializationOrder.begin(), initializationOrder.end(),
-                    typeIdx) == initializationOrder.end()) {
-        initializationOrder.push_back(typeIdx);
-      }
-    }
+  // Finalized here and destroyed after its slot is cleared, so nothing torn
+  // down along with it finds it half gone.
+  static void destroy(Entry &entry) {
+    entry.subsystem->finalize();
+    g_subsystems[entry.slot].store(nullptr, std::memory_order_release);
+    entry.subsystem.reset();
   }
 };
 
@@ -210,6 +208,11 @@ bool PhEngine::initialize() {
     return false;
   }
 
+  // The order they come up in, and the reverse of the order they go down.
+  // Plugins first: the libraries stay mapped until everything they made has
+  // been destroyed by the servers after them. Settings right after, so every
+  // server may read its section while initializing.
+  registerSubsystem(std::make_unique<PhPluginServer>());
   registerSubsystem(std::make_unique<PhSettingsServer>());
   registerSubsystem(std::make_unique<PhEventServer>());
   registerSubsystem(std::make_unique<PhInputServer>());
@@ -228,26 +231,25 @@ bool PhEngine::initialize() {
   registerSubsystem(std::make_unique<PhFaceServer>());
   registerSubsystem(std::make_unique<PhOpticalFlowServer>());
   registerSubsystem(std::make_unique<PhBoxTrackingServer>());
+  registerSubsystem(std::make_unique<PhMlServer>());
   registerSubsystem(std::make_unique<PhSceneServer>());
   registerSubsystem(std::make_unique<PhOutputServer>());
   registerSubsystem(std::make_unique<PhScriptingServer>());
   registerSubsystem(std::make_unique<PhConsoleServer>());
-  registerSubsystem(std::make_unique<PhMlServer>());
   registerSubsystem(std::make_unique<PhAiServer>());
   registerSubsystem(std::make_unique<PhMcpServer>());
-  registerSubsystem(std::make_unique<PhPluginServer>());
 
-  auto pluginServer = getSubsystem<PhPluginServer>();
-  auto settingsServer = getSubsystem<PhSettingsServer>();
-  if (!pluginServer || !settingsServer)
-    return false;
+  auto &plugins = getSubsystem<PhPluginServer>();
+  auto &settings = getSubsystem<PhSettingsServer>();
 
   // Settings before plugins, out of the ordered pass below: which plugins load
   // is itself a setting, and the sections that answer it are engine-owned, so
   // they are readable without any plugin. Its initialize() is idempotent, so
   // the pass reaching it again costs nothing.
-  if (!settingsServer->initialize())
+  if (!settings.initialize()) {
+    finalize();
     return false;
+  }
   // Phase A: map the plugin libraries only. Their PH_REGISTRATION runs here, so
   // plugin types and settings sections are in the registry while the servers
   // below initialize and read them.
@@ -258,34 +260,34 @@ bool PhEngine::initialize() {
   //
   // Discovery is separate from loading because dependencies cannot be resolved
   // one root at a time: a user-installed plugin may depend on a shipped one.
-  pluginServer->discoverPlugins("exe://plugins");
-  pluginServer->discoverPlugins("user://plugins");
-  pluginServer->loadDiscoveredPlugins();
+  plugins.discoverPlugins("exe://plugins");
+  plugins.discoverPlugins("user://plugins");
+  plugins.loadDiscoveredPlugins();
 
   // The sections those plugins just registered, and their stored values.
-  settingsServer->discoverSections();
-  settingsServer->loadScope(PhSettingsScope::User);
+  settings.discoverSections();
+  settings.loadScope(PhSettingsScope::User);
 
-  _impl->setupInitializationOrder();
-
-  for (const auto &typeIdx : _impl->initializationOrder) {
-    if (!_impl->servers[typeIdx]->initialize()) {
+  for (auto &entry : _impl->subsystems) {
+    if (!entry.subsystem->initialize()) {
+      PH_LOG_ERROR("PhEngine: {} did not initialize", entry.type->name());
       finalize();
       return false;
     }
   }
+  // From here on a subsystem registered (by a plugin) comes up as it arrives.
+  _impl->initialized = true;
 
   // Phase B: plugins go last, so one registering into a server (a physics
   // provider, a script language) always finds that server initialized.
-  pluginServer->initializePlugins();
+  plugins.initializePlugins();
 
-  _impl->initialized = true;
   PH_LOG_INFO("PhEngine initialized (SIMD: {})", phSimdTarget());
   return true;
 }
 
 void PhEngine::finalize() {
-  if (!_impl || (!_impl->initialized && _impl->servers.empty()))
+  if (!_impl || (!_impl->initialized && _impl->subsystems.empty()))
     return;
 
   const bool wasInitialized = _impl->initialized;
@@ -303,36 +305,26 @@ void PhEngine::finalize() {
   // draws it once more on the way out -- with its textures already released,
   // so every picture is the renderer's white stand-in -- and an output still
   // up would put that frame on the projector as the last thing it shows.
-  if (auto *os = getSubsystem<PhOutputServer>())
+  if (auto *os = findSubsystem<PhOutputServer>())
     os->clear();
 
-  if (auto *ss = getSubsystem<PhSceneServer>()) {
+  if (auto *ss = findSubsystem<PhSceneServer>()) {
     ss->shutdownAllRuntimes();
     ss->unloadAllScenes();
   }
 
-  if (wasInitialized)
-    stop();
-
-  // Mirror of Phase B: plugins hand back what they registered before the
-  // servers holding it are torn down. The libraries stay mapped until
-  // PhPluginServer itself finalizes, which the order below puts last.
-  if (auto *ps = getSubsystem<PhPluginServer>())
+  // Mirror of Phase B: plugins hand back what they registered -- their own
+  // subsystems included -- before the servers holding it are torn down. The
+  // libraries stay mapped until PhPluginServer itself finalizes, which comes
+  // last below.
+  if (auto *ps = findSubsystem<PhPluginServer>())
     ps->finalizePlugins();
 
-  if (_impl->initializationOrder.empty())
-    _impl->setupInitializationOrder();
-
-  for (auto it = _impl->initializationOrder.rbegin();
-       it != _impl->initializationOrder.rend(); ++it) {
-    auto serverIt = _impl->servers.find(*it);
-    if (serverIt != _impl->servers.end())
-      serverIt->second->finalize();
-  }
-
-  _impl->servers.clear();
-  _impl->initializationOrder.clear();
   _impl->initialized = false;
+  while (!_impl->subsystems.empty()) {
+    Impl::destroy(_impl->subsystems.back());
+    _impl->subsystems.pop_back();
+  }
 
   if (wasInitialized) {
     SDL_Quit();
@@ -340,52 +332,71 @@ void PhEngine::finalize() {
   }
 }
 
-void PhEngine::registerSubsystemInternal(std::type_index typeIdx,
-                                         std::unique_ptr<PhSubsystem> server) {
-  if (!_impl || _impl->initialized)
-    return;
-  _impl->servers[typeIdx] = std::move(server);
-}
-
-PhSubsystem *PhEngine::getSubsystemInternal(std::type_index typeIdx) const {
-  if (!_impl)
-    return nullptr;
-  auto it = _impl->servers.find(typeIdx);
-  return it != _impl->servers.end() ? it->second.get() : nullptr;
-}
-
-bool PhEngine::isInitialized() const { return _impl && _impl->initialized; }
-
-bool PhEngine::isRunning() const { return _impl && _impl->running; }
-
-bool PhEngine::start() {
-  if (!_impl || !_impl->initialized)
-    return false;
-  _impl->running = true;
-  if (auto *rs = getSubsystem<PhResourceServer>()) {
-    PH_LOG_INFO("PhEngine waiting for resources");
-    rs->waitAll();
+size_t PhEngine::slotOf(const std::type_info &type) {
+  auto &table = slotTable();
+  const std::lock_guard lock(table.mutex);
+  const auto [it, added] =
+      table.slots.try_emplace(std::type_index(type), table.slots.size());
+  if (it->second >= kSlotCount) {
+    PH_LOG_CRITICAL("PhEngine: more than {} subsystem types", kSlotCount);
+    std::abort();
   }
-  if (auto *ss = getSubsystem<PhSceneServer>())
-    ss->startAllScenes();
-  PH_LOG_INFO("PhEngine started");
+  return it->second;
+}
+
+PhSubsystem *PhEngine::subsystemAt(size_t slot) const {
+  return g_subsystems[slot].load(std::memory_order_acquire);
+}
+
+void PhEngine::missingSubsystem(const std::type_info &type) {
+  PH_LOG_CRITICAL("PhEngine: no {} -- getSubsystem() is for code that runs "
+                  "inside an initialized engine; findSubsystem() may be null",
+                  type.name());
+  std::abort();
+}
+
+bool PhEngine::add(const std::type_info &type,
+                   std::unique_ptr<PhSubsystem> subsystem) {
+  if (!_impl || !subsystem)
+    return false;
+  const size_t slot = slotOf(type);
+  auto it = std::ranges::find(_impl->subsystems, slot, &Impl::Entry::slot);
+  if (it != _impl->subsystems.end()) {
+    // Swapping one out from under a running engine would leave whoever holds
+    // it with a destroyed object.
+    if (_impl->initialized) {
+      PH_LOG_ERROR("PhEngine: {} is already registered", type.name());
+      return false;
+    }
+    it->subsystem = std::move(subsystem);
+    g_subsystems[slot].store(it->subsystem.get(), std::memory_order_release);
+    return true;
+  }
+  if (_impl->initialized && !subsystem->initialize()) {
+    PH_LOG_ERROR("PhEngine: {} did not initialize", type.name());
+    return false;
+  }
+  g_subsystems[slot].store(subsystem.get(), std::memory_order_release);
+  _impl->subsystems.push_back(
+      {&type, slot, std::move(subsystem), PhProvided::current()});
   return true;
 }
 
-void PhEngine::stop() {
-  if (!_impl || !_impl->running)
+void PhEngine::removeSubsystemsOf(const std::string &pluginId) {
+  if (!_impl || pluginId.empty())
     return;
-  _impl->running = false;
-  if (auto *ss = getSubsystem<PhSceneServer>()) {
-    ss->shutdownAllRuntimes();
-    ss->unloadAllScenes();
+  auto &subsystems = _impl->subsystems;
+  for (auto it = subsystems.rbegin(); it != subsystems.rend();) {
+    if (it->plugin != pluginId) {
+      ++it;
+      continue;
+    }
+    Impl::destroy(*it);
+    it = std::make_reverse_iterator(subsystems.erase(std::next(it).base()));
   }
-  if (auto *rs = getSubsystem<PhResourceServer>()) {
-    rs->waitAll();
-    rs->destroyAll();
-  }
-  PH_LOG_INFO("PhEngine stopped");
 }
+
+bool PhEngine::isInitialized() const { return _impl && _impl->initialized; }
 
 void PhEngine::post(std::function<void()> task) {
   if (!_impl || !task)
@@ -432,63 +443,47 @@ void PhEngine::update() {
       PH_LOG_ERROR("PhEngine: a posted task threw");
     }
   }
-  if (auto *is = getSubsystem<PhInputServer>())
-    is->update();
-  if (auto *rs = getSubsystem<PhResourceServer>())
-    rs->processRuntimeSafePoint();
-  if (auto *ss = getSubsystem<PhSceneServer>())
-    ss->updateRuntimes();
+  getSubsystem<PhInputServer>().update();
+  getSubsystem<PhResourceServer>().processRuntimeSafePoint();
+  getSubsystem<PhSceneServer>().updateRuntimes();
   // Which scene draws with which one's pictures, worked out again whenever a
   // scene has published something new. Here because it looks inside
   // materials, and those are edited on this thread.
   PhSceneBoard::refreshDependencies();
   // Present canvas outputs on the main thread (SDL window requirement).
-  if (auto *os = getSubsystem<PhOutputServer>())
-    os->present();
+  getSubsystem<PhOutputServer>().present();
   // Drain main-thread thumbnail jobs (GPU renders of shared resources).
-  if (auto *ts = getSubsystem<PhPreviewServer>())
-    ts->update();
+  getSubsystem<PhPreviewServer>().update();
   // Which assets now need saving, for whoever shows it.
-  if (auto *as = getSubsystem<PhAssetServer>())
-    as->update();
-}
-
-size_t PhEngine::getSubsystemCount() const {
-  return _impl ? _impl->servers.size() : 0;
+  getSubsystem<PhAssetServer>().update();
 }
 
 std::vector<std::string> PhEngine::getSubsystemTypeNames() const {
   std::vector<std::string> names;
   if (!_impl)
     return names;
-
-  for (PhTypeInfo *typeInfo : PhTypeRegistry::getAllTypes()) {
-    if (!typeInfo)
-      continue;
-    if (_impl->servers.contains(typeInfo->getTypeIndex()))
-      names.push_back(typeInfo->getName());
+  // An unreflected one is listed by its C++ name, which resolves to nothing:
+  // it cannot be reached by name, and that should show.
+  for (const auto &entry : _impl->subsystems) {
+    PhTypeInfo *type = PhTypeRegistry::getType(entry.type);
+    names.push_back(type ? type->getName() : std::string(entry.type->name()));
   }
   std::ranges::sort(names);
   return names;
 }
 
-bool PhEngine::hasSubsystem(const std::string &typeName) const {
-  return getSubsystem(typeName).isValid();
-}
-
 PhVariant PhEngine::getSubsystem(const std::string &typeName) const {
   PhTypeInfo *typeInfo = PhTypeRegistry::getTypeByName(typeName);
-  if (!typeInfo)
+  if (!typeInfo || !_impl)
     return {};
-
-  PhSubsystem *subsystem = getSubsystemInternal(typeInfo->getTypeIndex());
-  if (!subsystem)
+  const auto it =
+      std::ranges::find_if(_impl->subsystems, [&](const Impl::Entry &entry) {
+        return std::type_index(*entry.type) == typeInfo->getTypeIndex();
+      });
+  if (it == _impl->subsystems.end())
     return {};
-
-  // The subsystem's own address, not its PhSubsystem base's: a server that
-  // also derives from PhObject is not at the address of either base, and the
-  // reflected accessors cast down from the most-derived object.
-  return PhVariant::fromRawPtr(dynamic_cast<void *>(subsystem),
+  // The most-derived address: a reflected accessor casts down from it.
+  return PhVariant::fromRawPtr(dynamic_cast<void *>(it->subsystem.get()),
                                &typeInfo->getTypeInfo());
 }
 
@@ -508,15 +503,15 @@ bool PhEngine::load(const std::string &phantomTomlPath) {
 
   // Project settings only become readable now; the User scope was already
   // applied when the settings server initialized.
-  if (auto *settings = getSubsystem<PhSettingsServer>())
+  if (auto *settings = findSubsystem<PhSettingsServer>())
     settings->loadScope(PhSettingsScope::Project);
 
-  if (auto *as = getSubsystem<PhAssetServer>()) {
+  if (auto *as = findSubsystem<PhAssetServer>()) {
     // The project open until now goes first, or it would be saved into this
     // one.
     as->unloadProjectAssets();
     as->scanDirectory(assetsRoot);
-    if (auto *rs = getSubsystem<PhResourceServer>())
+    if (auto *rs = findSubsystem<PhResourceServer>())
       as->preloadAll();
   }
 
@@ -525,7 +520,7 @@ bool PhEngine::load(const std::string &phantomTomlPath) {
 
   // The project's script classes become types now, so they are offered
   // everywhere a native component is. Nothing is executed by describing them.
-  if (auto *scripting = getSubsystem<PhScriptingServer>())
+  if (auto *scripting = findSubsystem<PhScriptingServer>())
     scripting->discoverProjectScripts();
 
   return true;
@@ -536,7 +531,7 @@ bool PhEngine::save(const std::string &phantomTomlPath) const {
       fs::absolute(PhFile::resolvePath(phantomTomlPath)).parent_path();
   PhFilePath::setProjectRoot(projectDir);
 
-  if (auto *settings = getSubsystem<PhSettingsServer>())
+  if (auto *settings = findSubsystem<PhSettingsServer>())
     settings->saveAll();
 
   return writeProjectFile(_impl->projectFile, phantomTomlPath);
@@ -569,18 +564,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Internal, true)
       .method("finalize", &PhEngine::finalize)
       .meta(PhMeta::Internal, true)
-      .method("start", &PhEngine::start)
-      .meta(PhMeta::Internal, true)
-      .method("stop", &PhEngine::stop)
-      .meta(PhMeta::Internal, true)
       .method("update", &PhEngine::update)
       .meta(PhMeta::Internal, true)
       .method("isInitialized", &PhEngine::isInitialized)
-      .method("isRunning", &PhEngine::isRunning)
-      .method("getSubsystemCount", &PhEngine::getSubsystemCount)
       .method("getSubsystemTypeNames", &PhEngine::getSubsystemTypeNames)
-      .method("hasSubsystem", &PhEngine::hasSubsystem)
-      .params({"typeName"})
       .method("getSubsystem",
               static_cast<PhVariant (PhEngine::*)(const std::string &) const>(
                   &PhEngine::getSubsystem))

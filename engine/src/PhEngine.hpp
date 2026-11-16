@@ -1,70 +1,45 @@
 #pragma once
 
-#include "event/PhEvent.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <functional>
 #include <memory>
 #include <string>
-#include <typeindex>
+#include <type_traits>
+#include <typeinfo>
 #include <vector>
 
 class PhSubsystem;
 class PhVariant;
 
+// One per process: SDL, the GPU device and the mapped plugins are all process
+// wide. The way in to every subsystem.
 class PH_API PhEngine {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
-  // Private constructor for singleton
   PhEngine();
   ~PhEngine();
 
-  // Delete copy/move
+public:
   PhEngine(const PhEngine &) = delete;
   PhEngine &operator=(const PhEngine &) = delete;
   PhEngine(PhEngine &&) = delete;
   PhEngine &operator=(PhEngine &&) = delete;
 
-public:
   static PhEngine &getInstance();
 
   bool initialize();
   void finalize();
-
-  // Subsystem management
-  void registerSubsystemInternal(std::type_index typeIdx,
-                                 std::unique_ptr<PhSubsystem> subsystem);
-  PhSubsystem *getSubsystemInternal(std::type_index typeIdx) const;
-
-  // Template methods (must be in header)
-  template <typename T> void registerSubsystem(std::unique_ptr<T> subsystem) {
-    static_assert(std::is_base_of_v<PhSubsystem, T>,
-                  "T must be derived from PhSubsystem");
-    registerSubsystemInternal(std::type_index(typeid(T)), std::move(subsystem));
-  }
-
-  template <typename T> T *getSubsystem() const {
-    static_assert(std::is_base_of_v<PhSubsystem, T>,
-                  "T must be derived from PhSubsystem");
-    return static_cast<T *>(getSubsystemInternal(std::type_index(typeid(T))));
-  }
-
-  // Engine state
   bool isInitialized() const;
-  bool isRunning() const;
-  size_t getSubsystemCount() const;
-  std::vector<std::string> getSubsystemTypeNames() const;
-  bool hasSubsystem(const std::string &typeName) const;
-  PhVariant getSubsystem(const std::string &typeName) const;
 
-  // Runtime control
-  bool start();
-  void stop();
+  // One step of the thread that called initialize(): what was posted, input,
+  // resource reloads, scenes without a thread of their own, outputs. For a
+  // front end with a loop of its own (the editor).
   void update();
-  // update() over and over, a millisecond apart, until quitting is asked for:
-  // the loop of a front end with none of its own (the runtime).
+  // update() over and over until quitting is asked for: the loop of a front end
+  // with none of its own (the runtime).
   void run();
   // Ask run() to return. Safe from a signal handler and from any thread; the
   // engine's own windows ask it on SDL's quit (SIGINT / SIGTERM).
@@ -73,9 +48,53 @@ public:
 
   // Runs `task` on the thread that calls update(), at the start of the next
   // one: for work a worker thread finishes that must happen where assets and
-  // resources are edited (importing what it made, say). Thread-safe. Tasks
-  // still waiting when the engine finalizes are dropped unrun.
+  // resources are edited. Thread-safe. Tasks still waiting when the engine
+  // finalizes are dropped unrun.
   void post(std::function<void()> task);
+
+  // --- Subsystems -----------------------------------------------------------
+  //
+  // The engine's own are registered by initialize(), in the order they come up
+  // (and the reverse of the order they go down). A plugin registers its own
+  // from PhPlugin::initialize(): it comes up there and then, and goes down with
+  // the plugin -- before the plugin's finalize(), so before its code is
+  // unmapped -- without the plugin saying so.
+
+  // Must be there: aborts naming the type when it is not. For code that only
+  // runs inside an initialized engine.
+  template <typename T> T &getSubsystem() const {
+    T *subsystem = findSubsystem<T>();
+    if (!subsystem)
+      missingSubsystem(typeid(T));
+    return *subsystem;
+  }
+  // Null when it is not there: for code that also runs without an engine, or
+  // with only some of it (a test registering the one server it needs).
+  template <typename T> T *findSubsystem() const {
+    static_assert(std::is_base_of_v<PhSubsystem, T>,
+                  "T must be derived from PhSubsystem");
+    // The slot is the engine's for the type, so every module that caches it
+    // here -- each DLL has its own copy of this static -- caches the same one.
+    static const size_t slot = slotOf(typeid(T));
+    return static_cast<T *>(subsystemAt(slot));
+  }
+  // Before initialize() it is only held (a test then initializes it itself);
+  // after, it is initialized now and false when that fails. A type already
+  // there is replaced before initialize() and refused after.
+  template <typename T> bool registerSubsystem(std::unique_ptr<T> subsystem) {
+    static_assert(std::is_base_of_v<PhSubsystem, T>,
+                  "T must be derived from PhSubsystem");
+    return add(typeid(T), std::move(subsystem));
+  }
+  // Finalizes and destroys every subsystem the plugin registered, last first.
+  // The plugin server calls it before the plugin's finalize().
+  void removeSubsystemsOf(const std::string &pluginId);
+
+  // By reflected type name, for scripts and remote callers.
+  std::vector<std::string> getSubsystemTypeNames() const;
+  PhVariant getSubsystem(const std::string &typeName) const;
+
+  // --- Project --------------------------------------------------------------
 
   // Project load / save (reads/writes phantom.toml)
   bool load(const std::string &phantomTomlPath);
@@ -91,4 +110,10 @@ public:
   std::string getProjectRoot() const;
   // Name the loaded project declares (empty before load())
   std::string getProjectName() const;
+
+private:
+  static size_t slotOf(const std::type_info &type);
+  PhSubsystem *subsystemAt(size_t slot) const;
+  bool add(const std::type_info &type, std::unique_ptr<PhSubsystem> subsystem);
+  [[noreturn]] static void missingSubsystem(const std::type_info &type);
 };

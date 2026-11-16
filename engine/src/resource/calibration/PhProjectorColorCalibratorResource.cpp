@@ -719,7 +719,7 @@ float PhProjectorColorCalibratorResource::getProgress() const {
 std::string
 PhProjectorColorCalibratorResource::writeLut(const PhColorLut &lut) {
   namespace fs = std::filesystem;
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   fs::path file;
   const std::string chosen = getLutPath();
   if (!chosen.empty()) {
@@ -758,7 +758,7 @@ PhProjectorColorCalibratorResource::writeLut(const PhColorLut &lut) {
       const PhImportResult imported = assets->importAsset(
           path, PhFilePath::toUtf8(file.parent_path()), PhAssetMode::Copy);
       auto *resources =
-          PhEngine::getInstance().getSubsystem<PhResourceServer>();
+          PhEngine::getInstance().findSubsystem<PhResourceServer>();
       if (imported.succeeded && resources && !imported.mainAssetId.empty())
         if (const auto live = std::dynamic_pointer_cast<PhColorLutResource>(
                 resources->getById(imported.mainAssetId)))

@@ -92,7 +92,7 @@ void PhMatchFeaturesNode::runJob() {
   _impl->matches.clear();
   _impl->picture = nullptr;
   _impl->error.clear();
-  auto *server = PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
   if (!server || !server->hasProvider()) {
     _impl->error = "Nothing here can compare pictures: this needs a "
                    "calibration plugin (PhantomOpenCV).";

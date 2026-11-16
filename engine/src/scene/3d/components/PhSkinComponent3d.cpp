@@ -233,7 +233,7 @@ struct PhSkinComponent3d::Impl {
 };
 
 bool PhSkinComponent3d::Impl::bendOnGpu() {
-  auto *server = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   PhGpuDevice *device = server ? server->getDevice() : nullptr;
   PhGpuComputePipeline *pipeline =
       device ? skinningPipeline(*server, *device) : nullptr;

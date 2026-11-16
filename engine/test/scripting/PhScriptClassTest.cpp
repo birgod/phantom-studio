@@ -52,7 +52,7 @@ protected:
   static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
 
   void SetUp() override {
-    server = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+    server = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
     ASSERT_NE(server, nullptr);
     language = std::make_shared<FakeLanguage>();
     server->registerLanguage(language);
@@ -145,7 +145,7 @@ TEST_F(PhScriptClassTest, ANameAlreadyTakenIsRefusedBeforeItIsUsed) {
 // something asked what the object was.
 TEST_F(PhScriptClassTest,
        RenamingAScriptRenamesItsClassAndKeepsObjectsRunning) {
-  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
   ASSERT_NE(resources, nullptr);
 
   const auto path =
@@ -205,7 +205,7 @@ TEST_F(PhScriptClassTest,
 // -- a Python import that resolves to nothing, a C# type that is gone -- with
 // nothing to say the rename was what did it.
 TEST_F(PhScriptClassTest, ARenameReachesTheScriptsThatImportIt) {
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assets, nullptr);
 
   const auto oldAssetsRoot = PhFilePath::assetsRoot();
@@ -271,7 +271,7 @@ TEST_F(PhScriptClassTest, ARenameReachesTheScriptsThatImportIt) {
 // would rename that, every string mentioning it and every comment.
 TEST_F(PhScriptClassTest,
        ARenameReachesClosedScenesWithoutRewritingEverything) {
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assets, nullptr);
 
   const auto oldAssetsRoot = PhFilePath::assetsRoot();
@@ -324,7 +324,7 @@ className = "Spinner"
 // the files, then rename the class. Written down because the editor cannot be
 // clicked from here and every step of it depends on the one before.
 TEST_F(PhScriptClassTest, TheAssetBrowsersRenameSequenceRenamesTheClass) {
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assets, nullptr);
 
   const auto oldAssetsRoot = PhFilePath::assetsRoot();
@@ -539,7 +539,7 @@ TEST_F(PhScriptClassTest, AnObjectMemberIsAReferenceStoredAsAnId) {
 // for that one, which is also what puts assets in the picker instead of scene
 // objects.
 TEST_F(PhScriptClassTest, AResourceMemberIsHeldRatherThanLookedUp) {
-  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
   ASSERT_NE(resources, nullptr);
   auto script = resources->create<PhScriptResource>("held-script");
   ASSERT_TRUE(script);
@@ -725,7 +725,7 @@ TEST_F(PhScriptClassTest, ADictionaryPropertyIsSavedAndRestored) {
 // until the script behind it is resolved, so what a scene file holds is only
 // worth anything if the class is back before the values are applied.
 TEST_F(PhScriptClassTest, AScriptedComponentKeepsItsValuesAcrossASceneFile) {
-  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
   ASSERT_NE(resources, nullptr);
   auto script = resources->create<PhScriptResource>("saved-follower");
   ASSERT_TRUE(script);
@@ -953,8 +953,8 @@ TEST_F(PhScriptClassTest, AnUnscriptedComponentIsStillItself) {
 // ============================================================================
 
 TEST_F(PhScriptClassTest, DroppingASingleClassScriptMakesThatComponent) {
-  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
-  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *drops = PhEngine::getInstance().findSubsystem<PhDropServer>();
+  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
   ASSERT_NE(drops, nullptr);
   ASSERT_NE(resources, nullptr);
 
@@ -984,8 +984,8 @@ TEST_F(PhScriptClassTest, DroppingASingleClassScriptMakesThatComponent) {
 }
 
 TEST_F(PhScriptClassTest, DroppingAMultiClassScriptNeedsAChoice) {
-  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
-  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *drops = PhEngine::getInstance().findSubsystem<PhDropServer>();
+  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
   ASSERT_NE(drops, nullptr);
   ASSERT_NE(resources, nullptr);
 
@@ -1016,8 +1016,8 @@ TEST_F(PhScriptClassTest, DroppingAMultiClassScriptNeedsAChoice) {
 }
 
 TEST_F(PhScriptClassTest, DroppingOntoA2dNodeMakesA2dComponent) {
-  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
-  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *drops = PhEngine::getInstance().findSubsystem<PhDropServer>();
+  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
   ASSERT_NE(drops, nullptr);
   ASSERT_NE(resources, nullptr);
 
@@ -1064,7 +1064,7 @@ std::filesystem::path writeScriptFile(const std::string &name,
 TEST_F(PhScriptClassTest, ReloadingAModuleRebuildsItsLiveObjects) {
   const auto path = writeScriptFile("phantom-reload-spinner.fake", kSpinner);
 
-  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
   ASSERT_NE(resources, nullptr);
   auto script = resources->create<PhScriptResource>("reload-spinner");
   ASSERT_TRUE(script);
@@ -1102,7 +1102,7 @@ TEST_F(PhScriptClassTest, ReloadingAModuleRebuildsItsLiveObjects) {
 TEST_F(PhScriptClassTest, LoadingAnAssetScriptPutsItUnderTheWatcher) {
   const auto path = writeScriptFile("phantom-watched-spinner.fake", kSpinner);
 
-  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
   ASSERT_NE(resources, nullptr);
   auto script = resources->create<PhScriptResource>("watched-spinner");
   ASSERT_TRUE(script);
@@ -1139,7 +1139,7 @@ TEST_F(PhScriptClassTest, LoadingAnAssetScriptPutsItUnderTheWatcher) {
 TEST_F(PhScriptClassTest, ABrokenReloadKeepsTheRunningObjects) {
   const auto path = writeScriptFile("phantom-reload-broken.fake", kSpinner);
 
-  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
   ASSERT_NE(resources, nullptr);
   auto script = resources->create<PhScriptResource>("reload-broken");
   ASSERT_TRUE(script);
@@ -1271,7 +1271,7 @@ TEST_F(PhScriptClassTest, ReloadingDoesNotStartAnIdleComponent) {
 TEST_F(PhScriptClassTest, AScriptClassCanBeCreatedByName) {
   // Asset-backed, because that is the only kind another object could be given:
   // an embedded script belongs to the one object that carries its code.
-  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
   ASSERT_NE(resources, nullptr);
   auto script = resources->create<PhScriptResource>("addable-spinner");
   ASSERT_TRUE(script);
@@ -1306,7 +1306,7 @@ TEST_F(PhScriptClassTest, AScriptClassCanBeCreatedByName) {
 // declares, this reference included, is invisible from the component unless the
 // class carries it.
 TEST_F(PhScriptClassTest, AScriptedComponentShowsWhichAssetItCameFrom) {
-  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
   ASSERT_NE(resources, nullptr);
   auto script = resources->create<PhScriptResource>("shown-spinner");
   ASSERT_TRUE(script);
@@ -1363,7 +1363,7 @@ TEST_F(PhScriptClassTest, AScriptedComponentShowsWhichAssetItCameFrom) {
 // project no longer has.
 TEST_F(PhScriptClassTest, DeletingAScriptAssetTakesItsClassWithIt) {
   namespace fs = std::filesystem;
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assets, nullptr);
 
   const fs::path root =
@@ -1418,7 +1418,7 @@ TEST_F(PhScriptClassTest, DeletingAScriptAssetTakesItsClassWithIt) {
 // component still reporting it would be handing out freed memory the next time
 // anything asked what it is -- and everything asks, constantly.
 TEST_F(PhScriptClassTest, AClassDroppedByAnEditIsLetGoOfByItsObjects) {
-  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
   ASSERT_NE(resources, nullptr);
   auto script = resources->create<PhScriptResource>("two-class-spinner");
   ASSERT_TRUE(script);
@@ -1456,8 +1456,8 @@ TEST_F(PhScriptClassTest, AClassDroppedByAnEditIsLetGoOfByItsObjects) {
 // author with nothing on the node and nowhere the error is written down; this
 // way the component is there, wrong, and says so.
 TEST_F(PhScriptClassTest, AScriptThatDoesNotCompileStillAttaches) {
-  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
-  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *drops = PhEngine::getInstance().findSubsystem<PhDropServer>();
+  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
   ASSERT_NE(drops, nullptr);
   ASSERT_NE(resources, nullptr);
 
@@ -1493,7 +1493,7 @@ TEST_F(PhScriptClassTest, AScriptThatDoesNotCompileStillAttaches) {
 TEST_F(PhScriptClassTest, AMissingScriptResolvesAgainOnceItCompiles) {
   const auto path = writeScriptFile("phantom-fixable-spinner.fake", "error\n");
 
-  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
   ASSERT_NE(resources, nullptr);
   auto script = resources->create<PhScriptResource>("fixable-spinner");
   ASSERT_TRUE(script);

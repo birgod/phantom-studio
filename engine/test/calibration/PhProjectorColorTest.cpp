@@ -584,7 +584,7 @@ TEST(PhProjectorColorCalibrator, BakesIntoTheProjectBesideItself) {
   PhFilePath::setProjectRoot(root);
   PhFilePath::setAssetsRoot(root / "assets");
   ASSERT_TRUE(PhEngine::getInstance().initialize());
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assets, nullptr);
   const std::string own =
       (root / "assets" / "calibration" / "Left.asset").string();

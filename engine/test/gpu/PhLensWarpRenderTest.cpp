@@ -219,7 +219,7 @@ TEST_F(PhLensWarpRender, ATextureTargetBendsTheSame) {
     GTEST_SKIP() << "offscreen render unavailable";
   ASSERT_TRUE(renderer.render(fixture.scene, *viewer));
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   auto commandBuffer = gs->getDevice()->acquireCommandBuffer();
   PhGpuTexture *color = target->getColorTarget();
   ASSERT_NE(color, nullptr);
@@ -239,7 +239,7 @@ TEST_F(PhLensWarpRender, ATextureTargetBendsTheSame) {
 // A camera's zoom through a lens asset: it reaches the picture.
 // A tracked zoom moves the lens every frame: the targets have to survive that.
 TEST_F(PhLensWarpRender, AZoomBeingTurnedKeepsItsTargets) {
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   ASSERT_NE(gs, nullptr);
   PhLensWarp warp;
   auto cb = gs->getDevice()->acquireCommandBuffer();

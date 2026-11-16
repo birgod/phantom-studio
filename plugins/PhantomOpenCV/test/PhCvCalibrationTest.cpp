@@ -423,7 +423,7 @@ protected:
   void SetUp() override {
     if (!_ready)
       GTEST_SKIP() << "engine init failed (no display/GPU)";
-    server = PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
+    server = PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
     ASSERT_NE(server, nullptr);
     server->registerProvider(phCreateCvCalibrationProvider());
   }
@@ -2132,7 +2132,7 @@ TEST(PhCvUndistort, AgreesWithOpenCV) {
 TEST_F(PhCvCalibrationRender, EveryPatternPrintsTheSizeItSays) {
   if (std::system("pdftoppm -v > /dev/null 2>&1") != 0)
     GTEST_SKIP() << "pdftoppm is not installed";
-  auto *server = PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
   ASSERT_NE(server, nullptr);
   const auto folder =
       std::filesystem::temp_directory_path() /

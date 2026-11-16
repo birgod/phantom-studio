@@ -63,7 +63,7 @@ void PhSerialWriteNode::setSerialServer(PhSerialServer *server) {
 void PhSerialWriteNode::onStart() {
   PhSerialServer *server =
       _impl->injected ? _impl->injected
-                      : PhEngine::getInstance().getSubsystem<PhSerialServer>();
+                      : PhEngine::getInstance().findSubsystem<PhSerialServer>();
   if (!server || _impl->path.empty())
     return;
   _impl->server = server;

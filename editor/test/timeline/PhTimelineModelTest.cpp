@@ -1,5 +1,6 @@
 #include "timeline/PhTimelineModel.hpp"
 
+#include "PhEditor.hpp"
 #include "common/PhSelectionModel.hpp"
 #include <PhEngine.hpp>
 #include <animation/PhAnimationClip.hpp>
@@ -21,6 +22,13 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+
+namespace {
+// Editor code reaches the engine through the editor, which a test without the
+// window never initializes.
+const bool g_engineAttached =
+    (PhEditor::attachEngine(&PhEngine::getInstance()), true);
+} // namespace
 
 namespace {
 
@@ -68,8 +76,8 @@ protected:
   static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
 
   void SetUp() override {
-    scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
-    commands = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+    scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+    commands = PhEngine::getInstance().findSubsystem<PhCommandServer>();
     ASSERT_NE(scenes, nullptr);
     ASSERT_NE(commands, nullptr);
     scene = std::make_shared<PhScene3d>();

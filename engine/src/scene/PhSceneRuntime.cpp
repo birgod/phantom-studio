@@ -484,7 +484,7 @@ PhSceneRuntime::PhSceneRuntime(std::shared_ptr<PhScene> scene)
     : _impl(std::make_unique<Impl>()) {
   _impl->scene = std::move(scene);
   if (_impl->scene)
-    if (auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>())
+    if (auto *es = PhEngine::getInstance().findSubsystem<PhEventServer>())
       es->registerQueue(_impl->scene.get(), &_impl->eventQueue);
   _impl->commandHost->runtime = this;
   _impl->commandDispatch = std::make_shared<const PhCommandDispatch>(
@@ -510,13 +510,13 @@ PhSceneRuntime::~PhSceneRuntime() {
   setThreaded(false); // join the loop thread if running
   // Nothing runs its commands any more: they go now, with the scene, while
   // what they hold onto (the GPU, a script's interpreter) is still there.
-  if (auto *commands = PhEngine::getInstance().getSubsystem<PhCommandServer>())
+  if (auto *commands = PhEngine::getInstance().findSubsystem<PhCommandServer>())
     commands->forget(*_impl->commandDispatch);
   if (_impl->scene &&
       _impl->scene->getSceneState() != PhScene::SceneState::Stopped)
     _impl->scene->stop();
   if (_impl->scene)
-    if (auto *es = PhEngine::getInstance().getSubsystem<PhEventServer>())
+    if (auto *es = PhEngine::getInstance().findSubsystem<PhEventServer>())
       es->unregisterQueue(_impl->scene.get(), &_impl->eventQueue);
   // Its cameras can no longer be drawn, so they are no longer offered, and
   // nothing waits for it any more.
@@ -666,7 +666,8 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
     return;
   }
 
-  auto *physicsServer = PhEngine::getInstance().getSubsystem<PhPhysicsServer>();
+  auto *physicsServer =
+      PhEngine::getInstance().findSubsystem<PhPhysicsServer>();
   if (!physicsServer) {
     _impl->scene->step(fixedDt);
     return;
@@ -1379,7 +1380,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
             dynamic_cast<PhSceneComposite *>(_impl->scene.get());
         sceneComposite && sceneComposite->hasCanvasTargets()) {
       std::lock_guard gpuLock(gpuRenderMutex());
-      if (auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>())
+      if (auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>())
         if (auto *device = gs->getDevice())
           if (auto cb = device->acquireCommandBuffer()) {
             sceneComposite->renderCanvasTargets(
@@ -1398,7 +1399,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
       const bool owed = sceneMaybeDirty || !_impl->offscreenCamerasDrawn ||
                         _impl->scene->offscreenTargetsStale();
       if (owed && _impl->scene->claimOffscreenFrame())
-        if (auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>())
+        if (auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>())
           if (auto *device = gs->getDevice())
             if (auto cb = device->acquireCommandBuffer()) {
               _impl->scene->renderOffscreenCameras(*cb);
@@ -1653,7 +1654,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
       // and nothing is read back.
       if (!canvasOutput) {
         SharedTarget shared = SharedTarget::None;
-        if (auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>())
+        if (auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>())
           if (auto *device = gs->getDevice())
             shared = acquireSharedTarget(state, request, *device, sharedTarget);
         if (shared == SharedTarget::Busy) {
@@ -1678,7 +1679,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
           // else may be asking for them -- a projector does not need a
           // viewport open. Free when one is: the epoch guard makes the repeat
           // a no-op.
-          if (auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>())
+          if (auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>())
             if (auto *device = gs->getDevice())
               if (auto cb = device->acquireCommandBuffer()) {
                 sceneComposite->renderCanvases(*cb);
@@ -1846,7 +1847,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
 
   // Where this step's GPU work ends: an empty submission, queued behind all of
   // it, for the next steps to wait on (above).
-  if (auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>())
+  if (auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>())
     if (auto *device = gs->getDevice())
       if (auto cb = device->acquireCommandBuffer())
         if (auto fence = cb->submitAndAcquireFence())

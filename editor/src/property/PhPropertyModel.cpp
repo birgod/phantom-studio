@@ -697,7 +697,7 @@ void PhPropertyModel::postEdit(const std::shared_ptr<PhSceneRuntime> &runtime,
 bool PhPropertyModel::hasSceneId(const std::string &sceneId) const {
   if (sceneId.empty())
     return false;
-  auto *sceneServer = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *sceneServer = PhEditor::engine().findSubsystem<PhSceneServer>();
   return sceneServer && sceneServer->hasSceneId(sceneId);
 }
 
@@ -741,7 +741,7 @@ std::string PhPropertyModel::sceneIdForCurrentEdit() const {
 
 std::shared_ptr<PhSceneRuntime>
 PhPropertyModel::runtimeForSceneId(const std::string &sceneId) const {
-  auto *sceneServer = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *sceneServer = PhEditor::engine().findSubsystem<PhSceneServer>();
   return sceneServer ? sceneServer->getRuntimeForSceneId(sceneId) : nullptr;
 }
 
@@ -1326,9 +1326,8 @@ void PhPropertyModel::setResource(std::shared_ptr<PhResource> resource) {
 }
 
 void PhPropertyModel::setResourceFromAssetPath(const QString &assetPath) {
-  auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
-  auto *rs =
-      _rs ? _rs : PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *as = _as ? _as : PhEditor::engine().findSubsystem<PhAssetServer>();
+  auto *rs = _rs ? _rs : PhEditor::engine().findSubsystem<PhResourceServer>();
   if (assetPath.isEmpty()) {
     if (_resource)
       setResource(nullptr);
@@ -1393,8 +1392,8 @@ void PhPropertyModel::updatePreview() {
   // no branch below can leave a stale orbit/video session running.
   if (assetPath != _previewAssetPath)
     resetInteractivePreview();
-  auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
-  auto *ts = PhEngine::getInstance().getSubsystem<PhPreviewServer>();
+  auto *as = _as ? _as : PhEditor::engine().findSubsystem<PhAssetServer>();
+  auto *ts = PhEditor::engine().findSubsystem<PhPreviewServer>();
   const PhAsset *asset = (!assetPath.isEmpty() && as)
                              ? as->getByPath(assetPath.toStdString())
                              : nullptr;
@@ -1631,9 +1630,8 @@ void PhPropertyModel::stepTexturePreview() {
   // asset browser gains a thumbnail for content offline providers cannot
   // reach (webcam, render targets). 128 matches the browser's request size.
   if (!_lastTextureFrame) {
-    auto *as =
-        _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
-    auto *ts = PhEngine::getInstance().getSubsystem<PhPreviewServer>();
+    auto *as = _as ? _as : PhEditor::engine().findSubsystem<PhAssetServer>();
+    auto *ts = PhEditor::engine().findSubsystem<PhPreviewServer>();
     const PhAsset *asset =
         as ? as->getByPath(_previewAssetPath.toStdString()) : nullptr;
     if (asset && ts)
@@ -1657,9 +1655,8 @@ void PhPropertyModel::stepMediaPreview() {
     return;
   auto frame = captured.image;
   if (!_mediaThumbnailStored) {
-    auto *as =
-        _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
-    auto *ts = PhEngine::getInstance().getSubsystem<PhPreviewServer>();
+    auto *as = _as ? _as : PhEditor::engine().findSubsystem<PhAssetServer>();
+    auto *ts = PhEditor::engine().findSubsystem<PhPreviewServer>();
     const PhAsset *asset =
         as ? as->getByPath(_previewAssetPath.toStdString()) : nullptr;
     if (asset && ts)
@@ -1695,8 +1692,7 @@ void PhPropertyModel::orbitPreview(qreal dx, qreal dy) {
       if (!preview->openMesh(std::move(mesh)))
         return;
     } else if (_previewKind == QStringLiteral("scene3d")) {
-      auto *as =
-          _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+      auto *as = _as ? _as : PhEditor::engine().findSubsystem<PhAssetServer>();
       const PhAsset *asset =
           as ? as->getByPath(_previewAssetPath.toStdString()) : nullptr;
       if (!asset || !preview->open(PhAssetServer::resolveSource(*asset)))
@@ -1741,8 +1737,7 @@ void PhPropertyModel::setVideoPreviewPlaying(bool playing) {
     if (_previewKind != QStringLiteral("video"))
       return;
     if (!_videoDecoder) {
-      auto *as =
-          _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+      auto *as = _as ? _as : PhEditor::engine().findSubsystem<PhAssetServer>();
       const PhAsset *asset =
           as ? as->getByPath(_previewAssetPath.toStdString()) : nullptr;
       if (!asset)
@@ -2080,7 +2075,7 @@ bool PhPropertyModel::hasHeader() const {
 
 namespace {
 std::optional<PhScene::SceneType> sceneTypeOf(const std::string &sceneId) {
-  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *scenes = PhEditor::engine().findSubsystem<PhSceneServer>();
   return scenes ? scenes->getSceneTypeForId(sceneId) : std::nullopt;
 }
 } // namespace
@@ -2240,12 +2235,12 @@ QString PhPropertyModel::headerRenamePath() const {
     path = _resourceAssetPath;
   } else if (headerKind() == HeaderKind::Scene) {
     // A scene is registered under the path of the asset it was opened from.
-    if (auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>())
+    if (auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>())
       for (const auto &info : ss->getSceneInfos())
         if (info.id == _sceneId)
           path = QString::fromStdString(info.name);
   }
-  auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *as = _as ? _as : PhEditor::engine().findSubsystem<PhAssetServer>();
   // Only a file of its own can be renamed: a subresource answers to no path.
   if (path.isEmpty() || !as || !as->getByPath(path.toStdString()) ||
       !as->isWritable(path.toStdString()))
@@ -2451,7 +2446,7 @@ void PhPropertyModel::followAssetRename(const QString &oldPath,
 void PhPropertyModel::revealAssetPath() {
   if (_resourceAssetPath.isEmpty())
     return;
-  auto *as = _as ? _as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *as = _as ? _as : PhEditor::engine().findSubsystem<PhAssetServer>();
   if (!as)
     return;
   // Strip any subresource fragment: the owner asset backs the data file.
@@ -2598,7 +2593,7 @@ void PhPropertyModel::startScene() {
   if (!hasSceneId(_sceneId))
     return;
 
-  auto *sceneServer = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *sceneServer = PhEditor::engine().findSubsystem<PhSceneServer>();
   if (!sceneServer)
     return;
 
@@ -2616,7 +2611,7 @@ void PhPropertyModel::stopScene() {
   if (!hasSceneId(_sceneId))
     return;
 
-  auto *sceneServer = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *sceneServer = PhEditor::engine().findSubsystem<PhSceneServer>();
   if (sceneServer && sceneServer->stopScene(_sceneId))
     refreshSceneSnapshot(true);
 }
@@ -2625,7 +2620,7 @@ void PhPropertyModel::pauseScene() {
   if (!hasSceneId(_sceneId))
     return;
 
-  auto *sceneServer = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *sceneServer = PhEditor::engine().findSubsystem<PhSceneServer>();
   if (!sceneServer)
     return;
 
@@ -2642,7 +2637,7 @@ void PhPropertyModel::stepScene() {
   if (!hasSceneId(_sceneId))
     return;
 
-  auto *sceneServer = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *sceneServer = PhEditor::engine().findSubsystem<PhSceneServer>();
   if (sceneServer && sceneServer->stepScene(_sceneId))
     refreshSceneSnapshot(true);
 }
@@ -2753,7 +2748,7 @@ QVariantList PhPropertyModel::workflowSteps() const {
 
 QVariantList PhPropertyModel::workflowTargets(const QString &typeName) const {
   QVariantList targets;
-  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *scenes = PhEditor::engine().findSubsystem<PhSceneServer>();
   // One type, or several separated by spaces.
   std::vector<PhTypeInfo *> wanted;
   for (const QString &name : typeName.split(' ', Qt::SkipEmptyParts))
@@ -2948,7 +2943,7 @@ void PhPropertyModel::setResourceListElementKey(const QString &name, int index,
 }
 
 bool PhPropertyModel::addEmbeddedScriptComponent(const QString &language) {
-  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
   if (!scripting || !hasSceneId(_sceneId))
     return false;
   const std::string nodeId = _nodeId;
@@ -3037,8 +3032,8 @@ void PhPropertyModel::reassignComponentScript(int index) {
 // here, where removing the component and adding another would take everything
 // the author had set with it.
 void PhPropertyModel::reassignObjectScript(const QString &objectId) {
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
-  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
+  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
   if (!assets || !scripting || objectId.isEmpty())
     return;
 
@@ -3163,7 +3158,7 @@ QVariantList PhPropertyModel::completeScriptResource(const QString &code,
   if (!script)
     return items;
 
-  auto *server = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  auto *server = PhEditor::engine().findSubsystem<PhScriptingServer>();
   if (!server)
     return items;
 
@@ -3619,7 +3614,7 @@ struct SceneObjectRef {
 };
 std::vector<SceneObjectRef> collectSceneObjectRefs() {
   std::vector<SceneObjectRef> out;
-  auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>();
   if (!ss)
     return out;
   for (const auto &sceneInfo : ss->getSceneInfos()) {
@@ -3653,11 +3648,11 @@ QString objectRefDisplayName(const std::string &id) {
   for (const auto &ref : collectSceneObjectRefs())
     if (ref.id == id)
       return QString::fromStdString(ref.label);
-  if (auto *rs = PhEngine::getInstance().getSubsystem<PhResourceServer>())
+  if (auto *rs = PhEditor::engine().findSubsystem<PhResourceServer>())
     if (auto resource = rs->getById(id)) {
       if (!resource->getName().empty())
         return QString::fromStdString(resource->getName());
-      if (auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>())
+      if (auto *as = PhEditor::engine().findSubsystem<PhAssetServer>())
         if (const auto *asset = as->getById(id);
             asset && !asset->originalName.empty())
           return QString::fromStdString(asset->originalName);
@@ -3673,7 +3668,7 @@ QVariantList objectEditablePropertyNames(const std::string &targetId) {
   QVariantList out;
   if (targetId.empty())
     return out;
-  auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>();
   if (!ss)
     return out;
   for (const auto &sceneInfo : ss->getSceneInfos()) {
@@ -5079,7 +5074,7 @@ QVariantList phRefCandidates(const QString &typeName, PhResourceServer *rs,
   }
 
   if (!rs)
-    rs = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+    rs = PhEditor::engine().findSubsystem<PhResourceServer>();
   if (!rs)
     return {};
 
@@ -5109,7 +5104,7 @@ QVariantList phRefCandidates(const QString &typeName, PhResourceServer *rs,
 
   // Project assets of a matching type, not yet opened (loaded on assignment)
   if (!as)
-    as = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+    as = PhEditor::engine().findSubsystem<PhAssetServer>();
   if (as && targetType) {
     for (const auto *asset : as->allAssets()) {
       if (!asset || !asset->isValid() || seen.count(asset->id))
@@ -5148,7 +5143,7 @@ std::shared_ptr<PhResource> phResolveResourceById(const QString &objectId,
     return nullptr;
 
   if (!rs)
-    rs = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+    rs = PhEditor::engine().findSubsystem<PhResourceServer>();
   if (!rs)
     return nullptr;
 
@@ -5157,7 +5152,7 @@ std::shared_ptr<PhResource> phResolveResourceById(const QString &objectId,
 
   // Candidate may be a project asset not yet opened — load it on demand.
   if (!as)
-    as = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+    as = PhEditor::engine().findSubsystem<PhAssetServer>();
   if (as)
     as->openAssetById(objectId.toStdString());
   return rs->getById(objectId.toStdString());
@@ -5171,7 +5166,7 @@ PhPropertyModel::resolveResourceById(const QString &objectId) {
 // Asset-path assignment goes through the same PhDropServer resolution a scene
 // drop uses, so "<path>#<localId>" sub-asset handling lives in one place.
 std::shared_ptr<PhResource> phResolveAssetResource(const QString &assetPath) {
-  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  auto *drops = PhEditor::engine().findSubsystem<PhDropServer>();
   if (!drops)
     return nullptr;
 
@@ -5691,8 +5686,8 @@ bool PhPropertyModel::attachScriptAsset(const QString &assetPath) {
 
 bool PhPropertyModel::resolveScriptSlot(const PhDropPayload &payload,
                                         PhDropSlot &slot) {
-  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
-  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  auto *drops = PhEditor::engine().findSubsystem<PhDropServer>();
+  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
   if (!drops || !scripting || !hasSceneId(_sceneId) || _nodeId.empty())
     return false;
   if (drops->resolve(PhDropTarget::Component, payload, slot))
@@ -5717,7 +5712,7 @@ bool PhPropertyModel::resolveScriptSlot(const PhDropPayload &payload,
 
 bool PhPropertyModel::addScriptComponents(
     std::vector<std::pair<PhDropPayload, PhDropSlot>> scripts) {
-  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  auto *drops = PhEditor::engine().findSubsystem<PhDropServer>();
   if (!drops || scripts.empty())
     return false;
   // Each node gets its own instance of each class: resolved once per node.

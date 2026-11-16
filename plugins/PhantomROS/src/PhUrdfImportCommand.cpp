@@ -24,7 +24,7 @@ void PhUrdfImportCommand::execute() {
     physics.fixedBase = _fixedBase;
     // Without the drop server (no engine running) there are no assets to
     // resolve either: the path is a file.
-    auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+    auto *drops = PhEngine::getInstance().findSubsystem<PhDropServer>();
     _node = drops ? importUrdf(_path, *drops, physics)
                   : importUrdfScene(_path, nullptr, physics);
     if (!_node) {

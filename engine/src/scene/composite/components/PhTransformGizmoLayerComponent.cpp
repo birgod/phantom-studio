@@ -773,7 +773,7 @@ bool PhTransformGizmoLayerComponent::onMouseButton(
 
   if (e.action == PhMouseButtonEvent::Action::Release &&
       _impl->dragMode != DragMode2d::None) {
-    auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+    auto *cs = PhEngine::getInstance().findSubsystem<PhCommandServer>();
     // Only record a command when the value actually changed (a click without a
     // drag leaves it untouched).
     auto vec2 = [](const PhVector2f &v) {

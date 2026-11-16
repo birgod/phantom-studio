@@ -217,7 +217,7 @@ bool PhKimodoMotionResource::downloadModels() {
       std::string status = error;
       if (status.empty()) {
         if (auto *settings =
-                PhEngine::getInstance().getSubsystem<PhSettingsServer>()) {
+                PhEngine::getInstance().findSubsystem<PhSettingsServer>()) {
           PhTypeInfo *type = PhTypeRegistry::getType<PhKimodoSettings>();
           settings->setValue(type, "motionModel", PhVariant(motion));
           settings->setValue(type, "textEncoder", PhVariant(text));
@@ -264,7 +264,7 @@ bool PhKimodoMotionResource::generate() {
     return false;
 
   // Where this asset is: the motion goes beside it, by its name.
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   const std::string assetPath = assets ? assets->pathForId(getId()) : "";
   if (assetPath.empty()) {
     say(PhDiagnostic::info(
@@ -338,7 +338,7 @@ bool PhKimodoMotionResource::generate() {
       std::string status = error;
       std::string motion = current;
       if (status.empty()) {
-        auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+        auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
         const PhAsset *existing =
             assets && !current.empty()
                 ? assets->getByPath(PhFilePath::resolveString(current))
@@ -351,7 +351,7 @@ bool PhKimodoMotionResource::generate() {
           if (failed) {
             status = "Could not rewrite the motion: " + failed.message();
           } else if (auto *resources = PhEngine::getInstance()
-                                           .getSubsystem<PhResourceServer>()) {
+                                           .findSubsystem<PhResourceServer>()) {
             if (auto resource = resources->getById(existing->id))
               resources->queueReload(*resource);
           }

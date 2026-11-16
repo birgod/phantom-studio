@@ -12,7 +12,7 @@ void phPropertyEdited(PhObject *target) {
   auto *resource = dynamic_cast<PhResource *>(target);
   if (!resource)
     return;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhResourceServer>())
+  if (auto *server = PhEngine::getInstance().findSubsystem<PhResourceServer>())
     server->queueReload(*resource);
 }
 

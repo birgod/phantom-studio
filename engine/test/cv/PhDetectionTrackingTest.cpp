@@ -514,7 +514,7 @@ TEST(PhGateClips, CountWhatWasCountedByEye) {
   const auto j = nlohmann::json::parse(std::ifstream(manifest));
 
   ASSERT_TRUE(PhEngine::getInstance().initialize());
-  auto *ml = PhEngine::getInstance().getSubsystem<PhMlServer>();
+  auto *ml = PhEngine::getInstance().findSubsystem<PhMlServer>();
   ASSERT_NE(ml, nullptr);
   // How the pictures are looked at, as the manifest says.
   PhDetectionPlan plan;

@@ -50,7 +50,7 @@ protected:
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed (no display/GPU)";
-    _scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+    _scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
     ASSERT_NE(_scenes, nullptr);
     _scene = std::make_shared<PhSceneComposite>();
 
@@ -112,7 +112,7 @@ protected:
     EXPECT_NE(master, nullptr) << "the canvas never rendered";
     if (!master)
       return image;
-    auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
     std::lock_guard lock(PhGpuServer::renderMutex());
     auto cb = gs->getDevice()->acquireCommandBuffer();
     EXPECT_TRUE(master->download(*cb, image.data()));

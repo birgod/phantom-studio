@@ -638,7 +638,7 @@ void PhPcapPlayer::playAt(double mixTime, double position) {
       mixNow = impl.mixClock();
   }
   if (!mixNow)
-    if (auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>())
+    if (auto *server = PhEngine::getInstance().findSubsystem<PhAudioServer>())
       mixNow = server->mixTime();
   // Without a mixer there is no clock to wait for.
   if (!mixNow) {

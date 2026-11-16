@@ -97,7 +97,7 @@ void PhTimelineLayerComponent::evaluateNow() {
 void PhTimelineLayerComponent::onStart() {
   syncTimelineOverride();
   // The mix clock, so the players it starts are started on their own clock.
-  if (auto *audio = PhEngine::getInstance().getSubsystem<PhAudioServer>())
+  if (auto *audio = PhEngine::getInstance().findSubsystem<PhAudioServer>())
     _player.setClock([audio] { return audio->mixTime(); });
   applyChase();
   if (_autoPlay && !_player.chasing())

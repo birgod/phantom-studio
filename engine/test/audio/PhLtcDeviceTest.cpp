@@ -38,7 +38,7 @@ protected:
   static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
 
   void SetUp() override {
-    server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+    server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
     ASSERT_NE(server, nullptr);
     desk = std::make_shared<FakeBackend>("desk", "out");
     desk->hardwareChannels = 1;

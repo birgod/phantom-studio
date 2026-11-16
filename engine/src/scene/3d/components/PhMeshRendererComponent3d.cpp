@@ -125,7 +125,7 @@ bool ensureProjectorPipeline(PhGpuSampleCount sampleCount) {
   if (complete)
     return true;
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();
@@ -220,7 +220,7 @@ bool ensureProjectorDepthPipeline() {
   if (cache.depthPipeline && cache.depthPipeline->isValid())
     return true;
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();

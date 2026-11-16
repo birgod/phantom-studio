@@ -13,7 +13,7 @@
 // Registry of AI providers. Plugins register their services here (mirroring
 // PhScriptingServer.registerLanguage); the agent panel and a plugin's model
 // nodes find a provider by name, or the default. Headless-capable.
-class PH_API PhAiServer : public PhSubsystem, public PhObject {
+class PH_API PhAiServer : public PhSubsystem {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

@@ -95,7 +95,7 @@ bool createsSourceFile(const std::string &typeName) {
 std::string sourceFileTemplate(const std::string &extension,
                                const std::string &assetName,
                                const std::string &baseTypeName) {
-  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  auto *scripting = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
   if (!scripting)
     return {};
   const std::string language = scripting->getLanguageForExtension(extension);
@@ -141,14 +141,14 @@ PhArchiveRefResolver PhAssetServer::referenceResolver() {
   r.resolve = [](const std::string &id, PhTypeInfo *type) -> PhVariant {
     if (id.empty())
       return {};
-    auto *rs = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+    auto *rs = PhEngine::getInstance().findSubsystem<PhResourceServer>();
     if (!rs)
       return {};
     // Cached, or opened on demand -- opening hands the resource straight back,
     // so the id is resolved once either way.
     auto obj = rs->getById(id);
     if (!obj)
-      if (auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>()) {
+      if (auto *as = PhEngine::getInstance().findSubsystem<PhAssetServer>()) {
         // A sub-resource is published when the asset that owns it opens.
         const std::string owner = PhSubAsset::ownerOf(id);
         obj = as->openAssetById(owner);
@@ -316,7 +316,7 @@ bool PhAssetServer::initialize() {
 void PhAssetServer::finalize() {
   if (_historyCallback != 0) {
     if (auto *commands =
-            PhEngine::getInstance().getSubsystem<PhCommandServer>())
+            PhEngine::getInstance().findSubsystem<PhCommandServer>())
       commands->removeHistoryChangedCallback(_historyCallback);
     _historyCallback = 0;
   }
@@ -787,7 +787,7 @@ void PhAssetServer::setResourceServer(PhResourceServer *rs) {
 PhResourceServer *PhAssetServer::resourceServer() const {
   return _resourceServer
              ? _resourceServer
-             : PhEngine::getInstance().getSubsystem<PhResourceServer>();
+             : PhEngine::getInstance().findSubsystem<PhResourceServer>();
 }
 
 std::shared_ptr<PhResource>
@@ -1160,7 +1160,7 @@ void PhAssetServer::update() {
   // Most edits are commands; it is the moment to look again.
   if (_historyCallback == 0)
     if (auto *commands =
-            PhEngine::getInstance().getSubsystem<PhCommandServer>())
+            PhEngine::getInstance().findSubsystem<PhCommandServer>())
       _historyCallback = commands->addHistoryChangedCallback(
           [this] { _modifiedCheckOwed = true; });
 
@@ -1234,7 +1234,7 @@ bool PhAssetServer::deleteAsset(const std::string &assetPath) {
   // is the fact that matters and the only one it can be wrong about.
   if (!id.empty())
     if (auto *scripting =
-            PhEngine::getInstance().getSubsystem<PhScriptingServer>())
+            PhEngine::getInstance().findSubsystem<PhScriptingServer>())
       scripting->forgetScriptAsset(id);
   unloadAsset(assetPath);
   if (!PhFile::moveToTrash(assetPath))
@@ -1351,7 +1351,7 @@ bool PhAssetServer::deleteFolder(const std::string &dirPath) {
   // A folder of scripts is deleted the same way one script is, so the classes
   // in it go the same way too (see deleteAsset).
   if (auto *scripting =
-          PhEngine::getInstance().getSubsystem<PhScriptingServer>())
+          PhEngine::getInstance().findSubsystem<PhScriptingServer>())
     for (const std::string &id : containedIds)
       scripting->forgetScriptAsset(id);
   for (const std::string &p : contained)
@@ -1433,7 +1433,7 @@ std::string PhAssetServer::copyAsset(const std::string &assetPath,
   // A script's class is named after its asset and is unique across the
   // project, so the copy's class follows the copy's name. Left alone, both
   // files would declare the same type and the second would fail to load.
-  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  auto *scripting = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
   std::string oldClass;
   if (ownsData && scripting &&
       PhTypeChain::derivesFrom(original.typeName, "ScriptResource"))

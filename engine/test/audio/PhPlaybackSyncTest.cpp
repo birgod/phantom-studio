@@ -68,7 +68,7 @@ protected:
   static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
 
   void SetUp() override {
-    server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+    server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
     ASSERT_NE(server, nullptr);
     server->registerBackend(std::make_shared<PhNullAudioBackend>());
     server->setOutputDeviceId(
@@ -299,7 +299,7 @@ TEST_F(PhPlaybackSyncTest, AGraphTransportStartsATimelineInAnotherScene) {
   PhLayer *timelineNode = show->createLayer("Timeline");
   timelineNode->addComponent(conductor);
 
-  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
   ASSERT_TRUE(scenes->registerScene("sync-show", show));
   auto runtime = scenes->getRuntimeForSceneId(show->getId());

@@ -201,7 +201,7 @@ struct Planner {
     codec(PhAudioCodecFor(header.data(), headerSize, ext));
 
     if (PhTypeChain::derivesFrom(assetType, "ModelResource"))
-      if (auto *ml = PhEngine::getInstance().getSubsystem<PhMlServer>())
+      if (auto *ml = PhEngine::getInstance().findSubsystem<PhMlServer>())
         if (const PhMlBackend *backend =
                 ml->findBackendForPath(PhFilePath::toUtf8(file)))
           provider("ml", backend->name(), where);
@@ -222,7 +222,8 @@ struct Planner {
   }
 
   void script(const fs::path &path) {
-    auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+    auto *scripting =
+        PhEngine::getInstance().findSubsystem<PhScriptingServer>();
     if (!scripting)
       return;
     const std::string language =
@@ -359,7 +360,7 @@ struct Planner {
 
 PhExportReport plan() {
   auto &engine = PhEngine::getInstance();
-  auto *plugins = engine.getSubsystem<PhPluginServer>();
+  auto *plugins = engine.findSubsystem<PhPluginServer>();
   PhExportReport empty;
   if (!plugins || engine.getProjectRoot().empty()) {
     empty.errors.push_back("No project is open");
@@ -372,11 +373,11 @@ PhExportReport plan() {
   planner.scan();
   planner.settle();
 
-  if (auto *scenes = engine.getSubsystem<PhSceneServer>();
+  if (auto *scenes = engine.findSubsystem<PhSceneServer>();
       scenes && !scenes->getModifiedScenes().empty())
     planner.report.warnings.push_back(
         "Some scenes have unsaved changes, which are not exported");
-  if (auto *assets = engine.getSubsystem<PhAssetServer>();
+  if (auto *assets = engine.findSubsystem<PhAssetServer>();
       assets && !assets->getModifiedAssets().empty())
     planner.report.warnings.push_back(
         "Some assets have unsaved changes, which are not exported");

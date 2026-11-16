@@ -150,7 +150,7 @@ physicsCapabilitiesFor(const PhObject &object) {
     world = worlds.front();
   }
 
-  auto *server = PhEngine::getInstance().getSubsystem<PhPhysicsServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhPhysicsServer>();
   if (!server)
     return std::nullopt;
   const std::string requested = world->getProviderName();

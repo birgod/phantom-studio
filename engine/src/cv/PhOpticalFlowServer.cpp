@@ -213,7 +213,6 @@ PH_REGISTRATION {
   PhType<PhOpticalFlowServer>("OpticalFlowServer")
       .module("CV")
       .base_class<PhSubsystem>()
-      .base_class<PhObject>()
       .method("getProviderNames", &PhOpticalFlowServer::getProviderNames)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,

@@ -158,7 +158,7 @@ public:
       error = "'" + method + "' is not the engine's.";
       return nullptr;
     }
-    auto *ml = PhEngine::getInstance().getSubsystem<PhMlServer>();
+    auto *ml = PhEngine::getInstance().findSubsystem<PhMlServer>();
     if (!ml) {
       error = "There is no ML server.";
       return nullptr;

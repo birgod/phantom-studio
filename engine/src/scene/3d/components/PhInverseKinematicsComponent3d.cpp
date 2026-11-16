@@ -238,7 +238,7 @@ void PhInverseKinematicsComponent3d::onUpdateContent() {
       impl.settingsSeen != impl.settings || robotRuns != impl.robotRan;
   if (!impl.solver || !(tree.model == impl.model) ||
       impl.solverProvider != impl.provider) {
-    auto *server = PhEngine::getInstance().getSubsystem<PhKinematicsServer>();
+    auto *server = PhEngine::getInstance().findSubsystem<PhKinematicsServer>();
     impl.solver =
         server ? server->createSolver(tree.model, impl.provider)
                : phCreateDlsKinematicsProvider()->createSolver(tree.model);

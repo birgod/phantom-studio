@@ -1,5 +1,6 @@
 #include "common/PhSelectionEdits.hpp"
 
+#include "PhEditor.hpp"
 #include "common/PhSelectionModel.hpp"
 #include <PhEngine.hpp>
 #include <command/PhCommandServer.hpp>
@@ -16,11 +17,11 @@
 namespace {
 
 PhSceneServer *sceneServer() {
-  return PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  return PhEditor::engine().findSubsystem<PhSceneServer>();
 }
 
 PhCommandServer *commandServer() {
-  return PhEngine::getInstance().getSubsystem<PhCommandServer>();
+  return PhEditor::engine().findSubsystem<PhCommandServer>();
 }
 
 // Runs `task` on the scene's thread and waits, so its answer is here when this

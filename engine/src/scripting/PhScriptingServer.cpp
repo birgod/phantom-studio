@@ -310,8 +310,8 @@ PhScriptingServer::domain(const std::string &languageName) {
 std::optional<PhScriptModuleSource>
 PhScriptingServer::resolveScriptModule(const std::string &languageName,
                                        const std::string &importName) {
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
-  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
   if (!assets || !resources || importName.empty())
     return std::nullopt;
 
@@ -602,7 +602,7 @@ std::vector<PhScriptClass> PhScriptingServer::classesOfScript(
 }
 
 size_t PhScriptingServer::discoverProjectScripts() {
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   PhTypeInfo *scriptType = PhTypeRegistry::getTypeByName("ScriptResource");
   if (!assets || !scriptType)
     return 0;
@@ -734,7 +734,7 @@ bool phHoldsObjects(const std::string &path) {
 size_t
 PhScriptingServer::renameClassInProjectFiles(const std::string &oldClassName,
                                              const std::string &newClassName) {
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   if (!assets || oldClassName.empty() || newClassName.empty() ||
       oldClassName == newClassName)
     return 0;
@@ -784,7 +784,7 @@ size_t PhScriptingServer::renameScriptReferences(
     const std::string &exceptAssetId, const std::string &oldClassName,
     const std::string &newClassName, const std::string &oldImportName,
     const std::string &newImportName) {
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   if (!assets)
     return 0;
 
@@ -978,7 +978,7 @@ std::vector<std::string> PhScriptingServer::reloadQueuedModules(bool wait) {
     std::shared_ptr<PhScriptResource> script;
     if (moduleId.starts_with("asset:")) {
       if (auto *resources =
-              PhEngine::getInstance().getSubsystem<PhResourceServer>()) {
+              PhEngine::getInstance().findSubsystem<PhResourceServer>()) {
         script = std::dynamic_pointer_cast<PhScriptResource>(
             resources->getById(moduleId.substr(6)));
         if (script)
@@ -1243,7 +1243,6 @@ PH_REGISTRATION {
       .module("Scripting")
       .constructor<>()
       .base_class<PhSubsystem>()
-      .base_class<PhObject>()
       .method("initialize", &PhScriptingServer::initialize)
       .method("finalize", &PhScriptingServer::finalize)
       .method("registerLanguage", &PhScriptingServer::registerLanguage)

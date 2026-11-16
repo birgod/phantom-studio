@@ -80,7 +80,7 @@ PhGpuPipeline *PhShapeRenderer2d::Impl::ensurePipeline(
   const char *blendTag = blend == PhBlendMode2d::Additive   ? "/add"
                          : blend == PhBlendMode2d::Multiply ? "/mul"
                                                             : "/over";
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return nullptr;
   const PhGpuSampleCount sampleCount =
@@ -195,7 +195,7 @@ bool PhShapeRenderer2d::Impl::uploadShape(const PhShape2d &shape, bool flipH,
       uploadedSource == source && vertexBuffer && indexBuffer)
     return true;
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();
@@ -256,7 +256,7 @@ bool PhShapeRenderer2d::Impl::uploadShape(const PhShape2d &shape, bool flipH,
 bool PhShapeRenderer2d::Impl::ensureWhite() {
   if (whiteTexture && whiteTexture->isValid())
     return true;
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();

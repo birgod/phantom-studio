@@ -295,7 +295,7 @@ std::string PhPreviewServer::requestThumbnail(const PhAsset &asset, int size,
 
 std::shared_ptr<PhImage> PhPreviewServer::thumbnail(const std::string &ref,
                                                     int size) {
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   if (!assets)
     throw std::runtime_error("asset server unavailable");
   const std::string base = PhSubAsset::ownerOf(ref);

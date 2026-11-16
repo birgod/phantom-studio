@@ -1,5 +1,6 @@
 #include "viewport/PhScene2dView.hpp"
 
+#include "PhEditor.hpp"
 #include "common/PhDragItem.hpp"
 #include <PhEngine.hpp>
 #include <command/PhCommandServer.hpp>
@@ -375,7 +376,7 @@ QSGNode *PhScene2dView::doUpdatePaintNode(QSGNode *oldNode) {
 void PhScene2dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
   if (!_hasScene)
     return;
-  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  auto *drops = PhEditor::engine().findSubsystem<PhDropServer>();
   if (!drops)
     return;
   auto made = std::make_shared<std::vector<std::unique_ptr<PhNode2d>>>();
@@ -412,7 +413,7 @@ void PhScene2dView::insertAt(
     const qreal step = kDropStepPx * static_cast<qreal>(i);
     points.push_back(viewportToWorld(at + QPointF(step, step)));
   }
-  auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+  auto *cs = PhEditor::engine().findSubsystem<PhCommandServer>();
   const std::string sceneId = baseSceneId();
   QPointer<PhScene2dView> view(this);
   QPointer<PhSelectionModel> selection(_selection);

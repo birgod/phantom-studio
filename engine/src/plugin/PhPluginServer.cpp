@@ -241,7 +241,7 @@ struct PhPluginServer::Impl {
   static void release(Plugin &plugin) {
     // Its assets and its paths go first: nothing may keep resolving into a
     // bundle whose code is about to be unmapped.
-    if (auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>())
+    if (auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>())
       assets->unmountPluginAssets(plugin.info.id);
     PhFilePath::clearPluginRoot(plugin.info.id);
     // Codecs found by reflection are objects of this module's classes; they go
@@ -294,6 +294,9 @@ struct PhPluginServer::Impl {
       return;
     plugin.initialized = false;
     stopWorkers(plugin);
+    // The subsystems it registered from initialize() go first, last made first:
+    // they are its code, and its finalize() may take down what they use.
+    PhEngine::getInstance().removeSubsystemsOf(plugin.info.id);
     if (plugin.instance)
       plugin.instance->finalize();
     if (plugin.info.state == PhPluginState::Active)
@@ -442,7 +445,8 @@ void PhPluginServer::Impl::quarantineCrashedPlugins() {
   }
 
   if (recorded)
-    if (auto *server = PhEngine::getInstance().getSubsystem<PhSettingsServer>())
+    if (auto *server =
+            PhEngine::getInstance().findSubsystem<PhSettingsServer>())
       server->saveScope(PhSettingsScope::User);
 }
 
@@ -887,7 +891,7 @@ void PhPluginServer::unloadPlugin(const std::string &id) {
 }
 
 void PhPluginServer::initializePlugins() {
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
 
   for (auto &plugin : _impl->plugins) {
     if (plugin.initialized || plugin.info.state != PhPluginState::Loaded)
@@ -991,7 +995,6 @@ PH_REGISTRATION {
       .module("Plugin")
       .constructor<>()
       .base_class<PhSubsystem>()
-      .base_class<PhObject>()
       .method("initialize", &PhPluginServer::initialize)
       .method("finalize", &PhPluginServer::finalize)
       .method("discoverPlugins", &PhPluginServer::discoverPlugins)

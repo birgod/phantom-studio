@@ -107,7 +107,7 @@ public:
       std::this_thread::sleep_for(std::chrono::milliseconds(_delayMs));
     auto image =
         std::make_shared<PhImage>(kWidth, kHeight, PhPixelFormat::RGBA8);
-    auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
     {
       std::lock_guard lock(PhGpuServer::renderMutex());
       if (!_texture) {
@@ -274,12 +274,12 @@ protected:
 
   void SetUp() override {
     auto *gs =
-        _ready ? PhEngine::getInstance().getSubsystem<PhGpuServer>() : nullptr;
+        _ready ? PhEngine::getInstance().findSubsystem<PhGpuServer>() : nullptr;
     if (!gs || !gs->getDevice())
       GTEST_SKIP() << "engine init failed (no display/GPU)";
-    _scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
-    _outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>();
-    _resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+    _scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+    _outputs = PhEngine::getInstance().findSubsystem<PhOutputServer>();
+    _resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
     ASSERT_TRUE(_scenes && _outputs && _resources);
 
     _studio = std::make_shared<PhScene3d>();

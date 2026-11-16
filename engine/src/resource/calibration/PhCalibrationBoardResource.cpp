@@ -74,7 +74,7 @@ struct PhCalibrationBoardResource::Impl {
       pageWidth = screenWidth;
       pageHeight = screenHeight;
     }
-    auto *server = PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
+    auto *server = PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
     if (how == PhCalibrationBoardSizing::Screen)
       pixels = phScreenPixelsPerCell(description, pageWidth, pageHeight);
     std::shared_ptr<const PhImage> picture =
@@ -247,7 +247,7 @@ PhDiagnostic PhCalibrationBoardResource::getStatus() const {
             : "This board cannot exist: it needs at least 3 x 3, and "
               "circles smaller than the spacing.");
   }
-  auto *server = PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
   if (!server || !server->hasProvider())
     return PhDiagnostic::error(
         "Nothing here can draw it: enable the OpenCV plugin.");
@@ -282,7 +282,7 @@ bool PhCalibrationBoardResource::exportImage() {
     PH_LOG_WARN("Calibration board: choose where to export it first.");
     return false;
   }
-  auto *server = PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
   const PhCalibrationBoard board = getBoard();
   const PhCalibrationBoardSizing sizing = getSizing();
   if (!server || !board.isValid()) {

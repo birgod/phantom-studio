@@ -28,7 +28,7 @@ struct PhAudioInputLayerComponent::Impl {
   void open() {
     close();
     auto *resource = input.get();
-    auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+    auto *server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
     if (!loaded || !active || !resource || !server)
       return;
     opened = resource->getVersion();

@@ -18,7 +18,7 @@ PhAudioNativeProcessorApi apiFor(const std::string &language,
                                  const std::string &className) {
   if (className.empty())
     return {};
-  auto *server = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
   if (!server)
     return {};
 

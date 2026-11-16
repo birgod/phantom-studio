@@ -13,7 +13,7 @@
 // The ways of following a box there are (PhBoxTrackingProvider.hpp). The
 // engine has none of its own: a plugin brings them (PhantomOpenCV). Safe from
 // any thread.
-class PH_API PhBoxTrackingServer : public PhSubsystem, public PhObject {
+class PH_API PhBoxTrackingServer : public PhSubsystem {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

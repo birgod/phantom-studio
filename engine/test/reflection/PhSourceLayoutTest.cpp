@@ -583,3 +583,32 @@ TEST(PhSourceLayoutTest, ResourcesSitUnderResourceAndWrapWhatIsBelow) {
         << joined(up);
   }
 }
+
+// The editor is given its engine in one place (PhEditor::initialize, called by
+// the front end that wires the two together) and everything inside it goes
+// through PhEditor::engine(). A panel reaching for the singleton itself is a
+// second, unwritten way in.
+TEST(PhSourceLayoutTest, TheEditorReachesTheEngineThroughWhatItWasGiven) {
+  const fs::path root(PH_EDITOR_SOURCE_DIR);
+  ASSERT_TRUE(fs::is_directory(root));
+  std::vector<std::string> found;
+  for (const auto &entry : fs::recursive_directory_iterator(root)) {
+    const auto extension = entry.path().extension();
+    if (!entry.is_regular_file() ||
+        (extension != ".cpp" && extension != ".hpp"))
+      continue;
+    std::ifstream in(entry.path());
+    std::string line;
+    while (std::getline(in, line)) {
+      const auto code = line.substr(0, line.find("//"));
+      if (code.find("PhEngine::getInstance()") != std::string::npos) {
+        found.push_back(fs::relative(entry.path(), root).generic_string());
+        break;
+      }
+    }
+  }
+  EXPECT_TRUE(found.empty())
+      << "editor sources calling PhEngine::getInstance() instead of "
+         "PhEditor::engine():\n  "
+      << joined(found);
+}

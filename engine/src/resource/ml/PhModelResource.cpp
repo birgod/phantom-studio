@@ -22,7 +22,7 @@ PhModelResource::~PhModelResource() = default;
 const std::string &PhModelResource::path() const { return _impl->path; }
 
 std::unique_ptr<PhMlSession> PhModelResource::openWorkerSession() const {
-  auto *server = PhEngine::getInstance().getSubsystem<PhMlServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhMlServer>();
   if (_impl->path.empty() || !server)
     return nullptr;
   PhModelDesc desc;
@@ -101,7 +101,7 @@ void PhModelResource::onLoad() {
   if (_impl->path.empty())
     return;
 
-  auto *server = PhEngine::getInstance().getSubsystem<PhMlServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhMlServer>();
   if (!server) {
     PH_LOG_ERROR("PhModelResource: no PhMlServer");
     return;

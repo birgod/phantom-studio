@@ -554,9 +554,9 @@ public:
 // Whatever the agent did to get there, one turn is one step to take back.
 TEST(PhAgentSession, OneTurnIsOneUndoStep) {
   auto &engine = PhEngine::getInstance();
-  if (!engine.getSubsystem<PhCommandServer>())
+  if (!engine.findSubsystem<PhCommandServer>())
     engine.registerSubsystem(std::make_unique<PhCommandServer>());
-  auto *commands = engine.getSubsystem<PhCommandServer>();
+  auto *commands = engine.findSubsystem<PhCommandServer>();
   ASSERT_NE(commands, nullptr);
   commands->clear();
 

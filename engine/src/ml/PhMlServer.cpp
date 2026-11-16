@@ -200,7 +200,6 @@ PH_REGISTRATION {
   PhType<PhMlServer>("MlServer")
       .module("ML")
       .base_class<PhSubsystem>()
-      .base_class<PhObject>()
       .method("hasBackend", &PhMlServer::hasBackend)
       .params({"name"})
       .method("getBackendNames", &PhMlServer::getBackendNames)

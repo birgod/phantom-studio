@@ -382,7 +382,6 @@ PH_REGISTRATION {
       .module("Resource")
       .constructor<>()
       .base_class<PhSubsystem>()
-      .base_class<PhObject>()
       .method("create",
               static_cast<std::shared_ptr<PhResource> (PhResourceServer::*)(
                   const std::string &, const std::string &)>(

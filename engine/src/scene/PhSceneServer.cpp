@@ -358,7 +358,7 @@ std::string PhSceneServer::openSceneAsset(const std::string &assetPath) {
   if (std::string open = getSceneId(assetPath); !open.empty())
     return open;
 
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   const PhAsset *asset = assets ? assets->getByPath(assetPath) : nullptr;
   PhTypeInfo *type =
       asset ? PhTypeRegistry::getTypeByName(asset->typeName) : nullptr;
@@ -457,7 +457,7 @@ void PhSceneServer::removeOpenedCallback(size_t id) {
 
 bool PhSceneServer::saveSceneAsset(const std::string &assetPath) {
   auto runtime = getRuntimeForSceneId(getSceneId(assetPath));
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   const PhAsset *asset = assets ? assets->getByPath(assetPath) : nullptr;
   if (!runtime || !asset || asset->source.empty())
     return false;
@@ -795,7 +795,6 @@ PH_REGISTRATION {
   PhType<PhSceneServer>("SceneServer")
       .module("Scene")
       .base_class<PhSubsystem>()
-      .base_class<PhObject>()
       .method("getSceneId", &PhSceneServer::getSceneId)
       .meta(PhMeta::ReadOnly, true)
       .params({"name"})

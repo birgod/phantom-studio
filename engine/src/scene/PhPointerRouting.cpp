@@ -147,7 +147,7 @@ struct PhPointerRouter::Impl {
   std::unordered_map<uint16_t, Device> devices;
 
   static void post(const Target &target, PhScenePointer event) {
-    auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+    auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
     auto runtime =
         scenes ? scenes->getRuntimeForSceneId(target.sceneId) : nullptr;
     if (!runtime)
@@ -247,7 +247,7 @@ PhPointerRouter::PhPointerRouter() : _impl(std::make_unique<Impl>()) {}
 PhPointerRouter::~PhPointerRouter() = default;
 
 void PhPointerRouter::update() {
-  auto *input = PhEngine::getInstance().getSubsystem<PhInputServer>();
+  auto *input = PhEngine::getInstance().findSubsystem<PhInputServer>();
   if (!input)
     return;
   // What happened before the router was there is not replayed.

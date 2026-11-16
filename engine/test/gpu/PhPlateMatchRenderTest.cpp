@@ -163,10 +163,10 @@ protected:
 
   void SetUp() override {
     auto *gs =
-        _ready ? PhEngine::getInstance().getSubsystem<PhGpuServer>() : nullptr;
+        _ready ? PhEngine::getInstance().findSubsystem<PhGpuServer>() : nullptr;
     if (!gs || !gs->getDevice())
       GTEST_SKIP() << "engine init failed (no display/GPU)";
-    _scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+    _scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
     ASSERT_NE(_scenes, nullptr);
 
     _studio = std::make_shared<PhScene3d>();
@@ -270,7 +270,7 @@ protected:
   };
   Reading read() {
     Reading reading;
-    auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
     PhGpuTexture *texture = _canvas->getGpuTexture();
     if (!gs || !texture)
       return reading;
@@ -596,7 +596,7 @@ TEST_F(PhPlateMatchRender, AShadowOnACatcherDarkensTheFrameByTheLightLost) {
     studio()->stepOnce();
     show()->stepOnce();
   }
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   PhGpuTexture *texture = _canvas->getGpuTexture();
   ASSERT_NE(texture, nullptr);
   PhImage image(kWidth, kHeight, PhPixelFormat::RGBA8);

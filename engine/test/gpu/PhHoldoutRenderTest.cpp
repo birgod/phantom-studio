@@ -133,7 +133,7 @@ struct Stage {
     renderer.setSize(8, 8);
     if (!renderer.isReady() || !renderer.render(scene, *viewer))
       return false;
-    auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
     auto cb = gs->getDevice()->acquireCommandBuffer();
     PhGpuTexture *color = target->getColorTarget();
     return color && color->download(*cb, image.data());

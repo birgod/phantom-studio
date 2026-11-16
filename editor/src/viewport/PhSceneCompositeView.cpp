@@ -1,5 +1,6 @@
 #include "viewport/PhSceneCompositeView.hpp"
 
+#include "PhEditor.hpp"
 #include "common/PhDragItem.hpp"
 #include "viewport/PhInputTranslator.hpp"
 #include <PhEngine.hpp>
@@ -908,7 +909,7 @@ void PhSceneCompositeView::dropItem(const QString &descriptor, qreal vpX,
   }
   auto made = std::make_shared<std::vector<std::unique_ptr<PhLayer>>>();
   if (holderIds.empty()) {
-    auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+    auto *drops = PhEditor::engine().findSubsystem<PhDropServer>();
     if (!drops)
       return;
     for (const PhDragItem &item : PhDragItem::parseAll(descriptor))
@@ -969,7 +970,7 @@ void PhSceneCompositeView::insertAt(
   const auto points =
       dropPoints(at, holderIds.empty() ? made->size() : holderIds.size());
 
-  auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+  auto *cs = PhEditor::engine().findSubsystem<PhCommandServer>();
   const std::string sceneId = baseSceneId();
   QPointer<PhSceneCompositeView> view(this);
   QPointer<PhSelectionModel> selection(_selection);
@@ -1040,7 +1041,7 @@ void PhSceneCompositeView::beginDropPreview(const QString &descriptor,
   endDropPreview();
   if (!_hasSceneComposite)
     return;
-  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  auto *drops = PhEditor::engine().findSubsystem<PhDropServer>();
   if (!drops)
     return;
 

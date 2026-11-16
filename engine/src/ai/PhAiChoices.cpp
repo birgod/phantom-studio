@@ -36,7 +36,7 @@ std::string modelChoices(const std::vector<std::string> &models,
 std::string phAiModelLabel(const std::string &model) {
   if (model.empty())
     return model;
-  if (auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>())
+  if (auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>())
     if (const std::string path = assets->pathForId(model); !path.empty())
       return std::filesystem::path(path).stem().string();
   std::error_code ec;
@@ -54,7 +54,7 @@ std::string phAiListChoices(const std::vector<std::string> &models,
 std::string phAiModelChoices(const std::string &provider,
                              const std::string &current,
                              std::function<void()> whenKnown) {
-  auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhAiServer>();
   if (!server)
     return modelChoices({}, {}, current);
   std::string name = provider;

@@ -16,7 +16,7 @@ PhClaudePlugin::~PhClaudePlugin() = default;
 bool PhClaudePlugin::initialize() {
   if (_impl->initialized)
     return false;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>()) {
+  if (auto *server = PhEngine::getInstance().findSubsystem<PhAiServer>()) {
     server->registerProvider(std::make_shared<PhClaudeProvider>());
     server->registerProvider(std::make_shared<PhClaudeCodeProvider>());
   }
@@ -27,7 +27,7 @@ bool PhClaudePlugin::initialize() {
 void PhClaudePlugin::finalize() {
   if (!_impl->initialized)
     return;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>()) {
+  if (auto *server = PhEngine::getInstance().findSubsystem<PhAiServer>()) {
     server->unregisterProvider("claude");
     server->unregisterProvider("claude-code");
   }

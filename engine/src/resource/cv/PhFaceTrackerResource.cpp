@@ -522,7 +522,7 @@ uint64_t PhFaceTrackerResource::getPicturesSeen() const { return _impl->seen; }
 
 std::string PhFaceTrackerResource::methodChoices(PhFaceStage stage,
                                                  bool optional) {
-  auto *server = PhEngine::getInstance().getSubsystem<PhFaceServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhFaceServer>();
   const auto methods =
       server ? server->getMethods(stage) : std::vector<PhFaceMethod>{};
   std::string choices;
@@ -542,8 +542,8 @@ std::string PhFaceTrackerResource::methodChoices(PhFaceStage stage,
 }
 
 std::string PhFaceTrackerResource::modelChoices(const std::string &method) {
-  auto *server = PhEngine::getInstance().getSubsystem<PhFaceServer>();
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhFaceServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   const auto found = server ? server->findMethod(method) : std::nullopt;
   std::string choices = "\tNone";
   if (!assets || !found || found->modelType.empty())

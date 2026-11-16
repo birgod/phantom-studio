@@ -16,7 +16,7 @@ PhGeminiPlugin::~PhGeminiPlugin() = default;
 bool PhGeminiPlugin::initialize() {
   if (_impl->initialized)
     return false;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>()) {
+  if (auto *server = PhEngine::getInstance().findSubsystem<PhAiServer>()) {
     server->registerProvider(std::make_shared<PhGeminiProvider>());
     server->registerProvider(std::make_shared<PhAntigravityProvider>());
   }
@@ -27,7 +27,7 @@ bool PhGeminiPlugin::initialize() {
 void PhGeminiPlugin::finalize() {
   if (!_impl->initialized)
     return;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>()) {
+  if (auto *server = PhEngine::getInstance().findSubsystem<PhAiServer>()) {
     server->unregisterProvider("gemini");
     server->unregisterProvider("antigravity");
   }

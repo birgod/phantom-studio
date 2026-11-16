@@ -75,7 +75,7 @@ std::array<uint8_t, 3> colourOf(BoardSeen seen) {
 }
 
 PhCalibrationServer *calibrationServer() {
-  return PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
+  return PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
 }
 
 // Lifts a cell of the frame towards green, so what is still uncovered shows.

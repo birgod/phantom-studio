@@ -166,7 +166,7 @@ bool PhPlaceProjectorFromScanCommand::work(PhObject &component,
     _lens = solution.intrinsics;
     _previous = projector->getIntrinsics();
   } else {
-    auto *server = PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
+    auto *server = PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
     if (!server || !server->hasProvider()) {
       PH_LOG_WARN("{}: nothing here can solve: enable the OpenCV plugin.",
                   kName);

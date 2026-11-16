@@ -26,6 +26,13 @@
 
 #include <gtest/gtest.h>
 
+namespace {
+// Editor code reaches the engine through the editor, which a test without the
+// window never initializes.
+const bool g_engineAttached =
+    (PhEditor::attachEngine(&PhEngine::getInstance()), true);
+} // namespace
+
 // The textures a view shares with the engine, with Qt Quick's own renderer on
 // the other side of them: whatever it is on this machine -- Direct3D 12,
 // Vulkan, Metal.
@@ -169,7 +176,7 @@ TEST(PhSharedFrameSurface, DISABLED_AViewShowsWhatTheEngineDrew) {
   if (!PhEngine::getInstance().initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
   EngineScope engine;
-  auto *gpu = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gpu = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   PhGpuDevice *device = gpu ? gpu->getDevice() : nullptr;
   ASSERT_NE(device, nullptr);
   // As the editor does, between the engine's device and Qt Quick's.

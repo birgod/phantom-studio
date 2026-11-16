@@ -52,7 +52,7 @@ protected:
       GTEST_SKIP() << "engine init failed";
     if (!PhSyphonSurface::available())
       GTEST_SKIP() << PhSyphonSurface::unavailableReason();
-    _device = PhEngine::getInstance().getSubsystem<PhGpuServer>()->getDevice();
+    _device = PhEngine::getInstance().getSubsystem<PhGpuServer>().getDevice();
   }
   PhGpuDevice *_device = nullptr;
 };

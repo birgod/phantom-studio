@@ -82,8 +82,8 @@ PhFontPreviewProvider::generate(const PhAsset &asset,
   // family/style as instance data (a .res TOML), so the raw source path is not
   // a font face — only the loaded resource knows which face to rasterize.
   auto &engine = PhEngine::getInstance();
-  auto *rs = engine.getSubsystem<PhResourceServer>();
-  auto *as = engine.getSubsystem<PhAssetServer>();
+  auto *rs = engine.findSubsystem<PhResourceServer>();
+  auto *as = engine.findSubsystem<PhAssetServer>();
   if (!rs || !as)
     return nullptr;
   if (!rs->isCreated(asset.id))

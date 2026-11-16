@@ -157,7 +157,6 @@ PH_REGISTRATION {
   PhType<PhBoxTrackingServer>("BoxTrackingServer")
       .module("CV")
       .base_class<PhSubsystem>()
-      .base_class<PhObject>()
       .method("getProviderNames", &PhBoxTrackingServer::getProviderNames)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,

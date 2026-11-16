@@ -102,7 +102,7 @@ void PhPlaceFromPointsCommand::execute() {
     }
   } else {
     lens = current.resized(width, height);
-    auto *server = PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
+    auto *server = PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
     const PhPoseSolution solved =
         server ? server->solvePose(lens, view) : PhPoseSolution{};
     if (solved.solved)

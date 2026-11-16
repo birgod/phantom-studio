@@ -67,8 +67,9 @@ void PhOscReceiveNode::setNetworkServer(PhNetworkServer *server) {
 
 void PhOscReceiveNode::onStart() {
   PhNetworkServer *server =
-      _impl->injected ? _impl->injected
-                      : PhEngine::getInstance().getSubsystem<PhNetworkServer>();
+      _impl->injected
+          ? _impl->injected
+          : PhEngine::getInstance().findSubsystem<PhNetworkServer>();
   if (!server)
     return;
   {

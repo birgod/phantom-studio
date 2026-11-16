@@ -13,7 +13,7 @@
 // The ways of finding optical flow there are (PhOpticalFlowProvider.hpp): the
 // engine's own (a network, as an ONNX model) and a plugin's (PhantomOpenCV).
 // Safe from any thread.
-class PH_API PhOpticalFlowServer : public PhSubsystem, public PhObject {
+class PH_API PhOpticalFlowServer : public PhSubsystem {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

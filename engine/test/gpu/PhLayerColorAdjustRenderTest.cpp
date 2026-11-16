@@ -124,7 +124,7 @@ struct LayerFixture {
     auto target = canvas->renderToTexture(w, h);
     if (!target || w <= 0 || h <= 0)
       return false;
-    auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
     if (!gs || !gs->getDevice())
       return false;
     auto cb = gs->getDevice()->acquireCommandBuffer();

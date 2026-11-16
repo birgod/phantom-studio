@@ -63,7 +63,7 @@ struct PhBoardCalibratorResource::Impl {
           picture = device->find<PhCameraSensor>(sensor);
       }
       auto *server =
-          PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
+          PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
       if (!picture || !server || !server->hasProvider()) {
         report(!picture ? PhDiagnostic::info("Choose a camera.")
                         : PhDiagnostic::error("Nothing here can find a board: "

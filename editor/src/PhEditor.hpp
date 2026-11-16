@@ -16,6 +16,7 @@
 #include <memory>
 #include <vector>
 
+class PhEngine;
 class PhInputForwarder;
 class PhRhiSlotFlip;
 class PhMainWindow;
@@ -94,10 +95,20 @@ public:
 
   // The engine, the way an MCP agent reaches it (see PhEngineBridge): what a
   // plugin's QML reads and edits it through. Never null.
-  Q_PROPERTY(PhEngineBridge *engine READ engine CONSTANT)
-  PhEngineBridge *engine() const;
+  Q_PROPERTY(PhEngineBridge *engine READ engineBridge CONSTANT)
+  PhEngineBridge *engineBridge() const;
 
-  bool initialize();
+  // The engine the editor was given: the only way editor code (and an editor
+  // module of a plugin) reaches it. Not PhEngine::getInstance(), which only
+  // the front end that wires the two together calls (PhSourceLayoutTest).
+  static PhEngine &engine();
+  // What initialize() does first. A test that builds editor parts without the
+  // window attaches the engine it set up.
+  static void attachEngine(PhEngine *engine);
+
+  // The one place the editor is given its engine, which must be initialized
+  // and outlive it.
+  bool initialize(PhEngine &engine);
   void finalize();
   bool isInitialized() const { return _initialized; }
   void show();
@@ -288,7 +299,7 @@ private:
   std::unique_ptr<PhRhiSlotFlip> _rhiSlotFlip;
   PhEditorHost *_host = nullptr;
   std::vector<PhPanelDescriptor> _pendingPanels;
-  mutable std::unique_ptr<PhEngineBridge> _engine;
+  mutable std::unique_ptr<PhEngineBridge> _engineBridge;
   std::unique_ptr<PhEditorExtensions> _extensions;
   QString _activeDrag;
 };

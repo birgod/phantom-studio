@@ -79,7 +79,7 @@ void PhOpenXrViewComponent3d::onUpdateContent() {
       _impl->attachedNear == _impl->nearPlane &&
       _impl->attachedFar == _impl->farPlane)
     return;
-  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
   auto runtime = scenes ? scenes->findRuntimeForObject(getId()) : nullptr;
   if (!runtime)
     return; // not in a scene that is running anywhere, yet

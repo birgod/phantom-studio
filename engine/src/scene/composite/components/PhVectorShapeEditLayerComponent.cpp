@@ -152,7 +152,7 @@ void PhVectorShapeEditLayerComponent::commitMask(const PhVectorShape2d &before,
   auto *comp = maskComponent();
   if (!comp)
     return;
-  auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+  auto *cs = PhEngine::getInstance().findSubsystem<PhCommandServer>();
   auto wrap = [](const PhVectorShape2d &m) {
     return PhVariant(std::make_shared<PhVectorShape2d>(m));
   };

@@ -1054,7 +1054,7 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
     out << (returns.name == "void" ? call : readAs(returns, call)) << ";\n";
 
     // A method that picks its return type by name gets the form C# would have
-    // written in the first place. The engine's own C++ has getSubsystem<T>();
+    // written in the first place. The engine's own C++ has findSubsystem<T>();
     // the string is only how a *reflected* call can name a type, since nothing
     // carries a template across the boundary. The class knows the engine's
     // name for itself, so the two spellings meet here.

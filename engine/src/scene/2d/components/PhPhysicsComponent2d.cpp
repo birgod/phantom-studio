@@ -55,7 +55,7 @@ void PhPhysicsWorldComponent2d::setProviderName(const std::string &name) {
 std::string PhPhysicsWorldComponent2d::getProviderOptions() const {
   // The leading blank is the empty name: the first registered backend.
   std::string options;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhPhysicsServer>())
+  if (auto *server = PhEngine::getInstance().findSubsystem<PhPhysicsServer>())
     for (const auto &name : server->get2dProviderNames())
       options += "\n" + name;
   return options;

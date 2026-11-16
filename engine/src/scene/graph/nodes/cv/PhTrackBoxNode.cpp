@@ -20,7 +20,7 @@
 namespace {
 
 PhBoxTrackingServer *boxServer() {
-  return PhEngine::getInstance().getSubsystem<PhBoxTrackingServer>();
+  return PhEngine::getInstance().findSubsystem<PhBoxTrackingServer>();
 }
 
 std::optional<PhBoxMethod> methodOf(const std::string &name) {
@@ -175,7 +175,7 @@ std::string PhTrackBoxNode::methodChoices() const {
 }
 
 std::string PhTrackBoxNode::modelChoices() const {
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   const auto method = methodOf(_impl->method);
   std::string choices = "\tNone";
   if (!assets || !method || method->modelType.empty())

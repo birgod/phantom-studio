@@ -157,7 +157,7 @@ struct PhCropEditLayerComponent::Impl {
 bool PhCropEditLayerComponent::Impl::ensureGhostPipeline() {
   if (ghostPipeline)
     return true;
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();
@@ -256,7 +256,7 @@ bool PhCropEditLayerComponent::Impl::uploadGhost(const CropFrame &frame) {
                                    static_cast<uint16_t>(base + 3)});
   }
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();
@@ -421,7 +421,7 @@ bool PhCropEditLayerComponent::onMouseButton(const PhMouseButtonEvent &e) {
   if (!d.dragMoved)
     return true;
 
-  auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+  auto *cs = PhEngine::getInstance().findSubsystem<PhCommandServer>();
   if (!cs)
     return true; // nothing to record it in: the drag simply stands
   auto *target = targetComponent();

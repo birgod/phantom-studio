@@ -116,7 +116,7 @@ std::string PhPhysicsWorldComponent3d::getProviderOptions() const {
   // an extra blank choice. The leading blank is deliberate -- it is the empty
   // provider name, meaning "follow the engine default".
   std::string options;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhPhysicsServer>())
+  if (auto *server = PhEngine::getInstance().findSubsystem<PhPhysicsServer>())
     for (const auto &name : server->getProviderNames())
       options += "\n" + name;
   return options;

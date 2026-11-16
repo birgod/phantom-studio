@@ -16,7 +16,7 @@ PhLlamaPlugin::~PhLlamaPlugin() = default;
 bool PhLlamaPlugin::initialize() {
   if (_impl->initialized)
     return false;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>())
+  if (auto *server = PhEngine::getInstance().findSubsystem<PhAiServer>())
     server->registerProvider(std::make_shared<PhLlamaProvider>());
   _impl->initialized = true;
   return true;
@@ -25,7 +25,7 @@ bool PhLlamaPlugin::initialize() {
 void PhLlamaPlugin::finalize() {
   if (!_impl->initialized)
     return;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>())
+  if (auto *server = PhEngine::getInstance().findSubsystem<PhAiServer>())
     server->unregisterProvider("llama");
   _impl->initialized = false;
 }

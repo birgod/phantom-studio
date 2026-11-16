@@ -114,7 +114,7 @@ struct PhScene2d::Impl {
         entry.used = true;
         return entry.texture.get();
       }
-    auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
     if (!gs || !gs->getDevice())
       return nullptr;
     auto texture = gs->getDevice()->newTexture();
@@ -417,7 +417,7 @@ bool PhScene2d::offscreenTargetsStale() {
 }
 
 void PhScene2d::renderOffscreenCameras(PhGpuCommandBuffer &commandBuffer) {
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   const PhGpuSampleCount wanted =
       gs ? gs->getMsaaSampleCount() : PhGpuSampleCount::Count1;
   for (auto &entry : _impl->multisampled)

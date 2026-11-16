@@ -461,7 +461,7 @@ bool PhAjaOutputTarget::open() {
   _impl->audioSystem = outputAudioSystemFor(_impl->card, _impl->channel);
   if (NTV2_IS_VALID_AUDIO_SYSTEM(_impl->audioSystem)) {
     int engineChannels = 2;
-    if (auto *audio = PhEngine::getInstance().getSubsystem<PhAudioServer>())
+    if (auto *audio = PhEngine::getInstance().findSubsystem<PhAudioServer>())
       engineChannels = std::max(2, audio->channels());
     _impl->audioChannels = std::min(
         engineChannels,
@@ -603,7 +603,7 @@ void PhAjaOutputTarget::present(PhOutputCompositor &compositor,
                                 const std::vector<PhOutputFeed> &layers) {
   if (!_impl->outputting.load(std::memory_order_acquire))
     return;
-  auto *gpuServer = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gpuServer = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gpuServer || !gpuServer->getDevice() ||
       !_impl->ensureSurface(*gpuServer->getDevice()))
     return;

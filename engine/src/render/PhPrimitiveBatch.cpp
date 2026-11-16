@@ -331,7 +331,7 @@ bool PhPrimitiveBatch::ensurePipelines() {
   if (_impl->linePipeline && _impl->fillPipeline)
     return true;
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();
@@ -440,7 +440,7 @@ bool PhPrimitiveBatch::flush(PhGpuCommandBuffer &cb,
   if (!ensurePipelines())
     return false;
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();

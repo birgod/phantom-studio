@@ -32,8 +32,8 @@ std::shared_ptr<PhImage> PhLensPreviewProvider::generate(const PhAsset &asset,
                                                          const std::string &,
                                                          int size) {
   auto &engine = PhEngine::getInstance();
-  auto *resources = engine.getSubsystem<PhResourceServer>();
-  auto *assets = engine.getSubsystem<PhAssetServer>();
+  auto *resources = engine.findSubsystem<PhResourceServer>();
+  auto *assets = engine.findSubsystem<PhAssetServer>();
   if (!resources || !assets)
     return nullptr;
   if (!resources->isCreated(asset.id))

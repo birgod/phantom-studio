@@ -214,7 +214,6 @@ PH_REGISTRATION {
   PhType<PhAiServer>("AiServer")
       .module("AI")
       .base_class<PhSubsystem>()
-      .base_class<PhObject>()
       .method("hasProvider", &PhAiServer::hasProvider)
       .params({"name"})
       .method("getProviderNames", &PhAiServer::getProviderNames)

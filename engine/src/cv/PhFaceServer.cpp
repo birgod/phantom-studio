@@ -180,7 +180,6 @@ PH_REGISTRATION {
   PhType<PhFaceServer>("FaceServer")
       .module("CV")
       .base_class<PhSubsystem>()
-      .base_class<PhObject>()
       .method("getProviderNames", &PhFaceServer::getProviderNames)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,

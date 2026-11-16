@@ -1,5 +1,6 @@
 #include "settings/PhOutputBindingModel.hpp"
 
+#include "PhEditor.hpp"
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <os/PhFilePath.hpp>
@@ -13,6 +14,13 @@
 #include <string>
 
 #include <gtest/gtest.h>
+
+namespace {
+// Editor code reaches the engine through the editor, which a test without the
+// window never initializes.
+const bool g_engineAttached =
+    (PhEditor::attachEngine(&PhEngine::getInstance()), true);
+} // namespace
 
 // The Output settings page shows **every output device the project defines**,
 // not the rows that happen to have been saved. That distinction is the whole
@@ -64,7 +72,7 @@ protected:
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed";
-    _assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+    _assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
     _bindings = PhSettingsServer::section<PhOutputBindings>();
     ASSERT_NE(_assets, nullptr);
     ASSERT_NE(_bindings, nullptr);

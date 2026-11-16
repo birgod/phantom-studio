@@ -38,7 +38,7 @@ PhScriptResult PhScriptResource::run() const { return runWithContext({}); }
 
 PhScriptResult
 PhScriptResource::runWithContext(const PhScriptContext &context) const {
-  auto *server = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
   if (!server)
     return PhScriptResult::fail("PhScriptingServer is not available");
   if (_impl->language.empty())
@@ -49,7 +49,7 @@ PhScriptResource::runWithContext(const PhScriptContext &context) const {
 }
 
 PhScriptCompletionResult PhScriptResource::complete(int64_t cursor) const {
-  auto *server = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
   if (!server)
     return PhScriptCompletionResult::fail("PhScriptingServer is not available");
   if (_impl->language.empty())
@@ -60,14 +60,14 @@ PhScriptCompletionResult PhScriptResource::complete(int64_t cursor) const {
 // The registered languages own the extension mapping; this resource must not
 // keep a second table that drifts from what the engine can actually run.
 std::string PhScriptResource::inferLanguageForPath(const std::string &path) {
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhScriptingServer>())
+  if (auto *server = PhEngine::getInstance().findSubsystem<PhScriptingServer>())
     return server->getLanguageForPath(path);
   return {};
 }
 
 std::string PhScriptResource::languageOptions() const {
   std::string joined;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhScriptingServer>())
+  if (auto *server = PhEngine::getInstance().findSubsystem<PhScriptingServer>())
     for (const std::string &name : server->getRegisteredLanguages()) {
       if (!joined.empty())
         joined += '\n';

@@ -34,7 +34,7 @@ struct PhAudioInputInfo;
  * read and a tap fills only when its bus is mixed, so a machine with no sound
  * card plays movies and sends a stream's sound exactly as one with a card.
  */
-class PH_API PhAudioServer : public PhSubsystem, public PhObject {
+class PH_API PhAudioServer : public PhSubsystem {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

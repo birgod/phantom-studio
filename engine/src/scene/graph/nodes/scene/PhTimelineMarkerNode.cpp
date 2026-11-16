@@ -98,7 +98,7 @@ void PhTimelineMarkerNode::process() {
       here = true;
     }
   if (!here) {
-    auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+    auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
     if (auto runtime = scenes ? scenes->findRuntimeForObject(id) : nullptr;
         runtime && !inbox->asking.exchange(true))
       runtime->postTask([id, inbox](PhScene &scene) {

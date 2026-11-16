@@ -30,7 +30,7 @@ struct PH_API PhSceneInfo {
   bool modified = false;
 };
 
-class PH_API PhSceneServer : public PhSubsystem, public PhObject {
+class PH_API PhSceneServer : public PhSubsystem {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

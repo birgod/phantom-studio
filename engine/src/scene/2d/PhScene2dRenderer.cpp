@@ -137,7 +137,7 @@ struct PhScene2dRenderer::Impl {
               std::span<PhNode2d *const> selected) {
     if (!renderTarget || !renderTarget->isValid() || !cpuImage.isValid())
       return false;
-    auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
     if (!gs || !gs->getDevice())
       return false;
     auto cb = gs->getDevice()->acquireCommandBuffer();
@@ -202,7 +202,7 @@ void PhScene2dRenderer::setSize(int width, int height) {
   _impl->height = 0;
   if (width <= 0 || height <= 0)
     return;
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return;
   auto target =

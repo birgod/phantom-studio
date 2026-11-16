@@ -215,7 +215,7 @@ protected:
 
   void SetUp() override {
     auto &engine = PhEngine::getInstance();
-    if (!engine.getSubsystem<PhAudioServer>())
+    if (!engine.findSubsystem<PhAudioServer>())
       engine.registerSubsystem(std::make_unique<PhAudioServer>());
     voice = add<TestVoiceNode>();
     voice->speaker = speaker;
@@ -421,7 +421,7 @@ TEST_F(SpeechGraph, WithoutAVoiceItSaysSo) {
 // Audio Out plays what arrives, in turn, at the mix's rate, and says when it
 // starts and when there is nothing left.
 TEST_F(SpeechGraph, AudioOutPlaysWhatArrivesAndSaysWhenItIsDone) {
-  auto *mixer = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  auto *mixer = PhEngine::getInstance().findSubsystem<PhAudioServer>();
   auto *out = add<PhAudioOutNode>();
   ASSERT_TRUE(scene.connectByPortNames(tts, "audio", out, "audio"));
   start();
@@ -452,7 +452,7 @@ TEST_F(SpeechGraph, AudioOutPlaysWhatArrivesAndSaysWhenItIsDone) {
 }
 
 TEST_F(SpeechGraph, AudioOutStopDropsWhatWaits) {
-  auto *mixer = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  auto *mixer = PhEngine::getInstance().findSubsystem<PhAudioServer>();
   auto *out = add<PhAudioOutNode>();
   start();
   out->findInput("audio")->setValue(PhVariant(std::make_shared<PhAudioBuffer>(

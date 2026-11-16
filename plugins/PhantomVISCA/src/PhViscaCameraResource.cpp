@@ -426,7 +426,7 @@ PhViscaCameraResource::openCamera(std::string &why) {
   if (settings.transport == PhViscaTransport::Serial) {
     auto link = std::make_unique<SerialLink>();
     if (!serial)
-      serial = PhEngine::getInstance().getSubsystem<PhSerialServer>();
+      serial = PhEngine::getInstance().findSubsystem<PhSerialServer>();
     if (!link->open(serial, settings.serialPort, settings.baud, why))
       return nullptr;
     const std::string source =

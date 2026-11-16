@@ -1,3 +1,5 @@
+#include "PhEditor.hpp"
+#include "PhEngine.hpp"
 #include "theme/PhTheme.hpp"
 
 #include <QGuiApplication>
@@ -13,6 +15,13 @@
 #include <memory>
 
 #include <gtest/gtest.h>
+
+namespace {
+// Editor code reaches the engine through the editor, which a test without the
+// window never initializes.
+const bool g_engineAttached =
+    (PhEditor::attachEngine(&PhEngine::getInstance()), true);
+} // namespace
 
 namespace {
 QQuickItem *findSlider(QQuickItem *item) {

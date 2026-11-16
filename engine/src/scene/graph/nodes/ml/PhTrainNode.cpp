@@ -118,7 +118,7 @@ void PhTrainNode::runJob() {
   _impl->resultError.clear();
   _impl->resultMetric = 0.0;
 
-  auto *server = PhEngine::getInstance().getSubsystem<PhMlServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhMlServer>();
   if (!server) {
     _impl->resultError = "ML server unavailable";
     return;

@@ -36,6 +36,11 @@ PH_API void setDefault(std::string_view kind,
                        std::function<std::string()> resolver);
 PH_API std::string defaultOf(std::string_view kind);
 
+// The plugin whose scope is open on this thread; empty for the engine. What
+// else a plugin registers from its initialize() (a subsystem) is its own by
+// the same scope.
+PH_API std::string current();
+
 // Noting on this thread is on behalf of `plugin` while the scope lives.
 class PH_API Scope {
 public:

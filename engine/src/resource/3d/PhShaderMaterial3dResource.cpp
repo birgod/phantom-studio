@@ -39,7 +39,7 @@ bool PhShaderMaterial3dResource::loadShader(const std::string &vertSpvPath,
                                             const std::string &fragSpvPath,
                                             uint32_t fragSamplerCount,
                                             uint32_t fragUniformCount) {
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();
@@ -69,7 +69,7 @@ PhShaderMaterial3dResource::ensurePipeline(PhGpuSampleCount sampleCount) {
   auto &slot = _impl->pipelines[static_cast<size_t>(sampleCount)];
   if (slot)
     return slot.get();
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!_impl->gpuShader || !gs || !gs->getDevice())
     return nullptr;
 

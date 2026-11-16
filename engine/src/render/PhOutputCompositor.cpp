@@ -217,7 +217,7 @@ bool PhOutputCompositor::render(PhGpuCommandBuffer &commandBuffer,
                                 const PhColor &clearColor) {
   if (!target.isValid())
     return false;
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
 

@@ -24,7 +24,7 @@ constexpr size_t kFewestViews = 4;
 constexpr size_t kMostScannedPoints = 1500;
 
 PhCalibrationServer *calibrationServer() {
-  return PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
+  return PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
 }
 
 } // namespace

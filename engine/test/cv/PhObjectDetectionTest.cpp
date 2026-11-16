@@ -176,7 +176,7 @@ TEST(PhObjectDetection, TheModelFindsWhatTheDemoFound) {
   if (modelPath.empty() || imagePath.empty() || referencePath.empty())
     GTEST_SKIP() << "PHANTOM_YOLOX_* are not set";
   ASSERT_TRUE(PhEngine::getInstance().initialize());
-  auto *ml = PhEngine::getInstance().getSubsystem<PhMlServer>();
+  auto *ml = PhEngine::getInstance().findSubsystem<PhMlServer>();
   ASSERT_NE(ml, nullptr);
   PhModelDesc desc;
   desc.path = modelPath.string();
@@ -589,7 +589,7 @@ TEST(PhObjectDetection, ADetrFindsWhatPythonFound) {
   if (modelPath.empty() || imagePath.empty() || referencePath.empty())
     GTEST_SKIP() << "PHANTOM_DETR_* are not set";
   ASSERT_TRUE(PhEngine::getInstance().initialize());
-  auto *ml = PhEngine::getInstance().getSubsystem<PhMlServer>();
+  auto *ml = PhEngine::getInstance().findSubsystem<PhMlServer>();
   ASSERT_NE(ml, nullptr);
   PhModelDesc desc;
   desc.path = modelPath.string();

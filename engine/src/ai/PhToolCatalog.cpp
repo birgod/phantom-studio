@@ -141,7 +141,7 @@ PhToolCatalog::Json targetSchema(std::vector<const char *> required) {
 
 // Every id an argument names, so the runtime that owns them can be found.
 PhSceneServer *sceneServer() {
-  return PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  return PhEngine::getInstance().findSubsystem<PhSceneServer>();
 }
 
 // What a model can take in whole, on its longest side.
@@ -255,7 +255,7 @@ void rethrowAsRuntimeError(std::exception_ptr error) {
 PhToolCatalog::Json setProperty(const PhToolCatalog::Json &args) {
   const std::string objectId = args.value("object", std::string());
   const std::string propName = args.at("property").get<std::string>();
-  auto *commands = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+  auto *commands = PhEngine::getInstance().findSubsystem<PhCommandServer>();
   std::shared_ptr<PhSceneRuntime> runtime;
   if (auto *server = sceneServer(); server && !objectId.empty())
     runtime = server->findRuntimeForObject(objectId);
@@ -306,7 +306,7 @@ PhToolCatalog::Json setProperties(const PhToolCatalog::Json &args) {
     runtime = server->findRuntimeForObject(objectId);
   if (!args.contains("values") || !args["values"].is_object())
     throw std::runtime_error("'values' must be an object");
-  auto *commands = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+  auto *commands = PhEngine::getInstance().findSubsystem<PhCommandServer>();
 
   if (!runtime) {
     PhResource *resource = resourceFor(objectId);

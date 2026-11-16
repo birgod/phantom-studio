@@ -23,7 +23,7 @@ TEST(PhWindowOutputTest, DISABLED_PresentsClearColor) {
   if (!PhEngine::getInstance().initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
 
-  auto *gpu = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gpu = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   ASSERT_NE(gpu, nullptr);
   auto *device = gpu->getDevice();
   ASSERT_NE(device, nullptr);

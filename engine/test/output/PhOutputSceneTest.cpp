@@ -132,9 +132,9 @@ protected:
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed";
-    _outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>();
-    _scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
-    _resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+    _outputs = PhEngine::getInstance().findSubsystem<PhOutputServer>();
+    _scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+    _resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
     _bindings = PhSettingsServer::section<PhOutputBindings>();
     ASSERT_NE(_outputs, nullptr);
     ASSERT_NE(_scenes, nullptr);

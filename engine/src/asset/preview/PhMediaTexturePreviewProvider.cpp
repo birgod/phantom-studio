@@ -14,8 +14,8 @@
 std::shared_ptr<PhImage> PhMediaTexturePreviewProvider::generate(
     const PhAsset &asset, const std::string &sourcePath, int size) {
   auto &engine = PhEngine::getInstance();
-  auto *rs = engine.getSubsystem<PhResourceServer>();
-  auto *as = engine.getSubsystem<PhAssetServer>();
+  auto *rs = engine.findSubsystem<PhResourceServer>();
+  auto *as = engine.findSubsystem<PhAssetServer>();
   if (!rs || !as)
     return nullptr;
   if (!rs->isCreated(asset.id))

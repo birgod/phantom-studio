@@ -100,12 +100,12 @@ bool phExecuteCommand(const std::string &typeName, const nlohmann::json &params,
   // The command names what it acts on, so its arguments say which scene's
   // thread it has to run on.
   std::shared_ptr<PhSceneRuntime> runtime;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhSceneServer>())
+  if (auto *server = PhEngine::getInstance().findSubsystem<PhSceneServer>())
     for (const std::string &id : referencedIds(params))
       if ((runtime = server->findRuntimeForObject(id)))
         break;
 
-  auto *commands = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+  auto *commands = PhEngine::getInstance().findSubsystem<PhCommandServer>();
   std::string why;
   bool done = false;
   auto run = [&] {

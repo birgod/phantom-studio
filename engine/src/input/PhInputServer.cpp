@@ -599,7 +599,7 @@ void PhInputServer::handleSdlEvent(const SDL_Event &e) {
     record.dx = dx;
     record.dy = dy;
     std::string surface;
-    auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>();
+    auto *outputs = PhEngine::getInstance().findSubsystem<PhOutputServer>();
     if (auto hit =
             outputs ? outputs->locateWindowPoint(window, x, y) : std::nullopt) {
       record.hasPosition = true;
@@ -963,7 +963,7 @@ void PhInputServer::applySettings() {
 }
 
 void PhInputSettings::applied() {
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhInputServer>())
+  if (auto *server = PhEngine::getInstance().findSubsystem<PhInputServer>())
     server->applySettings();
 }
 
@@ -1133,7 +1133,6 @@ PH_REGISTRATION {
   PhType<PhInputServer>("InputServer")
       .module("Input")
       .base_class<PhSubsystem>()
-      .base_class<PhObject>()
       .method("isKeyDown", &PhInputServer::isKeyDown)
       .params({"key", "scope"})
       .meta(PhMeta::Internal, true)

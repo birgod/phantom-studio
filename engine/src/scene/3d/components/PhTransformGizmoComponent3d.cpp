@@ -701,7 +701,7 @@ bool PhTransformGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
     _impl->dragAxis = -1;
     // One command per node and property that actually changed (a click
     // without movement leaves them untouched), the whole selection one step.
-    auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+    auto *cs = PhEngine::getInstance().findSubsystem<PhCommandServer>();
     PhCommandGroupScope group(
         cs, _impl->targets.size(),
         _impl->mode == PhTransformGizmoMode::Translate ? "Move"

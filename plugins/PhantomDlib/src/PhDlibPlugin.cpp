@@ -9,7 +9,7 @@ bool PhDlibPlugin::initialize() {
   if (_initialized)
     return false;
   _initialized = true;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhFaceServer>())
+  if (auto *server = PhEngine::getInstance().findSubsystem<PhFaceServer>())
     server->registerProvider(phCreateDlibFaceProvider());
   return true;
 }
@@ -19,7 +19,7 @@ void PhDlibPlugin::finalize() {
     return;
   // The steps the server holds are this module's code: they go with the
   // provider, before the module does.
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhFaceServer>())
+  if (auto *server = PhEngine::getInstance().findSubsystem<PhFaceServer>())
     server->unregisterProvider(kPhDlibProvider);
   _initialized = false;
 }

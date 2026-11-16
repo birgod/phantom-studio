@@ -288,7 +288,7 @@ phSolveFullBody3d(PhNode3d &root, const PhHumanoidFigure3d &figure,
     request.targets.push_back(target);
   }
 
-  auto *server = PhEngine::getInstance().getSubsystem<PhKinematicsServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhKinematicsServer>();
   auto solver = server ? server->createSolver(model, options.provider)
                        : phCreateDlsKinematicsProvider()->createSolver(model);
   if (!solver) {

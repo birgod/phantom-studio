@@ -1,4 +1,4 @@
-type AI.AiServer : Subsystem, Object
+type AI.AiServer : Subsystem
   method getProviderNames() -> List<string>
   method hasProvider(name: string) -> bool
   method setDefaultProvider(name: string) -> void
@@ -167,7 +167,7 @@ type Audio.AudioRoute
   property channel: int
   property gain: float
   property output: string
-type Audio.AudioServer : Subsystem, Object
+type Audio.AudioServer : Subsystem
   method getBackendNames() -> List<string> [reads]
   method getBusLevels(bus: string) -> List<float> [reads]
   method getBusNames() -> List<string> [reads]
@@ -193,7 +193,7 @@ type Audio.AudioSettings : Settings
   property outputDevice: string
   property outputs: List<AudioOutputBinding>
   property sampleRate: int
-type CV.BoxTrackingServer : Subsystem, Object
+type CV.BoxTrackingServer : Subsystem
   method getMethodNames() -> List<string> [reads]
   method getProviderNames() -> List<string> [reads]
   method unregisterProvider(name: string) -> void [internal]
@@ -223,11 +223,11 @@ type CV.FacePerson
   property descriptor: List<float>
   property name: string
   property space: string
-type CV.FaceServer : Subsystem, Object
+type CV.FaceServer : Subsystem
   method getMethodNames(stage: FaceStage) -> List<string> [reads]
   method getProviderNames() -> List<string> [reads]
   method unregisterProvider(name: string) -> void [internal]
-type CV.OpticalFlowServer : Subsystem, Object
+type CV.OpticalFlowServer : Subsystem
   method getMethodNames() -> List<string> [reads]
   method getProviderNames() -> List<string> [reads]
   method unregisterProvider(name: string) -> void [internal]
@@ -242,7 +242,7 @@ type Calibration.BoardView
   property ids: List<int>
   property pixels: List<float>
   property width: int
-type Calibration.CalibrationServer : Subsystem, Object
+type Calibration.CalibrationServer : Subsystem
   method getProviderNames() -> List<string> [reads]
   method unregisterProvider(name: string) -> void [internal]
 type Calibration.CameraGroupView
@@ -488,7 +488,7 @@ type Core.Object
 type Core.PropertyChangeEvent
   property propertyPath: string
   property revision: unsigned long [readonly]
-type Core.Subsystem [abstract]
+type Core.Subsystem : Object [abstract]
   method finalize() -> void [internal]
   method initialize() -> bool [internal]
 type Core.Timecode
@@ -540,7 +540,7 @@ type Gpu.GpuPipeline
   constructor()
   method destroy() -> void
   method isValid() -> bool
-type Gpu.GpuServer : Object, Subsystem
+type Gpu.GpuServer : Subsystem
   constructor()
   method finalize() -> void
   method getMsaaSampleCount() -> GpuSampleCount
@@ -574,7 +574,7 @@ type Input.GamepadInfo
   property isVirtual: bool
   property name: string
   property type: string
-type Input.InputServer : Subsystem, Object
+type Input.InputServer : Subsystem
   method connectVirtualGamepad(name: string) -> unsigned int
   method disconnectVirtualGamepad(pad: unsigned int) -> void
   method getGamepadAxis(pad: unsigned int, axis: GamepadAxis) -> float [reads]
@@ -591,10 +591,10 @@ type Input.InputSettings : Settings
   constructor()
   property globalInput: bool
   property grabDevices: List<string>
-type Kinematics.KinematicsServer : Subsystem, Object
+type Kinematics.KinematicsServer : Subsystem
   method getProviderNames() -> List<string> [reads]
   method unregisterProvider(name: string) -> void [internal]
-type ML.MlServer : Subsystem, Object
+type ML.MlServer : Subsystem
   method getBackendNames() -> List<string>
   method hasBackend(name: string) -> bool
   method setDefaultBackend(name: string) -> void
@@ -866,7 +866,7 @@ type Physics.PhysicsProviderInfo
   property features: List<string>
   property isDefault: bool
   property name: string
-type Physics.PhysicsServer : Subsystem, Object
+type Physics.PhysicsServer : Subsystem
   constructor()
   method finalize() -> void
   method get2dProviderNames() -> List<string> [reads]
@@ -979,7 +979,7 @@ type Plugin.PluginManifest
   property module: string
   property name: string
   property version: string
-type Plugin.PluginServer : Subsystem, Object
+type Plugin.PluginServer : Subsystem
   constructor()
   method bundleDir(arg0: string) -> string [reads]
   method discoverPlugins(arg0: string) -> void [internal]
@@ -1745,7 +1745,7 @@ type Resource.ResourceEntry
   property id: string
   property name: string
   property typeName: string
-type Resource.ResourceServer : Subsystem, Object
+type Resource.ResourceServer : Subsystem
   constructor()
   method create(typeName: string, id: string) -> Resource
   method createAsync(typeName: string, id: string) -> Resource
@@ -2205,7 +2205,7 @@ type Scene.SceneResourceReference
   property refTypeName: string
   property resourceId: string
   property resourceName: string
-type Scene.SceneServer : Subsystem, Object
+type Scene.SceneServer : Subsystem
   method capture(request: SceneCaptureRequest) -> SceneCaptureResult [reads]
   method getModifiedScenes() -> List<string> [reads]
   method getObjectDirectory(sceneId: string) -> SceneObjectDirectory [reads]
@@ -4126,7 +4126,7 @@ type Scripting.ConsoleEntry
   property sequence: unsigned long
   property success: bool
   property value: Variant
-type Scripting.ConsoleServer : Subsystem, Object
+type Scripting.ConsoleServer : Subsystem
   constructor()
   method closeAllSessions() -> void
   method closeSession(id: string) -> void
@@ -4240,7 +4240,7 @@ type Scripting.ScriptingLanguage [abstract]
   method runFile(path: string) -> ScriptResult
   method runString(code: string) -> ScriptResult
   method runStringWithContext(code: string, context: ScriptContext) -> ScriptResult
-type Scripting.ScriptingServer : Subsystem, Object
+type Scripting.ScriptingServer : Subsystem
   constructor()
   method complete(code: string, languageName: string, cursor: long = default) -> ScriptCompletionResult
   method completeWithContext(code: string, languageName: string, cursor: long, context: ScriptContext) -> ScriptCompletionResult

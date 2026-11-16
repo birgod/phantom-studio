@@ -12,7 +12,7 @@ phTimecodeChase(PhSensorSourceResource *device, const std::string &offset) {
     return std::nullopt;
   // The same instant on both clocks: the code's is the host's, the
   // timeline's the mix's.
-  auto *audio = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  auto *audio = PhEngine::getInstance().findSubsystem<PhAudioServer>();
   const double clock = audio ? audio->mixTime() : 0.0;
   const auto at = phTimecodeAt(*sensor, PhFrameStamp::now());
   if (!at)

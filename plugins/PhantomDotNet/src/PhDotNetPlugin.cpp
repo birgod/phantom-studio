@@ -59,7 +59,7 @@ public:
     // The language is registered whether or not a project is open: the domain
     // is what needs one, and the server builds that on first use.
     if (auto *scripting =
-            PhEngine::getInstance().getSubsystem<PhScriptingServer>()) {
+            PhEngine::getInstance().findSubsystem<PhScriptingServer>()) {
       _language = std::make_shared<PhCSharpLanguage>();
       scripting->registerLanguage(_language);
     }
@@ -69,7 +69,7 @@ public:
   void finalize() override {
     if (_language) {
       if (auto *scripting =
-              PhEngine::getInstance().getSubsystem<PhScriptingServer>())
+              PhEngine::getInstance().findSubsystem<PhScriptingServer>())
         scripting->unregisterLanguage(_language->getName());
       _language.reset();
     }

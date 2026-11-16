@@ -100,7 +100,7 @@ void PhSyphonOutputTarget::present(PhOutputCompositor &compositor,
   std::lock_guard presentLock(_impl->presentMutex);
   if (!_impl->server)
     return;
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return;
   auto *device = gs->getDevice();

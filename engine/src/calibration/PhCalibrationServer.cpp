@@ -123,7 +123,6 @@ PH_REGISTRATION {
   PhType<PhCalibrationServer>("CalibrationServer")
       .module("Calibration")
       .base_class<PhSubsystem>()
-      .base_class<PhObject>()
       .method("getProviderNames", &PhCalibrationServer::getProviderNames)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,

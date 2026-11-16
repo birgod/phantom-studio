@@ -51,7 +51,7 @@ protected:
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed (no display/GPU)";
-    _scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+    _scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
     ASSERT_NE(_scenes, nullptr);
     _scene = std::make_shared<PhSceneComposite>();
 
@@ -102,7 +102,7 @@ protected:
   // One frame as the runtime runs it for an output's render request: draw
   // every canvas in dependency order, then let content catch up.
   void renderFrame() {
-    auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
     ASSERT_NE(gs, nullptr);
     auto cb = gs->getDevice()->acquireCommandBuffer();
     ASSERT_TRUE(cb && cb->isValid());
@@ -141,7 +141,7 @@ protected:
   }
 
   static PhColor centrePixelOf(PhGpuTexture &texture) {
-    auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
     EXPECT_NE(gs, nullptr);
     auto cb = gs->getDevice()->acquireCommandBuffer();
     EXPECT_TRUE(cb && cb->isValid());
@@ -389,7 +389,7 @@ TEST_F(PhCanvasSourceRender, AReadSubmittedBeforeTheCanvasMissesItsFrame) {
   renderFrame(); // red, fully submitted
   _fill->setTint({0.0f, 1.0f, 0.0f, 1.0f});
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   ASSERT_NE(gs, nullptr);
   auto writer = gs->getDevice()->acquireCommandBuffer();
   ASSERT_TRUE(writer && writer->isValid());

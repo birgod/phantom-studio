@@ -240,7 +240,7 @@ struct XrStage {
   PhVector3f cardInRig{0.05f, 1.55f, 1.2f};
 
   bool open() {
-    scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+    scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
     if (!scenes)
       return false;
     scene = std::make_shared<PhScene3d>();

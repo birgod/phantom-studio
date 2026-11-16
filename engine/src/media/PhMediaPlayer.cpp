@@ -640,7 +640,7 @@ void PhMediaPlayer::openMedia() {
   // way -- by the device, or by the server's own clock when there is none --
   // so the audio is read, its clock runs, and an output that carries sound
   // gets it on a machine that has no speakers at all.
-  auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
   const bool wantAudio = server != nullptr;
   _impl->server = server;
 
@@ -674,7 +674,7 @@ void PhMediaPlayer::closeMedia() {
     _impl->thread.join();
 
   if (_impl->soundSource) {
-    if (auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>())
+    if (auto *server = PhEngine::getInstance().findSubsystem<PhAudioServer>())
       server->removeSource(_impl->soundSource.get());
     _impl->soundSource.reset();
   }
@@ -791,7 +791,7 @@ void PhMediaPlayer::setAudioBus(const std::string &bus) {
   _impl->audioBus = bus;
   // Adding a source again is how it changes bus.
   if (_impl->soundSource)
-    if (auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>())
+    if (auto *server = PhEngine::getInstance().findSubsystem<PhAudioServer>())
       server->addSource(_impl->soundSource.get(), _impl->audioBus);
 }
 

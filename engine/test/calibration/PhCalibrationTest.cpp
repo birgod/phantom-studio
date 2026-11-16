@@ -132,7 +132,7 @@ protected:
   void SetUp() override {
     if (!_ready)
       GTEST_SKIP() << "engine init failed";
-    server = PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
+    server = PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
     ASSERT_NE(server, nullptr);
     // A plugin's may be here already, and the first registered answers.
     for (const std::string &name : server->getProviderNames())

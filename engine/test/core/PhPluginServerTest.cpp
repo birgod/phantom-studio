@@ -1,3 +1,4 @@
+#include <PhEngine.hpp>
 #include <core/PhProvided.hpp>
 #include <os/PhFilePath.hpp>
 #include <plugin/PhPluginAbi.hpp>
@@ -390,6 +391,34 @@ TEST_F(PluginLifecycle, UnloadFinalizesAnInitializedPlugin) {
 
   EXPECT_EQ(server.loadedPluginCount(), 1u);
   EXPECT_EQ(count("A:fini"), 1);
+}
+
+// A subsystem a plugin registers from initialize() is the plugin's: unloading
+// the plugin takes it down -- before the plugin's own finalize(), and before
+// its code is unmapped -- without the plugin saying so.
+TEST_F(PluginLifecycle, UnloadTakesThePluginsSubsystemsFirst) {
+  setTestEnvironment("PH_TEST_PLUGIN_SUBSYSTEM", "1");
+  auto &engine = PhEngine::getInstance();
+  const size_t before = engine.getSubsystemTypeNames().size();
+  {
+    PhPluginServer server;
+    server.loadPluginsFromDirectory(PH_TEST_PLUGIN_DIR);
+    server.initializePlugins();
+    EXPECT_EQ(engine.getSubsystemTypeNames().size(), before + 1);
+
+    server.unloadPlugin("TestA");
+    EXPECT_EQ(engine.getSubsystemTypeNames().size(), before);
+  }
+  unsetTestEnvironment("PH_TEST_PLUGIN_SUBSYSTEM");
+
+  const auto log = events();
+  const auto at = [&](const std::string &event) {
+    return std::ranges::find(log, event) - log.begin();
+  };
+  ASSERT_EQ(count("A.subsystem:fini"), 1);
+  EXPECT_EQ(count("A.subsystem:destroy"), 1);
+  EXPECT_LT(at("A.subsystem:fini"), at("A:fini"));
+  EXPECT_LT(at("A.subsystem:destroy"), at("A:fini"));
 }
 
 // Bundles are keyed by the id in their manifest, and a second bundle claiming a

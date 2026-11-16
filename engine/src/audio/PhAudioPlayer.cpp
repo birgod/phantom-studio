@@ -184,7 +184,7 @@ void PhAudioPlayer::open() {
     return;
 
   _impl->sampleRate = clip->sampleRate();
-  _impl->server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  _impl->server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
   _impl->voice = std::make_shared<PhClipVoice>(clip->samples(),
                                                clip->channels(), _impl->server);
   _impl->voice->setGain(_impl->effectiveGain());

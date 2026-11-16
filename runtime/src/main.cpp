@@ -246,14 +246,14 @@ int main(int argc, char *argv[]) {
                  PhFilePath::toUtf8(projectFile));
     code = kCouldNotStart;
   } else if (!arguments.exportFolder.empty()) {
-    if (auto *plugins = engine.getSubsystem<PhPluginServer>())
+    if (auto *plugins = engine.findSubsystem<PhPluginServer>())
       code = exportProject(*plugins, arguments.exportFolder);
   } else {
     // Remote management, if this machine's settings serve it (MCP > In the
     // Runtime; off unless asked for).
-    if (auto *mcp = engine.getSubsystem<PhMcpServer>())
+    if (auto *mcp = engine.findSubsystem<PhMcpServer>())
       mcp->serveFor(PhMcpHost::Runtime);
-    auto *scenes = engine.getSubsystem<PhSceneServer>();
+    auto *scenes = engine.findSubsystem<PhSceneServer>();
     size_t running = 0;
     if (scenes && arguments.scenes.empty())
       running = scenes->runLaunchScenes();

@@ -1,5 +1,6 @@
 #include "script/PhTextEditorModel.hpp"
 
+#include "PhEditor.hpp"
 #include <PhEngine.hpp>
 #include <core/PhObjectRegistry.hpp>
 #include <scene/3d/PhComponent3d.hpp>
@@ -16,6 +17,13 @@
 #include <string>
 
 #include <gtest/gtest.h>
+
+namespace {
+// Editor code reaches the engine through the editor, which a test without the
+// window never initializes.
+const bool g_engineAttached =
+    (PhEditor::attachEngine(&PhEngine::getInstance()), true);
+} // namespace
 
 // A script written on an object rather than in an asset, in the text editor.
 //
@@ -34,8 +42,8 @@ protected:
   static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
 
   void SetUp() override {
-    server = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
-    scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+    server = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
+    scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
     ASSERT_NE(server, nullptr);
     ASSERT_NE(scenes, nullptr);
     language = std::make_shared<FakeLanguage>();

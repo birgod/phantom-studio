@@ -1,5 +1,6 @@
 #include "sceneflow/PhSceneFlowModel.hpp"
 
+#include "PhEditor.hpp"
 #include <PhEngine.hpp>
 #include <output/PhOutputServer.hpp>
 #include <scene/PhSceneBoard.hpp>
@@ -66,7 +67,7 @@ PhSceneFlowModel::PhSceneFlowModel(QObject *parent) : QObject(parent) {
 }
 
 void PhSceneFlowModel::resetStats() {
-  if (auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>())
+  if (auto *outputs = PhEditor::engine().findSubsystem<PhOutputServer>())
     outputs->resetOutputStats();
   refresh();
 }
@@ -121,7 +122,7 @@ void PhSceneFlowModel::refresh() {
     });
 
   QVariantList outputRows;
-  if (auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>()) {
+  if (auto *outputs = PhEditor::engine().findSubsystem<PhOutputServer>()) {
     for (const auto &stats : outputs->getOutputStats()) {
       // "Show / Program": the scene and the canvas that goes out.
       QString canvas = QString::fromStdString(stats.canvasId);

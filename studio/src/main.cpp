@@ -125,7 +125,7 @@ int main(int argc, char *argv[]) {
     return 1;
   }
 
-  if (!editor.initialize()) {
+  if (!editor.initialize(engine)) {
     QMessageBox::critical(nullptr, "Phantom Studio",
                           "Failed to initialize Phantom Editor.");
     engine.finalize();

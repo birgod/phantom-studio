@@ -178,7 +178,7 @@ void PhGraphModel::refresh() { rebuildSnapshots(true); }
 bool PhGraphModel::hasCurrentGraphScene() const {
   if (_sceneId.empty())
     return false;
-  auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>();
   if (!ss)
     return false;
   auto type = ss->getSceneTypeForId(_sceneId);
@@ -198,7 +198,7 @@ std::shared_ptr<PhSceneRuntime>
 PhGraphModel::runtimeForSceneId(const std::string &sceneId) const {
   if (sceneId.empty())
     return nullptr;
-  auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>();
   return ss ? ss->getRuntimeForSceneId(sceneId) : nullptr;
 }
 
@@ -983,7 +983,7 @@ void PhGraphModel::showPreviewPortMenu(const QString &id) {
 
 bool PhGraphModel::addEmbeddedScript(const QString &nodeId,
                                      const QString &language) {
-  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
   if (!scripting || nodeId.isEmpty())
     return false;
 
@@ -1044,8 +1044,8 @@ void PhGraphModel::editNodeScript(const QString &nodeId) {
 }
 
 void PhGraphModel::reassignNodeScript(const QString &nodeId) {
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
-  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
+  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
   if (!assets || !scripting || nodeId.isEmpty())
     return;
 

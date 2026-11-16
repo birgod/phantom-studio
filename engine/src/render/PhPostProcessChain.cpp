@@ -62,7 +62,7 @@ struct PhPostProcessChain::Impl {
 };
 
 bool PhPostProcessChain::Impl::ensurePipelines() {
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();
@@ -169,7 +169,7 @@ void PhPostProcessChain::setSize(int width, int height) {
   if (width <= 0 || height <= 0)
     return;
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return;
 

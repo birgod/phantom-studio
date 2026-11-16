@@ -192,7 +192,7 @@ PhSceneCaptureResult captureCanvas(PhSceneComposite &scene, PhLayer &node) {
     result.error = node.getId() + " is not a canvas";
     return result;
   }
-  auto *gpu = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gpu = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   PhGpuDevice *device = gpu ? gpu->getDevice() : nullptr;
   if (!device) {
     result.error = "no GPU device";

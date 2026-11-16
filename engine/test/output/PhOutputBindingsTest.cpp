@@ -60,7 +60,7 @@ TEST_F(PhOutputBindingsTest, BindingSurvivesSaveAndLoad) {
 
   const auto path =
       std::filesystem::temp_directory_path() / "ph_output_bindings.toml";
-  auto *server = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhSettingsServer>();
   ASSERT_NE(server, nullptr);
   ASSERT_TRUE(server->saveFile(PhSettingsScope::User, PhSettingsDomain::Runtime,
                                path.string()));

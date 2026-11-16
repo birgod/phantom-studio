@@ -93,7 +93,7 @@ protected:
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed (no display/GPU)";
-    auto *server = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    auto *server = PhEngine::getInstance().findSubsystem<PhGpuServer>();
     if (!server || !server->getDevice())
       GTEST_SKIP() << "no GPU device";
     _device = server->getDevice();

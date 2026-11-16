@@ -97,7 +97,7 @@ struct OverlapFixture {
     if (!texture || w <= 0 || h <= 0)
       return false;
 
-    auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
     if (!gs || !gs->getDevice())
       return false;
     auto cb = gs->getDevice()->acquireCommandBuffer();
@@ -335,7 +335,7 @@ TEST_F(PhLayerBlendRender, LinearVectorShapeFadeRendersFromDistanceField) {
   ASSERT_EQ(width, kCanvasSize);
   ASSERT_EQ(height, kCanvasSize);
 
-  auto *gpu = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gpu = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   ASSERT_NE(gpu, nullptr);
   ASSERT_NE(gpu->getDevice(), nullptr);
   auto cb = gpu->getDevice()->acquireCommandBuffer();

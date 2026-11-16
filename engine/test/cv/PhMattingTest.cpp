@@ -422,7 +422,7 @@ protected:
   void SetUp() override {
     if (!_ready)
       GTEST_SKIP() << "engine init failed";
-    ml = PhEngine::getInstance().getSubsystem<PhMlServer>();
+    ml = PhEngine::getInstance().findSubsystem<PhMlServer>();
     ASSERT_NE(ml, nullptr);
     backend = std::make_shared<FakeBackend>();
     ml->registerBackend(backend);
@@ -540,7 +540,7 @@ TEST(PhMattingModels, TheModelsMatteAsTheReferenceDid) {
   if (models.empty() || imagePath.empty() || reference.empty())
     GTEST_SKIP() << "PHANTOM_MATTING_* are not set";
   ASSERT_TRUE(PhEngine::getInstance().initialize());
-  PhMlServer *ml = PhEngine::getInstance().getSubsystem<PhMlServer>();
+  PhMlServer *ml = PhEngine::getInstance().findSubsystem<PhMlServer>();
   ASSERT_NE(ml, nullptr);
   PhImage picture(imagePath.string().c_str());
   ASSERT_TRUE(picture.isValid());

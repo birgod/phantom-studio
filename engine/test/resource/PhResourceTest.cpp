@@ -95,7 +95,7 @@ protected:
   static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
 
   void SetUp() override {
-    server = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+    server = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
     ASSERT_NE(server, nullptr);
     language = std::make_shared<TestScriptLanguage>();
     server->registerLanguage(language);

@@ -110,7 +110,7 @@ struct PhKinematicsNode::Impl {
     std::shared_ptr<Fetch> pending = fetch;
     pending->asking.store(true);
     const std::string id = robot;
-    auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+    auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
     auto runtime = scenes ? scenes->findRuntimeForObject(id) : nullptr;
     if (runtime)
       runtime->postTask([id, pending](PhScene &scene) {

@@ -18,7 +18,7 @@ bool PhAsioPlugin::initialize() {
     PH_LOG_INFO("PhantomASIO: found \"{}\"", driver);
   // If the settings already name one of this backend's devices, registering
   // is what moves the output onto it.
-  if (auto *audio = PhEngine::getInstance().getSubsystem<PhAudioServer>())
+  if (auto *audio = PhEngine::getInstance().findSubsystem<PhAudioServer>())
     audio->registerBackend(_backend);
   return true;
 }
@@ -26,7 +26,7 @@ bool PhAsioPlugin::initialize() {
 void PhAsioPlugin::finalize() {
   // The server closes what it has open on this backend -- those devices are
   // this module's objects -- and falls back to the default device.
-  if (auto *audio = PhEngine::getInstance().getSubsystem<PhAudioServer>())
+  if (auto *audio = PhEngine::getInstance().findSubsystem<PhAudioServer>())
     audio->unregisterBackend(PhAsioBackend::kName);
 }
 

@@ -108,7 +108,7 @@ void PhMesh3dResource::prepareGpuResources() {
   if (_impl->gpuReady)
     return;
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return;
 

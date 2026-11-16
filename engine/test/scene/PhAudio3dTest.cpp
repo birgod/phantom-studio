@@ -46,7 +46,7 @@ protected:
   static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
 
   void SetUp() override {
-    server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+    server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
     ASSERT_NE(server, nullptr);
     server->registerBackend(std::make_shared<PhNullAudioBackend>());
     server->setOutputDeviceId(

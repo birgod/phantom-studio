@@ -1,5 +1,6 @@
 #include "common/PhLiveTexture.hpp"
 
+#include "PhEditor.hpp"
 #include "viewport/PhSceneFrameNode.hpp"
 #include <PhEngine.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
@@ -60,7 +61,7 @@ void PhLiveTextureFeed::stopSharing() {
 bool PhLiveTextureFeed::step() {
   if (!_texture || !_device || _unavailable || _displaySize.isEmpty())
     return false;
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEditor::engine().findSubsystem<PhGpuServer>();
   PhGpuDevice *device = gs ? gs->getDevice() : nullptr;
   if (!device)
     return false;

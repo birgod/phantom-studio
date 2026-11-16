@@ -470,7 +470,7 @@ TEST_F(PhantomDeckLinkTest, TheCardAsksForFramesOnItsOwnClock) {
   const auto modes = phDeckLinkOutputModes(devices.front().name);
   if (modes.empty())
     GTEST_SKIP() << "the DeckLink card reports no output modes";
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     GTEST_SKIP() << "no GPU device";
   auto *device = gs->getDevice();

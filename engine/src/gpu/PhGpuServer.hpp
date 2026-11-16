@@ -12,7 +12,7 @@
 
 class PhGpuDevice;
 
-class PH_API PhGpuServer : public PhSubsystem, public PhObject {
+class PH_API PhGpuServer : public PhSubsystem {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

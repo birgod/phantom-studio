@@ -107,7 +107,7 @@ struct PhGamepadEvent {
 // Gamepads belong to the thread that calls update() (the main thread): SDL
 // reads them there, and listeners (PhGamepadResource) are told there.
 // Everything else is safe from any thread.
-class PH_API PhInputServer : public PhSubsystem, public PhObject {
+class PH_API PhInputServer : public PhSubsystem {
 public:
   using ListenerId = uint64_t;
   using GamepadListener = std::function<void(const PhGamepadEvent &)>;

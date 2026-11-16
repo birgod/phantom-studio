@@ -8,7 +8,7 @@
 #include <algorithm>
 
 void PhAudioSettings::applied() {
-  auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
   if (!server)
     return;
 
@@ -47,7 +47,7 @@ void PhAudioSettings::setInputDevice(const std::string &input,
     machine->inputs.push_back({input, device});
   else
     found->device = device;
-  auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+  auto *settings = PhEngine::getInstance().findSubsystem<PhSettingsServer>();
   if (!settings) {
     machine->applied();
     return;

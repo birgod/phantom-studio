@@ -12,7 +12,7 @@
 // The ways of solving camera calibration there are, and the way to ask. Nobody
 // holds a provider: it is a plugin's code, so a question is put through here,
 // and unregistering waits for the questions under way. Safe from any thread.
-class PH_API PhCalibrationServer : public PhSubsystem, public PhObject {
+class PH_API PhCalibrationServer : public PhSubsystem {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

@@ -238,7 +238,7 @@ struct Session {
 bool Session::open(std::string &why) {
   // The headset is given pictures in the API the engine draws them with: the
   // engine opens no images of another.
-  auto *gpu = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gpu = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   auto *gpuDevice = gpu ? gpu->getDevice() : nullptr;
   if (!gpuDevice) {
     why = "The engine has no GPU device.";

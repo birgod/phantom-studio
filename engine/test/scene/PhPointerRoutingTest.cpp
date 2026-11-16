@@ -322,8 +322,8 @@ TEST(PhPointerRouting, ACanvasShownOnAnotherPassesThePointerOn) {
 // server's records, reaches the button in the 2D scene the canvas shows.
 TEST(PhPointerRouting, AnOutputWindowsPressReachesTheNodeUnderIt) {
   ASSERT_TRUE(PhEngine::getInstance().initialize());
-  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
-  auto *input = PhEngine::getInstance().getSubsystem<PhInputServer>();
+  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+  auto *input = PhEngine::getInstance().findSubsystem<PhInputServer>();
   ASSERT_TRUE(scenes && input);
 
   Board board;

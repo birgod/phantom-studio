@@ -35,7 +35,7 @@ void PhNdiPlugin::finalize() {
   // Every live target is an object of this module's classes, so it must be
   // destroyed before the module is unmapped -- the same reason codecs are
   // refreshed on unload.
-  if (auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>())
+  if (auto *outputs = PhEngine::getInstance().findSubsystem<PhOutputServer>())
     outputs->removeOutputsOfTargetType("NdiOutputResource");
 }
 

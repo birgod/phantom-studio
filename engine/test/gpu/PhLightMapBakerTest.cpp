@@ -63,7 +63,7 @@ bool bakeOnce(PhLightMapBaker &baker,
               const std::vector<PhLightMapSource> &sources,
               PhDepthDrawSink &geometry,
               std::vector<PhLightMapPlacement> &out) {
-  auto *gpu = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gpu = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gpu || !gpu->getDevice())
     return false;
   auto cb = gpu->getDevice()->acquireCommandBuffer();
@@ -215,7 +215,7 @@ TEST_F(PhLightMapBakerTest, OnlySourcesWithAnImageTakeACookieTile) {
   PhLightMapBaker baker;
   CountingGeometry geometry;
 
-  auto *gpu = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gpu = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   ASSERT_NE(gpu, nullptr);
   ASSERT_NE(gpu->getDevice(), nullptr);
   auto texture = gpu->getDevice()->newTexture();

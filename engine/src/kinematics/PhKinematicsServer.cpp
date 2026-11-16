@@ -150,7 +150,6 @@ PH_REGISTRATION {
   PhType<PhKinematicsServer>("KinematicsServer")
       .module("Kinematics")
       .base_class<PhSubsystem>()
-      .base_class<PhObject>()
       .method("getProviderNames", &PhKinematicsServer::getProviderNames)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,

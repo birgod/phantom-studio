@@ -15,7 +15,7 @@ bool PhRosPlugin::initialize() {
   // Nothing to start: the device resource is a reflected type, and ROS comes
   // up the first time one is used. A URDF needs no ROS at all: it is read
   // here, its meshes through whichever codecs are loaded.
-  if (auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>())
+  if (auto *drops = PhEngine::getInstance().findSubsystem<PhDropServer>())
     drops->registerFileImporter3d("urdf", &importUrdfDrop);
   _initialized = true;
   return true;
@@ -24,7 +24,7 @@ bool PhRosPlugin::initialize() {
 void PhRosPlugin::finalize() {
   if (!_initialized)
     return;
-  if (auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>())
+  if (auto *drops = PhEngine::getInstance().findSubsystem<PhDropServer>())
     drops->unregisterFileImporter3d("urdf");
   // Graph nodes first (the plugin server has already stopped the devices):
   // their subscriptions call into this module, which is unmapped right after

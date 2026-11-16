@@ -131,7 +131,7 @@ bool PhScene3dPreview::open(const std::string &sourcePath) {
   // A plugin's whole-file importer wins over the container, as it does on a
   // drop: an MJCF container publishes only visuals, and the node tree comes
   // from the importer.
-  if (auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>()) {
+  if (auto *drops = PhEngine::getInstance().findSubsystem<PhDropServer>()) {
     if (auto root = drops->importFile3d(sourcePath))
       return _impl->setupScene(std::move(root));
     // The importer owns the format and has said why it failed. No codec reads
@@ -183,8 +183,8 @@ bool PhScene3dPreview::openScene(const std::string &scenePath) {
   // scene open in the editor -- both would register under them, and closing the
   // preview would take the live entries with it.
   if (!PhScene3dArchive::instantiateSceneFromFile(
-          *scn, scenePath, engine.getSubsystem<PhResourceServer>(),
-          engine.getSubsystem<PhAssetServer>()))
+          *scn, scenePath, engine.findSubsystem<PhResourceServer>(),
+          engine.findSubsystem<PhAssetServer>()))
     return false;
 
   // Keep the scene's own camera when it has one; otherwise frame everything.

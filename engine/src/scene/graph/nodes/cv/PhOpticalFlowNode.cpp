@@ -27,7 +27,7 @@ struct StepKey {
 };
 
 PhOpticalFlowServer *flowServer() {
-  return PhEngine::getInstance().getSubsystem<PhOpticalFlowServer>();
+  return PhEngine::getInstance().findSubsystem<PhOpticalFlowServer>();
 }
 
 bool needsModel(const std::string &method) {

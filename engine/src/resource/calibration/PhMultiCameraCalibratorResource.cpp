@@ -30,7 +30,7 @@ constexpr double kBetweenLooks = 0.3; // seconds between finding the board
 constexpr int kEdge = 4;              // pixels of each tile's coloured edge
 
 PhCalibrationServer *calibrationServer() {
-  return PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
+  return PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
 }
 
 std::string listOf(const std::vector<size_t> &numbers) {

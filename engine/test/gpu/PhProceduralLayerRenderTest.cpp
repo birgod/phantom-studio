@@ -79,7 +79,7 @@ template <typename Content> struct LayerFixture {
     auto texture = canvas->renderToTexture(w, h);
     if (!texture || w <= 0 || h <= 0)
       return false;
-    auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
     if (!gs || !gs->getDevice())
       return false;
     auto cb = gs->getDevice()->acquireCommandBuffer();

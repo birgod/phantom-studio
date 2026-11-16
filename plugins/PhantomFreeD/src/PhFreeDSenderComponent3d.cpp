@@ -121,7 +121,7 @@ struct PhFreeDSenderComponent3d::Impl {
       open.serial =
           injectedSerial
               ? injectedSerial
-              : PhEngine::getInstance().getSubsystem<PhSerialServer>();
+              : PhEngine::getInstance().findSubsystem<PhSerialServer>();
       if (!open.serial) {
         report(PhDiagnostic::error("No serial ports."));
         return;

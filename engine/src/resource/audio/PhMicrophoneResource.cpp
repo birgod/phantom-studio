@@ -94,7 +94,7 @@ void PhMicrophoneResource::setDevice(const std::string &device) {
 void PhMicrophoneResource::onEnable() {
   if (_impl->server)
     return;
-  auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
   if (!server)
     return;
   _impl->tap =

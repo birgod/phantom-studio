@@ -15,7 +15,7 @@
 namespace {
 
 PhSettingsServer *server() {
-  return PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+  return PhEditor::engine().findSubsystem<PhSettingsServer>();
 }
 
 // "GpuSettings" -> "Gpu": the window already says these are settings.

@@ -18,7 +18,7 @@
 
 QList<QPair<QString, QString>> phScriptLanguageChoices() {
   QList<QPair<QString, QString>> choices;
-  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
   if (!scripting)
     return choices;
   for (const PhScriptLanguageInfo &info :
@@ -33,7 +33,7 @@ QList<QPair<QString, QString>> phScriptLanguageChoices() {
 PhNewScript phCreateScriptAsset(const QString &languageExtension,
                                 const QString &languageLabel,
                                 const QString &baseTypeName) {
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
   if (!assets)
     return {};
   const QString assetsRoot =
@@ -126,7 +126,7 @@ PhNewScript phCreateScriptAsset(const QString &languageExtension,
   // the compiler rejected is still what the user asked for -- it goes where it
   // was going and shows the error there, which is where they can fix it.
   PhNewScript created{assetPath, {}};
-  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
   if (auto script = std::dynamic_pointer_cast<PhScriptResource>(
           assets->openAsset(assetPath.toStdString()));
       scripting && script) {

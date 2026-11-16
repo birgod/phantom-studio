@@ -325,7 +325,7 @@ protected:
   void SetUp() override {
     if (!_ready)
       GTEST_SKIP() << "engine init failed (no display/GPU)";
-    server = PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
+    server = PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
     ASSERT_NE(server, nullptr);
     server->registerProvider(phCreateCvCalibrationProvider());
   }

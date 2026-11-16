@@ -1,5 +1,6 @@
 #include "console/PhConsoleModel.hpp"
 
+#include "PhEditor.hpp"
 #include <PhEngine.hpp>
 #include <reflection/PhContainerInfo.hpp>
 #include <reflection/PhTypeInfo.hpp>
@@ -232,8 +233,7 @@ void PhConsoleModel::setPrelude(const QString &prelude) {
 void PhConsoleModel::refreshLanguages() {
   QStringList languages;
   QVariantList languageInfos;
-  if (auto *scripting =
-          PhEngine::getInstance().getSubsystem<PhScriptingServer>()) {
+  if (auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>()) {
     for (const PhScriptLanguageInfo &info :
          scripting->getRegisteredLanguageInfos()) {
       const QString name = QString::fromStdString(info.name);
@@ -387,7 +387,7 @@ void PhConsoleModel::clear() {
 void PhConsoleModel::resetSession() {
   resetHistoryNavigation();
 
-  if (auto *console = PhEngine::getInstance().getSubsystem<PhConsoleServer>())
+  if (auto *console = PhEditor::engine().findSubsystem<PhConsoleServer>())
     console->closeSession(kEditorConsoleSessionId);
 
   _session.reset();
@@ -405,7 +405,7 @@ bool PhConsoleModel::ensureSession() {
   if (_session)
     return true;
 
-  auto *console = PhEngine::getInstance().getSubsystem<PhConsoleServer>();
+  auto *console = PhEditor::engine().findSubsystem<PhConsoleServer>();
   if (!console) {
     setReady(false);
     return false;

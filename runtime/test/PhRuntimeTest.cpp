@@ -65,8 +65,8 @@ protected:
         PhFilePath::toUtf8(root / "project" / "phantom.toml");
     ASSERT_TRUE(PhEngine::createProject(project, "Show"));
     ASSERT_TRUE(engine.load(project));
-    auto *assets = engine.getSubsystem<PhAssetServer>();
-    auto *scenes = engine.getSubsystem<PhSceneServer>();
+    auto *assets = engine.findSubsystem<PhAssetServer>();
+    auto *scenes = engine.findSubsystem<PhSceneServer>();
     const std::string scene =
         PhFilePath::toUtf8(root / "project" / "assets" / "Show.asset");
     ASSERT_TRUE(assets->createAsset("GraphScene", scene));
@@ -78,7 +78,7 @@ protected:
     launchSettings->scenes.clear();
     if (launch)
       launchSettings->scenes = {"assets://Show.asset"};
-    auto *settings = engine.getSubsystem<PhSettingsServer>();
+    auto *settings = engine.findSubsystem<PhSettingsServer>();
     settings->saveScope(PhSettingsScope::Project);
   }
 
@@ -237,8 +237,8 @@ TEST_F(PhRuntimeTest, ItsEndpointLooksButDoesNotEdit) {
 TEST_F(PhRuntimeTest, AnExportRunsOnItsOwnWithWhatTheProjectUses) {
   makeProject(true);
   auto &engine = PhEngine::getInstance();
-  auto *assets = engine.getSubsystem<PhAssetServer>();
-  auto *scenes = engine.getSubsystem<PhSceneServer>();
+  auto *assets = engine.findSubsystem<PhAssetServer>();
+  auto *scenes = engine.findSubsystem<PhSceneServer>();
 
   // A picture that lives outside the project, only pointed at.
   fs::create_directories(root / "outside");

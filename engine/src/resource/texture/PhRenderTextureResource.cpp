@@ -335,7 +335,7 @@ void PhRenderTextureResource::buildTargets() {
   const bool depthMatches =
       matchesSize(_impl->depthTarget.get(), width, height);
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return;
   PhGpuDevice &device = *gs->getDevice();
@@ -411,7 +411,7 @@ void PhRenderTextureResource::buildTargets() {
 }
 
 std::shared_ptr<const PhImage> PhRenderTextureResource::acquireImage() const {
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return nullptr;
 

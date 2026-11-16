@@ -189,8 +189,9 @@ struct PhFreeDReceiverResource::Impl {
   // Listening, or why not in `why`; a step of the person's is said on the
   // status, with `why` empty.
   bool listenToNetwork(std::string &why) {
-    server = injected ? injected
-                      : PhEngine::getInstance().getSubsystem<PhNetworkServer>();
+    server = injected
+                 ? injected
+                 : PhEngine::getInstance().findSubsystem<PhNetworkServer>();
     if (!server) {
       why = "No network.";
       return false;
@@ -214,7 +215,7 @@ struct PhFreeDReceiverResource::Impl {
     }
     serial = injectedSerial
                  ? injectedSerial
-                 : PhEngine::getInstance().getSubsystem<PhSerialServer>();
+                 : PhEngine::getInstance().findSubsystem<PhSerialServer>();
     if (!serial) {
       why = "No serial ports.";
       return false;

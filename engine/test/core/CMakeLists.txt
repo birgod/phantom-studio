@@ -153,6 +153,9 @@ module = \"bin/${PH_TEST_PLATFORM_TAG}/$<TARGET_FILE_NAME:${TEST_TARGET}>\"
 ")
 endforeach()
 
+# A registers a subsystem of its own, which is the engine's code.
+target_link_libraries(PhTestPluginA PRIVATE PhEngine)
+
 add_dependencies(PhPluginServerTest PhTestPluginA PhTestPluginB PhTestPluginC)
 target_compile_definitions(PhPluginServerTest PRIVATE
     PH_TEST_PLUGIN_DIR="${PH_TEST_PLUGIN_ROOT}"

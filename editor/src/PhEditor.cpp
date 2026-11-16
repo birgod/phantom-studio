@@ -169,6 +169,21 @@ PhEditor &PhEditor::getInstance() {
   return editor;
 }
 
+namespace {
+PhEngine *g_engine = nullptr;
+} // namespace
+
+PhEngine &PhEditor::engine() {
+  // Reaching for the engine before the editor was given one is a wiring
+  // mistake, not a state to tolerate.
+  if (!g_engine) {
+    qFatal("PhEditor::engine() before an engine was attached");
+  }
+  return *g_engine;
+}
+
+void PhEditor::attachEngine(PhEngine *engine) { g_engine = engine; }
+
 PhEditor::~PhEditor() { finalize(); }
 
 void PhEditor::configureQtQuickGraphicsApi() {
@@ -216,9 +231,10 @@ bool PhEditor::setTheme(const QString &id) {
   return ok;
 }
 
-bool PhEditor::initialize() {
+bool PhEditor::initialize(PhEngine &engine) {
   if (_initialized)
     return true;
+  attachEngine(&engine);
 
   // Before the main window: the palette and style it is built against must be
   // in place, or the first paint shows platform defaults.
@@ -266,7 +282,7 @@ bool PhEditor::initialize() {
   _engineUpdateTimer = std::make_unique<QTimer>();
   _engineUpdateTimer->setTimerType(Qt::PreciseTimer);
   QObject::connect(_engineUpdateTimer.get(), &QTimer::timeout, this,
-                   [] { PhEngine::getInstance().update(); });
+                   [] { PhEditor::engine().update(); });
   _engineUpdateTimer->start(1);
 
   // What is typed and clicked at the editor, for the scenes that listen to
@@ -293,14 +309,12 @@ void PhEditor::finalize() {
   _mainWindow.reset();
   // Every panel is gone; the editor modules go before the engine's do.
   _extensions.reset();
-  _engine.reset();
+  _engineBridge.reset();
   _theme.reset();
   _initialized = false;
 }
 
 void PhEditor::show() {
-  if (!_initialized)
-    initialize();
   // Maximised, or into the tray, as the launch says (showAtLaunch).
   if (_mainWindow)
     _mainWindow->showAtLaunch();
@@ -348,7 +362,7 @@ bool PhEditor::canDropOnSlot(const QString &descriptor,
   const PhDragItem item = PhDragItem::parse(descriptor);
   if (!item.isValid())
     return false;
-  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  auto *drops = PhEditor::engine().findSubsystem<PhDropServer>();
   if (!drops)
     return false;
   PhDropSlot slot;
@@ -364,7 +378,7 @@ QString PhEditor::objectChoiceForDrop(const QString &dragged,
   const PhDragItem item = PhDragItem::parse(dragged);
   // An asset from the browser stands for its id (a sub-asset's, with one).
   if (item.isValid() && item.kind == PhDragItem::Kind::Asset) {
-    auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+    auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
     const PhAsset *asset =
         assets ? assets->getByPath(item.path.toStdString()) : nullptr;
     if (!asset)
@@ -384,7 +398,7 @@ QString PhEditor::objectChoiceForDrop(const QString &dragged,
 
   // Not a choice itself: perhaps the node one of them sits on. Read from the
   // snapshots the scenes publish, as everything here that looks at a scene.
-  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *scenes = PhEditor::engine().findSubsystem<PhSceneServer>();
   if (!scenes)
     return {};
   const std::string id = objectId.toStdString();
@@ -406,9 +420,9 @@ QString PhEditor::thumbnailForResource(const QString &resourceId,
                                        int size) const {
   if (resourceId.isEmpty())
     return {};
-  auto &engine = PhEngine::getInstance();
-  auto *as = engine.getSubsystem<PhAssetServer>();
-  auto *ts = engine.getSubsystem<PhPreviewServer>();
+  auto &engine = PhEditor::engine();
+  auto *as = engine.findSubsystem<PhAssetServer>();
+  auto *ts = engine.findSubsystem<PhPreviewServer>();
   if (!as || !ts)
     return {};
 
@@ -449,7 +463,7 @@ void PhEditor::revealResource(const QString &resourceId) {
     PH_LOG_WARN("Cannot show an asset: no editor window is attached");
     return;
   }
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
   if (!assets)
     return;
 
@@ -470,7 +484,7 @@ void PhEditor::revealResource(const QString &resourceId) {
 // An object reference points into a scene rather than at an asset: show the
 // node, or the node a component is on, the way the outliner would.
 bool PhEditor::revealSceneObject(const QString &objectId) {
-  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *scenes = PhEditor::engine().findSubsystem<PhSceneServer>();
   if (!scenes || !_host)
     return false;
   const std::string id = objectId.toStdString();
@@ -501,10 +515,10 @@ void PhEditor::setHost(PhEditorHost *host) {
   _pendingPanels.clear();
 }
 
-PhEngineBridge *PhEditor::engine() const {
-  if (!_engine)
-    _engine = std::make_unique<PhEngineBridge>();
-  return _engine.get();
+PhEngineBridge *PhEditor::engineBridge() const {
+  if (!_engineBridge)
+    _engineBridge = std::make_unique<PhEngineBridge>();
+  return _engineBridge.get();
 }
 
 QString PhEditor::widgetUrl(const QString &name) const {
@@ -726,7 +740,7 @@ QStringList PhEditor::listSerialPorts() const {
 
 QVariantList PhEditor::listAudioDevices(bool capture) const {
   QVariantList devices;
-  auto *as = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  auto *as = PhEditor::engine().findSubsystem<PhAudioServer>();
   if (!as)
     return devices;
   for (const PhAudioDeviceInfo &device : as->getDevices(
@@ -744,7 +758,7 @@ QVariantList PhEditor::listAudioDevices(bool capture) const {
 
 QStringList PhEditor::listAudioBuses() const {
   QStringList buses;
-  auto *as = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  auto *as = PhEditor::engine().findSubsystem<PhAudioServer>();
   if (!as)
     return buses;
   const std::vector<std::string> names = as->getBusNames();

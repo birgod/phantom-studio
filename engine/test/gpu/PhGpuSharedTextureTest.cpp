@@ -856,7 +856,7 @@ protected:
       GTEST_SKIP() << "engine init failed (no display/GPU)";
     if (!PhGpuTexture::supportsExternal())
       GTEST_SKIP() << "built against an SDL without external textures";
-    auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
     _device = gs ? gs->getDevice() : nullptr;
     if (!_device || _device->getDriverName() != NativeDevice::kDriver)
       GTEST_SKIP() << "not on the " << NativeDevice::kDriver << " driver";

@@ -82,10 +82,10 @@ struct PhAgentSession::Impl {
   std::atomic<bool> cancelled{false};
 
   PhAiServer *aiServer() const {
-    return ai ? ai : PhEngine::getInstance().getSubsystem<PhAiServer>();
+    return ai ? ai : PhEngine::getInstance().findSubsystem<PhAiServer>();
   }
   PhMcpServer *mcpServer() const {
-    return mcp ? mcp : PhEngine::getInstance().getSubsystem<PhMcpServer>();
+    return mcp ? mcp : PhEngine::getInstance().findSubsystem<PhMcpServer>();
   }
 
   bool hasUserEntries() const {
@@ -339,7 +339,7 @@ void PhAgentSession::send(const std::string &text, const Json &context,
     //
     // The history is shared: an edit the person makes in the editor while the
     // agent is working lands in this group too.
-    auto *commands = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+    auto *commands = PhEngine::getInstance().findSubsystem<PhCommandServer>();
     struct GroupGuard {
       PhCommandServer *commands;
       ~GroupGuard() {

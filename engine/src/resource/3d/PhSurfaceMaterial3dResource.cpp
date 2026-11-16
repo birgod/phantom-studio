@@ -198,7 +198,7 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   _impl->pipelineSampleCount = ctx.sampleCount;
   _impl->pipelineMirrored = ctx.mirrored;
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();

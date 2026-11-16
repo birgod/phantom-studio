@@ -63,9 +63,9 @@ template <typename Node> struct Wired {
 
 PhAiServer *ensureAiServer() {
   auto &engine = PhEngine::getInstance();
-  if (!engine.getSubsystem<PhAiServer>())
+  if (!engine.findSubsystem<PhAiServer>())
     engine.registerSubsystem(std::make_unique<PhAiServer>());
-  return engine.getSubsystem<PhAiServer>();
+  return engine.findSubsystem<PhAiServer>();
 }
 
 // Drive an async node until a port satisfies the predicate (or give up).

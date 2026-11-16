@@ -86,7 +86,7 @@ void PhAudioClipResource::onLoad() {
   // Decode at the mixer's format so the voice can be pulled without
   // resampling. With no server -- a headless tool just reading a file -- the
   // defaults stand in.
-  auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
   const PhAudioFormat format = server ? server->format() : PhAudioFormat{};
 
   if (auto clip = decodeWithCodec(_impl->sourcePath, format.sampleRate)) {

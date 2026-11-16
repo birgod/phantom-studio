@@ -1,5 +1,6 @@
 #include "viewport/PhSharedFrameSurface.hpp"
 
+#include "PhEditor.hpp"
 #include <PhEngine.hpp>
 #include <core/PhLog.hpp>
 #include <gpu/PhGpuDevice.hpp>
@@ -610,7 +611,7 @@ void PhSharedFrameSurface::useEngineAdapter() {
 
   if (qEnvironmentVariableIsSet("QT_VK_PHYSICAL_DEVICE_INDEX"))
     return;
-  auto *gpu = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gpu = PhEditor::engine().findSubsystem<PhGpuServer>();
   PhGpuDevice *engineDevice = gpu ? gpu->getDevice() : nullptr;
   const PhGpuAdapterId engineAdapter =
       engineDevice ? engineDevice->adapterId() : PhGpuAdapterId{};

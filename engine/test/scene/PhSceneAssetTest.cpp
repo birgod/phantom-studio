@@ -40,8 +40,8 @@ protected:
   static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
 
   void SetUp() override {
-    assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
-    scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+    assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+    scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
     ASSERT_NE(assets, nullptr);
     ASSERT_NE(scenes, nullptr);
     oldAssetsRoot = PhFilePath::assetsRoot();

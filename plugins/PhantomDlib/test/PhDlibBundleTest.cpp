@@ -108,9 +108,9 @@ std::shared_ptr<PhResource> model(const char *file) {
 
 TEST(PhDlibBundle, ATrackerKnowsSomeoneByDlibsWays) {
   auto &engine = PhEngine::getInstance();
-  if (!engine.getSubsystem<PhFaceServer>())
+  if (!engine.findSubsystem<PhFaceServer>())
     engine.registerSubsystem(std::make_unique<PhFaceServer>());
-  auto *server = engine.getSubsystem<PhFaceServer>();
+  auto *server = engine.findSubsystem<PhFaceServer>();
   const fs::path bundle = bundleAlone();
 
   PhPluginServer plugins;

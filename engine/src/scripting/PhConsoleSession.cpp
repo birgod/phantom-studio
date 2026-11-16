@@ -45,7 +45,7 @@ struct PhConsoleSession::Impl {
   PhScriptingServer *resolveScriptingServer() const {
     if (scriptingServer)
       return scriptingServer;
-    return PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+    return PhEngine::getInstance().findSubsystem<PhScriptingServer>();
   }
 
   std::string effectivePrelude() const {

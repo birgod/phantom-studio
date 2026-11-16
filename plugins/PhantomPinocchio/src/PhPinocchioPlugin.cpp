@@ -8,7 +8,8 @@
 bool PhPinocchioPlugin::initialize() {
   if (_initialized)
     return false;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhKinematicsServer>())
+  if (auto *server =
+          PhEngine::getInstance().findSubsystem<PhKinematicsServer>())
     server->registerProvider(phCreatePinocchioKinematicsProvider());
   _initialized = true;
   return true;
@@ -19,7 +20,8 @@ void PhPinocchioPlugin::finalize() {
     return;
   // Its solvers are this module's code; the server destroys the ones it
   // handed out along with the provider.
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhKinematicsServer>())
+  if (auto *server =
+          PhEngine::getInstance().findSubsystem<PhKinematicsServer>())
     server->unregisterProvider(kPhPinocchioProvider);
   _initialized = false;
 }

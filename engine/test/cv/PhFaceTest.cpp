@@ -402,7 +402,7 @@ protected:
   void SetUp() override {
     if (!_ready)
       GTEST_SKIP() << "engine init failed";
-    server = PhEngine::getInstance().getSubsystem<PhFaceServer>();
+    server = PhEngine::getInstance().findSubsystem<PhFaceServer>();
     ASSERT_NE(server, nullptr);
     for (const std::string &name : server->getProviderNames())
       server->unregisterProvider(name);

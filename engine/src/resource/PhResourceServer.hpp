@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-class PH_API PhResourceServer : public PhSubsystem, public PhObject {
+class PH_API PhResourceServer : public PhSubsystem {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

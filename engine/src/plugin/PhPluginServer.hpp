@@ -35,7 +35,7 @@ class PhPlugin;
 //
 // Nothing is ever dropped silently. A plugin that cannot run keeps its entry
 // with the reason, so the settings page can say why.
-class PH_API PhPluginServer : public PhSubsystem, public PhObject {
+class PH_API PhPluginServer : public PhSubsystem {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

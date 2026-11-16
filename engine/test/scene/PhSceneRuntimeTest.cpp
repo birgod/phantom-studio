@@ -261,9 +261,9 @@ TEST(PhSceneRuntimeTest, CommandsExecutedOnTheLoopAreReplayedThere) {
 // engine's history, a runtime without a thread of its own too.
 TEST(PhSceneRuntimeTest, ClosingARuntimeDropsItsCommands) {
   auto &engine = PhEngine::getInstance();
-  if (!engine.getSubsystem<PhCommandServer>())
+  if (!engine.findSubsystem<PhCommandServer>())
     engine.registerSubsystem(std::make_unique<PhCommandServer>());
-  auto *cs = engine.getSubsystem<PhCommandServer>();
+  auto *cs = engine.findSubsystem<PhCommandServer>();
   ASSERT_NE(cs, nullptr);
   cs->clear();
 

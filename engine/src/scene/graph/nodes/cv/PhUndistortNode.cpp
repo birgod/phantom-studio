@@ -68,7 +68,7 @@ void PhUndistortNode::setFit(PhUndistortFit fit) {
 }
 
 std::string PhUndistortNode::lensChoices() const {
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   if (!assets)
     return {};
   std::string choices;

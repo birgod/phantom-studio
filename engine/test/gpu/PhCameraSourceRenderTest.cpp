@@ -76,7 +76,7 @@ protected:
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed (no display/GPU)";
-    _scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+    _scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
     ASSERT_NE(_scenes, nullptr);
     buildStudio();
     buildShow();
@@ -181,7 +181,7 @@ protected:
       board->update();
     show->update();
 
-    auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
     std::lock_guard lock(PhGpuServer::renderMutex());
     auto cb = gs->getDevice()->acquireCommandBuffer();
     ASSERT_TRUE(cb && cb->isValid());
@@ -228,7 +228,7 @@ protected:
       return false;
     image.resize(static_cast<int>(master->width()),
                  static_cast<int>(master->height()), PhImage::Format::RGBA8);
-    auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
     std::lock_guard lock(PhGpuServer::renderMutex());
     auto cb = gs->getDevice()->acquireCommandBuffer();
     return cb && master->download(*cb, image.data());

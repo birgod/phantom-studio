@@ -21,6 +21,13 @@
 
 #include <gtest/gtest.h>
 
+namespace {
+// Editor code reaches the engine through the editor, which a test without the
+// window never initializes.
+const bool g_engineAttached =
+    (PhEditor::attachEngine(&PhEngine::getInstance()), true);
+} // namespace
+
 // What a plugin adds to the editor: a C++ editor module of its own, QML from
 // its bundle that looks like the editor (PhantomEditor) and reaches the engine
 // the way an agent does (editor.engine).
@@ -175,7 +182,7 @@ TEST_F(PhEditorExtensionsTest, TheRevisionMovesWhenTheProjectChanges) {
     GTEST_SKIP() << "engine init failed";
   PhEngineBridge bridge;
   const int before = bridge.revision();
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assets, nullptr);
   ASSERT_TRUE(assets->createFolder(PhFilePath::toUtf8(_root / "assets"),
                                    "Made By A Panel"));

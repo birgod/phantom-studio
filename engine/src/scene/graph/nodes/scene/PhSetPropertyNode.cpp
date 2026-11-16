@@ -96,7 +96,7 @@ void PhSetPropertyNode::process() {
     return;
   }
 
-  auto *sceneServer = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *sceneServer = PhEngine::getInstance().findSubsystem<PhSceneServer>();
   if (!sceneServer) {
     publishResult();
     return;

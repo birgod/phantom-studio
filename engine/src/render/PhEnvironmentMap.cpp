@@ -73,7 +73,7 @@ struct PhEnvironmentMap::Impl {
 };
 
 bool PhEnvironmentMap::Impl::ensureResources() {
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();
@@ -231,7 +231,7 @@ bool PhEnvironmentMap::update(PhTextureResource &source,
   if (!_impl->dirty && !sourceChanged)
     return true;
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto cb = gs->getDevice()->acquireCommandBuffer();

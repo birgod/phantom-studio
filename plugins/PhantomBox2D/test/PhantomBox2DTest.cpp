@@ -285,7 +285,7 @@ protected:
     _ready = PhEngine::getInstance().initialize();
     if (_ready)
       if (auto *server =
-              PhEngine::getInstance().getSubsystem<PhPhysicsServer>())
+              PhEngine::getInstance().findSubsystem<PhPhysicsServer>())
         server->register2dProvider(std::make_shared<PhBox2dProvider>());
   }
   static void TearDownTestSuite() {
@@ -547,7 +547,7 @@ TEST_F(Box2DScene, ACartPoleFallsAwayFromThePush) {
 
 // A world without a backend plays without physics and says why.
 TEST_F(Box2DScene, WithoutABackendItSaysSo) {
-  auto *server = PhEngine::getInstance().getSubsystem<PhPhysicsServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhPhysicsServer>();
   server->unregister2dProvider(PhBox2dProvider::kName);
   auto settings = std::make_shared<PhPhysicsWorldComponent2d>();
   auto *world = settings.get();

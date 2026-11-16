@@ -1,5 +1,6 @@
 #include "timeline/PhTimelineModel.hpp"
 
+#include "PhEditor.hpp"
 #include "core/PhTimecode.hpp"
 #include "timeline/PhTimelineEdits.hpp"
 #include <PhEngine.hpp>
@@ -557,7 +558,7 @@ void PhTimelineModel::setCommandServer(PhCommandServer *cs) {
 std::shared_ptr<PhSceneRuntime> PhTimelineModel::runtime() const {
   if (_sceneId.empty())
     return nullptr;
-  auto *ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>();
   return ss ? ss->getRuntimeForSceneId(_sceneId) : nullptr;
 }
 

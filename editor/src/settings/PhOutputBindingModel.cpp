@@ -1,5 +1,6 @@
 #include "settings/PhOutputBindingModel.hpp"
 
+#include "PhEditor.hpp"
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <os/PhDisplay.hpp>
@@ -41,12 +42,12 @@ PhOutputBindingModel::PhOutputBindingModel(QObject *parent) : QObject(parent) {}
 PhOutputBindingModel::~PhOutputBindingModel() = default;
 
 bool PhOutputBindingModel::projectOpen() const {
-  return !PhEngine::getInstance().getProjectRoot().empty();
+  return !PhEditor::engine().getProjectRoot().empty();
 }
 
 QVariantList PhOutputBindingModel::devices() const {
   QVariantList out;
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
   auto *section = bindings();
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("OutputResource");
   if (!assets || !section || !base)
@@ -133,11 +134,11 @@ void PhOutputBindingModel::clearBinding(const QString &deviceId) {
 void PhOutputBindingModel::commit() {
   // Rebuild the live outputs before saving: an edit here is meant to be seen on
   // the wall, and the file is the record of what was seen.
-  if (auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>())
+  if (auto *outputs = PhEditor::engine().findSubsystem<PhOutputServer>())
     outputs->syncOutputs();
   // The User scope and only that one: this must never rewrite a committed
   // project file as a side effect.
-  if (auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>())
+  if (auto *settings = PhEditor::engine().findSubsystem<PhSettingsServer>())
     settings->saveScope(PhSettingsScope::User);
   emit changed();
 }

@@ -449,7 +449,7 @@ bool PhDeckLinkOutputTarget::open() {
   // Audio is optional: a card that cannot take it still sends pictures. The
   // channel count is the mixer's, since that is what the tap will deliver.
   uint32_t channels = 2;
-  if (auto *audio = PhEngine::getInstance().getSubsystem<PhAudioServer>())
+  if (auto *audio = PhEngine::getInstance().findSubsystem<PhAudioServer>())
     channels = static_cast<uint32_t>(std::max(2, audio->channels()));
   if (_impl->output->EnableAudioOutput(bmdAudioSampleRate48kHz,
                                        bmdAudioSampleType32bitInteger, channels,
@@ -548,7 +548,7 @@ void PhDeckLinkOutputTarget::present(PhOutputCompositor &compositor,
                                      const std::vector<PhOutputFeed> &layers) {
   if (!_impl->output || _impl->frames.empty())
     return;
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return;
 

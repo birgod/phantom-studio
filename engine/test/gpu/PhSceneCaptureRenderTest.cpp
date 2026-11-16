@@ -166,7 +166,7 @@ TEST_F(PhSceneCaptureRender, ThreeDLooksThroughWhatItIsTold) {
 // comes back as an image beside the JSON that says how it was taken.
 TEST_F(PhSceneCaptureRender, TheSceneServerShowsASceneToATool) {
   Scene3dFixture f;
-  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
   ASSERT_TRUE(scenes);
   const std::string path = "scenes/capture-tool.scene";
   ASSERT_TRUE(scenes->registerScene(

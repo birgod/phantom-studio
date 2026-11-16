@@ -172,7 +172,7 @@ bool PhScriptHost::resolveScriptClass() {
     return false;
   }
 
-  auto *server = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
   if (!server) {
     _impl->diagnostic = "PhScriptingServer is not available";
     return false;
@@ -201,7 +201,7 @@ bool PhScriptHost::attachScript() {
     return false;
   }
 
-  auto *server = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
   if (!server) {
     _impl->diagnostic = "PhScriptingServer is not available";
     return false;

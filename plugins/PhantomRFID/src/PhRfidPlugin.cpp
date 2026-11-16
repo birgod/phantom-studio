@@ -22,7 +22,7 @@ namespace {
 // getReaderProvider("PCSC") quietly returns null and the only symptom is a
 // machine with a reader attached reporting that it has none.
 void pointLibraryManagerAtTheBundle() {
-  auto *plugins = PhEngine::getInstance().getSubsystem<PhPluginServer>();
+  auto *plugins = PhEngine::getInstance().findSubsystem<PhPluginServer>();
   const PhPluginInfo *self = plugins ? plugins->pluginInfo("RFID") : nullptr;
   if (!self || self->bundleDir.empty()) {
     PH_LOG_WARN("logicalaccess: cannot locate this plugin's bundle; reader "

@@ -48,12 +48,12 @@ public:
 
 PhMlServer *ensureMlServer() {
   auto &engine = PhEngine::getInstance();
-  if (!engine.getSubsystem<PhMlServer>()) {
+  if (!engine.findSubsystem<PhMlServer>()) {
     auto server = std::make_unique<PhMlServer>();
     server->initialize();
     engine.registerSubsystem(std::move(server));
   }
-  auto *server = engine.getSubsystem<PhMlServer>();
+  auto *server = engine.findSubsystem<PhMlServer>();
   if (!server->hasBackend("mock-spec"))
     server->registerBackend(std::make_shared<MockSpecBackend>());
   return server;

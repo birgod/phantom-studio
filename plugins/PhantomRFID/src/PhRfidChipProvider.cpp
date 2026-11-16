@@ -69,7 +69,7 @@ std::unique_ptr<PhRfidReader>
 PhRdm6300Provider::openReader(const std::string &id) {
   if (id.empty())
     return nullptr;
-  auto *serial = PhEngine::getInstance().getSubsystem<PhSerialServer>();
+  auto *serial = PhEngine::getInstance().findSubsystem<PhSerialServer>();
   if (!serial)
     return nullptr;
 
@@ -110,7 +110,7 @@ void PhPn532Provider::probeOnce() const {
 
   const PhRfidChipSettings *settings =
       PhSettingsServer::section<PhRfidChipSettings>();
-  auto *serial = PhEngine::getInstance().getSubsystem<PhSerialServer>();
+  auto *serial = PhEngine::getInstance().findSubsystem<PhSerialServer>();
   if (!settings || !serial)
     return;
 
@@ -144,7 +144,7 @@ std::unique_ptr<PhRfidReader>
 PhPn532Provider::openReader(const std::string &id) {
   if (id.empty())
     return nullptr;
-  auto *serial = PhEngine::getInstance().getSubsystem<PhSerialServer>();
+  auto *serial = PhEngine::getInstance().findSubsystem<PhSerialServer>();
   if (!serial)
     return nullptr;
   auto transport = std::make_unique<PhSerialPn532Transport>(*serial, id);

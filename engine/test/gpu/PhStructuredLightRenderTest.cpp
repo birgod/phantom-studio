@@ -84,7 +84,7 @@ struct Canvas {
     scene.beginRenderEpoch();
     int w = 0, h = 0;
     auto target = canvas->renderToTexture(w, h);
-    auto *server = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    auto *server = PhEngine::getInstance().findSubsystem<PhGpuServer>();
     if (!target || !server || !server->getDevice())
       return nullptr;
     auto commands = server->getDevice()->acquireCommandBuffer();

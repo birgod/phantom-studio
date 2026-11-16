@@ -13,7 +13,7 @@
 // The ways of finding faces there are (PhFaceProvider.hpp). The engine has none
 // of its own: a plugin brings them (PhantomDlib, PhantomOpenCV). Safe from any
 // thread.
-class PH_API PhFaceServer : public PhSubsystem, public PhObject {
+class PH_API PhFaceServer : public PhSubsystem {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

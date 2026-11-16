@@ -358,7 +358,7 @@ protected:
   void SetUp() override {
     if (!_ready)
       GTEST_SKIP() << "engine init failed";
-    server = PhEngine::getInstance().getSubsystem<PhBoxTrackingServer>();
+    server = PhEngine::getInstance().findSubsystem<PhBoxTrackingServer>();
     ASSERT_NE(server, nullptr);
     server->registerProvider(phCreateCvBoxProvider());
   }

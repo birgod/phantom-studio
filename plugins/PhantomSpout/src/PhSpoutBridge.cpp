@@ -15,7 +15,7 @@ namespace {
 constexpr UINT64 kMutexKey = 0;
 
 PhGpuDevice *engineDevice() {
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   return gs ? gs->getDevice() : nullptr;
 }
 

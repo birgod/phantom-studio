@@ -29,7 +29,7 @@ bool PhOnnxRuntimePlugin::initialize() {
     _impl->initialized = true;
     return true;
   }
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhMlServer>())
+  if (auto *server = PhEngine::getInstance().findSubsystem<PhMlServer>())
     server->registerBackend(std::make_shared<PhOnnxBackend>());
   _impl->initialized = true;
   return true;
@@ -38,7 +38,7 @@ bool PhOnnxRuntimePlugin::initialize() {
 void PhOnnxRuntimePlugin::finalize() {
   if (!_impl->initialized)
     return;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhMlServer>())
+  if (auto *server = PhEngine::getInstance().findSubsystem<PhMlServer>())
     server->unregisterBackend("onnx");
   _impl->initialized = false;
 }

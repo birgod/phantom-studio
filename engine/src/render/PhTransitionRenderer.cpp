@@ -40,7 +40,7 @@ struct PhTransitionRenderer::Impl {
 bool PhTransitionRenderer::Impl::ensure() {
   if (pipeline)
     return true;
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();

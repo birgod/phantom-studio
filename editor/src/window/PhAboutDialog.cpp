@@ -90,7 +90,7 @@ QList<LicenseEntry> collectEngineLicenses() {
 
 QList<LicenseEntry> collectPluginLicenses() {
   QList<LicenseEntry> entries;
-  auto *plugins = PhEngine::getInstance().getSubsystem<PhPluginServer>();
+  auto *plugins = PhEditor::engine().findSubsystem<PhPluginServer>();
   if (!plugins)
     return entries;
 

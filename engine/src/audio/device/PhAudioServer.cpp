@@ -2207,7 +2207,6 @@ PH_REGISTRATION {
   PhType<PhAudioServer>("AudioServer")
       .module("Audio")
       .base_class<PhSubsystem>()
-      .base_class<PhObject>()
       .method("isDeviceOpen", &PhAudioServer::isDeviceOpen)
       .meta(PhMeta::ReadOnly, true)
       .method("mixTime", &PhAudioServer::mixTime)

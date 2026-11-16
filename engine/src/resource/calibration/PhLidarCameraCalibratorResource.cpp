@@ -204,7 +204,7 @@ void PhLidarCameraCalibratorResource::clearViews() {
 }
 
 bool PhLidarCameraCalibratorResource::solve() {
-  auto *server = PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
   if (!server || !server->hasProvider()) {
     say(PhDiagnostic::error(
         "Nothing here can solve: enable the OpenCV plugin."));

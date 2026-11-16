@@ -46,12 +46,12 @@ struct SubsystemToolFixture {
 
   SubsystemToolFixture() {
     auto &engine = PhEngine::getInstance();
-    if (!engine.getSubsystem<PhSceneServer>())
+    if (!engine.findSubsystem<PhSceneServer>())
       engine.registerSubsystem(std::make_unique<PhSceneServer>());
-    if (!engine.getSubsystem<PhCommandServer>())
+    if (!engine.findSubsystem<PhCommandServer>())
       engine.registerSubsystem(std::make_unique<PhCommandServer>());
-    scenes = engine.getSubsystem<PhSceneServer>();
-    commands = engine.getSubsystem<PhCommandServer>();
+    scenes = engine.findSubsystem<PhSceneServer>();
+    commands = engine.findSubsystem<PhCommandServer>();
     scenes->initialize();
     commands->clear();
     scenes->registerScene(path, scene);

@@ -14,7 +14,7 @@
 // nodes and model resources resolve a backend by name / file extension and
 // create resident sessions. Headless-capable. A builtin passthrough backend is
 // registered by default so the tensor/session plumbing works without a plugin.
-class PH_API PhMlServer : public PhSubsystem, public PhObject {
+class PH_API PhMlServer : public PhSubsystem {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

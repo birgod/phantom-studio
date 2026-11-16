@@ -1,5 +1,6 @@
 #include "viewport/PhInputForwarder.hpp"
 
+#include "PhEditor.hpp"
 #include "viewport/PhInputTranslator.hpp"
 #include "viewport/PhSceneView.hpp"
 #include <PhEngine.hpp>
@@ -15,7 +16,7 @@
 namespace {
 
 PhInputServer *inputServer() {
-  return PhEngine::getInstance().getSubsystem<PhInputServer>();
+  return PhEditor::engine().findSubsystem<PhInputServer>();
 }
 
 // Whether keys are going into a text field: anything that takes text input

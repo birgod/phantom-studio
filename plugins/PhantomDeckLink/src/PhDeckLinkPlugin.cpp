@@ -22,7 +22,7 @@ bool PhDeckLinkPlugin::initialize() {
 
 void PhDeckLinkPlugin::finalize() {
   // Any live target is this module's code, so it goes before it is unmapped.
-  if (auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>())
+  if (auto *outputs = PhEngine::getInstance().findSubsystem<PhOutputServer>())
     outputs->removeOutputsOfTargetType("DeckLinkOutputResource");
 }
 

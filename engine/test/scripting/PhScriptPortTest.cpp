@@ -35,7 +35,7 @@ protected:
   static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
 
   void SetUp() override {
-    server = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+    server = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
     ASSERT_NE(server, nullptr);
     language = std::make_shared<FakeLanguage>();
     server->registerLanguage(language);
@@ -223,7 +223,7 @@ TEST_F(PhScriptPortTest, AMissingScriptKeepsThePinsSoItCanComeBack) {
 // pins, no name of its own and no way to tell why -- so it read as an ordinary
 // empty node that could not be got rid of.
 TEST_F(PhScriptPortTest, DeletingTheAssetLeavesAMarkedNodeAndItsWires) {
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assets, nullptr);
 
   const auto oldAssetsRoot = PhFilePath::assetsRoot();

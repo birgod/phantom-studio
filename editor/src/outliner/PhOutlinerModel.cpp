@@ -1,5 +1,6 @@
 #include "outliner/PhOutlinerModel.hpp"
 
+#include "PhEditor.hpp"
 #include "common/PhAddObjectMenu.hpp"
 #include "common/PhDragItem.hpp"
 #include "common/PhSelectionEdits.hpp"
@@ -222,7 +223,7 @@ QString itemKindName(PhOutlinerModel::ItemKind kind) {
 } // namespace
 
 PhOutlinerModel::PhOutlinerModel(QObject *parent) : QAbstractItemModel(parent) {
-  _ss = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  _ss = PhEditor::engine().findSubsystem<PhSceneServer>();
 }
 
 void PhOutlinerModel::setSceneServer(PhSceneServer *ss) {
@@ -603,8 +604,8 @@ bool PhOutlinerModel::addScriptComponent(const std::string &sceneId,
                                          PhScene::SceneType sceneType,
                                          const PhDropPayload &payload,
                                          const PhDragItem &item) {
-  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
-  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  auto *drops = PhEditor::engine().findSubsystem<PhDropServer>();
+  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
   if (!drops || !scripting)
     return false;
 
@@ -783,7 +784,7 @@ QModelIndex PhOutlinerModel::dropOne(const PhDragItem &item,
   auto sceneType = _ss ? _ss->getSceneTypeForId(sceneId) : std::nullopt;
   if (!sceneType)
     return {};
-  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  auto *drops = PhEditor::engine().findSubsystem<PhDropServer>();
   if (!drops)
     return {};
   const PhDropPayload payload = item.toPayload();
@@ -1655,7 +1656,7 @@ void PhOutlinerModel::removeSubtree(Item *root) {
 void PhOutlinerModel::sendOutputToScreen(const std::string &targetId,
                                          const std::string &screen,
                                          bool fullscreen) {
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
   if (!assets)
     return;
   auto device = std::dynamic_pointer_cast<PhWindowOutputResource>(
@@ -1668,7 +1669,7 @@ void PhOutlinerModel::sendOutputToScreen(const std::string &targetId,
 
   // The device changed, so the window built from it is rebuilt on the spot
   // rather than at the next thing that happens to sync.
-  if (auto *outputs = PhEngine::getInstance().getSubsystem<PhOutputServer>())
+  if (auto *outputs = PhEditor::engine().findSubsystem<PhOutputServer>())
     outputs->syncOutputs();
   refresh();
 }
@@ -1824,7 +1825,7 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
       std::string name;
     };
     std::vector<WindowDevice> windows;
-    auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+    auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
     const PhTypeInfo *windowType =
         PhTypeRegistry::getTypeByName("WindowOutputResource");
     if (auto dir = latestObjectDirectoryForSceneId(sceneId); dir && assets) {

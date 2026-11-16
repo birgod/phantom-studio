@@ -129,7 +129,7 @@ bool PhTextureResource::uploadImageToGpu(const PhImage &image) {
   if (!phIsBlockCompressed(image.format()))
     return uploadDirect(image, gpuFormatFor(image.format()));
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
 
@@ -154,7 +154,7 @@ bool PhTextureResource::uploadDirect(const PhImage &image,
 
   std::lock_guard lock(_impl->gpuMutex);
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
 
@@ -211,7 +211,7 @@ bool PhTextureResource::uploadDirect(const PhImage &image,
 bool PhTextureResource::uploadYCoCgResolved(const PhImage &image) {
   std::lock_guard lock(_impl->gpuMutex);
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
 
@@ -311,7 +311,7 @@ bool PhTextureResource::uploadYCoCgResolved(const PhImage &image) {
 bool PhTextureResource::uploadYuvResolved(const PhImage &image) {
   std::lock_guard lock(_impl->gpuMutex);
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
 
@@ -421,7 +421,7 @@ PhGpuSampler *PhTextureResource::currentSampler() {
   if (auto it = _impl->samplers.find(key); it != _impl->samplers.end())
     return it->second.get();
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return nullptr;
 
@@ -466,7 +466,7 @@ bool PhTextureResource::createColorTarget(int width, int height,
 
   std::lock_guard lock(_impl->gpuMutex);
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
 

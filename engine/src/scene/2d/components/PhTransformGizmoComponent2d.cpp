@@ -201,7 +201,7 @@ void PhTransformGizmoComponent2d::Impl::moveTargets(
 }
 
 void PhTransformGizmoComponent2d::Impl::commitTargets(PhScene2d &scene) {
-  auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+  auto *cs = PhEngine::getInstance().findSubsystem<PhCommandServer>();
   PhCommandGroupScope group(
       cs, targets.size(),
       operation == PhTransformGizmoMode::Translate ? "Move"

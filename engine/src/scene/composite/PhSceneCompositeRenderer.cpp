@@ -60,7 +60,7 @@ struct CanvasCompositor {
     if (pipeline)
       return true;
 
-    auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
     if (!gs || !gs->getDevice())
       return false;
     auto *device = gs->getDevice();
@@ -315,7 +315,7 @@ void PhSceneCompositeRenderer::setSize(int width, int height) {
   if (width <= 0 || height <= 0)
     return;
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return;
 
@@ -358,7 +358,7 @@ void PhSceneCompositeRenderer::setClearColor(const PhColor &c) {
   auto &cleared = _impl->msaaTarget ? _impl->msaaTarget : _impl->renderTarget;
   if (!cleared || cleared->clearColor() == c)
     return;
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return;
   if (auto texture =
@@ -392,7 +392,7 @@ bool PhSceneCompositeRenderer::render(PhSceneComposite &scene,
   if (!isReady())
     return false;
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
 

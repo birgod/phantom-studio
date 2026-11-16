@@ -89,7 +89,7 @@ void PhInverseKinematicsNode::process() {
   if (!model)
     return fail(problem());
   if (impl.solved != model || impl.solverProvider != impl.provider) {
-    auto *server = PhEngine::getInstance().getSubsystem<PhKinematicsServer>();
+    auto *server = PhEngine::getInstance().findSubsystem<PhKinematicsServer>();
     impl.solver =
         server ? server->createSolver(*model, impl.provider) : nullptr;
     impl.solved = model;

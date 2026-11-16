@@ -7,6 +7,10 @@
 // runs the module's PH_REGISTRATION) and only calls initialize() once every
 // subsystem is up, so registering into one here is always well defined.
 // finalize() runs before the first subsystem goes down.
+//
+// A plugin may bring subsystems of its own: registered from initialize()
+// (PhEngine::registerSubsystem), each comes up there and then, and is finalized
+// and destroyed before the plugin's finalize() without the plugin saying so.
 class PhPlugin {
 public:
   PhPlugin() = default;

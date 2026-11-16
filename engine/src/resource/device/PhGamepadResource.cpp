@@ -50,7 +50,7 @@ float applyTriggerDeadZone(float value, float deadZone) {
 }
 
 PhInputServer *inputServer() {
-  return PhEngine::getInstance().getSubsystem<PhInputServer>();
+  return PhEngine::getInstance().findSubsystem<PhInputServer>();
 }
 
 } // namespace

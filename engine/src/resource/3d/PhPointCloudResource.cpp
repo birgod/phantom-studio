@@ -168,7 +168,7 @@ void PhPointCloudResource::prepareGpuResources() {
   const PhByteArray &upload =
       packed ? _impl->pointCloud.getPointData() : _impl->gpuPointData;
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice()) {
     return;
   }

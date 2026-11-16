@@ -131,7 +131,7 @@ inferDependencies(const std::vector<PhSceneBoard::SceneEntry> &scenes) {
     }
   }
 
-  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
   for (const auto &scene : scenes) {
     if (!scene.directory)
       continue;

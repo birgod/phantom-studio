@@ -1,5 +1,6 @@
 #include "common/PhEngineBridge.hpp"
 
+#include "PhEditor.hpp"
 #include <PhEngine.hpp>
 #include <ai/PhToolCatalog.hpp>
 #include <asset/PhAssetServer.hpp>
@@ -94,11 +95,11 @@ PhEngineBridge::PhEngineBridge(QObject *parent)
   _catalog->installReflectionTools();
   _catalog->installCommandTools();
 
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEditor::engine();
   auto &l = *_listening;
-  if ((l.commands = engine.getSubsystem<PhCommandServer>()))
+  if ((l.commands = engine.findSubsystem<PhCommandServer>()))
     l.history = l.commands->addHistoryChangedCallback([this] { noteChange(); });
-  if ((l.scenes = engine.getSubsystem<PhSceneServer>())) {
+  if ((l.scenes = engine.findSubsystem<PhSceneServer>())) {
     l.opened = l.scenes->addOpenedCallback(
         [this](const std::string &, const std::string &) { noteChange(); });
     l.state = l.scenes->addStateCallback(
@@ -106,21 +107,21 @@ PhEngineBridge::PhEngineBridge(QObject *parent)
           noteChange();
         });
   }
-  if ((l.assets = engine.getSubsystem<PhAssetServer>()))
+  if ((l.assets = engine.findSubsystem<PhAssetServer>()))
     l.changed = l.assets->addChangedCallback(
         [this](const std::vector<std::string> &) { noteChange(); });
 }
 
 PhEngineBridge::~PhEngineBridge() {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEditor::engine();
   auto &l = *_listening;
-  if (l.commands && l.commands == engine.getSubsystem<PhCommandServer>())
+  if (l.commands && l.commands == engine.findSubsystem<PhCommandServer>())
     l.commands->removeHistoryChangedCallback(l.history);
-  if (l.scenes && l.scenes == engine.getSubsystem<PhSceneServer>()) {
+  if (l.scenes && l.scenes == engine.findSubsystem<PhSceneServer>()) {
     l.scenes->removeOpenedCallback(l.opened);
     l.scenes->removeStateCallback(l.state);
   }
-  if (l.assets && l.assets == engine.getSubsystem<PhAssetServer>())
+  if (l.assets && l.assets == engine.findSubsystem<PhAssetServer>())
     l.assets->removeChangedCallback(l.changed);
 }
 

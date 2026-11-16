@@ -103,11 +103,11 @@ void PhDropServer::finalize() {
 }
 
 PhAssetServer *PhDropServer::assetServer() const {
-  return PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  return PhEngine::getInstance().findSubsystem<PhAssetServer>();
 }
 
 PhResourceServer *PhDropServer::resourceServer() const {
-  return PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  return PhEngine::getInstance().findSubsystem<PhResourceServer>();
 }
 
 void PhDropServer::register3d(const std::string &typeName,
@@ -216,7 +216,7 @@ scriptClassToAttach(const std::shared_ptr<PhScriptResource> &script,
                     const PhDropSlot &slot) {
   if (!slot.scriptClassName.empty())
     return slot.scriptClassName;
-  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  auto *scripting = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
   if (!scripting)
     return std::string();
   const auto classes = scripting->classesOfScript(script);

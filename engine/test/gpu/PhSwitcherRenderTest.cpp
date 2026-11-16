@@ -87,7 +87,7 @@ struct SwitcherFixture {
     EXPECT_TRUE(texture);
     if (!texture)
       return {};
-    auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
     auto cb = gs->getDevice()->acquireCommandBuffer();
     PhImage image;
     image.resize(w, h, PhImage::Format::RGBA8);

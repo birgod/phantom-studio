@@ -96,7 +96,7 @@ struct PhTimecodeGeneratorNode::Impl {
   }
 
   bool ensure() {
-    auto *mixer = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+    auto *mixer = PhEngine::getInstance().findSubsystem<PhAudioServer>();
     if (!mixer || mixer->sampleRate() <= 0)
       return false;
     if (ltc && server == mixer)
@@ -202,7 +202,7 @@ struct PhTimecodeGeneratorNode::Impl {
       if (auto *object = graph->findObjectById(target))
         if (PhTransport *transport = phFindTransport(object))
           report(*transport);
-    auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+    auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
     if (auto runtime =
             scenes ? scenes->findRuntimeForObject(target) : nullptr) {
       // Another scene's player is read on its thread: a frame late, with the

@@ -27,11 +27,6 @@
 
 namespace {
 
-// Every subsystem is reflected. Keep it that way: an unreflected one cannot be
-// reached from Python / MCP / the console at all, since PhEngine::getSubsystem
-// resolves by reflected name.
-constexpr size_t kUnreflectedSubsystems = 0;
-
 // "Type::property" whose declared type could not be resolved to a PhTypeInfo.
 const std::set<std::string> kUnresolvedPropertyTypes = {};
 
@@ -112,22 +107,18 @@ constexpr std::string_view kReferenceMetadataKeys[] = {"refType", "refElement"};
 
 } // namespace
 
-// Every subsystem the engine owns should be reflected, otherwise it is
-// unreachable by name from any binding. The engine can only name the reflected
-// ones, so the gap shows up as a count mismatch.
+// Every subsystem the engine owns is reflected: an unreflected one cannot be
+// reached by name from Python, MCP or the console. The engine lists one by its
+// C++ name, which resolves to no type.
 TEST(ReflectionCoverage, SubsystemsAreReflected) {
   PhEngine &engine = PhEngine::getInstance();
   ASSERT_TRUE(engine.initialize());
 
-  const size_t total = engine.getSubsystemCount();
-  const std::vector<std::string> reflected = engine.getSubsystemTypeNames();
-  ASSERT_GE(total, reflected.size());
-
-  const size_t missing = total - reflected.size();
-  EXPECT_EQ(missing, kUnreflectedSubsystems)
-      << total << " subsystems exist, " << reflected.size()
-      << " are reflected. Reflected: " << join(reflected)
-      << "\nCompare against the subsystems created in PhEngine::initialize().";
+  const std::vector<std::string> names = engine.getSubsystemTypeNames();
+  EXPECT_FALSE(names.empty());
+  for (const std::string &name : names)
+    EXPECT_NE(PhTypeRegistry::getTypeByName(name), nullptr)
+        << name << " is not reflected";
 
   engine.finalize();
 }

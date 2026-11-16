@@ -50,7 +50,7 @@ PhConsoleServer::createSession(const std::string &id) {
     if (!id.empty())
       session->setId(id);
     session->setScriptingServer(
-        PhEngine::getInstance().getSubsystem<PhScriptingServer>());
+        PhEngine::getInstance().findSubsystem<PhScriptingServer>());
     _impl->sessions[session->getId()] = session;
     created = true;
   }
@@ -105,7 +105,6 @@ PH_REGISTRATION {
       .module("Scripting")
       .constructor<>()
       .base_class<PhSubsystem>()
-      .base_class<PhObject>()
       .method("initialize", &PhConsoleServer::initialize)
       .method("finalize", &PhConsoleServer::finalize)
       .method("createSession", &PhConsoleServer::createSession)

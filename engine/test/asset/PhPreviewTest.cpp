@@ -228,7 +228,7 @@ TEST(PhPreviewScene3d, RendersObjCube) {
   asset.mode = PhAssetMode::Copy;
   asset.source = PhFilePath::toUtf8(objPath);
 
-  auto *server = PhEngine::getInstance().getSubsystem<PhPreviewServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhPreviewServer>();
   ASSERT_NE(server, nullptr);
   ASSERT_TRUE(server->supports(asset));
 
@@ -285,9 +285,9 @@ TEST(PhPreviewSubResource, RendersContainerMesh) {
   ASSERT_TRUE(owner.save(PhFilePath::toUtf8(assetPath)));
 
   auto &engine = PhEngine::getInstance();
-  auto *as = engine.getSubsystem<PhAssetServer>();
-  auto *rs = engine.getSubsystem<PhResourceServer>();
-  auto *server = engine.getSubsystem<PhPreviewServer>();
+  auto *as = engine.findSubsystem<PhAssetServer>();
+  auto *rs = engine.findSubsystem<PhResourceServer>();
+  auto *server = engine.findSubsystem<PhPreviewServer>();
   ASSERT_TRUE(as && rs && server);
   ASSERT_TRUE(as->loadAsset(PhFilePath::toUtf8(assetPath)));
   ASSERT_NE(as->openAssetById(owner.id), nullptr);
@@ -346,7 +346,7 @@ TEST(PhAssetObjectTool, ReadsAnUnopenedModelAndTheEnginesServices) {
   model.source = PhFilePath::toUtf8(objPath);
   const fs::path assetPath = dir / "cube.asset";
   ASSERT_TRUE(model.save(PhFilePath::toUtf8(assetPath)));
-  auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *as = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   ASSERT_TRUE(as && as->loadAsset(PhFilePath::toUtf8(assetPath)));
 
   PhToolCatalog catalog;
@@ -443,7 +443,7 @@ TEST(PhPreviewScene, RendersSavedScene) {
   asset.mode = PhAssetMode::Copy;
   asset.source = PhFilePath::toUtf8(scenePath);
 
-  auto *server = PhEngine::getInstance().getSubsystem<PhPreviewServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhPreviewServer>();
   ASSERT_TRUE(server && server->supports(asset));
 
   std::string written;
@@ -494,7 +494,7 @@ TEST(PhPreviewSceneComposite, RendersSavedScene) {
   asset.mode = PhAssetMode::Copy;
   asset.source = PhFilePath::toUtf8(scenePath);
 
-  auto *server = PhEngine::getInstance().getSubsystem<PhPreviewServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhPreviewServer>();
   ASSERT_TRUE(server && server->supports(asset));
 
   std::string written;
@@ -521,7 +521,7 @@ TEST(PhRenderTextureReadback, AcquiresClearedColor) {
   if (!PhEngine::getInstance().initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice()) {
     PhEngine::getInstance().finalize();
     GTEST_SKIP() << "no GPU device";
@@ -585,7 +585,7 @@ TEST(PhAssetThumbnailTool, ReturnsImageContent) {
   const fs::path assetPath = dir / "tex.asset";
   ASSERT_TRUE(asset.save(PhFilePath::toUtf8(assetPath)));
 
-  auto *as = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *as = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   ASSERT_TRUE(as && as->loadAsset(PhFilePath::toUtf8(assetPath)));
 
   PhToolCatalog catalog;

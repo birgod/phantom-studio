@@ -12,7 +12,7 @@
 // The ways of solving kinematics there are. The engine's own damped least
 // squares solver ("dls") is always here, so a robot can be solved headless and
 // without a plugin. Safe from any thread.
-class PH_API PhKinematicsServer : public PhSubsystem, public PhObject {
+class PH_API PhKinematicsServer : public PhSubsystem {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

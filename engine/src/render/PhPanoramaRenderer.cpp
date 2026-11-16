@@ -46,7 +46,7 @@ bool PhPanoramaRenderer::Impl::ensurePipeline() {
   if (pipeline && pipeline->isValid())
     return true;
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();
@@ -96,7 +96,7 @@ bool PhPanoramaRenderer::ensureCreated(int faceSize,
       _impl->faces->clearColor() == clearColor)
     return true;
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();

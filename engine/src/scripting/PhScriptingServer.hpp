@@ -28,7 +28,7 @@ struct PH_API PhScriptAttachResult {
   std::string diagnostic;
 };
 
-class PH_API PhScriptingServer : public PhSubsystem, public PhObject {
+class PH_API PhScriptingServer : public PhSubsystem {
 private:
   // Say what came of a *re*compile: the source changed and was built again, or
   // it failed. Called for every load, which is the only place a script is

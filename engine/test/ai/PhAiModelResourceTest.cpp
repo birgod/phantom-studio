@@ -46,11 +46,11 @@ fs::path scratchFile(const std::string &name) {
 
 PhResourceServer &resources() {
   auto &engine = PhEngine::getInstance();
-  if (!engine.getSubsystem<PhResourceServer>()) {
+  if (!engine.findSubsystem<PhResourceServer>()) {
     engine.registerSubsystem(std::make_unique<PhResourceServer>());
-    engine.getSubsystem<PhResourceServer>()->initialize();
+    engine.getSubsystem<PhResourceServer>().initialize();
   }
-  return *engine.getSubsystem<PhResourceServer>();
+  return engine.getSubsystem<PhResourceServer>();
 }
 } // namespace
 
@@ -79,9 +79,9 @@ TEST(PhAiModelResource, AnIdIsItsFile) {
 // once -- and read by their file names.
 TEST(PhAiModelResource, LocalModelsAreListedFreshAndByName) {
   auto &engine = PhEngine::getInstance();
-  if (!engine.getSubsystem<PhAiServer>())
+  if (!engine.findSubsystem<PhAiServer>())
     engine.registerSubsystem(std::make_unique<PhAiServer>());
-  auto *server = engine.getSubsystem<PhAiServer>();
+  auto *server = engine.findSubsystem<PhAiServer>();
   auto provider = std::make_shared<LocalProvider>();
   server->registerProvider(provider);
 

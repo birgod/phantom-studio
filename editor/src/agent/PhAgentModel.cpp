@@ -39,7 +39,7 @@ namespace {
 constexpr QLatin1StringView kObjectScheme("phobject:");
 
 PhAiServer *aiServer() {
-  return PhEngine::getInstance().getSubsystem<PhAiServer>();
+  return PhEditor::engine().findSubsystem<PhAiServer>();
 }
 
 std::shared_ptr<PhAiProvider> providerNamed(const QString &name) {
@@ -65,7 +65,7 @@ QStringList toQStringList(const std::vector<std::string> &models) {
 }
 
 PhCommandServer *commandServer() {
-  return PhEngine::getInstance().getSubsystem<PhCommandServer>();
+  return PhEditor::engine().findSubsystem<PhCommandServer>();
 }
 
 PhAgentSessionStore store() {
@@ -80,7 +80,7 @@ struct ResolvedObject {
 };
 
 ResolvedObject resolveObject(const std::string &id) {
-  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *scenes = PhEditor::engine().findSubsystem<PhSceneServer>();
   if (!scenes || id.empty())
     return {};
   auto runtime = scenes->findRuntimeForObject(id);
@@ -119,7 +119,7 @@ PhAgentModel::PhAgentModel(PhSelectionModel *selection, QObject *parent)
       [this](const QString &id) { return nameOfObject(id); });
 
   loadSettings();
-  if (auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>())
+  if (auto *settings = PhEditor::engine().findSubsystem<PhSettingsServer>())
     _settingsCallback = settings->addChangedCallback(
         [this](PhTypeInfo *type, const std::string &) {
           if (type == PhTypeRegistry::getType<PhAgentSettings>())
@@ -144,7 +144,7 @@ PhAgentModel::PhAgentModel(PhSelectionModel *selection, QObject *parent)
 PhAgentModel::~PhAgentModel() {
   if (auto *commands = commandServer())
     commands->removeHistoryChangedCallback(_historyCallback);
-  if (auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>())
+  if (auto *settings = PhEditor::engine().findSubsystem<PhSettingsServer>())
     settings->removeChangedCallback(_settingsCallback);
   cancel();
   joinWorker();
@@ -359,7 +359,7 @@ void PhAgentModel::joinWorker() {
 // --- Approvals ---------------------------------------------------------------
 
 bool PhAgentModel::requestApproval(const PhAgentToolUse &use) {
-  auto *mcp = PhEngine::getInstance().getSubsystem<PhMcpServer>();
+  auto *mcp = PhEditor::engine().findSubsystem<PhMcpServer>();
   const bool phantomTool = mcp && mcp->catalog().has(use.name);
   if (_approval.load() ==
           static_cast<int>(PhAgentApproval::EditAutomatically) &&
@@ -461,7 +461,7 @@ void PhAgentModel::loadSettings() {
 }
 
 void PhAgentModel::writeSetting(const char *property) {
-  auto *server = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+  auto *server = PhEditor::engine().findSubsystem<PhSettingsServer>();
   auto *settings = PhSettingsServer::section<PhAgentSettings>();
   if (!server || !settings)
     return;
@@ -512,7 +512,7 @@ void PhAgentModel::setApproval(int approval) {
   emit approvalChanged();
   // Switching to automatic answers what is already waiting on Phantom tools.
   if (approval == static_cast<int>(PhAgentApproval::EditAutomatically)) {
-    auto *mcp = PhEngine::getInstance().getSubsystem<PhMcpServer>();
+    auto *mcp = PhEditor::engine().findSubsystem<PhMcpServer>();
     {
       std::lock_guard lock(_approvalMutex);
       for (auto &[id, pending] : _pending)
@@ -598,7 +598,7 @@ void PhAgentModel::refreshSelectionChip() {
 
     if (_dismissedObject.empty() &&
         selection.kind == PhSelectionModel::Kind::Scene) {
-      if (auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>())
+      if (auto *scenes = PhEditor::engine().findSubsystem<PhSceneServer>())
         for (const auto &info : scenes->getSceneInfos())
           if (info.id == selection.sceneId)
             objects << QVariantMap{{"id", sceneId},
@@ -711,7 +711,7 @@ QString PhAgentModel::attachDroppedItem(const PhDragItem &item) {
     return QStringLiteral("a scene object goes with the message by selecting "
                           "it, not by dropping it here");
 
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
   const PhAsset *asset =
       assets ? assets->getByPath(item.path.toStdString()) : nullptr;
   if (!asset)

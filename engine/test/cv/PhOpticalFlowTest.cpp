@@ -476,7 +476,7 @@ protected:
   void SetUp() override {
     if (!_ready)
       GTEST_SKIP() << "engine init failed";
-    server = PhEngine::getInstance().getSubsystem<PhOpticalFlowServer>();
+    server = PhEngine::getInstance().findSubsystem<PhOpticalFlowServer>();
     ASSERT_NE(server, nullptr);
     // The plugin's ways, if it is here, go: these tests choose their own.
     for (const std::string &name : server->getProviderNames())

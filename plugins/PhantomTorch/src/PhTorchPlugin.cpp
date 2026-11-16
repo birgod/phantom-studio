@@ -16,7 +16,7 @@ PhTorchPlugin::~PhTorchPlugin() = default;
 bool PhTorchPlugin::initialize() {
   if (_impl->initialized)
     return false;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhMlServer>())
+  if (auto *server = PhEngine::getInstance().findSubsystem<PhMlServer>())
     server->registerBackend(std::make_shared<PhTorchBackend>());
   _impl->initialized = true;
   return true;
@@ -25,7 +25,7 @@ bool PhTorchPlugin::initialize() {
 void PhTorchPlugin::finalize() {
   if (!_impl->initialized)
     return;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhMlServer>())
+  if (auto *server = PhEngine::getInstance().findSubsystem<PhMlServer>())
     server->unregisterBackend("torch");
   _impl->initialized = false;
 }

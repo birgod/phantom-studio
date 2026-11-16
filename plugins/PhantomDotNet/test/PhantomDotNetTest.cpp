@@ -93,7 +93,7 @@ protected:
   }
 
   void SetUp() override {
-    scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+    scripting = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
     // Skipping is right when the plugin was never built, and wrong when it
     // loaded and then failed to register: that is a broken build reporting
     // itself as a clean run. The plugin's settings type exists only if the
@@ -134,7 +134,7 @@ TEST_F(PhantomDotNetTest, ClaimsTheCSharpExtension) {
 }
 
 TEST_F(PhantomDotNetTest, CreatesACSharpScriptAsset) {
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assets, nullptr);
 
   // Asking for C# has to produce a .cs, not the type's first format -- which is
@@ -176,7 +176,7 @@ TEST_F(PhantomDotNetTest, CreatesACSharpScriptAsset) {
 // so `: PhGraphNode` was CS0122 and there was nothing to override anyway. The
 // list is the registry now, and this walks whatever it holds.
 TEST_F(PhantomDotNetTest, ANewScriptCompilesForEveryScriptableBase) {
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assets, nullptr);
 
   const std::vector<std::string> bases = PhScriptType::allowedBaseTypes();
@@ -655,7 +655,7 @@ public class Amplifier : PhComponent3d
 // after file paths would answer with classes filed under a name nobody asks
 // for -- and the class list would come back empty.
 TEST_F(PhantomDotNetTest, DescribesAScriptAssetUnderTheServersModuleId) {
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assets, nullptr);
 
   const fs::path assetPath = projectRoot / "assets" / "Rotator.asset";
@@ -702,7 +702,7 @@ public class Suffix : PhGraphNode
     }
 }
 )";
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assets, nullptr);
 
   // Asset-backed, because that is what a node built from nothing but a class
@@ -903,7 +903,7 @@ public class Hinted : PhComponent3d
 // be *said*: an empty class list otherwise looks exactly like a script that
 // declares nothing, and the author has no way to tell a typo from a decision.
 TEST_F(PhantomDotNetTest, ABrokenScriptIsReportedRatherThanSilentlyEmpty) {
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assets, nullptr);
 
   const fs::path assetPath = projectRoot / "assets" / "Typo.asset";
@@ -1073,7 +1073,7 @@ public class Counter : PhComponent3d
 // knowing this type exists, and a build without the plugin shows no dead field
 // for a language it cannot run.
 TEST_F(PhantomDotNetTest, ContributesItsOwnLanguageServerSetting) {
-  auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+  auto *settings = PhEngine::getInstance().findSubsystem<PhSettingsServer>();
   ASSERT_NE(settings, nullptr);
 
   PhTypeInfo *type = PhTypeRegistry::getTypeByName("CSharpEditorSettings");
@@ -1518,7 +1518,7 @@ public class Builder : PhComponent3d
 }
 
 // The generated API gives back the shape C# would have written: the engine's
-// own C++ has getSubsystem<T>(), and the string is only how a *reflected* call
+// own C++ has findSubsystem<T>(), and the string is only how a *reflected* call
 // can name a type, since nothing carries a template across the boundary.
 TEST_F(PhantomDotNetTest, ASubsystemCanBeAskedForByItsType) {
   const char *code = R"(using PhantomEngine;

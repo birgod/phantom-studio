@@ -254,7 +254,7 @@ std::string phWhisperModelChoices(const std::vector<std::string> &models) {
   std::string choices = "\tDefault";
   if (!models.empty())
     choices += " (" + phAiModelLabel(models.front()) + ")";
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   for (const auto &model : models)
     if (assets && assets->getById(model))
       choices += "\n" + model + "\t" + phAiModelLabel(model);

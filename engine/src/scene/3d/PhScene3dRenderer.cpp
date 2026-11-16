@@ -106,7 +106,7 @@ void PhScene3dRenderer::setSize(int width, int height) {
     return;
   }
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice()) {
     return;
   }
@@ -181,7 +181,7 @@ void PhScene3dRenderer::setClearColor(const PhColor &color) {
   const PhColor linear = toLinear(color);
   if (!_impl->sceneTarget || _impl->sceneTarget->clearColor() == linear)
     return;
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return;
   if (auto target =
@@ -215,7 +215,7 @@ bool PhScene3dRenderer::render(PhScene3d &scene,
   if (!isReady())
     return false;
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
 
@@ -256,7 +256,7 @@ bool PhScene3dRenderer::renderImpl(
     return false;
   }
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice()) {
     return false;
   }

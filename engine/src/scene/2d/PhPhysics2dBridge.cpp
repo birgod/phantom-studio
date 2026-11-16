@@ -306,7 +306,7 @@ struct PhPhysics2dBridge::Impl {
         desc.gravity = g.settings->getGravity();
         desc.subSteps = g.settings->getSubSteps();
       }
-      auto *server = PhEngine::getInstance().getSubsystem<PhPhysicsServer>();
+      auto *server = PhEngine::getInstance().findSubsystem<PhPhysicsServer>();
       world = server ? server->create2dWorld(
                            g.settings ? g.settings->getProviderName() : "",
                            desc, &provider)

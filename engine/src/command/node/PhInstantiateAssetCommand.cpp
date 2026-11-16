@@ -18,7 +18,7 @@ void PhInstantiateAsset3dCommand::execute() {
     return;
   }
   PhNode3d *parent = _parent.get();
-  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  auto *drops = PhEngine::getInstance().findSubsystem<PhDropServer>();
   PhAssetServer *assets = drops ? drops->assetServer() : nullptr;
   if (!parent || !drops || !assets)
     return;

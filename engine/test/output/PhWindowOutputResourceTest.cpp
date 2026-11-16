@@ -219,8 +219,8 @@ TEST_F(PhWindowOutputResourceTest, ReassigningInvalidatesTheLiveTarget) {
 
 // Everything above is worth nothing if it does not survive closing the project.
 TEST_F(PhWindowOutputResourceTest, WhatIsAuthoredSurvivesTheProjectClosing) {
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
-  auto *resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
   ASSERT_NE(assets, nullptr);
   ASSERT_NE(resources, nullptr);
 

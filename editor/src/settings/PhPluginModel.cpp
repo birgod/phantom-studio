@@ -1,5 +1,6 @@
 #include "settings/PhPluginModel.hpp"
 
+#include "PhEditor.hpp"
 #include <PhEngine.hpp>
 #include <os/PhFilePath.hpp>
 #include <plugin/PhPluginServer.hpp>
@@ -11,11 +12,11 @@
 namespace {
 
 PhPluginServer *pluginServer() {
-  return PhEngine::getInstance().getSubsystem<PhPluginServer>();
+  return PhEditor::engine().findSubsystem<PhPluginServer>();
 }
 
 PhSettingsServer *settingsServer() {
-  return PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+  return PhEditor::engine().findSubsystem<PhSettingsServer>();
 }
 
 QString stateName(PhPluginState state) {
@@ -56,7 +57,7 @@ PhPluginModel::PhPluginModel(QObject *parent) : QObject(parent) {}
 PhPluginModel::~PhPluginModel() = default;
 
 bool PhPluginModel::projectOpen() const {
-  return !PhEngine::getInstance().getProjectRoot().empty();
+  return !PhEditor::engine().getProjectRoot().empty();
 }
 
 QVariantList PhPluginModel::plugins() const {

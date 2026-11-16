@@ -5,7 +5,7 @@
 #include "reflection/PhReflection.hpp"
 
 void PhAudioMixSettings::applied() {
-  auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
   if (!server)
     return;
   if (PhAudioBus *master = server->masterBus())

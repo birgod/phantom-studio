@@ -66,7 +66,7 @@ std::optional<PhVariant> resolveGraphProperty(PhGraphNode &node,
   if (auto *graph = node.getGraph())
     if (auto *object = graph->findObjectById(targetId))
       return readObjectProperty(object, propertyName);
-  auto *sceneServer = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *sceneServer = PhEngine::getInstance().findSubsystem<PhSceneServer>();
   if (!sceneServer)
     return std::nullopt;
   auto runtime = sceneServer->findRuntimeForObject(targetId);

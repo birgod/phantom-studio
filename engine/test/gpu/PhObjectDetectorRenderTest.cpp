@@ -119,11 +119,11 @@ protected:
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed (no display/GPU)";
-    auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
     if (!gs || !gs->getDevice())
       GTEST_SKIP() << "no GPU";
-    _scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
-    _ml = PhEngine::getInstance().getSubsystem<PhMlServer>();
+    _scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+    _ml = PhEngine::getInstance().findSubsystem<PhMlServer>();
     ASSERT_TRUE(_scenes && _ml);
     _backend = std::make_shared<RedBackend>();
     _ml->registerBackend(_backend);

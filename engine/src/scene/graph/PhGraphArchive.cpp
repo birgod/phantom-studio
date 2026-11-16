@@ -31,9 +31,9 @@ PhArchiveRefResolver makeResolver(PhAssetServer *as) {
   r.resolve = [as](const std::string &id, PhTypeInfo *type) -> PhVariant {
     if (id.empty())
       return {};
-    auto *res = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+    auto *res = PhEngine::getInstance().findSubsystem<PhResourceServer>();
     PhAssetServer *assets =
-        as ? as : PhEngine::getInstance().getSubsystem<PhAssetServer>();
+        as ? as : PhEngine::getInstance().findSubsystem<PhAssetServer>();
     if (!res)
       return {};
     auto obj = res->getById(id);

@@ -10,7 +10,7 @@
 
 class PhConsoleSession;
 
-class PH_API PhConsoleServer : public PhSubsystem, public PhObject {
+class PH_API PhConsoleServer : public PhSubsystem {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

@@ -1,5 +1,6 @@
 #include "viewport/PhSceneView.hpp"
 
+#include "PhEditor.hpp"
 #include "common/PhAddObjectMenu.hpp"
 #include "common/PhDragItem.hpp"
 #include "common/PhSelectionEdits.hpp"
@@ -37,7 +38,7 @@ sceneIdGuardedTask(std::string sceneId, std::function<void(PhScene &)> task) {
 } // namespace
 
 bool PhSceneView::hasGpuDevice() {
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEditor::engine().findSubsystem<PhGpuServer>();
   return gs && gs->getDevice();
 }
 
@@ -437,7 +438,7 @@ void PhSceneView::armMarquee(const QPointF &origin) {
 namespace {
 
 PhInputServer *inputServer() {
-  return PhEngine::getInstance().getSubsystem<PhInputServer>();
+  return PhEditor::engine().findSubsystem<PhInputServer>();
 }
 
 } // namespace

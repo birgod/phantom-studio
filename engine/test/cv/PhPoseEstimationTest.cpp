@@ -475,7 +475,7 @@ TEST(PhPoseEstimation, TheModelsFindTheKeypointsTheReferenceFound) {
       referencePath.empty())
     GTEST_SKIP() << "PHANTOM_POSE_* are not set";
   ASSERT_TRUE(PhEngine::getInstance().initialize());
-  PhMlServer *ml = PhEngine::getInstance().getSubsystem<PhMlServer>();
+  PhMlServer *ml = PhEngine::getInstance().findSubsystem<PhMlServer>();
   ASSERT_NE(ml, nullptr);
   PhModelDesc desc;
   desc.path = detectorPath.string();
@@ -534,7 +534,7 @@ TEST(PhPoseEstimation, BlazePoseFindsTheLandmarksTheReferenceFound) {
       referencePath.empty())
     GTEST_SKIP() << "PHANTOM_BLAZEPOSE_* are not set";
   ASSERT_TRUE(PhEngine::getInstance().initialize());
-  PhMlServer *ml = PhEngine::getInstance().getSubsystem<PhMlServer>();
+  PhMlServer *ml = PhEngine::getInstance().findSubsystem<PhMlServer>();
   PhModelDesc desc;
   desc.path = posePath.string();
   auto pose = ml->createSession(desc);

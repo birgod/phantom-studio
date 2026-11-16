@@ -70,7 +70,7 @@ protected:
   void SetUp() override {
     PhEngine::getInstance().registerSubsystem(
         std::make_unique<PhSettingsServer>());
-    _server = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+    _server = PhEngine::getInstance().findSubsystem<PhSettingsServer>();
     ASSERT_NE(_server, nullptr);
     _server->initialize();
     _catalog.installReflectionTools();

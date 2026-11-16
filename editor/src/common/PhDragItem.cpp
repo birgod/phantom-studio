@@ -1,5 +1,6 @@
 #include "common/PhDragItem.hpp"
 
+#include "PhEditor.hpp"
 #include <PhEngine.hpp>
 #include <asset/PhAsset.hpp>
 
@@ -68,7 +69,7 @@ QString PhDragItem::describe(std::span<const PhDragItem> items) {
 
 bool PhDragItem::canDropAny(const QString &descriptor, PhDropTarget target,
                             const PhDropSlot &slot) {
-  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  auto *drops = PhEditor::engine().findSubsystem<PhDropServer>();
   if (!drops)
     return false;
   return std::ranges::any_of(parseAll(descriptor), [&](const PhDragItem &item) {

@@ -640,7 +640,7 @@ void PhAssetBrowserModel::refresh() {
   // Plugin bundles the AssetServer has mounted. Named after the plugin rather
   // than after its directory, which is always called "assets".
   if (_as) {
-    auto *plugins = PhEngine::getInstance().getSubsystem<PhPluginServer>();
+    auto *plugins = PhEditor::engine().findSubsystem<PhPluginServer>();
     for (const PhAssetMount &mount : _as->mounts()) {
       const PhPluginInfo *info =
           plugins ? plugins->pluginInfo(mount.pluginId) : nullptr;
@@ -682,7 +682,7 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
       dir.entryInfoList(QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot,
                         QDir::DirsFirst | QDir::Name);
 
-  auto *instancer = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  auto *instancer = PhEditor::engine().findSubsystem<PhDropServer>();
   for (const QFileInfo &fi : entries) {
     const QString suffix = fi.suffix().toLower();
     // Show engine asset/prefab files, plus any file a plugin can import into
@@ -777,7 +777,7 @@ void PhAssetBrowserModel::buildScriptClassChildren(
     AssetNode *assetNode, const std::string &assetPath) {
   if (!assetNode || !_as)
     return;
-  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
   if (!scripting)
     return;
 
@@ -1339,7 +1339,7 @@ bool PhAssetBrowserModel::renameByPath(const QString &assetPath,
   // other -- and a class name is a namespace shared with the engine's own
   // types, so the new one has to be free. Asked before the file moves: a
   // rename that half happened is worse than one that did not.
-  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
   std::shared_ptr<PhScriptResource> script;
   std::string oldClass;
   if (!isDirectory && scripting &&
@@ -1818,7 +1818,7 @@ PhAssetBrowserModel::languagesFor(const QString &typeName) const {
   if (PhAssetTypes::describe(typeName.toStdString()).kind != "script")
     return {};
 
-  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
   if (!scripting)
     return {};
 

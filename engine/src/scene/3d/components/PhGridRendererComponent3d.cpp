@@ -84,7 +84,7 @@ PhGridRendererComponent3d::ensurePipeline(PhGpuTextureFormat format) {
   if (auto it = _impl->pipelines.find(format); it != _impl->pipelines.end())
     return it->second.get();
 
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return nullptr;
   auto *device = gs->getDevice();

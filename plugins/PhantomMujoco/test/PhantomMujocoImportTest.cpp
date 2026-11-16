@@ -338,12 +338,12 @@ TEST(PhantomMujocoImportTest, BallPositionsMatchAcrossReplaySessions) {
   const std::string path = phMujocoModel("adhesion/active_adhesion.xml");
 
   auto &engine = PhEngine::getInstance();
-  if (!engine.getSubsystem<PhPhysicsServer>()) {
+  if (!engine.findSubsystem<PhPhysicsServer>()) {
     auto ps = std::make_unique<PhPhysicsServer>();
     ps->initialize();
     engine.registerSubsystem<PhPhysicsServer>(std::move(ps));
   }
-  auto *physicsServer = engine.getSubsystem<PhPhysicsServer>();
+  auto *physicsServer = engine.findSubsystem<PhPhysicsServer>();
   const bool registeredHere = physicsServer->getProvider("mujoco") == nullptr;
   if (registeredHere)
     physicsServer->registerProvider(std::make_shared<PhMujocoProvider>());

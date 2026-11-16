@@ -30,7 +30,7 @@ namespace {
 // that gives "python" its meaning, and it lives with the interpreter.
 std::vector<std::string> collectSitePackages() {
   std::vector<std::string> paths;
-  auto *plugins = PhEngine::getInstance().getSubsystem<PhPluginServer>();
+  auto *plugins = PhEngine::getInstance().findSubsystem<PhPluginServer>();
   if (!plugins)
     return paths;
 
@@ -75,7 +75,7 @@ bool PhPythonPlugin::initialize() {
     _impl->language = std::make_shared<PhPythonLanguage>();
 
     auto &engine = PhEngine::getInstance();
-    auto scriptingServer = engine.getSubsystem<PhScriptingServer>();
+    auto scriptingServer = engine.findSubsystem<PhScriptingServer>();
 
     if (!scriptingServer)
       return false;
@@ -96,7 +96,7 @@ void PhPythonPlugin::finalize() {
 
   if (_impl->language) {
     auto &engine = PhEngine::getInstance();
-    auto scriptingServer = engine.getSubsystem<PhScriptingServer>();
+    auto scriptingServer = engine.findSubsystem<PhScriptingServer>();
 
     if (scriptingServer)
       scriptingServer->unregisterLanguage(_impl->language->getName());

@@ -1,5 +1,6 @@
 #include "settings/PhEditorUiState.hpp"
 
+#include "PhEditor.hpp"
 #include <PhEngine.hpp>
 #include <reflection/PhReflection.hpp>
 #include <settings/PhSettingsServer.hpp>
@@ -33,7 +34,7 @@ void phPersistUiState() {
 
 void phFlushUiState() {
   persistTimer()->stop();
-  if (auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>())
+  if (auto *settings = PhEditor::engine().findSubsystem<PhSettingsServer>())
     settings->saveScope(PhSettingsScope::User);
 }
 

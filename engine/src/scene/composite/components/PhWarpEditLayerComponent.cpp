@@ -97,7 +97,7 @@ void PhWarpEditLayerComponent::commitWarp(const PhWarp2d &before,
   auto *warp = warpComponent();
   if (!warp)
     return;
-  auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+  auto *cs = PhEngine::getInstance().findSubsystem<PhCommandServer>();
   auto wrap = [](const PhWarp2d &w) {
     return PhVariant(std::make_shared<PhWarp2d>(w));
   };

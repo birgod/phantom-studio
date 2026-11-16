@@ -33,7 +33,7 @@ std::shared_ptr<PhImage> PhSceneCompositePreviewProvider::generate(
   // PhScene3dArchive::instantiateScene).
   if (!PhSceneCompositeArchive::instantiateSceneFromFile(
           scene, sourcePath,
-          PhEngine::getInstance().getSubsystem<PhAssetServer>()))
+          PhEngine::getInstance().findSubsystem<PhAssetServer>()))
     return nullptr;
 
   // Frame the largest canvas (pivot is centered, so its position is its world

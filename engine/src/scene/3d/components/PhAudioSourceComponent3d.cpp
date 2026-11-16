@@ -149,7 +149,7 @@ PhTransport *PhAudioSourceComponent3d::transport() { return &_impl->player; }
 void PhAudioSourceComponent3d::onLoad() {
   _impl->player.open();
 
-  _impl->server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  _impl->server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
   _impl->place();
 }
 

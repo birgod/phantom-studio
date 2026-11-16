@@ -81,6 +81,8 @@ std::string defaultOf(std::string_view kind) {
   return resolver();
 }
 
+std::string current() { return t_plugin; }
+
 Scope::Scope(std::string plugin) : _previous(std::move(t_plugin)) {
   t_plugin = std::move(plugin);
 }

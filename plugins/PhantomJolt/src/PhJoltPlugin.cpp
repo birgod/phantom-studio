@@ -16,7 +16,7 @@ PhJoltPlugin::~PhJoltPlugin() = default;
 bool PhJoltPlugin::initialize() {
   if (_impl->initialized)
     return false;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhPhysicsServer>())
+  if (auto *server = PhEngine::getInstance().findSubsystem<PhPhysicsServer>())
     server->registerProvider(std::make_shared<PhJoltProvider>());
   _impl->initialized = true;
   return true;
@@ -25,7 +25,7 @@ bool PhJoltPlugin::initialize() {
 void PhJoltPlugin::finalize() {
   if (!_impl->initialized)
     return;
-  if (auto *server = PhEngine::getInstance().getSubsystem<PhPhysicsServer>())
+  if (auto *server = PhEngine::getInstance().findSubsystem<PhPhysicsServer>())
     server->unregisterProvider("jolt");
   _impl->initialized = false;
 }

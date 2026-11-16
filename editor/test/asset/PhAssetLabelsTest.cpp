@@ -1,3 +1,4 @@
+#include "PhEditor.hpp"
 #include "asset/PhAssetBrowserModel.hpp"
 #include "asset/PhAssetTreeModel.hpp"
 #include "common/PhEditorSessionBackend.hpp"
@@ -18,6 +19,13 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+
+namespace {
+// Editor code reaches the engine through the editor, which a test without the
+// window never initializes.
+const bool g_engineAttached =
+    (PhEditor::attachEngine(&PhEngine::getInstance()), true);
+} // namespace
 
 // What the "New Asset" menu calls things.
 //
@@ -101,9 +109,9 @@ TEST_F(PhAssetLabelsTest, WrongSameStemAssetDoesNotHideImportableSource) {
   ASSERT_TRUE(wrong.save(assetPath.string()));
 
   auto &engine = PhEngine::getInstance();
-  auto *assets = engine.getSubsystem<PhAssetServer>();
-  auto *resources = engine.getSubsystem<PhResourceServer>();
-  auto *drops = engine.getSubsystem<PhDropServer>();
+  auto *assets = engine.findSubsystem<PhAssetServer>();
+  auto *resources = engine.findSubsystem<PhResourceServer>();
+  auto *drops = engine.findSubsystem<PhDropServer>();
   ASSERT_NE(assets, nullptr);
   ASSERT_NE(resources, nullptr);
   ASSERT_NE(drops, nullptr);
@@ -133,7 +141,7 @@ TEST_F(PhAssetLabelsTest, WrongSameStemAssetDoesNotHideImportableSource) {
 // The rule the scene labels broke, over every type the menu offers: a label
 // that another type in the same submenu already uses picks nothing.
 TEST_F(PhAssetLabelsTest, NoTwoEntriesInASubmenuReadTheSame) {
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assets, nullptr);
 
   const std::vector<std::string> types = assets->availableAssetTypes();

@@ -30,9 +30,9 @@ public:
 
 PhAiServer *freshAiServerWithEmbedder(bool withProvider) {
   auto &engine = PhEngine::getInstance();
-  if (!engine.getSubsystem<PhAiServer>())
+  if (!engine.findSubsystem<PhAiServer>())
     engine.registerSubsystem(std::make_unique<PhAiServer>());
-  auto *server = engine.getSubsystem<PhAiServer>();
+  auto *server = engine.findSubsystem<PhAiServer>();
   if (withProvider)
     server->registerProvider(std::make_shared<MockEmbedProvider>());
   return server;

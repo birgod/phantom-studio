@@ -1,5 +1,6 @@
 #include "script/PhTextEditorModel.hpp"
 
+#include "PhEditor.hpp"
 #include "script/PhLspClient.hpp"
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
@@ -24,7 +25,7 @@
 namespace {
 
 PhAssetServer *assetServer() {
-  return PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  return PhEditor::engine().findSubsystem<PhAssetServer>();
 }
 
 std::shared_ptr<PhScriptResource>
@@ -95,13 +96,12 @@ PhTextEditorModel::~PhTextEditorModel() {
 // a copy for a tool to read, not something the author edits or checks in.
 QString PhTextEditorModel::stageForLsp() const {
   const QString projectRoot =
-      QString::fromStdString(PhEngine::getInstance().getProjectRoot());
+      QString::fromStdString(PhEditor::engine().getProjectRoot());
   if (projectRoot.isEmpty() || _objectId.isEmpty())
     return {};
 
   QString extension;
-  if (auto *scripting =
-          PhEngine::getInstance().getSubsystem<PhScriptingServer>())
+  if (auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>())
     for (const PhScriptLanguageInfo &info :
          scripting->getRegisteredLanguageInfos())
       if (QString::fromStdString(info.name) == _objectLanguage)
@@ -153,7 +153,7 @@ bool PhTextEditorModel::open(const QString &assetPath) {
 
 bool PhTextEditorModel::openObjectScript(const QString &sceneId,
                                          const QString &objectId) {
-  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *scenes = PhEditor::engine().findSubsystem<PhSceneServer>();
   auto runtime =
       scenes ? scenes->getRuntimeForSceneId(sceneId.toStdString()) : nullptr;
   if (!runtime)
@@ -287,7 +287,7 @@ bool PhTextEditorModel::save() {
 // No undo entry, for the same reason the asset path has none: this is a save of
 // the text, and the editor's own undo is what steps through the text.
 bool PhTextEditorModel::saveObjectScript() {
-  auto *scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto *scenes = PhEditor::engine().findSubsystem<PhSceneServer>();
   auto runtime =
       scenes ? scenes->getRuntimeForSceneId(_sceneId.toStdString()) : nullptr;
   if (!runtime) {
@@ -416,7 +416,7 @@ QVariantList PhTextEditorModel::complete(const QString &text,
   if (!script)
     return items;
 
-  auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
   if (!scripting)
     return items;
 

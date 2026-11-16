@@ -12,7 +12,7 @@
 namespace {
 
 PhInputServer *inputServer() {
-  return PhEngine::getInstance().getSubsystem<PhInputServer>();
+  return PhEngine::getInstance().findSubsystem<PhInputServer>();
 }
 
 PhVariant vec2(float x, float y) {

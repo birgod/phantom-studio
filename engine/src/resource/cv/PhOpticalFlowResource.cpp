@@ -123,7 +123,7 @@ void PhOpticalFlowResource::Impl::run(std::stop_token stop) {
       continue;
     }
 
-    auto *server = PhEngine::getInstance().getSubsystem<PhOpticalFlowServer>();
+    auto *server = PhEngine::getInstance().findSubsystem<PhOpticalFlowServer>();
     if (key.method.empty() && server)
       key.method = server->defaultMethod(PhFlowKind::Dense);
     if (!made || *made != key) {
@@ -293,7 +293,7 @@ void PhOpticalFlowResource::setModel(PhRef<PhResource> model) {
   notifyPropertyChanged("model");
 }
 bool PhOpticalFlowResource::methodNeedsModel() const {
-  auto *server = PhEngine::getInstance().getSubsystem<PhOpticalFlowServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhOpticalFlowServer>();
   const auto found = server ? server->findMethod(getMethod()) : std::nullopt;
   return found && found->needsModel;
 }
@@ -333,7 +333,7 @@ PH_FLOW_SETTING(PhFlowColours, getColours, setColours, colours, "colours", )
 float PhOpticalFlowResource::getRate() const { return _impl->rate; }
 
 std::string PhOpticalFlowResource::methodChoicesOf(bool points) {
-  auto *server = PhEngine::getInstance().getSubsystem<PhOpticalFlowServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhOpticalFlowServer>();
   const auto methods =
       server ? server->getMethods() : std::vector<PhFlowMethod>{};
   std::string fallback;
@@ -352,8 +352,8 @@ std::string PhOpticalFlowResource::methodChoicesOf(bool points) {
 }
 
 std::string PhOpticalFlowResource::modelChoicesOf(const std::string &method) {
-  auto *server = PhEngine::getInstance().getSubsystem<PhOpticalFlowServer>();
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhOpticalFlowServer>();
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
   const auto found = server ? server->findMethod(method) : std::nullopt;
   std::string choices = "\tNone";
   if (!assets || !found || found->modelType.empty())

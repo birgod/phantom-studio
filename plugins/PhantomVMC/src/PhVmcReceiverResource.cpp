@@ -67,8 +67,9 @@ struct PhVmcReceiverResource::Impl {
   }
 
   bool listen(std::string &why) {
-    server = injected ? injected
-                      : PhEngine::getInstance().getSubsystem<PhNetworkServer>();
+    server = injected
+                 ? injected
+                 : PhEngine::getInstance().findSubsystem<PhNetworkServer>();
     if (!server) {
       why = "No network.";
       return false;

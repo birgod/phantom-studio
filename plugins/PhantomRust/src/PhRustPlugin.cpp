@@ -28,7 +28,8 @@
 class PhRustPlugin : public PhPlugin {
 public:
   bool initialize() override {
-    auto *scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+    auto *scripting =
+        PhEngine::getInstance().findSubsystem<PhScriptingServer>();
     if (!scripting) {
       PH_LOG_WARN("Rust: no scripting server to register with");
       return false;
@@ -42,7 +43,7 @@ public:
     if (!_language)
       return;
     if (auto *scripting =
-            PhEngine::getInstance().getSubsystem<PhScriptingServer>())
+            PhEngine::getInstance().findSubsystem<PhScriptingServer>())
       scripting->unregisterLanguage(_language->getName());
     _language.reset();
     // The libraries a session loaded stay mapped. Unmapping them here would be

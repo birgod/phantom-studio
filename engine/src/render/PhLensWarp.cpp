@@ -41,7 +41,7 @@ PhGpuPipeline *ensurePipeline() {
   PipelineCache &cache = pipelineCache();
   if (cache.pipeline && cache.pipeline->isValid())
     return cache.pipeline.get();
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return nullptr;
   if (cache.teardownServer != gs) {
@@ -234,7 +234,7 @@ PhLensWarp::~PhLensWarp() = default;
 bool PhLensWarp::prepare(PhGpuCommandBuffer &commandBuffer,
                          const PhCameraIntrinsics &lens,
                          PhGpuSampleCount sampleCount) {
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice() || !lens.isValid() || !ensurePipeline())
     return false;
   const bool changed = !_impl->hasLens || !(_impl->lens == lens);

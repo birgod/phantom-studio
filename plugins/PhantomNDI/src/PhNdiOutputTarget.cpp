@@ -247,7 +247,7 @@ void PhNdiOutputTarget::present(PhOutputCompositor &compositor,
                                 const std::vector<PhOutputFeed> &layers) {
   if (!_impl->sender)
     return;
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return;
   auto *device = gs->getDevice();

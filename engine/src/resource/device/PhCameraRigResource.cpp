@@ -40,7 +40,7 @@ double secondsSince(Clock::time_point start) {
 }
 
 PhCalibrationServer *calibrationServer() {
-  return PhEngine::getInstance().getSubsystem<PhCalibrationServer>();
+  return PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
 }
 
 } // namespace

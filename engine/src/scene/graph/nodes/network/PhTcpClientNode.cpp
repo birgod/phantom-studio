@@ -72,8 +72,9 @@ void PhTcpClientNode::onStart() {
   _impl->success = false;
 
   PhNetworkServer *server =
-      _impl->injected ? _impl->injected
-                      : PhEngine::getInstance().getSubsystem<PhNetworkServer>();
+      _impl->injected
+          ? _impl->injected
+          : PhEngine::getInstance().findSubsystem<PhNetworkServer>();
   if (!server) {
     return;
   }

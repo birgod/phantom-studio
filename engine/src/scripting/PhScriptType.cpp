@@ -333,13 +333,13 @@ void addScriptConstructor(PhTypeInfo *type, const PhScriptClass &cls) {
         if (moduleId.starts_with("asset:")) {
           const std::string assetId = moduleId.substr(6);
           auto *resources =
-              PhEngine::getInstance().getSubsystem<PhResourceServer>();
+              PhEngine::getInstance().findSubsystem<PhResourceServer>();
           auto script = resources ? std::dynamic_pointer_cast<PhScriptResource>(
                                         resources->getById(assetId))
                                   : nullptr;
           if (!script)
             if (auto *assets =
-                    PhEngine::getInstance().getSubsystem<PhAssetServer>())
+                    PhEngine::getInstance().findSubsystem<PhAssetServer>())
               script = std::dynamic_pointer_cast<PhScriptResource>(
                   assets->openAssetById(assetId));
           if (!script) {

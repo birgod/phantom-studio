@@ -1,3 +1,4 @@
+#include "PhEditor.hpp"
 #include "console/PhConsoleModel.hpp"
 #include <PhEngine.hpp>
 #include <scripting/PhScriptingServer.hpp>
@@ -7,6 +8,13 @@
 #include <string>
 
 #include <gtest/gtest.h>
+
+namespace {
+// Editor code reaches the engine through the editor, which a test without the
+// window never initializes.
+const bool g_engineAttached =
+    (PhEditor::attachEngine(&PhEngine::getInstance()), true);
+} // namespace
 
 // Which languages the console offers.
 //
@@ -45,7 +53,7 @@ protected:
   static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
 
   void SetUp() override {
-    server = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+    server = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
     ASSERT_NE(server, nullptr);
     compiled = std::make_shared<FakeLanguage>();
     interpreted = std::make_shared<EvaluatingLanguage>();

@@ -40,7 +40,7 @@ struct PhPointCloudDraw3d::Impl {
     if (slot)
       return slot.get();
 
-    auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
     if (!gs || !gs->getDevice())
       return nullptr;
     auto *device = gs->getDevice();

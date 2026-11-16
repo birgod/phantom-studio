@@ -101,7 +101,7 @@ protected:
   }
 
   void SetUp() override {
-    scripting = PhEngine::getInstance().getSubsystem<PhScriptingServer>();
+    scripting = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
     // A skip only when the plugin was never built; one that loaded without
     // registering its language is a broken build.
     const bool pluginLoaded =

@@ -126,7 +126,7 @@ TEST_F(PhantomNDITest, OpenFailsWithoutRuntime) {
 TEST_F(PhantomNDITest, SenderAppearsOnTheNetworkAndCarriesFrames) {
   if (!PhNdiOutputTarget::available())
     GTEST_SKIP() << "NDI unavailable: " << PhNdiRuntime::error();
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   ASSERT_NE(gs, nullptr);
   ASSERT_NE(gs->getDevice(), nullptr);
   auto *device = gs->getDevice();
@@ -187,7 +187,7 @@ TEST_F(PhantomNDITest, SenderAppearsOnTheNetworkAndCarriesFrames) {
 TEST_F(PhantomNDITest, SentFrameComesBackThroughAReceiver) {
   if (!PhNdiOutputTarget::available())
     GTEST_SKIP() << "NDI unavailable: " << PhNdiRuntime::error();
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   ASSERT_NE(gs, nullptr);
   auto *device = gs->getDevice();
   ASSERT_NE(device, nullptr);
@@ -262,7 +262,7 @@ TEST_F(PhantomNDITest, SentFrameComesBackThroughAReceiver) {
 TEST_F(PhantomNDITest, TheTimecodeRidesTheStream) {
   if (!PhNdiOutputTarget::available())
     GTEST_SKIP() << "NDI unavailable: " << PhNdiRuntime::error();
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   ASSERT_NE(gs, nullptr);
   auto *device = gs->getDevice();
   ASSERT_NE(device, nullptr);

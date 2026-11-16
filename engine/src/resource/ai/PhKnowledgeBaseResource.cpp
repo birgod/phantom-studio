@@ -39,7 +39,7 @@ namespace {
 void ensureEmbedder(PhKnowledgeBase &kb, const std::string &providerName) {
   if (kb.hasEmbedder())
     return;
-  auto *server = PhEngine::getInstance().getSubsystem<PhAiServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhAiServer>();
   if (!server)
     return;
   if (auto embedder = phResolveEmbedder(*server, providerName))

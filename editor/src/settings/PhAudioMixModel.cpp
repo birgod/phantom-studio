@@ -1,5 +1,6 @@
 #include "settings/PhAudioMixModel.hpp"
 
+#include "PhEditor.hpp"
 #include <PhEngine.hpp>
 #include <asset/PhAsset.hpp>
 #include <asset/PhAssetServer.hpp>
@@ -33,7 +34,7 @@ PhAudioBusConfig *busAt(int index) {
 }
 
 std::string masterName() {
-  auto *audio = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  auto *audio = PhEditor::engine().findSubsystem<PhAudioServer>();
   return audio && audio->masterBus() ? audio->masterBus()->name()
                                      : std::string("Master");
 }
@@ -47,7 +48,7 @@ PhAudioRoute *routeAt(int index) {
 }
 
 PhAudioServer *audioServer() {
-  return PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  return PhEditor::engine().findSubsystem<PhAudioServer>();
 }
 
 bool nameTaken(const PhAudioMixSettings &section, const std::string &name,
@@ -66,7 +67,7 @@ PhAudioMixModel::PhAudioMixModel(QObject *parent) : QObject(parent) {}
 PhAudioMixModel::~PhAudioMixModel() = default;
 
 bool PhAudioMixModel::projectOpen() const {
-  return !PhEngine::getInstance().getProjectRoot().empty();
+  return !PhEditor::engine().getProjectRoot().empty();
 }
 
 QVariantList PhAudioMixModel::buses() const {
@@ -99,7 +100,7 @@ void PhAudioMixModel::setMasterGain(double gain) {
 }
 
 int PhAudioMixModel::masterChannels() const {
-  auto *audio = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  auto *audio = PhEditor::engine().findSubsystem<PhAudioServer>();
   return audio ? audio->channels() : 0;
 }
 
@@ -188,7 +189,7 @@ void PhAudioMixModel::commit() {
     return;
   // Heard before it is written: the file is the record of what was applied.
   section->applied();
-  if (auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>())
+  if (auto *settings = PhEditor::engine().findSubsystem<PhSettingsServer>())
     settings->saveScope(PhSettingsScope::Project);
 }
 
@@ -208,7 +209,7 @@ std::vector<std::pair<const PhAsset *, std::shared_ptr<PhMicrophoneResource>>>
 microphones() {
   std::vector<std::pair<const PhAsset *, std::shared_ptr<PhMicrophoneResource>>>
       found;
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("MicrophoneResource");
   if (!assets || !base)
     return found;
@@ -228,7 +229,7 @@ microphones() {
 QVariantList PhAudioMixModel::inputs() const {
   QVariantList out;
   auto *audio = audioServer();
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
   if (!audio || !assets)
     return out;
   for (const auto &[asset, input] : microphones()) {
@@ -273,7 +274,7 @@ QVariantMap PhAudioMixModel::inputState(const QString &inputId) const {
 
 double PhAudioMixModel::inputLevel(const QString &inputId) const {
   auto *audio = audioServer();
-  auto *assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
   if (!audio || !assets)
     return 0.0;
   const std::string id = inputId.toStdString();
@@ -594,7 +595,7 @@ void PhAudioMixModel::commitMachine() {
   machine->applied();
   // The User scope and only that one: which sound card this computer has must
   // never be written into the project.
-  if (auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>())
+  if (auto *settings = PhEditor::engine().findSubsystem<PhSettingsServer>())
     settings->saveScope(PhSettingsScope::User);
 }
 

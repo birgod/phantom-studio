@@ -89,7 +89,7 @@ struct PhFacePipeline::Impl {
     recogniser.reset();
     recogniserMethod.reset();
     detectorName.clear();
-    auto *server = PhEngine::getInstance().getSubsystem<PhFaceServer>();
+    auto *server = PhEngine::getInstance().findSubsystem<PhFaceServer>();
     if (!server) {
       error = "No face server.";
       return false;

@@ -430,7 +430,7 @@ void PhGraphExecutor::processNode(PhGraphScene &scene, PhGraphNode *node) {
 // set: a missed flag leaves the audio thread running the previous patch, and
 // nothing about the sound says which edit failed to arrive.
 void PhGraphExecutor::syncSignalChain(PhGraphScene &scene) {
-  auto *server = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
   if (!server)
     return;
 
@@ -532,7 +532,7 @@ void PhGraphExecutor::routePulses(PhGraphScene &scene, PhGraphNode &node) {
 
 double PhGraphExecutor::startMoment() {
   if (!_impl->moment) {
-    auto *audio = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+    auto *audio = PhEngine::getInstance().findSubsystem<PhAudioServer>();
     _impl->moment = audio ? audio->mixTime() + kStartLead : -1.0;
   }
   return *_impl->moment;

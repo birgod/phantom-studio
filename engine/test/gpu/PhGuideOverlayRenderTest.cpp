@@ -137,7 +137,7 @@ TEST_F(PhGuideOverlayRender, AGuideNeverReachesACanvas) {
   auto master = canvasComponent->renderToTexture(width, height);
   ASSERT_NE(master, nullptr);
   PhImage surface(width, height, PhImage::Format::RGBA8);
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   ASSERT_NE(gs, nullptr);
   auto cb = gs->getDevice()->acquireCommandBuffer();
   ASSERT_TRUE(cb && cb->isValid());

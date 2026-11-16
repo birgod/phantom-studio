@@ -42,11 +42,11 @@ protected:
 
 PhResourceServer &resources() {
   auto &engine = PhEngine::getInstance();
-  if (!engine.getSubsystem<PhResourceServer>()) {
+  if (!engine.findSubsystem<PhResourceServer>()) {
     engine.registerSubsystem(std::make_unique<PhResourceServer>());
-    engine.getSubsystem<PhResourceServer>()->initialize();
+    engine.getSubsystem<PhResourceServer>().initialize();
   }
-  return *engine.getSubsystem<PhResourceServer>();
+  return engine.getSubsystem<PhResourceServer>();
 }
 } // namespace
 

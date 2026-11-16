@@ -2197,7 +2197,7 @@ TEST(PhScene3dTest, AReferenceToALoadedResourceHoldsIt) {
   auto &engine = PhEngine::getInstance();
   if (!engine.initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
-  auto *rs = engine.getSubsystem<PhResourceServer>();
+  auto *rs = engine.findSubsystem<PhResourceServer>();
   ASSERT_NE(rs, nullptr);
   {
     auto box = rs->create<PhBoxMesh3dResource>("scene3d-held-box");

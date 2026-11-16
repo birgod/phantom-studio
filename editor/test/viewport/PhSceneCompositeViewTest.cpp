@@ -1,5 +1,7 @@
 #include "viewport/PhSceneCompositeView.hpp"
 
+#include "PhEditor.hpp"
+#include "PhEngine.hpp"
 #include "common/PhSelectionModel.hpp"
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/composite/PhLayer.hpp>
@@ -17,6 +19,13 @@
 #include <thread>
 
 #include <gtest/gtest.h>
+
+namespace {
+// Editor code reaches the engine through the editor, which a test without the
+// window never initializes.
+const bool g_engineAttached =
+    (PhEditor::attachEngine(&PhEngine::getInstance()), true);
+} // namespace
 
 namespace {
 template <typename Predicate> bool waitUntil(Predicate predicate) {

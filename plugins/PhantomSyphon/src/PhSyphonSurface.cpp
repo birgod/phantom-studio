@@ -10,7 +10,7 @@
 namespace {
 
 PhGpuDevice *engineDevice() {
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   return gs ? gs->getDevice() : nullptr;
 }
 

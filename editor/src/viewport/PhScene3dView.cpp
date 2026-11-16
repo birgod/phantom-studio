@@ -1,5 +1,6 @@
 #include "viewport/PhScene3dView.hpp"
 
+#include "PhEditor.hpp"
 #include "common/PhDragItem.hpp"
 #include "settings/PhViewportSettings.hpp"
 #include <PhEngine.hpp>
@@ -108,7 +109,7 @@ PhDropSlot materialSlot() {
 // A drag of one material and nothing else. A set goes in as nodes, as before:
 // which of several materials would go where has no answer.
 bool isMaterialDrag(const QString &descriptor) {
-  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  auto *drops = PhEditor::engine().findSubsystem<PhDropServer>();
   if (!drops)
     return false;
   const auto items = PhDragItem::parseAll(descriptor);
@@ -119,7 +120,7 @@ bool isMaterialDrag(const QString &descriptor) {
 }
 
 std::shared_ptr<PhMaterial3dResource> materialOf(const QString &descriptor) {
-  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  auto *drops = PhEditor::engine().findSubsystem<PhDropServer>();
   if (!drops || !isMaterialDrag(descriptor))
     return nullptr;
   return std::dynamic_pointer_cast<PhMaterial3dResource>(
@@ -230,7 +231,7 @@ struct PhScene3dView::MaterialDrag {
 PhScene3dView::PhScene3dView(QQuickItem *parent) : PhSceneView(parent) {
   // Navigation preferences take effect while the viewport is open, like every
   // other setting.
-  if (auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>())
+  if (auto *settings = PhEditor::engine().findSubsystem<PhSettingsServer>())
     _settingsCallback = settings->addChangedCallback(
         [this](PhTypeInfo *type, const std::string &) {
           if (type == PhTypeRegistry::getType<PhViewportSettings>())
@@ -239,7 +240,7 @@ PhScene3dView::PhScene3dView(QQuickItem *parent) : PhSceneView(parent) {
 }
 
 PhScene3dView::~PhScene3dView() {
-  if (auto *settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>())
+  if (auto *settings = PhEditor::engine().findSubsystem<PhSettingsServer>())
     settings->removeChangedCallback(_settingsCallback);
 }
 
@@ -503,7 +504,7 @@ void PhScene3dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
   }
   auto made = std::make_shared<std::vector<std::unique_ptr<PhNode3d>>>();
   if (previewId.empty()) {
-    auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+    auto *drops = PhEditor::engine().findSubsystem<PhDropServer>();
     if (!drops)
       return;
     for (const PhDragItem &item : PhDragItem::parseAll(descriptor))
@@ -571,7 +572,7 @@ void PhScene3dView::pickForContextMenu(const QPointF &at) {
 void PhScene3dView::insertAt(
     std::shared_ptr<std::vector<std::unique_ptr<PhNode3d>>> made,
     std::string previewId, const QPointF &at, std::string parentId) {
-  auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+  auto *cs = PhEditor::engine().findSubsystem<PhCommandServer>();
   const std::string sceneId = baseSceneId();
   const DropAim aim{_cameraNodeId, _cameraComponent,
                     static_cast<uint32_t>(width()),
@@ -633,7 +634,7 @@ void PhScene3dView::insertAt(
 
 void PhScene3dView::dropMaterial(std::shared_ptr<MaterialDrag> drag,
                                  const QPointF &at) {
-  auto *cs = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+  auto *cs = PhEditor::engine().findSubsystem<PhCommandServer>();
   const DropAim aim{_cameraNodeId, _cameraComponent,
                     static_cast<uint32_t>(width()),
                     static_cast<uint32_t>(height())};
@@ -685,7 +686,7 @@ void PhScene3dView::beginDropPreview(const QString &descriptor, qreal vpX,
     sendDropPreviewMove();
     return;
   }
-  auto *drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  auto *drops = PhEditor::engine().findSubsystem<PhDropServer>();
   if (!drops)
     return;
 

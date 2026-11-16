@@ -122,7 +122,7 @@ PhCanvasLayerComponent::getSharedGpuTexture() const {
 
 std::shared_ptr<PhGpuTexture>
 PhCanvasLayerComponent::renderToTexture(int &outWidth, int &outHeight) {
-  auto *gs = PhEngine::getInstance().getSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return nullptr;
   auto cb = gs->getDevice()->acquireCommandBuffer();
