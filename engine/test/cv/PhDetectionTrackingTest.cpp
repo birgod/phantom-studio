@@ -6,7 +6,6 @@
 #include <cv/PhObjectDetection.hpp>
 #include <media/PhMediaDecoder.hpp>
 #include <ml/PhMlBackend.hpp>
-#include <ml/PhMlServer.hpp>
 #include <scene/graph/PhGraphPort.hpp>
 #include <scene/graph/nodes/cv/PhCountCrossingsNode.hpp>
 #include <scene/graph/nodes/cv/PhTrackDetectionsNode.hpp>
@@ -514,8 +513,6 @@ TEST(PhGateClips, CountWhatWasCountedByEye) {
   const auto j = nlohmann::json::parse(std::ifstream(manifest));
 
   ASSERT_TRUE(PhEngine::getInstance().initialize());
-  auto *ml = PhEngine::getInstance().findSubsystem<PhMlServer>();
-  ASSERT_NE(ml, nullptr);
   // How the pictures are looked at, as the manifest says.
   PhDetectionPlan plan;
   plan.minScore = j.value("minScore", 0.1f);
@@ -556,7 +553,7 @@ TEST(PhGateClips, CountWhatWasCountedByEye) {
     if (j.contains("options"))
       for (const auto &[option, value] : j["options"].items())
         desc.options[option] = value.get<std::string>();
-    auto detector = std::make_unique<PhObjectDetector>(ml->createSession(desc));
+    auto detector = std::make_unique<PhObjectDetector>(phCreateMlSession(desc));
     ASSERT_TRUE(detector->isValid())
         << desc.path << ": " << detector->problem();
     detector->setImageNetValues(j.value("imageNet", false));

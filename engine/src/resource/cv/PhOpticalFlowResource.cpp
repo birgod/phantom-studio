@@ -6,7 +6,7 @@
 #include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
 #include "cv/PhOpticalFlow.hpp"
-#include "cv/PhOpticalFlowServer.hpp"
+#include "cv/PhOpticalFlowProvider.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "media/PhMediaPlayback.hpp"
 #include "os/PhThread.hpp"
@@ -123,21 +123,18 @@ void PhOpticalFlowResource::Impl::run(std::stop_token stop) {
       continue;
     }
 
-    auto *server = PhEngine::getInstance().findSubsystem<PhOpticalFlowServer>();
-    if (key.method.empty() && server)
-      key.method = server->defaultMethod(PhFlowKind::Dense);
+    if (key.method.empty())
+      key.method = phDefaultFlowMethod(PhFlowKind::Dense);
     if (!made || *made != key) {
       made = key;
       sequence.reset();
       makeError.clear();
       methodName = key.method;
-      if (!server)
-        makeError = "There is no optical flow server.";
-      else if (key.method.empty())
+      if (key.method.empty())
         makeError = "No way of finding optical flow needs no model: enable "
                     "the OpenCV plugin, or choose ONNX Model and a model.";
-      else if (auto step = server->createDense(key.method, key.modelFile,
-                                               key.options, makeError))
+      else if (auto step = phCreateDenseFlow(key.method, key.modelFile,
+                                             key.options, makeError))
         sequence = std::make_unique<PhFlowSequence>(std::move(step));
     }
     if (!sequence) {
@@ -293,8 +290,7 @@ void PhOpticalFlowResource::setModel(PhRef<PhResource> model) {
   notifyPropertyChanged("model");
 }
 bool PhOpticalFlowResource::methodNeedsModel() const {
-  auto *server = PhEngine::getInstance().findSubsystem<PhOpticalFlowServer>();
-  const auto found = server ? server->findMethod(getMethod()) : std::nullopt;
+  const auto found = phFindFlowMethod(getMethod());
   return found && found->needsModel;
 }
 std::string PhOpticalFlowResource::methodChoices() const {
@@ -333,16 +329,12 @@ PH_FLOW_SETTING(PhFlowColours, getColours, setColours, colours, "colours", )
 float PhOpticalFlowResource::getRate() const { return _impl->rate; }
 
 std::string PhOpticalFlowResource::methodChoicesOf(bool points) {
-  auto *server = PhEngine::getInstance().findSubsystem<PhOpticalFlowServer>();
-  const auto methods =
-      server ? server->getMethods() : std::vector<PhFlowMethod>{};
+  const auto methods = phFlowMethods();
   std::string fallback;
-  if (server) {
-    if (points)
-      fallback = server->defaultMethod(PhFlowKind::Points);
-    if (fallback.empty())
-      fallback = server->defaultMethod(PhFlowKind::Dense);
-  }
+  if (points)
+    fallback = phDefaultFlowMethod(PhFlowKind::Points);
+  if (fallback.empty())
+    fallback = phDefaultFlowMethod(PhFlowKind::Dense);
   std::string choices =
       "\tDefault" + (fallback.empty() ? std::string() : " (" + fallback + ")");
   for (const PhFlowMethod &method : methods)
@@ -352,9 +344,8 @@ std::string PhOpticalFlowResource::methodChoicesOf(bool points) {
 }
 
 std::string PhOpticalFlowResource::modelChoicesOf(const std::string &method) {
-  auto *server = PhEngine::getInstance().findSubsystem<PhOpticalFlowServer>();
   auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
-  const auto found = server ? server->findMethod(method) : std::nullopt;
+  const auto found = phFindFlowMethod(method);
   std::string choices = "\tNone";
   if (!assets || !found || found->modelType.empty())
     return choices;

@@ -4,7 +4,7 @@
 #include "core/PhFrameStamp.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
-#include "cv/PhFaceServer.hpp"
+#include "cv/PhFaceProvider.hpp"
 #include "math/PhAssignment.hpp"
 #include "math/PhOneEuroFilter.hpp"
 #include "reflection/PhReflection.hpp"
@@ -89,16 +89,10 @@ struct PhFacePipeline::Impl {
     recogniser.reset();
     recogniserMethod.reset();
     detectorName.clear();
-    auto *server = PhEngine::getInstance().findSubsystem<PhFaceServer>();
-    if (!server) {
-      error = "No face server.";
-      return false;
-    }
-
     detectorName = settings.detector;
     std::string detectorModel = settings.detectorModel;
     if (detectorName.empty()) {
-      for (const PhFaceMethod &method : server->getMethods(PhFaceStage::Detect))
+      for (const PhFaceMethod &method : phFaceMethods(PhFaceStage::Detect))
         if (!method.needsModel) {
           detectorName = method.name;
           break;
@@ -111,19 +105,19 @@ struct PhFacePipeline::Impl {
     }
     PhFaceStepOptions options;
     options.smallestFace = settings.smallestFace;
-    detector = server->createStep(detectorName, detectorModel, options, error);
+    detector = phCreateFaceStep(detectorName, detectorModel, options, error);
     if (!detector)
       return false;
     if (!settings.landmarker.empty()) {
-      landmarker = server->createStep(settings.landmarker,
-                                      settings.landmarkModel, options, error);
+      landmarker = phCreateFaceStep(settings.landmarker, settings.landmarkModel,
+                                    options, error);
       if (!landmarker)
         return false;
     }
     if (!settings.recogniser.empty()) {
-      recogniserMethod = server->findMethod(settings.recogniser);
-      recogniser = server->createStep(settings.recogniser,
-                                      settings.recogniserModel, options, error);
+      recogniserMethod = phFindFaceMethod(settings.recogniser);
+      recogniser = phCreateFaceStep(settings.recogniser,
+                                    settings.recogniserModel, options, error);
       if (!recogniser)
         return false;
     }

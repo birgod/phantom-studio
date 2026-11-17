@@ -2,7 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "core/PhTensor.hpp"
-#include "kinematics/PhKinematicsServer.hpp"
+#include "kinematics/PhKinematicsProvider.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/graph/PhGraphPort.hpp"
@@ -89,9 +89,7 @@ void PhInverseKinematicsNode::process() {
   if (!model)
     return fail(problem());
   if (impl.solved != model || impl.solverProvider != impl.provider) {
-    auto *server = PhEngine::getInstance().findSubsystem<PhKinematicsServer>();
-    impl.solver =
-        server ? server->createSolver(*model, impl.provider) : nullptr;
+    impl.solver = phCreateKinematicsSolver(*model, impl.provider);
     impl.solved = model;
     impl.solverProvider = impl.provider;
     // An edited robot of the same joints goes on from where it was.
@@ -188,6 +186,7 @@ PH_REGISTRATION {
           })
       .meta(PhMeta::ProviderKind, "kinematics")
       .meta(PhMeta::Description,
-            "The solver, by name (KinematicsServer.getProviderNames); empty is "
+            "The solver, by name (ProviderServer.getNames(\"kinematics\")); "
+            "empty is "
             "the engine's own.");
 }

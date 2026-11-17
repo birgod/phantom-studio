@@ -1,7 +1,7 @@
 #include "resource/calibration/PhLensCalibratorResource.hpp"
 
 #include "PhEngine.hpp"
-#include "calibration/PhCalibrationServer.hpp"
+#include "calibration/PhCalibrationProvider.hpp"
 #include "core/PhFrameStamp.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImagePainter.hpp"
@@ -72,10 +72,6 @@ std::array<uint8_t, 3> colourOf(BoardSeen seen) {
   default:
     return {230, 50, 40}; // nothing
   }
-}
-
-PhCalibrationServer *calibrationServer() {
-  return PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
 }
 
 // Lifts a cell of the frame towards green, so what is still uncovered shows.
@@ -361,10 +357,9 @@ void PhLensCalibratorResource::Impl::run(std::stop_token stop) {
     }
     if (ranOut)
       publish();
-    auto *server = calibrationServer();
     const char *missing = !picture    ? "Choose a camera."
                           : !hasBoard ? "Choose a calibration board."
-                          : !server || !server->hasProvider()
+                          : !phCalibrationAvailable()
                               ? "Nothing here can find a board: enable the "
                                 "OpenCV plugin."
                               : nullptr;
@@ -390,7 +385,7 @@ void PhLensCalibratorResource::Impl::run(std::stop_token stop) {
     if (!image)
       continue;
 
-    PhBoardDetection detection = server->detectBoard(*image, description);
+    PhBoardDetection detection = phDetectBoard(*image, description);
     detection.width = image->width();
     detection.height = image->height();
     const PhBoardView view = phBoardViewOf(detection);
@@ -508,13 +503,8 @@ bool PhLensCalibratorResource::Impl::solveViews() {
     }
   }
 
-  auto *server = calibrationServer();
-  PhIntrinsicsSolution solution;
-  if (server)
-    solution = server->solveIntrinsics(known, input.front().width,
-                                       input.front().height, settings);
-  else
-    solution.error = "Nothing here can solve a calibration.";
+  PhIntrinsicsSolution solution = phSolveIntrinsics(
+      known, input.front().width, input.front().height, settings);
 
   std::lock_guard lock(mutex);
   if (!solution.solved) {
@@ -827,13 +817,8 @@ PhPoseSolution PhLensCalibratorResource::solveBoardPose(
     view.objectPoints.push_back(description.pointPosition(detection.ids[i]));
     view.imagePoints.push_back(detection.pixels[i]);
   }
-  auto *server = calibrationServer();
-  if (!server) {
-    solution.error = "Nothing here can solve a calibration.";
-    return solution;
-  }
-  return server->solvePose(
-      intrinsics.resized(detection.width, detection.height), view);
+  return phSolvePose(intrinsics.resized(detection.width, detection.height),
+                     view);
 }
 
 std::string PhLensCalibratorResource::getSolution() const {

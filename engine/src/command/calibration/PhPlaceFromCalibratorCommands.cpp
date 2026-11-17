@@ -2,7 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "calibration/PhCalibration.hpp"
-#include "calibration/PhCalibrationServer.hpp"
+#include "calibration/PhCalibrationProvider.hpp"
 #include "calibration/PhCalibrationSolve.hpp"
 #include "command/property/PhSetPropertyCommand.hpp"
 #include "core/PhLog.hpp"
@@ -166,8 +166,7 @@ bool PhPlaceProjectorFromScanCommand::work(PhObject &component,
     _lens = solution.intrinsics;
     _previous = projector->getIntrinsics();
   } else {
-    auto *server = PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
-    if (!server || !server->hasProvider()) {
+    if (!phCalibrationAvailable()) {
       PH_LOG_WARN("{}: nothing here can solve: enable the OpenCV plugin.",
                   kName);
       return false;
@@ -175,7 +174,7 @@ bool PhPlaceProjectorFromScanCommand::work(PhObject &component,
     PhCalibrationView view;
     view.objectPoints = std::move(objects);
     view.imagePoints = std::move(pixels);
-    const PhPoseSolution solution = server->solvePoseAllowingStrays(
+    const PhPoseSolution solution = phSolvePoseAllowingStrays(
         projector->getIntrinsics().resized(samples.projectorWidth,
                                            samples.projectorHeight),
         view);

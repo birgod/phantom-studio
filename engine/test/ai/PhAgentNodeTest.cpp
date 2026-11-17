@@ -23,6 +23,7 @@
 #include "scene/graph/nodes/audio/PhEnergyDetectorNode.hpp"
 #include "scene/graph/nodes/audio/PhVoiceActivityNode.hpp"
 #include "scene/graph/nodes/audio/PhVoiceDetectorNode.hpp"
+#include "PhTestProviders.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -175,7 +176,7 @@ protected:
            ++edits;
            return Json{{"ok", true}};
          }});
-    engine.getSubsystem<PhAiServer>().registerProvider(provider);
+    PhTestProviders::server().add(provider);
     agent = add<PhAgentNode>();
     model = add<ScriptedModelNode>();
     wire(model, "model", agent, "model");
@@ -185,8 +186,8 @@ protected:
     scene.stop();
     auto &engine = PhEngine::getInstance();
     engine.getSubsystem<PhMcpServer>().catalog().remove("mock_edit");
-    engine.getSubsystem<PhAiServer>().unregisterProvider(
-        provider->providerName);
+    PhTestProviders::server().remove(PhAiProvider::kKind,
+                                     provider->providerName);
   }
 
   std::vector<PhGraphNode *> nodes;

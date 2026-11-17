@@ -15,9 +15,12 @@ struct Registry {
   std::map<std::string, std::function<std::string()>, std::less<>> defaults;
 };
 
+// Never destroyed: the engine is finalized at exit by ~PhEngine, and its
+// provider server writes here on the way down -- after a static made later
+// than the engine would already be gone.
 Registry &registry() {
-  static Registry instance;
-  return instance;
+  static auto *instance = new Registry;
+  return *instance;
 }
 
 thread_local std::string t_plugin;

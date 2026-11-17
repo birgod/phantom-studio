@@ -52,8 +52,8 @@ public:
   void finalize() override;
 
   // Backend registry. Every registered backend is live at once, and a device
-  // is named with its backend: "backend:local". Unlike PhMlServer there is no
-  // default backend to switch between -- the laptop's own output and an
+  // is named with its backend: "backend:local". Unlike the ML backends there is
+  // no default backend to switch between -- the laptop's own output and an
   // interface on a driver model only a plugin speaks are in use together.
   //
   // Registering the backend that the output device's id names moves the output

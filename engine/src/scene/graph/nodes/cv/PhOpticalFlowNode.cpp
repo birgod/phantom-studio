@@ -6,7 +6,7 @@
 #include "core/PhImagePainter.hpp"
 #include "core/PhTensor.hpp"
 #include "cv/PhOpticalFlow.hpp"
-#include "cv/PhOpticalFlowServer.hpp"
+#include "cv/PhOpticalFlowProvider.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/PhResource.hpp"
 #include "resource/cv/PhOpticalFlowResource.hpp"
@@ -26,13 +26,8 @@ struct StepKey {
   bool operator==(const StepKey &) const = default;
 };
 
-PhOpticalFlowServer *flowServer() {
-  return PhEngine::getInstance().findSubsystem<PhOpticalFlowServer>();
-}
-
 bool needsModel(const std::string &method) {
-  auto *server = flowServer();
-  const auto found = server ? server->findMethod(method) : std::nullopt;
+  const auto found = phFindFlowMethod(method);
   return found && found->needsModel;
 }
 
@@ -152,8 +147,7 @@ bool PhOpticalFlowNode::prepareJob() {
   _impl->picture = std::move(picture);
   _impl->jobKey.method = _impl->method;
   if (_impl->jobKey.method.empty())
-    if (auto *server = flowServer())
-      _impl->jobKey.method = server->defaultMethod(PhFlowKind::Dense);
+    _impl->jobKey.method = phDefaultFlowMethod(PhFlowKind::Dense);
   _impl->jobKey.modelFile =
       PhOpticalFlowResource::modelFileOf(_impl->model.get());
   _impl->jobKey.options = _impl->options;
@@ -170,16 +164,14 @@ void PhOpticalFlowNode::runJob() {
   if (!_impl->made || *_impl->made != _impl->jobKey) {
     _impl->made = _impl->jobKey;
     _impl->sequence.reset();
-    auto *server = flowServer();
     std::string error;
     if (_impl->jobKey.method.empty())
       error = "No way of finding optical flow needs no model: enable the "
               "OpenCV plugin, or choose ONNX Model and a model.";
-    else if (server)
-      if (auto step =
-              server->createDense(_impl->jobKey.method, _impl->jobKey.modelFile,
-                                  _impl->jobKey.options, error))
-        _impl->sequence = std::make_unique<PhFlowSequence>(std::move(step));
+    else if (auto step = phCreateDenseFlow(_impl->jobKey.method,
+                                           _impl->jobKey.modelFile,
+                                           _impl->jobKey.options, error))
+      _impl->sequence = std::make_unique<PhFlowSequence>(std::move(step));
     _impl->error = error;
   }
   if (!_impl->sequence) {
@@ -463,11 +455,9 @@ bool PhTrackPointsNode::prepareJob() {
   }
   _impl->jobKey.method = _impl->method;
   if (_impl->jobKey.method.empty())
-    if (auto *server = flowServer()) {
-      _impl->jobKey.method = server->defaultMethod(PhFlowKind::Points);
-      if (_impl->jobKey.method.empty())
-        _impl->jobKey.method = server->defaultMethod(PhFlowKind::Dense);
-    }
+    _impl->jobKey.method = phDefaultFlowMethod(PhFlowKind::Points);
+  if (_impl->jobKey.method.empty())
+    _impl->jobKey.method = phDefaultFlowMethod(PhFlowKind::Dense);
   _impl->jobKey.modelFile =
       PhOpticalFlowResource::modelFileOf(_impl->model.get());
   _impl->jobKey.options = _impl->options;
@@ -486,19 +476,17 @@ void PhTrackPointsNode::runJob() {
       for (const PhTrackedPoint &p : _impl->tracker->points())
         keep.push_back(p.position);
     _impl->tracker.reset();
-    auto *server = flowServer();
     if (_impl->jobKey.method.empty())
       error = "No way of following points needs no model: enable the OpenCV "
               "plugin.";
-    else if (server)
-      if (auto step = server->createPoints(_impl->jobKey.method,
+    else if (auto step = phCreatePointFlow(_impl->jobKey.method,
                                            _impl->jobKey.modelFile,
                                            _impl->jobKey.options, error)) {
-        _impl->tracker = std::make_unique<PhPointTracker>(std::move(step));
-        // Another way goes on from where the points are.
-        if (!keep.empty() && !_impl->jobSeedGiven)
-          _impl->tracker->seed(std::move(keep));
-      }
+      _impl->tracker = std::make_unique<PhPointTracker>(std::move(step));
+      // Another way goes on from where the points are.
+      if (!keep.empty() && !_impl->jobSeedGiven)
+        _impl->tracker->seed(std::move(keep));
+    }
     _impl->error = error;
   }
   if (!_impl->tracker) {

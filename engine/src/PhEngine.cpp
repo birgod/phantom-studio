@@ -5,26 +5,23 @@
 #include "asset/PhAssetServer.hpp"
 #include "asset/preview/PhPreviewServer.hpp"
 #include "audio/device/PhAudioServer.hpp"
-#include "calibration/PhCalibrationServer.hpp"
 #include "command/PhCommandServer.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhProvided.hpp"
+#include "core/PhProviderServer.hpp"
 #include "core/PhSubsystem.hpp"
-#include "cv/PhBoxTrackingServer.hpp"
-#include "cv/PhFaceServer.hpp"
-#include "cv/PhOpticalFlowServer.hpp"
+#include "cv/PhFlowModel.hpp"
 #include "event/PhEventServer.hpp"
 #include "font/PhFontSystem.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "input/PhInputServer.hpp"
-#include "kinematics/PhKinematicsServer.hpp"
-#include "ml/PhMlServer.hpp"
+#include "kinematics/PhKinematicsProvider.hpp"
+#include "ml/PhMlBackend.hpp"
 #include "network/PhNetworkServer.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 #include "os/PhThread.hpp"
 #include "output/PhOutputServer.hpp"
-#include "physics/PhPhysicsServer.hpp"
 #include "plugin/PhPluginServer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/PhResourceServer.hpp"
@@ -251,6 +248,8 @@ bool PhEngine::initialize(const PhEngineConfig &config) {
   // server may read its section while initializing.
   registerSubsystem(std::make_unique<PhPluginServer>(config));
   registerSubsystem(std::make_unique<PhSettingsServer>());
+  // Before every server that keeps something of a provider's.
+  registerSubsystem(std::make_unique<PhProviderServer>());
   registerSubsystem(std::make_unique<PhEventServer>());
   registerSubsystem(std::make_unique<PhInputServer>());
   registerSubsystem(std::make_unique<PhCommandServer>());
@@ -262,13 +261,6 @@ bool PhEngine::initialize(const PhEngineConfig &config) {
   registerSubsystem(std::make_unique<PhAssetServer>());
   registerSubsystem(std::make_unique<PhDropServer>());
   registerSubsystem(std::make_unique<PhPreviewServer>());
-  registerSubsystem(std::make_unique<PhPhysicsServer>());
-  registerSubsystem(std::make_unique<PhKinematicsServer>());
-  registerSubsystem(std::make_unique<PhCalibrationServer>());
-  registerSubsystem(std::make_unique<PhFaceServer>());
-  registerSubsystem(std::make_unique<PhOpticalFlowServer>());
-  registerSubsystem(std::make_unique<PhBoxTrackingServer>());
-  registerSubsystem(std::make_unique<PhMlServer>());
   registerSubsystem(std::make_unique<PhSceneServer>(config));
   registerSubsystem(std::make_unique<PhOutputServer>());
   registerSubsystem(std::make_unique<PhScriptingServer>());
@@ -314,6 +306,13 @@ bool PhEngine::initialize(const PhEngineConfig &config) {
   }
   // From here on a subsystem registered (by a plugin) comes up as it arrives.
   _impl->initialized = true;
+
+  // The engine's own providers, ahead of any plugin's.
+  auto &providers = getSubsystem<PhProviderServer>();
+  providers.add(phCreateBuiltinMlBackend());
+  providers.add(phCreateDlsKinematicsProvider());
+  providers.setDefault(std::string(PhKinematicsProvider::kKind), "dls");
+  providers.add(phCreateModelFlowProvider());
 
   // Phase B: plugins go last, so one registering into a server (a physics
   // provider, a script language) always finds that server initialized.

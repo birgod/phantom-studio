@@ -1,4 +1,4 @@
-#include "kinematics/PhKinematicsServer.hpp"
+#include "kinematics/PhKinematicsProvider.hpp"
 
 #include <algorithm>
 #include <cmath>

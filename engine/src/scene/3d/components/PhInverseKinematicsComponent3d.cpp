@@ -2,7 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "device/actuator/PhActuator.hpp"
-#include "kinematics/PhKinematicsServer.hpp"
+#include "kinematics/PhKinematicsProvider.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/device/PhSensorSourceResource.hpp"
 #include "scene/3d/PhKinematics3d.hpp"
@@ -238,10 +238,7 @@ void PhInverseKinematicsComponent3d::onUpdateContent() {
       impl.settingsSeen != impl.settings || robotRuns != impl.robotRan;
   if (!impl.solver || !(tree.model == impl.model) ||
       impl.solverProvider != impl.provider) {
-    auto *server = PhEngine::getInstance().findSubsystem<PhKinematicsServer>();
-    impl.solver =
-        server ? server->createSolver(tree.model, impl.provider)
-               : phCreateDlsKinematicsProvider()->createSolver(tree.model);
+    impl.solver = phCreateKinematicsSolver(tree.model, impl.provider);
     impl.solverProvider = impl.provider;
     const auto count = static_cast<size_t>(tree.model.coordinateCount());
     if (impl.last.size() != count)
@@ -381,7 +378,8 @@ PH_REGISTRATION {
           })
       .meta(PhMeta::ProviderKind, "kinematics")
       .meta(PhMeta::Description,
-            "The solver, by name (KinematicsServer.getProviderNames); empty is "
+            "The solver, by name (ProviderServer.getNames(\"kinematics\")); "
+            "empty is "
             "the engine's own.")
       .property("bones", &PhInverseKinematicsComponent3d::getBones,
                 &PhInverseKinematicsComponent3d::setBones)

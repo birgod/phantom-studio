@@ -1,7 +1,8 @@
 #include <PhEngine.hpp>
-#include <calibration/PhCalibrationServer.hpp>
+#include <calibration/PhCalibrationProvider.hpp>
 #include <calibration/PhCameraRig.hpp>
 #include <core/PhImage.hpp>
+#include <core/PhProviderServer.hpp>
 #include <cv/PhPanoramaStitcher.hpp>
 #include <device/sensor/PhSensor.hpp>
 #include <device/sensor/PhSensors.hpp>
@@ -325,15 +326,15 @@ protected:
   void SetUp() override {
     if (!_ready)
       GTEST_SKIP() << "engine init failed (no display/GPU)";
-    server = PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
+    server = PhEngine::getInstance().findSubsystem<PhProviderServer>();
     ASSERT_NE(server, nullptr);
-    server->registerProvider(phCreateCvCalibrationProvider());
+    server->add(phCreateCvCalibrationProvider());
   }
   void TearDown() override {
     if (server)
-      server->unregisterProvider("opencv");
+      server->remove(PhCalibrationProvider::kKind, "opencv");
   }
-  PhCalibrationServer *server = nullptr;
+  PhProviderServer *server = nullptr;
 };
 bool PhCvCameraRig::_ready = false;
 
@@ -516,7 +517,7 @@ TEST_F(PhCvCameraRig, ABoardAcrossANarrowOverlapJoinsTheCameras) {
   board.rows = 7;
   board.spacing = 0.04f;
   board.markerLength = 0.03f;
-  const auto drawn = server->drawBoard(board, 60);
+  const auto drawn = phDrawBoard(board, 60);
   ASSERT_TRUE(drawn);
   const cv::Mat boardMat = PhCv::toMat(*drawn);
 

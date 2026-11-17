@@ -7,6 +7,7 @@
 #include "ai/PhEmbedder.hpp"
 #include "ai/PhKnowledgeBase.hpp"
 #include "ai/PhToolCatalog.hpp"
+#include "PhTestProviders.hpp"
 
 #include <memory>
 #include <string>
@@ -87,10 +88,11 @@ public:
 } // namespace
 
 TEST(PhApiAgent, InjectsRetrievedContext) {
+  PhTestProviders providers;
   PhAiServer server;
   PhToolCatalog catalog;
   auto provider = std::make_shared<RecordingEmbedProvider>();
-  server.registerProvider(provider);
+  providers.add(provider);
 
   PhKnowledgeBase kb(phEmbedder(provider));
   kb.addText("c", "The cat is on the roof.");
@@ -121,9 +123,10 @@ TEST(PhApiAgent, InjectsRetrievedContext) {
 }
 
 TEST(PhApiAgent, NoKnowledgeBaseNoRetrieval) {
+  PhTestProviders providers;
   PhAiServer server;
   PhToolCatalog catalog;
-  server.registerProvider(std::make_shared<RecordingEmbedProvider>());
+  providers.add(std::make_shared<RecordingEmbedProvider>());
 
   PhApiAgent session(catalog);
   session.setChatModel(phChatModel(server.getDefaultProvider(), {}));
@@ -136,10 +139,11 @@ TEST(PhApiAgent, NoKnowledgeBaseNoRetrieval) {
 }
 
 TEST(PhApiAgent, ToolUseLoop) {
+  PhTestProviders providers;
   PhAiServer server;
   PhToolCatalog catalog;
   auto mock = std::make_shared<MockToolProvider>();
-  server.registerProvider(mock);
+  providers.add(mock);
   catalog.add({"mock_echo", "Echo the text back.",
                nlohmann::json{{"type", "object"}}, [](const nlohmann::json &a) {
                  nlohmann::json o;
@@ -174,9 +178,10 @@ TEST(PhApiAgent, ToolUseLoop) {
 }
 
 TEST(PhApiAgent, ApprovalRejectSkipsTool) {
+  PhTestProviders providers;
   PhAiServer server;
   PhToolCatalog catalog;
-  server.registerProvider(std::make_shared<MockToolProvider>());
+  providers.add(std::make_shared<MockToolProvider>());
   bool toolRan = false;
   catalog.add({"mock_echo", "Echo the text back.",
                nlohmann::json{{"type", "object"}}, [&](const nlohmann::json &) {
@@ -204,9 +209,10 @@ TEST(PhApiAgent, ApprovalRejectSkipsTool) {
 }
 
 TEST(PhApiAgent, ReadOnlyToolsBypassApproval) {
+  PhTestProviders providers;
   PhAiServer server;
   PhToolCatalog catalog;
-  server.registerProvider(std::make_shared<MockToolProvider>());
+  providers.add(std::make_shared<MockToolProvider>());
   bool toolRan = false;
   PhToolCatalog::Tool tool{"mock_echo", "Echo the text back.",
                            nlohmann::json{{"type", "object"}},
@@ -243,9 +249,10 @@ TEST(PhApiAgent, CatalogDeclaresWhichToolsOnlyRead) {
 }
 
 TEST(PhApiAgent, PairsToolResultsWithTheirCall) {
+  PhTestProviders providers;
   PhAiServer server;
   PhToolCatalog catalog;
-  server.registerProvider(std::make_shared<MockToolProvider>());
+  providers.add(std::make_shared<MockToolProvider>());
   catalog.add({"mock_echo", "", nlohmann::json{{"type", "object"}},
                [](const nlohmann::json &) { return nlohmann::json{}; }});
 
@@ -265,10 +272,11 @@ TEST(PhApiAgent, PairsToolResultsWithTheirCall) {
 // Cancelling while a tool waits for approval runs nothing further, and leaves
 // a history the provider accepts: every call answered.
 TEST(PhApiAgent, CancelAnswersEveryCallAndStops) {
+  PhTestProviders providers;
   PhAiServer server;
   PhToolCatalog catalog;
   auto mock = std::make_shared<MockToolProvider>();
-  server.registerProvider(mock);
+  providers.add(mock);
   bool toolRan = false;
   catalog.add({"mock_echo", "", nlohmann::json{{"type", "object"}},
                [&](const nlohmann::json &) {
@@ -296,9 +304,10 @@ TEST(PhApiAgent, CancelAnswersEveryCallAndStops) {
 }
 
 TEST(PhApiAgent, HistorySurvivesSaveAndRestore) {
+  PhTestProviders providers;
   PhAiServer server;
   PhToolCatalog catalog;
-  server.registerProvider(std::make_shared<MockToolProvider>());
+  providers.add(std::make_shared<MockToolProvider>());
   catalog.add({"mock_echo", "", nlohmann::json{{"type", "object"}},
                [](const nlohmann::json &) { return nlohmann::json{}; }});
 
@@ -324,6 +333,7 @@ TEST(PhApiAgent, HistorySurvivesSaveAndRestore) {
 }
 
 TEST(PhApiAgent, ErrorsWithoutAModel) {
+  PhTestProviders providers;
   PhAiServer server;
   PhToolCatalog catalog;
   PhApiAgent session(catalog);
@@ -350,9 +360,10 @@ TEST(PhAiServer, PreservesProviderOrder) {
     std::string name() const override { return "second"; }
   };
 
+  PhTestProviders providers;
   PhAiServer server;
-  server.registerProvider(std::make_shared<First>());
-  server.registerProvider(std::make_shared<Second>());
+  providers.add(std::make_shared<First>());
+  providers.add(std::make_shared<Second>());
 
   EXPECT_EQ(server.getProviderNames(),
             (std::vector<std::string>{"first", "second"}));
@@ -374,10 +385,11 @@ TEST(PhApiAgent, ToolImagesReachTheProviderAsImages) {
       return MockToolProvider::complete(request);
     }
   };
+  PhTestProviders providers;
   PhAiServer server;
   PhToolCatalog catalog;
   auto provider = std::make_shared<ImageReader>();
-  server.registerProvider(provider);
+  providers.add(provider);
   catalog.add({"mock_echo", "", nlohmann::json{{"type", "object"}},
                [](const nlohmann::json &) {
                  return nlohmann::json{

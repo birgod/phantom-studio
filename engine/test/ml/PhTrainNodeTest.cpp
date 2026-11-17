@@ -3,8 +3,8 @@
 #include "PhEngine.hpp"
 #include "core/PhTensor.hpp"
 #include "ml/PhMlBackend.hpp"
-#include "ml/PhMlServer.hpp"
 #include "scene/graph/PhGraphPort.hpp"
+#include "PhTestProviders.hpp"
 
 #include <cstdio>
 #include <fstream>
@@ -45,17 +45,10 @@ public:
   }
 };
 
-PhMlServer *ensureMlServer() {
-  auto &engine = PhEngine::getInstance();
-  if (!engine.findSubsystem<PhMlServer>()) {
-    auto server = std::make_unique<PhMlServer>();
-    server->initialize();
-    engine.registerSubsystem(std::move(server));
-  }
-  auto *server = engine.findSubsystem<PhMlServer>();
-  if (!server->hasBackend("mock-train"))
-    server->registerBackend(std::make_shared<MockTrainBackend>());
-  return server;
+// The mock backend, in the engine's provider server for the process.
+void ensureMlBackend() {
+  if (!phMlBackend("mock-train"))
+    PhTestProviders::server().add(std::make_shared<MockTrainBackend>());
 }
 
 template <typename Pred> bool driveUntil(PhTrainNode &node, Pred pred) {
@@ -71,7 +64,7 @@ template <typename Pred> bool driveUntil(PhTrainNode &node, Pred pred) {
 } // namespace
 
 TEST(PhTrainNode, TrainsAndSavesModel) {
-  ensureMlServer();
+  ensureMlBackend();
   const std::string path = std::string(std::tmpnam(nullptr)) + ".model";
 
   {
@@ -107,7 +100,7 @@ TEST(PhTrainNode, TrainsAndSavesModel) {
 }
 
 TEST(PhTrainNode, ErrorsWhenBackendMissing) {
-  ensureMlServer();
+  ensureMlBackend();
 
   {
     PhTrainNode node;

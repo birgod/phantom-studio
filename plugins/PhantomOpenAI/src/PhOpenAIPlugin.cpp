@@ -2,6 +2,7 @@
 
 #include <PhEngine.hpp>
 #include <ai/PhAiServer.hpp>
+#include <core/PhProviderServer.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhOpenAIProvider.hpp"
 
@@ -16,9 +17,10 @@ PhOpenAIPlugin::~PhOpenAIPlugin() = default;
 bool PhOpenAIPlugin::initialize() {
   if (_impl->initialized)
     return false;
-  if (auto *server = PhEngine::getInstance().findSubsystem<PhAiServer>()) {
-    server->registerProvider(std::make_shared<PhOpenAIProvider>());
-    server->registerProvider(std::make_shared<PhCodexProvider>());
+  if (auto *providers =
+          PhEngine::getInstance().findSubsystem<PhProviderServer>()) {
+    providers->add(std::make_shared<PhOpenAIProvider>());
+    providers->add(std::make_shared<PhCodexProvider>());
   }
   _impl->initialized = true;
   return true;
@@ -27,10 +29,6 @@ bool PhOpenAIPlugin::initialize() {
 void PhOpenAIPlugin::finalize() {
   if (!_impl->initialized)
     return;
-  if (auto *server = PhEngine::getInstance().findSubsystem<PhAiServer>()) {
-    server->unregisterProvider("openai");
-    server->unregisterProvider("codex");
-  }
   _impl->initialized = false;
 }
 

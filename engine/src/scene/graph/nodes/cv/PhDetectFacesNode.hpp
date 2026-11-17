@@ -9,7 +9,7 @@
 
 class PhResource;
 
-// The faces in a picture, with the ways a Face Tracker uses (PhFaceServer):
+// The faces in a picture, with the ways a Face Tracker uses (phFaceMethods):
 // `faces` is a tensor with one row for each, the largest first -- x, y, width,
 // height (pixels), score, yaw, pitch, roll (degrees, through a webcam's lens)
 // -- and the largest one's points and descriptor come out on their own. One

@@ -2,7 +2,7 @@
 
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
-#include <physics/PhPhysicsServer.hpp>
+#include <core/PhProviderServer.hpp>
 #include <reflection/PhReflection.hpp>
 #include <resource/PhResourceServer.hpp>
 #include <scene/3d/PhNode3d.hpp>
@@ -23,8 +23,9 @@ PhMujocoPlugin::~PhMujocoPlugin() = default;
 bool PhMujocoPlugin::initialize() {
   if (_impl->initialized)
     return false;
-  if (auto *server = PhEngine::getInstance().findSubsystem<PhPhysicsServer>())
-    server->registerProvider(std::make_shared<PhMujocoProvider>());
+  if (auto *providers =
+          PhEngine::getInstance().findSubsystem<PhProviderServer>())
+    providers->add(std::make_shared<PhMujocoProvider>());
   if (auto *instancer = PhEngine::getInstance().findSubsystem<PhDropServer>()) {
     // Resolve the MJCF as an asset first: opening it publishes the visual
     // sub-resources under stable ids, which the subtree then references. Falls
@@ -40,8 +41,6 @@ bool PhMujocoPlugin::initialize() {
 void PhMujocoPlugin::finalize() {
   if (!_impl->initialized)
     return;
-  if (auto *server = PhEngine::getInstance().findSubsystem<PhPhysicsServer>())
-    server->unregisterProvider("mujoco");
   if (auto *instancer = PhEngine::getInstance().findSubsystem<PhDropServer>()) {
     instancer->unregisterFileImporter3d("xml");
     instancer->unregisterFileImporter3d("mjcf");

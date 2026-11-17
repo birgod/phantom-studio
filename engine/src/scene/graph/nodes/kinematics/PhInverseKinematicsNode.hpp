@@ -18,7 +18,8 @@
 // and "rotationError" (degrees). Joints stay within their limits.
 //
 // Solved when the target, the robot or a setting changes. `provider` chooses
-// the solver (KinematicsServer.getProviderNames); empty is the engine's own.
+// the solver (ProviderServer.getNames("kinematics")); empty is the engine's
+// own.
 class PH_API PhInverseKinematicsNode : public PhKinematicsNode {
 private:
   struct Impl;

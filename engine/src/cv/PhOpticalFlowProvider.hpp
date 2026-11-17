@@ -1,10 +1,14 @@
 #pragma once
 
+#include "core/PhProvider.hpp"
 #include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class PhImage;
@@ -84,12 +88,18 @@ public:
 };
 
 // Called from any thread, several at once.
-class PhOpticalFlowProvider {
+class PhOpticalFlowProvider : public PhProvider {
 public:
+  static constexpr std::string_view kKind = "opticalFlow";
   virtual ~PhOpticalFlowProvider() = default;
 
-  virtual std::string name() const = 0;
   virtual std::vector<PhFlowMethod> methods() const = 0;
+  std::vector<std::string> offeredNames() const override {
+    std::vector<std::string> names;
+    for (const auto &method : methods())
+      names.push_back(method.name);
+    return names;
+  }
   // A step of one of its ways with the model in `modelFile` (empty for a way
   // with none). Null with the reason when it cannot be made. A provider makes
   // only the kind its way is; the other answers null.
@@ -106,3 +116,21 @@ public:
     return nullptr;
   }
 };
+
+// The ways of finding optical flow there are, from the providers registered
+// (PhProviderServer). Safe from any thread.
+PH_API std::vector<PhFlowMethod> phFlowMethods();
+PH_API std::optional<PhFlowMethod> phFindFlowMethod(const std::string &name);
+PH_API std::vector<std::string> phFlowMethodNames();
+// The first way of `kind` that needs no model; empty when there is none.
+PH_API std::string phDefaultFlowMethod(PhFlowKind kind);
+// Steps of the way of this name, held as long as the caller likes: when the
+// provider goes (its plugin unloading) the step inside is destroyed and this
+// answers that it is gone. Null with the reason when there is no such way or
+// it cannot be made. A dense way follows points too (through its flow).
+PH_API std::unique_ptr<PhDenseFlowStep>
+phCreateDenseFlow(const std::string &method, const std::string &modelFile,
+                  const PhFlowStepOptions &options, std::string &error);
+PH_API std::unique_ptr<PhPointFlowStep>
+phCreatePointFlow(const std::string &method, const std::string &modelFile,
+                  const PhFlowStepOptions &options, std::string &error);

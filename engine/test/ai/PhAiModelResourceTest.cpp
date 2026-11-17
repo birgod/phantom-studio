@@ -6,6 +6,7 @@
 #include "ai/PhAiServer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/PhResourceServer.hpp"
+#include "PhTestProviders.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -83,7 +84,7 @@ TEST(PhAiModelResource, LocalModelsAreListedFreshAndByName) {
     engine.registerSubsystem(std::make_unique<PhAiServer>());
   auto *server = engine.findSubsystem<PhAiServer>();
   auto provider = std::make_shared<LocalProvider>();
-  server->registerProvider(provider);
+  PhTestProviders::server().add(provider);
 
   EXPECT_EQ(phAiModelChoices("local-test", ""), "\tDefault");
   const fs::path file = scratchFile("ph-small-model.gguf");
@@ -97,6 +98,6 @@ TEST(PhAiModelResource, LocalModelsAreListedFreshAndByName) {
   EXPECT_NE(choices.find("\nnamed-elsewhere"), std::string::npos) << choices;
   EXPECT_EQ(phAiModelLabel("named-elsewhere"), "named-elsewhere");
 
-  server->unregisterProvider("local-test");
+  PhTestProviders::server().remove(PhAiProvider::kKind, "local-test");
   fs::remove(file);
 }

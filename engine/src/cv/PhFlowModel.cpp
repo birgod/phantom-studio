@@ -6,7 +6,6 @@
 #include "cv/PhMatting.hpp"
 #include "cv/PhOpticalFlow.hpp"
 #include "ml/PhMlBackend.hpp"
-#include "ml/PhMlServer.hpp"
 #include "os/PhThread.hpp"
 
 #include <algorithm>
@@ -158,17 +157,12 @@ public:
       error = "'" + method + "' is not the engine's.";
       return nullptr;
     }
-    auto *ml = PhEngine::getInstance().findSubsystem<PhMlServer>();
-    if (!ml) {
-      error = "There is no ML server.";
-      return nullptr;
-    }
     PhModelDesc desc;
     desc.path = modelFile;
     desc.options["intraOpThreads"] =
         std::to_string(PhThread::backgroundComputeThreads());
     desc.options["allowSpinning"] = "0";
-    auto session = ml->createSession(desc);
+    auto session = phCreateMlSession(desc);
     if (!session) {
       error = "The model does not load (an ML backend such as ONNX Runtime "
               "may be off).";

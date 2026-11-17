@@ -1,10 +1,10 @@
 #include "PhEngine.hpp"
 #include "core/PhTensor.hpp"
 #include "ml/PhMlBackend.hpp"
-#include "ml/PhMlServer.hpp"
 #include "resource/ml/PhModelResource.hpp"
 #include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/nodes/ml/PhModelInferNode.hpp"
+#include "PhTestProviders.hpp"
 
 #include <memory>
 #include <thread>
@@ -46,17 +46,10 @@ public:
   }
 };
 
-PhMlServer *ensureMlServer() {
-  auto &engine = PhEngine::getInstance();
-  if (!engine.findSubsystem<PhMlServer>()) {
-    auto server = std::make_unique<PhMlServer>();
-    server->initialize();
-    engine.registerSubsystem(std::move(server));
-  }
-  auto *server = engine.findSubsystem<PhMlServer>();
-  if (!server->hasBackend("mock-spec"))
-    server->registerBackend(std::make_shared<MockSpecBackend>());
-  return server;
+// The mock backend, in the engine's provider server for the process.
+void ensureMlBackend() {
+  if (!phMlBackend("mock-spec"))
+    PhTestProviders::server().add(std::make_shared<MockSpecBackend>());
 }
 
 std::shared_ptr<PhModelResource> loadMockModel() {
@@ -70,7 +63,7 @@ std::shared_ptr<PhModelResource> loadMockModel() {
 } // namespace
 
 TEST(PhModelResourceTest, LoadsSessionAndSpecs) {
-  ensureMlServer();
+  ensureMlBackend();
   auto res = loadMockModel();
   ASSERT_NE(res->session(), nullptr);
   ASSERT_EQ(res->inputSpecs().size(), 1u);
@@ -81,7 +74,7 @@ TEST(PhModelResourceTest, LoadsSessionAndSpecs) {
 }
 
 TEST(PhModelResourceTest, FormatsSpecInfoForPropertyPanel) {
-  ensureMlServer();
+  ensureMlBackend();
   auto res = loadMockModel();
   // Human-readable summaries shown as read-only properties.
   EXPECT_EQ(res->inputInfo(), "input [1,4] float32");
@@ -95,7 +88,7 @@ TEST(PhModelResourceTest, FormatsSpecInfoForPropertyPanel) {
 }
 
 TEST(PhModelResourceTest, MissingBackendNoSession) {
-  ensureMlServer();
+  ensureMlBackend();
   auto res = std::make_shared<PhModelResource>();
   res->setBackend("does-not-exist");
   res->loadSource("x.model");
@@ -105,7 +98,7 @@ TEST(PhModelResourceTest, MissingBackendNoSession) {
 }
 
 TEST(PhModelInferNodeTest, BuildsPortsAndInfers) {
-  ensureMlServer();
+  ensureMlBackend();
   auto res = loadMockModel();
 
   PhModelInferNode node;

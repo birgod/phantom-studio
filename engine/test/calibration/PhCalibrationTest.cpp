@@ -2,12 +2,12 @@
 #include <calibration/PhBoardPrint.hpp>
 #include <calibration/PhCalibration.hpp>
 #include <calibration/PhCalibrationProvider.hpp>
-#include <calibration/PhCalibrationServer.hpp>
 #include <command/PhCommandServer.hpp>
 #include <command/PhReflectedCommand.hpp>
 #include <command/calibration/PhApplyCalibrationCommand.hpp>
 #include <core/PhFrameStamp.hpp>
 #include <core/PhImage.hpp>
+#include <core/PhProviderServer.hpp>
 #include <device/sensor/PhSensors.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <resource/calibration/PhCalibrationBoardResource.hpp>
@@ -132,13 +132,14 @@ protected:
   void SetUp() override {
     if (!_ready)
       GTEST_SKIP() << "engine init failed";
-    server = PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
+    server = PhEngine::getInstance().findSubsystem<PhProviderServer>();
     ASSERT_NE(server, nullptr);
     // A plugin's may be here already, and the first registered answers.
-    for (const std::string &name : server->getProviderNames())
-      server->unregisterProvider(name);
+    for (const std::string &name :
+         server->getNames(std::string(PhCalibrationProvider::kKind)))
+      server->remove(PhCalibrationProvider::kKind, name);
     provider = std::make_shared<ScriptedProvider>();
-    server->registerProvider(provider);
+    server->add(provider);
 
     camera = std::make_shared<FakeCamera>();
     board = std::make_shared<PhCalibrationBoardResource>();
@@ -152,7 +153,7 @@ protected:
     if (calibrator && calibrator->getEnableCount() > 0)
       calibrator->disable();
     calibrator.reset();
-    server->unregisterProvider("scripted");
+    server->remove(PhCalibrationProvider::kKind, "scripted");
   }
 
   // Shows the board at `where` until the calibrator has looked at it.
@@ -166,7 +167,7 @@ protected:
   }
 
   int lastShown = 0;
-  PhCalibrationServer *server = nullptr;
+  PhProviderServer *server = nullptr;
   std::shared_ptr<ScriptedProvider> provider;
   std::shared_ptr<FakeCamera> camera;
   std::shared_ptr<PhCalibrationBoardResource> board;
@@ -364,9 +365,9 @@ TEST(PhBoardView, ShapeDistanceIgnoresWhereAndHowBig) {
 }
 
 TEST_F(PhCalibrationFixture, WithNoProviderItSaysWhatIsMissing) {
-  server->unregisterProvider("scripted");
-  EXPECT_FALSE(server->hasProvider());
-  const auto solution = server->solveIntrinsics({}, 64, 48, {});
+  server->remove(PhCalibrationProvider::kKind, "scripted");
+  EXPECT_FALSE(phCalibrationAvailable());
+  const auto solution = phSolveIntrinsics({}, 64, 48, {});
   EXPECT_FALSE(solution.solved);
   EXPECT_NE(solution.error.find("OpenCV"), std::string::npos);
   EXPECT_NE(board->getStatus().message.find("OpenCV"), std::string::npos);
@@ -409,12 +410,12 @@ TEST_F(PhCalibrationFixture, UnregisteringWaitsForTheQuestionUnderWay) {
     std::atomic<int> &_state;
   };
 
-  server->unregisterProvider("scripted");
+  server->remove(PhCalibrationProvider::kKind, "scripted");
   std::atomic<int> state{0};
-  server->registerProvider(std::make_shared<Slow>(state));
-  std::thread asking([&] { server->solveIntrinsics({}, 1, 1, {}); });
+  server->add(std::make_shared<Slow>(state));
+  std::thread asking([&] { phSolveIntrinsics({}, 1, 1, {}); });
   ASSERT_TRUE(waitFor([&] { return state.load() == 1; }));
-  server->unregisterProvider("slow");
+  server->remove(PhCalibrationProvider::kKind, "slow");
   EXPECT_EQ(state.load(), 2) << "a plugin's code was taken from under a call";
   asking.join();
 }

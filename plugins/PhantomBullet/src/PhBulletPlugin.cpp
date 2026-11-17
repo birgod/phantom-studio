@@ -1,7 +1,7 @@
 #include "PhBulletPlugin.hpp"
 
 #include <PhEngine.hpp>
-#include <physics/PhPhysicsServer.hpp>
+#include <core/PhProviderServer.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhBulletProvider.hpp"
 
@@ -16,8 +16,9 @@ PhBulletPlugin::~PhBulletPlugin() = default;
 bool PhBulletPlugin::initialize() {
   if (_impl->initialized)
     return false;
-  if (auto *server = PhEngine::getInstance().findSubsystem<PhPhysicsServer>())
-    server->registerProvider(std::make_shared<PhBulletProvider>());
+  if (auto *providers =
+          PhEngine::getInstance().findSubsystem<PhProviderServer>())
+    providers->add(std::make_shared<PhBulletProvider>());
   _impl->initialized = true;
   return true;
 }
@@ -25,8 +26,6 @@ bool PhBulletPlugin::initialize() {
 void PhBulletPlugin::finalize() {
   if (!_impl->initialized)
     return;
-  if (auto *server = PhEngine::getInstance().findSubsystem<PhPhysicsServer>())
-    server->unregisterProvider("bullet");
   _impl->initialized = false;
 }
 

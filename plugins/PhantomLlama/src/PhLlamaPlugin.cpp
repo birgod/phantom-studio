@@ -2,6 +2,7 @@
 
 #include <PhEngine.hpp>
 #include <ai/PhAiServer.hpp>
+#include <core/PhProviderServer.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhLlamaProvider.hpp"
 
@@ -16,8 +17,9 @@ PhLlamaPlugin::~PhLlamaPlugin() = default;
 bool PhLlamaPlugin::initialize() {
   if (_impl->initialized)
     return false;
-  if (auto *server = PhEngine::getInstance().findSubsystem<PhAiServer>())
-    server->registerProvider(std::make_shared<PhLlamaProvider>());
+  if (auto *providers =
+          PhEngine::getInstance().findSubsystem<PhProviderServer>())
+    providers->add(std::make_shared<PhLlamaProvider>());
   _impl->initialized = true;
   return true;
 }
@@ -25,8 +27,6 @@ bool PhLlamaPlugin::initialize() {
 void PhLlamaPlugin::finalize() {
   if (!_impl->initialized)
     return;
-  if (auto *server = PhEngine::getInstance().findSubsystem<PhAiServer>())
-    server->unregisterProvider("llama");
   _impl->initialized = false;
 }
 

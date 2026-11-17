@@ -1,7 +1,7 @@
 #include "resource/calibration/PhZoomSweepCalibratorResource.hpp"
 
 #include "PhEngine.hpp"
-#include "calibration/PhCalibrationServer.hpp"
+#include "calibration/PhCalibrationProvider.hpp"
 #include "calibration/PhCalibrationSolve.hpp"
 #include "core/PhFrameStamp.hpp"
 #include "device/sensor/PhSensors.hpp"
@@ -273,8 +273,7 @@ void PhZoomSweepCalibratorResource::clearViews() {
 }
 
 bool PhZoomSweepCalibratorResource::solve() {
-  auto *server = PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
-  if (!server || !server->hasProvider()) {
+  if (!phCalibrationAvailable()) {
     say(PhDiagnostic::error(
         "Nothing here can solve: enable the OpenCV plugin."));
     return false;
@@ -349,8 +348,7 @@ bool PhZoomSweepCalibratorResource::solve() {
   const size_t base = static_cast<size_t>(nearest - views.begin());
   const PhCameraIntrinsics baseLens = calibrator->getIntrinsics().resized(
       views[base].board.width, views[base].board.height);
-  const PhPoseSolution basePose =
-      server->solvePose(baseLens, viewOf(views[base]));
+  const PhPoseSolution basePose = phSolvePose(baseLens, viewOf(views[base]));
   if (!basePose.solved) {
     say(PhDiagnostic::error(
         "Could not find the board at the known stop: " + basePose.error + "."));

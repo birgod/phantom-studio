@@ -128,8 +128,8 @@ inline void phPickAudioChannels(const float *src, int srcChannels, int first,
 }
 
 // Abstract device layer. Implemented by PhMiniaudioBackend (builtin) and by
-// plugins, and registered with PhAudioServer -- the same shape as
-// PhMlBackend/PhMlServer and PhAiProvider/PhAiServer.
+// plugins, and registered with PhAudioServer. Not a PhProvider: every one is in
+// use at once, and registering opens devices.
 //
 // The seam is not speculative. ASIO's SDK cannot be shipped inside the engine,
 // and on Windows it is the only way many interfaces show more than eight

@@ -7,11 +7,11 @@
 #include <string>
 
 // Trains an ML model from a feature matrix + labels using a training-capable
-// backend (resolved from PhMlServer), then saves it so a PhModelResource /
-// PhModelInferNode can load it back. The blocking fit() runs off the graph
-// thread via PhAsyncGraphNode. Inputs: "trigger" (exec), "features" (tensor
-// [N,F]), "labels" (tensor [N]). Outputs: "modelPath", "metric" (final training
-// metric), "error", "done" and "failed" (exec).
+// backend (resolved by name, PhProviderServer), then saves it so a
+// PhModelResource / PhModelInferNode can load it back. The blocking fit() runs
+// off the graph thread via PhAsyncGraphNode. Inputs: "trigger" (exec),
+// "features" (tensor [N,F]), "labels" (tensor [N]). Outputs: "modelPath",
+// "metric" (final training metric), "error", "done" and "failed" (exec).
 class PH_API PhTrainNode : public PhAsyncGraphNode {
 private:
   struct Impl;
@@ -21,7 +21,7 @@ public:
   PhTrainNode();
   ~PhTrainNode() override;
 
-  // Backend name (e.g. "lightgbm"); empty uses PhMlServer's default backend.
+  // Backend name (e.g. "lightgbm"); empty uses the default backend.
   const std::string &backend() const;
   void setBackend(const std::string &backend);
   const std::string &objective() const;

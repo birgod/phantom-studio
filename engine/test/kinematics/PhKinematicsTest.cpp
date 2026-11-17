@@ -3,7 +3,7 @@
 #include "command/kinematics/PhCreateIkTargetCommand.hpp"
 #include "core/PhTensor.hpp"
 #include "kinematics/PhKinematicModel.hpp"
-#include "kinematics/PhKinematicsServer.hpp"
+#include "kinematics/PhKinematicsProvider.hpp"
 #include "reflection/PhVariant.hpp"
 #include "scene/3d/PhKinematics3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
@@ -14,6 +14,7 @@
 #include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/nodes/kinematics/PhForwardKinematicsNode.hpp"
 #include "scene/graph/nodes/kinematics/PhInverseKinematicsNode.hpp"
+#include "PhTestProviders.hpp"
 
 #include <cmath>
 #include <numbers>
@@ -89,14 +90,13 @@ double angleBetween(const PhQuaterniond &a, const PhQuaterniond &b) {
   return std::min(angle, 2 * kPi - angle);
 }
 
-PhKinematicsServer *ensureServer() {
-  auto &engine = PhEngine::getInstance();
-  if (!engine.findSubsystem<PhKinematicsServer>()) {
-    auto server = std::make_unique<PhKinematicsServer>();
-    server->initialize();
-    engine.registerSubsystem(std::move(server));
-  }
-  return engine.findSubsystem<PhKinematicsServer>();
+// The engine's own solver as the engine registers it: the default.
+void ensureServer() {
+  auto &providers = PhTestProviders::server();
+  if (providers.find<PhKinematicsProvider>("dls"))
+    return;
+  providers.add(phCreateDlsKinematicsProvider());
+  providers.setDefault(std::string(PhKinematicsProvider::kKind), "dls");
 }
 
 } // namespace
@@ -258,12 +258,16 @@ TEST(PhKinematicsSolver, AJointThatCostsMoreMovesLess) {
   EXPECT_NEAR(result.coordinates[1], 0.02, 1e-3);
 }
 
-TEST(PhKinematicsServer, OffersItsOwnSolverAndThePluginsOnes) {
-  PhKinematicsServer server;
-  server.initialize();
-  ASSERT_EQ(server.getProviderNames(), std::vector<std::string>{"dls"});
-  EXPECT_NE(server.createSolver(planarArm()), nullptr);
-  EXPECT_EQ(server.createSolver(planarArm(), "nonesuch"), nullptr);
+TEST(PhKinematicsProviders, OffersItsOwnSolverAndThePluginsOnes) {
+  ensureServer();
+  PhTestProviders providers;
+  const auto names = [] {
+    return PhTestProviders::server().getNames(
+        std::string(PhKinematicsProvider::kKind));
+  };
+  ASSERT_EQ(names(), std::vector<std::string>{"dls"});
+  EXPECT_NE(phCreateKinematicsSolver(planarArm()), nullptr);
+  EXPECT_EQ(phCreateKinematicsSolver(planarArm(), "nonesuch"), nullptr);
 
   struct Other : PhKinematicsProvider {
     std::string name() const override { return "other"; }
@@ -272,11 +276,10 @@ TEST(PhKinematicsServer, OffersItsOwnSolverAndThePluginsOnes) {
       return nullptr;
     }
   };
-  server.registerProvider(std::make_shared<Other>());
-  EXPECT_EQ(server.getProviderNames(),
-            (std::vector<std::string>{"dls", "other"}));
-  server.unregisterProvider("other");
-  EXPECT_EQ(server.getProviderNames(), std::vector<std::string>{"dls"});
+  providers.add(std::make_shared<Other>());
+  EXPECT_EQ(names(), (std::vector<std::string>{"dls", "other"}));
+  providers.remove<PhKinematicsProvider>("other");
+  EXPECT_EQ(names(), std::vector<std::string>{"dls"});
 }
 
 namespace {

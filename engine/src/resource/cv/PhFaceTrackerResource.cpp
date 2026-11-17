@@ -4,7 +4,7 @@
 #include "asset/PhAssetServer.hpp"
 #include "core/PhFrameStamp.hpp"
 #include "core/PhImage.hpp"
-#include "cv/PhFaceServer.hpp"
+#include "cv/PhFaceProvider.hpp"
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/ai/PhAiModelResource.hpp"
@@ -522,9 +522,7 @@ uint64_t PhFaceTrackerResource::getPicturesSeen() const { return _impl->seen; }
 
 std::string PhFaceTrackerResource::methodChoices(PhFaceStage stage,
                                                  bool optional) {
-  auto *server = PhEngine::getInstance().findSubsystem<PhFaceServer>();
-  const auto methods =
-      server ? server->getMethods(stage) : std::vector<PhFaceMethod>{};
+  const auto methods = phFaceMethods(stage);
   std::string choices;
   if (optional) {
     choices = "\tNone";
@@ -542,9 +540,8 @@ std::string PhFaceTrackerResource::methodChoices(PhFaceStage stage,
 }
 
 std::string PhFaceTrackerResource::modelChoices(const std::string &method) {
-  auto *server = PhEngine::getInstance().findSubsystem<PhFaceServer>();
   auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
-  const auto found = server ? server->findMethod(method) : std::nullopt;
+  const auto found = phFindFaceMethod(method);
   std::string choices = "\tNone";
   if (!assets || !found || found->modelType.empty())
     return choices;

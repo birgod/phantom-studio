@@ -4,7 +4,6 @@
 #include <core/PhTensor.hpp>
 #include <gpu/PhGpuServer.hpp>
 #include <ml/PhMlBackend.hpp>
-#include <ml/PhMlServer.hpp>
 #include <resource/ml/PhModelResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <scene/2d/PhNode2d.hpp>
@@ -14,6 +13,7 @@
 #include <scene/2d/components/PhSpriteComponent2d.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
+#include "PhTestProviders.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -99,7 +99,7 @@ class PhObjectDetectorRender : public ::testing::Test {
 protected:
   static bool _engineReady;
   PhSceneServer *_scenes = nullptr;
-  PhMlServer *_ml = nullptr;
+  std::unique_ptr<PhTestProviders> _providers;
   std::shared_ptr<RedBackend> _backend;
   std::shared_ptr<PhScene2d> _scene;
   PhCameraComponent2d *_camera = nullptr;
@@ -123,10 +123,10 @@ protected:
     if (!gs || !gs->getDevice())
       GTEST_SKIP() << "no GPU";
     _scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
-    _ml = PhEngine::getInstance().findSubsystem<PhMlServer>();
-    ASSERT_TRUE(_scenes && _ml);
+    ASSERT_TRUE(_scenes);
     _backend = std::make_shared<RedBackend>();
-    _ml->registerBackend(_backend);
+    _providers = std::make_unique<PhTestProviders>();
+    _providers->add(_backend);
     build();
   }
 
@@ -135,7 +135,7 @@ protected:
       return;
     _scenes->unregisterScene(kScenePath);
     _scene.reset();
-    _ml->unregisterBackend("fakeyolox");
+    _providers.reset();
   }
 
   // A camera seeing [-1, 1] both ways in 64 pixels, and a red half-unit card

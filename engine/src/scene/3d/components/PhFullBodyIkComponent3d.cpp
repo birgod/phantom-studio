@@ -303,7 +303,8 @@ PH_REGISTRATION {
           })
       .meta(PhMeta::ProviderKind, "kinematics")
       .meta(PhMeta::Description,
-            "The solver, by name (KinematicsServer.getProviderNames); empty is "
+            "The solver, by name (ProviderServer.getNames(\"kinematics\")); "
+            "empty is "
             "the engine's own.")
       .readonly_property("status", &PhFullBodyIkComponent3d::getStatus)
       .meta(PhMeta::Transient, true);

@@ -35,7 +35,7 @@ struct PhFullBodySolveOptions {
   double maxStretch = 1.0;
   // How much of the solve shows over the pose the figure stands in.
   double weight = 1.0;
-  // The PhKinematicsServer provider; empty, the default.
+  // The kinematics provider; empty, the default.
   std::string provider;
 };
 

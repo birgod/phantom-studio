@@ -1,11 +1,13 @@
 #pragma once
 
 #include "ai/PhAiTypes.hpp"
+#include "core/PhProvider.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class PhAgentBackend;
@@ -32,11 +34,11 @@ struct PhAgentEnvironment {
 // or a PhEmbedder (phEmbedder), with the model and settings it is asked with.
 // complete() is blocking. A provider that is itself an agent (a CLI with its
 // own tool loop) says so by creating its own backend.
-class PH_API PhAiProvider {
+class PH_API PhAiProvider : public PhProvider {
 public:
+  static constexpr std::string_view kKind = "ai";
   virtual ~PhAiProvider() = default;
 
-  virtual std::string name() const = 0;
   virtual std::string displayName() const { return name(); }
 
   // Capability hints for model/feature selection. A provider that only

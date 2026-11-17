@@ -1,7 +1,7 @@
 #include "resource/calibration/PhBoardCalibratorResource.hpp"
 
 #include "PhEngine.hpp"
-#include "calibration/PhCalibrationServer.hpp"
+#include "calibration/PhCalibrationProvider.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhImagePainter.hpp"
@@ -62,9 +62,7 @@ struct PhBoardCalibratorResource::Impl {
         if (auto *device = camera.get())
           picture = device->find<PhCameraSensor>(sensor);
       }
-      auto *server =
-          PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
-      if (!picture || !server || !server->hasProvider()) {
+      if (!picture || !phCalibrationAvailable()) {
         report(!picture ? PhDiagnostic::info("Choose a camera.")
                         : PhDiagnostic::error("Nothing here can find a board: "
                                               "enable the OpenCV plugin."));
@@ -84,7 +82,7 @@ struct PhBoardCalibratorResource::Impl {
 
       std::vector<PhBoardDetection> found;
       for (const PhCalibrationBoard &board : owner->boardsToFind()) {
-        PhBoardDetection detection = server->detectBoard(*image, board);
+        PhBoardDetection detection = phDetectBoard(*image, board);
         detection.width = image->width();
         detection.height = image->height();
         found.push_back(std::move(detection));

@@ -1,8 +1,5 @@
 type AI.AiServer : Subsystem
-  method getProviderNames() -> List<string>
-  method hasProvider(name: string) -> bool
-  method setDefaultProvider(name: string) -> void
-  method unregisterProvider(name: string) -> void [internal]
+  method getProviderNames() -> List<string> [reads]
 type AI.McpServer : Subsystem
   method httpPort() -> unsigned short
   method isServing() -> bool
@@ -193,10 +190,6 @@ type Audio.AudioSettings : Settings
   property outputDevice: string
   property outputs: List<AudioOutputBinding>
   property sampleRate: int
-type CV.BoxTrackingServer : Subsystem
-  method getMethodNames() -> List<string> [reads]
-  method getProviderNames() -> List<string> [reads]
-  method unregisterProvider(name: string) -> void [internal]
 type CV.Detection
   constructor()
   property height: float
@@ -223,14 +216,6 @@ type CV.FacePerson
   property descriptor: List<float>
   property name: string
   property space: string
-type CV.FaceServer : Subsystem
-  method getMethodNames(stage: FaceStage) -> List<string> [reads]
-  method getProviderNames() -> List<string> [reads]
-  method unregisterProvider(name: string) -> void [internal]
-type CV.OpticalFlowServer : Subsystem
-  method getMethodNames() -> List<string> [reads]
-  method getProviderNames() -> List<string> [reads]
-  method unregisterProvider(name: string) -> void [internal]
 type Calibration.AlignPoint
   constructor()
   property anchor: string
@@ -242,9 +227,6 @@ type Calibration.BoardView
   property ids: List<int>
   property pixels: List<float>
   property width: int
-type Calibration.CalibrationServer : Subsystem
-  method getProviderNames() -> List<string> [reads]
-  method unregisterProvider(name: string) -> void [internal]
 type Calibration.CameraGroupView
   constructor()
   property cameras: List<BoardView>
@@ -497,6 +479,12 @@ type Core.Object
 type Core.PropertyChangeEvent
   property propertyPath: string
   property revision: unsigned long [readonly]
+type Core.ProviderServer : Subsystem
+  method getDefaultName(kind: string) -> string [reads]
+  method getKinds() -> List<string> [reads]
+  method getNames(kind: string) -> List<string> [reads]
+  method getOwner(kind: string, name: string) -> string [reads]
+  method setDefault(kind: string, name: string) -> void
 type Core.Subsystem : Object [abstract]
   method finalize() -> void [internal]
   method initialize() -> bool [internal]
@@ -600,14 +588,6 @@ type Input.InputSettings : Settings
   constructor()
   property globalInput: bool
   property grabDevices: List<string>
-type Kinematics.KinematicsServer : Subsystem
-  method getProviderNames() -> List<string> [reads]
-  method unregisterProvider(name: string) -> void [internal]
-type ML.MlServer : Subsystem
-  method getBackendNames() -> List<string>
-  method hasBackend(name: string) -> bool
-  method setDefaultBackend(name: string) -> void
-  method unregisterBackend(name: string) -> void [internal]
 type Math.AABB
   constructor()
   property center: Vector3f [readonly]
@@ -875,16 +855,6 @@ type Physics.PhysicsProviderInfo
   property features: List<string>
   property isDefault: bool
   property name: string
-type Physics.PhysicsServer : Subsystem
-  constructor()
-  method finalize() -> void
-  method get2dProviderNames() -> List<string> [reads]
-  method getProviderNames() -> List<string> [reads]
-  method getProviders() -> List<PhysicsProviderInfo> [reads]
-  method hasProvider(arg0: string) -> bool [reads]
-  method initialize() -> bool
-  method setDefaultProvider(arg0: string) -> void
-  method unregister2dProvider(arg0: string) -> void [internal]
 type Physics.PhysicsSliderCrankDesc
   constructor()
   property crankBodyId: string
@@ -4437,6 +4407,12 @@ enum WarpScanFit: CameraView=0 ModelUv=1
 enum WorkflowState: NotReady=0 Ready=1 Done=2
 enum ZoneShape: Box=0 Cylinder=1
 enum ZoneUse: Include=0 Exclude=1
+module CV
+  function boxMethodNames() -> List<string>
+  function faceMethodNames(stage: FaceStage) -> List<string>
+  function flowMethodNames() -> List<string>
+module ML
+  function backendNames() -> List<string>
 module Math
   constant EPSILON: double
   constant HALF_PI: double
@@ -4446,6 +4422,8 @@ module Math
   function deg2rad(degrees: double) -> double
   function fuzzyEqual(a: double, b: double) -> bool
   function rad2deg(radians: double) -> double
+module Physics
+  function providers() -> List<PhysicsProviderInfo>
 node ActuatorArrayNode
   input command: tensor
   output feedback: tensor

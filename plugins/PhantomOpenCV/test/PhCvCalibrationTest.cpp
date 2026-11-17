@@ -1,7 +1,7 @@
 #include "PhCvCalibration.hpp"
 
 #include <PhEngine.hpp>
-#include <calibration/PhCalibrationServer.hpp>
+#include <calibration/PhCalibrationProvider.hpp>
 #include <calibration/PhCalibrationSolve.hpp>
 #include <calibration/PhLensTable.hpp>
 #include <command/calibration/PhApplyCalibrationCommand.hpp>
@@ -11,6 +11,7 @@
 #include <core/PhImage.hpp>
 #include <core/PhPointCloud.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
+#include <core/PhProviderServer.hpp>
 #include <core/PhTensor.hpp>
 #include <cv/PhUndistort.hpp>
 #include <device/range/PhRange.hpp>
@@ -423,15 +424,15 @@ protected:
   void SetUp() override {
     if (!_ready)
       GTEST_SKIP() << "engine init failed (no display/GPU)";
-    server = PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
+    server = PhEngine::getInstance().findSubsystem<PhProviderServer>();
     ASSERT_NE(server, nullptr);
-    server->registerProvider(phCreateCvCalibrationProvider());
+    server->add(phCreateCvCalibrationProvider());
   }
   void TearDown() override {
     if (_ready)
-      server->unregisterProvider("opencv");
+      server->remove(PhCalibrationProvider::kKind, "opencv");
   }
-  PhCalibrationServer *server = nullptr;
+  PhProviderServer *server = nullptr;
 };
 
 bool PhCvCalibrationRender::_ready = false;
@@ -575,7 +576,7 @@ TEST_F(PhCvCalibrationRender, AnExportedPdfIsTheSizeItSays) {
   EXPECT_NEAR(page.width(), 297.0 / 25.4 * kDpi, 1.5);
   EXPECT_NEAR(page.height(), 210.0 / 25.4 * kDpi, 1.5);
 
-  const PhBoardDetection found = server->detectBoard(page, board);
+  const PhBoardDetection found = phDetectBoard(page, board);
   ASSERT_EQ(static_cast<int>(found.ids.size()), board.pointCount());
   const float expected = 27.0f / 25.4f * kDpi;
   for (size_t i = 0; i + 1 < found.ids.size(); ++i)
@@ -604,7 +605,7 @@ TEST_F(PhCvCalibrationRender, AScreenBoardIsWholePixelsAndCanBeFound) {
   EXPECT_EQ(image->width(), 1920);
   EXPECT_EQ(image->height(), 1080);
   const PhCalibrationBoard board = boardAsset->getBoard();
-  const PhBoardDetection found = server->detectBoard(*image, board);
+  const PhBoardDetection found = phDetectBoard(*image, board);
   ASSERT_EQ(static_cast<int>(found.ids.size()), board.pointCount());
   EXPECT_NEAR(found.pixels[1].x() - found.pixels[0].x(), 154.0f, 0.1f);
 }
@@ -1180,7 +1181,7 @@ TEST_F(PhCvCalibrationRender, TheProjectedBoardKnowsItsPixels) {
   // The picture itself is the check: what the detector finds on it is what the
   // asset says it drew.
   const auto image = softened(*asset.acquireImage());
-  const PhBoardDetection found = server->detectBoard(*image, asset.getBoard());
+  const PhBoardDetection found = phDetectBoard(*image, asset.getBoard());
   ASSERT_GE(found.ids.size(), 40u);
   for (size_t i = 0; i < found.ids.size(); ++i) {
     PhVector2f pixel;
@@ -1624,7 +1625,7 @@ PhCalibrationBoard wideBoard() {
 }
 
 struct ZoomSweepRig {
-  PhCalibrationServer *server = nullptr;
+  PhProviderServer *server = nullptr;
   std::shared_ptr<PhCalibrationBoardResource> asset;
   std::shared_ptr<PhImage> boardImage;
   std::shared_ptr<FakeCamera> camera = std::make_shared<FakeCamera>();
@@ -1635,12 +1636,11 @@ struct ZoomSweepRig {
       std::make_shared<PhZoomSweepCalibratorResource>();
   PhMatrix4f pose = makePose(0.4f, -0.5f, 0.05f, 0.0f, 0.0f, 2.6f);
 
-  explicit ZoomSweepRig(PhCalibrationServer *calibration)
-      : server(calibration) {
+  explicit ZoomSweepRig(PhProviderServer *calibration) : server(calibration) {
     asset = std::make_shared<PhCalibrationBoardResource>();
     asset->setBoard(wideBoard());
     // Sharp enough for the long end, where it is drawn 2000 pixels across.
-    boardImage = softened(*server->drawBoard(asset->getBoard(), 180), 2.0);
+    boardImage = softened(*phDrawBoard(asset->getBoard(), 180), 2.0);
     known = solvedLens(zoomLensAt(0.0f));
     known->setLensZoom(0.0f);
     known->setLensFocus(0.5f);
@@ -2132,7 +2132,7 @@ TEST(PhCvUndistort, AgreesWithOpenCV) {
 TEST_F(PhCvCalibrationRender, EveryPatternPrintsTheSizeItSays) {
   if (std::system("pdftoppm -v > /dev/null 2>&1") != 0)
     GTEST_SKIP() << "pdftoppm is not installed";
-  auto *server = PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
+  auto *server = PhEngine::getInstance().findSubsystem<PhProviderServer>();
   ASSERT_NE(server, nullptr);
   const auto folder =
       std::filesystem::temp_directory_path() /
@@ -2162,7 +2162,7 @@ TEST_F(PhCvCalibrationRender, EveryPatternPrintsTheSizeItSays) {
     PhImage page((out.string() + ".png").c_str());
     ASSERT_TRUE(page.isValid()) << c.name;
 
-    const PhBoardDetection found = server->detectBoard(page, board);
+    const PhBoardDetection found = phDetectBoard(page, board);
     ASSERT_EQ(static_cast<int>(found.ids.size()), board.pointCount()) << c.name;
     const PhVector2f middle(0.5f * (page.width() - 1.0f),
                             0.5f * (page.height() - 1.0f));
@@ -2745,10 +2745,10 @@ TEST_F(PhCvCalibrationRender, WhatTheModelGetsWrongIsLeftOut) {
       }
     return worst;
   };
-  const PhPoseSolution everything = server->solvePose(rig.truthLens, view);
+  const PhPoseSolution everything = phSolvePose(rig.truthLens, view);
   ASSERT_TRUE(everything.solved);
   const PhPoseSolution agreeing =
-      server->solvePoseAllowingStrays(rig.truthLens, view);
+      phSolvePoseAllowingStrays(rig.truthLens, view);
   ASSERT_TRUE(agreeing.solved) << agreeing.error;
   std::cout << "of " << view.objectPoints.size() << ", " << agreeing.inliers
             << " agree. All: " << worstPixel(everything.opticalFromObject)

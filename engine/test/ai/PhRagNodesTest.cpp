@@ -11,6 +11,7 @@
 #include "scene/graph/nodes/ai/PhEmbedNode.hpp"
 #include "scene/graph/nodes/ai/PhEmbedderNode.hpp"
 #include "scene/graph/nodes/ai/PhRetrieveNode.hpp"
+#include "PhTestProviders.hpp"
 
 #include <memory>
 #include <string>
@@ -173,7 +174,7 @@ TEST(PhRetrieveNode, JoinsTopKDocuments) {
 
 TEST(PhRetrieveNode, RetrievesFromKnowledgeBaseResource) {
   auto *server = ensureAiServer();
-  server->registerProvider(std::make_shared<MockEmbedProvider>());
+  PhTestProviders::server().add(std::make_shared<MockEmbedProvider>());
 
   // A persisted knowledge base supplies the corpus; inline documents are unset.
   auto kb = std::make_shared<PhKnowledgeBaseResource>();

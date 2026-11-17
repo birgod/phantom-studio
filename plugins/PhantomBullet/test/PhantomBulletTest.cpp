@@ -1,9 +1,11 @@
 #include <PhEngine.hpp>
 #include <core/PhMesh3d.hpp>
-#include <physics/PhPhysicsServer.hpp>
+#include <core/PhProvided.hpp>
+#include <physics/PhPhysicsProvider.hpp>
 #include <physics/PhPhysicsWorld.hpp>
 #include "PhBulletPlugin.hpp"
 #include "PhBulletProvider.hpp"
+#include "PhTestProviders.hpp"
 
 #include <array>
 #include <cmath>
@@ -334,17 +336,21 @@ TEST(PhantomBulletWorldTest,
   EXPECT_NEAR(movedCenter.z(), initialCenter.z(), 1e-4f);
 }
 
-TEST(PhantomBulletPluginTest, RegistersAndUnregistersProvider) {
-  auto server = std::make_unique<PhPhysicsServer>();
-  ASSERT_TRUE(server->initialize());
-  auto *serverPtr = server.get();
-  PhEngine::getInstance().registerSubsystem<PhPhysicsServer>(std::move(server));
-
+// The plugin adds its backend as its own, and it goes with the plugin: the
+// plugin server takes it away before the plugin's finalize().
+TEST(PhantomBulletPluginTest, AddsItsBackendWhichGoesWithIt) {
+  auto &providers = PhTestProviders::server();
   PhBulletPlugin plugin;
-  EXPECT_TRUE(plugin.initialize());
-  EXPECT_TRUE(serverPtr->hasProvider("bullet"));
+  {
+    PhProvided::Scope scope("Bullet");
+    EXPECT_TRUE(plugin.initialize());
+  }
+  EXPECT_NE(providers.find<PhPhysicsProvider>("bullet"), nullptr);
+  EXPECT_EQ(providers.getOwner("physics", "bullet"), "Bullet");
+
+  providers.removeAllOf("Bullet");
   plugin.finalize();
-  EXPECT_FALSE(serverPtr->hasProvider("bullet"));
+  EXPECT_EQ(providers.find<PhPhysicsProvider>("bullet"), nullptr);
 
   PhEngine::getInstance().finalize();
 }

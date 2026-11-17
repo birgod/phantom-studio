@@ -1,5 +1,5 @@
 #include <PhEngine.hpp>
-#include <physics/PhPhysicsServer.hpp>
+#include <physics/PhPhysics2d.hpp>
 #include <scene/2d/PhNode2d.hpp>
 #include <scene/2d/PhScene2d.hpp>
 #include <scene/2d/components/PhColliderComponent2d.hpp>
@@ -7,6 +7,7 @@
 #include <scene/2d/components/PhPhysicsComponent2d.hpp>
 #include <scene/2d/components/PhRigidBodyComponent2d.hpp>
 #include "PhBox2dWorld.hpp"
+#include "PhTestProviders.hpp"
 
 #include <cmath>
 #include <numbers>
@@ -284,9 +285,7 @@ protected:
   static void SetUpTestSuite() {
     _ready = PhEngine::getInstance().initialize();
     if (_ready)
-      if (auto *server =
-              PhEngine::getInstance().findSubsystem<PhPhysicsServer>())
-        server->register2dProvider(std::make_shared<PhBox2dProvider>());
+      PhTestProviders::server().add(std::make_shared<PhBox2dProvider>());
   }
   static void TearDownTestSuite() {
     if (_ready)
@@ -547,8 +546,8 @@ TEST_F(Box2DScene, ACartPoleFallsAwayFromThePush) {
 
 // A world without a backend plays without physics and says why.
 TEST_F(Box2DScene, WithoutABackendItSaysSo) {
-  auto *server = PhEngine::getInstance().findSubsystem<PhPhysicsServer>();
-  server->unregister2dProvider(PhBox2dProvider::kName);
+  auto &providers = PhTestProviders::server();
+  providers.remove(PhPhysics2dProvider::kKind, PhBox2dProvider::kName);
   auto settings = std::make_shared<PhPhysicsWorldComponent2d>();
   auto *world = settings.get();
   scene.getRootNode()->addComponent(std::move(settings));
@@ -560,5 +559,5 @@ TEST_F(Box2DScene, WithoutABackendItSaysSo) {
   EXPECT_FLOAT_EQ(crate->position().y(), 3.0f);
   EXPECT_NE(world->getStatus().message.find("PhantomBox2D"), std::string::npos);
   scene.stop();
-  server->register2dProvider(std::make_shared<PhBox2dProvider>());
+  providers.add(std::make_shared<PhBox2dProvider>());
 }

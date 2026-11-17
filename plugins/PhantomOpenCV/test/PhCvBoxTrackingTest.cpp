@@ -3,9 +3,10 @@
 #include <PhEngine.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhImageOps.hpp>
+#include <core/PhProviderServer.hpp>
 #include <core/PhTensor.hpp>
 #include <cv/PhBoxTracking.hpp>
-#include <cv/PhBoxTrackingServer.hpp>
+#include <cv/PhBoxTrackingProvider.hpp>
 #include <reflection/PhVariant.hpp>
 #include <resource/ml/PhModelResource.hpp>
 #include <scene/graph/PhGraphPort.hpp>
@@ -358,12 +359,12 @@ protected:
   void SetUp() override {
     if (!_ready)
       GTEST_SKIP() << "engine init failed";
-    server = PhEngine::getInstance().findSubsystem<PhBoxTrackingServer>();
+    server = PhEngine::getInstance().findSubsystem<PhProviderServer>();
     ASSERT_NE(server, nullptr);
-    server->registerProvider(phCreateCvBoxProvider());
+    server->add(phCreateCvBoxProvider());
   }
 
-  PhBoxTrackingServer *server = nullptr;
+  PhProviderServer *server = nullptr;
 };
 
 bool PhCvBoxTrackingFixture::_ready = false;
@@ -371,7 +372,7 @@ bool PhCvBoxTrackingFixture::_ready = false;
 } // namespace
 
 TEST_F(PhCvBoxTrackingFixture, TrackBoxFollowsWithEachWay) {
-  EXPECT_EQ(server->defaultMethod(), "OpenCV CSRT");
+  EXPECT_EQ(phDefaultBoxMethod(), "OpenCV CSRT");
   for (const Way &way : ways()) {
     if (!way.grows)
       continue;

@@ -1,9 +1,10 @@
 #include "PhEngine.hpp"
 #include "core/PhFrameStamp.hpp"
 #include "core/PhImage.hpp"
+#include "core/PhProviderServer.hpp"
 #include "core/PhTensor.hpp"
 #include "cv/PhFaceAnalysis.hpp"
-#include "cv/PhFaceServer.hpp"
+#include "cv/PhFaceProvider.hpp"
 #include "cv/PhFaceTracking.hpp"
 #include "resource/cv/PhFaceTrackerResource.hpp"
 #include "scene/graph/PhGraphPort.hpp"
@@ -402,19 +403,20 @@ protected:
   void SetUp() override {
     if (!_ready)
       GTEST_SKIP() << "engine init failed";
-    server = PhEngine::getInstance().findSubsystem<PhFaceServer>();
+    server = PhEngine::getInstance().findSubsystem<PhProviderServer>();
     ASSERT_NE(server, nullptr);
-    for (const std::string &name : server->getProviderNames())
-      server->unregisterProvider(name);
+    for (const std::string &name :
+         server->getNames(std::string(PhFaceProvider::kKind)))
+      server->remove(PhFaceProvider::kKind, name);
     world = std::make_shared<FakeWorld>();
-    server->registerProvider(std::make_shared<FakeProvider>(world));
+    server->add(std::make_shared<FakeProvider>(world));
   }
   void TearDown() override {
     if (_ready)
-      server->unregisterProvider("fake");
+      server->remove(PhFaceProvider::kKind, "fake");
   }
 
-  PhFaceServer *server = nullptr;
+  PhProviderServer *server = nullptr;
   std::shared_ptr<FakeWorld> world;
 };
 
@@ -424,25 +426,25 @@ bool PhFaceFixture::_ready = false;
 
 TEST_F(PhFaceFixture, AStepOutlivesItsProviderAndSaysSo) {
   std::string error;
-  auto step = server->createStep("Fake Detect", "", {}, error);
+  auto step = phCreateFaceStep("Fake Detect", "", {}, error);
   ASSERT_TRUE(step) << error;
   PhImage picture(8, 8, PhPixelFormat::RGB8);
   std::vector<PhFace> faces;
   EXPECT_TRUE(step->run(picture, faces, error));
   EXPECT_EQ(faces.size(), 2u);
-  server->unregisterProvider("fake");
+  server->remove(PhFaceProvider::kKind, "fake");
   EXPECT_FALSE(step->run(picture, faces, error));
   EXPECT_NE(error.find("gone"), std::string::npos) << error;
-  EXPECT_FALSE(server->createStep("Fake Detect", "", {}, error));
+  EXPECT_FALSE(phCreateFaceStep("Fake Detect", "", {}, error));
   EXPECT_NE(error.find("enable the plugin"), std::string::npos) << error;
 }
 
 TEST_F(PhFaceFixture, AWayThatNeedsAModelSaysSo) {
   std::string error;
-  EXPECT_FALSE(server->createStep("Fake Detect With Model", "", {}, error));
+  EXPECT_FALSE(phCreateFaceStep("Fake Detect With Model", "", {}, error));
   EXPECT_NE(error.find("needs a model"), std::string::npos);
   EXPECT_EQ(
-      server->getMethodNames(PhFaceStage::Detect),
+      phFaceMethodNames(PhFaceStage::Detect),
       (std::vector<std::string>{"Fake Detect With Model", "Fake Detect"}));
 }
 

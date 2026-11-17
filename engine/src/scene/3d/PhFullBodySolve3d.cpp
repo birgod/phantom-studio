@@ -1,7 +1,7 @@
 #include "scene/3d/PhFullBodySolve3d.hpp"
 
 #include "PhEngine.hpp"
-#include "kinematics/PhKinematicsServer.hpp"
+#include "kinematics/PhKinematicsProvider.hpp"
 #include "scene/3d/PhHumanoid3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
 
@@ -288,9 +288,7 @@ phSolveFullBody3d(PhNode3d &root, const PhHumanoidFigure3d &figure,
     request.targets.push_back(target);
   }
 
-  auto *server = PhEngine::getInstance().findSubsystem<PhKinematicsServer>();
-  auto solver = server ? server->createSolver(model, options.provider)
-                       : phCreateDlsKinematicsProvider()->createSolver(model);
+  auto solver = phCreateKinematicsSolver(model, options.provider);
   if (!solver) {
     out.problem = std::format("The solver \"{}\" cannot solve the figure.",
                               options.provider);

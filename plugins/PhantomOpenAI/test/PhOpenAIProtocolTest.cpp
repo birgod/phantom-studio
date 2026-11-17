@@ -15,6 +15,7 @@
 #include "PhOpenAIProvider.hpp"
 #include "PhOpenAISettings.hpp"
 #include "PhOpenAISpeechNodes.hpp"
+#include "PhTestProviders.hpp"
 
 #include <memory>
 
@@ -227,6 +228,7 @@ TEST(PhOpenAIProtocol, NeverReplacesInvalidToolArgumentsWithAnEmptyObject) {
 }
 
 TEST(PhOpenAIProtocol, AgentLoopCarriesPdfToolImagesAndRestoredReasoning) {
+  PhTestProviders providers;
   PhAiServer server;
   PhToolCatalog catalog;
   auto provider = std::make_shared<ScriptedOpenAIProvider>();
@@ -235,7 +237,7 @@ TEST(PhOpenAIProtocol, AgentLoopCarriesPdfToolImagesAndRestoredReasoning) {
   provider->responses = {completed(firstOutput),
                          completed(Json::array({textItem("Done")})),
                          completed(Json::array({textItem("Continued")}))};
-  server.registerProvider(provider);
+  providers.add(provider);
   catalog.add({"render",
                "Render a scene",
                {{"type", "object"}},
@@ -426,7 +428,7 @@ TEST(PhOpenAIModelNodes, GiveTheProviderAsTheyAreSet) {
   if (!engine.findSubsystem<PhAiServer>())
     engine.registerSubsystem(std::make_unique<PhAiServer>());
   auto *server = engine.findSubsystem<PhAiServer>();
-  server->registerProvider(std::make_shared<PhOpenAIProvider>());
+  PhTestProviders::server().add(std::make_shared<PhOpenAIProvider>());
 
   PhOpenAIModelNode node;
   node.setModel("gpt-test");
@@ -450,5 +452,5 @@ TEST(PhOpenAIModelNodes, GiveTheProviderAsTheyAreSet) {
   PhCodexModelNode codex;
   EXPECT_FALSE(codex.chatModel(error));
   EXPECT_NE(error.find("codex"), std::string::npos) << error;
-  server->unregisterProvider("openai");
+  PhTestProviders::server().remove(PhAiProvider::kKind, "openai");
 }

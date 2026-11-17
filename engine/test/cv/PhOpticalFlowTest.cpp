@@ -2,9 +2,10 @@
 
 #include "PhEngine.hpp"
 #include "core/PhImage.hpp"
+#include "core/PhProviderServer.hpp"
 #include "core/PhTensor.hpp"
 #include "cv/PhFlowModel.hpp"
-#include "cv/PhOpticalFlowServer.hpp"
+#include "cv/PhOpticalFlowProvider.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "ml/PhMlBackend.hpp"
 #include "resource/cv/PhOpticalFlowResource.hpp"
@@ -476,21 +477,22 @@ protected:
   void SetUp() override {
     if (!_ready)
       GTEST_SKIP() << "engine init failed";
-    server = PhEngine::getInstance().findSubsystem<PhOpticalFlowServer>();
+    server = PhEngine::getInstance().findSubsystem<PhProviderServer>();
     ASSERT_NE(server, nullptr);
     // The plugin's ways, if it is here, go: these tests choose their own.
-    for (const std::string &name : server->getProviderNames())
+    for (const std::string &name :
+         server->getNames(std::string(PhOpticalFlowProvider::kKind)))
       if (name != kPhModelFlowProvider)
-        server->unregisterProvider(name);
+        server->remove(PhOpticalFlowProvider::kKind, name);
     provider = std::make_shared<FakeProvider>();
-    server->registerProvider(provider);
+    server->add(provider);
   }
   void TearDown() override {
     if (_ready && server)
-      server->unregisterProvider("fake");
+      server->remove(PhOpticalFlowProvider::kKind, "fake");
   }
 
-  PhOpticalFlowServer *server = nullptr;
+  PhProviderServer *server = nullptr;
   std::shared_ptr<FakeProvider> provider;
 };
 
@@ -499,21 +501,21 @@ bool PhOpticalFlowFixture::_ready = false;
 } // namespace
 
 TEST_F(PhOpticalFlowFixture, TheEngineHasANetworksWayAndThePluginsAreAdded) {
-  const auto names = server->getMethodNames();
+  const auto names = phFlowMethodNames();
   EXPECT_NE(std::find(names.begin(), names.end(), kPhModelFlowMethod),
             names.end());
   EXPECT_NE(std::find(names.begin(), names.end(), "Fake Shift"), names.end());
   // The default is the first that needs no model.
-  EXPECT_EQ(server->defaultMethod(PhFlowKind::Dense), "Fake Shift");
-  EXPECT_EQ(server->defaultMethod(PhFlowKind::Points), "Fake Points");
+  EXPECT_EQ(phDefaultFlowMethod(PhFlowKind::Dense), "Fake Shift");
+  EXPECT_EQ(phDefaultFlowMethod(PhFlowKind::Points), "Fake Points");
   std::string error;
-  EXPECT_FALSE(server->createDense(kPhModelFlowMethod, "", {}, error));
+  EXPECT_FALSE(phCreateDenseFlow(kPhModelFlowMethod, "", {}, error));
   EXPECT_NE(error.find("needs a model"), std::string::npos) << error;
   error.clear();
-  EXPECT_FALSE(server->createDense("Fake Points", "", {}, error));
+  EXPECT_FALSE(phCreateDenseFlow("Fake Points", "", {}, error));
   EXPECT_NE(error.find("follows points"), std::string::npos) << error;
   error.clear();
-  EXPECT_FALSE(server->createDense("Nothing", "", {}, error));
+  EXPECT_FALSE(phCreateDenseFlow("Nothing", "", {}, error));
   EXPECT_NE(error.find("OpenCV"), std::string::npos) << error;
   // The choices name the default.
   EXPECT_NE(PhOpticalFlowResource::methodChoicesOf(false).find(
@@ -528,13 +530,13 @@ TEST_F(PhOpticalFlowFixture, TheEngineHasANetworksWayAndThePluginsAreAdded) {
 
 TEST_F(PhOpticalFlowFixture, AStepOutlivesItsProviderAndSaysSo) {
   std::string error;
-  auto dense = server->createDense("Fake Shift", "", {}, error);
-  auto points = server->createPoints("Fake Shift", "", {}, error);
+  auto dense = phCreateDenseFlow("Fake Shift", "", {}, error);
+  auto points = phCreatePointFlow("Fake Shift", "", {}, error);
   ASSERT_TRUE(dense && points) << error;
   PhImage flow;
   ASSERT_TRUE(
       dense->run(*textured(32, 24), *textured(32, 24), false, flow, error));
-  server->unregisterProvider("fake");
+  server->remove(PhOpticalFlowProvider::kKind, "fake");
   EXPECT_FALSE(
       dense->run(*textured(32, 24), *textured(32, 24), false, flow, error));
   EXPECT_NE(error.find("is gone"), std::string::npos) << error;
@@ -621,7 +623,7 @@ TEST_F(PhOpticalFlowFixture, TheNodeGivesAFlowFromTheSecondPicture) {
   EXPECT_TRUE(node.findOutput("image")->value().getAs<PhImage>());
 
   // No way at all says why.
-  server->unregisterProvider("fake");
+  server->remove(PhOpticalFlowProvider::kKind, "fake");
   node.setMethod("");
   node.findInput("image")->setValue(PhVariant(textured(64, 48)));
   ASSERT_TRUE(node.prepareJob());

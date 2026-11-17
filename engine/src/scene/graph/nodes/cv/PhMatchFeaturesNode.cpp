@@ -1,7 +1,7 @@
 #include "scene/graph/nodes/cv/PhMatchFeaturesNode.hpp"
 
 #include "PhEngine.hpp"
-#include "calibration/PhCalibrationServer.hpp"
+#include "calibration/PhCalibrationProvider.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhImagePainter.hpp"
@@ -92,13 +92,12 @@ void PhMatchFeaturesNode::runJob() {
   _impl->matches.clear();
   _impl->picture = nullptr;
   _impl->error.clear();
-  auto *server = PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
-  if (!server || !server->hasProvider()) {
+  if (!phCalibrationAvailable()) {
     _impl->error = "Nothing here can compare pictures: this needs a "
                    "calibration plugin (PhantomOpenCV).";
     return;
   }
-  const auto found = server->matchPictures({_impl->first, _impl->second});
+  const auto found = phMatchPictures({_impl->first, _impl->second});
   for (const PhPictureMatches &pair : found) {
     if (pair.a != 0 || pair.b != 1)
       continue;

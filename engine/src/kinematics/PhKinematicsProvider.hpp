@@ -1,10 +1,12 @@
 #pragma once
 
+#include "core/PhProvider.hpp"
 #include "kinematics/PhKinematicModel.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Where a link is to be: a frame in the model's, and how much each half of it
@@ -53,19 +55,33 @@ public:
   virtual PhIkResult solve(const PhIkRequest &request) = 0;
 };
 
-// A way of solving kinematics, registered by name with PhKinematicsServer: the
+// A way of solving kinematics, registered by name (PhProviderServer): the
 // engine's own, or a plugin's (Pinocchio, IKFast). Core carries no library
-// dependency. A plugin unregisters it before unmapping; the solvers made
-// through PhKinematicsServer::createSolver go with it (the server destroys
-// them), and any it made otherwise must be gone by then: they are its code.
-class PH_API PhKinematicsProvider {
+// dependency. The solvers made through phCreateKinematicsSolver go with their
+// provider; any it made otherwise must be gone before its plugin is unmapped:
+// they are its code.
+class PH_API PhKinematicsProvider : public PhProvider {
 public:
+  static constexpr std::string_view kKind = "kinematics";
   virtual ~PhKinematicsProvider() = default;
 
-  virtual std::string name() const = 0;
   virtual std::string displayName() const { return name(); }
 
   // Null when this provider cannot solve the model.
   virtual std::unique_ptr<PhKinematicsSolver>
   createSolver(const PhKinematicModel &model) = 0;
 };
+
+// The engine's own way ("dls", damped least squares), registered by the
+// engine as the kinematics default.
+PH_API std::shared_ptr<PhKinematicsProvider> phCreateDlsKinematicsProvider();
+
+// A solver for `model` from the provider of this name, or from the default
+// (the engine's own) when the name is empty (PhProviderServer). Null when there
+// is no such provider or it cannot solve the model; with no engine at all, the
+// engine's own. Held as long as the caller
+// likes: when its provider goes (its plugin unloading) the solver inside is
+// destroyed, and this answers with the seed, unreached.
+PH_API std::unique_ptr<PhKinematicsSolver>
+phCreateKinematicsSolver(const PhKinematicModel &model,
+                         const std::string &provider = {});

@@ -1,7 +1,8 @@
 #include <PhEngine.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhImageOps.hpp>
-#include <cv/PhFaceServer.hpp>
+#include <core/PhProviderServer.hpp>
+#include <cv/PhFaceProvider.hpp>
 #include <plugin/PhPluginServer.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <resource/cv/PhFaceTrackerResource.hpp>
@@ -108,15 +109,14 @@ std::shared_ptr<PhResource> model(const char *file) {
 
 TEST(PhDlibBundle, ATrackerKnowsSomeoneByDlibsWays) {
   auto &engine = PhEngine::getInstance();
-  if (!engine.findSubsystem<PhFaceServer>())
-    engine.registerSubsystem(std::make_unique<PhFaceServer>());
-  auto *server = engine.findSubsystem<PhFaceServer>();
+  if (!engine.findSubsystem<PhProviderServer>())
+    engine.registerSubsystem(std::make_unique<PhProviderServer>());
   const fs::path bundle = bundleAlone();
 
   PhPluginServer plugins;
   ASSERT_TRUE(plugins.loadBundle(bundle.string()));
   plugins.initializePlugins();
-  const auto detectors = server->getMethodNames(PhFaceStage::Detect);
+  const auto detectors = phFaceMethodNames(PhFaceStage::Detect);
   EXPECT_NE(std::ranges::find(detectors, "dlib HOG"), detectors.end());
 
   const auto tom = picture("Tom_Cruise_avp_2014_4.jpg");
@@ -178,6 +178,6 @@ TEST(PhDlibBundle, ATrackerKnowsSomeoneByDlibsWays) {
   }
 
   plugins.unloadPlugin("Dlib");
-  EXPECT_TRUE(server->getMethodNames(PhFaceStage::Detect).empty());
+  EXPECT_TRUE(phFaceMethodNames(PhFaceStage::Detect).empty());
   fs::remove_all(bundle.parent_path());
 }

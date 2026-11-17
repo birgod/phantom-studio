@@ -3,7 +3,7 @@
 #include <core/PhObject.hpp>
 #include <plugin/PhPlugin.hpp>
 
-// Registers Pinocchio's kinematics with PhKinematicsServer as "pinocchio".
+// Registers Pinocchio's kinematics with PhProviderServer as "pinocchio".
 class PhPinocchioPlugin : public PhPlugin, public PhObject {
 public:
   bool initialize() override;

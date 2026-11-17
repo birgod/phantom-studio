@@ -1,7 +1,8 @@
 #include <PhEngine.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
+#include <core/PhProviderServer.hpp>
 #include <core/PhRef.hpp>
-#include <physics/PhPhysicsServer.hpp>
+#include <physics/PhPhysicsProvider.hpp>
 #include <resource/3d/PhCollisionShapeResource.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPhysicsMaterialResource.hpp>
@@ -190,27 +191,25 @@ TEST(PhPhysicsTypesTest, ExtractsOnlyBoundaryFacesFromTetrahedra) {
   }
 }
 
-TEST(PhPhysicsServerTest, RegistersProvidersAndDefaultFallback) {
-  PhPhysicsServer server;
-  ASSERT_TRUE(server.initialize());
+TEST(PhPhysicsProviders, TheFirstIsTheDefaultUntilAnotherIsNamed) {
+  PhProviderServer providers;
+  providers.add(std::make_shared<TestPhysicsProvider>("test-a"));
+  providers.add(std::make_shared<TestPhysicsProvider>("test-b"));
 
-  server.registerProvider(std::make_shared<TestPhysicsProvider>("test-a"));
-  server.registerProvider(std::make_shared<TestPhysicsProvider>("test-b"));
+  EXPECT_NE(providers.find<PhPhysicsProvider>("test-a"), nullptr);
+  EXPECT_NE(providers.find<PhPhysicsProvider>("test-b"), nullptr);
+  ASSERT_NE(providers.choose<PhPhysicsProvider>({}), nullptr);
+  EXPECT_EQ(providers.choose<PhPhysicsProvider>({})->name(), "test-a");
 
-  EXPECT_TRUE(server.hasProvider("test-a"));
-  EXPECT_TRUE(server.hasProvider("test-b"));
-  ASSERT_NE(server.getDefaultProvider(), nullptr);
-  EXPECT_EQ(server.getDefaultProvider()->name(), "test-a");
+  providers.setDefault(std::string(PhPhysicsProvider::kKind), "test-b");
+  EXPECT_EQ(providers.choose<PhPhysicsProvider>({})->name(), "test-b");
 
-  server.setDefaultProvider("test-b");
-  ASSERT_NE(server.getDefaultProvider(), nullptr);
-  EXPECT_EQ(server.getDefaultProvider()->name(), "test-b");
+  // The default going leaves the first again.
+  providers.remove(PhPhysicsProvider::kKind, "test-b");
+  ASSERT_NE(providers.choose<PhPhysicsProvider>({}), nullptr);
+  EXPECT_EQ(providers.choose<PhPhysicsProvider>({})->name(), "test-a");
 
-  server.unregisterProvider("test-b");
-  ASSERT_NE(server.getDefaultProvider(), nullptr);
-  EXPECT_EQ(server.getDefaultProvider()->name(), "test-a");
-
-  server.finalize();
+  providers.finalize();
 }
 
 TEST(PhPhysicsScene3dTest, BuildsSnapshotFromPhysicsComponents) {
@@ -421,10 +420,9 @@ TEST(PhPhysicsScene3dTest, DirectoryCarriesProviderChoicesForThePanel) {
   // the provider field degrades to a free-text box.
   // The component asks the engine-wide server, so a local one would not be
   // seen -- which is the whole point of the field being dynamic.
-  auto server = std::make_unique<PhPhysicsServer>();
-  ASSERT_TRUE(server->initialize());
-  server->registerProvider(std::make_shared<TestPhysicsProvider>("test-a"));
-  PhEngine::getInstance().registerSubsystem<PhPhysicsServer>(std::move(server));
+  auto providers = std::make_unique<PhProviderServer>();
+  providers->add(std::make_shared<TestPhysicsProvider>("test-a"));
+  PhEngine::getInstance().registerSubsystem(std::move(providers));
 
   PhScene3d scene;
   auto world = std::make_shared<PhPhysicsWorldComponent3d>();
@@ -468,11 +466,10 @@ public:
 } // namespace
 
 TEST(PhPhysicsRuntimeTest, UnsupportedConstraintsAreDroppedNotHandedOver) {
-  auto server = std::make_unique<PhPhysicsServer>();
-  ASSERT_TRUE(server->initialize());
   auto provider = std::make_shared<BodiesOnlyProvider>();
-  server->registerProvider(provider);
-  PhEngine::getInstance().registerSubsystem<PhPhysicsServer>(std::move(server));
+  auto providers = std::make_unique<PhProviderServer>();
+  providers->add(provider);
+  PhEngine::getInstance().registerSubsystem(std::move(providers));
 
   auto scene = std::make_shared<PhScene3d>();
   auto *root = scene->createNode("World");
@@ -608,10 +605,9 @@ private:
 // The running loop solves physics off the runtime thread and applies the result
 // a frame later; driving it must advance the body and stop without hanging.
 TEST(PhPhysicsRuntimeTest, AsyncRunningLoopAdvancesAndStopsCleanly) {
-  auto server = std::make_unique<PhPhysicsServer>();
-  ASSERT_TRUE(server->initialize());
-  server->registerProvider(std::make_shared<SinkingProvider>());
-  PhEngine::getInstance().registerSubsystem<PhPhysicsServer>(std::move(server));
+  auto providers = std::make_unique<PhProviderServer>();
+  providers->add(std::make_shared<SinkingProvider>());
+  PhEngine::getInstance().registerSubsystem(std::move(providers));
 
   auto scene = std::make_shared<PhScene3d>();
   auto *root = scene->createNode("World");
@@ -640,10 +636,9 @@ TEST(PhPhysicsRuntimeTest, AsyncRunningLoopAdvancesAndStopsCleanly) {
 }
 
 TEST(PhPhysicsRuntimeTest, UnevenAsyncResultsNeverMovePresentationBackward) {
-  auto server = std::make_unique<PhPhysicsServer>();
-  ASSERT_TRUE(server->initialize());
-  server->registerProvider(std::make_shared<SinkingProvider>(true));
-  PhEngine::getInstance().registerSubsystem<PhPhysicsServer>(std::move(server));
+  auto providers = std::make_unique<PhProviderServer>();
+  providers->add(std::make_shared<SinkingProvider>(true));
+  PhEngine::getInstance().registerSubsystem(std::move(providers));
 
   auto scene = std::make_shared<PhScene3d>();
   auto *root = scene->createNode("World");
@@ -673,10 +668,9 @@ TEST(PhPhysicsRuntimeTest, UnevenAsyncResultsNeverMovePresentationBackward) {
 }
 
 TEST(PhPhysicsRuntimeTest, SceneTimeWaitsForAnInFlightPhysicsTick) {
-  auto server = std::make_unique<PhPhysicsServer>();
-  ASSERT_TRUE(server->initialize());
-  server->registerProvider(std::make_shared<SinkingProvider>(true));
-  PhEngine::getInstance().registerSubsystem<PhPhysicsServer>(std::move(server));
+  auto providers = std::make_unique<PhProviderServer>();
+  providers->add(std::make_shared<SinkingProvider>(true));
+  PhEngine::getInstance().registerSubsystem(std::move(providers));
 
   auto scene = std::make_shared<CountingScene3d>();
   auto *root = scene->createNode("World");
@@ -708,10 +702,9 @@ TEST(PhPhysicsRuntimeTest, SceneTimeWaitsForAnInFlightPhysicsTick) {
 // off-thread solve may be in flight, and each start rebuilds it. Looping it
 // stresses that teardown/rebuild path.
 TEST(PhPhysicsRuntimeTest, RepeatedPlayStopStaysClean) {
-  auto server = std::make_unique<PhPhysicsServer>();
-  ASSERT_TRUE(server->initialize());
-  server->registerProvider(std::make_shared<SinkingProvider>());
-  PhEngine::getInstance().registerSubsystem<PhPhysicsServer>(std::move(server));
+  auto providers = std::make_unique<PhProviderServer>();
+  providers->add(std::make_shared<SinkingProvider>());
+  PhEngine::getInstance().registerSubsystem(std::move(providers));
 
   auto scene = std::make_shared<PhScene3d>();
   auto *root = scene->createNode("World");
@@ -741,10 +734,9 @@ TEST(PhPhysicsRuntimeTest, RepeatedPlayStopStaysClean) {
 TEST(PhPhysicsScene3dTest, DirectoryFlagsObjectsTheBackendCannotSimulate) {
   // The panel greys these out, so the judgement has to be made here, where the
   // object's world -- and therefore its backend -- is known.
-  auto server = std::make_unique<PhPhysicsServer>();
-  ASSERT_TRUE(server->initialize());
-  server->registerProvider(std::make_shared<BodiesOnlyProvider>());
-  PhEngine::getInstance().registerSubsystem<PhPhysicsServer>(std::move(server));
+  auto providers = std::make_unique<PhProviderServer>();
+  providers->add(std::make_shared<BodiesOnlyProvider>());
+  PhEngine::getInstance().registerSubsystem(std::move(providers));
 
   PhScene3d scene;
   auto *root = scene.createNode("World");

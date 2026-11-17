@@ -47,7 +47,7 @@ phIdentifyFace(const std::vector<float> &descriptor, const std::string &space,
 // ── The ways, in turn ──────────────────────────────────────────────────────
 
 struct PhFaceSettings {
-  // Way names (PhFaceServer) and their model files. An empty detector is the
+  // Way names (phFaceMethods) and their model files. An empty detector is the
   // first there is that needs no model; empty landmarks and recogniser are
   // none.
   std::string detector;

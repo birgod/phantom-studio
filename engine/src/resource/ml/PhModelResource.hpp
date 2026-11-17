@@ -12,8 +12,9 @@ class PhMlSession;
 
 // Asset wrapper for a machine-learning model (ONNX / TorchScript / LightGBM /
 // ...). Holds the model file path (asset source) plus reflected backend/device
-// selection, and on load creates a resident PhMlSession through PhMlServer. The
-// concrete framework lives in a plugin; this resource is backend-agnostic.
+// selection, and on load creates a resident PhMlSession through
+// phCreateMlSession. The concrete framework lives in a plugin; this resource is
+// backend-agnostic.
 class PH_API PhModelResource : public PhResource {
 private:
   struct Impl;

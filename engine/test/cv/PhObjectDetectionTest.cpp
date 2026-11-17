@@ -3,7 +3,6 @@
 #include <core/PhTensor.hpp>
 #include <cv/PhObjectDetection.hpp>
 #include <ml/PhMlBackend.hpp>
-#include <ml/PhMlServer.hpp>
 
 #include <algorithm>
 #include <array>
@@ -176,11 +175,9 @@ TEST(PhObjectDetection, TheModelFindsWhatTheDemoFound) {
   if (modelPath.empty() || imagePath.empty() || referencePath.empty())
     GTEST_SKIP() << "PHANTOM_YOLOX_* are not set";
   ASSERT_TRUE(PhEngine::getInstance().initialize());
-  auto *ml = PhEngine::getInstance().findSubsystem<PhMlServer>();
-  ASSERT_NE(ml, nullptr);
   PhModelDesc desc;
   desc.path = modelPath.string();
-  PhObjectDetector detector(ml->createSession(desc));
+  PhObjectDetector detector(phCreateMlSession(desc));
   ASSERT_TRUE(detector.isValid()) << detector.problem();
 
   PhImage picture(imagePath.string().c_str());
@@ -589,11 +586,9 @@ TEST(PhObjectDetection, ADetrFindsWhatPythonFound) {
   if (modelPath.empty() || imagePath.empty() || referencePath.empty())
     GTEST_SKIP() << "PHANTOM_DETR_* are not set";
   ASSERT_TRUE(PhEngine::getInstance().initialize());
-  auto *ml = PhEngine::getInstance().findSubsystem<PhMlServer>();
-  ASSERT_NE(ml, nullptr);
   PhModelDesc desc;
   desc.path = modelPath.string();
-  PhObjectDetector detector(ml->createSession(desc));
+  PhObjectDetector detector(phCreateMlSession(desc));
   ASSERT_TRUE(detector.isValid()) << detector.problem();
   EXPECT_EQ(detector.kind(), PhDetectorKind::Detr);
 

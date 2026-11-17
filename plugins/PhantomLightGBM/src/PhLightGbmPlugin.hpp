@@ -6,7 +6,7 @@
 #include <memory>
 
 // PhantomLightGBM: registers the LightGBM backend (name "lightgbm") with
-// PhMlServer for tabular gradient-boosting inference. The LightGBM SDK is
+// PhProviderServer for tabular gradient-boosting inference. The LightGBM SDK is
 // confined to this plugin (no vendor dep in Core).
 class PhLightGbmPlugin : public PhPlugin, public PhObject {
 private:

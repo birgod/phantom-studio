@@ -3,9 +3,10 @@
 #include <PhEngine.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhImageOps.hpp>
+#include <core/PhProviderServer.hpp>
 #include <core/PhTensor.hpp>
 #include <cv/PhOpticalFlow.hpp>
-#include <cv/PhOpticalFlowServer.hpp>
+#include <cv/PhOpticalFlowProvider.hpp>
 #include <device/sensor/PhSensors.hpp>
 #include <reflection/PhVariant.hpp>
 #include <resource/cv/PhOpticalFlowResource.hpp>
@@ -189,12 +190,12 @@ protected:
   void SetUp() override {
     if (!_ready)
       GTEST_SKIP() << "engine init failed";
-    server = PhEngine::getInstance().findSubsystem<PhOpticalFlowServer>();
+    server = PhEngine::getInstance().findSubsystem<PhProviderServer>();
     ASSERT_NE(server, nullptr);
-    server->registerProvider(phCreateCvFlowProvider());
+    server->add(phCreateCvFlowProvider());
   }
 
-  PhOpticalFlowServer *server = nullptr;
+  PhProviderServer *server = nullptr;
 };
 
 bool PhCvOpticalFlowFixture::_ready = false;
@@ -202,8 +203,8 @@ bool PhCvOpticalFlowFixture::_ready = false;
 } // namespace
 
 TEST_F(PhCvOpticalFlowFixture, TheNodesFindTheFlowAndFollowCorners) {
-  EXPECT_EQ(server->defaultMethod(PhFlowKind::Dense), "OpenCV DIS");
-  EXPECT_EQ(server->defaultMethod(PhFlowKind::Points), "OpenCV Lucas-Kanade");
+  EXPECT_EQ(phDefaultFlowMethod(PhFlowKind::Dense), "OpenCV DIS");
+  EXPECT_EQ(phDefaultFlowMethod(PhFlowKind::Points), "OpenCV Lucas-Kanade");
 
   PhOpticalFlowNode flow;
   flow.setResolution(120); // half the picture

@@ -14,7 +14,7 @@
 #include <core/PhMesh3d.hpp>
 #include <math/PhTransform.hpp>
 #include <os/PhFilePath.hpp>
-#include <physics/PhPhysicsServer.hpp>
+#include <physics/PhPhysicsProvider.hpp>
 #include <physics/PhPhysicsWorld.hpp>
 #include <resource/3d/PhCollisionShapeResource.hpp>
 #include <resource/3d/PhMaterial3dResource.hpp>
@@ -32,6 +32,7 @@
 #include <scene/3d/components/physics/PhRigidBodyComponent3d.hpp>
 #include <scene/3d/components/physics/PhTactileSensorComponent3d.hpp>
 #include <scene/PhSceneRuntime.hpp>
+#include "PhTestProviders.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -337,16 +338,9 @@ TEST(PhantomMujocoImportTest, ImportsTactileMeshSensorsForEveryBackend) {
 TEST(PhantomMujocoImportTest, BallPositionsMatchAcrossReplaySessions) {
   const std::string path = phMujocoModel("adhesion/active_adhesion.xml");
 
-  auto &engine = PhEngine::getInstance();
-  if (!engine.findSubsystem<PhPhysicsServer>()) {
-    auto ps = std::make_unique<PhPhysicsServer>();
-    ps->initialize();
-    engine.registerSubsystem<PhPhysicsServer>(std::move(ps));
-  }
-  auto *physicsServer = engine.findSubsystem<PhPhysicsServer>();
-  const bool registeredHere = physicsServer->getProvider("mujoco") == nullptr;
-  if (registeredHere)
-    physicsServer->registerProvider(std::make_shared<PhMujocoProvider>());
+  PhTestProviders providers;
+  if (!phPhysicsProvider("mujoco"))
+    providers.add(std::make_shared<PhMujocoProvider>());
 
   auto scene = std::make_shared<PhScene3d>();
   scene->getRootNode()->addChild(importMujocoScene(path));
@@ -517,7 +511,5 @@ TEST(PhantomMujocoImportTest, BallPositionsMatchAcrossReplaySessions) {
          "starting position and velocity -- something about the rebuilt "
          "model itself differs between play sessions";
 
-  if (registeredHere)
-    physicsServer->unregisterProvider("mujoco");
   PhEngine::getInstance().finalize();
 }

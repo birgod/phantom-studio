@@ -31,7 +31,7 @@ enum class PhFullBodyEffector : uint8_t {
 // hips come down and the knees bend while the feet stay where they stand
 // (`pinFeet`: a foot with no target stays where the pose under it puts it).
 //
-// Solved with PhKinematicsServer's solver from the pose under it -- the
+// Solved with phCreateKinematicsSolver's solver from the pose under it -- the
 // nearest pose to it that gets there, so an animation or a retarget under it
 // keeps its character. Laid over that pose in the content phase, as the other
 // character IK is, with `weight` how much of it shows; what is saved is the
@@ -82,7 +82,7 @@ public:
   // target turning cannot: 1, never.
   double getMaxStretch() const;
   void setMaxStretch(double factor);
-  // The solver, by name (KinematicsServer.getProviderNames); empty is the
+  // The solver, by name (ProviderServer.getNames("kinematics")); empty is the
   // engine's own.
   const std::string &getProvider() const;
   void setProvider(const std::string &name);

@@ -5,6 +5,7 @@
 #include "command/property/PhPropertyEditSession.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhProviderServer.hpp"
 #include "event/PhEventQueue.hpp"
 #include "event/PhEventServer.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
@@ -15,7 +16,7 @@
 #include "gpu/PhGpuTexture.hpp"
 #include "os/PhThread.hpp"
 #include "output/PhDisplayClock.hpp"
-#include "physics/PhPhysicsServer.hpp"
+#include "physics/PhPhysicsProvider.hpp"
 #include "physics/PhPhysicsWorld.hpp"
 #include "scene/2d/PhNode2d.hpp"
 #include "scene/2d/PhScene2d.hpp"
@@ -666,9 +667,8 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
     return;
   }
 
-  auto *physicsServer =
-      PhEngine::getInstance().findSubsystem<PhPhysicsServer>();
-  if (!physicsServer) {
+  // No providers at all (no engine): the scene steps without physics.
+  if (!PhEngine::getInstance().findSubsystem<PhProviderServer>()) {
     _impl->scene->step(fixedDt);
     return;
   }
@@ -782,9 +782,7 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
 
   for (const auto *world : worlds) {
     const std::string requested = world->getProviderName();
-    PhPhysicsProvider *provider = requested.empty()
-                                      ? physicsServer->getDefaultProvider()
-                                      : physicsServer->getProvider(requested);
+    const auto provider = phPhysicsProvider(requested);
     if (!provider) {
       // Named backends come from plugins, so a scene can outlive the plugin
       // that ran it. Say so once instead of silently not simulating.

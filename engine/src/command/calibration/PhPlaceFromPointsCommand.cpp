@@ -2,7 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "calibration/PhCalibration.hpp"
-#include "calibration/PhCalibrationServer.hpp"
+#include "calibration/PhCalibrationProvider.hpp"
 #include "calibration/PhCalibrationSolve.hpp"
 #include "command/property/PhSetPropertyCommand.hpp"
 #include "core/PhLog.hpp"
@@ -102,13 +102,11 @@ void PhPlaceFromPointsCommand::execute() {
     }
   } else {
     lens = current.resized(width, height);
-    auto *server = PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
-    const PhPoseSolution solved =
-        server ? server->solvePose(lens, view) : PhPoseSolution{};
+    const PhPoseSolution solved = phSolvePose(lens, view);
     if (solved.solved)
       pose = solved.opticalFromObject;
     else
-      failure = server ? solved.error : "nothing here can solve a pose";
+      failure = solved.error;
   }
   if (!failure.empty()) {
     align->report(PhDiagnostic::error("Not placed: " + failure + "."), {});

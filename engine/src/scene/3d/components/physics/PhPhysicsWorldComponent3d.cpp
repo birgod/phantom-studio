@@ -1,7 +1,8 @@
 #include "scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp"
 
 #include "PhEngine.hpp"
-#include "physics/PhPhysicsServer.hpp"
+#include "core/PhProviderServer.hpp"
+#include "physics/PhPhysicsProvider.hpp"
 #include "reflection/PhReflection.hpp"
 
 struct PhPhysicsWorldComponent3d::Impl {
@@ -116,8 +117,10 @@ std::string PhPhysicsWorldComponent3d::getProviderOptions() const {
   // an extra blank choice. The leading blank is deliberate -- it is the empty
   // provider name, meaning "follow the engine default".
   std::string options;
-  if (auto *server = PhEngine::getInstance().findSubsystem<PhPhysicsServer>())
-    for (const auto &name : server->getProviderNames())
+  if (auto *providers =
+          PhEngine::getInstance().findSubsystem<PhProviderServer>())
+    for (const auto &name :
+         providers->getNames(std::string(PhPhysicsProvider::kKind)))
       options += "\n" + name;
   return options;
 }

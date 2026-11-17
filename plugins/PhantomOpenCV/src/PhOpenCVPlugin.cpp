@@ -2,10 +2,7 @@
 
 #include "reflection/PhReflection.hpp"
 #include <PhEngine.hpp>
-#include <calibration/PhCalibrationServer.hpp>
-#include <cv/PhBoxTrackingServer.hpp>
-#include <cv/PhFaceServer.hpp>
-#include <cv/PhOpticalFlowServer.hpp>
+#include <core/PhProviderServer.hpp>
 #include <plugin/PhPluginBundle.hpp>
 #include "PhCvBoxTracking.hpp"
 #include "PhCvCalibration.hpp"
@@ -26,40 +23,25 @@ bool PhOpenCVPlugin::initialize() {
   if (_impl->initialized)
     return false;
   _impl->initialized = true;
-  if (auto *server =
-          PhEngine::getInstance().findSubsystem<PhCalibrationServer>())
-    server->registerProvider(phCreateCvCalibrationProvider());
-  if (auto *faces = PhEngine::getInstance().findSubsystem<PhFaceServer>()) {
+  if (auto *providers =
+          PhEngine::getInstance().findSubsystem<PhProviderServer>()) {
+    providers->add(phCreateCvCalibrationProvider());
     // The Haar cascade ships in the bundle's resources/.
     const std::string bundle =
         phBundleDirOf(reinterpret_cast<const void *>(&phCreateCvFaceProvider));
-    faces->registerProvider(phCreateCvFaceProvider(
+    providers->add(phCreateCvFaceProvider(
         bundle.empty()
             ? std::string()
             : (std::filesystem::path(bundle) / "resources").string()));
+    providers->add(phCreateCvFlowProvider());
+    providers->add(phCreateCvBoxProvider());
   }
-  if (auto *flow = PhEngine::getInstance().findSubsystem<PhOpticalFlowServer>())
-    flow->registerProvider(phCreateCvFlowProvider());
-  if (auto *boxes =
-          PhEngine::getInstance().findSubsystem<PhBoxTrackingServer>())
-    boxes->registerProvider(phCreateCvBoxProvider());
   return true;
 }
 
 void PhOpenCVPlugin::finalize() {
   if (!_impl->initialized)
     return;
-  if (auto *server =
-          PhEngine::getInstance().findSubsystem<PhCalibrationServer>())
-    server->unregisterProvider("opencv");
-  // The steps the server holds are this module's code.
-  if (auto *faces = PhEngine::getInstance().findSubsystem<PhFaceServer>())
-    faces->unregisterProvider(kPhCvFaceProvider);
-  if (auto *flow = PhEngine::getInstance().findSubsystem<PhOpticalFlowServer>())
-    flow->unregisterProvider(kPhCvFlowProvider);
-  if (auto *boxes =
-          PhEngine::getInstance().findSubsystem<PhBoxTrackingServer>())
-    boxes->unregisterProvider(kPhCvBoxProvider);
   _impl->initialized = false;
 }
 

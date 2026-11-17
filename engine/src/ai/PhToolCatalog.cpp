@@ -414,7 +414,7 @@ void PhToolCatalog::installReflectionTools() {
        "Describe what can be read and called on a target: { object: <id> } (a "
        "live object, or an asset, opened on demand), { subsystem: <name> } (an "
        "engine service such as SceneServer, AssetServer, PluginServer, "
-       "PhysicsServer or CommandServer; engine_list_types { base: "
+       "ProviderServer or CommandServer; engine_list_types { base: "
        "\"Subsystem\" } lists them -- or \"Engine\" itself: the project it "
        "runs and what it was started with) or { settings: <section> } (one "
        "settings "
@@ -504,8 +504,9 @@ void PhToolCatalog::installReflectionTools() {
        true});
 
   add({"engine_call_function",
-       "Call a module free function. Params: { module, function, args:[], "
-       "kwargs:{} }.",
+       "Call a module free function: e.g. Physics.providers (the physics "
+       "backends and what each simulates), CV.faceMethodNames, "
+       "ML.backendNames. Params: { module, function, args:[], kwargs:{} }.",
        [] {
          Json schema = objectSchema({"module", "function"});
          schema["properties"]["args"] = {{"type", "array"}};
@@ -521,7 +522,7 @@ void PhToolCatalog::installReflectionTools() {
        "asset, opened on demand), on { subsystem: <name> } (an engine service: "
        "e.g. Engine.getConfig, SceneServer.getSceneInfos, "
        "AssetServer.allAssets, PluginServer."
-       "plugins, PhysicsServer.getProviders, CommandServer.undo, "
+       "plugins, ProviderServer.getNames, CommandServer.undo, "
        "ScriptingServer.runString to write and run Python, SceneServer.capture "
        "to see a scene, PreviewServer.thumbnail to see an asset), or a static "
        "method of { type }. Images in the result come back as images. Params: "

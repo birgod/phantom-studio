@@ -30,9 +30,8 @@ public:
   bool initialize() override;
   void finalize() override;
 
-  void registerProvider(const std::shared_ptr<PhAiProvider> &provider);
-  void unregisterProvider(const std::string &name);
-  bool hasProvider(const std::string &name) const;
+  // The providers are the provider server's (PhProviderServer, kind "ai"):
+  // plugins add them there, and these read them.
   std::shared_ptr<PhAiProvider> getProvider(const std::string &name) const;
   std::vector<std::string> getProviderNames() const;
 
@@ -46,9 +45,8 @@ public:
   // Forget what a provider said, so the next question asks it again.
   void forgetModelNames(const std::string &provider);
 
-  // The first registered provider is the default; override explicitly here.
-  // A need narrows it: the default when it can, else the first that can.
-  void setDefaultProvider(const std::string &name);
+  // The default (PhProviderServer::setDefault, else the first registered),
+  // narrowed by a need: the default when it can, else the first that can.
   std::shared_ptr<PhAiProvider>
   getDefaultProvider(PhAiNeed need = PhAiNeed::Chat) const;
   // The provider a node or session names, or -- when it names none -- the

@@ -4,6 +4,7 @@
 #include "ai/PhAiProvider.hpp"
 #include "ai/PhAiServer.hpp"
 #include "ai/PhAiTypes.hpp"
+#include "PhTestProviders.hpp"
 
 #include <cstdio>
 #include <memory>
@@ -34,7 +35,7 @@ PhAiServer *freshAiServerWithEmbedder(bool withProvider) {
     engine.registerSubsystem(std::make_unique<PhAiServer>());
   auto *server = engine.findSubsystem<PhAiServer>();
   if (withProvider)
-    server->registerProvider(std::make_shared<MockEmbedProvider>());
+    PhTestProviders::server().add(std::make_shared<MockEmbedProvider>());
   return server;
 }
 

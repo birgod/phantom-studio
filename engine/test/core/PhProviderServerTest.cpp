@@ -1,0 +1,142 @@
+#include <core/PhProvided.hpp>
+#include <core/PhProviderServer.hpp>
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+// The providers there are, whose they are, and what happens to what they made
+// when they go.
+namespace {
+
+std::vector<std::string> g_events;
+
+class PhTestThing {
+public:
+  explicit PhTestThing(std::string name) : _name(std::move(name)) {}
+  ~PhTestThing() { g_events.push_back("destroy " + _name); }
+
+private:
+  std::string _name;
+};
+
+class PhTestProvider : public PhProvider {
+public:
+  static constexpr std::string_view kKind = "test";
+  explicit PhTestProvider(std::string name, std::vector<std::string> ways = {})
+      : _name(std::move(name)), _ways(std::move(ways)) {}
+  ~PhTestProvider() override { g_events.push_back("gone " + _name); }
+  std::string name() const override { return _name; }
+  std::vector<std::string> offeredNames() const override { return _ways; }
+
+private:
+  std::string _name;
+  std::vector<std::string> _ways;
+};
+
+class PhOtherProvider : public PhProvider {
+public:
+  static constexpr std::string_view kKind = "other";
+  std::string name() const override { return "a"; }
+};
+
+} // namespace
+
+TEST(PhProviderServer, KeepsEachKindInTheOrderItCame) {
+  PhProviderServer providers;
+  providers.add(std::make_shared<PhTestProvider>("a"));
+  providers.add(std::make_shared<PhTestProvider>("b"));
+  // The same name under another kind is another thing.
+  providers.add(std::make_shared<PhOtherProvider>());
+
+  EXPECT_EQ(providers.getNames("test"), (std::vector<std::string>{"a", "b"}));
+  EXPECT_EQ(providers.getNames("other"), std::vector<std::string>{"a"});
+  EXPECT_EQ(providers.all<PhTestProvider>().size(), 2u);
+  EXPECT_EQ(providers.find<PhTestProvider>("nope"), nullptr);
+  EXPECT_EQ(providers.getDefaultName("test"), "a");
+  EXPECT_EQ(providers.getKinds(), (std::vector<std::string>{"other", "test"}));
+  providers.finalize();
+}
+
+// What a plugin added from its initialize() is its own, and only its own goes
+// with it -- the last added first.
+TEST(PhProviderServer, APluginsProvidersGoWithIt) {
+  PhProviderServer providers;
+  providers.add(std::make_shared<PhTestProvider>("engine"));
+  {
+    PhProvided::Scope scope("Plugin");
+    providers.add(std::make_shared<PhTestProvider>("first"));
+    providers.add(std::make_shared<PhTestProvider>("second"));
+  }
+  EXPECT_EQ(providers.getOwner("test", "engine"), "");
+  EXPECT_EQ(providers.getOwner("test", "first"), "Plugin");
+
+  g_events.clear();
+  providers.removeAllOf("Plugin");
+  EXPECT_EQ(g_events, (std::vector<std::string>{"gone second", "gone first"}));
+  EXPECT_EQ(providers.getNames("test"), std::vector<std::string>{"engine"});
+  providers.finalize();
+}
+
+// What a provider made goes before the provider does, and whoever listens is
+// told first; a stand-in that kept it answers that it is gone.
+TEST(PhProviderServer, WhatAProviderMadeGoesBeforeIt) {
+  PhProviderServer providers;
+  providers.add(std::make_shared<PhTestProvider>("maker"));
+  auto held = providers.hold("test", "maker", "Making",
+                             std::make_unique<PhTestThing>("thing"));
+  std::vector<std::string> told;
+  const size_t listening =
+      providers.addRemovedCallback("test", [&](const std::string &name) {
+        told.push_back(name);
+        g_events.push_back("told " + name);
+      });
+
+  g_events.clear();
+  providers.remove("test", "maker");
+  EXPECT_EQ(g_events, (std::vector<std::string>{"told maker", "destroy thing",
+                                                "gone maker"}));
+  EXPECT_EQ(held->made, nullptr);
+  EXPECT_EQ(held->gone(), "'Making' is gone: its plugin was unloaded.");
+
+  providers.removeRemovedCallback(listening);
+  providers.add(std::make_shared<PhTestProvider>("maker"));
+  providers.remove("test", "maker");
+  EXPECT_EQ(told.size(), 1u);
+  providers.finalize();
+}
+
+// One of the same name replaces the one there, in its place, and what the old
+// one made goes first.
+TEST(PhProviderServer, OneOfTheSameNameReplacesIt) {
+  PhProviderServer providers;
+  providers.add(std::make_shared<PhTestProvider>("a"));
+  providers.add(std::make_shared<PhTestProvider>("b"));
+  auto held =
+      providers.hold("test", "a", {}, std::make_unique<PhTestThing>("old"));
+  g_events.clear();
+  providers.add(std::make_shared<PhTestProvider>("a"));
+  EXPECT_EQ(held->made, nullptr);
+  EXPECT_EQ(providers.getNames("test"), (std::vector<std::string>{"a", "b"}));
+  providers.finalize();
+}
+
+// An export asks the ledger whose a name is, the ways a provider offers
+// included, and what an empty name means.
+TEST(PhProviderServer, TheExportKnowsWhoseANameIs) {
+  PhProviderServer providers;
+  {
+    PhProvided::Scope scope("Faces");
+    providers.add(std::make_shared<PhTestProvider>(
+        "finder", std::vector<std::string>{"Finder Fast"}));
+  }
+  EXPECT_EQ(PhProvided::ownerOf("test", "finder"), "Faces");
+  EXPECT_EQ(PhProvided::ownerOf("test", "Finder Fast"), "Faces");
+  EXPECT_EQ(PhProvided::defaultOf("test"), "finder");
+  providers.setDefault("test", "nowhere");
+  // A default that is not there is not what an empty name picks.
+  EXPECT_EQ(PhProvided::defaultOf("test"), "finder");
+  providers.finalize();
+}

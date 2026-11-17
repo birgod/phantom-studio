@@ -5,7 +5,7 @@
 #include "codec/PhCodecs.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhProvided.hpp"
-#include "ml/PhMlServer.hpp"
+#include "ml/PhMlBackend.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 #include "plugin/PhPluginManifest.hpp"
@@ -201,10 +201,8 @@ struct Planner {
     codec(PhAudioCodecFor(header.data(), headerSize, ext));
 
     if (PhTypeChain::derivesFrom(assetType, "ModelResource"))
-      if (auto *ml = PhEngine::getInstance().findSubsystem<PhMlServer>())
-        if (const PhMlBackend *backend =
-                ml->findBackendForPath(PhFilePath::toUtf8(file)))
-          provider("ml", backend->name(), where);
+      if (const auto backend = phMlBackendForPath(PhFilePath::toUtf8(file)))
+        provider("ml", backend->name(), where);
   }
 
   void asset(const fs::path &path, const PhArchive &doc) {

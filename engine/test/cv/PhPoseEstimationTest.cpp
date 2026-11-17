@@ -5,7 +5,7 @@
 #include "core/PhTensor.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "kinematics/PhHumanoid.hpp"
-#include "ml/PhMlServer.hpp"
+#include "ml/PhMlBackend.hpp"
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhTypeChain.hpp"
 #include "reflection/PhTypeInfo.hpp"
@@ -475,13 +475,11 @@ TEST(PhPoseEstimation, TheModelsFindTheKeypointsTheReferenceFound) {
       referencePath.empty())
     GTEST_SKIP() << "PHANTOM_POSE_* are not set";
   ASSERT_TRUE(PhEngine::getInstance().initialize());
-  PhMlServer *ml = PhEngine::getInstance().findSubsystem<PhMlServer>();
-  ASSERT_NE(ml, nullptr);
   PhModelDesc desc;
   desc.path = detectorPath.string();
-  auto detector = ml->createSession(desc);
+  auto detector = phCreateMlSession(desc);
   desc.path = posePath.string();
-  auto pose = ml->createSession(desc);
+  auto pose = phCreateMlSession(desc);
   ASSERT_TRUE(detector && pose) << "an ONNX backend is needed";
   ASSERT_FALSE(detector->inputSpecs().empty())
       << "no ML backend reads .onnx (turn on PH_ENABLE_ONNXRUNTIME)";
@@ -534,10 +532,9 @@ TEST(PhPoseEstimation, BlazePoseFindsTheLandmarksTheReferenceFound) {
       referencePath.empty())
     GTEST_SKIP() << "PHANTOM_BLAZEPOSE_* are not set";
   ASSERT_TRUE(PhEngine::getInstance().initialize());
-  PhMlServer *ml = PhEngine::getInstance().findSubsystem<PhMlServer>();
   PhModelDesc desc;
   desc.path = posePath.string();
-  auto pose = ml->createSession(desc);
+  auto pose = phCreateMlSession(desc);
   ASSERT_TRUE(pose && !pose->inputSpecs().empty());
   PhImage picture(imagePath.string().c_str());
   ASSERT_TRUE(picture.isValid());

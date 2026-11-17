@@ -1,16 +1,16 @@
 #include "PhPinocchioPlugin.hpp"
 
 #include <PhEngine.hpp>
-#include <kinematics/PhKinematicsServer.hpp>
+#include <core/PhProviderServer.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhPinocchioKinematics.hpp"
 
 bool PhPinocchioPlugin::initialize() {
   if (_initialized)
     return false;
-  if (auto *server =
-          PhEngine::getInstance().findSubsystem<PhKinematicsServer>())
-    server->registerProvider(phCreatePinocchioKinematicsProvider());
+  if (auto *providers =
+          PhEngine::getInstance().findSubsystem<PhProviderServer>())
+    providers->add(phCreatePinocchioKinematicsProvider());
   _initialized = true;
   return true;
 }
@@ -20,9 +20,6 @@ void PhPinocchioPlugin::finalize() {
     return;
   // Its solvers are this module's code; the server destroys the ones it
   // handed out along with the provider.
-  if (auto *server =
-          PhEngine::getInstance().findSubsystem<PhKinematicsServer>())
-    server->unregisterProvider(kPhPinocchioProvider);
   _initialized = false;
 }
 

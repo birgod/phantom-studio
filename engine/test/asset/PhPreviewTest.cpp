@@ -382,8 +382,8 @@ TEST(PhAssetObjectTool, ReadsAnUnopenedModelAndTheEnginesServices) {
   }
 
   const auto providers =
-      catalog.call("object_call", {{"subsystem", "PhysicsServer"},
-                                   {"method", "getProviders"}});
+      catalog.call("engine_call_function",
+                   {{"module", "Physics"}, {"function", "providers"}});
   ASSERT_TRUE(providers.is_array()) << providers.dump();
   for (const auto &provider : providers) {
     EXPECT_TRUE(provider["name"].is_string()) << provider.dump();

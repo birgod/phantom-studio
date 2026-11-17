@@ -2,6 +2,7 @@
 
 #include <PhEngine.hpp>
 #include <ai/PhAiServer.hpp>
+#include <core/PhProviderServer.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhClaudeProvider.hpp"
 
@@ -16,9 +17,10 @@ PhClaudePlugin::~PhClaudePlugin() = default;
 bool PhClaudePlugin::initialize() {
   if (_impl->initialized)
     return false;
-  if (auto *server = PhEngine::getInstance().findSubsystem<PhAiServer>()) {
-    server->registerProvider(std::make_shared<PhClaudeProvider>());
-    server->registerProvider(std::make_shared<PhClaudeCodeProvider>());
+  if (auto *providers =
+          PhEngine::getInstance().findSubsystem<PhProviderServer>()) {
+    providers->add(std::make_shared<PhClaudeProvider>());
+    providers->add(std::make_shared<PhClaudeCodeProvider>());
   }
   _impl->initialized = true;
   return true;
@@ -27,10 +29,6 @@ bool PhClaudePlugin::initialize() {
 void PhClaudePlugin::finalize() {
   if (!_impl->initialized)
     return;
-  if (auto *server = PhEngine::getInstance().findSubsystem<PhAiServer>()) {
-    server->unregisterProvider("claude");
-    server->unregisterProvider("claude-code");
-  }
   _impl->initialized = false;
 }
 

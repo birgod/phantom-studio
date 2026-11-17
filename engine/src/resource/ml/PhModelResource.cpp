@@ -3,7 +3,6 @@
 #include "PhEngine.hpp"
 #include "core/PhLog.hpp"
 #include "ml/PhMlBackend.hpp"
-#include "ml/PhMlServer.hpp"
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
 
@@ -22,8 +21,7 @@ PhModelResource::~PhModelResource() = default;
 const std::string &PhModelResource::path() const { return _impl->path; }
 
 std::unique_ptr<PhMlSession> PhModelResource::openWorkerSession() const {
-  auto *server = PhEngine::getInstance().findSubsystem<PhMlServer>();
-  if (_impl->path.empty() || !server)
+  if (_impl->path.empty())
     return nullptr;
   PhModelDesc desc;
   desc.path = _impl->path;
@@ -32,7 +30,7 @@ std::unique_ptr<PhMlSession> PhModelResource::openWorkerSession() const {
   desc.options["intraOpThreads"] =
       std::to_string(PhThread::backgroundComputeThreads());
   desc.options["allowSpinning"] = "0";
-  return server->createSession(desc);
+  return phCreateMlSession(desc);
 }
 
 bool PhModelResource::loadSource(const std::string &path) {
@@ -101,17 +99,11 @@ void PhModelResource::onLoad() {
   if (_impl->path.empty())
     return;
 
-  auto *server = PhEngine::getInstance().findSubsystem<PhMlServer>();
-  if (!server) {
-    PH_LOG_ERROR("PhModelResource: no PhMlServer");
-    return;
-  }
-
   PhModelDesc desc;
   desc.path = _impl->path;
   desc.backend = _impl->backend;
   desc.device = _impl->device;
-  _impl->session = server->createSession(desc);
+  _impl->session = phCreateMlSession(desc);
   if (!_impl->session) {
     PH_LOG_ERROR("PhModelResource: failed to load model {}", _impl->path);
     return;

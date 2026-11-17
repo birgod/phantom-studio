@@ -1,9 +1,13 @@
 #pragma once
 
+#include "core/PhProvider.hpp"
 #include "math/PhRect.hpp"
+#include "reflection/PhApi.hpp"
 
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class PhImage;
@@ -46,12 +50,18 @@ public:
 };
 
 // Called from any thread, several at once.
-class PhBoxTrackingProvider {
+class PhBoxTrackingProvider : public PhProvider {
 public:
+  static constexpr std::string_view kKind = "boxTracking";
   virtual ~PhBoxTrackingProvider() = default;
 
-  virtual std::string name() const = 0;
   virtual std::vector<PhBoxMethod> methods() const = 0;
+  std::vector<std::string> offeredNames() const override {
+    std::vector<std::string> names;
+    for (const auto &method : methods())
+      names.push_back(method.name);
+    return names;
+  }
   // A step of one of its ways with its model files (as many as the way's
   // `models`). Null with the reason when it cannot be made.
   virtual std::unique_ptr<PhBoxTrackerStep>
@@ -59,3 +69,19 @@ public:
              const std::vector<std::string> &modelFiles,
              std::string &error) = 0;
 };
+
+// The ways of following a box there are, from the providers registered
+// (PhProviderServer). Safe from any thread.
+PH_API std::vector<PhBoxMethod> phBoxMethods();
+PH_API std::optional<PhBoxMethod> phFindBoxMethod(const std::string &name);
+PH_API std::vector<std::string> phBoxMethodNames();
+// The first way that needs no model; empty when there is none.
+PH_API std::string phDefaultBoxMethod();
+// A tracker of the way of this name, held as long as the caller likes: when
+// the provider goes the tracker inside is destroyed and this answers that it
+// is gone. Null with the reason when there is no such way or it cannot be
+// made.
+PH_API std::unique_ptr<PhBoxTrackerStep>
+phCreateBoxTracker(const std::string &method,
+                   const std::vector<std::string> &modelFiles,
+                   std::string &error);

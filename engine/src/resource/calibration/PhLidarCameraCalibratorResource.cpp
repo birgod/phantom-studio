@@ -1,7 +1,7 @@
 #include "resource/calibration/PhLidarCameraCalibratorResource.hpp"
 
 #include "PhEngine.hpp"
-#include "calibration/PhCalibrationServer.hpp"
+#include "calibration/PhCalibrationProvider.hpp"
 #include "calibration/PhCalibrationSolve.hpp"
 #include "core/PhPointCloud.hpp"
 #include "device/range/PhRange.hpp"
@@ -204,8 +204,7 @@ void PhLidarCameraCalibratorResource::clearViews() {
 }
 
 bool PhLidarCameraCalibratorResource::solve() {
-  auto *server = PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
-  if (!server || !server->hasProvider()) {
+  if (!phCalibrationAvailable()) {
     say(PhDiagnostic::error(
         "Nothing here can solve: enable the OpenCV plugin."));
     return false;
@@ -242,7 +241,7 @@ bool PhLidarCameraCalibratorResource::solve() {
       seen.imagePoints.emplace_back(view.board.pixels[2 * i],
                                     view.board.pixels[2 * i + 1]);
     }
-    const PhPoseSolution pose = server->solvePose(lens, seen);
+    const PhPoseSolution pose = phSolvePose(lens, seen);
     if (!pose.solved)
       continue;
     inCamera.push_back(phBoardPlane(pose.opticalFromObject));

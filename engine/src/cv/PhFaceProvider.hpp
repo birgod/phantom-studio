@@ -1,9 +1,13 @@
 #pragma once
 
+#include "core/PhProvider.hpp"
 #include "device/sensor/PhFaces.hpp"
+#include "reflection/PhApi.hpp"
 
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class PhImage;
@@ -64,12 +68,18 @@ public:
 };
 
 // Called from any thread, several at once.
-class PhFaceProvider {
+class PhFaceProvider : public PhProvider {
 public:
+  static constexpr std::string_view kKind = "face";
   virtual ~PhFaceProvider() = default;
 
-  virtual std::string name() const = 0;
   virtual std::vector<PhFaceMethod> methods() const = 0;
+  std::vector<std::string> offeredNames() const override {
+    std::vector<std::string> names;
+    for (const auto &method : methods())
+      names.push_back(method.name);
+    return names;
+  }
   // A step of one of its methods with the model in `modelFile` (empty for a
   // way with none). Null with the reason when it cannot be made (the file is
   // not that kind of model).
@@ -77,3 +87,16 @@ public:
   createStep(const std::string &method, const std::string &modelFile,
              const PhFaceStepOptions &options, std::string &error) = 0;
 };
+
+// The ways of finding faces there are, from the providers registered
+// (PhProviderServer). Safe from any thread.
+PH_API std::vector<PhFaceMethod> phFaceMethods(PhFaceStage stage);
+PH_API std::optional<PhFaceMethod> phFindFaceMethod(const std::string &name);
+PH_API std::vector<std::string> phFaceMethodNames(PhFaceStage stage);
+// A step of the way of this name, held as long as the caller likes: when its
+// provider goes (its plugin unloading) the step inside is destroyed, and this
+// answers that it is gone. Null with the reason when there is no such way or
+// it cannot be made.
+PH_API std::unique_ptr<PhFaceStep>
+phCreateFaceStep(const std::string &method, const std::string &modelFile,
+                 const PhFaceStepOptions &options, std::string &error);

@@ -1,7 +1,7 @@
 #include "resource/calibration/PhProjectorCalibratorResource.hpp"
 
 #include "PhEngine.hpp"
-#include "calibration/PhCalibrationServer.hpp"
+#include "calibration/PhCalibrationProvider.hpp"
 #include "calibration/PhCalibrationSolve.hpp"
 #include "calibration/PhTwoView.hpp"
 #include "core/PhImage.hpp"
@@ -22,10 +22,6 @@ namespace {
 constexpr size_t kFewestViews = 4;
 // Far more than a solver needs from a view, and each is saved with the project.
 constexpr size_t kMostScannedPoints = 1500;
-
-PhCalibrationServer *calibrationServer() {
-  return PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
-}
 
 } // namespace
 
@@ -194,7 +190,6 @@ bool PhProjectorCalibratorResource::capture() {
 }
 
 bool PhProjectorCalibratorResource::scanView() {
-  auto *server = calibrationServer();
   PhRef<PhStructuredLightResource> scanner;
   bool hasPrinted;
   {
@@ -202,7 +197,7 @@ bool PhProjectorCalibratorResource::scanView() {
     scanner = _impl->scanner;
     hasPrinted = _impl->printed.get() != nullptr;
   }
-  if (!server || !server->hasProvider()) {
+  if (!phCalibrationAvailable()) {
     say(PhDiagnostic::error(
         "Nothing here can find a board: enable the OpenCV plugin."));
     return false;
@@ -226,10 +221,9 @@ bool PhProjectorCalibratorResource::scanView() {
         least = _impl->minCorners;
       }
       const auto white = scanning->getWhiteFrame();
-      auto *server = calibrationServer();
       PhBoardDetection found;
-      if (white && server) {
-        found = server->detectBoard(*white, printed);
+      if (white) {
+        found = phDetectBoard(*white, printed);
         found.width = white->width();
         found.height = white->height();
       }
@@ -348,8 +342,7 @@ std::vector<double> PhProjectorCalibratorResource::getViewErrors() const {
 }
 
 bool PhProjectorCalibratorResource::solve() {
-  auto *server = calibrationServer();
-  if (!server || !server->hasProvider()) {
+  if (!phCalibrationAvailable()) {
     say(PhDiagnostic::error(
         "Nothing here can solve: enable the OpenCV plugin."));
     return false;
@@ -430,7 +423,7 @@ bool PhProjectorCalibratorResource::solve() {
       seen.imagePoints.emplace_back(view.printed.pixels[2 * i],
                                     view.printed.pixels[2 * i + 1]);
     }
-    const PhPoseSolution pose = server->solvePose(camera, seen);
+    const PhPoseSolution pose = phSolvePose(camera, seen);
     if (!pose.solved)
       continue;
     PhCalibrationView onSurface;
@@ -479,14 +472,14 @@ bool PhProjectorCalibratorResource::solve() {
   // solved together, the shift came out 60 pixels wrong from eight views.
   options.zeroTangent = true;
   const PhIntrinsicsSolution lens =
-      server->solveIntrinsics(thrown, width, height, options);
+      phSolveIntrinsics(thrown, width, height, options);
   if (!lens.solved) {
     say(PhDiagnostic::error("Could not solve: " + lens.error));
     return false;
   }
   std::vector<PhMatrix4f> relations;
   for (size_t v = 0; v < thrown.size(); ++v) {
-    const PhPoseSolution pose = server->solvePose(lens.intrinsics, thrown[v]);
+    const PhPoseSolution pose = phSolvePose(lens.intrinsics, thrown[v]);
     if (pose.solved)
       relations.emplace_back(pose.opticalFromObject.toEigen() *
                              opticalFromSurface[v].inverse().toEigen());

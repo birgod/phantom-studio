@@ -1,7 +1,7 @@
 #include "PhBox2dPlugin.hpp"
 
 #include <PhEngine.hpp>
-#include <physics/PhPhysicsServer.hpp>
+#include <core/PhProviderServer.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhBox2dWorld.hpp"
 
@@ -17,8 +17,9 @@ bool PhBox2dPlugin::initialize() {
   if (_impl->initialized)
     return false;
   phBox2dRouteMessages();
-  if (auto *server = PhEngine::getInstance().findSubsystem<PhPhysicsServer>())
-    server->register2dProvider(std::make_shared<PhBox2dProvider>());
+  if (auto *providers =
+          PhEngine::getInstance().findSubsystem<PhProviderServer>())
+    providers->add(std::make_shared<PhBox2dProvider>());
   _impl->initialized = true;
   return true;
 }
@@ -28,8 +29,6 @@ bool PhBox2dPlugin::initialize() {
 void PhBox2dPlugin::finalize() {
   if (!_impl->initialized)
     return;
-  if (auto *server = PhEngine::getInstance().findSubsystem<PhPhysicsServer>())
-    server->unregister2dProvider(PhBox2dProvider::kName);
   _impl->initialized = false;
 }
 

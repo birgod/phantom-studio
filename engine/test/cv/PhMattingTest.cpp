@@ -6,12 +6,12 @@
 #include "core/PhTensor.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "ml/PhMlBackend.hpp"
-#include "ml/PhMlServer.hpp"
 #include "resource/cv/PhMattingResource.hpp"
 #include "resource/media/PhMovieResource.hpp"
 #include "resource/ml/PhModelResource.hpp"
 #include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/nodes/cv/PhMattingNode.hpp"
+#include "PhTestProviders.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -422,22 +422,18 @@ protected:
   void SetUp() override {
     if (!_ready)
       GTEST_SKIP() << "engine init failed";
-    ml = PhEngine::getInstance().findSubsystem<PhMlServer>();
-    ASSERT_NE(ml, nullptr);
     backend = std::make_shared<FakeBackend>();
-    ml->registerBackend(backend);
+    providers = std::make_unique<PhTestProviders>();
+    providers->add(backend);
   }
-  void TearDown() override {
-    if (_ready && ml)
-      ml->unregisterBackend("fakematting");
-  }
+  void TearDown() override { providers.reset(); }
   std::shared_ptr<PhModelResource> model(const char *file) {
     auto resource = std::make_shared<PhModelResource>();
     resource->loadSource(file);
     return resource;
   }
 
-  PhMlServer *ml = nullptr;
+  std::unique_ptr<PhTestProviders> providers;
   std::shared_ptr<FakeBackend> backend;
 };
 
@@ -540,8 +536,6 @@ TEST(PhMattingModels, TheModelsMatteAsTheReferenceDid) {
   if (models.empty() || imagePath.empty() || reference.empty())
     GTEST_SKIP() << "PHANTOM_MATTING_* are not set";
   ASSERT_TRUE(PhEngine::getInstance().initialize());
-  PhMlServer *ml = PhEngine::getInstance().findSubsystem<PhMlServer>();
-  ASSERT_NE(ml, nullptr);
   PhImage picture(imagePath.string().c_str());
   ASSERT_TRUE(picture.isValid());
 
@@ -554,7 +548,7 @@ TEST(PhMattingModels, TheModelsMatteAsTheReferenceDid) {
     ++tried;
     PhModelDesc desc;
     desc.path = file.string();
-    auto session = ml->createSession(desc);
+    auto session = phCreateMlSession(desc);
     ASSERT_TRUE(session) << "no ML backend reads .onnx (PH_ENABLE_ONNXRUNTIME)";
     PhMatting matting(std::move(session));
     ASSERT_TRUE(matting.model().valid())

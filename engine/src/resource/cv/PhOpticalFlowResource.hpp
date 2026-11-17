@@ -38,7 +38,7 @@ public:
   std::string sourceChoices() const;
   std::string sensorChoices() const;
 
-  // A dense way's name (PhOpticalFlowServer); empty, the first needing no
+  // A dense way's name (phFlowMethods); empty, the first needing no
   // model.
   std::string getMethod() const;
   void setMethod(const std::string &method);

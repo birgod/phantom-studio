@@ -1,11 +1,13 @@
 #pragma once
 
+#include "core/PhProvider.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // 2D rigid bodies, as a 2D scene describes them to a backend and reads them
@@ -203,10 +205,10 @@ public:
                                     uint32_t mask) = 0;
 };
 
-class PH_API PhPhysics2dProvider {
+class PH_API PhPhysics2dProvider : public PhProvider {
 public:
+  static constexpr std::string_view kKind = "physics2d";
   virtual ~PhPhysics2dProvider() = default;
-  virtual std::string name() const = 0;
   virtual std::unique_ptr<PhPhysics2dWorld>
   createWorld(const PhPhysics2dWorldDesc &desc) = 0;
 };

@@ -6,8 +6,9 @@
 #include <memory>
 
 // PhantomONNXRuntime: registers the ONNX Runtime backend (name "onnx") with
-// PhMlServer so graph inference nodes and model resources can run .onnx models.
-// The onnxruntime SDK is confined to this plugin (no vendor dep in Core).
+// PhProviderServer so graph inference nodes and model resources can run .onnx
+// models. The onnxruntime SDK is confined to this plugin (no vendor dep in
+// Core).
 class PhOnnxRuntimePlugin : public PhPlugin, public PhObject {
 private:
   struct Impl;

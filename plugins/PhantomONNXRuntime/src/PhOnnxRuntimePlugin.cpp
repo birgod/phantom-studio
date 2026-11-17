@@ -2,7 +2,7 @@
 
 #include <PhEngine.hpp>
 #include <core/PhLog.hpp>
-#include <ml/PhMlServer.hpp>
+#include <core/PhProviderServer.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhOnnxBackend.hpp"
 
@@ -29,8 +29,9 @@ bool PhOnnxRuntimePlugin::initialize() {
     _impl->initialized = true;
     return true;
   }
-  if (auto *server = PhEngine::getInstance().findSubsystem<PhMlServer>())
-    server->registerBackend(std::make_shared<PhOnnxBackend>());
+  if (auto *providers =
+          PhEngine::getInstance().findSubsystem<PhProviderServer>())
+    providers->add(std::make_shared<PhOnnxBackend>());
   _impl->initialized = true;
   return true;
 }
@@ -38,8 +39,6 @@ bool PhOnnxRuntimePlugin::initialize() {
 void PhOnnxRuntimePlugin::finalize() {
   if (!_impl->initialized)
     return;
-  if (auto *server = PhEngine::getInstance().findSubsystem<PhMlServer>())
-    server->unregisterBackend("onnx");
   _impl->initialized = false;
 }
 

@@ -2,7 +2,7 @@
 
 #include <ml/PhMlBackend.hpp>
 
-// LibTorch backend (name "torch"), registered with PhMlServer. Loads
+// LibTorch backend (name "torch"), registered with PhProviderServer. Loads
 // TorchScript models (.pt / .torchscript) into resident PhTorchSession
 // instances. The CPU is always there; Cuda needs a CUDA or ROCm libtorch
 // (PH_TORCH_DEVICE) and a GPU it can use, Metal the macOS build's MPS. Training

@@ -12,8 +12,8 @@
 #include <vector>
 
 // Faces seen by a camera, as a device: the ways of finding them that plugins
-// bring (PhFaceServer) run on the camera's picture, and what is found comes out
-// as sensors --
+// bring (phFaceMethods) run on the camera's picture, and what is found comes
+// out as sensors --
 //   Faces        every face: where, its points, its id, who it is
 //   Expressions  the largest face's ARKit blend shapes (from 68 points), for an
 //                Expressions component on a figure
@@ -44,7 +44,7 @@ public:
   void setSensor(const std::string &name);
   std::string getSensorListStr() const;
 
-  // The ways (PhFaceServer names) and their models.
+  // The ways (phFaceMethods names) and their models.
   const std::string &getDetector() const;
   void setDetector(const std::string &method);
   PhRef<PhResource> getDetectorModel() const;

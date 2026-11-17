@@ -10,6 +10,7 @@
 #include "PhLlamaModelNodes.hpp"
 #include "PhLlamaModelResource.hpp"
 #include "PhLlamaProvider.hpp"
+#include "PhTestProviders.hpp"
 
 #include <cstdlib>
 
@@ -215,8 +216,8 @@ TEST(PhLlamaModelNode, NamesItsModelAsAnAsset) {
   if (!engine.findSubsystem<PhAiServer>())
     engine.registerSubsystem(std::make_unique<PhAiServer>());
   auto *server = engine.findSubsystem<PhAiServer>();
-  if (!server->hasProvider("llama"))
-    server->registerProvider(std::make_shared<PhLlamaProvider>());
+  if (!PhTestProviders::server().find<PhAiProvider>("llama"))
+    PhTestProviders::server().add(std::make_shared<PhLlamaProvider>());
   auto *resources = engine.findSubsystem<PhResourceServer>();
   auto asset = std::static_pointer_cast<PhLlamaModelResource>(
       resources->createInternal("llama-node-asset", [] {

@@ -1,7 +1,8 @@
 #include "ai/PhAiServer.hpp"
 
+#include "PhEngine.hpp"
 #include "ai/PhAiProvider.hpp"
-#include "core/PhProvided.hpp"
+#include "core/PhProviderServer.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
@@ -9,11 +10,17 @@
 #include <thread>
 #include <unordered_map>
 
+namespace {
+
+PhProviderServer *providerServer() {
+  return PhEngine::getInstance().findSubsystem<PhProviderServer>();
+}
+
+} // namespace
+
 struct PhAiServer::Impl {
-  std::unordered_map<std::string, std::shared_ptr<PhAiProvider>> providers;
-  std::vector<std::string> providerOrder;
-  std::string defaultProvider;
   bool initialized = false;
+  size_t removedCallback = 0;
 
   // What a provider was asked off the calling thread -- its models, a model's
   // voices -- and what it answered.
@@ -99,6 +106,12 @@ bool PhAiServer::initialize() {
   if (_impl->initialized)
     return false;
   _impl->initialized = true;
+  // A provider going (its plugin unloading) stops being asked first: the
+  // question runs its code.
+  if (auto *providers = providerServer())
+    _impl->removedCallback = providers->addRemovedCallback(
+        PhAiProvider::kKind,
+        [this](const std::string &name) { _impl->stopAsking(name); });
   return true;
 }
 
@@ -115,62 +128,32 @@ void PhAiServer::finalize() {
   }
   for (const auto &name : asked)
     _impl->stopAsking(name);
-  _impl->providers.clear();
-  _impl->providerOrder.clear();
-  _impl->defaultProvider.clear();
+  if (auto *providers = providerServer())
+    providers->removeRemovedCallback(_impl->removedCallback);
+  _impl->removedCallback = 0;
   _impl->initialized = false;
-}
-
-void PhAiServer::registerProvider(
-    const std::shared_ptr<PhAiProvider> &provider) {
-  if (!provider)
-    return;
-  const std::string name = provider->name();
-  if (name.empty() || _impl->providers.contains(name))
-    return;
-  _impl->providers[name] = provider;
-  _impl->providerOrder.push_back(name);
-  PhProvided::note("ai", name);
-  if (_impl->defaultProvider.empty())
-    _impl->defaultProvider = name;
-}
-
-void PhAiServer::unregisterProvider(const std::string &name) {
-  _impl->stopAsking(name);
-  _impl->providers.erase(name);
-  std::erase(_impl->providerOrder, name);
-  if (_impl->defaultProvider == name)
-    _impl->defaultProvider =
-        _impl->providerOrder.empty() ? std::string() : _impl->providerOrder[0];
-}
-
-bool PhAiServer::hasProvider(const std::string &name) const {
-  return _impl->providers.contains(name);
 }
 
 std::shared_ptr<PhAiProvider>
 PhAiServer::getProvider(const std::string &name) const {
-  auto it = _impl->providers.find(name);
-  return it == _impl->providers.end() ? nullptr : it->second;
+  auto *providers = providerServer();
+  return providers ? providers->find<PhAiProvider>(name) : nullptr;
 }
 
 std::vector<std::string> PhAiServer::getProviderNames() const {
-  std::vector<std::string> names;
-  names.reserve(_impl->providers.size());
-  for (const auto &name : _impl->providerOrder)
-    if (_impl->providers.contains(name))
-      names.push_back(name);
-  return names;
+  auto *providers = providerServer();
+  return providers ? providers->getNames(std::string(PhAiProvider::kKind))
+                   : std::vector<std::string>{};
 }
 
 std::vector<std::string>
 PhAiServer::knownModelNames(const std::string &name,
                             std::function<void()> whenKnown) const {
-  auto it = _impl->providers.find(name);
-  if (it == _impl->providers.end())
+  const auto provider = getProvider(name);
+  if (!provider)
     return {};
-  if (it->second->modelsAreLocal())
-    return it->second->modelNames();
+  if (provider->modelsAreLocal())
+    return provider->modelNames();
   std::lock_guard lock(_impl->questionsMutex);
   const std::string key = "models\n" + name;
   if (auto known = _impl->questions.find(key);
@@ -178,7 +161,7 @@ PhAiServer::knownModelNames(const std::string &name,
     return known->second.names;
   _impl->ask(
       key, name,
-      [provider = it->second](Impl::Question &answer) {
+      [provider](Impl::Question &answer) {
         answer.names = provider->modelNames();
       },
       std::move(whenKnown));
@@ -189,18 +172,16 @@ void PhAiServer::forgetModelNames(const std::string &name) {
   _impl->stopAsking(name);
 }
 
-void PhAiServer::setDefaultProvider(const std::string &name) {
-  if (_impl->providers.contains(name))
-    _impl->defaultProvider = name;
-}
-
 std::shared_ptr<PhAiProvider>
 PhAiServer::getDefaultProvider(PhAiNeed need) const {
-  if (auto chosen = getProvider(_impl->defaultProvider);
+  auto *providers = providerServer();
+  if (!providers)
+    return nullptr;
+  if (auto chosen = providers->choose<PhAiProvider>({});
       chosen && chosen->can(need))
     return chosen;
-  for (const auto &name : _impl->providerOrder)
-    if (auto provider = getProvider(name); provider && provider->can(need))
+  for (const auto &provider : providers->all<PhAiProvider>())
+    if (provider->can(need))
       return provider;
   return nullptr;
 }
@@ -214,12 +195,9 @@ PH_REGISTRATION {
   PhType<PhAiServer>("AiServer")
       .module("AI")
       .base_class<PhSubsystem>()
-      .method("hasProvider", &PhAiServer::hasProvider)
-      .params({"name"})
       .method("getProviderNames", &PhAiServer::getProviderNames)
-      .method("unregisterProvider", &PhAiServer::unregisterProvider)
-      .params({"name"})
-      .meta(PhMeta::Internal, true)
-      .method("setDefaultProvider", &PhAiServer::setDefaultProvider)
-      .params({"name"});
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "The AI providers there are (ProviderServer kind \"ai\"); "
+            "ProviderServer.setDefault(\"ai\", name) picks the default.");
 }

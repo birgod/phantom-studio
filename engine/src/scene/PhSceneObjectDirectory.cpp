@@ -2,7 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "core/PhObject.hpp"
-#include "physics/PhPhysicsServer.hpp"
+#include "physics/PhPhysicsProvider.hpp"
 #include "reflection/PhContainerInfo.hpp"
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhReflection.hpp"
@@ -150,13 +150,7 @@ physicsCapabilitiesFor(const PhObject &object) {
     world = worlds.front();
   }
 
-  auto *server = PhEngine::getInstance().findSubsystem<PhPhysicsServer>();
-  if (!server)
-    return std::nullopt;
-  const std::string requested = world->getProviderName();
-  PhPhysicsProvider *provider = requested.empty()
-                                    ? server->getDefaultProvider()
-                                    : server->getProvider(requested);
+  const auto provider = phPhysicsProvider(world->getProviderName());
   if (!provider)
     return std::nullopt;
   return provider->capabilities();

@@ -1,7 +1,7 @@
 #include "PhLightGbmPlugin.hpp"
 
 #include <PhEngine.hpp>
-#include <ml/PhMlServer.hpp>
+#include <core/PhProviderServer.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhLightGbmBackend.hpp"
 
@@ -16,8 +16,9 @@ PhLightGbmPlugin::~PhLightGbmPlugin() = default;
 bool PhLightGbmPlugin::initialize() {
   if (_impl->initialized)
     return false;
-  if (auto *server = PhEngine::getInstance().findSubsystem<PhMlServer>())
-    server->registerBackend(std::make_shared<PhLightGbmBackend>());
+  if (auto *providers =
+          PhEngine::getInstance().findSubsystem<PhProviderServer>())
+    providers->add(std::make_shared<PhLightGbmBackend>());
   _impl->initialized = true;
   return true;
 }
@@ -25,8 +26,6 @@ bool PhLightGbmPlugin::initialize() {
 void PhLightGbmPlugin::finalize() {
   if (!_impl->initialized)
     return;
-  if (auto *server = PhEngine::getInstance().findSubsystem<PhMlServer>())
-    server->unregisterBackend("lightgbm");
   _impl->initialized = false;
 }
 

@@ -6,6 +6,7 @@
 #include "codec/PhCodecs.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhProvided.hpp"
+#include "core/PhProviderServer.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 #include "plugin/PhPlugin.hpp"
@@ -263,9 +264,13 @@ struct PhPluginServer::Impl {
       return;
     plugin.initialized = false;
     stopWorkers(plugin);
-    // The subsystems it registered from initialize() go first, last made first:
-    // they are its code, and its finalize() may take down what they use.
-    PhEngine::getInstance().removeSubsystemsOf(plugin.info.id);
+    // The subsystems and providers it registered from initialize() go first,
+    // last made first: they are its code, and its finalize() may take down
+    // what they use.
+    auto &engine = PhEngine::getInstance();
+    engine.removeSubsystemsOf(plugin.info.id);
+    if (auto *providers = engine.findSubsystem<PhProviderServer>())
+      providers->removeAllOf(plugin.info.id);
     if (plugin.instance)
       plugin.instance->finalize();
     if (plugin.info.state == PhPluginState::Active)

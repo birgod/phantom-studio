@@ -1,7 +1,7 @@
 #include "resource/device/PhCameraRigResource.hpp"
 
 #include "PhEngine.hpp"
-#include "calibration/PhCalibrationServer.hpp"
+#include "calibration/PhCalibrationProvider.hpp"
 #include "calibration/PhCameraRig.hpp"
 #include "core/PhFrameStamp.hpp"
 #include "core/PhImage.hpp"
@@ -37,10 +37,6 @@ constexpr int kFloatsPerMatch = 6;
 
 double secondsSince(Clock::time_point start) {
   return std::chrono::duration<double>(Clock::now() - start).count();
-}
-
-PhCalibrationServer *calibrationServer() {
-  return PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
 }
 
 } // namespace
@@ -125,8 +121,7 @@ struct PhCameraRigResource::Impl {
       say(PhDiagnostic::info("A rig needs at least two cameras."));
       return false;
     }
-    auto *server = calibrationServer();
-    if (!server || !server->hasProvider()) {
+    if (!phCalibrationAvailable()) {
       say(PhDiagnostic::error(
           "Nothing here can compare pictures: this needs a calibration plugin "
           "(PhantomOpenCV)."));
@@ -158,7 +153,7 @@ struct PhCameraRigResource::Impl {
     if (byBoard) {
       std::vector<PhBoardDetection> seen;
       for (const auto &picture : pictures)
-        seen.push_back(server->detectBoard(*picture, asked));
+        seen.push_back(phDetectBoard(*picture, asked));
       for (size_t a = 0; a < seen.size(); ++a)
         for (size_t b = a + 1; b < seen.size(); ++b) {
           std::vector<PhVector2f> inA, inB;
@@ -175,7 +170,7 @@ struct PhCameraRigResource::Impl {
           }
         }
     } else {
-      for (const PhPictureMatches &match : server->matchPictures(pictures)) {
+      for (const PhPictureMatches &match : phMatchPictures(pictures)) {
         ++overlaps;
         keepMatches(match.a, match.b, match.inA, match.inB, added);
       }

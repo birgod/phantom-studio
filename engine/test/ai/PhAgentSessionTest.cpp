@@ -13,6 +13,7 @@
 #include "command/PhCommandServer.hpp"
 #include "core/PhByteArray.hpp"
 #include "core/PhImage.hpp"
+#include "PhTestProviders.hpp"
 
 #include <cstring>
 #include <filesystem>
@@ -78,12 +79,13 @@ public:
 };
 
 struct Fixture {
+  PhTestProviders providers;
   PhAiServer ai;
   PhMcpServer mcp;
   std::shared_ptr<EchoProvider> provider = std::make_shared<EchoProvider>();
 
   Fixture() {
-    ai.registerProvider(provider);
+    providers.add(provider);
     mcp.catalog().add(
         {"mock_edit", "", nlohmann::json{{"type", "object"}},
          [](const nlohmann::json &) { return nlohmann::json{{"ok", true}}; }});
@@ -242,7 +244,7 @@ TEST(PhAgentSession, SwitchingProviderSaysTheContextIsGone) {
   Fixture f;
   auto other = std::make_shared<EchoProvider>();
   other->providerName = "other";
-  f.ai.registerProvider(other);
+  f.providers.add(other);
 
   auto session = f.session();
   session->send("hello", nullptr, nullptr);
@@ -300,7 +302,7 @@ TEST(PhAgentSession, RunsTheAgentTheProviderCreates) {
 
   Fixture f;
   auto provider = std::make_shared<AgentProvider>();
-  f.ai.registerProvider(provider);
+  f.providers.add(provider);
   auto session = f.session();
   session->setProvider("own");
   session->setModel("big");
@@ -496,10 +498,11 @@ TEST(PhAgentSession, SendsTheFileWhenTheProviderReadsThem) {
       return EchoProvider::complete(request);
     }
   };
+  PhTestProviders providers;
   PhAiServer ai;
   PhMcpServer mcp;
   auto provider = std::make_shared<ReadsDocuments>();
-  ai.registerProvider(provider);
+  providers.add(provider);
 
   PhAgentSession session;
   session.setServers(&ai, &mcp);
@@ -560,10 +563,11 @@ TEST(PhAgentSession, OneTurnIsOneUndoStep) {
   ASSERT_NE(commands, nullptr);
   commands->clear();
 
+  PhTestProviders providers;
   PhAiServer ai;
   PhMcpServer mcp;
   auto provider = std::make_shared<EditsTwiceProvider>();
-  ai.registerProvider(provider);
+  providers.add(provider);
   int edits = 0;
   mcp.catalog().add({"mock_edit", "", nlohmann::json{{"type", "object"}},
                      [&](const nlohmann::json &) {

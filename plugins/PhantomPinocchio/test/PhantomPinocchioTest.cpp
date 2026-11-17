@@ -1,6 +1,7 @@
 #include <PhEngine.hpp>
-#include <kinematics/PhKinematicsServer.hpp>
+#include <kinematics/PhKinematicsProvider.hpp>
 #include "PhPinocchioKinematics.hpp"
+#include "PhTestProviders.hpp"
 
 #include <numbers>
 #include <random>
@@ -131,26 +132,26 @@ TEST(PhantomPinocchio, BallsSlidesAndTheirLimits) {
 // Registered with the server, it is chosen by name; unregistered (the plugin
 // unloading), a solver it handed out is destroyed and answers with the seed.
 TEST(PhantomPinocchio, ItsSolversGoWithIt) {
-  PhKinematicsServer server;
-  server.initialize();
-  server.registerProvider(phCreatePinocchioKinematicsProvider());
-  const auto names = server.getProviderNames();
+  PhTestProviders providers;
+  providers.add(phCreateDlsKinematicsProvider());
+  providers.add(phCreatePinocchioKinematicsProvider());
+  const auto names = PhTestProviders::server().getNames(
+      std::string(PhKinematicsProvider::kKind));
   ASSERT_EQ(names.size(), 2u);
   EXPECT_EQ(names[1], "pinocchio");
   const PhKinematicModel model = sixAxis();
-  auto solver = server.createSolver(model, "pinocchio");
+  auto solver = phCreateKinematicsSolver(model, "pinocchio");
   ASSERT_TRUE(solver);
   PhIkRequest request;
   request.targets.push_back(
       {7, model.forward({0.2, 0.3, -0.4, 0, 0.5, 0})[7].position});
   EXPECT_TRUE(solver->solve(request).reached);
 
-  server.unregisterProvider("pinocchio");
+  providers.remove<PhKinematicsProvider>("pinocchio");
   request.seed = {0.1, 0.2};
   const PhIkResult gone = solver->solve(request);
   EXPECT_FALSE(gone.reached);
   ASSERT_EQ(gone.coordinates.size(), 6u);
   EXPECT_DOUBLE_EQ(gone.coordinates[0], 0.1);
   EXPECT_DOUBLE_EQ(gone.coordinates[5], 0.0);
-  server.finalize();
 }

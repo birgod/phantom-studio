@@ -7,7 +7,7 @@
 #include "core/PhImagePainter.hpp"
 #include "core/PhTensor.hpp"
 #include "cv/PhBoxTracking.hpp"
-#include "cv/PhBoxTrackingServer.hpp"
+#include "cv/PhBoxTrackingProvider.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/PhResource.hpp"
 #include "resource/cv/PhOpticalFlowResource.hpp"
@@ -19,15 +19,8 @@
 
 namespace {
 
-PhBoxTrackingServer *boxServer() {
-  return PhEngine::getInstance().findSubsystem<PhBoxTrackingServer>();
-}
-
 std::optional<PhBoxMethod> methodOf(const std::string &name) {
-  auto *server = boxServer();
-  if (!server)
-    return std::nullopt;
-  return server->findMethod(name.empty() ? server->defaultMethod() : name);
+  return phFindBoxMethod(name.empty() ? phDefaultBoxMethod() : name);
 }
 
 // What a step is made of: another of these is another step.
@@ -164,13 +157,11 @@ bool PhTrackBoxNode::methodScores() const {
 }
 
 std::string PhTrackBoxNode::methodChoices() const {
-  auto *server = boxServer();
-  const std::string fallback = server ? server->defaultMethod() : "";
+  const std::string fallback = phDefaultBoxMethod();
   std::string choices =
       "\tDefault" + (fallback.empty() ? std::string() : " (" + fallback + ")");
-  if (server)
-    for (const std::string &name : server->getMethodNames())
-      choices += "\n" + name + "\t" + name;
+  for (const std::string &name : phBoxMethodNames())
+    choices += "\n" + name + "\t" + name;
   return choices;
 }
 
@@ -227,9 +218,8 @@ bool PhTrackBoxNode::prepareJob() {
   if (_impl->jobStop)
     _impl->following = false;
 
-  auto *server = boxServer();
   _impl->jobKey.method =
-      _impl->method.empty() && server ? server->defaultMethod() : _impl->method;
+      _impl->method.empty() ? phDefaultBoxMethod() : _impl->method;
   _impl->jobKey.modelFiles = {
       PhOpticalFlowResource::modelFileOf(_impl->model.get()),
       PhOpticalFlowResource::modelFileOf(_impl->secondModel.get()),
@@ -252,10 +242,9 @@ void PhTrackBoxNode::runJob() {
     if (_impl->jobKey.method.empty())
       _impl->error = "No way of following a box needs no model: enable the "
                      "OpenCV plugin.";
-    else if (auto *server = boxServer())
-      if (auto step = server->createStep(
-              _impl->jobKey.method, _impl->jobKey.modelFiles, _impl->error))
-        _impl->follower = std::make_unique<PhBoxFollower>(std::move(step));
+    else if (auto step = phCreateBoxTracker(
+                 _impl->jobKey.method, _impl->jobKey.modelFiles, _impl->error))
+      _impl->follower = std::make_unique<PhBoxFollower>(std::move(step));
     if (!_impl->follower)
       _impl->made.reset();
   }

@@ -4,7 +4,7 @@
 #include "core/PhHash.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhRef.hpp"
-#include "physics/PhPhysicsServer.hpp"
+#include "physics/PhPhysicsProvider.hpp"
 #include "scene/2d/PhNode2d.hpp"
 #include "scene/2d/PhScene2d.hpp"
 #include "scene/2d/components/PhColliderComponent2d.hpp"
@@ -306,11 +306,8 @@ struct PhPhysics2dBridge::Impl {
         desc.gravity = g.settings->getGravity();
         desc.subSteps = g.settings->getSubSteps();
       }
-      auto *server = PhEngine::getInstance().findSubsystem<PhPhysicsServer>();
-      world = server ? server->create2dWorld(
-                           g.settings ? g.settings->getProviderName() : "",
-                           desc, &provider)
-                     : nullptr;
+      world = phCreate2dWorld(g.settings ? g.settings->getProviderName() : "",
+                              desc, &provider);
       if (!world) {
         if (!tried)
           PH_LOG_WARN("2D physics: no backend is registered (turn on "

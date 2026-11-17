@@ -3,7 +3,6 @@
 #include "PhEngine.hpp"
 #include "core/PhTensor.hpp"
 #include "ml/PhMlBackend.hpp"
-#include "ml/PhMlServer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/graph/PhGraphPort.hpp"
 
@@ -118,14 +117,9 @@ void PhTrainNode::runJob() {
   _impl->resultError.clear();
   _impl->resultMetric = 0.0;
 
-  auto *server = PhEngine::getInstance().findSubsystem<PhMlServer>();
-  if (!server) {
-    _impl->resultError = "ML server unavailable";
-    return;
-  }
-  PhMlBackend *backend = _impl->jobBackend.empty()
-                             ? server->getDefaultBackend()
-                             : server->getBackend(_impl->jobBackend);
+  const auto backend = _impl->jobBackend.empty()
+                           ? phDefaultMlBackend()
+                           : phMlBackend(_impl->jobBackend);
   if (!backend) {
     _impl->resultError = "ML backend not found: " +
                          (_impl->jobBackend.empty() ? std::string("<default>")

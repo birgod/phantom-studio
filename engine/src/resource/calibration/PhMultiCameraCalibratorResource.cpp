@@ -1,7 +1,7 @@
 #include "resource/calibration/PhMultiCameraCalibratorResource.hpp"
 
 #include "PhEngine.hpp"
-#include "calibration/PhCalibrationServer.hpp"
+#include "calibration/PhCalibrationProvider.hpp"
 #include "calibration/PhCalibrationSolve.hpp"
 #include "core/PhImage.hpp"
 #include "device/sensor/PhCameraCapture.hpp"
@@ -28,10 +28,6 @@ constexpr double kLongestWaitForPictures = 5.0;
 constexpr int kTileWidth = 320;
 constexpr double kBetweenLooks = 0.3; // seconds between finding the board
 constexpr int kEdge = 4;              // pixels of each tile's coloured edge
-
-PhCalibrationServer *calibrationServer() {
-  return PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
-}
 
 std::string listOf(const std::vector<size_t> &numbers) {
   std::string out;
@@ -158,8 +154,7 @@ struct PhMultiCameraCalibratorResource::Impl {
       say(PhDiagnostic::info("Choose two cameras at least."));
       return false;
     }
-    auto *server = calibrationServer();
-    if (!server || !server->hasProvider()) {
+    if (!phCalibrationAvailable()) {
       say(PhDiagnostic::error(
           "Nothing here can find a board: this needs a calibration plugin "
           "(PhantomOpenCV)."));
@@ -182,7 +177,7 @@ struct PhMultiCameraCalibratorResource::Impl {
         view.cameras.emplace_back();
         continue;
       }
-      PhBoardDetection found = server->detectBoard(*picture, asked);
+      PhBoardDetection found = phDetectBoard(*picture, asked);
       found.width = picture->width();
       found.height = picture->height();
       if (static_cast<int>(found.ids.size()) < fewest) {
@@ -254,13 +249,12 @@ struct PhMultiCameraCalibratorResource::Impl {
           }
           fewest = minCorners;
         }
-        auto *server = calibrationServer();
         for (size_t c = 0; c < pictures.size(); ++c)
           seeing[c] =
-              !hasBoard || !server || !server->hasProvider() || !pictures[c]
+              !hasBoard || !phCalibrationAvailable() || !pictures[c]
                   ? -1
                   : static_cast<int>(
-                        server->detectBoard(*pictures[c], asked).ids.size()) >=
+                        phDetectBoard(*pictures[c], asked).ids.size()) >=
                         fewest;
       }
       PhCameraFrame out;
@@ -425,8 +419,7 @@ bool PhMultiCameraCalibratorResource::solve() {
     _impl->say(PhDiagnostic::info("Capture first."));
     return false;
   }
-  auto *server = calibrationServer();
-  if (!server || !server->hasProvider()) {
+  if (!phCalibrationAvailable()) {
     _impl->say(PhDiagnostic::error(
         "Nothing here can place a board: this needs a calibration "
         "plugin (PhantomOpenCV)."));
@@ -467,7 +460,7 @@ bool PhMultiCameraCalibratorResource::solve() {
       }
       if (view.objectPoints.size() < 4)
         continue;
-      const PhPoseSolution pose = server->solvePose(lenses[c], view);
+      const PhPoseSolution pose = phSolvePose(lenses[c], view);
       if (!pose.solved)
         continue;
       poses[v][c] = pose.opticalFromObject;

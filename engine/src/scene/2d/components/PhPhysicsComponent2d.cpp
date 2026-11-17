@@ -1,7 +1,8 @@
 #include "scene/2d/components/PhPhysicsComponent2d.hpp"
 
 #include "PhEngine.hpp"
-#include "physics/PhPhysicsServer.hpp"
+#include "core/PhProviderServer.hpp"
+#include "physics/PhPhysics2d.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/2d/PhNode2d.hpp"
 
@@ -55,8 +56,10 @@ void PhPhysicsWorldComponent2d::setProviderName(const std::string &name) {
 std::string PhPhysicsWorldComponent2d::getProviderOptions() const {
   // The leading blank is the empty name: the first registered backend.
   std::string options;
-  if (auto *server = PhEngine::getInstance().findSubsystem<PhPhysicsServer>())
-    for (const auto &name : server->get2dProviderNames())
+  if (auto *providers =
+          PhEngine::getInstance().findSubsystem<PhProviderServer>())
+    for (const auto &name :
+         providers->getNames(std::string(PhPhysics2dProvider::kKind)))
       options += "\n" + name;
   return options;
 }

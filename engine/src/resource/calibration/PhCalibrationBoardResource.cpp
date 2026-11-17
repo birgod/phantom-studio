@@ -1,7 +1,7 @@
 #include "resource/calibration/PhCalibrationBoardResource.hpp"
 
 #include "PhEngine.hpp"
-#include "calibration/PhCalibrationServer.hpp"
+#include "calibration/PhCalibrationProvider.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
 #include "os/PhFile.hpp"
@@ -74,11 +74,10 @@ struct PhCalibrationBoardResource::Impl {
       pageWidth = screenWidth;
       pageHeight = screenHeight;
     }
-    auto *server = PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
     if (how == PhCalibrationBoardSizing::Screen)
       pixels = phScreenPixelsPerCell(description, pageWidth, pageHeight);
     std::shared_ptr<const PhImage> picture =
-        server && pixels > 0 ? server->drawBoard(description, pixels) : nullptr;
+        pixels > 0 ? phDrawBoard(description, pixels) : nullptr;
     // A whole screen, so shown across one it stays pixel for pixel.
     if (picture && how == PhCalibrationBoardSizing::Screen)
       picture = phBoardOnPage(*picture, pageWidth, pageHeight,
@@ -247,8 +246,7 @@ PhDiagnostic PhCalibrationBoardResource::getStatus() const {
             : "This board cannot exist: it needs at least 3 x 3, and "
               "circles smaller than the spacing.");
   }
-  auto *server = PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
-  if (!server || !server->hasProvider())
+  if (!phCalibrationAvailable())
     return PhDiagnostic::error(
         "Nothing here can draw it: enable the OpenCV plugin.");
   const float cell = board.spacing * 1000.0f;
@@ -282,10 +280,9 @@ bool PhCalibrationBoardResource::exportImage() {
     PH_LOG_WARN("Calibration board: choose where to export it first.");
     return false;
   }
-  auto *server = PhEngine::getInstance().findSubsystem<PhCalibrationServer>();
   const PhCalibrationBoard board = getBoard();
   const PhCalibrationBoardSizing sizing = getSizing();
-  if (!server || !board.isValid()) {
+  if (!board.isValid()) {
     PH_LOG_WARN("Calibration board: {}", getStatus().message);
     return false;
   }
@@ -328,7 +325,7 @@ bool PhCalibrationBoardResource::exportImage() {
     const float pixelsPerMillimetre = static_cast<float>(kPrintDpi) / 25.4f;
     const int pixels = static_cast<int>(
         std::lround(board.spacing * 1000.0f * pixelsPerMillimetre));
-    const auto drawn = server->drawBoard(board, pixels);
+    const auto drawn = phDrawBoard(board, pixels);
     if (drawn)
       image = phBoardOnPage(
           *drawn,

@@ -17,7 +17,7 @@ class PhImage;
 // Finding a body's keypoints in a picture with exported top-down pose models,
 // and lifting them into a Skeleton. Only the arithmetic around the models is
 // here -- what goes in, how what comes out is read -- so it runs on whatever
-// ML backend loads them (PhMlServer) and knows no camera.
+// ML backend loads them (PhProviderServer, kind "ml") and knows no camera.
 //
 // The models are OpenMMLab's as mmdeploy exports them ("end2end.onnx"):
 //   a person detector  YOLOX (rtmlib's HumanArt ones): a letterboxed square of

@@ -2,14 +2,15 @@
 
 #include "PhEngine.hpp"
 #include "core/PhImage.hpp"
+#include "core/PhProviderServer.hpp"
 #include "core/PhTensor.hpp"
-#include "cv/PhBoxTrackingServer.hpp"
+#include "cv/PhBoxTrackingProvider.hpp"
 #include "ml/PhMlBackend.hpp"
-#include "ml/PhMlServer.hpp"
 #include "resource/ml/PhModelResource.hpp"
 #include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/nodes/cv/PhDetectPeopleNode.hpp"
 #include "scene/graph/nodes/cv/PhTrackBoxNode.hpp"
+#include "PhTestProviders.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -194,15 +195,16 @@ protected:
   void SetUp() override {
     if (!_ready)
       GTEST_SKIP() << "engine init failed";
-    server = PhEngine::getInstance().findSubsystem<PhBoxTrackingServer>();
+    server = PhEngine::getInstance().findSubsystem<PhProviderServer>();
     ASSERT_NE(server, nullptr);
-    for (const std::string &name : server->getProviderNames())
-      server->unregisterProvider(name);
-    server->registerProvider(std::make_shared<FakeBoxProvider>());
+    for (const std::string &name :
+         server->getNames(std::string(PhBoxTrackingProvider::kKind)))
+      server->remove(PhBoxTrackingProvider::kKind, name);
+    server->add(std::make_shared<FakeBoxProvider>());
   }
   void TearDown() override {
     if (_ready && server)
-      server->unregisterProvider("fake");
+      server->remove(PhBoxTrackingProvider::kKind, "fake");
   }
   // One picture through a node, as the graph runs it.
   static void step(PhAsyncGraphNode &node, std::shared_ptr<PhImage> picture) {
@@ -216,7 +218,7 @@ protected:
     return node.findOutput(name)->revision();
   }
 
-  PhBoxTrackingServer *server = nullptr;
+  PhProviderServer *server = nullptr;
 };
 
 bool PhBoxTrackingFixture::_ready = false;
@@ -224,13 +226,13 @@ bool PhBoxTrackingFixture::_ready = false;
 } // namespace
 
 TEST_F(PhBoxTrackingFixture, TheServerSaysWhatEachWayNeeds) {
-  EXPECT_EQ(server->defaultMethod(), "Fake Box");
+  EXPECT_EQ(phDefaultBoxMethod(), "Fake Box");
   std::string error;
-  EXPECT_FALSE(server->createStep("Fake Network", {"a.onnx"}, error));
+  EXPECT_FALSE(phCreateBoxTracker("Fake Network", {"a.onnx"}, error));
   EXPECT_NE(error.find("needs its head model"), std::string::npos) << error;
-  auto step = server->createStep("Fake Box", {}, error);
+  auto step = phCreateBoxTracker("Fake Box", {}, error);
   ASSERT_TRUE(step) << error;
-  server->unregisterProvider("fake");
+  server->remove(PhBoxTrackingProvider::kKind, "fake");
   PhRectf box(0, 0, 8, 8);
   float score = 0.0f;
   bool found = false;
@@ -325,9 +327,8 @@ TEST_F(PhBoxTrackingFixture, ANetworkWayNeedsItsModelsAndIsLostWhenUnsure) {
 }
 
 TEST_F(PhBoxTrackingFixture, DetectPeopleFindsPeopleAndOnlyPeople) {
-  auto *ml = PhEngine::getInstance().findSubsystem<PhMlServer>();
-  ASSERT_NE(ml, nullptr);
-  ml->registerBackend(std::make_shared<FakePeopleBackend>());
+  PhTestProviders providers;
+  providers.add(std::make_shared<FakePeopleBackend>());
   PhDetectPeopleNode node;
   node.onAsyncReset();
   step(node, scene({0, 0, 0, 0}, 832, 624));
@@ -361,5 +362,4 @@ TEST_F(PhBoxTrackingFixture, DetectPeopleFindsPeopleAndOnlyPeople) {
   track.findInput("box")->setValue(node.findOutput("people")->value());
   step(track, scene({200, 100, 200, 400}, 832, 624));
   EXPECT_TRUE(track.findOutput("found")->value().toBool());
-  ml->unregisterBackend("fakepeople");
 }

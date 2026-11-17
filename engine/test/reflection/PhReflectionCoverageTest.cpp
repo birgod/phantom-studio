@@ -270,13 +270,14 @@ TEST(ReflectionCoverage, EngineModulesArePopulated) {
     PhModuleInfo *module = PhTypeRegistry::getModule(name);
     if (!module)
       missing.emplace_back(name);
-    else if (module->getTypes().empty())
+    // A module of functions alone (ML: which backends there are) is in use.
+    else if (module->getTypes().empty() && module->getFunctions().empty())
       empty.emplace_back(name);
   }
   EXPECT_TRUE(missing.empty())
       << "Modules that no longer exist:\n  " << join(missing);
   EXPECT_TRUE(empty.empty())
-      << "Modules with no member types:\n  " << join(empty);
+      << "Modules with no member types or functions:\n  " << join(empty);
 }
 
 // Membership is stored on both sides; PhModuleInfo::addType is the only writer,
