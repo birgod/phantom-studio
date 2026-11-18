@@ -31,6 +31,7 @@ pub mod audio;
 pub mod class;
 pub mod ffi;
 pub mod object;
+pub mod signal;
 pub mod value;
 
 mod exports;
@@ -40,6 +41,7 @@ pub use class::{
     PhDefaultDispatch, PhExec, PhMemberType, PortDesc, PropertyDesc, ScriptObject,
 };
 pub use object::PhObject;
+pub use signal::{Connection, Signal};
 pub use value::{FromValue, ToValue, Value};
 
 /// `println!` and friends, spelled the way std spells them, for a file that
@@ -105,6 +107,7 @@ pub mod prelude {
     pub use crate::class::{PhDefaultDispatch, PhMemberType, ScriptObject};
     pub use crate::object::PhObject;
     pub use crate::ph;
+    pub use crate::signal::{Connection, Signal};
     pub use crate::value::{FromValue, ToValue, Value};
     // Exported at the crate root by `macro_export`; named here too so a glob
     // import of the prelude brings them in like everything else.

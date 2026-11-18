@@ -100,6 +100,17 @@ struct PhRustHostApi {
   void *(*retainObject)(void *object);
   int32_t (*isAlive)(void *object);
   void *(*objectKey)(void *object);
+
+  // A reflected signal of the object behind a handle: `handler` gets `context`
+  // and each event (a copy, lent for the call), on the thread that tells.
+  // `context` is the engine's from here on: `release` frees it when the
+  // connection ends -- disconnected, or gone with its object -- and at once
+  // when nothing is connected (0).
+  uint64_t (*connectSignal)(void *object, const char *name,
+                            void (*handler)(void *context, PhRustValue event),
+                            void *context, void (*release)(void *context));
+  // Nothing when the object is gone: its signal went with it.
+  void (*disconnectSignal)(void *object, const char *name, uint64_t id);
 };
 
 // What a compiled script library exports. Resolved by name once per load.
@@ -160,4 +171,4 @@ struct PhRustScriptApi {
 
 // Bumped whenever anything above changes shape. The crate carries the same
 // number; a mismatch is reported and the library is not used.
-inline constexpr uint32_t kPhRustAbiVersion = 4;
+inline constexpr uint32_t kPhRustAbiVersion = 5;

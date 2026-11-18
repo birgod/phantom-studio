@@ -189,6 +189,8 @@ public static class ScriptLoader
 
     public static void Unload()
     {
+        // First: a connected handler is a reference into the assembly.
+        Native.DisconnectAllSignals();
         _instances.Clear();
         Wrappers.Bind(null);
         _assembly = null;

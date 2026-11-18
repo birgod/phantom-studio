@@ -29,6 +29,9 @@ public:
     // For a tool whose calls differ (object_call): whether this call only
     // reads, so it too runs without asking. The MCP hint stays false.
     std::function<bool(const Json &args)> readOnlyWhen = {};
+    // Runs on the caller's thread rather than the engine's: for a tool that
+    // waits (object_events), which on the engine's thread would stop it.
+    bool anyThread = false;
   };
 
   PhToolCatalog();

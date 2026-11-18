@@ -1561,6 +1561,55 @@ public class Finder : PhComponent3d
   component->stop();
 }
 
+// A script hears what the engine tells, through the typed member the generated
+// API gives every signal and through the untyped one; what it is handed is
+// the event, read as the event's class.
+TEST_F(PhantomDotNetTest, AScriptHearsTheEnginesSignals) {
+  const char *code = R"(using PhantomEngine;
+using PhantomEngine.Command;
+using PhantomEngine.Scene3d;
+
+public class Listener : PhComponent3d
+{
+    private readonly System.Collections.Generic.List<string> _heard = new();
+
+    public string Listen()
+    {
+        var commands = global::PhantomEngine.PhEngine.Instance
+            .GetSubsystem<PhCommandServer>();
+        if (commands is null) return "no server";
+        var typed = commands.HistoryChanged.Connect(
+            e => _heard.Add($"typed {e.Cursor} {e.Size}"));
+        var untyped = commands.Connect("historyChanged",
+            e => _heard.Add($"untyped {(e as PhHistoryChangedEvent)?.Size}"));
+        commands.Clear();
+        commands.HistoryChanged.Disconnect(typed);
+        commands.Disconnect("historyChanged", untyped);
+        commands.Clear();
+        // Sorted: a signal promises no order among its handlers.
+        _heard.Sort(System.StringComparer.Ordinal);
+        return string.Join(",", _heard);
+    }
+}
+)";
+
+  PhScene3d scene;
+  auto *node = scene.createNode("Listener Node");
+  ASSERT_NE(node, nullptr);
+  auto *component =
+      dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
+  ASSERT_NE(component, nullptr);
+  component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
+  component->ensureScriptHost().setScriptLanguage("csharp");
+  component->ensureScriptHost().setScriptCode(code);
+  ASSERT_TRUE(component->reloadScript())
+      << component->ensureScriptHost().scriptDiagnostic();
+
+  component->start();
+  EXPECT_EQ(component->invoke("Listen", {}).toString(), "typed 0 0,untyped 0");
+  component->stop();
+}
+
 // An enum the script declares becomes a reflected one, so the member gets a
 // dropdown instead of a number to guess at -- and the script keeps seeing its
 // own member, not the integer the engine stores.

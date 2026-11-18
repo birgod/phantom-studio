@@ -120,6 +120,16 @@ struct PhDotNetHostApi {
   // Whether the object behind a handle is still there: false once the scene
   // has deleted it. What a script asks before using one it kept.
   int32_t (*isAlive)(void *object);
+
+  // A reflected signal of the object behind a handle: `handler` is called with
+  // `context` and a copy of each event, on the thread that tells. The event's
+  // strings are this side's and freed when handler returns; its ownership is
+  // handed over. 0 when there is no such signal or the object is gone.
+  uint64_t (*connectSignal)(void *object, const char *name,
+                            void (*handler)(void *context, PhDotNetValue event),
+                            void *context);
+  // Nothing when the object is gone: its signal went with it.
+  void (*disconnectSignal)(void *object, const char *name, uint64_t id);
 };
 
 // Filled with the engine-backed implementations.

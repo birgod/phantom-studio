@@ -487,14 +487,54 @@ PhVariant phCopyEngineValue(const PhVariant &value) {
 
 void phFlushDotNetOutput() { scriptOutput().flush(); }
 
+namespace {
+
+using SignalHandler = void (*)(void *context, PhDotNetValue event);
+
+// The signal `name` of what `object` holds, and the object as it takes it.
+const PhSignalInfo *signalOf(void *object, const char *name, void *&owner) {
+  PhScriptHandle *handle = unbox(object);
+  PhObject *target = handle ? handle->object() : nullptr;
+  PhTypeInfo *type = target ? target->getTypeInfo() : nullptr;
+  if (!type || !name)
+    return nullptr;
+  return type->findSignal(name, dynamic_cast<void *>(target), &owner);
+}
+
+uint64_t apiConnectSignal(void *object, const char *name, SignalHandler handler,
+                          void *context) {
+  void *owner = nullptr;
+  const PhSignalInfo *signal =
+      handler ? signalOf(object, name, owner) : nullptr;
+  if (!signal) {
+    PH_LOG_ERROR("DotNet: there is no signal '{}' to connect to",
+                 name ? name : "");
+    return 0;
+  }
+  return signal->connect(owner, [signal, handler, context](const void *event) {
+    const PhDotNetValue value = toInterop(signal->copyEvent(event));
+    handler(context, value);
+    phFreeDotNetValue(value);
+  });
+}
+
+void apiDisconnectSignal(void *object, const char *name, uint64_t id) {
+  void *owner = nullptr;
+  if (const PhSignalInfo *signal = signalOf(object, name, owner))
+    signal->disconnect(owner, id);
+}
+
+} // namespace
+
 void *phDotNetWatch(PhObject *object) {
   return box(PhScriptHandle::watching(object));
 }
 
 extern "C" const PhDotNetHostApi *phDotNetHostApi() {
   static const PhDotNetHostApi api{
-      apiGetProperty, apiSetProperty, apiCallMethod,    apiTypeName,
-      apiFreeString,  apiFreeList,    apiReleaseObject, apiCreateObject,
-      apiLog,         apiOutput,      apiLogAt,         apiIsAlive};
+      apiGetProperty,   apiSetProperty,     apiCallMethod,    apiTypeName,
+      apiFreeString,    apiFreeList,        apiReleaseObject, apiCreateObject,
+      apiLog,           apiOutput,          apiLogAt,         apiIsAlive,
+      apiConnectSignal, apiDisconnectSignal};
   return &api;
 }

@@ -813,13 +813,16 @@ std::string readAs(const CSharpType &type, const std::string &expression) {
 std::set<std::string> inheritedMembers(const PhTypeInfo *type) {
   // What PhObject declares by hand. Every generated class ends up under it, and
   // nothing in reflection mentions these.
-  std::set<std::string> names = {"Handle", "TypeName", "Name", "Call", "Log"};
+  std::set<std::string> names = {"Handle", "TypeName", "Name",      "Call",
+                                 "Log",    "Connect",  "Disconnect"};
   for (const PhTypeInfo *base = csharpBaseOf(type); base;
        base = csharpBaseOf(base)) {
     for (const PhPropertyInfo &property : base->getProperties())
       names.insert(pascalCase(property.getName()));
     for (const PhMethodInfo &method : base->getMethods())
       names.insert(pascalCase(method.getName()));
+    for (const PhSignalInfo &signal : base->getSignals())
+      names.insert(pascalCase(signal.getName()));
   }
   return names;
 }
@@ -1076,6 +1079,24 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
              "\"\""
           << restArguments << ") as T;\n";
     }
+  }
+
+  // The signals, as members to connect to: scenes.Opened.Connect(e => ...).
+  // A fresh struct each read, like the handles: what is connected lives in the
+  // engine, not in the member.
+  for (const PhSignalInfo &signal : type->getSignals()) {
+    if (!isEmittableName(signal.getName()))
+      continue;
+    const std::string member = pascalCase(signal.getName());
+    if (!emitted.insert(member).second)
+      continue;
+    const std::string event = signal.getEventType()
+                                  ? csharpType(signal.getEventType()).name
+                                  : "object?";
+    const std::string hide = inherited.contains(member) ? "new " : "";
+    out << "\n    public " << hide << "global::PhantomEngine.Core.Signal<"
+        << event << "> " << PhScriptNaming::csharpIdentifier(member)
+        << " => new(this, \"" << signal.getName() << "\");\n";
   }
 
   // The lifecycle a script may implement, from the host that forwards it.
@@ -1657,6 +1678,21 @@ void emitRustClass(std::ostringstream &out, PhTypeInfo *type) {
     out << "\n    pub fn " << member << "(&self" << parameters << ") -> "
         << rustReturnType(returns) << " {\n        " << rustRead(returns, call)
         << "\n    }\n";
+  }
+
+  // The signals: `let heard = scenes.opened().connect(|e| ...);`.
+  for (const PhSignalInfo &signal : type->getSignals()) {
+    if (!isEmittableName(signal.getName()))
+      continue;
+    const std::string member = rustMember(signal.getName());
+    if (!emitted.insert(member).second)
+      continue;
+    const std::string event = signal.getEventType()
+                                  ? rustQualified(signal.getEventType())
+                                  : "::phantom::Value";
+    out << "\n    pub fn " << member << "(&self) -> ::phantom::Signal<" << event
+        << "> {\n        ::phantom::Signal::new(self.0.clone(), \""
+        << signal.getName() << "\")\n    }\n";
   }
 
   out << "}\n\n";

@@ -256,6 +256,10 @@ public:
   void addSignal(PhSignalInfo &&signal);
   PhSignalInfo *getSignal(std::string_view name);
   const PhSignalInfo *getSignal(std::string_view name) const;
+  // A signal by name, here or on a base, with `obj` adjusted to the type that
+  // declares it: what PhSignalInfo::connect takes (as findProperty does).
+  const PhSignalInfo *findSignal(std::string_view name, void *obj,
+                                 void **adjustedObj) const;
 
   size_t getSignalCount() const;
   const PhSignalInfo *getSignalAt(size_t index) const;

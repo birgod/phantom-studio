@@ -29,7 +29,12 @@
 #include "settings/PhSettingsServer.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <deque>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <typeinfo>
@@ -1534,6 +1539,204 @@ Json PhReflectionRpc::callFunction(const Json &params) {
     throw Error{PhJsonRpcPeer::kInvalidParams, result.diagnostic, {}};
   }
   return toJson(result.value);
+}
+
+namespace {
+
+// What watchSignal set up: one signal of one target, heard into a queue.
+struct Watch {
+  // A copy: the type's own goes when its plugin does.
+  PhSignalInfo signal;
+  void *instance = nullptr; // as the signal takes it
+  uint64_t connection = 0;
+  // How to tell the target is still the one connected to before touching it:
+  // an object can be destroyed, a plugin's subsystem removed.
+  std::string subsystem;
+  std::string objectId;
+  const void *target = nullptr;
+
+  std::mutex mutex;
+  std::condition_variable arrived;
+  std::deque<Json> events;
+  uint64_t dropped = 0;
+  std::chrono::steady_clock::time_point lastAsked;
+  bool closed = false;
+};
+
+struct Watches {
+  std::mutex mutex;
+  std::map<std::string, std::shared_ptr<Watch>> byId;
+  uint64_t next = 0;
+};
+
+// Immortal: a signal can be told on a thread that outlives the statics.
+Watches &watches() {
+  static auto *instance = new Watches;
+  return *instance;
+}
+
+constexpr size_t kMostQueued = 1000;
+constexpr auto kForgottenAfter = std::chrono::minutes(10);
+constexpr int64_t kLongestWaitMs = 30000;
+
+bool stillThere(const Watch &watch) {
+  if (!watch.subsystem.empty())
+    return findService(watch.subsystem).instance == watch.target;
+  return PhObjectRegistry::resolve(watch.objectId) == watch.target;
+}
+
+void closeWatch(Watch &watch) {
+  {
+    const std::lock_guard lock(watch.mutex);
+    if (std::exchange(watch.closed, true))
+      return;
+  }
+  watch.arrived.notify_all();
+  if (stillThere(watch))
+    watch.signal.disconnect(watch.instance, watch.connection);
+}
+
+// A caller that went away leaves nothing connected.
+void forgetUnasked() {
+  const auto now = std::chrono::steady_clock::now();
+  std::vector<std::shared_ptr<Watch>> stale;
+  {
+    auto &all = watches();
+    const std::lock_guard lock(all.mutex);
+    std::erase_if(all.byId, [&](const auto &each) {
+      const std::lock_guard watchLock(each.second->mutex);
+      if (now - each.second->lastAsked < kForgottenAfter)
+        return false;
+      stale.push_back(each.second);
+      return true;
+    });
+  }
+  for (const auto &watch : stale)
+    closeWatch(*watch);
+}
+
+std::shared_ptr<Watch> requireWatch(const Json &params) {
+  const std::string id = params.at("watch").get<std::string>();
+  auto &all = watches();
+  const std::lock_guard lock(all.mutex);
+  const auto it = all.byId.find(id);
+  if (it == all.byId.end())
+    throw Error{PhJsonRpcPeer::kInvalidParams,
+                "no watch " + id +
+                    " (unwatched, or forgotten after ten minutes unasked)",
+                {}};
+  return it->second;
+}
+
+} // namespace
+
+Json PhReflectionRpc::watchSignal(const Json &params) {
+  forgetUnasked();
+  const Target target = resolveTarget(params);
+  const std::string name = params.at("signal").get<std::string>();
+  if (target.settings)
+    throw Error{PhJsonRpcPeer::kInvalidParams,
+                "a settings section tells nothing itself: watch "
+                "SettingsServer's 'changed'",
+                {}};
+  void *owner = nullptr;
+  const PhSignalInfo *signal =
+      target.type->findSignal(name, target.instance, &owner);
+  if (!signal) {
+    std::string names;
+    for (const auto &each : allSignalsJson(target.type))
+      names += (names.empty() ? "" : ", ") + each.value("name", std::string());
+    throw Error{PhJsonRpcPeer::kInvalidParams,
+                target.type->getName() + " has no signal " + name +
+                    " (it has: " + (names.empty() ? "none" : names) + ")",
+                {}};
+  }
+
+  auto watch = std::make_shared<Watch>();
+  watch->signal = *signal;
+  watch->instance = owner;
+  if (params.contains("subsystem")) {
+    watch->subsystem = params.at("subsystem").get<std::string>();
+    watch->target = target.instance;
+  } else {
+    watch->objectId = target.object->getId();
+    watch->target = target.object;
+  }
+  watch->lastAsked = std::chrono::steady_clock::now();
+  const std::weak_ptr<Watch> heard = watch;
+  watch->connection = signal->connect(owner, [heard](const void *event) {
+    const auto watch = heard.lock();
+    if (!watch)
+      return;
+    // A copy turned into JSON here, on the thread that told: the event itself
+    // is only there for the call.
+    Json each = toJson(watch->signal.copyEvent(event));
+    {
+      const std::lock_guard lock(watch->mutex);
+      if (watch->closed)
+        return;
+      if (watch->events.size() >= kMostQueued) {
+        watch->events.pop_front();
+        ++watch->dropped;
+      }
+      watch->events.push_back(std::move(each));
+    }
+    watch->arrived.notify_all();
+  });
+
+  auto &all = watches();
+  std::string id;
+  {
+    const std::lock_guard lock(all.mutex);
+    id = "watch-" + std::to_string(++all.next);
+    all.byId.emplace(id, watch);
+  }
+  return Json{{"watch", id},
+              {"signal", signal->getName()},
+              {"eventType", reflectedTypeName(signal->getEventType(),
+                                              signal->getEventTypeId())}};
+}
+
+Json PhReflectionRpc::watchedEvents(const Json &params) {
+  forgetUnasked();
+  const auto watch = requireWatch(params);
+  const int64_t waitMs = std::clamp<int64_t>(
+      params.value("wait_ms", int64_t{0}), 0, kLongestWaitMs);
+  std::unique_lock lock(watch->mutex);
+  watch->lastAsked = std::chrono::steady_clock::now();
+  if (watch->events.empty() && waitMs > 0)
+    watch->arrived.wait_for(lock, std::chrono::milliseconds(waitMs), [&] {
+      return !watch->events.empty() || watch->closed;
+    });
+  watch->lastAsked = std::chrono::steady_clock::now();
+  Json events = Json::array();
+  for (auto &each : watch->events)
+    events.push_back(std::move(each));
+  watch->events.clear();
+  return Json{{"events", std::move(events)},
+              {"dropped", std::exchange(watch->dropped, 0)}};
+}
+
+Json PhReflectionRpc::unwatchSignal(const Json &params) {
+  const auto watch = requireWatch(params);
+  {
+    auto &all = watches();
+    const std::lock_guard lock(all.mutex);
+    all.byId.erase(params.at("watch").get<std::string>());
+  }
+  closeWatch(*watch);
+  return true;
+}
+
+void PhReflectionRpc::unwatchAll() {
+  std::map<std::string, std::shared_ptr<Watch>> all;
+  {
+    auto &each = watches();
+    const std::lock_guard lock(each.mutex);
+    all.swap(each.byId);
+  }
+  for (const auto &[id, watch] : all)
+    closeWatch(*watch);
 }
 
 void PhReflectionRpc::install(PhJsonRpcPeer &peer) {

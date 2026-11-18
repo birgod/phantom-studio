@@ -62,6 +62,8 @@ public unsafe struct HostApi
     public delegate* unmanaged<int, IntPtr, void> Output;
     public delegate* unmanaged<int, IntPtr, int, IntPtr, void> LogAt;
     public delegate* unmanaged<IntPtr, int> IsAlive;
+    public delegate* unmanaged<IntPtr, IntPtr, delegate* unmanaged<IntPtr, NativeValue, void>, IntPtr, ulong> ConnectSignal;
+    public delegate* unmanaged<IntPtr, IntPtr, ulong, void> DisconnectSignal;
 }
 
 /// <summary>The engine, as seen from managed code.</summary>
@@ -155,6 +157,105 @@ public static unsafe class Native
         if (owned is null) return;
         foreach (var ptr in owned)
             if (ptr != IntPtr.Zero) Marshal.FreeCoTaskMem(ptr);
+    }
+
+    // --- Signals ----------------------------------------------------------
+    //
+    // What a script connected, so a reload can cut it before the script's
+    // assembly goes: a handler left connected would hold the load context open
+    // and be called into code that is gone. The object is kept with it -- its
+    // handle is what the engine is told to disconnect from, and dropping the
+    // wrapper would let that handle go first.
+    private sealed record Connection(PhantomEngine.Core.PhObject Target,
+                                     string Signal, ulong Id, GCHandle Handler);
+
+    private static readonly object _connectionsLock = new();
+    private static readonly List<Connection> _connections = new();
+
+    /// <summary>
+    /// Hears a signal of <paramref name="target"/>: <paramref name="handler"/>
+    /// gets a copy of each event, on the thread that tells. 0 when there is no
+    /// such signal.
+    /// </summary>
+    public static ulong ConnectSignal(PhantomEngine.Core.PhObject target,
+                                      string signal, Action<object?> handler)
+    {
+        if (!_ready) return 0;
+        var context = GCHandle.Alloc(handler);
+        var namePtr = Marshal.StringToCoTaskMemUTF8(signal);
+        try
+        {
+            var id = _api.ConnectSignal(target.Handle, namePtr, &OnSignal,
+                                        GCHandle.ToIntPtr(context));
+            if (id == 0)
+            {
+                context.Free();
+                return 0;
+            }
+            lock (_connectionsLock)
+                _connections.Add(new Connection(target, signal, id, context));
+            return id;
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(namePtr);
+        }
+    }
+
+    public static void DisconnectSignal(PhantomEngine.Core.PhObject target,
+                                        string signal, ulong id)
+    {
+        Connection? found;
+        lock (_connectionsLock)
+        {
+            found = _connections.Find(c =>
+                c.Target.Handle == target.Handle && c.Signal == signal && c.Id == id);
+            if (found is not null)
+                _connections.Remove(found);
+        }
+        if (found is not null)
+            Cut(found);
+    }
+
+    /// <summary>Every connection a script made: before its assembly goes.</summary>
+    internal static void DisconnectAllSignals()
+    {
+        Connection[] all;
+        lock (_connectionsLock)
+        {
+            all = _connections.ToArray();
+            _connections.Clear();
+        }
+        foreach (var each in all)
+            Cut(each);
+    }
+
+    private static void Cut(Connection connection)
+    {
+        if (_ready)
+        {
+            var namePtr = Marshal.StringToCoTaskMemUTF8(connection.Signal);
+            try { _api.DisconnectSignal(connection.Target.Handle, namePtr, connection.Id); }
+            finally { Marshal.FreeCoTaskMem(namePtr); }
+        }
+        connection.Handler.Free();
+    }
+
+    // What every connection is called through. The event's ownership comes with
+    // it, so the wrapper can be kept past the call like any other value.
+    [UnmanagedCallersOnly]
+    private static void OnSignal(IntPtr context, NativeValue value)
+    {
+        try
+        {
+            if (GCHandle.FromIntPtr(context).Target is Action<object?> handler)
+                handler(ToManagedValue(value));
+        }
+        catch (Exception e)
+        {
+            // Nothing can be thrown back to the engine from here: it is told.
+            LogException(3, $"A signal handler threw: {e.Message}", e);
+        }
     }
 
     /// <summary>Whether the object behind a handle is still there.</summary>

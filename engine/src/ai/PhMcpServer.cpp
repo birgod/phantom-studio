@@ -8,6 +8,7 @@
 #include "network/PhHttpServer.hpp"
 #include "network/PhIpAddress.hpp"
 #include "network/PhJsonRpcPeer.hpp"
+#include "network/PhReflectionRpc.hpp"
 #include "network/PhStdioTransport.hpp"
 #include "reflection/PhReflection.hpp"
 #include "settings/PhSettingsServer.hpp"
@@ -168,6 +169,13 @@ struct PhMcpServer::Impl {
       std::exception_ptr error;
     };
     auto call = std::make_shared<Call>();
+    if (const auto *tool = catalog.find(name); tool && tool->anyThread) {
+      try {
+        return toolResult(catalog.call(name, args));
+      } catch (const std::exception &e) {
+        return toolError(e.what());
+      }
+    }
     try {
       dispatcher([this, call, name, args] {
         try {
@@ -225,6 +233,8 @@ void PhMcpServer::finalize() {
   if (!_impl->initialized)
     return;
   stop();
+  // Before the servers they listen to go: the first subsystem down is this.
+  PhReflectionRpc::unwatchAll();
   _impl->initialized = false;
 }
 

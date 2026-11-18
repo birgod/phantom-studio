@@ -131,4 +131,41 @@ public class PhObject
         DotNet.Native.CallMethod(Handle, EngineType, method, args);
 
     protected static void Log(string message) => DotNet.Native.Log(1, message);
+
+    /// <summary>
+    /// Any reflected signal, by name: <paramref name="handler"/> gets a copy
+    /// of each event, on the thread that tells. The generated API gives every
+    /// signal a typed member (scenes.Opened); this is what is left for one
+    /// only known at runtime. 0 when there is no such signal.
+    /// </summary>
+    public ulong Connect(string signal, Action<object?> handler) =>
+        DotNet.Native.ConnectSignal(this, signal, handler);
+
+    public void Disconnect(string signal, ulong id) =>
+        DotNet.Native.DisconnectSignal(this, signal, id);
+}
+
+/// <summary>
+/// A reflected signal of an engine object, as the generated API offers it:
+/// <c>var id = scenes.Opened.Connect(e => ...); scenes.Opened.Disconnect(id);</c>.
+/// The handler runs on the thread that tells (a scene's, the engine's); what
+/// it is given is a copy of the event. A reload of the scripts cuts every
+/// connection they made.
+/// </summary>
+public readonly struct Signal<TEvent>
+{
+    private readonly PhObject _owner;
+    private readonly string _name;
+
+    public Signal(PhObject owner, string name)
+    {
+        _owner = owner;
+        _name = name;
+    }
+
+    public ulong Connect(Action<TEvent> handler) =>
+        DotNet.Native.ConnectSignal(_owner, _name, e => handler((TEvent)e!));
+
+    public void Disconnect(ulong id) =>
+        DotNet.Native.DisconnectSignal(_owner, _name, id);
 }

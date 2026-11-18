@@ -16,8 +16,10 @@
 #include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphScene.hpp"
 
+#include <chrono>
 #include <memory>
 #include <string>
+#include <thread>
 
 #include <gtest/gtest.h>
 
@@ -427,4 +429,73 @@ TEST(PhSubsystemTool, TheEngineIsNamedAsItsServicesAre) {
       << description.dump();
   EXPECT_NE(description.dump().find("\"getConfig\""), std::string::npos)
       << description.dump();
+}
+
+// A caller that can only ask hears a signal by watching it: what was told
+// waits in the watch until asked for, as the event's own fields.
+TEST(PhSubsystemTool, AWatchHearsWhatASubsystemTells) {
+  SubsystemToolFixture fixture;
+  const Json watch =
+      fixture.catalog.call("object_watch", {{"subsystem", "CommandServer"},
+                                            {"signal", "historyChanged"}});
+  ASSERT_TRUE(watch.contains("watch")) << watch.dump();
+  EXPECT_EQ(watch["eventType"], "HistoryChangedEvent");
+  const std::string id = watch["watch"];
+
+  fixture.commands->clear();
+  const Json heard = fixture.catalog.call("object_events", {{"watch", id}});
+  ASSERT_EQ(heard["events"].size(), 1u) << heard.dump();
+  EXPECT_EQ(heard["events"][0]["cursor"], 0);
+  EXPECT_EQ(heard["events"][0]["size"], 0);
+  EXPECT_EQ(heard["dropped"], 0);
+  // Asked for, it is gone.
+  EXPECT_TRUE(
+      fixture.catalog.call("object_events", {{"watch", id}})["events"].empty());
+
+  fixture.catalog.call("object_unwatch", {{"watch", id}});
+  fixture.commands->clear();
+  EXPECT_THROW(fixture.catalog.call("object_events", {{"watch", id}}),
+               std::exception);
+}
+
+// wait_ms waits for the first event, so "until the scene opens" is one call.
+TEST(PhSubsystemTool, AWatchCanWaitForTheNextEvent) {
+  SubsystemToolFixture fixture;
+  const std::string id = fixture.catalog.call(
+      "object_watch",
+      {{"subsystem", "CommandServer"}, {"signal", "historyChanged"}})["watch"];
+  std::thread teller([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    fixture.commands->clear();
+  });
+  const auto asked = std::chrono::steady_clock::now();
+  const Json heard = fixture.catalog.call("object_events",
+                                          {{"watch", id}, {"wait_ms", 10000}});
+  teller.join();
+  EXPECT_EQ(heard["events"].size(), 1u) << heard.dump();
+  EXPECT_LT(std::chrono::steady_clock::now() - asked, std::chrono::seconds(5));
+  fixture.catalog.call("object_unwatch", {{"watch", id}});
+}
+
+// A signal that is not there is named among the ones that are.
+TEST(PhSubsystemTool, AnUnknownSignalSaysWhichThereAre) {
+  SubsystemToolFixture fixture;
+  try {
+    fixture.catalog.call("object_watch",
+                         {{"subsystem", "SceneServer"}, {"signal", "nope"}});
+    FAIL() << "watched a signal that does not exist";
+  } catch (const std::exception &e) {
+    EXPECT_NE(std::string(e.what()).find("opened"), std::string::npos)
+        << e.what();
+  }
+}
+
+// The tool that waits runs on the caller's thread: on the engine's, waiting
+// would stop everything it does.
+TEST(PhSubsystemTool, OnlyTheWaitingToolRunsOffTheEnginesThread) {
+  SubsystemToolFixture fixture;
+  ASSERT_NE(fixture.catalog.find("object_events"), nullptr);
+  EXPECT_TRUE(fixture.catalog.find("object_events")->anyThread);
+  EXPECT_FALSE(fixture.catalog.find("object_watch")->anyThread);
+  EXPECT_FALSE(fixture.catalog.find("object_call")->anyThread);
 }

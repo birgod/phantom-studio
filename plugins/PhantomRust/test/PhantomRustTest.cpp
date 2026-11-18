@@ -272,3 +272,85 @@ impl Component3d for Keeper {
   fs::remove(file);
   domain->unloadModule(source.id);
 }
+
+// A script hears what the engine tells, through the typed member the generated
+// crate gives every signal and through the untyped one -- and a connection
+// lasts as long as it is kept: dropped, the handler is not called again.
+TEST_F(PhantomRustTest, AScriptHearsTheEnginesSignals) {
+  const fs::path file = projectRoot / "assets" / "scripts" / "listener.rs";
+  const std::string code = R"(use phantom_engine::prelude::*;
+use phantom_engine::command::{PhCommandServer, PhHistoryChangedEvent};
+use phantom_engine::scene3d::Component3d;
+use std::sync::{Arc, Mutex};
+
+#[ph::script(base = Component3d)]
+pub struct Listener {
+    #[export]
+    pub heard: String,
+}
+
+impl Default for Listener {
+    fn default() -> Self {
+        Self { heard: String::new() }
+    }
+}
+
+#[ph::hooks]
+impl Component3d for Listener {
+    fn on_start(&mut self) {
+        let Some(commands) = phantom_engine::PhEngine::instance()
+            .map(|engine| engine.as_object().call(
+                "getSubsystem",
+                &[phantom::Value::String("CommandServer".into())],
+            ))
+            .and_then(|value| PhCommandServer::from_value(&value))
+        else {
+            self.heard = "no server".into();
+            return;
+        };
+        let heard = Arc::new(Mutex::new(Vec::<String>::new()));
+        {
+            let sink = heard.clone();
+            let typed = commands.history_changed().connect(move |e: PhHistoryChangedEvent| {
+                sink.lock().unwrap().push(format!("typed {} {}", e.cursor(), e.size()));
+            });
+            let sink = heard.clone();
+            let untyped = commands.as_object().connect("historyChanged", move |_| {
+                sink.lock().unwrap().push("untyped".into());
+            });
+            commands.clear();
+            drop(typed);
+            drop(untyped);
+        }
+        commands.clear();
+        // Sorted: a signal promises no order among its handlers.
+        let mut all = heard.lock().unwrap().clone();
+        all.sort();
+        self.heard = all.join(",");
+    }
+}
+)";
+  writeScript(file, code);
+
+  PhScriptModuleSource source;
+  source.id = "scripts/listener";
+  source.path = file.string();
+  source.code = code;
+  const PhScriptModuleResult loaded = domain->loadModule(source);
+  if (!loaded.success) {
+    fs::remove(file);
+    domain->unloadModule(source.id);
+  }
+  ASSERT_TRUE(loaded.success) << loaded.diagnostic;
+
+  PhScene3d scene;
+  PhNode3d *holder = scene.getRootNode()->createChild("Holder");
+  auto instance = domain->instantiate("Listener", holder);
+  ASSERT_NE(instance, nullptr);
+  instance->call("onStart", {});
+  EXPECT_EQ(instance->get("heard").toString(), "typed 0 0,untyped");
+
+  instance.reset();
+  fs::remove(file);
+  domain->unloadModule(source.id);
+}

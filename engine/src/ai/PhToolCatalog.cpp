@@ -540,6 +540,55 @@ void PhToolCatalog::installReflectionTools() {
        },
        false,
        [](const Json &args) { return PhReflectionRpc::isReadOnlyCall(args); }});
+
+  // Signals: a caller that can only ask (an MCP client) watches one and asks
+  // for what it heard. object_describe lists a target's signals.
+  add({"object_watch",
+       "Start hearing a signal of { object: <id> } or { subsystem: <name> } "
+       "(e.g. SceneServer opened / stateChanged, CommandServer "
+       "historyChanged, AssetServer changed). Returns a watch id for "
+       "object_events. Params: { object|subsystem, signal }.",
+       [] {
+         Json schema = objectSchema({"signal"});
+         schema["properties"]["object"] = {{"type", "string"}};
+         schema["properties"]["subsystem"] = {{"type", "string"}};
+         schema["properties"]["signal"] = {{"type", "string"}};
+         return schema;
+       }(),
+       [](const Json &args) {
+         return reflect([&] { return PhReflectionRpc::watchSignal(args); });
+       },
+       true});
+
+  add({"object_events",
+       "What a watch heard since last asked, oldest first, and how many were "
+       "dropped (it keeps 1000). wait_ms waits up to that long (30000 at "
+       "most) for the first one: how to wait for a scene to open or a run to "
+       "end. A watch not asked about for ten minutes goes. Params: "
+       "{ watch, wait_ms? }.",
+       [] {
+         Json schema = objectSchema({"watch"});
+         schema["properties"]["watch"] = {{"type", "string"}};
+         schema["properties"]["wait_ms"] = {{"type", "integer"}};
+         return schema;
+       }(),
+       [](const Json &args) {
+         return reflect([&] { return PhReflectionRpc::watchedEvents(args); });
+       },
+       true,
+       {},
+       /*anyThread=*/true});
+
+  add({"object_unwatch", "Stop a watch. Params: { watch }.",
+       [] {
+         Json schema = objectSchema({"watch"});
+         schema["properties"]["watch"] = {{"type", "string"}};
+         return schema;
+       }(),
+       [](const Json &args) {
+         return reflect([&] { return PhReflectionRpc::unwatchSignal(args); });
+       },
+       true});
 }
 
 void PhToolCatalog::installCommandTools() {

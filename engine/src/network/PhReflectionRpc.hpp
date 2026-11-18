@@ -67,6 +67,20 @@ public:
   static Json getConstant(const Json &params);    // { module, name }
   static Json callFunction(const Json &params);   // { module, function, args }
 
+  // A signal of a target, heard into a queue a caller drains: how a caller
+  // that can only ask (an MCP client) learns what the engine tells.
+  // { object|subsystem, signal } -> { watch, signal, eventType }.
+  static Json watchSignal(const Json &params);
+  // What the watch heard since it was last asked, oldest first, and how many
+  // were let go when more came than it holds. With wait_ms, waits up to that
+  // long (30 s at most) for the first. Safe on any thread: it does not need
+  // the engine's. { watch, wait_ms? } -> { events: [...], dropped }.
+  static Json watchedEvents(const Json &params);
+  // { watch } -> true. A watch nobody asks about for ten minutes goes alone.
+  static Json unwatchSignal(const Json &params);
+  // Every watch, for a server going down: nothing it set up stays connected.
+  static void unwatchAll();
+
   // Whether a callMethod with these params only reads: the method it names is
   // marked PhMeta::ReadOnly. False when the target or method cannot be told
   // without side effects. Opens nothing.

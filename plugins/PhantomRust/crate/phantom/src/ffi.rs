@@ -7,7 +7,7 @@
 
 use std::ffi::{c_char, c_void};
 
-pub const PH_ABI_VERSION: u32 = 4;
+pub const PH_ABI_VERSION: u32 = 5;
 
 pub const PH_VALUE_NULL: i32 = 0;
 pub const PH_VALUE_BOOL: i32 = 1;
@@ -79,6 +79,14 @@ pub struct PhRustHostApi {
     pub retain_object: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
     pub is_alive: unsafe extern "C" fn(*mut c_void) -> i32,
     pub object_key: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
+    pub connect_signal: unsafe extern "C" fn(
+        *mut c_void,
+        *const c_char,
+        unsafe extern "C" fn(*mut c_void, PhRustValue),
+        *mut c_void,
+        unsafe extern "C" fn(*mut c_void),
+    ) -> u64,
+    pub disconnect_signal: unsafe extern "C" fn(*mut c_void, *const c_char, u64),
 }
 
 unsafe impl Send for PhRustHostApi {}

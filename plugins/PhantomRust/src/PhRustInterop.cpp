@@ -275,11 +275,51 @@ void apiOutput(int32_t stream, const char *text) {
                        text);
 }
 
+// The signal `name` of what `object` holds, and the object as it takes it.
+const PhSignalInfo *signalOf(void *object, const char *name, void *&owner) {
+  PhScriptHandle *handle = unbox(object);
+  PhObject *target = handle ? handle->object() : nullptr;
+  PhTypeInfo *type = target ? target->getTypeInfo() : nullptr;
+  if (!type || !name)
+    return nullptr;
+  return type->findSignal(name, dynamic_cast<void *>(target), &owner);
+}
+
+uint64_t apiConnectSignal(void *object, const char *name,
+                          void (*handler)(void *, PhRustValue), void *context,
+                          void (*release)(void *)) {
+  // The script's closure lives exactly as long as the connection: the last
+  // copy of the callback going is what frees it, whichever way it goes.
+  std::shared_ptr<void> held(context, [release](void *each) {
+    if (release)
+      release(each);
+  });
+  void *owner = nullptr;
+  const PhSignalInfo *signal =
+      handler ? signalOf(object, name, owner) : nullptr;
+  if (!signal) {
+    PH_LOG_ERROR("Rust: there is no signal '{}' to connect to",
+                 name ? name : "");
+    return 0;
+  }
+  return signal->connect(owner, [signal, handler, held](const void *event) {
+    const PhRustValue value = phToRustValue(signal->copyEvent(event));
+    handler(held.get(), value);
+    phFreeRustValue(value);
+  });
+}
+
+void apiDisconnectSignal(void *object, const char *name, uint64_t id) {
+  void *owner = nullptr;
+  if (const PhSignalInfo *signal = signalOf(object, name, owner))
+    signal->disconnect(owner, id);
+}
+
 const PhRustHostApi kHostApi{
     apiGetProperty, apiSetProperty, apiCallMethod,    apiTypeName,
     apiFreeString,  apiFreeList,    apiReleaseObject, apiCreateObject,
     apiLog,         apiOutput,      apiLogAt,         apiRetainObject,
-    apiIsAlive,     apiObjectKey,
+    apiIsAlive,     apiObjectKey,   apiConnectSignal, apiDisconnectSignal,
 };
 
 } // namespace

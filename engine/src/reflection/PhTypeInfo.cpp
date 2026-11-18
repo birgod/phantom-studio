@@ -665,6 +665,25 @@ const PhSignalInfo *PhTypeInfo::getSignal(std::string_view name) const {
   return Impl::lookup(_impl->signals, _impl->signalMap, name);
 }
 
+const PhSignalInfo *PhTypeInfo::findSignal(std::string_view name, void *obj,
+                                           void **adjustedObj) const {
+  if (const PhSignalInfo *signal = getSignal(name)) {
+    if (adjustedObj)
+      *adjustedObj = obj;
+    return signal;
+  }
+  for (const auto &base : _impl->baseClasses) {
+    PhTypeInfo *baseType = base.getType();
+    if (!baseType)
+      continue;
+    void *basePtr = obj ? base.cast(obj) : nullptr;
+    if (const PhSignalInfo *signal =
+            baseType->findSignal(name, basePtr, adjustedObj))
+      return signal;
+  }
+  return nullptr;
+}
+
 size_t PhTypeInfo::getSignalCount() const { return _impl->signals.size(); }
 
 const PhSignalInfo *PhTypeInfo::getSignalAt(size_t index) const {
