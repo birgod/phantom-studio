@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -96,6 +97,15 @@ public:
   // Wait until an output has presented beyond `seen`, or `deadline`.
   static bool waitForPresent(uint64_t seen,
                              std::chrono::steady_clock::time_point deadline);
+
+  // A scene published a picture an output can show (a GPU frame): what the
+  // outputs' presentation wakes on instead of looking every millisecond.
+  static void framePublished();
+  static uint64_t frameCount();
+  // Wait until a frame beyond `seen` is published, `deadline`, or `stop`.
+  static void waitForFrame(uint64_t seen,
+                           std::chrono::steady_clock::time_point deadline,
+                           std::stop_token stop);
 
   static std::vector<SceneEntry> scenes();
   // The scene's target rate as it last published it, 0 if unknown.

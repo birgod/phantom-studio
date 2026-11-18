@@ -279,11 +279,21 @@ bool PhEditor::initialize(PhEngine &engine) {
   _extensions = std::make_unique<PhEditorExtensions>();
   _extensions->load(*this);
 
+  // The engine steps when it has something to do: woken, on this thread's
+  // next turn; otherwise when its interval says it is due.
   _engineUpdateTimer = std::make_unique<QTimer>();
   _engineUpdateTimer->setTimerType(Qt::PreciseTimer);
-  QObject::connect(_engineUpdateTimer.get(), &QTimer::timeout, this,
-                   [] { PhEditor::engine().update(); });
-  _engineUpdateTimer->start(1);
+  _engineUpdateTimer->setSingleShot(true);
+  QTimer *timer = _engineUpdateTimer.get();
+  QObject::connect(timer, &QTimer::timeout, this, [timer] {
+    PhEditor::engine().update();
+    timer->start(PhEditor::engine().getUpdateInterval());
+  });
+  engine.setWakeHandler([timer] {
+    QMetaObject::invokeMethod(
+        timer, [timer] { timer->start(0); }, Qt::QueuedConnection);
+  });
+  timer->start(0);
 
   // What is typed and clicked at the editor, for the scenes that listen to
   // the application (Keyboard / Mouse nodes in Application scope).
@@ -299,6 +309,8 @@ void PhEditor::finalize() {
     return;
 
   if (_engineUpdateTimer) {
+    // Before the timer goes: the handler names it.
+    engine().setWakeHandler({});
     _engineUpdateTimer->stop();
     _engineUpdateTimer.reset();
   }

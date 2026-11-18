@@ -452,12 +452,20 @@ bool PhOutputServer::initialize() {
     return true;
   _impl->presentationThread = std::jthread([this](std::stop_token stop) {
     PhThread::setCurrentThreadName("Output presentation");
-    // It presents the windows on the projectors: it polls for frames and must
-    // wake on time to pick each one up.
+    // It presents the windows on the projectors: it must wake on time to pick
+    // each frame up.
     PhThread::setCurrentThreadPriority(PhThread::Priority::High);
+    // A frame a target could not take is offered again a moment later; the
+    // longest wait is only a net under a frame published without telling.
+    constexpr auto kRetry = std::chrono::milliseconds(1);
+    constexpr auto kIdle = std::chrono::milliseconds(100);
     while (!stop.stop_requested()) {
-      presentTargets(true);
-      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      // Before presenting, so a frame published meanwhile is not slept past.
+      const uint64_t seen = PhSceneBoard::frameCount();
+      const bool owed = presentTargets(true);
+      PhSceneBoard::waitForFrame(
+          seen, std::chrono::steady_clock::now() + (owed ? kRetry : kIdle),
+          stop);
     }
   });
   return true;
@@ -857,7 +865,7 @@ PhOutputServer::locateWindowPoint(uint32_t windowId, float x, float y) const {
   return std::nullopt;
 }
 
-void PhOutputServer::presentTargets(bool workerThread) {
+bool PhOutputServer::presentTargets(bool workerThread) {
   // Presents a selfSynchronized target owes, run once the server lock is let
   // go: the main thread takes that lock for everything it does with outputs,
   // and must never be left waiting on a present in progress (see
@@ -886,8 +894,9 @@ void PhOutputServer::presentTargets(bool workerThread) {
   // A frame delivered to a display also tells that display's clock where in
   // the refresh frames are arriving, which is what the scenes drawing for it
   // time their steps by (PhDisplayClock::presented).
-  const auto settle = [this](const std::vector<Advance> &advances,
-                             bool delivered, PhDisplayClock *clock) {
+  bool owed = false;
+  const auto settle = [this, &owed](const std::vector<Advance> &advances,
+                                    bool delivered, PhDisplayClock *clock) {
     const int64_t now = PhFrameStamp::now();
     if (delivered && clock && !advances.empty())
       clock->presented(now);
@@ -904,6 +913,7 @@ void PhOutputServer::presentTargets(bool workerThread) {
       } else if (o->lastFrameIndex == advance.marked) {
         o->lastFrameIndex = advance.previous;
         ++o->stats.retried;
+        owed = true;
       }
     }
   };
@@ -1027,6 +1037,7 @@ void PhOutputServer::presentTargets(bool workerThread) {
     std::lock_guard relock(_impl->mutex);
     settle(pending.advances, delivered, pending.clock.get());
   }
+  return owed;
 }
 
 std::vector<PhOutputStats> PhOutputServer::getOutputStats() const {

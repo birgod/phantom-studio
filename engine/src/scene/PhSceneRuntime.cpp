@@ -1823,6 +1823,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
         std::lock_guard lock(_impl->renderMutex);
         state.latestGpuFrame = std::move(frame);
       }
+      PhSceneBoard::framePublished();
       state.lastRenderedRequest = request;
       state.hasRenderedFrame = true;
     } else if (image) {

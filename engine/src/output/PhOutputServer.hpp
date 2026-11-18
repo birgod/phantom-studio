@@ -165,7 +165,8 @@ public:
   void present();
 
 private:
-  void presentTargets(bool workerThread);
+  // True when a target could not take a frame and is owed it again.
+  bool presentTargets(bool workerThread);
 
   // Make a target's tap again when the bus it listens to changed width.
   void resizeAudioTaps();

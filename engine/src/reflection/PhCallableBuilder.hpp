@@ -123,6 +123,10 @@ inline PhVariant resultToVariant(ResultType &&result) {
     return PhVariant();
   } else if constexpr (std::is_same_v<D, PhVariant>) {
     return std::forward<ResultType>(result);
+  } else if constexpr (std::is_enum_v<D>) {
+    // As its underlying number, the way an argument comes in
+    // (getArgumentFromVariant): wrapped as an object, no binding could read it.
+    return PhVariant(static_cast<int64_t>(result));
   } else if constexpr (std::is_pointer_v<D>) {
     return PhVariant(std::forward<ResultType>(result));
   } else if constexpr (PhTypeTraits::SmartPointer<D>) {

@@ -431,6 +431,8 @@ struct MainLoopWake {
   // Sleeping in SDL rather than on `woke`: a wake has to be an SDL event.
   std::atomic<bool> inSdlWait{false};
   std::atomic<uint32_t> sdlEvent{0};
+  // setWakeHandler(); under `mutex`.
+  std::function<void()> handler;
 };
 
 // Immortal: woken by threads that may outlive the statics.
@@ -476,6 +478,8 @@ void PhEngine::wake() {
   {
     // Between the sleeper's look at woken and its wait, or this would be lost.
     const std::lock_guard lock(w.mutex);
+    if (w.handler)
+      w.handler();
   }
   w.woke.notify_one();
   if (w.inSdlWait.load())
@@ -494,20 +498,30 @@ void PhEngine::quit() {
   }
 }
 
-void PhEngine::run() {
+void PhEngine::setWakeHandler(std::function<void()> handler) {
   auto &w = mainLoopWake();
+  const std::lock_guard lock(w.mutex);
+  w.handler = std::move(handler);
+}
+
+std::chrono::milliseconds PhEngine::getUpdateInterval() const {
+  const bool polled = _impl && _impl->initialized &&
+                      (getSubsystem<PhSceneServer>().stepsRuntimes() ||
+                       getSubsystem<PhInputServer>().hasGamepads());
+  return polled ? kPollWait : kIdleWait;
+}
+
+void PhEngine::run() {
   while (getState() == PhEngineState::Running) {
-    // Before the step, so a wake during it steps again instead of sleeping.
-    w.woken.store(false);
     update();
-    const bool polled = _impl && _impl->initialized &&
-                        (getSubsystem<PhSceneServer>().stepsRuntimes() ||
-                         getSubsystem<PhInputServer>().hasGamepads());
-    sleepUntilWoken(*this, polled ? kPollWait : kIdleWait);
+    sleepUntilWoken(*this, getUpdateInterval());
   }
 }
 
 void PhEngine::update() {
+  // Before the step, so a wake during it is heard: run() steps again instead
+  // of sleeping, and the wake handler is called again.
+  mainLoopWake().woken.store(false);
   if (!_impl || !_impl->initialized)
     return;
   std::vector<std::function<void()>> posted;

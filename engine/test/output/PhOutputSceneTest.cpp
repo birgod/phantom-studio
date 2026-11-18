@@ -13,7 +13,10 @@
 #include "settings/PhSettingsServer.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <memory>
+#include <thread>
 
 #include <gtest/gtest.h>
 
@@ -34,9 +37,12 @@ struct StubState {
   int openCount = 0;
   int closeCount = 0;
   PhOutputBinding binding;
-  int presentCount = 0;
+  // Atomic: a target on the presentation thread counts there.
+  std::atomic<int> presentCount = 0;
   // Presents still to fail, the way a window with no swapchain image free does.
-  int undeliverable = 0;
+  std::atomic<int> undeliverable = 0;
+  // Presented by the outputs' own thread instead of the main one.
+  bool onWorker = false;
 };
 
 StubState *gStub = nullptr;
@@ -63,11 +69,16 @@ public:
       return;
     gStub->presentCount++;
     if (gStub->undeliverable > 0) {
-      gStub->undeliverable--;
+      --gStub->undeliverable;
       _delivered = false;
     }
   }
   bool lastPresentDelivered() const override { return _delivered; }
+  PhOutputTargetCaps caps() const override {
+    PhOutputTargetCaps caps;
+    caps.requiresMainThread = !(gStub && gStub->onWorker);
+    return caps;
+  }
   std::string describe() const override { return "Stub"; }
 
 private:
@@ -271,6 +282,32 @@ TEST_F(PhOutputSceneTest, AnUndeliveredFrameIsOfferedAgain) {
   EXPECT_EQ(_stub.presentCount, 2) << "the undelivered frame was written off";
   _outputs->present();
   EXPECT_EQ(_stub.presentCount, 2) << "a delivered frame was sent again";
+}
+
+// The outputs' own thread sleeps until a scene publishes a frame, and presents
+// it then -- and a frame the target could not take it offers again a moment
+// later, not when its longest sleep (100 ms) runs out.
+TEST_F(PhOutputSceneTest, TheOutputsThreadPresentsAFrameAsItIsPublished) {
+  _stub.onWorker = true;
+  auto scene = openScene(kShow);
+  addOutput(*scene, "Main", addDevice("Projector L"));
+  publish(kShow);
+  _outputs->present(); // builds the target
+  ASSERT_EQ(_outputs->outputCount(), 1u);
+
+  auto runtime = _scenes->getRuntimeForSceneId(_scenes->getSceneId(kShow));
+  _stub.presentCount = 0;
+  _stub.undeliverable = 1;
+  const auto published = std::chrono::steady_clock::now();
+  runtime->update(); // renders the canvas and publishes it
+  const auto deadline = published + std::chrono::seconds(2);
+  while (_stub.presentCount < 2 && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  if (_stub.presentCount == 0)
+    GTEST_SKIP() << "no frame was rendered (no GPU)";
+  EXPECT_EQ(_stub.presentCount, 2) << "the undelivered frame was not retried";
+  EXPECT_LT(std::chrono::steady_clock::now() - published,
+            std::chrono::milliseconds(80));
 }
 
 // One canvas, several devices: a stream for the audience and a window on the

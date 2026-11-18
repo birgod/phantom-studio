@@ -4,6 +4,7 @@
 #include "PhEngineConfig.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
@@ -75,6 +76,14 @@ public:
   // ⚠️ Whatever hands the main thread work from another thread calls this, or
   // the work waits up to run()'s longest sleep. Thread-safe, cheap.
   void wake();
+  // A front end with a loop of its own (the editor) is told here when wake()
+  // is called, from that thread, once until its next update(); empty stops
+  // it. ⚠️ Called under a lock: hand the update to the loop, do not run it.
+  void setWakeHandler(std::function<void()> handler);
+  // How long a loop may wait for wake() before the next update() is due all
+  // the same: 1 ms while something must be polled (a scene without a thread of
+  // its own, a gamepad), 100 ms otherwise.
+  std::chrono::milliseconds getUpdateInterval() const;
 
   // Runs `task` on the thread that calls update(), at the start of the next
   // one: for work a worker thread finishes that must happen where assets and

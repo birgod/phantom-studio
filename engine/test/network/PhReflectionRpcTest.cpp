@@ -129,6 +129,16 @@ void registerRpcCalc() {
     });
     type->addMethod(std::move(tagText));
 
+    // An enum handed back the way the builder hands every enum back.
+    PhMethodInfo getMode;
+    getMode.setName("getMode");
+    getMode.setReturnTypeId(&typeid(RpcCalcMode));
+    getMode.setInvoke([](void *obj, PhVariant *, size_t) -> PhVariant {
+      return PhReflectionDetail::resultToVariant(
+          static_cast<RpcCalcMode>(static_cast<RpcCalc *>(obj)->mode));
+    });
+    type->addMethod(std::move(getMode));
+
     PhPropertyInfo sum;
     sum.setName("sum");
     sum.setType(PhTypeRegistry::getType<int>());
@@ -189,6 +199,16 @@ TEST_F(RpcFixture, CallMethod) {
   auto res = client->call("reflect.call", params);
   ASSERT_TRUE(res.ok) << res.errorMessage;
   EXPECT_EQ(res.result.get<int>(), 5);
+}
+
+// An enum a method returns comes back by name, as an enum property does --
+// not as an object no client can read.
+TEST_F(RpcFixture, AnEnumAMethodReturnsComesBackByName) {
+  object->mode = static_cast<int>(RpcCalcMode::Manual);
+  auto res = client->call("reflect.call",
+                          {{"object", object->getId()}, {"method", "getMode"}});
+  ASSERT_TRUE(res.ok) << res.errorMessage;
+  EXPECT_EQ(res.result, "Manual");
 }
 
 TEST_F(RpcFixture, CallMethodWithKeywordArguments) {

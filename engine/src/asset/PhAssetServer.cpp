@@ -1132,7 +1132,10 @@ void PhAssetServer::update() {
     if (auto *commands =
             PhEngine::getInstance().findSubsystem<PhCommandServer>())
       _historyCallback = commands->historyChanged().connect(
-          [this](const PhHistoryChangedEvent &) { _modifiedCheckOwed = true; });
+          [this](const PhHistoryChangedEvent &) {
+            _modifiedCheckOwed = true;
+            PhEngine::getInstance().wake();
+          });
 
   const auto nowNs = static_cast<uint64_t>(
       std::chrono::duration_cast<std::chrono::nanoseconds>(

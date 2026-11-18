@@ -14,6 +14,7 @@
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/PhFrameRate.hpp>
 #include <scene/PhScene.hpp>
+#include <scene/PhSceneBoard.hpp>
 #include <scene/PhSceneObjectDirectory.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
@@ -25,6 +26,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <thread>
 #include <vector>
@@ -1597,4 +1599,34 @@ TEST(PhSceneRuntimeStepTest, TheStepSensorChoosesAmongTheDevicesSensors) {
   EXPECT_EQ(scene->stepSourceCount(), 1u);
   scene->setStepSensor("Pose/Other");
   EXPECT_EQ(scene->stepSourceCount(), 0u);
+}
+
+// The outputs' presentation sleeps until a scene publishes a frame: the frame
+// ends the wait at once, and a stop ends it too (or the thread could not be
+// joined until the wait ran out).
+TEST(PhSceneBoardTest, AFrameOrAStopEndsTheWaitForOne) {
+  using Clock = std::chrono::steady_clock;
+  const auto farOff = Clock::now() + std::chrono::seconds(10);
+
+  const uint64_t seen = PhSceneBoard::frameCount();
+  std::thread publisher([] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    PhSceneBoard::framePublished();
+  });
+  const auto before = Clock::now();
+  PhSceneBoard::waitForFrame(seen, farOff, {});
+  publisher.join();
+  EXPECT_LT(Clock::now() - before, std::chrono::seconds(5));
+  EXPECT_GT(PhSceneBoard::frameCount(), seen);
+
+  std::stop_source stop;
+  std::thread stopper([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    stop.request_stop();
+  });
+  const auto stopping = Clock::now();
+  PhSceneBoard::waitForFrame(PhSceneBoard::frameCount(), farOff,
+                             stop.get_token());
+  stopper.join();
+  EXPECT_LT(Clock::now() - stopping, std::chrono::seconds(5));
 }

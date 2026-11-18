@@ -556,6 +556,12 @@ Json invokeOrThrow(const PhMethodInfo &info, void *self, const Json &params) {
   PhInvokeResult result = info.tryCall(self, args);
   if (!result.success)
     throw Error{PhJsonRpcPeer::kInvalidParams, result.diagnostic, {}};
+  // An enum comes back as its number; given by name, as a property's is.
+  const std::type_info *returned = info.getReturnTypeId();
+  if (const PhEnumInfo *enumInfo =
+          returned ? PhTypeRegistry::getEnumInfo(returned) : nullptr;
+      enumInfo && result.value.isInteger())
+    return enumInfo->toString(result.value.toInteger());
   return PhReflectionRpc::toJson(result.value);
 }
 

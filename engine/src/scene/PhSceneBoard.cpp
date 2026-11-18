@@ -25,6 +25,9 @@ struct Board {
   // Frames handed to devices by every output, and its signal.
   uint64_t presents = 0;
   std::condition_variable presentedSignal;
+  // Frames published for outputs, and its signal; _any so a stop wakes it.
+  uint64_t frames = 0;
+  std::condition_variable_any framePublished;
   std::map<std::string, PhSceneBoard::SceneEntry> scenes;
   std::map<std::string, uint64_t> steps;
   std::map<std::string, int64_t> stepTimes;
@@ -293,6 +296,30 @@ bool PhSceneBoard::waitForPresent(
   std::unique_lock lock(b.mutex);
   return b.presentedSignal.wait_until(lock, deadline,
                                       [&] { return b.presents > seen; });
+}
+
+void PhSceneBoard::framePublished() {
+  auto &b = board();
+  {
+    std::lock_guard lock(b.mutex);
+    ++b.frames;
+  }
+  b.framePublished.notify_all();
+}
+
+uint64_t PhSceneBoard::frameCount() {
+  auto &b = board();
+  std::lock_guard lock(b.mutex);
+  return b.frames;
+}
+
+void PhSceneBoard::waitForFrame(uint64_t seen,
+                                std::chrono::steady_clock::time_point deadline,
+                                std::stop_token stop) {
+  auto &b = board();
+  std::unique_lock lock(b.mutex);
+  b.framePublished.wait_until(lock, stop, deadline,
+                              [&] { return b.frames > seen; });
 }
 
 float PhSceneBoard::targetFps(const std::string &sceneId) {
