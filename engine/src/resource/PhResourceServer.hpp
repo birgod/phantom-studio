@@ -52,6 +52,10 @@ public:
   // (self-enabled ones brought online there too). Now, on this thread, when
   // the server has not started.
   void loadInBackground(const std::string &id);
+  // `work` on a loading thread, counted by waitForLoads; now, on this thread,
+  // when the server has not started. What a type that loads off the asking
+  // thread uses for the rest of its work (an upload, a rebuild).
+  void runInBackground(std::function<void()> work);
   // Until no load asked for is still to come or under way, at most `timeout`.
   // True when none is.
   bool waitForLoads(std::chrono::milliseconds timeout);

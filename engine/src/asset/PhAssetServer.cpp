@@ -960,7 +960,7 @@ struct PhAssetServer::PendingSave {
 };
 
 PhAssetServer::PendingSave
-PhAssetServer::pendingSave(const std::string &canonicalPath) {
+PhAssetServer::pendingSave(const std::string &canonicalPath, bool forSaving) {
   PendingSave pending;
   const auto known = _byPath.find(canonicalPath);
   if (known == _byPath.end() || mountFor(known->first))
@@ -976,7 +976,9 @@ PhAssetServer::pendingSave(const std::string &canonicalPath) {
     baseline = it->second;
   }
   const auto resource = baseline.resource.lock();
-  // Still being read in the background: nothing has been done to it yet.
+  if (resource && forSaving &&
+      resource->getStatus() == PhResourceStatus::Loading)
+    resource->waitLoaded(std::chrono::seconds(30));
   if (!resource || resource->getStatus() == PhResourceStatus::Loading)
     return pending;
 
@@ -1025,7 +1027,7 @@ bool PhAssetServer::saveOverrides(const std::string &assetPath) {
         it->second.resource.expired())
       return false;
   }
-  PendingSave pending = pendingSave(known->first);
+  PendingSave pending = pendingSave(known->first, /*forSaving=*/true);
   if (!pending.modified)
     return true;
   PhAsset &asset = known->second;

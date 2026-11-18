@@ -23,6 +23,10 @@ struct PhResource::Impl {
   // resource is as loaded as it is going to be there.
   std::thread::id loadingThread;
   int enableCount = 0;
+  // A rebuild on a loading thread is one at a time: one asked for while one
+  // waits is the same one (re-reading if either asked to).
+  std::atomic<bool> rebuildQueued{false};
+  std::atomic<bool> rebuildRereads{false};
   // What this resource uses (a material's textures), online while it is.
   std::unique_ptr<PhResourceUses> uses;
   PhSignal<PhResourceChangedEvent> changed;
@@ -138,26 +142,49 @@ PhSignal<PhResourceChangedEvent> &PhResource::changed() {
   return _impl->changed;
 }
 
-void PhResource::reload() {
+void PhResource::reload() { rebuild(true); }
+
+void PhResource::edited() { rebuild(false); }
+
+void PhResource::rebuild(bool reread) {
   if (!isLoaded())
     return;
-  onReload();
-  incrementVersion();
-  markDirty();
-  _impl->changed.notify({PhResourceStatus::Ready, getVersion()});
+  if (loadsInBackground())
+    if (auto *server =
+            PhEngine::getInstance().findSubsystem<PhResourceServer>())
+      if (auto self = server->getById(getId()); self.get() == this) {
+        if (reread)
+          _impl->rebuildRereads = true;
+        if (_impl->rebuildQueued.exchange(true))
+          return;
+        server->runInBackground([self] {
+          self->_impl->rebuildQueued = false;
+          self->rebuildHere(self->_impl->rebuildRereads.exchange(false));
+        });
+        return;
+      }
+  rebuildHere(reread);
 }
 
-void PhResource::edited() {
+void PhResource::rebuildHere(bool reread) {
   if (!isLoaded())
     return;
-  onEdited();
+  if (reread)
+    onReload();
+  else
+    onEdited();
   incrementVersion();
   markDirty();
   _impl->changed.notify({PhResourceStatus::Ready, getVersion()});
 }
 
 void PhResource::enable() {
-  load();
+  // What loads off the thread that asks is not waited for: the holder sees it
+  // when it is there (onEnable still runs now).
+  if (loadsInBackground())
+    requestLoad();
+  else
+    load();
 
   bool callOnEnable = false;
   {

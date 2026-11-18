@@ -147,6 +147,73 @@ bool PhTextureResource::uploadImageToGpu(const PhImage &image) {
   return uploadDirect(image, blockGpuFormat(image.format()));
 }
 
+std::unique_ptr<PhGpuTexture>
+PhTextureResource::buildGpuTexture(const PhImage &image) const {
+  if (!image.isValid() || phIsYuvFormat(image.format()))
+    return nullptr;
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
+  PhGpuDevice *device = gs ? gs->getDevice() : nullptr;
+  if (!device)
+    return nullptr;
+
+  PhImage decompressed;
+  const PhImage *pixels = &image;
+  PhGpuTextureFormat format = gpuFormatFor(image.format());
+  if (phIsBlockCompressed(image.format())) {
+    if (deviceSamplesEveryPlane(*device, image.format())) {
+      if (needsYCoCgResolve(image.format()))
+        return nullptr;
+      format = blockGpuFormat(image.format());
+    } else {
+      if (!phDecompressBlockImage(image, decompressed))
+        return nullptr;
+      pixels = &decompressed;
+      format = PhGpuTextureFormat::RGBA8;
+    }
+  }
+  if (format == PhGpuTextureFormat::Unknown)
+    return nullptr;
+
+  auto texture = device->newTexture();
+  texture->setType(PhGpuTextureType::Texture2D);
+  texture->setFormat(format);
+  texture->setSize(pixels->width(), pixels->height());
+  texture->setUsage(PhGpuTextureUsage::Sampler);
+  texture->setMipLevels(1);
+  if (!texture->create())
+    return nullptr;
+  auto commands = device->acquireCommandBuffer();
+  if (!commands)
+    return nullptr;
+  texture->uploadFromImage(*commands, *pixels);
+  // Submitted before it is published, so every draw that can see it is
+  // submitted after the copy.
+  commands->submit(/*waitForIdle=*/false);
+  return texture;
+}
+
+void PhTextureResource::publishGpuTexture(std::unique_ptr<PhGpuTexture> texture,
+                                          const PhImage &image) {
+  if (!texture)
+    return;
+  std::unique_ptr<PhGpuTexture> before;
+  {
+    const std::lock_guard render(PhGpuServer::renderMutex());
+    const std::lock_guard lock(_impl->gpuMutex);
+    before = std::move(_impl->gpuTexture);
+    _impl->gpuTexture = std::move(texture);
+    _impl->gpuWidth = image.width();
+    _impl->gpuHeight = image.height();
+    _impl->imageFormat = image.format();
+    currentSampler();
+    _impl->gpuReady = true;
+    if (before)
+      before->destroy();
+  }
+  clearDirty();
+  incrementVersion();
+}
+
 bool PhTextureResource::uploadDirect(const PhImage &image,
                                      PhGpuTextureFormat texFormat) {
   if (!image.isValid() || texFormat == PhGpuTextureFormat::Unknown)

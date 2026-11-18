@@ -267,7 +267,11 @@ private:
   // Whether saving the asset at this canonical path would write anything, and
   // for an imported one what its overrides would become.
   struct PendingSave;
-  PendingSave pendingSave(const std::string &canonicalPath);
+  // `forSaving` waits for a load under way: what saving writes is what was
+  // done, even to one still being read. Otherwise one being read is not
+  // compared (nothing has been done to it yet).
+  PendingSave pendingSave(const std::string &canonicalPath,
+                          bool forSaving = false);
   // Tell an open resource where its file went, without that reading as an
   // edit on the next save.
   void followSourceMove(const std::string &assetId, PhResource &resource,

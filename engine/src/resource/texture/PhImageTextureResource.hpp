@@ -45,6 +45,10 @@ public:
   void prepareGpuResources() override;
   void update() override;
   bool isLive() const override;
+  // A file's pixels are decoded and uploaded on a loading thread, and swapped
+  // in whole: a draw shows the picture before (or the material's stand-in)
+  // until then. A picture handed over in code is uploaded where it is drawn.
+  bool loadsInBackground() const override;
   // The image as readable pixels: a pushed video frame may be one the GPU
   // reads as it is (blocks, YUV), which is expanded here -- once per frame,
   // and only for whoever asks.
@@ -53,5 +57,13 @@ public:
 protected:
   void onLoad() override;
   void onReload() override;
+  void onEdited() override;
   void onEnable() override;
+
+private:
+  // The file's pixels, decoded now, in place of the ones before.
+  void readSource();
+  // Up to the GPU on a loading thread, and swapped in; once at a time.
+  void uploadInBackground();
+  void uploadNow();
 };

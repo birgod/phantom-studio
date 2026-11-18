@@ -1159,6 +1159,8 @@ TEST(PhAssetOverridesTest, AnImportedTextureReopensWithItsEdits) {
     auto texture = std::dynamic_pointer_cast<PhImageTextureResource>(
         first.as.openAsset(assetFile.string()));
     ASSERT_NE(texture, nullptr);
+    // A picture is read on a loading thread; it is edited once it is there.
+    ASSERT_TRUE(texture->waitLoaded(std::chrono::seconds(5)));
     texture->setWrapV(PhTextureWrap::ClampToEdge);
     first.as.saveAssets();
   }
@@ -1395,6 +1397,7 @@ TEST(PhAssetSaveStateTest, AnImportedAssetNeedsSavingUntilItsOverridesAre) {
   auto texture = std::dynamic_pointer_cast<PhImageTextureResource>(
       session.as.openAsset(assetFile));
   ASSERT_NE(texture, nullptr);
+  ASSERT_TRUE(texture->waitLoaded(std::chrono::seconds(5)));
   EXPECT_FALSE(session.as.isAssetModified(assetFile)) << "just opened";
 
   texture->setWrapV(PhTextureWrap::ClampToEdge);

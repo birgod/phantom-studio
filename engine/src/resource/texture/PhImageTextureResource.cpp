@@ -1,17 +1,27 @@
 #include "resource/texture/PhImageTextureResource.hpp"
 
+#include "PhEngine.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
+#include "gpu/PhGpuTexture.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/PhResourceServer.hpp"
 
+#include <atomic>
 #include <mutex>
 
 struct PhImageTextureResource::Impl {
   std::string sourcePath;
+  // The file `image` was read from: an edit reads again only when the path
+  // moved off it.
+  std::string readPath;
   // Const: images arrive from loaders that keep them and from live sources
-  // that recycle them, and a texture only ever reads.
+  // that recycle them, and a texture only ever reads. Replaced whole, never
+  // written: a draw holding the one before keeps it whole.
+  mutable std::mutex imageMutex;
   std::shared_ptr<const PhImage> image;
+  std::atomic<bool> uploadQueued{false};
 
   // Live push: written from a producer thread, consumed in update().
   std::mutex pushMutex;
@@ -36,9 +46,9 @@ void PhImageTextureResource::setSourcePath(const std::string &path) {
   const std::string shortened = PhFilePath::shorten(path);
   if (_impl->sourcePath == shortened)
     return;
+  // The picture there stays until the new one is read (onEdited), so a draw
+  // never meets none in between.
   _impl->sourcePath = shortened;
-  _impl->image.reset();
-  markGpuDirty();
   notifyPropertyChanged("sourcePath");
 }
 
@@ -53,9 +63,12 @@ const std::string &PhImageTextureResource::getSourcePath() const {
 }
 
 void PhImageTextureResource::setImage(std::shared_ptr<PhImage> image) {
-  if (_impl->image == image)
-    return;
-  _impl->image = std::move(image);
+  {
+    const std::lock_guard lock(_impl->imageMutex);
+    if (_impl->image == image)
+      return;
+    _impl->image = std::move(image);
+  }
   markGpuDirty();
   notifyPropertyChanged("image");
 }
@@ -65,26 +78,80 @@ std::shared_ptr<PhImage> PhImageTextureResource::getImageMutable() const {
 }
 
 std::shared_ptr<const PhImage> PhImageTextureResource::getImage() const {
+  const std::lock_guard lock(_impl->imageMutex);
   return _impl->image;
 }
 
-void PhImageTextureResource::onLoad() {
-  if (!_impl->image && !_impl->sourcePath.empty()) {
-    auto image = std::make_shared<PhImage>();
-    if (image->load(_impl->sourcePath.c_str()) && image->isValid())
-      _impl->image = std::move(image);
+bool PhImageTextureResource::loadsInBackground() const {
+  return !_impl->sourcePath.empty();
+}
+
+void PhImageTextureResource::readSource() {
+  const std::string path = _impl->sourcePath;
+  if (path.empty())
+    return;
+  auto image = std::make_shared<PhImage>();
+  if (!image->load(path.c_str()) || !image->isValid())
+    return;
+  {
+    const std::lock_guard lock(_impl->imageMutex);
+    _impl->image = std::move(image);
+    _impl->readPath = path;
   }
+  notifyPropertyChanged("image");
+}
+
+void PhImageTextureResource::onLoad() {
+  if (getImage() || _impl->sourcePath.empty())
+    return;
+  readSource();
+  // Already on a loading thread: up to the GPU from here, when something
+  // draws it. (Read before it was enabled, onEnable sends it.)
+  if (isEnabled())
+    uploadNow();
 }
 
 void PhImageTextureResource::onReload() {
-  // Source-backed textures re-read the file: drop the cached decode so onLoad
-  // re-decodes, and flag the GPU upload stale. setImage-backed textures have no
-  // source to re-read, so reloading leaves their image untouched.
+  // Read anew and swapped in whole; a picture handed over in code has no file
+  // and stays.
   if (_impl->sourcePath.empty())
     return;
-  _impl->image.reset();
-  markGpuDirty();
-  onLoad();
+  readSource();
+  if (isEnabled())
+    uploadNow();
+}
+
+void PhImageTextureResource::onEdited() {
+  if (_impl->sourcePath.empty() || _impl->sourcePath == _impl->readPath)
+    return;
+  onReload();
+}
+
+void PhImageTextureResource::uploadNow() {
+  _impl->uploadQueued = false;
+  const auto image = getImage();
+  if (!image)
+    return;
+  if (auto texture = buildGpuTexture(*image))
+    publishGpuTexture(std::move(texture), *image);
+}
+
+void PhImageTextureResource::uploadInBackground() {
+  if (_impl->uploadQueued.exchange(true))
+    return;
+  auto *server = PhEngine::getInstance().findSubsystem<PhResourceServer>();
+  auto self = server ? std::dynamic_pointer_cast<PhImageTextureResource>(
+                           server->getById(getId()))
+                     : nullptr;
+  if (self.get() != this) {
+    // Not the server's: uploaded here as it always was. Not publishGpuTexture
+    // -- this is reached from a draw, which holds the render lock it takes.
+    _impl->uploadQueued = false;
+    if (const auto image = getImage())
+      uploadImageToGpu(*image);
+    return;
+  }
+  server->runInBackground([self] { self->uploadNow(); });
 }
 
 void PhImageTextureResource::pushImage(std::shared_ptr<const PhImage> image) {
@@ -95,10 +162,18 @@ void PhImageTextureResource::pushImage(std::shared_ptr<const PhImage> image) {
 }
 
 void PhImageTextureResource::prepareGpuResources() {
-  if (!_impl->image)
-    onLoad();
-  if (_impl->image)
-    uploadImageToGpu(*_impl->image);
+  if (isGpuReady())
+    return;
+  // A file is never read or uploaded here -- this is reached from a draw.
+  if (loadsInBackground()) {
+    if (!getImage())
+      requestLoad();
+    else
+      uploadInBackground();
+    return;
+  }
+  if (const auto image = getImage())
+    uploadImageToGpu(*image);
 }
 
 void PhImageTextureResource::update() {
@@ -112,9 +187,12 @@ void PhImageTextureResource::update() {
     _impl->hasPending = false;
   }
   // Swap on the owner thread, then upload (no-op without a GPU device).
-  _impl->image = std::move(frame);
-  if (_impl->image)
-    uploadImageToGpu(*_impl->image);
+  {
+    const std::lock_guard lock(_impl->imageMutex);
+    _impl->image = frame;
+  }
+  if (frame)
+    uploadImageToGpu(*frame);
 }
 
 bool PhImageTextureResource::isLive() const { return _impl->live; }
@@ -136,6 +214,9 @@ void PhImageTextureResource::onEnable() { prepareGpuResources(); }
 
 bool PhImageTextureResource::loadSource(const std::string &path) {
   setSourcePath(path);
+  // A loaded one is told by reading the new file (in the background).
+  if (isLoaded())
+    edited();
   return true;
 }
 

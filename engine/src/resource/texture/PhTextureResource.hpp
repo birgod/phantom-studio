@@ -95,6 +95,18 @@ protected:
   // apply. Passing null goes back to having nothing to show.
   bool adoptGpuTexture(std::shared_ptr<PhGpuTexture> texture);
 
+  // A new GPU texture holding `image`, built and uploaded without touching
+  // what this resource shows -- on any thread, outside the render lock. The
+  // plain routes only (as is, or a block image decompressed on a device
+  // without BC): null for one the GPU resolves (YUV, YCoCg), and without a
+  // device.
+  std::unique_ptr<PhGpuTexture> buildGpuTexture(const PhImage &image) const;
+  // Shows `texture` (from buildGpuTexture, holding `image`) from now on.
+  // Swapped in under the render lock, so no draw has the one before in hand;
+  // that one is let go once swapped out.
+  void publishGpuTexture(std::unique_ptr<PhGpuTexture> texture,
+                         const PhImage &image);
+
   void markGpuDirty();
   void destroyGpuResources();
 

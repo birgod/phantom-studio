@@ -151,7 +151,7 @@ std::shared_ptr<PhResource> PhResourceServer::createInternal(
     }
   }
 
-  if (when == PhResourceLoad::InBackground) {
+  if (when == PhResourceLoad::InBackground || resource->loadsInBackground()) {
     loadInBackground(id);
     return resource;
   }
@@ -173,7 +173,7 @@ PhResourceServer::create(const std::string &typeName, const std::string &id) {
 }
 
 void PhResourceServer::loadInBackground(const std::string &id) {
-  const auto bringUp = [this, id] {
+  runInBackground([this, id] {
     if (auto resource = getById(id)) {
       try {
         resource->load();
@@ -183,16 +183,25 @@ void PhResourceServer::loadInBackground(const std::string &id) {
         // Failed, and says why (PhResource::getLoadError).
       }
     }
-  };
+  });
+}
+
+void PhResourceServer::runInBackground(std::function<void()> work) {
+  if (!work)
+    return;
   if (!_impl->initialized) {
-    bringUp();
+    work();
     return;
   }
   {
     std::lock_guard lock(_impl->taskMutex);
     ++_impl->loadsInFlight;
-    _impl->taskQueue.push([this, bringUp] {
-      bringUp();
+    _impl->taskQueue.push([this, work = std::move(work)] {
+      try {
+        work();
+      } catch (...) {
+        // A loading thread outlives what threw.
+      }
       {
         std::lock_guard done(_impl->taskMutex);
         --_impl->loadsInFlight;

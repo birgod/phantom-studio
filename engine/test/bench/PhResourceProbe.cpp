@@ -84,22 +84,28 @@ std::shared_ptr<PhImageTextureResource> openImage(PhResourceServer &resources,
 void image(PhResourceServer &resources, const std::string &path) {
   double open = 0;
   auto texture = openImage(resources, "probe-image", path, open);
+  // Drawn by something, as a material holding it is.
+  const auto used = Clock::now();
+  texture->enable();
+  const double enable = msSince(used);
+  resources.waitForLoads(std::chrono::seconds(60));
+  const double visible = msSince(used);
   std::lock_guard gpu(PhSceneRuntime::gpuRenderMutex());
-  auto start = Clock::now();
+  const auto start = Clock::now();
   PhGpuTexture *uploaded = texture->getGpuTexture();
-  const double upload = msSince(start);
-  start = Clock::now();
-  texture->getGpuTexture();
-  std::printf("M2 image %ux%u: open %.1f ms on the caller (decode), first "
-              "draw %.1f ms under the GPU lock (upload), then %.3f ms\n",
-              uploaded ? uploaded->width() : 0,
-              uploaded ? uploaded->height() : 0, open, upload, msSince(start));
+  std::printf(
+      "M2 image %ux%u: open %.1f ms and enable %.1f ms on the caller, "
+      "on screen after %.1f ms, first draw %.3f ms under the GPU lock\n",
+      uploaded ? uploaded->width() : 0, uploaded ? uploaded->height() : 0, open,
+      enable, visible, msSince(start));
 }
 
 void race(PhEngine &engine, PhResourceServer &resources,
           const std::string &path, int seconds) {
   double open = 0;
   auto texture = openImage(resources, "probe-image-race", path, open);
+  texture->enable();
+  resources.waitForLoads(std::chrono::seconds(60));
   std::atomic<bool> stop{false};
   std::atomic<uint64_t> draws{0};
   // A scene's thread drawing it, frame after frame, as a scene does.
@@ -118,6 +124,7 @@ void race(PhEngine &engine, PhResourceServer &resources,
     engine.update(); // where queued reloads are applied: the main thread
     ++reloads;
   }
+  resources.waitForLoads(std::chrono::seconds(60));
   stop = true;
   drawing.join();
   std::printf("M3 race: %llu reloads beside %llu draws, no crash\n",

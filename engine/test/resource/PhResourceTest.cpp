@@ -827,17 +827,29 @@ TEST(PhImageTextureTest, DefinitionSettersNotify) {
   EXPECT_NE(std::find(changed.begin(), changed.end(), "image"), changed.end());
 }
 
+// A reload reads the file again and puts the new picture in place of the old
+// one whole; a file that does not read leaves the picture there, so a draw
+// never meets none in between.
 TEST(PhImageTextureTest, ReloadReReadsSourceBackedImage) {
+  const auto path = uniqueTempPath(".png");
+  ASSERT_TRUE(PhImage(4, 4, PhImage::Format::RGBA8)
+                  .save(PhFilePath::toUtf8(path).c_str()));
   PhImageTextureResource tex;
-  tex.setSourcePath("/nonexistent-phantom-reload-test.png");
-  tex.setImage(std::make_shared<PhImage>(4, 4, PhImage::Format::RGBA8));
+  tex.setSourcePath(PhFilePath::toUtf8(path));
   tex.load();
   ASSERT_NE(tex.getImage(), nullptr);
+  EXPECT_EQ(tex.getImage()->width(), 4);
 
-  // Reload drops the cached decode and re-reads the source. The bad path fails
-  // to decode, proving the cache was dropped and onLoad re-ran.
+  ASSERT_TRUE(PhImage(8, 2, PhImage::Format::RGBA8)
+                  .save(PhFilePath::toUtf8(path).c_str()));
   tex.reload();
-  EXPECT_EQ(tex.getImage(), nullptr);
+  ASSERT_NE(tex.getImage(), nullptr);
+  EXPECT_EQ(tex.getImage()->width(), 8);
+
+  std::filesystem::remove(path);
+  const auto kept = tex.getImage();
+  tex.reload();
+  EXPECT_EQ(tex.getImage(), kept);
 }
 
 TEST(PhImageTextureTest, ReloadKeepsImageWhenNotSourceBacked) {

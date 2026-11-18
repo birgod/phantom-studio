@@ -98,6 +98,12 @@ public:
   bool isEnabled() const;
   int getEnableCount() const;
 
+  // Whether loading this one is heavy enough to keep off the thread that asks
+  // (a decode): then whoever uses it does not wait -- enable(), an asset
+  // opening it, a reload and an edit all hand the work to a loading thread,
+  // and a draw shows what is there until it is done. Default false.
+  virtual bool loadsInBackground() const { return false; }
+
   // When true the resource keeps itself online for its whole lifetime,
   // independent of any holder (e.g. render targets, capture streams). Default
   // false: online residency is driven by active holders.
@@ -114,6 +120,12 @@ public:
   void markDirty();
   bool isDirty() const;
   void clearDirty();
+
+private:
+  // reload() (`reread`) and edited(): here, or on a loading thread for a type
+  // that loads there.
+  void rebuild(bool reread);
+  void rebuildHere(bool reread);
 
 protected:
   virtual void onLoad();
