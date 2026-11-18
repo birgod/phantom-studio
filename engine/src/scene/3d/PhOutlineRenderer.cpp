@@ -30,7 +30,8 @@ static_assert(sizeof(OutlineBlock) == 32);
 
 struct MeshDraw {
   PhMatrix4f world;
-  PhMesh3dResource *mesh;
+  // Taken when collected and held until drawn (see PhMesh3dResource::View).
+  PhMesh3dResource::View mesh;
 };
 
 void collectDraws(PhNode3d *node, std::vector<MeshDraw> &out) {
@@ -40,9 +41,11 @@ void collectDraws(PhNode3d *node, std::vector<MeshDraw> &out) {
     if (!meshComp || !meshComp->isEnabled())
       continue;
     PhMesh3dResource *mesh = meshComp->getRenderMesh();
-    if (!mesh || !mesh->getVertexBuffer() || !mesh->getIndexBuffer())
+    PhMesh3dResource::View view =
+        mesh ? mesh->view() : PhMesh3dResource::View();
+    if (!view || !view.vertexBuffer() || !view.indexBuffer())
       continue;
-    out.push_back({node->getWorldMatrix(), mesh});
+    out.push_back({node->getWorldMatrix(), std::move(view)});
   }
   for (size_t i = 0; i < node->getChildCount(); ++i)
     collectDraws(node->getChild(i), out);
@@ -236,16 +239,16 @@ bool PhOutlineRenderer::renderMask(PhGpuCommandBuffer &cb,
 
   for (const auto &d : draws) {
     cb.bindGraphicsPipeline(
-        *_impl->maskPipeline[static_cast<size_t>(d.mesh->getTopology())]);
+        *_impl->maskPipeline[static_cast<size_t>(d.mesh.mesh().getTopology())]);
     PhMatrix4f mvp = viewProjection * d.world;
     cb.pushVertexUniformData(
         0, PhByteArray(reinterpret_cast<const uint8_t *>(mvp.data()),
                        sizeof(float) * 16));
-    cb.bindVertexBuffer(0, *d.mesh->getVertexBuffer(), 0);
-    cb.bindIndexBuffer(*d.mesh->getIndexBuffer(), 0, false);
-    const auto &subs = d.mesh->getSubMeshes();
+    cb.bindVertexBuffer(0, *d.mesh.vertexBuffer(), 0);
+    cb.bindIndexBuffer(*d.mesh.indexBuffer(), 0, false);
+    const auto &subs = d.mesh.mesh().getSubMeshes();
     if (subs.empty()) {
-      cb.drawIndexed(d.mesh->getIndexCount(), 1, 0, 0, 0);
+      cb.drawIndexed(d.mesh.mesh().getIndexCount(), 1, 0, 0, 0);
     } else {
       for (const auto &sub : subs)
         cb.drawIndexed(sub.indexCount, 1, sub.firstIndex, sub.vertexOffset, 0);

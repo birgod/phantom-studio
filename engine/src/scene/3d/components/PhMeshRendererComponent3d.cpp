@@ -417,7 +417,8 @@ bool PhMeshRenderBatch3d::add(PhMeshRendererComponent3d &renderer,
       renderer._impl->materials.front().get());
   if (!mesh || !material || material->isTransparent())
     return false;
-  const auto &subMeshes = mesh->getSubMeshes();
+  const PhMesh3dResource::View view = mesh->view();
+  const auto &subMeshes = view.mesh().getSubMeshes();
   if (subMeshes.size() > 1 ||
       (subMeshes.size() == 1 && subMeshes.front().materialSlotIndex != 0))
     return false;
@@ -446,18 +447,24 @@ void PhMeshRenderBatch3d::flush(const PhRender3dContext &context) {
   for (const auto &group : _impl->groups) {
     auto *mesh = group.key.mesh;
     auto *material = group.key.material;
-    auto *vertexBuffer = mesh ? mesh->getVertexBuffer() : nullptr;
-    auto *indexBuffer = mesh ? mesh->getIndexBuffer() : nullptr;
-    if (!mesh || !material || !vertexBuffer || !indexBuffer)
+    if (!mesh || !material)
+      continue;
+    // Held for the whole group: a geometry replaced meanwhile (a skin bends one
+    // every frame) cannot pair these buffers with its counts.
+    const PhMesh3dResource::View view = mesh->view();
+    const PhMesh3d &geometry = view.mesh();
+    auto *vertexBuffer = view.vertexBuffer();
+    auto *indexBuffer = view.indexBuffer();
+    if (!vertexBuffer || !indexBuffer)
       continue;
 
     context.commandBuffer.bindVertexBuffer(0, *vertexBuffer, 0);
     context.commandBuffer.bindIndexBuffer(*indexBuffer, 0, false);
-    materialContext.topology = mesh->getTopology();
+    materialContext.topology = geometry.getTopology();
     materialContext.mirrored = group.key.mirrored;
-    const auto &subMeshes = mesh->getSubMeshes();
+    const auto &subMeshes = geometry.getSubMeshes();
     const uint32_t indexCount = subMeshes.empty()
-                                    ? mesh->getIndexCount()
+                                    ? geometry.getIndexCount()
                                     : subMeshes.front().indexCount;
     const uint32_t firstIndex =
         subMeshes.empty() ? 0 : subMeshes.front().firstIndex;
@@ -533,6 +540,9 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   if (!mesh) {
     return;
   }
+  // Held for the whole draw (see PhMesh3dResource::View).
+  const PhMesh3dResource::View view = mesh->view();
+  const PhMesh3d &geometry = view.mesh();
 
   PhGpuCommandBuffer &commandBuffer = context.commandBuffer;
 
@@ -546,12 +556,12 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   ctx.cameraPosition = context.cameraPosition;
   ctx.lighting = context.lighting;
   ctx.shadingMode = context.shadingMode;
-  ctx.topology = mesh->getTopology();
+  ctx.topology = geometry.getTopology();
   ctx.sampleCount = context.sampleCount;
   ctx.mirrored = modelMatrix.determinant() < 0.0f;
 
-  auto *vb = mesh->getVertexBuffer();
-  auto *ib = mesh->getIndexBuffer();
+  auto *vb = view.vertexBuffer();
+  auto *ib = view.indexBuffer();
   if (!vb || !ib) {
     return;
   }
@@ -567,7 +577,7 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
     return mat && mat->isTransparent() == wantTransparent;
   };
 
-  const auto &subMeshes = mesh->getSubMeshes();
+  const auto &subMeshes = geometry.getSubMeshes();
   if (subMeshes.empty()) {
     // One submesh-less mesh: each material slot is a render layer drawn over
     // the whole mesh (Unity-style). With a single material this is one draw;
@@ -581,7 +591,7 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
       if (!mat->bind(commandBuffer, ctx)) {
         continue;
       }
-      commandBuffer.drawIndexed(mesh->getIndexCount(), 1, 0, 0, 0);
+      commandBuffer.drawIndexed(geometry.getIndexCount(), 1, 0, 0, 0);
     }
   } else {
     for (const auto &sub : subMeshes) {
@@ -636,7 +646,7 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
                        std::span(active).subspan(first, count));
     first += count;
     if (subMeshes.empty()) {
-      commandBuffer.drawIndexed(mesh->getIndexCount(), 1, 0, 0, 0);
+      commandBuffer.drawIndexed(geometry.getIndexCount(), 1, 0, 0, 0);
     } else {
       for (const auto &sub : subMeshes)
         commandBuffer.drawIndexed(sub.indexCount, 1, sub.firstIndex,
@@ -705,13 +715,16 @@ void PhMeshRendererComponent3d::renderDepth3d(
     return;
   PhMesh3dResource *mesh = _impl->resolveMesh(*this);
   // Lines occlude nothing: a depth map is surfaces seen from the light.
-  if (!mesh || mesh->getTopology() != PhMesh3d::Topology::Triangles ||
+  if (!mesh ||
+      mesh->view().mesh().getTopology() != PhMesh3d::Topology::Triangles ||
       !ensureProjectorDepthPipeline()) {
     return;
   }
 
-  auto *vb = mesh->getVertexBuffer();
-  auto *ib = mesh->getIndexBuffer();
+  const PhMesh3dResource::View view = mesh->view();
+  const PhMesh3d &geometry = view.mesh();
+  auto *vb = view.vertexBuffer();
+  auto *ib = view.indexBuffer();
   if (!vb || !ib) {
     return;
   }
@@ -730,9 +743,9 @@ void PhMeshRendererComponent3d::renderDepth3d(
   commandBuffer.bindVertexBuffer(0, *vb, 0);
   commandBuffer.bindIndexBuffer(*ib, 0, false);
 
-  const auto &subMeshes = mesh->getSubMeshes();
+  const auto &subMeshes = geometry.getSubMeshes();
   if (subMeshes.empty()) {
-    commandBuffer.drawIndexed(mesh->getIndexCount(), 1, 0, 0, 0);
+    commandBuffer.drawIndexed(geometry.getIndexCount(), 1, 0, 0, 0);
   } else {
     for (const auto &sub : subMeshes)
       commandBuffer.drawIndexed(sub.indexCount, 1, sub.firstIndex,

@@ -6,9 +6,11 @@
 #include <command/PhCommandServer.hpp>
 #include <command/property/PhSetPropertyCommand.hpp>
 #include <core/PhImage.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
 #include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
 #include <reflection/PhReflection.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
 #include <resource/3d/PhUnlitMaterial3dResource.hpp>
 #include <resource/PhResource.hpp>
@@ -1454,4 +1456,38 @@ TEST(PhResourceContainerTest, ASubresourceCarriesTheNameItWasFiledUnder) {
   container.addResource("mat:materials/1", "", "PbrMaterial3dResource",
                         unnamed);
   EXPECT_EQ(unnamed->getName(), "Kept");
+}
+
+// A view keeps the geometry it was taken with, whole: a replacement made after
+// it (a skin bending, an edit regenerating a primitive) is the next view's.
+TEST(PhMesh3dResourceTest, AViewKeepsTheGeometryItWasTakenWith) {
+  PhMesh3dResource mesh(PhPrimitiveMesh3d::makeBoxGeometry());
+  const PhMesh3dResource::View taken = mesh.view();
+  const uint32_t before = taken.mesh().getVertexCount();
+  mesh.setMesh(PhPrimitiveMesh3d::makeSphereGeometry());
+  EXPECT_EQ(taken.mesh().getVertexCount(), before);
+  EXPECT_NE(mesh.view().mesh().getVertexCount(), before);
+}
+
+// What a draw reads from one view agrees with itself however often another
+// thread replaces the geometry: its counts and its data are one geometry's.
+TEST(PhMesh3dResourceTest, AViewNeverMixesTwoGeometries) {
+  PhMesh3dResource mesh(PhPrimitiveMesh3d::makeBoxGeometry());
+  std::atomic<bool> stop{false};
+  std::thread replacing([&] {
+    for (int i = 0; !stop; ++i)
+      mesh.setMesh(i % 2 ? PhPrimitiveMesh3d::makeBoxGeometry()
+                         : PhPrimitiveMesh3d::makeSphereGeometry());
+  });
+  int mixed = 0;
+  for (int i = 0; i < 20000; ++i) {
+    const PhMesh3dResource::View view = mesh.view();
+    const PhMesh3d &geometry = view.mesh();
+    if (geometry.getVertexData().size() !=
+        geometry.getVertexCount() * sizeof(PhMesh3d::Vertex))
+      ++mixed;
+  }
+  stop = true;
+  replacing.join();
+  EXPECT_EQ(mixed, 0);
 }

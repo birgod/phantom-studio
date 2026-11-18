@@ -163,12 +163,12 @@ float PhPointCloudRendererComponent3d::pick(
     return -1.0f;
   }
 
-  const auto &cloud = resource->getPointCloud();
+  const auto cloud = resource->getPointCloud();
   const float radiusSq = _impl->pickRadius * _impl->pickRadius;
   float bestT = std::numeric_limits<float>::max();
   PhVector3f p;
-  for (uint32_t i = 0; i < cloud.getPointCount(); ++i) {
-    if (!cloud.readPosition(i, p)) {
+  for (uint32_t i = 0; i < cloud->getPointCount(); ++i) {
+    if (!cloud->readPosition(i, p)) {
       continue;
     }
     const float t = (p - lo).dot(ld) / denom;
@@ -195,10 +195,10 @@ bool PhPointCloudRendererComponent3d::pickRect(
       context.withModel(getNode()->getWorldMatrix());
   if (!local.mayOverlap(resource->getLocalBounds()))
     return false;
-  const auto &cloud = resource->getPointCloud();
+  const auto cloud = resource->getPointCloud();
   PhVector3f p;
-  for (uint32_t i = 0; i < cloud.getPointCount(); ++i)
-    if (cloud.readPosition(i, p) && local.containsPoint(p))
+  for (uint32_t i = 0; i < cloud->getPointCount(); ++i)
+    if (cloud->readPosition(i, p) && local.containsPoint(p))
       return true;
   return false;
 }

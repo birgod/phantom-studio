@@ -28,6 +28,7 @@ public:
   using Topology = PhMesh3d::Topology;
 
 private:
+  struct Geometry;
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
@@ -44,15 +45,30 @@ public:
   PhMesh3dResource(PhMesh3dResource &&) = delete;
   PhMesh3dResource &operator=(PhMesh3dResource &&) = delete;
 
-  /**
-   * @brief Replace the CPU geometry (drops any GPU buffers)
-   */
-  void setMesh(std::shared_ptr<PhMesh3d> mesh);
+  // The geometry and its GPU buffers as one, taken whole: what a draw holds
+  // for as long as it draws, so a replacement (setMesh, on whichever thread:
+  // a skin bends one every frame, an edit regenerates a primitive) can never
+  // pair one geometry's buffers with another's counts. The buffers are made on
+  // the first ask, on the thread that asks.
+  class PH_API View {
+  public:
+    explicit operator bool() const;
+    const PhMesh3d &mesh() const;
+    PhGpuBuffer *vertexBuffer() const;
+    PhGpuBuffer *indexBuffer() const;
+    bool isGpuReady() const;
 
-  /**
-   * @brief Get the CPU geometry (never null)
-   */
-  const std::shared_ptr<PhMesh3d> &getMesh() const;
+  private:
+    friend class PhMesh3dResource;
+    std::shared_ptr<Geometry> _geometry;
+  };
+  View view() const;
+
+  // Replace the geometry: a new one, with buffers of its own; one already in a
+  // View stays as it was until its last holder lets it go.
+  void setMesh(std::shared_ptr<PhMesh3d> mesh);
+  // The geometry now (never null).
+  std::shared_ptr<PhMesh3d> getMesh() const;
 
   // The mesh drawn orthographically in its local coordinates, with the mapping
   // back from pixels and the surface under each of `probes`. Throws when
@@ -61,7 +77,9 @@ public:
   project(const PhMeshProjection::View &view,
           const std::vector<PhVector2f> &probes = {}) const;
 
-  // Geometry accessors delegating to the held PhMesh3d.
+  // Geometry accessors delegating to the held PhMesh3d. ⚠️ The ones handing
+  // back a reference are for the thread that replaces the geometry; anyone
+  // else (a draw) takes a View.
   const PhByteArray &getVertexData() const;
   const PhByteArray &getIndexData() const;
   uint32_t getVertexCount() const;
@@ -85,14 +103,9 @@ public:
    */
   void prepareGpuResources();
 
-  /**
-   * @brief Get vertex buffer
-   */
+  // Of the geometry now. ⚠️ A draw takes a View instead: these can belong to
+  // a geometry replaced before the draw is over.
   PhGpuBuffer *getVertexBuffer() const;
-
-  /**
-   * @brief Get index buffer
-   */
   PhGpuBuffer *getIndexBuffer() const;
 
   /**

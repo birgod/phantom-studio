@@ -106,7 +106,10 @@ PhPointCloudDraw3d::~PhPointCloudDraw3d() = default;
 void PhPointCloudDraw3d::draw(const PhRender3dContext &context,
                               PhPointCloudResource &cloud,
                               const PhMatrix4f &model, const Style &style) {
-  if (cloud.getPointCount() == 0)
+  // All of one cloud, held to the end of the draw: one replaced meanwhile (a
+  // sensor's next frame) cannot take the buffer away or change its count.
+  const PhPointCloudResource::Draw taken = cloud.takeDraw();
+  if (taken.count == 0)
     return;
   // Squares need the viewport to size them in pixels; without one, or at a
   // pixel, a point is a point.
@@ -114,9 +117,6 @@ void PhPointCloudDraw3d::draw(const PhRender3dContext &context,
                        context.viewportHeight > 0.0f;
   PhGpuPipeline *pipeline = _impl->ensurePipeline(context.sampleCount, squares);
   if (!pipeline)
-    return;
-  auto *pointBuffer = cloud.getPointBuffer();
-  if (!pointBuffer)
     return;
 
   const PhMatrix4f mvp = context.viewProjection * model;
@@ -127,7 +127,7 @@ void PhPointCloudDraw3d::draw(const PhRender3dContext &context,
   uniform.constantColor[1] = style.constantColor.g;
   uniform.constantColor[2] = style.constantColor.b;
   uniform.constantColor[3] = style.constantColor.a;
-  const PhAABB &bounds = cloud.getLocalBounds();
+  const PhAABB &bounds = taken.bounds;
   uniform.heightRange[0] = bounds.isValid() ? bounds.min.y() : 0.0f;
   uniform.heightRange[1] = bounds.isValid() ? bounds.max.y() : 1.0f;
   if (squares) {
@@ -144,8 +144,8 @@ void PhPointCloudDraw3d::draw(const PhRender3dContext &context,
   cb.pushVertexUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&uniform),
                      sizeof(uniform)));
-  cb.bindVertexBuffer(0, *pointBuffer, 0);
-  cb.draw(squares ? 4 : 1, cloud.getPointCount());
+  cb.bindVertexBuffer(0, *taken.buffer, 0);
+  cb.draw(squares ? 4 : 1, taken.count);
 }
 
 void PhPointCloudDraw3d::release() {

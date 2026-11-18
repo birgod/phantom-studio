@@ -8,51 +8,125 @@
 #include "math/PhAABB.hpp"
 #include "reflection/PhReflection.hpp"
 
+#include <atomic>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
 
-struct PhMesh3dResource::Impl {
-  std::shared_ptr<PhMesh3d> mesh = std::make_shared<PhMesh3d>();
+// One setMesh's worth: the geometry and the GPU buffers made from it, taken
+// whole by a View. Replaced, never changed; the buffers go with the last one
+// holding it.
+struct PhMesh3dResource::Geometry {
+  std::shared_ptr<PhMesh3d> mesh;
+  bool gpuWritable = false;
 
+  std::mutex gpuMutex;
   std::unique_ptr<PhGpuBuffer> vertexBuffer;
   std::unique_ptr<PhGpuBuffer> indexBuffer;
-  bool gpuReady = false;
+  std::atomic<bool> gpuReady{false};
+
+  ~Geometry() {
+    if (vertexBuffer)
+      vertexBuffer->destroy();
+    if (indexBuffer)
+      indexBuffer->destroy();
+  }
+
+  // Made on first ask, on the thread that asks (small, and a View keeps them).
+  bool prepare() {
+    if (gpuReady)
+      return true;
+    const std::lock_guard lock(gpuMutex);
+    if (gpuReady)
+      return true;
+    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
+    if (!gs || !gs->getDevice())
+      return false;
+    auto *device = gs->getDevice();
+    const PhByteArray &vertexData = mesh->getVertexData();
+    const PhByteArray &indexData = mesh->getIndexData();
+    if (!vertexData.empty() && !vertexBuffer) {
+      auto buffer = device->newBuffer();
+      buffer->setType(PhGpuBufferType::Vertex);
+      buffer->setUsage(PhGpuBufferUsage::Static);
+      buffer->setComputeWritable(gpuWritable);
+      buffer->setSize(vertexData.size());
+      if (!buffer->create())
+        return false;
+      buffer->update(vertexData, 0);
+      vertexBuffer = std::move(buffer);
+    }
+    if (!indexData.empty() && !indexBuffer) {
+      auto buffer = device->newBuffer();
+      buffer->setType(PhGpuBufferType::Index);
+      buffer->setUsage(PhGpuBufferUsage::Static);
+      buffer->setSize(indexData.size());
+      if (!buffer->create())
+        return false;
+      buffer->update(indexData, 0);
+      indexBuffer = std::move(buffer);
+    }
+    gpuReady = true;
+    return true;
+  }
+};
+
+struct PhMesh3dResource::Impl {
+  mutable std::mutex mutex;
+  std::shared_ptr<Geometry> current;
   bool gpuWritable = false;
   std::optional<PhAABB> bounds;
 
-  // Protects GPU resource creation when multiple scenes access concurrently
-  mutable std::mutex gpuMutex;
+  std::shared_ptr<Geometry> geometry() const {
+    const std::lock_guard lock(mutex);
+    return current;
+  }
 };
 
-PhMesh3dResource::PhMesh3dResource() : _impl(std::make_unique<Impl>()) {}
+PhMesh3dResource::View::operator bool() const { return _geometry != nullptr; }
+
+const PhMesh3d &PhMesh3dResource::View::mesh() const {
+  return *_geometry->mesh;
+}
+
+PhGpuBuffer *PhMesh3dResource::View::vertexBuffer() const {
+  if (!_geometry || _geometry->mesh->getVertexData().empty())
+    return nullptr;
+  _geometry->prepare();
+  return _geometry->vertexBuffer.get();
+}
+
+PhGpuBuffer *PhMesh3dResource::View::indexBuffer() const {
+  if (!_geometry || _geometry->mesh->getIndexData().empty())
+    return nullptr;
+  _geometry->prepare();
+  return _geometry->indexBuffer.get();
+}
+
+bool PhMesh3dResource::View::isGpuReady() const {
+  return _geometry && _geometry->gpuReady;
+}
+
+PhMesh3dResource::PhMesh3dResource() : _impl(std::make_unique<Impl>()) {
+  setMesh(nullptr);
+}
 
 PhMesh3dResource::PhMesh3dResource(std::shared_ptr<PhMesh3d> mesh)
     : PhMesh3dResource() {
   setMesh(std::move(mesh));
 }
 
-PhMesh3dResource::~PhMesh3dResource() {
-  if (_impl->vertexBuffer) {
-    _impl->vertexBuffer->destroy();
-  }
-  if (_impl->indexBuffer) {
-    _impl->indexBuffer->destroy();
-  }
-}
+PhMesh3dResource::~PhMesh3dResource() = default;
 
 void PhMesh3dResource::setMesh(std::shared_ptr<PhMesh3d> mesh) {
-  std::lock_guard lock(_impl->gpuMutex);
-  _impl->mesh = mesh ? std::move(mesh) : std::make_shared<PhMesh3d>();
-  if (_impl->vertexBuffer) {
-    _impl->vertexBuffer->destroy();
-    _impl->vertexBuffer.reset();
+  auto next = std::make_shared<Geometry>();
+  next->mesh = mesh ? std::move(mesh) : std::make_shared<PhMesh3d>();
+  {
+    const std::lock_guard lock(_impl->mutex);
+    next->gpuWritable = _impl->gpuWritable;
+    // What a draw has in hand stays whole: it holds the one before.
+    _impl->current = std::move(next);
   }
-  if (_impl->indexBuffer) {
-    _impl->indexBuffer->destroy();
-    _impl->indexBuffer.reset();
-  }
-  _impl->gpuReady = false;
   markDirty();
   // The data changed, which is what a version is for. Bumping it here rather
   // than when the buffers are uploaded is what lets anything caching against
@@ -62,37 +136,44 @@ void PhMesh3dResource::setMesh(std::shared_ptr<PhMesh3d> mesh) {
   notifyPropertyChanged("vertexCount");
 }
 
-const std::shared_ptr<PhMesh3d> &PhMesh3dResource::getMesh() const {
-  return _impl->mesh;
+PhMesh3dResource::View PhMesh3dResource::view() const {
+  View taken;
+  taken._geometry = _impl->geometry();
+  return taken;
+}
+
+std::shared_ptr<PhMesh3d> PhMesh3dResource::getMesh() const {
+  return _impl->geometry()->mesh;
 }
 
 const PhByteArray &PhMesh3dResource::getVertexData() const {
-  return _impl->mesh->getVertexData();
+  return _impl->current->mesh->getVertexData();
 }
 
 const PhByteArray &PhMesh3dResource::getIndexData() const {
-  return _impl->mesh->getIndexData();
+  return _impl->current->mesh->getIndexData();
 }
 
 uint32_t PhMesh3dResource::getVertexCount() const {
-  return _impl->mesh->getVertexCount();
+  return _impl->geometry()->mesh->getVertexCount();
 }
 
 uint32_t PhMesh3dResource::getIndexCount() const {
-  return _impl->mesh->getIndexCount();
+  return _impl->geometry()->mesh->getIndexCount();
 }
 
 PhMesh3dResource::Topology PhMesh3dResource::getTopology() const {
-  return _impl->mesh->getTopology();
+  return _impl->geometry()->mesh->getTopology();
 }
 
 const std::vector<PhMesh3dResource::PhSubMesh3d> &
 PhMesh3dResource::getSubMeshes() const {
-  return _impl->mesh->getSubMeshes();
+  return _impl->current->mesh->getSubMeshes();
 }
 
 const PhAABB &PhMesh3dResource::getLocalBounds() const {
-  return _impl->bounds ? *_impl->bounds : _impl->mesh->getLocalBounds();
+  return _impl->bounds ? *_impl->bounds
+                       : _impl->current->mesh->getLocalBounds();
 }
 
 void PhMesh3dResource::setLocalBounds(const PhAABB &bounds) {
@@ -100,69 +181,28 @@ void PhMesh3dResource::setLocalBounds(const PhAABB &bounds) {
 }
 
 void PhMesh3dResource::setGpuWritable(bool writable) {
+  const std::lock_guard lock(_impl->mutex);
   _impl->gpuWritable = writable;
+  _impl->current->gpuWritable = writable;
 }
 
 void PhMesh3dResource::prepareGpuResources() {
-  std::lock_guard lock(_impl->gpuMutex);
-  if (_impl->gpuReady)
-    return;
-
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
-    return;
-
-  auto *device = gs->getDevice();
-  const PhByteArray &vertexData = _impl->mesh->getVertexData();
-  const PhByteArray &indexData = _impl->mesh->getIndexData();
-
-  if (!vertexData.empty() && !_impl->vertexBuffer) {
-    _impl->vertexBuffer = device->newBuffer();
-    _impl->vertexBuffer->setType(PhGpuBufferType::Vertex);
-    _impl->vertexBuffer->setUsage(PhGpuBufferUsage::Static);
-    _impl->vertexBuffer->setComputeWritable(_impl->gpuWritable);
-    _impl->vertexBuffer->setSize(vertexData.size());
-
-    if (_impl->vertexBuffer->create()) {
-      _impl->vertexBuffer->update(vertexData, 0);
-    } else {
-      return;
-    }
-  }
-
-  if (!indexData.empty() && !_impl->indexBuffer) {
-    _impl->indexBuffer = device->newBuffer();
-    _impl->indexBuffer->setType(PhGpuBufferType::Index);
-    _impl->indexBuffer->setUsage(PhGpuBufferUsage::Static);
-    _impl->indexBuffer->setSize(indexData.size());
-
-    if (_impl->indexBuffer->create()) {
-      _impl->indexBuffer->update(indexData, 0);
-    } else {
-      return;
-    }
-  }
-
-  _impl->gpuReady = true;
-  clearDirty();
+  if (_impl->geometry()->prepare())
+    clearDirty();
 }
 
 PhGpuBuffer *PhMesh3dResource::getVertexBuffer() const {
-  if (!_impl->gpuReady && !_impl->mesh->getVertexData().empty())
-    const_cast<PhMesh3dResource *>(this)->prepareGpuResources();
-  return _impl->vertexBuffer.get();
+  return view().vertexBuffer();
 }
 
 PhGpuBuffer *PhMesh3dResource::getIndexBuffer() const {
-  if (!_impl->gpuReady && !_impl->mesh->getIndexData().empty())
-    const_cast<PhMesh3dResource *>(this)->prepareGpuResources();
-  return _impl->indexBuffer.get();
+  return view().indexBuffer();
 }
 
-bool PhMesh3dResource::isGpuReady() const { return _impl->gpuReady; }
+bool PhMesh3dResource::isGpuReady() const { return view().isGpuReady(); }
 
 void PhMesh3dResource::onEnable() {
-  if (isDirty() && !_impl->mesh->getVertexData().empty())
+  if (isDirty() && !getVertexData().empty())
     prepareGpuResources();
 }
 
