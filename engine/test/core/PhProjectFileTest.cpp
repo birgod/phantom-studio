@@ -18,6 +18,14 @@ namespace {
 
 class PhProjectFileTest : public ::testing::Test {
 protected:
+  // A project opens in a started engine: opening one loads its settings,
+  // scans its assets and describes its scripts.
+  static void SetUpTestSuite() {
+    if (!PhEngine::getInstance().initialize())
+      FAIL() << "Failed to initialize PhEngine";
+  }
+  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+
   void SetUp() override {
     _dir = fs::temp_directory_path() /
            ("ph-project-" + std::to_string(reinterpret_cast<uintptr_t>(this)));

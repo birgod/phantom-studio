@@ -221,8 +221,9 @@ struct TargetEntry {
 };
 
 std::shared_ptr<PhSceneRuntime> runtimeFor(const std::string &sceneId) {
-  auto *ss = PhEngine::getInstance().findSubsystem<PhSceneServer>();
-  return ss ? ss->getRuntimeForSceneId(sceneId) : nullptr;
+  return PhEngine::getInstance()
+      .getSubsystem<PhSceneServer>()
+      .getRuntimeForSceneId(sceneId);
 }
 
 // What this machine says about an output device: which screen or card fills
@@ -238,11 +239,9 @@ PhOutputBinding bindingFor(const std::string &resourceId) {
 // which is a state to survive, not an error: the scene keeps its reference so
 // undoing the delete restores the output.
 std::shared_ptr<PhOutputResource> resourceFor(const std::string &resourceId) {
-  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
-  if (!resources)
-    return nullptr;
   return std::dynamic_pointer_cast<PhOutputResource>(
-      resources->getById(resourceId));
+      PhEngine::getInstance().getSubsystem<PhResourceServer>().getById(
+          resourceId));
 }
 
 // What one scene currently declares. Read from the runtime's published
@@ -301,13 +300,11 @@ std::vector<LayoutOutput> collectScreens(const PhSceneRuntime &runtime,
 // are open.
 std::vector<LayoutOutput> collectOpenScreens() {
   std::vector<LayoutOutput> out;
-  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
-  if (!scenes)
-    return out;
-  for (const auto &info : scenes->getSceneInfos()) {
+  auto &scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  for (const auto &info : scenes.getSceneInfos()) {
     if (info.type != PhScene::SceneType::SceneComposite)
       continue;
-    auto runtime = scenes->getRuntimeForSceneId(info.id);
+    auto runtime = scenes.getRuntimeForSceneId(info.id);
     if (!runtime)
       continue;
     for (auto &screen : collectScreens(*runtime, info.id))
@@ -374,8 +371,8 @@ struct PhOutputServer::Impl {
   }
 
   void copyCanvas(CanvasCopy &copy, const PhSceneRenderGpuFrame &frame) {
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-    auto *device = gs ? gs->getDevice() : nullptr;
+    auto *device =
+        PhEngine::getInstance().getSubsystem<PhGpuServer>().getDevice();
     if (!device)
       return;
     std::lock_guard gpuLock(PhGpuServer::renderMutex());
@@ -511,14 +508,11 @@ namespace {
 void attachAudio(TargetEntry &entry, const std::string &audioBus) {
   if (!entry.target || !entry.target->caps().acceptsAudio)
     return;
-  auto *audio = PhEngine::getInstance().findSubsystem<PhAudioServer>();
-  if (!audio)
-    return;
-
-  entry.tap = std::make_unique<PhAudioTap>(audio->sampleRate(),
-                                           audio->busChannels(audioBus));
+  auto &audio = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  entry.tap = std::make_unique<PhAudioTap>(audio.sampleRate(),
+                                           audio.busChannels(audioBus));
   entry.tapBus = audioBus;
-  audio->addTap(entry.tap.get(), audioBus);
+  audio.addTap(entry.tap.get(), audioBus);
   entry.target->setAudioTap(entry.tap.get());
 }
 
@@ -526,8 +520,8 @@ void attachAudio(TargetEntry &entry, const std::string &audioBus) {
 void detachAudio(TargetEntry &entry) {
   if (!entry.tap)
     return;
-  if (auto *audio = PhEngine::getInstance().findSubsystem<PhAudioServer>())
-    audio->removeTap(entry.tap.get());
+  PhEngine::getInstance().getSubsystem<PhAudioServer>().removeTap(
+      entry.tap.get());
   if (entry.target)
     entry.target->setAudioTap(nullptr);
   entry.tap.reset();
@@ -769,12 +763,12 @@ void PhOutputServer::syncOutputs() {
 // width -- or the name starts meaning a different bus -- the tap is made again
 // rather than left carrying the first two channels of something wider.
 void PhOutputServer::resizeAudioTaps() {
-  auto *audio = PhEngine::getInstance().findSubsystem<PhAudioServer>();
-  if (!audio || audio->mixLayoutVersion() == _impl->mixLayoutVersion)
+  auto &audio = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  if (audio.mixLayoutVersion() == _impl->mixLayoutVersion)
     return;
-  _impl->mixLayoutVersion = audio->mixLayoutVersion();
+  _impl->mixLayoutVersion = audio.mixLayoutVersion();
   for (TargetEntry &entry : _impl->targets) {
-    if (!entry.tap || entry.tap->channels() == audio->busChannels(entry.tapBus))
+    if (!entry.tap || entry.tap->channels() == audio.busChannels(entry.tapBus))
       continue;
     const std::string bus = entry.tapBus;
     detachAudio(entry);

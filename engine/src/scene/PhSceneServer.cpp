@@ -343,8 +343,9 @@ std::string PhSceneServer::openSceneAsset(const std::string &assetPath) {
   if (std::string open = getSceneId(assetPath); !open.empty())
     return open;
 
-  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
-  const PhAsset *asset = assets ? assets->getByPath(assetPath) : nullptr;
+  const PhAsset *asset =
+      PhEngine::getInstance().getSubsystem<PhAssetServer>().getByPath(
+          assetPath);
   PhTypeInfo *type =
       asset ? PhTypeRegistry::getTypeByName(asset->typeName) : nullptr;
   if (!type || !PhTypeRegistry::isDerivedFrom(
@@ -426,8 +427,9 @@ PhSignal<PhSceneStateEvent> &PhSceneServer::stateChanged() {
 
 bool PhSceneServer::saveSceneAsset(const std::string &assetPath) {
   auto runtime = getRuntimeForSceneId(getSceneId(assetPath));
-  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
-  const PhAsset *asset = assets ? assets->getByPath(assetPath) : nullptr;
+  const PhAsset *asset =
+      PhEngine::getInstance().getSubsystem<PhAssetServer>().getByPath(
+          assetPath);
   if (!runtime || !asset || asset->source.empty())
     return false;
   const std::string path = PhAssetServer::resolveSource(*asset);

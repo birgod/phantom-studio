@@ -602,9 +602,9 @@ void PhInputServer::handleSdlEvent(const SDL_Event &e) {
     record.dx = dx;
     record.dy = dy;
     std::string surface;
-    auto *outputs = PhEngine::getInstance().findSubsystem<PhOutputServer>();
-    if (auto hit =
-            outputs ? outputs->locateWindowPoint(window, x, y) : std::nullopt) {
+    if (auto hit = PhEngine::getInstance()
+                       .getSubsystem<PhOutputServer>()
+                       .locateWindowPoint(window, x, y)) {
       record.hasPosition = true;
       record.x = hit->x;
       record.y = hit->y;

@@ -137,7 +137,7 @@ public:
 
   // The project of this folder (or its phantom.toml), opened: the one open
   // until now goes first. Null when there is no project there or it cannot be
-  // read, and then the one open stays.
+  // read, and then the one open stays. Only in a started engine (null before).
   PhProject *openProject(const std::string &folderOrFile);
   // Null while none is open.
   PhProject *getProject() const;

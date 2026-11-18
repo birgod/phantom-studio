@@ -583,6 +583,10 @@ PhVariant PhEngine::getSubsystem(const std::string &typeName) const {
 }
 
 PhProject *PhEngine::openProject(const std::string &folderOrFile) {
+  if (!_impl || !_impl->initialized) {
+    PH_LOG_ERROR("PhEngine: a project opens in a started engine");
+    return nullptr;
+  }
   auto project = std::make_unique<PhProject>();
   if (!project->read(folderOrFile))
     return nullptr;
@@ -593,23 +597,19 @@ PhProject *PhEngine::openProject(const std::string &folderOrFile) {
 
   // Project settings only become readable now; the User scope was already
   // applied when the settings server initialized.
-  if (auto *settings = findSubsystem<PhSettingsServer>())
-    settings->loadScope(PhSettingsScope::Project);
+  getSubsystem<PhSettingsServer>().loadScope(PhSettingsScope::Project);
 
-  if (auto *as = findSubsystem<PhAssetServer>()) {
-    // The project open until now goes first, or it would be saved into this
-    // one.
-    as->unloadProjectAssets();
-    as->scanDirectory(project->getAssetsRoot());
-    as->preloadAll();
-  }
+  // The project open until now goes first, or it would be saved into this one.
+  auto &assets = getSubsystem<PhAssetServer>();
+  assets.unloadProjectAssets();
+  assets.scanDirectory(project->getAssetsRoot());
+  assets.preloadAll();
 
   _impl->project = std::move(project);
 
   // The project's script classes become types now, so they are offered
   // everywhere a native component is. Nothing is executed by describing them.
-  if (auto *scripting = findSubsystem<PhScriptingServer>())
-    scripting->discoverProjectScripts();
+  getSubsystem<PhScriptingServer>().discoverProjectScripts();
 
   return _impl->project.get();
 }

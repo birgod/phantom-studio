@@ -359,26 +359,24 @@ struct Planner {
 
 PhExportReport plan() {
   auto &engine = PhEngine::getInstance();
-  auto *plugins = engine.findSubsystem<PhPluginServer>();
-  PhExportReport empty;
+  // A project is open only in a started engine, so its servers are all there.
   const PhProject *project = engine.getProject();
-  if (!plugins || !project) {
+  if (!project) {
+    PhExportReport empty;
     empty.errors.push_back("No project is open");
     return empty;
   }
 
-  Planner planner{.plugins = *plugins,
+  Planner planner{.plugins = engine.getSubsystem<PhPluginServer>(),
                   .root = PhFilePath::fromUtf8(project->getRoot()),
                   .assets = PhFilePath::assetsRoot()};
   planner.scan();
   planner.settle();
 
-  if (auto *scenes = engine.findSubsystem<PhSceneServer>();
-      scenes && !scenes->getModifiedScenes().empty())
+  if (!engine.getSubsystem<PhSceneServer>().getModifiedScenes().empty())
     planner.report.warnings.push_back(
         "Some scenes have unsaved changes, which are not exported");
-  if (auto *assets = engine.findSubsystem<PhAssetServer>();
-      assets && !assets->getModifiedAssets().empty())
+  if (!engine.getSubsystem<PhAssetServer>().getModifiedAssets().empty())
     planner.report.warnings.push_back(
         "Some assets have unsaved changes, which are not exported");
 

@@ -310,10 +310,11 @@ PhScriptingServer::domain(const std::string &languageName) {
 std::optional<PhScriptModuleSource>
 PhScriptingServer::resolveScriptModule(const std::string &languageName,
                                        const std::string &importName) {
-  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
-  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
-  if (!assets || !resources || importName.empty())
+  if (importName.empty())
     return std::nullopt;
+  auto &engine = PhEngine::getInstance();
+  auto *assets = &engine.getSubsystem<PhAssetServer>();
+  auto *resources = &engine.getSubsystem<PhResourceServer>();
 
   // "util.Shared" addresses assets/util/Shared.*, so an import path reads like
   // the folder tree the user already sees.
@@ -602,9 +603,9 @@ std::vector<PhScriptClass> PhScriptingServer::classesOfScript(
 }
 
 size_t PhScriptingServer::discoverProjectScripts() {
-  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  auto *assets = &PhEngine::getInstance().getSubsystem<PhAssetServer>();
   PhTypeInfo *scriptType = PhTypeRegistry::getTypeByName("ScriptResource");
-  if (!assets || !scriptType)
+  if (!scriptType)
     return 0;
 
   size_t described = 0;
@@ -734,10 +735,10 @@ bool phHoldsObjects(const std::string &path) {
 size_t
 PhScriptingServer::renameClassInProjectFiles(const std::string &oldClassName,
                                              const std::string &newClassName) {
-  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
-  if (!assets || oldClassName.empty() || newClassName.empty() ||
+  if (oldClassName.empty() || newClassName.empty() ||
       oldClassName == newClassName)
     return 0;
+  auto *assets = &PhEngine::getInstance().getSubsystem<PhAssetServer>();
 
   size_t changed = 0;
   for (const PhAsset *asset : assets->allAssets()) {
@@ -784,10 +785,7 @@ size_t PhScriptingServer::renameScriptReferences(
     const std::string &exceptAssetId, const std::string &oldClassName,
     const std::string &newClassName, const std::string &oldImportName,
     const std::string &newImportName) {
-  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
-  if (!assets)
-    return 0;
-
+  auto *assets = &PhEngine::getInstance().getSubsystem<PhAssetServer>();
   size_t changed = 0;
   for (const auto &assetPath : assets->assetPathsOfType("ScriptResource")) {
     const PhAsset *asset = assets->getByPath(assetPath);
@@ -977,13 +975,11 @@ std::vector<std::string> PhScriptingServer::reloadQueuedModules(bool wait) {
     // re-attached.
     std::shared_ptr<PhScriptResource> script;
     if (moduleId.starts_with("asset:")) {
-      if (auto *resources =
-              PhEngine::getInstance().findSubsystem<PhResourceServer>()) {
-        script = std::dynamic_pointer_cast<PhScriptResource>(
-            resources->getById(moduleId.substr(6)));
-        if (script)
-          script->reload();
-      }
+      script = std::dynamic_pointer_cast<PhScriptResource>(
+          PhEngine::getInstance().getSubsystem<PhResourceServer>().getById(
+              moduleId.substr(6)));
+      if (script)
+        script->reload();
     }
 
     PhScriptModuleSource source;
