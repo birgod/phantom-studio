@@ -113,7 +113,7 @@ TEST(PhCommandServerTest, HistoryCallbackCanQueryServer) {
   int v = 0;
   bool callbackRan = false;
 
-  cs.addHistoryChangedCallback([&]() {
+  cs.historyChanged().connect([&](const PhHistoryChangedEvent &) {
     callbackRan = true;
     EXPECT_TRUE(cs.canUndo());
     EXPECT_EQ(cs.getHistoryNames().size(), 1u);

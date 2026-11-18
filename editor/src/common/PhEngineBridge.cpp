@@ -86,7 +86,7 @@ struct PhEngineBridge::Listening {
   PhCommandServer *commands = nullptr;
   PhSceneServer *scenes = nullptr;
   PhAssetServer *assets = nullptr;
-  size_t history = 0, opened = 0, state = 0, changed = 0;
+  uint64_t history = 0, opened = 0, state = 0, changed = 0;
 };
 
 PhEngineBridge::PhEngineBridge(QObject *parent)
@@ -98,31 +98,30 @@ PhEngineBridge::PhEngineBridge(QObject *parent)
   auto &engine = PhEditor::engine();
   auto &l = *_listening;
   if ((l.commands = engine.findSubsystem<PhCommandServer>()))
-    l.history = l.commands->addHistoryChangedCallback([this] { noteChange(); });
+    l.history = l.commands->historyChanged().connect(
+        [this](const PhHistoryChangedEvent &) { noteChange(); });
   if ((l.scenes = engine.findSubsystem<PhSceneServer>())) {
-    l.opened = l.scenes->addOpenedCallback(
-        [this](const std::string &, const std::string &) { noteChange(); });
-    l.state = l.scenes->addStateCallback(
-        [this](const std::string &, const std::string &, PhScene::SceneState) {
-          noteChange();
-        });
+    l.opened = l.scenes->opened().connect(
+        [this](const PhSceneOpenedEvent &) { noteChange(); });
+    l.state = l.scenes->stateChanged().connect(
+        [this](const PhSceneStateEvent &) { noteChange(); });
   }
   if ((l.assets = engine.findSubsystem<PhAssetServer>()))
-    l.changed = l.assets->addChangedCallback(
-        [this](const std::vector<std::string> &) { noteChange(); });
+    l.changed = l.assets->changed().connect(
+        [this](const PhAssetsChangedEvent &) { noteChange(); });
 }
 
 PhEngineBridge::~PhEngineBridge() {
   auto &engine = PhEditor::engine();
   auto &l = *_listening;
   if (l.commands && l.commands == engine.findSubsystem<PhCommandServer>())
-    l.commands->removeHistoryChangedCallback(l.history);
+    l.commands->historyChanged().disconnect(l.history);
   if (l.scenes && l.scenes == engine.findSubsystem<PhSceneServer>()) {
-    l.scenes->removeOpenedCallback(l.opened);
-    l.scenes->removeStateCallback(l.state);
+    l.scenes->opened().disconnect(l.opened);
+    l.scenes->stateChanged().disconnect(l.state);
   }
   if (l.assets && l.assets == engine.findSubsystem<PhAssetServer>())
-    l.assets->removeChangedCallback(l.changed);
+    l.assets->changed().disconnect(l.changed);
 }
 
 void PhEngineBridge::noteChange() {

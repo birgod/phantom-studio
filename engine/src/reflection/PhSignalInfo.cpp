@@ -8,6 +8,7 @@ struct PhSignalInfo::Impl {
   PhTypeInfo *eventType = nullptr;
   std::function<uint64_t(void *, std::function<void(const void *)>)> connectFn;
   std::function<void(void *, uint64_t)> disconnectFn;
+  std::function<PhVariant(const void *)> copyEventFn;
 };
 
 PhSignalInfo::PhSignalInfo() : _impl(std::make_unique<Impl>()) {}
@@ -50,6 +51,14 @@ void PhSignalInfo::setConnect(
 
 void PhSignalInfo::setDisconnect(std::function<void(void *, uint64_t)> fn) {
   _impl->disconnectFn = std::move(fn);
+}
+
+void PhSignalInfo::setCopyEvent(std::function<PhVariant(const void *)> fn) {
+  _impl->copyEventFn = std::move(fn);
+}
+
+PhVariant PhSignalInfo::copyEvent(const void *event) const {
+  return event && _impl->copyEventFn ? _impl->copyEventFn(event) : PhVariant();
 }
 
 uint64_t

@@ -326,16 +326,16 @@ private:
   };
   std::map<QString, SceneEntry> _sceneEntries;
   // A scene opened by anyone else -- a script, a remote tool -- opens here
-  // too (PhSceneServer::addOpenedCallback). Set while this window opens one
+  // too (PhSceneServer::opened). Set while this window opens one
   // itself, so its own opens are not answered twice.
-  size_t _sceneOpenedCallback = 0;
+  uint64_t _sceneOpenedCallback = 0;
   // Unsaved state, as the engine tells it (PhSceneServer / PhAssetServer).
-  size_t _sceneModifiedCallback = 0;
-  size_t _sceneStateCallback = 0;
-  size_t _assetModifiedCallback = 0;
+  uint64_t _sceneModifiedCallback = 0;
+  uint64_t _sceneStateCallback = 0;
+  uint64_t _assetModifiedCallback = 0;
   // Assets imported by something other than the browser (a script, a remote
   // tool, a plugin): the browser looks again, once per burst.
-  size_t _assetChangedCallback = 0;
+  uint64_t _assetChangedCallback = 0;
   bool _assetRefreshQueued = false;
   bool _openingScene = false;
   QStringList _sceneOpenOrder; // explicit scene order (see sceneTabOrder)

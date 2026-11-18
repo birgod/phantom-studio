@@ -14,6 +14,7 @@
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptSource.hpp>
 #include <scripting/PhScriptingServer.hpp>
+#include <PhProject.hpp>
 
 #include <QDir>
 #include <QFile>
@@ -95,9 +96,11 @@ PhTextEditorModel::~PhTextEditorModel() {
 // Under .phantom, beside the rest of the project's machine-managed state: it is
 // a copy for a tool to read, not something the author edits or checks in.
 QString PhTextEditorModel::stageForLsp() const {
-  const QString projectRoot =
-      QString::fromStdString(PhEditor::engine().getProjectRoot());
-  if (projectRoot.isEmpty() || _objectId.isEmpty())
+  const PhProject *project = PhEditor::engine().getProject();
+  if (!project || _objectId.isEmpty())
+    return {};
+  const QString projectRoot = QString::fromStdString(project->getRoot());
+  if (projectRoot.isEmpty())
     return {};
 
   QString extension;

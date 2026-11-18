@@ -10,18 +10,19 @@ PhCommandHistoryModel::PhCommandHistoryModel(QObject *parent)
 
 void PhCommandHistoryModel::setCommandServer(PhCommandServer *cs) {
   if (_cs && _callbackId)
-    _cs->removeHistoryChangedCallback(_callbackId);
+    _cs->historyChanged().disconnect(_callbackId);
 
   _cs = cs;
   _callbackId = 0;
 
   if (_cs) {
     QPointer<PhCommandHistoryModel> guard(this);
-    _callbackId = _cs->addHistoryChangedCallback([guard]() {
-      if (guard)
-        QMetaObject::invokeMethod(guard, &PhCommandHistoryModel::refresh,
-                                  Qt::QueuedConnection);
-    });
+    _callbackId =
+        _cs->historyChanged().connect([guard](const PhHistoryChangedEvent &) {
+          if (guard)
+            QMetaObject::invokeMethod(guard, &PhCommandHistoryModel::refresh,
+                                      Qt::QueuedConnection);
+        });
   }
   refresh();
 }

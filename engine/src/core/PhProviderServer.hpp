@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PhProvider.hpp"
+#include "core/PhSignal.hpp"
 #include "core/PhSubsystem.hpp"
 #include "reflection/PhApi.hpp"
 
@@ -18,6 +19,12 @@
 // them: what it added is its own (PhProvided::Scope), and goes when the plugin
 // does -- before the plugin's finalize(), so before its code is unmapped --
 // along with everything handed out of it (hold()).
+// What PhProviderServer tells.
+struct PH_API PhProviderRemovedEvent {
+  std::string kind;
+  std::string name;
+};
+
 class PH_API PhProviderServer : public PhSubsystem {
 public:
   PhProviderServer();
@@ -122,11 +129,10 @@ public:
     return held;
   }
 
-  // Told, on the thread removing it, when a provider of `kind` goes -- removed,
-  // replaced, or its plugin unloading -- before it is destroyed.
-  using RemovedCallback = std::function<void(const std::string &name)>;
-  size_t addRemovedCallback(std::string_view kind, RemovedCallback callback);
-  void removeRemovedCallback(size_t id);
+  // When a provider goes -- removed, replaced, or its plugin unloading --
+  // before what it made and it itself are destroyed. On the thread removing
+  // it.
+  PhSignal<PhProviderRemovedEvent> &removed();
 
   std::vector<std::string> getKinds() const;
   std::vector<std::string> getNames(const std::string &kind) const;

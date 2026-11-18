@@ -28,14 +28,7 @@ struct PhProviderServer::Impl {
   std::mutex heldMutex;
   std::vector<std::weak_ptr<Held>> held;
 
-  std::mutex callbacksMutex;
-  size_t nextCallback = 1;
-  struct Callback {
-    size_t id;
-    std::string kind;
-    RemovedCallback callback;
-  };
-  std::vector<Callback> callbacks;
+  PhSignal<PhProviderRemovedEvent> removed;
 
   const Entry *find(std::string_view kind, std::string_view name) const {
     const auto it = kinds.find(kind);
@@ -50,15 +43,7 @@ struct PhProviderServer::Impl {
   // What it handed out goes, and whoever listens is told, before the provider
   // itself is let go. Outside the list's lock: a listener may ask the list.
   void letGo(const std::string &kind, const std::string &name) {
-    std::vector<RemovedCallback> told;
-    {
-      const std::lock_guard lock(callbacksMutex);
-      for (const Callback &each : callbacks)
-        if (each.kind == kind)
-          told.push_back(each.callback);
-    }
-    for (const auto &callback : told)
-      callback(name);
+    removed.notify({kind, name});
 
     const std::lock_guard lock(heldMutex);
     std::erase_if(held, [](const auto &weak) { return weak.expired(); });
@@ -236,20 +221,8 @@ void PhProviderServer::keep(std::shared_ptr<Held> held) {
   _impl->held.push_back(std::move(held));
 }
 
-size_t PhProviderServer::addRemovedCallback(std::string_view kind,
-                                            RemovedCallback callback) {
-  if (!callback)
-    return 0;
-  const std::lock_guard lock(_impl->callbacksMutex);
-  const size_t id = _impl->nextCallback++;
-  _impl->callbacks.push_back({id, std::string(kind), std::move(callback)});
-  return id;
-}
-
-void PhProviderServer::removeRemovedCallback(size_t id) {
-  const std::lock_guard lock(_impl->callbacksMutex);
-  std::erase_if(_impl->callbacks,
-                [id](const Impl::Callback &each) { return each.id == id; });
+PhSignal<PhProviderRemovedEvent> &PhProviderServer::removed() {
+  return _impl->removed;
 }
 
 std::vector<std::string> PhProviderServer::getKinds() const {
@@ -289,9 +262,16 @@ std::string PhProviderServer::getDefaultName(const std::string &kind) const {
 }
 
 PH_REGISTRATION {
+  PhType<PhProviderRemovedEvent>("ProviderRemovedEvent")
+      .module("Core")
+      .constructor<>()
+      .property("kind", &PhProviderRemovedEvent::kind)
+      .property("name", &PhProviderRemovedEvent::name);
+
   PhType<PhProviderServer>("ProviderServer")
       .module("Core")
       .base_class<PhSubsystem>()
+      .signal("removed", &PhProviderServer::removed)
       .type_meta(PhMeta::Description,
                  "The providers there are -- physics and ML backends, AI "
                  "providers, ways of finding faces or flow -- by kind, in the "

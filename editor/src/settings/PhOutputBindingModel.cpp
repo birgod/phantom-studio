@@ -42,7 +42,7 @@ PhOutputBindingModel::PhOutputBindingModel(QObject *parent) : QObject(parent) {}
 PhOutputBindingModel::~PhOutputBindingModel() = default;
 
 bool PhOutputBindingModel::projectOpen() const {
-  return !PhEditor::engine().getProjectRoot().empty();
+  return PhEditor::engine().getProject() != nullptr;
 }
 
 QVariantList PhOutputBindingModel::devices() const {

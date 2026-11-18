@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PhEngineConfig.hpp"
 #include "reflection/PhApi.hpp"
+#include "PhEngineConfig.hpp"
 
 #include <functional>
 #include <memory>
@@ -10,6 +10,7 @@
 #include <typeinfo>
 #include <vector>
 
+class PhProject;
 class PhSubsystem;
 class PhVariant;
 
@@ -33,7 +34,8 @@ public:
 
   // The machine's display and GPU are used when there are any: without, it
   // comes up all the same (config.display, config.gpu) and says so.
-  bool initialize(const PhEngineConfig &config = PhEngineConfig::fromEnvironment());
+  bool
+  initialize(const PhEngineConfig &config = PhEngineConfig::fromEnvironment());
   void finalize();
   bool isInitialized() const;
   // What initialize() was given.
@@ -101,20 +103,12 @@ public:
 
   // --- Project --------------------------------------------------------------
 
-  // Project load / save (reads/writes phantom.toml)
-  bool load(const std::string &phantomTomlPath);
-  bool save(const std::string &phantomTomlPath) const;
-
-  // Write a fresh phantom.toml. The shape of a project file is the engine's to
-  // know, so a front end creating a project asks for one rather than
-  // assembling the fields itself.
-  static bool createProject(const std::string &phantomTomlPath,
-                            const std::string &name);
-
-  // Absolute path of the loaded project directory (empty before load())
-  std::string getProjectRoot() const;
-  // Name the loaded project declares (empty before load())
-  std::string getProjectName() const;
+  // The project of this folder (or its phantom.toml), opened: the one open
+  // until now goes first. Null when there is no project there or it cannot be
+  // read, and then the one open stays.
+  PhProject *openProject(const std::string &folderOrFile);
+  // Null while none is open.
+  PhProject *getProject() const;
 
 private:
   static size_t slotOf(const std::type_info &type);

@@ -612,3 +612,26 @@ TEST(PhSourceLayoutTest, TheEditorReachesTheEngineThroughWhatItWasGiven) {
          "PhEditor::engine():\n  "
       << joined(found);
 }
+
+// Reflection is the lowest layer: everything else describes itself through it,
+// and it can be taken on its own. It includes reflection and nothing else of
+// the engine's.
+TEST(PhSourceLayoutTest, ReflectionStandsOnItsOwn) {
+  const fs::path root = fs::path(PH_ENGINE_SOURCE_DIR) / "reflection";
+  const std::regex include(R"RX(#include\s+["<]([a-z0-9_]+)/)RX");
+  std::vector<std::string> found;
+  for (const auto &entry : fs::recursive_directory_iterator(root)) {
+    if (!entry.is_regular_file())
+      continue;
+    std::ifstream in(entry.path());
+    std::string line;
+    while (std::getline(in, line)) {
+      std::smatch match;
+      if (std::regex_search(line, match, include) && match[1] != "reflection" &&
+          fs::is_directory(fs::path(PH_ENGINE_SOURCE_DIR) / match[1].str()))
+        found.push_back(entry.path().filename().string() + ": " + line);
+    }
+  }
+  EXPECT_TRUE(found.empty())
+      << "reflection including the rest of the engine:\n  " << joined(found);
+}

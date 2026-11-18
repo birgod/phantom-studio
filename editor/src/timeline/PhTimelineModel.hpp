@@ -195,7 +195,7 @@ private:
   void addClipActions(QMenu &menu, int track, double time);
 
   PhCommandServer *_cs = nullptr;
-  size_t _historyCallbackId = 0;
+  uint64_t _historyCallbackId = 0;
   std::string _sceneId;
   std::string _objectId;
 

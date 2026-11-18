@@ -814,43 +814,44 @@ void PhPropertyModel::setAssetServer(PhAssetServer *as) { _as = as; }
 void PhPropertyModel::setResourceServer(PhResourceServer *rs) { _rs = rs; }
 void PhPropertyModel::setCommandServer(PhCommandServer *cs) {
   if (_cs && _historyCallbackId)
-    _cs->removeHistoryChangedCallback(_historyCallbackId);
+    _cs->historyChanged().disconnect(_historyCallbackId);
 
   _cs = cs;
   _historyCallbackId = 0;
 
   if (_cs) {
     QPointer<PhPropertyModel> guard(this);
-    _historyCallbackId = _cs->addHistoryChangedCallback([guard]() {
-      if (guard)
-        QMetaObject::invokeMethod(
-            guard,
-            [guard]() {
-              if (!guard)
-                return;
-              guard->refreshFromHistory();
-              // A command executed on this thread (not by a runtime task) is
-              // undone here too and returns before the runtime has stepped, so
-              // the directory just read may still hold the value from before
-              // it -- the same as what the panel shows, which then never
-              // changes. Read again once the runtime has published the step
-              // after the command.
-              auto runtime = guard->runtimeForSceneId(guard->_sceneId);
-              if (!runtime || !runtime->isThreaded())
-                return;
-              runtime->postTask([](PhScene &) {},
-                                [guard]() {
-                                  QMetaObject::invokeMethod(
-                                      guard,
-                                      [guard]() {
-                                        if (guard)
-                                          guard->refreshFromHistory();
-                                      },
-                                      Qt::QueuedConnection);
-                                });
-            },
-            Qt::QueuedConnection);
-    });
+    _historyCallbackId =
+        _cs->historyChanged().connect([guard](const PhHistoryChangedEvent &) {
+          if (guard)
+            QMetaObject::invokeMethod(
+                guard,
+                [guard]() {
+                  if (!guard)
+                    return;
+                  guard->refreshFromHistory();
+                  // A command executed on this thread (not by a runtime task)
+                  // is undone here too and returns before the runtime has
+                  // stepped, so the directory just read may still hold the
+                  // value from before it -- the same as what the panel shows,
+                  // which then never changes. Read again once the runtime has
+                  // published the step after the command.
+                  auto runtime = guard->runtimeForSceneId(guard->_sceneId);
+                  if (!runtime || !runtime->isThreaded())
+                    return;
+                  runtime->postTask([](PhScene &) {},
+                                    [guard]() {
+                                      QMetaObject::invokeMethod(
+                                          guard,
+                                          [guard]() {
+                                            if (guard)
+                                              guard->refreshFromHistory();
+                                          },
+                                          Qt::QueuedConnection);
+                                    });
+                },
+                Qt::QueuedConnection);
+        });
   }
 }
 

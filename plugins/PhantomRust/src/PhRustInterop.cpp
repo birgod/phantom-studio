@@ -10,6 +10,7 @@
 #include <reflection/PhVariant.hpp>
 #include <scripting/PhScriptHandle.hpp>
 #include <scripting/PhScriptOutput.hpp>
+#include <PhProject.hpp>
 
 #include <cstring>
 #include <filesystem>
@@ -253,8 +254,8 @@ void apiLogAt(int32_t level, const char *file, int32_t line,
     return;
   std::filesystem::path path(file ? file : "");
   if (!path.empty() && path.is_relative())
-    path =
-        std::filesystem::path(PhEngine::getInstance().getProjectRoot()) / path;
+    if (const PhProject *project = PhEngine::getInstance().getProject())
+      path = std::filesystem::path(project->getRoot()) / path;
   const spdlog::level::level_enum severity = level == 0   ? spdlog::level::debug
                                              : level == 2 ? spdlog::level::warn
                                              : level == 3 ? spdlog::level::err

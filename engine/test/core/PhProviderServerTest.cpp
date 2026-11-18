@@ -88,10 +88,10 @@ TEST(PhProviderServer, WhatAProviderMadeGoesBeforeIt) {
   auto held = providers.hold("test", "maker", "Making",
                              std::make_unique<PhTestThing>("thing"));
   std::vector<std::string> told;
-  const size_t listening =
-      providers.addRemovedCallback("test", [&](const std::string &name) {
-        told.push_back(name);
-        g_events.push_back("told " + name);
+  const auto listening =
+      providers.removed().connect([&](const PhProviderRemovedEvent &event) {
+        told.push_back(event.name);
+        g_events.push_back("told " + event.name);
       });
 
   g_events.clear();
@@ -101,7 +101,7 @@ TEST(PhProviderServer, WhatAProviderMadeGoesBeforeIt) {
   EXPECT_EQ(held->made, nullptr);
   EXPECT_EQ(held->gone(), "'Making' is gone: its plugin was unloaded.");
 
-  providers.removeRemovedCallback(listening);
+  providers.removed().disconnect(listening);
   providers.add(std::make_shared<PhTestProvider>("maker"));
   providers.remove("test", "maker");
   EXPECT_EQ(told.size(), 1u);

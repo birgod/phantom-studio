@@ -66,6 +66,7 @@
 #include <scripting/PhScriptStubGenerator.hpp>
 #include <scripting/PhScriptingServer.hpp>
 #include <settings/PhSettingsServer.hpp>
+#include <PhProject.hpp>
 
 #include <QAction>
 #include <QApplication>
@@ -466,6 +467,16 @@ QIcon menuBarIcon(const QString &name, const QColor &color) {
 
 } // namespace
 
+namespace {
+
+// The folder of the project open; empty while none is.
+QString openProjectRoot() {
+  const PhProject *project = PhEditor::engine().getProject();
+  return project ? QString::fromStdString(project->getRoot()) : QString();
+}
+
+} // namespace
+
 PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   updateWindowTitle();
   setMinimumSize(1280, 720);
@@ -506,21 +517,20 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _propertyModel->setResourceServer(engine.findSubsystem<PhResourceServer>());
   _propertyModel->setCommandServer(engine.findSubsystem<PhCommandServer>());
   _historyModel->setCommandServer(engine.findSubsystem<PhCommandServer>());
-  const QString projectRoot = QString::fromStdString(engine.getProjectRoot());
+  const QString projectRoot = openProjectRoot();
   if (!projectRoot.isEmpty()) {
     _assetModel->setRootPath(QDir(projectRoot).filePath("assets"));
   }
   connect(_assetModel, &PhAssetBrowserModel::sceneAssetActivated, this,
           &PhMainWindow::openSceneAsset);
-  _sceneOpenedCallback = engine.getSubsystem<PhSceneServer>().addOpenedCallback(
-      [self = QPointer<PhMainWindow>(this)](const std::string &assetPath,
-                                            const std::string &) {
+  _sceneOpenedCallback = engine.getSubsystem<PhSceneServer>().opened().connect(
+      [self = QPointer<PhMainWindow>(this)](const PhSceneOpenedEvent &event) {
         if (!self ||
             (QThread::currentThread() == self->thread() && self->_openingScene))
           return;
         QMetaObject::invokeMethod(
             self,
-            [self, path = QString::fromStdString(assetPath)] {
+            [self, path = QString::fromStdString(event.assetPath)] {
               if (self)
                 self->openSceneAsset(path);
             },
@@ -530,49 +540,49 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // scene on its tab, an asset in the browser, anything in the title.
   // A scene played or stopped by anyone -- a script, a remote tool -- shows as
   // it is, not as the editor's own buttons last left it.
-  _sceneStateCallback = engine.getSubsystem<PhSceneServer>().addStateCallback(
-      [self = QPointer<PhMainWindow>(this)](
-          const std::string &, const std::string &, PhScene::SceneState) {
-        if (!self)
-          return;
-        QMetaObject::invokeMethod(
-            self,
-            [self] {
-              if (!self)
-                return;
-              self->_outlinerModel->refresh();
-              self->_propertyModel->refreshSelection();
-            },
-            Qt::QueuedConnection);
-      });
+  _sceneStateCallback =
+      engine.getSubsystem<PhSceneServer>().stateChanged().connect(
+          [self = QPointer<PhMainWindow>(this)](const PhSceneStateEvent &) {
+            if (!self)
+              return;
+            QMetaObject::invokeMethod(
+                self,
+                [self] {
+                  if (!self)
+                    return;
+                  self->_outlinerModel->refresh();
+                  self->_propertyModel->refreshSelection();
+                },
+                Qt::QueuedConnection);
+          });
   _sceneModifiedCallback =
-      engine.getSubsystem<PhSceneServer>().addModifiedCallback(
-          [self = QPointer<PhMainWindow>(this)](const std::string &assetPath,
-                                                const std::string &,
-                                                bool modified) {
+      engine.getSubsystem<PhSceneServer>().modifiedChanged().connect(
+          [self = QPointer<PhMainWindow>(this)](
+              const PhSceneModifiedEvent &event) {
             // On the scene's own thread.
             if (!self)
               return;
             QMetaObject::invokeMethod(
                 self,
-                [self, path = QString::fromStdString(assetPath), modified] {
+                [self, path = QString::fromStdString(event.assetPath),
+                 modified = event.modified] {
                   if (self)
                     self->setSceneModified(path, modified);
                 },
                 Qt::QueuedConnection);
           });
   auto &as = engine.getSubsystem<PhAssetServer>();
-  _assetModifiedCallback = as.addModifiedCallback(
-      [this](const std::string &assetPath, bool modified) {
+  _assetModifiedCallback =
+      as.modifiedChanged().connect([this](const PhAssetModifiedEvent &event) {
         // On this thread: the engine's update is driven from here.
-        _assetModel->setAssetModified(QString::fromStdString(assetPath),
-                                      modified);
+        _assetModel->setAssetModified(QString::fromStdString(event.assetPath),
+                                      event.modified);
         refreshWindowModified();
       });
   // On whichever thread changed them (a remote tool's, say): queued, and one
   // refresh for however many changes came before it ran.
-  _assetChangedCallback = as.addChangedCallback(
-      [self = QPointer<PhMainWindow>(this)](const std::vector<std::string> &) {
+  _assetChangedCallback = as.changed().connect(
+      [self = QPointer<PhMainWindow>(this)](const PhAssetsChangedEvent &) {
         PhMainWindow *window = self.data();
         if (!window)
           return;
@@ -902,13 +912,13 @@ void PhMainWindow::realizePanel(const PhPanelDescriptor &desc) {
 
 PhMainWindow::~PhMainWindow() {
   if (auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>()) {
-    ss->removeOpenedCallback(_sceneOpenedCallback);
-    ss->removeModifiedCallback(_sceneModifiedCallback);
-    ss->removeStateCallback(_sceneStateCallback);
+    ss->opened().disconnect(_sceneOpenedCallback);
+    ss->modifiedChanged().disconnect(_sceneModifiedCallback);
+    ss->stateChanged().disconnect(_sceneStateCallback);
   }
   if (auto *as = PhEditor::engine().findSubsystem<PhAssetServer>()) {
-    as->removeModifiedCallback(_assetModifiedCallback);
-    as->removeChangedCallback(_assetChangedCallback);
+    as->modifiedChanged().disconnect(_assetModifiedCallback);
+    as->changed().disconnect(_assetChangedCallback);
   }
 
   // Stop the MCP server first so no HTTP worker is blocked waiting on the GUI
@@ -1949,18 +1959,15 @@ void PhMainWindow::newProject() {
       !confirmUnsavedChanges(tr("Save the changes before closing this "
                                 "project?")))
     return;
-  QDir dir(projectDir);
-  if (!dir.mkpath(".") || !dir.mkpath("assets")) {
+  if (!PhProject::create(projectDir.toStdString(),
+                         QFileInfo(projectDir).fileName().toStdString())) {
     QMessageBox::critical(
         this, tr("Error"),
         tr("Failed to create project directory:\n%1").arg(projectDir));
     return;
   }
 
-  PhEngine::createProject(dir.filePath("phantom.toml").toStdString(),
-                          QFileInfo(projectDir).fileName().toStdString());
-
-  loadProject(dir.filePath("phantom.toml"));
+  loadProject(QDir(projectDir).filePath("phantom.toml"));
 }
 
 void PhMainWindow::openProject() {
@@ -1989,7 +1996,8 @@ bool PhMainWindow::saveProject() {
   }
 
   auto &engine = PhEditor::engine();
-  const bool ok = engine.save(_phantomTomlPath.toStdString());
+  const PhProject *project = engine.getProject();
+  const bool ok = project && project->save();
 
   auto &as = engine.getSubsystem<PhAssetServer>();
   as.saveAssets();
@@ -2137,21 +2145,16 @@ void PhMainWindow::saveProjectAs() {
       QFileDialog::getSaveFileName(this, tr("Save Project As"), startPath);
   if (projectDir.isEmpty())
     return;
-  QDir dir(projectDir);
-  if (!dir.mkpath(".") || !dir.mkpath("assets")) {
+  if (!PhProject::create(projectDir.toStdString(),
+                         QFileInfo(projectDir).fileName().toStdString())) {
     QMessageBox::critical(
         this, tr("Error"),
         tr("Failed to create project directory:\n%1").arg(projectDir));
     return;
   }
 
-  PhEngine::createProject(dir.filePath("phantom.toml").toStdString(),
-                          QFileInfo(projectDir).fileName().toStdString());
-
-  _phantomTomlPath = dir.filePath("phantom.toml");
-
-  auto &engine = PhEditor::engine();
-  engine.load(_phantomTomlPath.toStdString());
+  _phantomTomlPath = QDir(projectDir).filePath("phantom.toml");
+  PhEditor::engine().openProject(_phantomTomlPath.toStdString());
 
   saveSession(QString::fromLatin1(PhEditorSessionBackend::standardPath()));
   saveLastProjectPath(_phantomTomlPath);
@@ -2183,7 +2186,7 @@ void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
   persistOpenScenes();
 
   auto &engine = PhEditor::engine();
-  if (!engine.load(phantomTomlPath.toStdString())) {
+  if (!engine.openProject(phantomTomlPath.toStdString())) {
     // The editor was waiting on this project to say how to come up; it has
     // nothing to say, and the failure needs a window to be read in.
     if (_phantomTomlPath.isEmpty())
@@ -2314,7 +2317,7 @@ void PhMainWindow::applyProjectToUi() {
   _propertyModel->setCommandServer(engine.findSubsystem<PhCommandServer>());
   _historyModel->setCommandServer(engine.findSubsystem<PhCommandServer>());
 
-  const QString projectRoot = QString::fromStdString(engine.getProjectRoot());
+  const QString projectRoot = openProjectRoot();
   if (!projectRoot.isEmpty()) {
     const QString assetRoot = QDir(projectRoot).filePath("assets");
     QStringList expandedPaths;
@@ -2552,8 +2555,7 @@ bool PhMainWindow::launchExternalEditor(const QString &file, int line,
   // {project} lets the command open the folder as a workspace. That matters
   // for completion: an editor with no workspace never reads the project's
   // .vscode/settings.json, and so never finds the generated stubs.
-  const QString projectRoot =
-      QString::fromStdString(PhEditor::engine().getProjectRoot());
+  const QString projectRoot = openProjectRoot();
 
   bool namesFile = false;
   bool namesProject = false;

@@ -1,10 +1,9 @@
-// phantom.toml round-trip. The file is small and private to PhEngine.cpp now,
-// so this is what keeps its shape honest: everything else a project carries
-// moved to the settings layer, and only this has to be readable before any
-// subsystem exists.
+// phantom.toml round trip (PhProject). It holds only what has to be readable
+// before any subsystem exists; everything else a project carries is settings.
 
 #include "PhEngine.hpp"
 #include "os/PhFilePath.hpp"
+#include "PhProject.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -43,20 +42,26 @@ protected:
 };
 
 TEST_F(PhProjectFileTest, CreatesAReadableProject) {
-  ASSERT_TRUE(PhEngine::createProject(tomlPath(), "Rehearsal"));
+  ASSERT_TRUE(PhProject::create(_dir.string(), "Rehearsal"));
 
   const std::string text = readAll();
   EXPECT_NE(text.find("Rehearsal"), std::string::npos);
   EXPECT_NE(text.find("assets"), std::string::npos);
 
-  ASSERT_TRUE(PhEngine::getInstance().load(tomlPath()));
-  EXPECT_EQ(PhEngine::getInstance().getProjectName(), "Rehearsal");
-  EXPECT_EQ(PhEngine::getInstance().getProjectRoot(),
-            PhFilePath::toUtf8(fs::absolute(_dir)));
+  const PhProject *project = PhEngine::getInstance().openProject(tomlPath());
+  ASSERT_NE(project, nullptr);
+  EXPECT_EQ(project->getName(), "Rehearsal");
+  EXPECT_EQ(project->getRoot(), PhFilePath::toUtf8(fs::absolute(_dir)));
+  EXPECT_EQ(project->getAssetsRoot(),
+            PhFilePath::toUtf8(fs::absolute(_dir) / "assets"));
+  // The folder names the project as well as its file does.
+  ASSERT_NE(PhEngine::getInstance().openProject(_dir.string()), nullptr);
 }
 
 TEST_F(PhProjectFileTest, LoadingFailsWithoutAProjectFile) {
-  EXPECT_FALSE(PhEngine::getInstance().load((_dir / "absent.toml").string()));
+  EXPECT_EQ(
+      PhEngine::getInstance().openProject((_dir / "absent.toml").string()),
+      nullptr);
 }
 
 TEST_F(PhProjectFileTest, KeepsTheDefaultsWhenTheFileOmitsThem) {
@@ -65,8 +70,9 @@ TEST_F(PhProjectFileTest, KeepsTheDefaultsWhenTheFileOmitsThem) {
     out << "[phantom]\n"; // no name, no [paths]
   }
 
-  ASSERT_TRUE(PhEngine::getInstance().load(tomlPath()));
-  EXPECT_EQ(PhEngine::getInstance().getProjectName(), "MyProject")
+  const PhProject *project = PhEngine::getInstance().openProject(tomlPath());
+  ASSERT_NE(project, nullptr);
+  EXPECT_EQ(project->getName(), "MyProject")
       << "an incomplete project file must still open, on defaults";
 }
 

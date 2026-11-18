@@ -378,7 +378,7 @@ private:
   void refreshAfterPublish();
   QModelIndex dropOne(const PhDragItem &item, const QModelIndex &parentIndex);
   PhSelectionModel *_selection = nullptr;
-  size_t _historyCallbackId = 0;
+  uint64_t _historyCallbackId = 0;
   // History changes so far, counted on the thread that made them.
   std::shared_ptr<std::atomic<uint64_t>> _historyChanges =
       std::make_shared<std::atomic<uint64_t>>(0);

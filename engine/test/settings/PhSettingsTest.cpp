@@ -256,10 +256,10 @@ TEST_F(PhSettingsTest, AppliesAndNotifiesOnEdit) {
 
   std::string changedProperty;
   PhTypeInfo *changedType = nullptr;
-  const size_t id = _server.addChangedCallback(
-      [&](PhTypeInfo *type, const std::string &property) {
-        changedType = type;
-        changedProperty = property;
+  const auto id =
+      _server.changed().connect([&](const PhSettingsChangedEvent &event) {
+        changedType = event.type;
+        changedProperty = event.property;
       });
 
   ASSERT_TRUE(_server.setValue(typeOf<TestSceneSettings>(), "fixedTimeStep",
@@ -270,7 +270,7 @@ TEST_F(PhSettingsTest, AppliesAndNotifiesOnEdit) {
   EXPECT_EQ(changedProperty, "fixedTimeStep");
   EXPECT_EQ(scene->appliedCount, before + 1);
 
-  _server.removeChangedCallback(id);
+  _server.changed().disconnect(id);
   ASSERT_TRUE(_server.setValue(typeOf<TestSceneSettings>(), "autoStart",
                                PhVariant(true)));
   EXPECT_EQ(changedProperty, "fixedTimeStep") << "removed callback still fired";

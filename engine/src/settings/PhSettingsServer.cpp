@@ -104,8 +104,7 @@ struct PhSettingsServer::Impl {
   // whoever opens the same project with that plugin present.
   std::map<std::string, std::vector<PhArchive::Member>> preserved;
 
-  std::vector<std::pair<size_t, ChangedCallback>> callbacks;
-  size_t nextCallbackId = 1;
+  PhSignal<PhSettingsChangedEvent> changed;
 
   Section *find(PhTypeInfo *type) {
     for (auto &section : sections)
@@ -145,7 +144,6 @@ bool PhSettingsServer::initialize() {
 void PhSettingsServer::finalize() {
   if (g_activeServer == this)
     g_activeServer = nullptr;
-  _impl->callbacks.clear();
   _impl->preserved.clear();
   _impl->sections.clear();
   _impl->initialized = false;
@@ -426,19 +424,12 @@ void PhSettingsServer::notifyChanged(PhTypeInfo *type,
     return;
 
   section->settings->applied();
-  for (const auto &entry : _impl->callbacks)
-    entry.second(type, property);
+  _impl->changed.notify(
+      {type, type ? type->getName() : std::string(), property});
 }
 
-size_t PhSettingsServer::addChangedCallback(ChangedCallback callback) {
-  const size_t id = _impl->nextCallbackId++;
-  _impl->callbacks.emplace_back(id, std::move(callback));
-  return id;
-}
-
-void PhSettingsServer::removeChangedCallback(size_t id) {
-  std::erase_if(_impl->callbacks,
-                [id](const auto &entry) { return entry.first == id; });
+PhSignal<PhSettingsChangedEvent> &PhSettingsServer::changed() {
+  return _impl->changed;
 }
 
 std::vector<PhSettingsSectionInfo> PhSettingsServer::sections() const {
@@ -483,9 +474,18 @@ PH_REGISTRATION {
       .property("description", &PhSettingsSectionInfo::description)
       .property("properties", &PhSettingsSectionInfo::properties);
 
+  PhType<PhSettingsChangedEvent>("SettingsChangedEvent")
+      .module("Settings")
+      .constructor<>()
+      .property("section", &PhSettingsChangedEvent::section)
+      .property("property", &PhSettingsChangedEvent::property)
+      .meta(PhMeta::Description,
+            "Empty when the whole section changed (load, reset)");
+
   PhType<PhSettingsServer>("SettingsServer")
       .module("Settings")
       .base_class<PhSubsystem>()
+      .signal("changed", &PhSettingsServer::changed)
       .method("discoverSections", &PhSettingsServer::discoverSections)
       .meta(PhMeta::Internal, true)
       .method("loadAll", &PhSettingsServer::loadAll)

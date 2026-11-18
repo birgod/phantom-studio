@@ -72,6 +72,10 @@ type Asset.Asset
   property originalName: string
   property source: string
   property type: string
+type Asset.AssetModifiedEvent
+  constructor()
+  property assetPath: string
+  property modified: bool
 type Asset.AssetServer : Subsystem
   method allAssets() -> List<Asset> [reads]
   method assetById(id: string) -> Asset [reads]
@@ -99,6 +103,11 @@ type Asset.AssetServer : Subsystem
   method scanDirectory(rootPath: string) -> int
   method unloadAsset(assetPath: string) -> void
   method update() -> void [internal]
+  signal changed(AssetsChangedEvent)
+  signal modifiedChanged(AssetModifiedEvent)
+type Asset.AssetsChangedEvent
+  constructor()
+  property paths: List<string>
 type Asset.ImportResult
   constructor()
   property assets: List<ImportedAsset>
@@ -317,6 +326,7 @@ type Command.CommandServer : Subsystem
   method getHistoryNames() -> List<string>
   method redo() -> void
   method undo() -> void
+  signal historyChanged(HistoryChangedEvent)
 type Command.ConnectGraphCommand : Command
   constructor(graph: GraphScene, from: GraphPort, to: GraphPort, groupId: string = default)
 type Command.CreateFullBodyTargetsCommand : Command
@@ -339,6 +349,10 @@ type Command.FitWarpToScanCommand : Command
   constructor(workflow: Object, target: Object)
 type Command.GroupNodesCommand : Command
   constructor(graph: GraphScene, groupId: string, nodeIds: List<string>, groupName: string = default)
+type Command.HistoryChangedEvent
+  constructor()
+  property cursor: int
+  property size: int
 type Command.InstantiateAsset3dCommand : Command
   constructor(parent: Node3d, asset: string)
 type Command.MoveComponentCommand : Command
@@ -476,15 +490,25 @@ type Core.Object
   property scriptDiagnostic: string [readonly]
   property typeName: string [readonly]
   signal propertyChanged(PropertyChangeEvent)
+type Core.Project
+  method save() -> bool
+  property assetsRoot: string [readonly]
+  property name: string [readonly]
+  property root: string [readonly]
 type Core.PropertyChangeEvent
   property propertyPath: string
   property revision: unsigned long [readonly]
+type Core.ProviderRemovedEvent
+  constructor()
+  property kind: string
+  property name: string
 type Core.ProviderServer : Subsystem
   method getDefaultName(kind: string) -> string [reads]
   method getKinds() -> List<string> [reads]
   method getNames(kind: string) -> List<string> [reads]
   method getOwner(kind: string, name: string) -> string [reads]
   method setDefault(kind: string, name: string) -> void
+  signal removed(ProviderRemovedEvent)
 type Core.Subsystem : Object [abstract]
   method finalize() -> void [internal]
   method initialize() -> bool [internal]
@@ -2119,6 +2143,11 @@ type Scene.SceneInfo
   property state: SceneState
   property targetFps: float
   property type: SceneType
+type Scene.SceneModifiedEvent
+  constructor()
+  property assetPath: string
+  property modified: bool
+  property sceneId: string
 type Scene.SceneNode : SceneObject [abstract]
   method getChildCount() -> unsigned long
   method getComponentCount() -> unsigned long
@@ -2176,6 +2205,10 @@ type Scene.SceneObjectPort
   property id: string
   property kind: GraphPortKind
   property name: string
+type Scene.SceneOpenedEvent
+  constructor()
+  property assetPath: string
+  property sceneId: string
 type Scene.SceneResourceReference
   constructor()
   property elementIndex: int
@@ -2206,9 +2239,17 @@ type Scene.SceneServer : Subsystem
   method stopScene(sceneId: string) -> bool
   method unloadScene(sceneId: string) -> bool
   method unregisterScene(name: string) -> bool [internal]
+  signal modifiedChanged(SceneModifiedEvent)
+  signal opened(SceneOpenedEvent)
+  signal stateChanged(SceneStateEvent)
 type Scene.SceneSettings : Settings
   constructor()
   property defaultFrameRate: FrameRate
+type Scene.SceneStateEvent
+  constructor()
+  property assetPath: string
+  property sceneId: string
+  property state: SceneState
 type Scene2d.CameraComponent2d : Component2d
   constructor()
   method pictureToWorld(uv: Vector2f, pictureAspect: float) -> Vector2f [reads]
@@ -4238,6 +4279,10 @@ type Scripting.ScriptingServer : Subsystem
 type Serial.SerialServer : Subsystem
   method send(path: string, data: string) -> bool
 type Settings.Settings
+type Settings.SettingsChangedEvent
+  constructor()
+  property property: string
+  property section: string
 type Settings.SettingsPropertyInfo
   constructor()
   property description: string
@@ -4257,6 +4302,7 @@ type Settings.SettingsServer : Subsystem
   method loadAll() -> void
   method saveAll() -> void
   method sections() -> List<SettingsSectionInfo> [reads]
+  signal changed(SettingsChangedEvent)
 enum ActuatorMotion: Rotary=0 Linear=1
 enum ActuatorType: Position=0 Velocity=1 Effort=2 Level=3 Switch=4
 enum AgentFailureAction: Hold=0 Reset=1

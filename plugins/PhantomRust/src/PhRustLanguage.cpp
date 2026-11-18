@@ -9,6 +9,7 @@
 #include <scripting/PhScriptStubGenerator.hpp>
 #include <scripting/PhScriptType.hpp>
 #include "PhRustDomain.hpp"
+#include <PhProject.hpp>
 
 #include <format>
 
@@ -142,9 +143,10 @@ impl {1} for {0} {{
 }
 
 std::shared_ptr<PhScriptDomain> PhRustLanguage::createDomain() {
-  const std::string projectRoot = PhEngine::getInstance().getProjectRoot();
-  if (projectRoot.empty())
+  const PhProject *project = PhEngine::getInstance().getProject();
+  if (!project)
     return nullptr; // nothing to compile until a project is open
+  const std::string &projectRoot = project->getRoot();
   return std::make_shared<PhRustDomain>(_cargo, projectRoot, _crateDir);
 }
 

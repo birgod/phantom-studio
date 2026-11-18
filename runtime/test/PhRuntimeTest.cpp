@@ -12,6 +12,7 @@
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
 #include <settings/PhSettingsServer.hpp>
+#include <PhProject.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -64,8 +65,9 @@ protected:
     auto &engine = PhEngine::getInstance();
     const std::string project =
         PhFilePath::toUtf8(root / "project" / "phantom.toml");
-    ASSERT_TRUE(PhEngine::createProject(project, "Show"));
-    ASSERT_TRUE(engine.load(project));
+    ASSERT_TRUE(
+        PhProject::create(PhFilePath::toUtf8(root / "project"), "Show"));
+    ASSERT_NE(engine.openProject(project), nullptr);
     auto *assets = engine.findSubsystem<PhAssetServer>();
     auto *scenes = engine.findSubsystem<PhSceneServer>();
     const std::string scene =

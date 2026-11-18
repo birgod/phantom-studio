@@ -10,6 +10,7 @@
 #include <functional>
 #include <iterator>
 #include <mutex>
+#include <optional>
 #include <stack>
 #include <string>
 #include <unordered_map>
@@ -121,25 +122,14 @@ struct PhCommandServer::Impl {
 
   std::stack<std::unique_ptr<PhCommandGroup>> groupStack;
 
-  std::unordered_map<size_t, std::function<void()>> historyCallbacks;
-  size_t nextCallbackId = 1;
+  PhSignal<PhHistoryChangedEvent> historyChanged;
 
-  std::vector<std::function<void()>> historyCallbackSnapshot() const {
-    std::vector<std::function<void()>> callbacks;
-    callbacks.reserve(historyCallbacks.size());
-    for (auto &[id, cb] : historyCallbacks)
-      if (cb)
-        callbacks.push_back(cb);
-    return callbacks;
+  // The history as it is now, to tell once the lock is let go: a listener may
+  // ask the server back.
+  PhHistoryChangedEvent historyState() const {
+    return {static_cast<int>(cursor), static_cast<int>(history.size())};
   }
 };
-
-static void
-notifyHistoryCallbacks(const std::vector<std::function<void()>> &callbacks) {
-  for (const auto &cb : callbacks)
-    if (cb)
-      cb();
-}
 
 PhCommandServer::PhCommandServer() : _impl(std::make_unique<Impl>()) {}
 PhCommandServer::~PhCommandServer() = default;
@@ -155,7 +145,7 @@ void PhCommandServer::execute(std::unique_ptr<PhCommand> cmd) {
     cmd =
         std::make_unique<PhDispatchedCommand>(std::move(cmd), tCurrentDispatch);
 
-  std::vector<std::function<void()>> callbacks;
+  std::optional<PhHistoryChangedEvent> changed;
   std::vector<std::shared_ptr<PhCommand>> released;
   bool handled = false;
   {
@@ -174,7 +164,7 @@ void PhCommandServer::execute(std::unique_ptr<PhCommand> cmd) {
       if (prev && prev->canMerge(cmd.get())) {
         prev->mergeWith(cmd.get());
         cmd->execute();
-        callbacks = _impl->historyCallbackSnapshot();
+        changed = _impl->historyState();
         handled = true;
       }
     }
@@ -188,12 +178,13 @@ void PhCommandServer::execute(std::unique_ptr<PhCommand> cmd) {
       _impl->cursor = _impl->history.size();
       _impl->trim(released);
 
-      callbacks = _impl->historyCallbackSnapshot();
+      changed = _impl->historyState();
     }
   }
 
   released.clear();
-  notifyHistoryCallbacks(callbacks);
+  if (changed)
+    _impl->historyChanged.notify(*changed);
 }
 
 // The command of an undo or redo runs outside the lock: it may wait for the
@@ -224,21 +215,22 @@ void PhCommandServer::redo() {
 }
 
 void PhCommandServer::replay(const std::function<void()> &run) {
-  std::vector<std::function<void()>> callbacks;
+  std::optional<PhHistoryChangedEvent> changed;
   struct Done {
     Impl &impl;
-    std::vector<std::function<void()>> &callbacks;
+    std::optional<PhHistoryChangedEvent> &changed;
     ~Done() {
       std::lock_guard lock(impl.mutex);
       impl.replaying = false;
-      callbacks = impl.historyCallbackSnapshot();
+      changed = impl.historyState();
     }
   };
   {
-    Done done{*_impl, callbacks};
+    Done done{*_impl, changed};
     run();
   }
-  notifyHistoryCallbacks(callbacks);
+  if (changed)
+    _impl->historyChanged.notify(*changed);
 }
 
 bool PhCommandServer::canUndo() const {
@@ -257,7 +249,7 @@ void PhCommandServer::beginGroup(std::string_view name) {
 }
 
 void PhCommandServer::endGroup() {
-  std::vector<std::function<void()>> callbacks;
+  std::optional<PhHistoryChangedEvent> changed;
   std::vector<std::shared_ptr<PhCommand>> released;
   {
     std::lock_guard lock(_impl->mutex);
@@ -278,15 +270,16 @@ void PhCommandServer::endGroup() {
       _impl->cursor = _impl->history.size();
       _impl->trim(released);
 
-      callbacks = _impl->historyCallbackSnapshot();
+      changed = _impl->historyState();
     }
   }
   released.clear();
-  notifyHistoryCallbacks(callbacks);
+  if (changed)
+    _impl->historyChanged.notify(*changed);
 }
 
 void PhCommandServer::clear() {
-  std::vector<std::function<void()>> callbacks;
+  std::optional<PhHistoryChangedEvent> changed;
   std::deque<std::shared_ptr<PhCommand>> released;
   {
     std::lock_guard lock(_impl->mutex);
@@ -294,16 +287,17 @@ void PhCommandServer::clear() {
       _impl->groupStack.pop();
     released.swap(_impl->history);
     _impl->cursor = 0;
-    callbacks = _impl->historyCallbackSnapshot();
+    changed = _impl->historyState();
   }
   released.clear();
-  notifyHistoryCallbacks(callbacks);
+  if (changed)
+    _impl->historyChanged.notify(*changed);
 }
 
 void PhCommandServer::forget(const PhCommandDispatch &dispatch) {
   std::vector<std::shared_ptr<PhCommand>> released;
   std::vector<std::unique_ptr<PhCommand>> carried;
-  std::vector<std::function<void()>> callbacks;
+  std::optional<PhHistoryChangedEvent> changed;
   {
     std::lock_guard lock(_impl->mutex);
     std::deque<std::shared_ptr<PhCommand>> kept;
@@ -338,11 +332,12 @@ void PhCommandServer::forget(const PhCommandDispatch &dispatch) {
       return;
     _impl->history = std::move(kept);
     _impl->cursor = cursor;
-    callbacks = _impl->historyCallbackSnapshot();
+    changed = _impl->historyState();
   }
   carried.clear();
   released.clear();
-  notifyHistoryCallbacks(callbacks);
+  if (changed)
+    _impl->historyChanged.notify(*changed);
 }
 
 size_t PhCommandServer::getCursorPosition() const {
@@ -359,22 +354,23 @@ std::vector<std::string> PhCommandServer::getHistoryNames() const {
   return names;
 }
 
-size_t PhCommandServer::addHistoryChangedCallback(std::function<void()> cb) {
-  std::lock_guard lock(_impl->mutex);
-  const size_t id = _impl->nextCallbackId++;
-  _impl->historyCallbacks.emplace(id, std::move(cb));
-  return id;
-}
-
-void PhCommandServer::removeHistoryChangedCallback(size_t id) {
-  std::lock_guard lock(_impl->mutex);
-  _impl->historyCallbacks.erase(id);
+PhSignal<PhHistoryChangedEvent> &PhCommandServer::historyChanged() {
+  return _impl->historyChanged;
 }
 
 PH_REGISTRATION {
+  PhType<PhHistoryChangedEvent>("HistoryChangedEvent")
+      .module("Command")
+      .constructor<>()
+      .property("cursor", &PhHistoryChangedEvent::cursor)
+      .meta(PhMeta::Description,
+            "How many commands are done; the rest are undone, to redo")
+      .property("size", &PhHistoryChangedEvent::size);
+
   PhType<PhCommandServer>("CommandServer")
       .module("Command")
       .base_class<PhSubsystem>()
+      .signal("historyChanged", &PhCommandServer::historyChanged)
       .method("undo", &PhCommandServer::undo)
       .method("redo", &PhCommandServer::redo)
       .method("canUndo", &PhCommandServer::canUndo)

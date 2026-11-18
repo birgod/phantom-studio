@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/PhSignal.hpp"
 #include "core/PhSubsystem.hpp"
 #include "reflection/PhApi.hpp"
 #include "reflection/PhTypeRegistry.hpp"
@@ -47,6 +48,16 @@ struct PhSettingsSectionInfo {
 // Only values that differ from the section's freshly constructed defaults are
 // written, so a file stays small and a changed default reaches everyone who had
 // not overridden it.
+// What PhSettingsServer tells.
+struct PH_API PhSettingsChangedEvent {
+  // The section's type, for C++ to compare (not reflected).
+  PhTypeInfo *type = nullptr;
+  // Its reflected name ("AgentSettings").
+  std::string section;
+  // Empty when the whole section changed (load, reset).
+  std::string property;
+};
+
 class PH_API PhSettingsServer : public PhSubsystem {
 private:
   struct Impl;
@@ -122,9 +133,7 @@ public:
   void resetToDefaults(PhTypeInfo *type);
   void notifyChanged(PhTypeInfo *type, const std::string &property);
 
-  // property is empty when a whole section changed (load, reset).
-  using ChangedCallback =
-      std::function<void(PhTypeInfo *type, const std::string &property)>;
-  size_t addChangedCallback(ChangedCallback callback);
-  void removeChangedCallback(size_t id);
+  // After a value is set (setValue, notifyChanged) or a whole section is
+  // (load, reset), on the thread that set it.
+  PhSignal<PhSettingsChangedEvent> &changed();
 };

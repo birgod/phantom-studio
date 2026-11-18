@@ -1,5 +1,15 @@
 #include "reflection/PhVariant.hpp"
 
+#include <charconv>
+#if defined(__APPLE__)
+#include <cctype>
+#include <cerrno>
+#include <cmath>
+#include <cstdlib>
+
+#include <xlocale.h>
+#endif
+
 // What every visit over the whole set of alternatives costs to compile -- up to
 // 16 x 16 instantiations for the arithmetic -- is paid here once, not in each
 // of the hundreds of files that hold a PhVariant.
@@ -77,9 +87,31 @@ double PhVariant::toReal() const {
         if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
           return static_cast<double>(arg);
         } else if constexpr (std::is_same_v<T, std::string>) {
-          double result = 0.0;
-          PhString::parseDouble(arg, result);
+#if defined(__APPLE__)
+          // ⚠️ libc++ on macOS reads floating point with from_chars only from
+          // macOS 26 on, and the application runs on older. strtod reads the
+          // same once kept from what from_chars refuses -- whitespace or a
+          // plus sign in front, hexadecimal -- and from the user's locale,
+          // which may have a comma for the point.
+          if (arg.empty() || arg.front() == '+' ||
+              std::isspace(static_cast<unsigned char>(arg.front())))
+            return 0.0;
+          const size_t sign = arg.front() == '-' ? 1 : 0;
+          if (arg.size() > sign + 1 && arg[sign] == '0' &&
+              (arg[sign + 1] == 'x' || arg[sign + 1] == 'X'))
+            return 0.0;
+          errno = 0;
+          const double result = strtod_l(arg.c_str(), nullptr, nullptr);
+          // Out of range is an error to from_chars.
+          if (errno == ERANGE && (std::isinf(result) || result == 0.0))
+            return 0.0;
           return result;
+#else
+          double result = 0.0;
+          const auto [last, error] =
+              std::from_chars(arg.data(), arg.data() + arg.size(), result);
+          return error == std::errc() ? result : 0.0;
+#endif
         }
         return 0.0;
       },

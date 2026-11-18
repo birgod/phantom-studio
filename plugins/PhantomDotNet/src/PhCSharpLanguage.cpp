@@ -8,6 +8,7 @@
 #include <scripting/PhScriptNaming.hpp>
 #include <scripting/PhScriptType.hpp>
 #include "PhCSharpDomain.hpp"
+#include <PhProject.hpp>
 
 #include <cctype>
 #include <map>
@@ -136,9 +137,10 @@ PhScriptLanguageCaps PhCSharpLanguage::caps() const {
 }
 
 std::shared_ptr<PhScriptDomain> PhCSharpLanguage::createDomain() {
-  const std::string projectRoot = PhEngine::getInstance().getProjectRoot();
-  if (projectRoot.empty())
+  const PhProject *project = PhEngine::getInstance().getProject();
+  if (!project)
     return nullptr; // nothing to compile until a project is open
+  const std::string &projectRoot = project->getRoot();
   return std::make_shared<PhCSharpDomain>(projectRoot);
 }
 

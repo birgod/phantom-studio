@@ -346,6 +346,11 @@ public:
     decltype(auto) signal(Args &&...args) {
       return _type.template signal<EventType>(std::forward<Args>(args)...);
     }
+    template <typename Owner, typename Signal>
+      requires requires { typename Signal::EventType; }
+    PhType &signal(std::string_view name, Signal &(Owner::*accessor)()) {
+      return _type.signal(name, accessor);
+    }
   };
 
   // Scope of a method or constructor: parameter names, defaults, annotations.
@@ -877,6 +882,11 @@ public:
     PhSignalInfo signalInfo;
     signalInfo.setName(std::string(name));
     signalInfo.setEventTypeId(&typeid(EventType));
+    signalInfo.setCopyEvent([](const void *event) {
+      return PhVariant::fromSharedPtr(
+          std::make_shared<EventType>(*static_cast<const EventType *>(event)),
+          &typeid(EventType));
+    });
 
     signalInfo.setConnect(
         [connectFn](void *obj,
@@ -889,6 +899,37 @@ public:
       (static_cast<T *>(obj)->*disconnectFn)(id);
     });
 
+    _typeInfo->addSignal(std::move(signalInfo));
+    return *this;
+  }
+
+  // signal() for a type that hands out its signal: anything that names its
+  // EventType and has connect(callback) -> id / disconnect(id) (PhSignal does).
+  // Taken by shape, so reflection does not depend on where the signal lives.
+  //
+  //     PhSignal<PhSceneOpenedEvent> &opened();
+  //     .signal("opened", &PhSceneServer::opened)
+  template <typename Owner, typename Signal>
+    requires requires { typename Signal::EventType; }
+  PhType &signal(std::string_view name, Signal &(Owner::*accessor)()) {
+    using EventType = typename Signal::EventType;
+    PhSignalInfo signalInfo;
+    signalInfo.setName(std::string(name));
+    signalInfo.setEventTypeId(&typeid(EventType));
+    signalInfo.setCopyEvent([](const void *event) {
+      return PhVariant::fromSharedPtr(
+          std::make_shared<EventType>(*static_cast<const EventType *>(event)),
+          &typeid(EventType));
+    });
+    signalInfo.setConnect(
+        [accessor](void *obj,
+                   std::function<void(const void *)> cb) -> uint64_t {
+          return (static_cast<T *>(obj)->*accessor)().connect(
+              [cb](const EventType &event) { cb(&event); });
+        });
+    signalInfo.setDisconnect([accessor](void *obj, uint64_t id) {
+      (static_cast<T *>(obj)->*accessor)().disconnect(id);
+    });
     _typeInfo->addSignal(std::move(signalInfo));
     return *this;
   }

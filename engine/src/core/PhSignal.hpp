@@ -10,6 +10,7 @@
 
 template <typename Event> class PhSignal {
 public:
+  using EventType = Event;
   using Callback = std::function<void(const Event &)>;
   using ConnectionId = uint64_t;
 
@@ -33,6 +34,13 @@ public:
     _callbacks.erase(id);
   }
 
+  // Whether anyone listens: for a sender that would otherwise work out what to
+  // tell for no one.
+  bool empty() const {
+    std::lock_guard lock(_mutex);
+    return _callbacks.empty();
+  }
+
   void notify(const Event &event) {
     std::vector<Callback> callbacks;
     {
@@ -50,6 +58,6 @@ public:
 
 private:
   std::atomic<ConnectionId> _nextConnectionId{1};
-  std::mutex _mutex;
+  mutable std::mutex _mutex;
   std::unordered_map<ConnectionId, Callback> _callbacks;
 };

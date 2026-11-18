@@ -39,7 +39,7 @@ private:
   void refresh();
 
   PhCommandServer *_cs = nullptr;
-  size_t _callbackId = 0;
+  uint64_t _callbackId = 0;
   QStringList _names;
   int _cursor = 0;
 };

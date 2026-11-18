@@ -17,6 +17,7 @@
 #include "scripting/PhScriptingServer.hpp"
 #include "serialization/PhArchiveFile.hpp"
 #include "settings/PhSettingsServer.hpp"
+#include "PhProject.hpp"
 
 #include <algorithm>
 #include <format>
@@ -360,13 +361,14 @@ PhExportReport plan() {
   auto &engine = PhEngine::getInstance();
   auto *plugins = engine.findSubsystem<PhPluginServer>();
   PhExportReport empty;
-  if (!plugins || engine.getProjectRoot().empty()) {
+  const PhProject *project = engine.getProject();
+  if (!plugins || !project) {
     empty.errors.push_back("No project is open");
     return empty;
   }
 
   Planner planner{.plugins = *plugins,
-                  .root = PhFilePath::fromUtf8(engine.getProjectRoot()),
+                  .root = PhFilePath::fromUtf8(project->getRoot()),
                   .assets = PhFilePath::assetsRoot()};
   planner.scan();
   planner.settle();

@@ -530,12 +530,12 @@ PhTimelineModel::PhTimelineModel(QObject *parent) : QObject(parent) {}
 
 PhTimelineModel::~PhTimelineModel() {
   if (_cs && _historyCallbackId)
-    _cs->removeHistoryChangedCallback(_historyCallbackId);
+    _cs->historyChanged().disconnect(_historyCallbackId);
 }
 
 void PhTimelineModel::setCommandServer(PhCommandServer *cs) {
   if (_cs && _historyCallbackId)
-    _cs->removeHistoryChangedCallback(_historyCallbackId);
+    _cs->historyChanged().disconnect(_historyCallbackId);
   _cs = cs;
   _historyCallbackId = 0;
   if (!_cs)
@@ -543,16 +543,17 @@ void PhTimelineModel::setCommandServer(PhCommandServer *cs) {
   // The callback comes from whichever thread ran the command; the snapshot is
   // read by a task on the scene's own thread, queued after the change.
   QPointer<PhTimelineModel> guard(this);
-  _historyCallbackId = _cs->addHistoryChangedCallback([guard]() {
-    if (guard)
-      QMetaObject::invokeMethod(
-          guard,
-          [guard]() {
-            if (guard)
-              guard->refresh();
-          },
-          Qt::QueuedConnection);
-  });
+  _historyCallbackId =
+      _cs->historyChanged().connect([guard](const PhHistoryChangedEvent &) {
+        if (guard)
+          QMetaObject::invokeMethod(
+              guard,
+              [guard]() {
+                if (guard)
+                  guard->refresh();
+              },
+              Qt::QueuedConnection);
+      });
 }
 
 std::shared_ptr<PhSceneRuntime> PhTimelineModel::runtime() const {

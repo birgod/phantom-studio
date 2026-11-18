@@ -20,7 +20,7 @@ PhProviderServer *providerServer() {
 
 struct PhAiServer::Impl {
   bool initialized = false;
-  size_t removedCallback = 0;
+  uint64_t removedCallback = 0;
 
   // What a provider was asked off the calling thread -- its models, a model's
   // voices -- and what it answered.
@@ -109,9 +109,11 @@ bool PhAiServer::initialize() {
   // A provider going (its plugin unloading) stops being asked first: the
   // question runs its code.
   if (auto *providers = providerServer())
-    _impl->removedCallback = providers->addRemovedCallback(
-        PhAiProvider::kKind,
-        [this](const std::string &name) { _impl->stopAsking(name); });
+    _impl->removedCallback =
+        providers->removed().connect([this](const PhProviderRemovedEvent &e) {
+          if (e.kind == PhAiProvider::kKind)
+            _impl->stopAsking(e.name);
+        });
   return true;
 }
 
@@ -129,7 +131,7 @@ void PhAiServer::finalize() {
   for (const auto &name : asked)
     _impl->stopAsking(name);
   if (auto *providers = providerServer())
-    providers->removeRemovedCallback(_impl->removedCallback);
+    providers->removed().disconnect(_impl->removedCallback);
   _impl->removedCallback = 0;
   _impl->initialized = false;
 }

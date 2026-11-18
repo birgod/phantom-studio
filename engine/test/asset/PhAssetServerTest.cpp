@@ -82,18 +82,17 @@ TEST(PhAssetServerTest, ImportTellsWhoListens) {
   as.initialize();
   std::vector<std::string> heard;
   int calls = 0;
-  const size_t id =
-      as.addChangedCallback([&](const std::vector<std::string> &paths) {
-        ++calls;
-        heard = paths;
-      });
+  const auto id = as.changed().connect([&](const PhAssetsChangedEvent &event) {
+    ++calls;
+    heard = event.paths;
+  });
   ASSERT_TRUE(
       as.importAsset(p.externalXml.string(), p.assets.string()).succeeded);
   EXPECT_EQ(calls, 1);
   ASSERT_EQ(heard.size(), 1u);
   EXPECT_TRUE(fs::equivalent(heard.front(), p.assets / "balloons.asset"));
 
-  as.removeChangedCallback(id);
+  as.changed().disconnect(id);
   ASSERT_TRUE(as.importAsset(p.externalXml.string(), p.assets.string(),
                              PhAssetMode::Reference)
                   .succeeded);
@@ -108,8 +107,8 @@ TEST(PhAssetServerTest, EveryChangeTellsWhoListens) {
   PhAssetServer as;
   as.initialize();
   std::vector<std::vector<std::string>> heard;
-  const size_t id = as.addChangedCallback(
-      [&](const std::vector<std::string> &paths) { heard.push_back(paths); });
+  const auto id = as.changed().connect(
+      [&](const PhAssetsChangedEvent &event) { heard.push_back(event.paths); });
   const auto told = [&](const fs::path &path) {
     for (const auto &paths : heard)
       for (const std::string &each : paths)
@@ -134,7 +133,7 @@ TEST(PhAssetServerTest, EveryChangeTellsWhoListens) {
   ASSERT_TRUE(as.deleteAsset((p.assets / "Renamed.asset").string()));
   EXPECT_TRUE(told(p.assets / "Renamed.asset"));
 
-  as.removeChangedCallback(id);
+  as.changed().disconnect(id);
 }
 
 // The registry can be out of sync with what the browser shows (a scan/path
@@ -1457,8 +1456,10 @@ TEST(PhAssetSaveStateTest, AnAssetNothingTouchedIsNotSavedAgainEverySecond) {
   ASSERT_NE(res, nullptr);
 
   std::vector<bool> told;
-  const size_t listener = as.addModifiedCallback(
-      [&](const std::string &, bool modified) { told.push_back(modified); });
+  const auto listener =
+      as.modifiedChanged().connect([&](const PhAssetModifiedEvent &event) {
+        told.push_back(event.modified);
+      });
   const auto sweep = [&] {
     std::this_thread::sleep_for(std::chrono::milliseconds(1100));
     as.update();
@@ -1480,7 +1481,7 @@ TEST(PhAssetSaveStateTest, AnAssetNothingTouchedIsNotSavedAgainEverySecond) {
   as.update();
   res->setQuietly(3.0);
   EXPECT_TRUE(as.isAssetModified(path));
-  as.removeModifiedCallback(listener);
+  as.modifiedChanged().disconnect(listener);
   rs.finalize();
 }
 
@@ -1500,9 +1501,9 @@ TEST(PhAssetSaveStateTest, WhoeverListensIsToldWhenAnAssetComesToNeedSaving) {
   ASSERT_NE(res, nullptr);
 
   std::vector<std::pair<std::string, bool>> told;
-  const size_t listener =
-      as.addModifiedCallback([&](const std::string &path, bool modified) {
-        told.emplace_back(path, modified);
+  const auto listener =
+      as.modifiedChanged().connect([&](const PhAssetModifiedEvent &event) {
+        told.emplace_back(event.assetPath, event.modified);
       });
   const auto waitFor = [&](size_t count) {
     const auto until =
@@ -1520,7 +1521,7 @@ TEST(PhAssetSaveStateTest, WhoeverListensIsToldWhenAnAssetComesToNeedSaving) {
   ASSERT_TRUE(waitFor(1));
   ASSERT_TRUE(as.saveInstanceAsset(box));
   ASSERT_TRUE(waitFor(2));
-  as.removeModifiedCallback(listener);
+  as.modifiedChanged().disconnect(listener);
   const std::string canonical = fs::canonical(box).string();
   EXPECT_EQ(told, (std::vector<std::pair<std::string, bool>>{
                       {canonical, true}, {canonical, false}}));

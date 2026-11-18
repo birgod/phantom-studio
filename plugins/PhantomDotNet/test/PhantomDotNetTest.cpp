@@ -82,8 +82,8 @@ protected:
   static void SetUpTestSuite() {
     ASSERT_TRUE(PhEngine::getInstance().initialize());
     projectRoot = makeProject();
-    ASSERT_TRUE(
-        PhEngine::getInstance().load((projectRoot / "phantom.toml").string()));
+    ASSERT_NE(PhEngine::getInstance().openProject(projectRoot.string()),
+              nullptr);
   }
 
   static void TearDownTestSuite() {

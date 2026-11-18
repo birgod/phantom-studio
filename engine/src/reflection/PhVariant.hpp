@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/PhString.hpp"
+#include "reflection/PhApi.hpp"
 
 #include <charconv>
 #include <compare>

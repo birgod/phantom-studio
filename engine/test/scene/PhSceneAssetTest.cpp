@@ -13,6 +13,7 @@
 #include <scene/PhSceneServer.hpp>
 #include <serialization/PhArchiveFile.hpp>
 #include <settings/PhSettingsServer.hpp>
+#include <PhProject.hpp>
 
 #include <chrono>
 #include <filesystem>
@@ -125,9 +126,9 @@ TEST_F(PhSceneAssetTest, AnAssetThatIsNotASceneOpensNothing) {
 TEST_F(PhSceneAssetTest, AProjectAndEveryKindOfSceneRoundTrip) {
   auto &engine = PhEngine::getInstance();
   const std::string project = PhFilePath::toUtf8(root / "phantom.toml");
-  ASSERT_TRUE(PhEngine::createProject(project, "Smoke"));
-  ASSERT_TRUE(engine.load(project));
-  EXPECT_EQ(engine.getProjectName(), "Smoke");
+  ASSERT_TRUE(PhProject::create(PhFilePath::toUtf8(root), "Smoke"));
+  ASSERT_NE(engine.openProject(project), nullptr);
+  EXPECT_EQ(engine.getProject()->getName(), "Smoke");
 
   // Whatever the format (a graph scene is TOML, the others YAML).
   const auto versioned = [](const fs::path &path) {
@@ -170,10 +171,10 @@ TEST_F(PhSceneAssetTest, AProjectAndEveryKindOfSceneRoundTrip) {
     EXPECT_TRUE(versioned(fs::path(asset).replace_extension(".scene"))) << type;
   }
 
-  ASSERT_TRUE(engine.save(project));
+  ASSERT_TRUE(engine.getProject()->save());
   EXPECT_TRUE(versioned(root / "phantom.toml"));
-  ASSERT_TRUE(engine.load(project));
-  EXPECT_EQ(engine.getProjectName(), "Smoke");
+  ASSERT_NE(engine.openProject(project), nullptr);
+  EXPECT_EQ(engine.getProject()->getName(), "Smoke");
 }
 
 // Whether a scene is unsaved is asked of the scene -- would saving it write
@@ -249,10 +250,10 @@ TEST_F(PhSceneAssetTest, WhoeverListensIsToldWhenASceneComesToNeedSaving) {
 
   std::mutex mutex;
   std::vector<std::pair<std::string, bool>> told;
-  const size_t listener = scenes->addModifiedCallback(
-      [&](const std::string &assetPath, const std::string &, bool modified) {
+  const auto listener =
+      scenes->modifiedChanged().connect([&](const PhSceneModifiedEvent &event) {
         std::lock_guard lock(mutex);
-        told.emplace_back(assetPath, modified);
+        told.emplace_back(event.assetPath, event.modified);
       });
   const auto waitFor = [&](size_t count) {
     const auto until =
@@ -278,7 +279,7 @@ TEST_F(PhSceneAssetTest, WhoeverListensIsToldWhenASceneComesToNeedSaving) {
   ASSERT_TRUE(waitFor(1));
   runtime->runTaskSync([&](PhScene &scene) { scene.setFrameRate(original); });
   ASSERT_TRUE(waitFor(2));
-  scenes->removeModifiedCallback(listener);
+  scenes->modifiedChanged().disconnect(listener);
   EXPECT_EQ(told, (std::vector<std::pair<std::string, bool>>{{path, true},
                                                              {path, false}}));
   scenes->unregisterScene(path);
@@ -290,8 +291,8 @@ TEST_F(PhSceneAssetTest, WhoeverListensIsToldWhenASceneComesToNeedSaving) {
 TEST_F(PhSceneAssetTest, TheLaunchScenesRunAsTheyWereSaved) {
   auto &engine = PhEngine::getInstance();
   const std::string project = PhFilePath::toUtf8(root / "phantom.toml");
-  ASSERT_TRUE(PhEngine::createProject(project, "Show"));
-  ASSERT_TRUE(engine.load(project));
+  ASSERT_TRUE(PhProject::create(PhFilePath::toUtf8(root), "Show"));
+  ASSERT_NE(engine.openProject(project), nullptr);
 
   const auto make = [&](const std::string &name, bool playing) {
     const std::string path =

@@ -144,7 +144,7 @@ private:
   void beginCameraGesture();
   // Push the user's navigation preferences into the camera controller.
   void applyViewportSettings();
-  size_t _settingsCallback = 0;
+  uint64_t _settingsCallback = 0;
   // Reads the editor camera's current position/pivot off the scene thread and
   // caches it on the GUI thread, emitting cameraStateChanged() so the session
   // can be persisted.

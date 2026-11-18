@@ -186,7 +186,7 @@ private:
   PhSelectionModel *_selection = nullptr;
   PhAgentTranscriptModel *_transcript = nullptr;
   PhAgentSignIn *_signIn = nullptr;
-  size_t _settingsCallback = 0;
+  uint64_t _settingsCallback = 0;
 
   std::unique_ptr<PhAgentSession> _session;
   std::thread _worker;
@@ -208,7 +208,7 @@ private:
   // turn is undoable only while nothing has happened since.
   size_t _historyBeforeTurn = 0;
   size_t _historyAfterTurn = 0;
-  size_t _historyCallback = 0;
+  uint64_t _historyCallback = 0;
 
   QVariantMap _selectionChip;
   std::vector<PhAgentAttachment> _attachments;

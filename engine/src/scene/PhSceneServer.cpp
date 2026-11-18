@@ -68,14 +68,9 @@ struct PhSceneServer::Impl {
   bool initialized = false;
   mutable std::shared_mutex mutex;
   std::unordered_map<std::string, PhSceneEntry> entries;
-  std::mutex openedMutex;
-  std::vector<std::pair<size_t, OpenedCallback>> opened;
-  size_t nextOpenedId = 1;
-  std::mutex modifiedMutex;
-  std::vector<std::pair<size_t, ModifiedCallback>> modified;
-  size_t nextModifiedId = 1;
-  std::vector<std::pair<size_t, StateCallback>> states;
-  size_t nextStateId = 1;
+  PhSignal<PhSceneOpenedEvent> opened;
+  PhSignal<PhSceneModifiedEvent> modifiedChanged;
+  PhSignal<PhSceneStateEvent> stateChanged;
   // A pointer pressed on a picture of a scene, taken to that scene.
   PhPointerRouter pointers;
 
@@ -93,14 +88,7 @@ struct PhSceneServer::Impl {
     const std::string name = nameOf(runtime);
     if (name.empty())
       return;
-    std::vector<ModifiedCallback> callbacks;
-    {
-      std::lock_guard lock(modifiedMutex);
-      for (const auto &[id, callback] : modified)
-        callbacks.push_back(callback);
-    }
-    for (const auto &callback : callbacks)
-      callback(name, sceneId, now);
+    modifiedChanged.notify({name, sceneId, now});
   }
 
   void notifyState(const PhSceneRuntime *runtime, const std::string &sceneId,
@@ -108,14 +96,7 @@ struct PhSceneServer::Impl {
     const std::string name = nameOf(runtime);
     if (name.empty())
       return;
-    std::vector<StateCallback> callbacks;
-    {
-      std::lock_guard lock(modifiedMutex);
-      for (const auto &[id, callback] : states)
-        callbacks.push_back(callback);
-    }
-    for (const auto &callback : callbacks)
-      callback(name, sceneId, state);
+    stateChanged.notify({name, sceneId, state});
   }
 };
 
@@ -393,14 +374,7 @@ std::string PhSceneServer::openSceneAsset(const std::string &assetPath) {
     runtime->runTaskSync([&runtime](PhScene &) { runtime->markSaved(); },
                          PhSceneRuntime::Publish::WithNextStep);
 
-  std::vector<OpenedCallback> callbacks;
-  {
-    std::lock_guard lock(_impl->openedMutex);
-    for (const auto &[id, callback] : _impl->opened)
-      callbacks.push_back(callback);
-  }
-  for (const auto &callback : callbacks)
-    callback(assetPath, scene->getId());
+  _impl->opened.notify({assetPath, scene->getId()});
   return scene->getId();
 }
 
@@ -440,17 +414,14 @@ size_t PhSceneServer::runLaunchScenes() {
   return running;
 }
 
-size_t PhSceneServer::addOpenedCallback(OpenedCallback callback) {
-  std::lock_guard lock(_impl->openedMutex);
-  const size_t id = _impl->nextOpenedId++;
-  _impl->opened.emplace_back(id, std::move(callback));
-  return id;
+PhSignal<PhSceneOpenedEvent> &PhSceneServer::opened() { return _impl->opened; }
+
+PhSignal<PhSceneModifiedEvent> &PhSceneServer::modifiedChanged() {
+  return _impl->modifiedChanged;
 }
 
-void PhSceneServer::removeOpenedCallback(size_t id) {
-  std::lock_guard lock(_impl->openedMutex);
-  std::erase_if(_impl->opened,
-                [id](const auto &entry) { return entry.first == id; });
+PhSignal<PhSceneStateEvent> &PhSceneServer::stateChanged() {
+  return _impl->stateChanged;
 }
 
 bool PhSceneServer::saveSceneAsset(const std::string &assetPath) {
@@ -501,32 +472,6 @@ std::vector<std::string> PhSceneServer::getModifiedScenes() const {
   }
   std::ranges::sort(result);
   return result;
-}
-
-size_t PhSceneServer::addModifiedCallback(ModifiedCallback callback) {
-  std::lock_guard lock(_impl->modifiedMutex);
-  const size_t id = _impl->nextModifiedId++;
-  _impl->modified.emplace_back(id, std::move(callback));
-  return id;
-}
-
-void PhSceneServer::removeModifiedCallback(size_t id) {
-  std::lock_guard lock(_impl->modifiedMutex);
-  std::erase_if(_impl->modified,
-                [id](const auto &entry) { return entry.first == id; });
-}
-
-size_t PhSceneServer::addStateCallback(StateCallback callback) {
-  std::lock_guard lock(_impl->modifiedMutex);
-  const size_t id = _impl->nextStateId++;
-  _impl->states.emplace_back(id, std::move(callback));
-  return id;
-}
-
-void PhSceneServer::removeStateCallback(size_t id) {
-  std::lock_guard lock(_impl->modifiedMutex);
-  std::erase_if(_impl->states,
-                [id](const auto &entry) { return entry.first == id; });
 }
 
 bool PhSceneServer::registerScene(const std::string &name,
@@ -790,9 +735,30 @@ PH_REGISTRATION {
       .property("currentFps", &PhSceneInfo::currentFps)
       .property("modified", &PhSceneInfo::modified);
 
+  PhType<PhSceneOpenedEvent>("SceneOpenedEvent")
+      .module("Scene")
+      .constructor<>()
+      .property("assetPath", &PhSceneOpenedEvent::assetPath)
+      .property("sceneId", &PhSceneOpenedEvent::sceneId);
+  PhType<PhSceneModifiedEvent>("SceneModifiedEvent")
+      .module("Scene")
+      .constructor<>()
+      .property("assetPath", &PhSceneModifiedEvent::assetPath)
+      .property("sceneId", &PhSceneModifiedEvent::sceneId)
+      .property("modified", &PhSceneModifiedEvent::modified);
+  PhType<PhSceneStateEvent>("SceneStateEvent")
+      .module("Scene")
+      .constructor<>()
+      .property("assetPath", &PhSceneStateEvent::assetPath)
+      .property("sceneId", &PhSceneStateEvent::sceneId)
+      .property("state", &PhSceneStateEvent::state);
+
   PhType<PhSceneServer>("SceneServer")
       .module("Scene")
       .base_class<PhSubsystem>()
+      .signal("opened", &PhSceneServer::opened)
+      .signal("modifiedChanged", &PhSceneServer::modifiedChanged)
+      .signal("stateChanged", &PhSceneServer::stateChanged)
       .method("getSceneId", &PhSceneServer::getSceneId)
       .meta(PhMeta::ReadOnly, true)
       .params({"name"})

@@ -1,12 +1,13 @@
 #pragma once
 
-#include "PhEngineConfig.hpp"
+#include "core/PhSignal.hpp"
 #include "core/PhSubsystem.hpp"
 #include "reflection/PhApi.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneBoard.hpp"
 #include "scene/PhSceneCapture.hpp"
 #include "scene/PhSceneObjectDirectory.hpp"
+#include "PhEngineConfig.hpp"
 
 #include <functional>
 #include <memory>
@@ -15,6 +16,22 @@
 #include <vector>
 
 class PhSceneRuntime;
+
+// What PhSceneServer tells. A scene is named by its asset's path.
+struct PH_API PhSceneOpenedEvent {
+  std::string assetPath;
+  std::string sceneId;
+};
+struct PH_API PhSceneModifiedEvent {
+  std::string assetPath;
+  std::string sceneId;
+  bool modified = false;
+};
+struct PH_API PhSceneStateEvent {
+  std::string assetPath;
+  std::string sceneId;
+  PhScene::SceneState state = PhScene::SceneState::Stopped;
+};
 
 struct PH_API PhSceneInfo {
   std::string name;
@@ -88,13 +105,10 @@ public:
   // Whether open scenes go on threads of their own (PhEngineConfig): false
   // drives them all from the engine's update instead.
   bool threadsScenes() const;
-  // Told when openSceneAsset() opens a scene that was not open, on the thread
-  // that opened it: what a front end listens to so that a scene opened by
-  // anyone -- a script, a remote tool -- is shown too.
-  using OpenedCallback = std::function<void(const std::string &assetPath,
-                                            const std::string &sceneId)>;
-  size_t addOpenedCallback(OpenedCallback callback);
-  void removeOpenedCallback(size_t id);
+  // When openSceneAsset() opens a scene that was not open, on the thread that
+  // opened it: what a front end listens to so that a scene opened by anyone --
+  // a script, a remote tool -- is shown too.
+  PhSignal<PhSceneOpenedEvent> &opened();
   // Write an open scene back to its asset's file, on the scene's own thread.
   bool saveSceneAsset(const std::string &assetPath);
 
@@ -103,20 +117,13 @@ public:
   bool isSceneModified(const std::string &assetPath) const;
   // The asset paths of the open scenes that do.
   std::vector<std::string> getModifiedScenes() const;
-  // Told whenever a scene comes to hold something its file does not, or stops
+  // When an open scene comes to hold something its file does not, or stops
   // to. On the scene's own thread.
-  using ModifiedCallback = std::function<void(
-      const std::string &assetPath, const std::string &sceneId, bool modified)>;
-  size_t addModifiedCallback(ModifiedCallback callback);
-  void removeModifiedCallback(size_t id);
-  // Told whenever an open scene starts, stops, pauses or resumes -- whoever
-  // asked it to: what a front end listens to so a scene played by a script or
-  // a remote tool shows as playing. On the thread that changed it.
-  using StateCallback =
-      std::function<void(const std::string &assetPath,
-                         const std::string &sceneId, PhScene::SceneState)>;
-  size_t addStateCallback(StateCallback callback);
-  void removeStateCallback(size_t id);
+  PhSignal<PhSceneModifiedEvent> &modifiedChanged();
+  // When an open scene starts, stops, pauses or resumes -- whoever asked it
+  // to: what a front end listens to so a scene played by a script or a remote
+  // tool shows as playing. On the thread that changed it.
+  PhSignal<PhSceneStateEvent> &stateChanged();
 
   bool registerScene(const std::string &name, std::shared_ptr<PhScene> scene);
   bool unregisterScene(const std::string &name);

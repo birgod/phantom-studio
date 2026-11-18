@@ -230,16 +230,16 @@ PhScene3dView::PhScene3dView(QQuickItem *parent) : PhSceneView(parent) {
   // Navigation preferences take effect while the viewport is open, like every
   // other setting.
   _settingsCallback =
-      PhEditor::engine().getSubsystem<PhSettingsServer>().addChangedCallback(
-          [this](PhTypeInfo *type, const std::string &) {
-            if (type == PhTypeRegistry::getType<PhViewportSettings>())
+      PhEditor::engine().getSubsystem<PhSettingsServer>().changed().connect(
+          [this](const PhSettingsChangedEvent &event) {
+            if (event.type == PhTypeRegistry::getType<PhViewportSettings>())
               applyViewportSettings();
           });
 }
 
 PhScene3dView::~PhScene3dView() {
   if (auto *settings = PhEditor::engine().findSubsystem<PhSettingsServer>())
-    settings->removeChangedCallback(_settingsCallback);
+    settings->changed().disconnect(_settingsCallback);
 }
 
 void PhScene3dView::setSceneId(std::string sceneId) {

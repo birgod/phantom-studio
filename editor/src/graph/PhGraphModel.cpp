@@ -141,7 +141,7 @@ PhGraphModel::~PhGraphModel() {
   finishPropertyEdit(false);
   clearNodePreviews();
   if (_cs && _historyCallbackId)
-    _cs->removeHistoryChangedCallback(_historyCallbackId);
+    _cs->historyChanged().disconnect(_historyCallbackId);
 }
 
 void PhGraphModel::setSceneId(const std::string &sceneId) {
@@ -160,16 +160,17 @@ void PhGraphModel::setSceneId(const std::string &sceneId) {
 
 void PhGraphModel::setCommandServer(PhCommandServer *cs) {
   if (_cs && _historyCallbackId)
-    _cs->removeHistoryChangedCallback(_historyCallbackId);
+    _cs->historyChanged().disconnect(_historyCallbackId);
   _cs = cs;
   _historyCallbackId = 0;
   if (_cs) {
     QPointer<PhGraphModel> guard(this);
-    _historyCallbackId = _cs->addHistoryChangedCallback([guard]() {
-      if (guard)
-        QMetaObject::invokeMethod(guard, &PhGraphModel::refresh,
-                                  Qt::QueuedConnection);
-    });
+    _historyCallbackId =
+        _cs->historyChanged().connect([guard](const PhHistoryChangedEvent &) {
+          if (guard)
+            QMetaObject::invokeMethod(guard, &PhGraphModel::refresh,
+                                      Qt::QueuedConnection);
+        });
   }
 }
 

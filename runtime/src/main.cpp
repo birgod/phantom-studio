@@ -26,6 +26,7 @@
 #include <os/PhFilePath.hpp>
 #include <plugin/PhPluginServer.hpp>
 #include <scene/PhSceneServer.hpp>
+#include <PhProject.hpp>
 
 #include <algorithm>
 #include <cstdio>
@@ -61,12 +62,13 @@ struct Arguments {
 
 void printUsage() {
   std::fprintf(
-      stderr, "Usage: PhantomRuntime [project folder | phantom.toml]\n"
-              "                      [--scene <scene asset>]...\n"
-              "                      [--user-dir <folder>]\n"
-              "                      [--safe-mode] [--disable-plugin <id>]...\n"
-              "                      [--headless] [--gpu required|optional|off]\n"
-              "                      [--export <folder>]\n");
+      stderr,
+      "Usage: PhantomRuntime [project folder | phantom.toml]\n"
+      "                      [--scene <scene asset>]...\n"
+      "                      [--user-dir <folder>]\n"
+      "                      [--safe-mode] [--disable-plugin <id>]...\n"
+      "                      [--headless] [--gpu required|optional|off]\n"
+      "                      [--export <folder>]\n");
 }
 
 bool parse(int argc, char *argv[], Arguments &out) {
@@ -93,13 +95,13 @@ bool parse(int argc, char *argv[], Arguments &out) {
       else if (mode == "off")
         out.engine.gpu = PhEngineGpu::Off;
       else {
-        std::fprintf(stderr, "PhantomRuntime: --gpu is required, optional or "
-                             "off, not '%s'\n",
+        std::fprintf(stderr,
+                     "PhantomRuntime: --gpu is required, optional or "
+                     "off, not '%s'\n",
                      mode.c_str());
         return false;
       }
-    }
-    else if (argument == "--help" || argument == "-h")
+    } else if (argument == "--help" || argument == "-h")
       return false;
     else if (!argument.starts_with("--") && out.project.empty())
       out.project = argument;
@@ -236,7 +238,9 @@ int main(int argc, char *argv[]) {
     return kCouldNotStart;
   }
   int code = kStopped;
-  if (!engine.load(PhFilePath::toUtf8(projectFile))) {
+  const PhProject *project =
+      engine.openProject(PhFilePath::toUtf8(projectFile));
+  if (!project) {
     PH_LOG_ERROR("PhantomRuntime: could not load the project '{}'",
                  PhFilePath::toUtf8(projectFile));
     code = kCouldNotStart;
@@ -266,7 +270,7 @@ int main(int argc, char *argv[]) {
       code = kNothingToRun;
     } else {
       PH_LOG_INFO("PhantomRuntime: running '{}' ({} scene{})",
-                  engine.getProjectName(), running, running == 1 ? "" : "s");
+                  project->getName(), running, running == 1 ? "" : "s");
       engine.run();
       PH_LOG_INFO("PhantomRuntime: stopping");
     }

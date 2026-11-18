@@ -30,6 +30,16 @@ struct PH_API PhAssetMount {
   std::string root;   // absolute path of the mounted directory
 };
 
+// What PhAssetServer tells.
+struct PH_API PhAssetModifiedEvent {
+  std::string assetPath;
+  bool modified = false;
+};
+struct PH_API PhAssetsChangedEvent {
+  // Old and new for a rename or a move.
+  std::vector<std::string> paths;
+};
+
 class PH_API PhAssetServer : public PhSubsystem {
 public:
   bool initialize() override;
@@ -197,22 +207,15 @@ public:
   bool isAssetModified(const std::string &assetPath);
   // The paths of the opened assets that are.
   std::vector<std::string> getModifiedAssets();
-  // Told, on the thread that runs update(), whenever an asset comes to need
-  // saving or stops to. While one is set, update() looks again after any edit
-  // and every second (a resource can be set without a command: a remote tool,
-  // a script).
-  using ModifiedCallback =
-      std::function<void(const std::string &assetPath, bool modified)>;
-  size_t addModifiedCallback(ModifiedCallback callback);
-  void removeModifiedCallback(size_t id);
-  // Told, on the thread that made the change, whenever assets or folders come
-  // or go: imported, created, deleted, renamed, moved, copied. The paths
-  // touched (old and new for a rename or a move). What lets a view of the
-  // project show what a script, a remote tool or a plugin did.
-  using ChangedCallback =
-      std::function<void(const std::vector<std::string> &paths)>;
-  size_t addChangedCallback(ChangedCallback callback);
-  void removeChangedCallback(size_t id);
+  // On the thread that runs update(), whenever an asset comes to need saving
+  // or stops to. While anyone listens, update() looks again after any edit and
+  // every second (a resource can be set without a command: a remote tool, a
+  // script).
+  PhSignal<PhAssetModifiedEvent> &modifiedChanged();
+  // On the thread that made the change, whenever assets or folders come or
+  // go: imported, created, deleted, renamed, moved, copied. What lets a view
+  // of the project show what a script, a remote tool or a plugin did.
+  PhSignal<PhAssetsChangedEvent> &changed();
   // Once per engine update, on the thread resources are edited on.
   void update();
 
@@ -253,7 +256,7 @@ public:
   std::vector<std::string> availableAssetTypes() const;
 
 private:
-  // Tells the ChangedCallbacks, on this thread.
+  // Tells changed(), on this thread.
   void notifyChanged(const std::vector<std::string> &paths);
   bool registerAsset(PhAsset asset, const std::string &canonicalPath);
   // Remember what a freshly read resource looks like -- what saving it is
@@ -310,19 +313,19 @@ private:
   std::unordered_map<std::string, SourceBaseline> _baselines;
   PhResourceServer *_resourceServer = nullptr;
 
-  // Who is told about modified assets, and what they were last told.
+  PhSignal<PhAssetModifiedEvent> _modifiedChanged;
+  PhSignal<PhAssetsChangedEvent> _changed;
+  // Whether update() had anyone to tell last time: a first listener is owed a
+  // look at once.
+  bool _modifiedListened = false;
+  // What the listeners were last told (canonical paths).
   std::mutex _modifiedMutex;
-  std::vector<std::pair<size_t, ModifiedCallback>> _modifiedCallbacks;
-  size_t _nextModifiedId = 1;
-  // Who is told about imports (under _modifiedMutex too).
-  std::vector<std::pair<size_t, ChangedCallback>> _changedCallbacks;
-  size_t _nextChangedId = 1;
-  std::set<std::string> _modifiedAssets; // canonical paths
+  std::set<std::string> _modifiedAssets;
   // Something may have changed since update() last looked: an edit through
   // the command history, a save, an asset opened.
   std::atomic<bool> _modifiedCheckOwed{true};
   uint64_t _lastModifiedCheckNs = 0;
-  size_t _historyCallback = 0;
+  uint64_t _historyCallback = 0;
   // What update() last found for each asset, and the property revisions of
   // its resource and subresources then. update() thread only.
   struct SweepMemo {

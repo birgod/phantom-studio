@@ -3762,3 +3762,25 @@ TEST_F(PhantomPythonTest, AScriptReachesASceneRunningOnItsOwnThread) {
   runtime->setThreaded(false);
   scenes->unregisterScene(path);
 }
+
+// A script hears what the engine tells, as the editor does: a signal of a
+// subsystem, connected and disconnected by name, its callback given the event.
+TEST_F(PhantomPythonTest, AScriptHearsTheEnginesSignals) {
+  PhScriptResult result = scriptingServer->runString(R"PY(
+import PhantomEngine
+from PhantomEngine.Command import PhCommandServer
+
+commands = PhantomEngine.PhEngine().get_subsystem(PhCommandServer)
+heard = []
+listening = commands.history_changed.connect(
+    lambda event: heard.append((event.cursor, event.size)))
+commands.clear()
+assert heard == [(0, 0)], heard
+
+commands.history_changed.disconnect(listening)
+commands.clear()
+assert len(heard) == 1, heard
+)PY",
+                                                     "python");
+  EXPECT_TRUE(result.success) << result.error << result.diagnostic;
+}

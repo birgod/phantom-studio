@@ -410,10 +410,13 @@ TEST(PhSubsystemTool, TheEngineIsNamedAsItsServicesAre) {
   EXPECT_TRUE(config.contains("gpu")) << config.dump();
   EXPECT_TRUE(config.contains("display")) << config.dump();
 
-  EXPECT_TRUE(f.catalog
-                  .call("object_call",
-                        {{"subsystem", "Engine"}, {"method", "getProjectName"}})
-                  .is_string());
+  // Null while no project is open; its name and folders once one is.
+  const Json project = f.catalog.call(
+      "object_call", {{"subsystem", "Engine"}, {"method", "getProject"}});
+  if (PhEngine::getInstance().getProject())
+    EXPECT_TRUE(project.contains("name")) << project.dump();
+  else
+    EXPECT_TRUE(project.is_null()) << project.dump();
 
   EXPECT_THROW(f.catalog.call("object_call", {{"subsystem", "Engine"},
                                               {"method", "finalize"}}),

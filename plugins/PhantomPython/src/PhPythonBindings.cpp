@@ -19,10 +19,12 @@
 #include <scripting/PhScriptTypes.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <filesystem>
 #include <format>
 #include <map>
+#include <mutex>
 #include <set>
 #include <unordered_set>
 #include <utility>
@@ -110,6 +112,23 @@ void attachScriptHandle(py::object &wrapper,
                     delete static_cast<std::shared_ptr<PhScriptHandle> *>(p);
                   });
 }
+
+// What scripts connected to the engine's signals (`scenes.opened.connect(f)`).
+// Cut before the interpreter goes: a signal told after Py_Finalize would call
+// into a dead interpreter. A connection to an object that is gone is dropped
+// without disconnecting -- there is nothing left to disconnect from.
+struct PhScriptConnection {
+  const PhSignalInfo *signal = nullptr;
+  void *object = nullptr;
+  uint64_t id = 0;
+  // Null for what has no handle (a subsystem): it outlives the interpreter.
+  std::shared_ptr<PhScriptHandle> handle;
+};
+std::mutex g_connectionsMutex;
+std::vector<PhScriptConnection> g_connections;
+// Cleared before the connections are cut: a signal under way on another
+// thread then calls no further into Python.
+std::atomic<bool> g_signalsOpen{false};
 
 // Whether a wrapper still stands for something: false once the engine object
 // it stands for is gone, which is what `if node:` asks.
@@ -2044,7 +2063,55 @@ std::string completionDetail(const std::string &candidate,
 }
 } // namespace
 
+namespace {
+
+uint64_t connectScriptSignal(PhTypeInfo *typeInfo,
+                             const PhSignalInfo *signalInfo, py::object self,
+                             py::object callable) {
+  if (!PyCallable_Check(callable.ptr()))
+    throw py::type_error("connect() takes something to call");
+  void *object = cppObjectPointer(self, typeInfo);
+  // Released with the GIL held, whichever thread lets go of it last.
+  auto held = std::shared_ptr<py::object>(new py::object(std::move(callable)),
+                                          [](py::object *callable) {
+                                            if (!Py_IsInitialized())
+                                              return;
+                                            py::gil_scoped_acquire gil;
+                                            delete callable;
+                                          });
+  const uint64_t id =
+      signalInfo->connect(object, [signalInfo, held](const void *event) {
+        if (!g_signalsOpen)
+          return;
+        const PhVariant value = signalInfo->copyEvent(event);
+        py::gil_scoped_acquire gil;
+        try {
+          (*held)(PhPythonBindings::toPyObject(value));
+        } catch (py::error_already_set &error) {
+          PH_LOG_ERROR("Python: a callback of '{}' raised: {}",
+                       signalInfo->getName(), error.what());
+        }
+      });
+  const std::lock_guard lock(g_connectionsMutex);
+  g_connections.push_back({signalInfo, object, id, scriptHandleOf(self)});
+  return id;
+}
+
+void disconnectScriptSignal(PhTypeInfo *typeInfo,
+                            const PhSignalInfo *signalInfo, py::object self,
+                            uint64_t id) {
+  void *object = cppObjectPointer(self, typeInfo);
+  signalInfo->disconnect(object, id);
+  const std::lock_guard lock(g_connectionsMutex);
+  std::erase_if(g_connections, [&](const PhScriptConnection &each) {
+    return each.signal == signalInfo && each.id == id;
+  });
+}
+
+} // namespace
+
 void PhPythonBindings::initialize() {
+  g_signalsOpen = true;
   if (Py_IsInitialized())
     return;
 
@@ -2098,6 +2165,19 @@ void PhPythonBindings::finalize() {
   if (g_mainThreadState) {
     PyEval_RestoreThread(g_mainThreadState);
     g_mainThreadState = nullptr;
+  }
+
+  // Before the interpreter goes, no signal calls into it any more.
+  g_signalsOpen = false;
+  {
+    std::vector<PhScriptConnection> connections;
+    {
+      const std::lock_guard lock(g_connectionsMutex);
+      connections.swap(g_connections);
+    }
+    for (const auto &connection : connections)
+      if (!connection.handle || connection.handle->isAlive())
+        connection.signal->disconnect(connection.object, connection.id);
   }
 
   // With the GIL back and before the interpreter goes: these hold references,
@@ -2819,6 +2899,35 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
       class_dict[PhScriptNaming::snakeCase(methodInfo->getName()).c_str()] =
           method;
     }
+  }
+
+  // Signals, as `obj.opened.connect(f)` -> id and `obj.opened.disconnect(id)`.
+  // The callback is given a copy of the event, on whichever thread told it.
+  for (size_t i = 0; i < typeInfo->getSignalCount(); ++i) {
+    const PhSignalInfo *signalInfo = typeInfo->getSignalAt(i);
+    if (!signalInfo)
+      continue;
+    auto getter = py::cpp_function([typeInfo,
+                                    signalInfo](py::object self) -> py::object {
+      py::object bound = py::module_::import("types").attr("SimpleNamespace")();
+      bound.attr("connect") =
+          py::cpp_function([typeInfo, signalInfo, self](py::object callable) {
+            return connectScriptSignal(typeInfo, signalInfo, self,
+                                       std::move(callable));
+          });
+      bound.attr("disconnect") =
+          py::cpp_function([typeInfo, signalInfo, self](uint64_t id) {
+            disconnectScriptSignal(typeInfo, signalInfo, self, id);
+          });
+      return bound;
+    });
+    class_dict[PhScriptNaming::snakeCase(signalInfo->getName()).c_str()] =
+        py::module_::import("builtins")
+            .attr("property")(
+                getter, py::none(), py::none(),
+                py::str("Signal: connect(callback) -> id, disconnect(id). The "
+                        "callback gets a " +
+                        reflectedTypeName(signalInfo->getEventTypeId()) + "."));
   }
 
   py::object metaclass = py::module_::import("builtins").attr("type");

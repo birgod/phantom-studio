@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/PhSignal.hpp"
 #include "core/PhSubsystem.hpp"
 #include "reflection/PhApi.hpp"
 
@@ -34,6 +35,13 @@ private:
   std::shared_ptr<const PhCommandDispatch> _previous;
 };
 
+// What PhCommandServer tells: where the history stands now.
+struct PH_API PhHistoryChangedEvent {
+  // How many commands are done (the rest are undone, to redo).
+  int cursor = 0;
+  int size = 0;
+};
+
 class PH_API PhCommandServer : public PhSubsystem {
 public:
   PhCommandServer();
@@ -65,10 +73,9 @@ public:
   size_t getCursorPosition() const;
   std::vector<std::string> getHistoryNames() const;
 
-  // Register a listener called after any history change. Returns an ID for
-  // removal.
-  size_t addHistoryChangedCallback(std::function<void()> cb);
-  void removeHistoryChangedCallback(size_t id);
+  // After any change to the history -- a command, an undo, a redo, a clear --
+  // on the thread that made it.
+  PhSignal<PhHistoryChangedEvent> &historyChanged();
 
 private:
   // Runs an undo's or redo's command, then lets the next one in.

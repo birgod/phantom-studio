@@ -66,7 +66,7 @@ PhAudioMixModel::PhAudioMixModel(QObject *parent) : QObject(parent) {}
 PhAudioMixModel::~PhAudioMixModel() = default;
 
 bool PhAudioMixModel::projectOpen() const {
-  return !PhEditor::engine().getProjectRoot().empty();
+  return PhEditor::engine().getProject() != nullptr;
 }
 
 QVariantList PhAudioMixModel::buses() const {

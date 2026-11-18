@@ -317,7 +317,7 @@ void PhAssetServer::finalize() {
   if (_historyCallback != 0) {
     if (auto *commands =
             PhEngine::getInstance().findSubsystem<PhCommandServer>())
-      commands->removeHistoryChangedCallback(_historyCallback);
+      commands->historyChanged().disconnect(_historyCallback);
     _historyCallback = 0;
   }
   {
@@ -1108,61 +1108,31 @@ std::vector<std::string> PhAssetServer::getModifiedAssets() {
   return result;
 }
 
-size_t PhAssetServer::addModifiedCallback(ModifiedCallback callback) {
-  std::lock_guard lock(_modifiedMutex);
-  const size_t id = _nextModifiedId++;
-  _modifiedCallbacks.emplace_back(id, std::move(callback));
-  _modifiedCheckOwed = true;
-  return id;
+PhSignal<PhAssetModifiedEvent> &PhAssetServer::modifiedChanged() {
+  return _modifiedChanged;
 }
 
-void PhAssetServer::removeModifiedCallback(size_t id) {
-  std::lock_guard lock(_modifiedMutex);
-  std::erase_if(_modifiedCallbacks,
-                [id](const auto &entry) { return entry.first == id; });
-}
-
-size_t PhAssetServer::addChangedCallback(ChangedCallback callback) {
-  std::lock_guard lock(_modifiedMutex);
-  const size_t id = _nextChangedId++;
-  _changedCallbacks.emplace_back(id, std::move(callback));
-  return id;
-}
-
-void PhAssetServer::removeChangedCallback(size_t id) {
-  std::lock_guard lock(_modifiedMutex);
-  std::erase_if(_changedCallbacks,
-                [id](const auto &entry) { return entry.first == id; });
-}
+PhSignal<PhAssetsChangedEvent> &PhAssetServer::changed() { return _changed; }
 
 void PhAssetServer::notifyChanged(const std::vector<std::string> &paths) {
-  std::vector<ChangedCallback> callbacks;
-  {
-    std::lock_guard lock(_modifiedMutex);
-    for (const auto &[id, callback] : _changedCallbacks)
-      callbacks.push_back(callback);
-  }
-  for (const auto &callback : callbacks)
-    callback(paths);
+  _changed.notify({paths});
 }
 
 void PhAssetServer::update() {
-  std::vector<ModifiedCallback> callbacks;
-  {
-    std::lock_guard lock(_modifiedMutex);
-    for (const auto &[id, callback] : _modifiedCallbacks)
-      callbacks.push_back(callback);
-  }
   // No one to tell: nothing is worth comparing every asset for.
-  if (callbacks.empty())
+  if (_modifiedChanged.empty()) {
+    _modifiedListened = false;
     return;
+  }
+  if (!std::exchange(_modifiedListened, true))
+    _modifiedCheckOwed = true;
 
   // Most edits are commands; it is the moment to look again.
   if (_historyCallback == 0)
     if (auto *commands =
             PhEngine::getInstance().findSubsystem<PhCommandServer>())
-      _historyCallback = commands->addHistoryChangedCallback(
-          [this] { _modifiedCheckOwed = true; });
+      _historyCallback = commands->historyChanged().connect(
+          [this](const PhHistoryChangedEvent &) { _modifiedCheckOwed = true; });
 
   const auto nowNs = static_cast<uint64_t>(
       std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -1195,8 +1165,7 @@ void PhAssetServer::update() {
     _modifiedAssets = std::move(now);
   }
   for (const auto &[path, modified] : changes)
-    for (const auto &callback : callbacks)
-      callback(path, modified);
+    _modifiedChanged.notify({path, modified});
 }
 
 bool PhAssetServer::deleteAsset(const std::string &assetPath) {
@@ -1706,9 +1675,23 @@ void PhAssetServer::relocate(const std::string &oldPath,
 }
 
 PH_REGISTRATION {
+  PhType<PhAssetModifiedEvent>("AssetModifiedEvent")
+      .module("Asset")
+      .constructor<>()
+      .property("assetPath", &PhAssetModifiedEvent::assetPath)
+      .property("modified", &PhAssetModifiedEvent::modified);
+  PhType<PhAssetsChangedEvent>("AssetsChangedEvent")
+      .module("Asset")
+      .constructor<>()
+      .property("paths", &PhAssetsChangedEvent::paths)
+      .meta(PhMeta::Description,
+            "The paths touched: old and new for a rename or a move");
+
   PhType<PhAssetServer>("AssetServer")
       .module("Asset")
       .base_class<PhSubsystem>()
+      .signal("modifiedChanged", &PhAssetServer::modifiedChanged)
+      .signal("changed", &PhAssetServer::changed)
       .method("allAssets", &PhAssetServer::allAssets)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,

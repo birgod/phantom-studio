@@ -120,9 +120,9 @@ PhAgentModel::PhAgentModel(PhSelectionModel *selection, QObject *parent)
 
   loadSettings();
   _settingsCallback =
-      PhEditor::engine().getSubsystem<PhSettingsServer>().addChangedCallback(
-          [this](PhTypeInfo *type, const std::string &) {
-            if (type == PhTypeRegistry::getType<PhAgentSettings>())
+      PhEditor::engine().getSubsystem<PhSettingsServer>().changed().connect(
+          [this](const PhSettingsChangedEvent &event) {
+            if (event.type == PhTypeRegistry::getType<PhAgentSettings>())
               loadSettings();
           });
 
@@ -131,10 +131,12 @@ PhAgentModel::PhAgentModel(PhSelectionModel *selection, QObject *parent)
             [this] { refreshSelectionChip(); });
 
   if (auto *commands = commandServer())
-    _historyCallback = commands->addHistoryChangedCallback([this] {
-      QMetaObject::invokeMethod(
-          this, [this] { emit canUndoTurnChanged(); }, Qt::QueuedConnection);
-    });
+    _historyCallback = commands->historyChanged().connect(
+        [this](const PhHistoryChangedEvent &) {
+          QMetaObject::invokeMethod(
+              this, [this] { emit canUndoTurnChanged(); },
+              Qt::QueuedConnection);
+        });
 
   newSession();
   refreshSessions();
@@ -143,9 +145,9 @@ PhAgentModel::PhAgentModel(PhSelectionModel *selection, QObject *parent)
 
 PhAgentModel::~PhAgentModel() {
   if (auto *commands = commandServer())
-    commands->removeHistoryChangedCallback(_historyCallback);
+    commands->historyChanged().disconnect(_historyCallback);
   if (auto *settings = PhEditor::engine().findSubsystem<PhSettingsServer>())
-    settings->removeChangedCallback(_settingsCallback);
+    settings->changed().disconnect(_settingsCallback);
   cancel();
   joinWorker();
   if (_modelWorker.joinable())

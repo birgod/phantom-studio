@@ -57,7 +57,7 @@ PhPluginModel::PhPluginModel(QObject *parent) : QObject(parent) {}
 PhPluginModel::~PhPluginModel() = default;
 
 bool PhPluginModel::projectOpen() const {
-  return !PhEditor::engine().getProjectRoot().empty();
+  return PhEditor::engine().getProject() != nullptr;
 }
 
 QVariantList PhPluginModel::plugins() const {

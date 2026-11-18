@@ -18,7 +18,6 @@
 #include "kinematics/PhKinematicsProvider.hpp"
 #include "ml/PhMlBackend.hpp"
 #include "network/PhNetworkServer.hpp"
-#include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 #include "os/PhThread.hpp"
 #include "output/PhOutputServer.hpp"
@@ -31,9 +30,9 @@
 #include "scripting/PhConsoleServer.hpp"
 #include "scripting/PhScriptingServer.hpp"
 #include "serial/PhSerialServer.hpp"
-#include "serialization/PhArchiveFile.hpp"
 #include "settings/PhSettingsServer.hpp"
 #include "simd/PhSimd.hpp"
+#include "PhProject.hpp"
 
 #include <algorithm>
 #include <array>
@@ -47,44 +46,6 @@
 #include <vector>
 
 #include <SDL3/SDL.h>
-
-namespace fs = std::filesystem;
-
-namespace {
-
-// phantom.toml: the little that has to be readable before any subsystem is up,
-// which is only enough to find the project's assets. Everything else a project
-// carries is a settings section, loaded once the type registry and the plugins
-// are in place (see PhSettingsServer).
-struct ProjectFile {
-  std::string name = "MyProject";
-  std::string assets = "assets";
-};
-
-bool readProjectFile(ProjectFile &out, const std::string &path) {
-  const std::optional<PhArchive> project =
-      PhArchiveFile::read(path, PhArchive::Format::TOML);
-  if (!project)
-    return false;
-  if (const PhArchive *phantom = project->find("phantom"))
-    if (const PhArchive *name = phantom->find("name"); name && name->isString())
-      out.name = name->asString();
-  if (const PhArchive *paths = project->find("paths"))
-    if (const PhArchive *assets = paths->find("assets");
-        assets && assets->isString())
-      out.assets = assets->asString();
-  return true;
-}
-
-bool writeProjectFile(const ProjectFile &in, const std::string &path) {
-  PhArchive project = PhArchive::object();
-  project["phantom"]["name"] = in.name;
-  project["paths"]["assets"] = in.assets;
-  return PhArchiveFile::write(path, std::move(project),
-                              PhArchive::Format::TOML);
-}
-
-} // namespace
 
 namespace {
 
@@ -127,8 +88,7 @@ struct PhEngine::Impl {
   std::mutex postedMutex;
   std::vector<std::function<void()>> posted;
 
-  std::string projectRoot;
-  ProjectFile projectFile;
+  std::unique_ptr<PhProject> project;
 
   // Finalized here and destroyed after its slot is cleared, so nothing torn
   // down along with it finds it half gone.
@@ -525,19 +485,14 @@ PhVariant PhEngine::getSubsystem(const std::string &typeName) const {
                                &typeInfo->getTypeInfo());
 }
 
-bool PhEngine::load(const std::string &phantomTomlPath) {
-  const fs::path projectDir =
-      fs::absolute(PhFile::resolvePath(phantomTomlPath)).parent_path();
-  PhFilePath::setProjectRoot(projectDir);
+PhProject *PhEngine::openProject(const std::string &folderOrFile) {
+  auto project = std::make_unique<PhProject>();
+  if (!project->read(folderOrFile))
+    return nullptr;
 
-  ProjectFile project;
-  if (!readProjectFile(project, phantomTomlPath))
-    return false;
-
-  const std::string assetsRoot =
-      PhFilePath::toUtf8(projectDir / PhFilePath::fromUtf8(project.assets));
-
-  PhFilePath::setAssetsRoot(assetsRoot);
+  // The roots move only now that there is a project to move them to.
+  PhFilePath::setProjectRoot(PhFilePath::fromUtf8(project->getRoot()));
+  PhFilePath::setAssetsRoot(PhFilePath::fromUtf8(project->getAssetsRoot()));
 
   // Project settings only become readable now; the User scope was already
   // applied when the settings server initialized.
@@ -548,47 +503,22 @@ bool PhEngine::load(const std::string &phantomTomlPath) {
     // The project open until now goes first, or it would be saved into this
     // one.
     as->unloadProjectAssets();
-    as->scanDirectory(assetsRoot);
-    if (auto *rs = findSubsystem<PhResourceServer>())
-      as->preloadAll();
+    as->scanDirectory(project->getAssetsRoot());
+    as->preloadAll();
   }
 
-  _impl->projectRoot = PhFilePath::toUtf8(projectDir);
-  _impl->projectFile = project;
+  _impl->project = std::move(project);
 
   // The project's script classes become types now, so they are offered
   // everywhere a native component is. Nothing is executed by describing them.
   if (auto *scripting = findSubsystem<PhScriptingServer>())
     scripting->discoverProjectScripts();
 
-  return true;
+  return _impl->project.get();
 }
 
-bool PhEngine::save(const std::string &phantomTomlPath) const {
-  const fs::path projectDir =
-      fs::absolute(PhFile::resolvePath(phantomTomlPath)).parent_path();
-  PhFilePath::setProjectRoot(projectDir);
-
-  if (auto *settings = findSubsystem<PhSettingsServer>())
-    settings->saveAll();
-
-  return writeProjectFile(_impl->projectFile, phantomTomlPath);
-}
-
-bool PhEngine::createProject(const std::string &phantomTomlPath,
-                             const std::string &name) {
-  ProjectFile project;
-  if (!name.empty())
-    project.name = name;
-  return writeProjectFile(project, phantomTomlPath);
-}
-
-std::string PhEngine::getProjectName() const {
-  return _impl ? _impl->projectFile.name : std::string{};
-}
-
-std::string PhEngine::getProjectRoot() const {
-  return _impl ? _impl->projectRoot : std::string{};
+PhProject *PhEngine::getProject() const {
+  return _impl ? _impl->project.get() : nullptr;
 }
 
 PH_REGISTRATION {
@@ -613,15 +543,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Internal, true)
       .method("isInitialized", &PhEngine::isInitialized)
       .meta(PhMeta::ReadOnly, true)
-      .method("getProjectName", &PhEngine::getProjectName)
+      .method("getProject", &PhEngine::getProject)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
-            "The name the open project declares; empty when none is open.")
-      .method("getProjectRoot", &PhEngine::getProjectRoot)
-      .meta(PhMeta::ReadOnly, true)
-      .meta(PhMeta::Description,
-            "The folder of the open project (where phantom.toml is); empty "
-            "when none is open.")
+            "The project open (its name, folder and assets folder); null "
+            "while none is.")
       .method("getSubsystemTypeNames", &PhEngine::getSubsystemTypeNames)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
