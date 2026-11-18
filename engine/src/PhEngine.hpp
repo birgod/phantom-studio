@@ -3,6 +3,7 @@
 #include "reflection/PhApi.hpp"
 #include "PhEngineConfig.hpp"
 
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <string>
@@ -14,12 +15,26 @@ class PhProject;
 class PhSubsystem;
 class PhVariant;
 
+// Where the engine is in its life.
+enum class PhEngineState {
+  // Before initialize(), after finalize(), and when initialize() failed.
+  Stopped,
+  // Inside initialize(): the servers coming up, the plugins loading.
+  Starting,
+  Running,
+  // quit() was asked, or finalize() is under way: run() returns, nothing new
+  // should wait on the main thread. update() still steps.
+  Quitting,
+};
+
 // One per process: SDL, the GPU device and the mapped plugins are all process
 // wide. The way in to every subsystem.
 class PH_API PhEngine {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
+  // Outside _impl: quit() reads and writes it from a signal handler.
+  std::atomic<PhEngineState> _state{PhEngineState::Stopped};
 
   PhEngine();
   ~PhEngine();
@@ -33,11 +48,12 @@ public:
   static PhEngine &getInstance();
 
   // The machine's display and GPU are used when there are any: without, it
-  // comes up all the same (config.display, config.gpu) and says so.
+  // comes up all the same (config.display, config.gpu) and says so. True when
+  // it is running, whether this call or an earlier one started it.
   bool
   initialize(const PhEngineConfig &config = PhEngineConfig::fromEnvironment());
   void finalize();
-  bool isInitialized() const;
+  PhEngineState getState() const;
   // What initialize() was given.
   const PhEngineConfig &getConfig() const;
 
@@ -45,18 +61,25 @@ public:
   // resource reloads, scenes without a thread of their own, outputs. For a
   // front end with a loop of its own (the editor).
   void update();
-  // update() over and over until quitting is asked for: the loop of a front end
-  // with none of its own (the runtime).
+  // update() over and over while Running: the loop of a front end with none
+  // of its own (the runtime). Between steps it sleeps until wake(), and steps
+  // every millisecond only while something must be polled: a scene without a
+  // thread of its own, a gamepad.
   void run();
-  // Ask run() to return. Safe from a signal handler and from any thread; the
-  // engine's own windows ask it on SDL's quit (SIGINT / SIGTERM).
-  static void requestQuit();
-  static bool isQuitRequested();
+  // Running (or Starting) becomes Quitting, and run() returns; finalize() is
+  // still the host's to call. Safe from a signal handler and any thread;
+  // SDL's quit (SIGINT / SIGTERM) asks it too. Seen within run()'s longest
+  // sleep: a signal handler cannot wake it. Nothing while Stopped.
+  void quit();
+  // There is work for update(): run() steps at once instead of sleeping on.
+  // ⚠️ Whatever hands the main thread work from another thread calls this, or
+  // the work waits up to run()'s longest sleep. Thread-safe, cheap.
+  void wake();
 
   // Runs `task` on the thread that calls update(), at the start of the next
   // one: for work a worker thread finishes that must happen where assets and
-  // resources are edited. Thread-safe. Tasks still waiting when the engine
-  // finalizes are dropped unrun.
+  // resources are edited. Thread-safe; wakes run(). Tasks still waiting when
+  // the engine finalizes are dropped unrun.
   void post(std::function<void()> task);
 
   // --- Subsystems -----------------------------------------------------------

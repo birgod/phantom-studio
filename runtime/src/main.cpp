@@ -157,13 +157,13 @@ HANDLE g_finished = nullptr;
 // last three Windows ends the process once this returns, so it waits (a few
 // seconds at most) for the engine to have stopped.
 BOOL WINAPI onConsoleEvent(DWORD event) {
-  PhEngine::requestQuit();
+  PhEngine::getInstance().quit();
   if (event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT && g_finished)
     WaitForSingleObject(g_finished, 4500);
   return TRUE;
 }
 #else
-void onSignal(int) { PhEngine::requestQuit(); }
+void onSignal(int) { PhEngine::getInstance().quit(); }
 #endif
 
 // Before the engine starts SDL, so SDL keeps the handlers it finds here.
@@ -229,9 +229,10 @@ int main(int argc, char *argv[]) {
                  arguments.project.c_str());
     return kCouldNotStart;
   }
+  // Made before the handlers go in, so none of them is the one to make it.
+  auto &engine = PhEngine::getInstance();
   handleStopRequests();
 
-  auto &engine = PhEngine::getInstance();
   if (!engine.initialize(arguments.engine)) {
     std::fprintf(stderr, "PhantomRuntime: the engine did not start\n");
     finished();

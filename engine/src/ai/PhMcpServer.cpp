@@ -251,7 +251,8 @@ void PhMcpServer::serveFor(PhMcpHost host) {
     });
     while (finished.wait_for(std::chrono::milliseconds(100)) !=
            std::future_status::ready)
-      if (_impl->stopping || !PhEngine::getInstance().isInitialized())
+      if (_impl->stopping ||
+          PhEngine::getInstance().getState() == PhEngineState::Stopped)
         throw std::runtime_error("the engine is stopping");
   });
   applySettings();

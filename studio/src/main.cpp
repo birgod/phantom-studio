@@ -117,7 +117,7 @@ int main(int argc, char *argv[]) {
   auto &engine = PhEngine::getInstance();
   auto &editor = PhEditor::getInstance();
 
-  if (!engine.initialize(engineConfig(argc, argv)) && !engine.isInitialized()) {
+  if (!engine.initialize(engineConfig(argc, argv))) {
     QMessageBox::critical(nullptr, "Phantom Studio",
                           "Failed to initialize Phantom Engine.");
     return 1;

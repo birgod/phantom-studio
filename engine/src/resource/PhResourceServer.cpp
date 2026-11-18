@@ -1,5 +1,6 @@
 #include "resource/PhResourceServer.hpp"
 
+#include "PhEngine.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 
@@ -221,8 +222,11 @@ std::shared_ptr<PhResource> PhResourceServer::createAsyncInternal(
         if (resource->isSelfEnabled())
           resource->enable();
         if (resource->needsMainThreadFinalize()) {
-          std::lock_guard plock(_impl->pendingMutex);
-          _impl->pendingMainThread.push_back(resource);
+          {
+            std::lock_guard plock(_impl->pendingMutex);
+            _impl->pendingMainThread.push_back(resource);
+          }
+          PhEngine::getInstance().wake();
         } else {
           resource->setState(ResourceState::Ready);
         }
@@ -288,8 +292,11 @@ void PhResourceServer::queueReload(const std::string &id) {
     return;
   if (auto resource = getById(id))
     resource->markDirty();
-  std::lock_guard lock(_impl->reloadMutex);
-  _impl->pendingReloads.insert(id);
+  {
+    std::lock_guard lock(_impl->reloadMutex);
+    _impl->pendingReloads.insert(id);
+  }
+  PhEngine::getInstance().wake();
 }
 
 void PhResourceServer::queueReload(PhResource &resource) {

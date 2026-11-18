@@ -1068,6 +1068,9 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
       frameTime = 0.25;
 
     stepRuntime(frameTime);
+    // What the step left for the main thread -- pictures for the outputs it
+    // presents, the board's dependencies -- is taken now, not at its next look.
+    PhEngine::getInstance().wake();
 
     // Pace the update thread to the target rate. Work in performance-counter
     // ticks and wait precisely: SDL_Delay(ms) truncates to whole milliseconds

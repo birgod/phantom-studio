@@ -148,4 +148,7 @@ public:
   void resumeAllScenes();
 
   void updateRuntimes();
+  // Whether updateRuntimes() steps a scene: one without a thread of its own,
+  // stepped as often as it is called.
+  bool stepsRuntimes() const;
 };

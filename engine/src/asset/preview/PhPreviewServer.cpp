@@ -282,6 +282,7 @@ std::string PhPreviewServer::requestThumbnail(const PhAsset &asset, int size,
     // Drained by update() on the engine loop; shared-resource providers are
     // not safe on the worker.
     _impl->mainThreadJobs.push_back(std::move(job));
+    PhEngine::getInstance().wake();
     return {};
   }
   _impl->jobs.push_back(std::move(job));

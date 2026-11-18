@@ -722,6 +722,13 @@ void PhSceneServer::updateRuntimes() {
     runtime->update();
 }
 
+bool PhSceneServer::stepsRuntimes() const {
+  std::shared_lock lock(_impl->mutex);
+  return std::ranges::any_of(_impl->entries, [](const auto &each) {
+    return each.second.runtime && !each.second.runtime->isThreaded();
+  });
+}
+
 PH_REGISTRATION {
   PhType<PhSceneInfo>("SceneInfo")
       .module("Scene")

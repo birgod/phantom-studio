@@ -5,11 +5,13 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include <SDL3/SDL.h>
 #include <gtest/gtest.h>
 
 class PhEngineTest : public ::testing::Test {
@@ -69,6 +71,64 @@ TEST_F(PhEngineTest, TaskPostedDuringUpdateWaitsForTheNext) {
   EXPECT_EQ(count, 1);
   engine.update();
   EXPECT_EQ(count, 2);
+}
+
+// run() sleeps between steps, and what is posted wakes it: a task posted while
+// it sleeps runs at once, not at the end of its longest sleep (100 ms). With a
+// window it sleeps in SDL, and is woken through SDL's queue instead.
+TEST_F(PhEngineTest, RunWakesForWhatIsPosted) {
+  auto &engine = PhEngine::getInstance();
+  using Clock = std::chrono::steady_clock;
+  SDL_Window *window = nullptr;
+  std::vector<double> plain, windowed;
+
+  std::thread worker([&] {
+    const auto round = [&](std::vector<double> &latencies) {
+      // Long enough for run() to have gone to sleep again.
+      std::this_thread::sleep_for(std::chrono::milliseconds(30));
+      std::atomic<bool> ran{false};
+      const auto posted = Clock::now();
+      engine.post([&] {
+        latencies.push_back(
+            std::chrono::duration<double, std::milli>(Clock::now() - posted)
+                .count());
+        ran = true;
+      });
+      while (!ran)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    };
+    for (int i = 0; i < 5; ++i)
+      round(plain);
+    std::atomic<bool> opened{false};
+    engine.post([&] {
+      if (SDL_WasInit(SDL_INIT_VIDEO))
+        window = SDL_CreateWindow("RunWakesForWhatIsPosted", 64, 64,
+                                  SDL_WINDOW_HIDDEN);
+      opened = true;
+    });
+    while (!opened)
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    if (window)
+      for (int i = 0; i < 5; ++i)
+        round(windowed);
+    engine.post([&] {
+      if (window)
+        SDL_DestroyWindow(window);
+      engine.quit();
+    });
+  });
+  ASSERT_EQ(engine.getState(), PhEngineState::Running);
+  engine.run();
+  worker.join();
+  // Quitting is not undone by run() returning; finalize() ends it.
+  EXPECT_EQ(engine.getState(), PhEngineState::Quitting);
+  EXPECT_FALSE(engine.initialize());
+
+  // Unwoken, each would wait out the rest of a sleep: about 70 ms.
+  ASSERT_EQ(plain.size(), 5u);
+  EXPECT_LT(std::ranges::min(plain), 50.0);
+  if (!windowed.empty())
+    EXPECT_LT(std::ranges::min(windowed), 50.0);
 }
 
 namespace {

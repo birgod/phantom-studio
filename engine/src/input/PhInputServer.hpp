@@ -176,6 +176,8 @@ public:
   // ── Gamepads ───────────────────────────────────────────────────────────
   // Connected pads, in the order they were connected.
   std::vector<PhGamepadInfo> getGamepads() const;
+  // Any connected: their state is polled, and goes quiet unless it is.
+  bool hasGamepads() const;
   float getGamepadAxis(uint32_t pad, PhGamepadAxis axis) const;
   bool isGamepadButtonDown(uint32_t pad, PhGamepadButton button) const;
   // Names of the connected pads, one per line (options_method).

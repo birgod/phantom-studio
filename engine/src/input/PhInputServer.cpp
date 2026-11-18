@@ -208,6 +208,9 @@ struct PhInputServer::Impl {
     pointerRecords.push_back(record);
     while (pointerRecords.size() > kPointerHistory)
       pointerRecords.pop_front();
+    // Routed on to the scenes by the main thread (PhPointerRouting); keys are
+    // read from here by the scenes themselves.
+    PhEngine::getInstance().wake();
   }
 
   void releasePointerLocked(uint8_t bits) {
@@ -618,7 +621,7 @@ void PhInputServer::handleSdlEvent(const SDL_Event &e) {
   case SDL_EVENT_QUIT:
     // SIGINT / SIGTERM, which SDL turns into this event. A front end that
     // runs the engine's loop stops (PhEngine::run); the editor runs its own.
-    PhEngine::requestQuit();
+    PhEngine::getInstance().quit();
     break;
   case SDL_EVENT_GAMEPAD_ADDED:
     _impl->openSdlPad(e.gdevice.which);
@@ -977,6 +980,11 @@ std::vector<PhGamepadInfo> PhInputServer::getGamepads() const {
   return infos;
 }
 
+bool PhInputServer::hasGamepads() const {
+  std::lock_guard lock(_impl->mutex);
+  return !_impl->pads.empty();
+}
+
 float PhInputServer::getGamepadAxis(uint32_t pad, PhGamepadAxis axis) const {
   const auto i = static_cast<size_t>(axis);
   std::lock_guard lock(_impl->mutex);
@@ -1066,12 +1074,14 @@ uint32_t PhInputServer::connectVirtualGamepad(const std::string &name) {
   Impl::VirtualCommand command{PhGamepadEvent::Kind::Connected, id};
   command.name = name.empty() ? "Virtual Gamepad" : name;
   _impl->virtualCommands.push_back(std::move(command));
+  PhEngine::getInstance().wake();
   return id;
 }
 
 void PhInputServer::disconnectVirtualGamepad(uint32_t pad) {
   std::lock_guard lock(_impl->mutex);
   _impl->virtualCommands.push_back({PhGamepadEvent::Kind::Disconnected, pad});
+  PhEngine::getInstance().wake();
 }
 
 void PhInputServer::submitVirtualGamepad(
@@ -1082,6 +1092,7 @@ void PhInputServer::submitVirtualGamepad(
   command.axes = axes;
   command.buttons = buttons;
   _impl->virtualCommands.push_back(std::move(command));
+  PhEngine::getInstance().wake();
 }
 
 void PhInputServer::submitVirtualGamepadMotion(uint32_t pad,
@@ -1092,6 +1103,7 @@ void PhInputServer::submitVirtualGamepadMotion(uint32_t pad,
   command.accel = accel;
   command.gyro = gyro;
   _impl->virtualCommands.push_back(std::move(command));
+  PhEngine::getInstance().wake();
 }
 
 PH_REGISTRATION {

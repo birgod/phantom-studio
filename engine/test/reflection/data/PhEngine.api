@@ -4334,6 +4334,7 @@ enum DetectionTrackerMethod: ByteTrack=0 OC-SORT=1 BoT-SORT=2
 enum DetectorResize: Native=0 Letterbox=1 Stretch=2
 enum EngineDisplay: Auto=0 Off=1
 enum EngineGpu: Required=0 Optional=1 Off=2
+enum EngineState: Stopped=0 Starting=1 Running=2 Quitting=3
 enum EnvironmentLayout: Equirectangular=0 CubemapCross=1 Domemaster=2
 enum EpipolarSide: First=0 Second=1
 enum FaceLandmarks: None=0 EyeCorners5=1 Points5=2 Ibug68=3

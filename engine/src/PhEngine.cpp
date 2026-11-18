@@ -38,9 +38,9 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <filesystem>
 #include <mutex>
-#include <thread>
 #include <typeindex>
 #include <unordered_map>
 #include <vector>
@@ -142,8 +142,10 @@ PhEngine::PhEngine() : _impl(std::make_unique<Impl>()) {}
 PhEngine::~PhEngine() { finalize(); }
 
 bool PhEngine::initialize(const PhEngineConfig &config) {
-  if (_impl->initialized)
-    return false;
+  if (const PhEngineState state = _state.load();
+      state != PhEngineState::Stopped)
+    return state == PhEngineState::Running;
+  _state.store(PhEngineState::Starting);
   _impl->config = config;
 
   if (!config.userDir.empty()) {
@@ -197,7 +199,7 @@ bool PhEngine::initialize(const PhEngineConfig &config) {
   // Closing the last output window ends nothing: an output belongs to the
   // show, and the show goes on (or stops) as it is told to. SDL's quit still
   // comes from SIGINT / SIGTERM, which the input server turns into
-  // requestQuit().
+  // quit().
   SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
 
   initializeSdl(config.display);
@@ -279,12 +281,18 @@ bool PhEngine::initialize(const PhEngineConfig &config) {
   plugins.initializePlugins();
 
   PH_LOG_INFO("PhEngine initialized (SIMD: {})", phSimdTarget());
+  // Unless quit() came while it was starting: that still holds.
+  PhEngineState starting = PhEngineState::Starting;
+  _state.compare_exchange_strong(starting, PhEngineState::Running);
   return true;
 }
 
 void PhEngine::finalize() {
-  if (!_impl || (!_impl->initialized && _impl->subsystems.empty()))
+  if (!_impl || (!_impl->initialized && _impl->subsystems.empty())) {
+    _state.store(PhEngineState::Stopped);
     return;
+  }
+  _state.store(PhEngineState::Quitting);
 
   const bool wasInitialized = _impl->initialized;
   if (wasInitialized)
@@ -326,6 +334,7 @@ void PhEngine::finalize() {
     SDL_Quit();
     PhLog::finalize();
   }
+  _state.store(PhEngineState::Stopped);
 }
 
 size_t PhEngine::slotOf(const std::type_info &type) {
@@ -392,35 +401,109 @@ void PhEngine::removeSubsystemsOf(const std::string &pluginId) {
   }
 }
 
-bool PhEngine::isInitialized() const { return _impl && _impl->initialized; }
+PhEngineState PhEngine::getState() const { return _state.load(); }
 
 const PhEngineConfig &PhEngine::getConfig() const { return _impl->config; }
 
 void PhEngine::post(std::function<void()> task) {
   if (!_impl || !task)
     return;
-  const std::lock_guard lock(_impl->postedMutex);
-  _impl->posted.push_back(std::move(task));
+  {
+    const std::lock_guard lock(_impl->postedMutex);
+    _impl->posted.push_back(std::move(task));
+  }
+  wake();
 }
+
+// A signal handler may change it.
+static_assert(std::atomic<PhEngineState>::is_always_lock_free);
 
 namespace {
-// A plain atomic: a signal handler may set it.
-std::atomic<bool> g_quitRequested{false};
-static_assert(std::atomic<bool>::is_always_lock_free);
-} // namespace
+// The longest run() sleeps: how late it sees a quit asked from a signal.
+constexpr auto kIdleWait = std::chrono::milliseconds(100);
+// How often it steps while something has to be polled.
+constexpr auto kPollWait = std::chrono::milliseconds(1);
 
-void PhEngine::requestQuit() {
-  g_quitRequested.store(true, std::memory_order_relaxed);
+struct MainLoopWake {
+  std::mutex mutex;
+  std::condition_variable woke;
+  std::atomic<bool> woken{false};
+  // Sleeping in SDL rather than on `woke`: a wake has to be an SDL event.
+  std::atomic<bool> inSdlWait{false};
+  std::atomic<uint32_t> sdlEvent{0};
+};
+
+// Immortal: woken by threads that may outlive the statics.
+MainLoopWake &mainLoopWake() {
+  static auto *wake = new MainLoopWake;
+  return *wake;
 }
 
-bool PhEngine::isQuitRequested() {
-  return g_quitRequested.load(std::memory_order_relaxed);
+bool sdlHasWindows() {
+  int count = 0;
+  SDL_Window **windows = SDL_GetWindows(&count);
+  SDL_free(windows);
+  return count > 0;
+}
+
+// Until wake(), `wait`, or the engine stops running. With a window, SDL waits
+// on the window system too, so its input wakes the loop the moment it comes;
+// without one SDL only polls, and the loop waits on its own.
+void sleepUntilWoken(const PhEngine &engine, std::chrono::milliseconds wait) {
+  auto &w = mainLoopWake();
+  if (SDL_WasInit(SDL_INIT_EVENTS) && sdlHasWindows()) {
+    if (w.sdlEvent.load() == 0)
+      w.sdlEvent.store(SDL_RegisterEvents(1));
+    // ⚠️ Set before woken is read, as wake() sets woken before it reads this:
+    // one of the two sees the other, so no wake falls between.
+    w.inSdlWait.store(true);
+    if (!w.woken.load() && engine.getState() == PhEngineState::Running)
+      SDL_WaitEventTimeout(nullptr, static_cast<Sint32>(wait.count()));
+    w.inSdlWait.store(false);
+    return;
+  }
+  std::unique_lock lock(w.mutex);
+  w.woke.wait_for(lock, wait, [&] {
+    return w.woken.load() || engine.getState() != PhEngineState::Running;
+  });
+}
+} // namespace
+
+void PhEngine::wake() {
+  auto &w = mainLoopWake();
+  if (w.woken.exchange(true))
+    return;
+  {
+    // Between the sleeper's look at woken and its wait, or this would be lost.
+    const std::lock_guard lock(w.mutex);
+  }
+  w.woke.notify_one();
+  if (w.inSdlWait.load())
+    if (const uint32_t type = w.sdlEvent.load(); type != 0) {
+      SDL_Event event{};
+      event.type = type;
+      SDL_PushEvent(&event);
+    }
+}
+
+void PhEngine::quit() {
+  PhEngineState state = _state.load();
+  while (
+      (state == PhEngineState::Starting || state == PhEngineState::Running) &&
+      !_state.compare_exchange_weak(state, PhEngineState::Quitting)) {
+  }
 }
 
 void PhEngine::run() {
-  while (!isQuitRequested()) {
+  auto &w = mainLoopWake();
+  while (getState() == PhEngineState::Running) {
+    // Before the step, so a wake during it steps again instead of sleeping.
+    w.woken.store(false);
     update();
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    const bool polled = _impl && _impl->initialized &&
+                        (getSubsystem<PhSceneServer>().stepsRuntimes() ||
+                         getSubsystem<PhInputServer>().hasGamepads());
+    sleepUntilWoken(*this, polled ? kPollWait : kIdleWait);
   }
 }
 
@@ -522,6 +605,13 @@ PhProject *PhEngine::getProject() const {
 }
 
 PH_REGISTRATION {
+  PhEnum<PhEngineState>("EngineState")
+      .module("Core")
+      .value("Stopped", PhEngineState::Stopped)
+      .value("Starting", PhEngineState::Starting)
+      .value("Running", PhEngineState::Running)
+      .value("Quitting", PhEngineState::Quitting);
+
   // No module, and the source layout says why: this file is engine/src/, not
   // engine/src/core/. It is the thing the modules hang off rather than one of
   // them, so a script reaches it as PhEngine.PhEngine -- the one name that
@@ -541,8 +631,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Internal, true)
       .method("update", &PhEngine::update)
       .meta(PhMeta::Internal, true)
-      .method("isInitialized", &PhEngine::isInitialized)
+      .method("getState", &PhEngine::getState)
       .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "Stopped, Starting (plugins loading), Running, or Quitting (asked "
+            "to stop, or going down).")
       .method("getProject", &PhEngine::getProject)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
