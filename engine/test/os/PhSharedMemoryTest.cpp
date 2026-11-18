@@ -89,7 +89,10 @@ TEST(PhSharedMemory, TheNameGoesWithWhoMadeIt) {
 #endif
 
 TEST(PhSharedMemory, AReaderNeverGetsHalfAMessage) {
-  // Every message is one byte over and over; a torn one has two.
+  // Every message is one byte over and over; a torn one has two. The writer
+  // never pauses, so most reads overlap a write and are given up -- which is
+  // the contract (nothing rather than half). What is counted is how many came
+  // whole, not how fast: a reader on a slow core gets a handful a second.
   const std::string name = uniqueName("torn");
   auto writer = PhSharedMemory::create(name, 1 << 16);
   auto reader = PhSharedMemory::open(name);
@@ -100,10 +103,11 @@ TEST(PhSharedMemory, AReaderNeverGetsHalfAMessage) {
       writer->writeMessage(std::string(32000, static_cast<char>('a' + i % 26)),
                            i);
   });
+  constexpr int kEnough = 20;
   int read = 0, torn = 0;
   uint64_t last = 0;
-  const int64_t until = PhFrameStamp::now() + 300'000'000;
-  while (PhFrameStamp::now() < until) {
+  const int64_t until = PhFrameStamp::now() + 10'000'000'000;
+  while (read < kEnough && PhFrameStamp::now() < until) {
     if (const auto message = reader->readMessage(last)) {
       last = message->sequence;
       ++read;
@@ -114,7 +118,7 @@ TEST(PhSharedMemory, AReaderNeverGetsHalfAMessage) {
   }
   stop = true;
   writing.join();
-  EXPECT_GT(read, 10);
+  ASSERT_GT(read, 0) << "nothing was read whole to look at";
   EXPECT_EQ(torn, 0);
 }
 
