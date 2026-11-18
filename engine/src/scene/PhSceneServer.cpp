@@ -8,6 +8,8 @@
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/PhResourceContainer.hpp"
+#include "resource/PhResourceServer.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/PhLaunchSettings.hpp"
@@ -23,11 +25,16 @@
 #include "settings/PhSettingsServer.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
+#include <functional>
+#include <future>
 #include <mutex>
+#include <regex>
 #include <shared_mutex>
 #include <stdexcept>
 #include <unordered_map>
+#include <unordered_set>
 
 // Which scene an object belongs to, whatever kind of object it is. A component
 // belongs to its node's scene; a graph node to its graph, and a port to its
@@ -69,6 +76,9 @@ struct PhSceneServer::Impl {
   mutable std::shared_mutex mutex;
   std::unordered_map<std::string, PhSceneEntry> entries;
   PhSignal<PhSceneOpenedEvent> opened;
+  // Assets being opened in the background (openSceneAssetInBackground); the
+  // engine's thread only.
+  std::unordered_set<std::string> opening;
   PhSignal<PhSceneModifiedEvent> modifiedChanged;
   PhSignal<PhSceneStateEvent> stateChanged;
   // A pointer pressed on a picture of a scene, taken to that scene.
@@ -379,6 +389,103 @@ std::string PhSceneServer::openSceneAsset(const std::string &assetPath) {
   return scene->getId();
 }
 
+std::shared_future<void>
+PhSceneServer::preloadScenes(const std::vector<std::string> &assetPaths,
+                             std::function<void()> done) {
+  auto &engine = PhEngine::getInstance();
+  auto &assets = engine.getSubsystem<PhAssetServer>();
+  auto &resources = engine.getSubsystem<PhResourceServer>();
+  // Taken here, on the asset server's thread: a loading thread reads this,
+  // never the server.
+  auto ahead = std::make_shared<
+      const std::unordered_map<std::string, PhAssetServer::AheadAsset>>(
+      assets.aheadAssets());
+  std::vector<std::string> files;
+  for (const auto &path : assetPaths)
+    if (const PhAsset *asset = assets.getByPath(path))
+      files.push_back(PhAssetServer::resolveSource(*asset));
+
+  // The last of the reads to finish tells `done`.
+  struct Pending {
+    std::atomic<int> count{1};
+    std::function<void()> done;
+    std::promise<void> ready;
+    void finishOne() {
+      if (--count != 0)
+        return;
+      ready.set_value();
+      if (done)
+        PhEngine::getInstance().post(std::move(done));
+    }
+  };
+  auto pending = std::make_shared<Pending>();
+  pending->done = std::move(done);
+  std::shared_future<void> ready = pending->ready.get_future().share();
+  resources.runInBackground([ahead, files, pending, &resources] {
+    // An id is a UUID, wherever it sits: a reference, a sub-resource's
+    // owner, a list of them.
+    static const std::regex kId(
+        "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+        "[0-9a-fA-F]{12}");
+    std::unordered_set<std::string> seen;
+    std::vector<std::string> toRead = files;
+    // Whatever goes wrong, `done` still comes: an opening waits on it.
+    try {
+      while (!toRead.empty()) {
+        const std::string file = std::move(toRead.back());
+        toRead.pop_back();
+        PhFile reading(file);
+        if (!reading.open(PhFile::ReadOnly | PhFile::Text))
+          continue;
+        const std::string text = reading.readAll();
+        for (std::sregex_iterator it(text.begin(), text.end(), kId), end;
+             it != end; ++it) {
+          const std::string id = it->str();
+          if (!seen.insert(id).second)
+            continue;
+          const auto found = ahead->find(id);
+          if (found == ahead->end())
+            continue;
+          if (found->second.readsIds) {
+            toRead.push_back(found->second.source);
+            continue;
+          }
+          // Each on a loading thread of its own: models parse side by side.
+          ++pending->count;
+          resources.runInBackground([id, asset = found->second, pending,
+                                     &resources] {
+            // A file that fails here fails again, with its reason, when
+            // the scene opens it.
+            try {
+              auto resource = resources.createInternal(id, [&asset] {
+                return PhAssetServer::makeResource(asset.type, asset.source);
+              });
+              if (auto *container =
+                      dynamic_cast<PhResourceContainer *>(resource.get()))
+                container->publishInto(resources);
+            } catch (...) {
+            }
+            pending->finishOne();
+          });
+        }
+      }
+    } catch (...) {
+    }
+    pending->finishOne();
+  });
+  return ready;
+}
+
+void PhSceneServer::openSceneAssetInBackground(const std::string &assetPath) {
+  if (!getSceneId(assetPath).empty() ||
+      !_impl->opening.insert(assetPath).second)
+    return;
+  preloadScenes({assetPath}, [this, assetPath] {
+    _impl->opening.erase(assetPath);
+    openSceneAsset(assetPath);
+  });
+}
+
 bool PhSceneServer::threadsScenes() const { return _impl->threadsScenes; }
 
 std::string PhSceneServer::runSceneAsset(const std::string &assetPath) {
@@ -398,13 +505,24 @@ size_t PhSceneServer::runLaunchScenes() {
   const auto *launch = PhSettingsServer::section<PhLaunchSettings>();
   if (!launch)
     return 0;
-  size_t running = 0;
-  for (const std::string &scene : launch->scenes) {
+  const auto pathOf = [](const std::string &scene) {
     std::string path = scene;
     if (PhFilePath::hasVirtualPrefix(scene)) {
       path = PhFilePath::toUtf8(PhFilePath::resolve(scene).lexically_normal());
       std::replace(path.begin(), path.end(), '\\', '/');
     }
+    return path;
+  };
+  // What they all draw on is read side by side first, not scene by scene.
+  {
+    std::vector<std::string> paths;
+    for (const auto &scene : launch->scenes)
+      paths.push_back(pathOf(scene));
+    preloadScenes(paths).wait();
+  }
+  size_t running = 0;
+  for (const std::string &scene : launch->scenes) {
+    const std::string path = pathOf(scene);
     if (runSceneAsset(path).empty())
       PH_LOG_ERROR("The scene '{}' this project opens at launch did not open "
                    "(Settings > Startup > Scenes)",
@@ -832,6 +950,14 @@ PH_REGISTRATION {
             "Open a scene asset (by its path, as AssetServer names it) and "
             "return the scene's id; one already open is handed back. With the "
             "editor running, it opens as a document too.")
+      .method("openSceneAssetInBackground",
+              &PhSceneServer::openSceneAssetInBackground)
+      .params({"assetPath"})
+      .meta(PhMeta::Description,
+            "Open a scene asset without waiting for it: what it draws on "
+            "(models, pictures) is read on loading threads first, then it "
+            "opens as openSceneAsset does and the opened signal tells. Use "
+            "getSceneId to find it afterwards.")
       .method("runSceneAsset", &PhSceneServer::runSceneAsset)
       .params({"assetPath"})
       .meta(PhMeta::Description,

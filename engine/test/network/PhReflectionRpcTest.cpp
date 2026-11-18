@@ -692,6 +692,26 @@ TEST(PhReflectionRpcReferences, AListOfReferencesHoldsTheObjects) {
   EXPECT_EQ(materials[1].get(), second.get());
 }
 
+// An id given where a node is declared names a node: a scene's id handed to a
+// command as its parent node crashed the command when it ran.
+TEST(PhReflectionRpcReferences, AnIdOfTheWrongTypeIsRefused) {
+  PhTypeInfo *command =
+      PhTypeRegistry::getTypeByName("InstantiateAsset3dCommand");
+  ASSERT_NE(command, nullptr);
+  auto node = std::make_shared<PhNode3d>();
+  auto mesh = std::make_shared<PhMesh3dResource>();
+  EXPECT_TRUE(PhReflectionRpc::createInstance(
+                  *command, {{"args", {node->getId(), "some.asset"}}})
+                  .isValid());
+  try {
+    PhReflectionRpc::createInstance(*command,
+                                    {{"args", {mesh->getId(), "some.asset"}}});
+    ADD_FAILURE() << "a mesh was taken as a node";
+  } catch (const PhJsonRpcPeer::Error &error) {
+    EXPECT_NE(error.message.find("not a"), std::string::npos) << error.message;
+  }
+}
+
 // With no carrier of its own, an image travels as a PNG in the JSON; one that
 // has a way to send pictures takes them and says what stands in their place.
 TEST(PhReflectionRpc, AnImageIsAPngUnlessTheCarrierTakesIt) {

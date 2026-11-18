@@ -1,9 +1,11 @@
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
+#include <core/PhImage.hpp>
 #include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
+#include <resource/PhResourceServer.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/PhFrameRate.hpp>
@@ -15,8 +17,10 @@
 #include <settings/PhSettingsServer.hpp>
 #include <PhProject.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -327,4 +331,53 @@ TEST_F(PhSceneAssetTest, TheLaunchScenesRunAsTheyWereSaved) {
   launch->scenes.clear();
   scenes->unregisterScene(show);
   scenes->unregisterScene(spare);
+}
+
+// What a scene draws on is read on loading threads before the scene opens: a
+// picture its file names is in the resource cache, read, once the read-ahead
+// is over -- so opening the scene on the engine's thread parses nothing.
+TEST_F(PhSceneAssetTest, WhatASceneNamesIsReadAheadOfOpeningIt) {
+  const fs::path png = root / "picture.png";
+  auto picture = PhImage::createSolid(4, 4, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  ASSERT_TRUE(picture && picture->save(PhFilePath::toUtf8(png).c_str()));
+  const PhImportResult imported = assets->importAsset(
+      PhFilePath::toUtf8(png), PhFilePath::toUtf8(root / "assets"));
+  ASSERT_TRUE(imported.succeeded);
+  const std::string pictureId = imported.mainAssetId;
+  ASSERT_FALSE(pictureId.empty());
+
+  const std::string path = PhFilePath::toUtf8(root / "assets" / "Ahead.asset");
+  ASSERT_TRUE(assets->createAsset("Scene3d", path));
+  {
+    // As a reference would sit in the file; a comment keeps it a valid one.
+    std::ofstream(PhAssetServer::resolveSource(*assets->getByPath(path)),
+                  std::ios::app)
+        << "\n# " << pictureId << "\n";
+  }
+
+  auto &resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  resources.destroy(pictureId);
+  scenes->preloadScenes({path}).wait();
+  auto read = resources.getById(pictureId);
+  ASSERT_NE(read, nullptr) << "the picture was not read ahead";
+  EXPECT_TRUE(read->waitLoaded(std::chrono::seconds(5)));
+
+  // And opened without holding the thread that asked: told by `opened`.
+  std::atomic<bool> heard{false};
+  const uint64_t listening =
+      scenes->opened().connect([&](const PhSceneOpenedEvent &event) {
+        if (event.assetPath == path)
+          heard = true;
+      });
+  scenes->openSceneAssetInBackground(path);
+  EXPECT_TRUE(scenes->getSceneId(path).empty()) << "opened on the spot";
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (!heard && std::chrono::steady_clock::now() < deadline) {
+    PhEngine::getInstance().update();
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  scenes->opened().disconnect(listening);
+  EXPECT_TRUE(heard);
+  EXPECT_FALSE(scenes->getSceneId(path).empty());
 }

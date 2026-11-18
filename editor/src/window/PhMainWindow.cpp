@@ -522,7 +522,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
     _assetModel->setRootPath(QDir(projectRoot).filePath("assets"));
   }
   connect(_assetModel, &PhAssetBrowserModel::sceneAssetActivated, this,
-          &PhMainWindow::openSceneAsset);
+          &PhMainWindow::requestSceneOpen);
   _sceneOpenedCallback = engine.getSubsystem<PhSceneServer>().opened().connect(
       [self = QPointer<PhMainWindow>(this)](const PhSceneOpenedEvent &event) {
         if (!self ||
@@ -1182,6 +1182,15 @@ void PhMainWindow::openObjectScriptEditor(const QString &sceneId,
 
   // The key is the panel's id as it is: "embedded:" is a prefix of its own.
   showTextDocument(key, key, model, qw);
+}
+
+void PhMainWindow::requestSceneOpen(const QString &assetPath) {
+  if (_sceneEntries.count(assetPath)) {
+    openSceneAsset(assetPath);
+    return;
+  }
+  PhEditor::engine().getSubsystem<PhSceneServer>().openSceneAssetInBackground(
+      assetPath.toStdString());
 }
 
 void PhMainWindow::openSceneAsset(const QString &assetPath) {
@@ -2825,6 +2834,19 @@ void PhMainWindow::restoreOpenScenes(bool atLaunch) {
 
   _suspendScenePersist = true;
   _sceneOpenOrder.clear(); // rebuilt in saved order via noteSceneOpened()
+  // What all of them draw on is read side by side first; each then opens
+  // here, in the saved order, without parsing a model on this thread.
+  {
+    std::vector<std::string> wanted = open;
+    if (atLaunch)
+      if (const auto *launch = PhSettingsServer::section<PhLaunchSettings>())
+        for (const auto &scene : launch->scenes)
+          wanted.push_back(PhEditorSessionBackend::scenePathFromSaved(scene));
+    PhEditor::engine()
+        .getSubsystem<PhSceneServer>()
+        .preloadScenes(wanted)
+        .wait();
+  }
   for (const auto &path : open)
     openSceneAsset(QString::fromStdString(path));
 

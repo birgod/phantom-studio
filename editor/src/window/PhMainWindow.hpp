@@ -95,6 +95,10 @@ private slots:
   // copying happens off this thread; the report comes back here.
   void exportProject();
   void openSceneAsset(const QString &assetPath);
+  // What a person opening a scene goes through: its tab in front when it is
+  // open, otherwise read on loading threads and opened without holding the
+  // editor -- the tab comes with the scene server's `opened`.
+  void requestSceneOpen(const QString &assetPath);
   // Route an asset that declares an editor surface to the document view that
   // provides it. Unknown surfaces are ignored, so a type can name one before
   // the editor grows it.

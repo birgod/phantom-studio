@@ -20,6 +20,7 @@
 #include "reflection/PhParameterInfo.hpp"
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhSignalInfo.hpp"
+#include "reflection/PhTypeChain.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhTypeTraits.hpp"
@@ -339,9 +340,21 @@ PhVariant coerce(const PhVariant &v, const std::type_info *target) {
       if (type && objectBase &&
           (type == objectBase ||
            PhTypeRegistry::isDerivedFrom(type, objectBase)))
-        if (PhObject *object = PhObjectRegistry::resolve(v.toString()))
+        if (PhObject *object = PhObjectRegistry::resolve(v.toString())) {
+          // Only an object of the declared type, and as that type: handing
+          // a scene over where a node is declared crashed in the callee.
+          PhTypeInfo *actual = object->getTypeInfo();
+          void *adjusted =
+              PhTypeChain::upcast(actual, type, dynamic_cast<void *>(object));
+          if (!adjusted)
+            throw Error{PhJsonRpcPeer::kInvalidParams,
+                        v.toString() + " is a " +
+                            (actual ? actual->getName() : "?") + ", not a " +
+                            type->getName(),
+                        {}};
           return PhVariant::fromSharedPtr(
-              std::shared_ptr<void>(std::shared_ptr<void>{}, object), target);
+              std::shared_ptr<void>(std::shared_ptr<void>{}, adjusted), target);
+        }
     }
     if (auto fields = v.getAs<std::map<std::string, PhVariant>>()) {
       PhTypeInfo *type = PhTypeRegistry::getType(target);

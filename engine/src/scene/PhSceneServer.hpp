@@ -10,6 +10,7 @@
 #include "PhEngineConfig.hpp"
 
 #include <functional>
+#include <future>
 #include <memory>
 #include <optional>
 #include <string>
@@ -95,6 +96,20 @@ public:
   // path; asking again hands back the one already open. Returns its id, empty
   // when the asset is not a scene. The scene is named by the asset's file.
   std::string openSceneAsset(const std::string &assetPath);
+  // What the scenes at `assetPaths` draw on, read on loading threads ahead of
+  // opening them: every picture, model and the like their files name, and the
+  // ones the materials and prefabs they name name in turn. Returns at once,
+  // with what is ready once all of it is read (to wait on); `done`, when
+  // given, runs on the engine's thread then. Opening a scene afterwards finds
+  // it already there -- the parse of a model is what held the thread that
+  // opened a scene.
+  std::shared_future<void>
+  preloadScenes(const std::vector<std::string> &assetPaths,
+                std::function<void()> done = {});
+  // A scene opened without holding the thread that asks: read ahead, then
+  // opened (openSceneAsset) on the engine's thread; `opened` tells when.
+  // Nothing when it is open, or being opened, already.
+  void openSceneAssetInBackground(const std::string &assetPath);
   // Open it and run it as a show runs: on a thread of its own (unless
   // threadsScenes() says not), and playing if its file was saved playing.
   // Returns its id, empty when it did not open.

@@ -234,6 +234,23 @@ public:
   // absolute external path.
   static std::string resolveSource(const PhAsset &asset);
 
+  // What a loading thread may do with an asset ahead of this server's thread:
+  // open its resource (`opensAhead`: read from a file of its own -- a picture,
+  // a model -- which asks this server nothing), or read its file for the ids
+  // it names (`readsIds`: a scene, a prefab, a .res). By id, a snapshot.
+  struct AheadAsset {
+    PhTypeInfo *type = nullptr;
+    std::string source;
+    bool opensAhead = false;
+    bool readsIds = false;
+  };
+  std::unordered_map<std::string, AheadAsset> aheadAssets() const;
+  // How an asset's resource is made: its type, read from `source`. Asks this
+  // server nothing for a source of the asset's own (not a .res, which reads
+  // references back through it).
+  static std::shared_ptr<PhResource> makeResource(PhTypeInfo *type,
+                                                  const std::string &source);
+
   // Turns a reference id back into the live resource, opening the asset that
   // holds it on demand (a container for "<asset>#<local>"). What loading a
   // file and assigning a reference by id both need.

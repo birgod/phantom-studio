@@ -2230,6 +2230,7 @@ type Scene.SceneServer : Subsystem
   method isSceneModified(assetPath: string) -> bool [reads]
   method loadScene(sceneId: string) -> bool
   method openSceneAsset(assetPath: string) -> string
+  method openSceneAssetInBackground(assetPath: string) -> void
   method pauseScene(sceneId: string) -> bool
   method renameScene(oldName: string, newName: string) -> bool [internal]
   method resumeScene(sceneId: string) -> bool

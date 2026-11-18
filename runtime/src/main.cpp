@@ -256,13 +256,19 @@ int main(int argc, char *argv[]) {
     size_t running = 0;
     if (arguments.scenes.empty())
       running = scenes.runLaunchScenes();
-    else
-      for (const auto &scene : arguments.scenes) {
-        if (!scenes.runSceneAsset(sceneAssetPath(scene)).empty())
+    else {
+      // What they all draw on is read side by side first.
+      std::vector<std::string> paths;
+      for (const auto &scene : arguments.scenes)
+        paths.push_back(sceneAssetPath(scene));
+      scenes.preloadScenes(paths).wait();
+      for (const auto &path : paths) {
+        if (!scenes.runSceneAsset(path).empty())
           ++running;
         else
-          PH_LOG_ERROR("PhantomRuntime: the scene '{}' did not open", scene);
+          PH_LOG_ERROR("PhantomRuntime: the scene '{}' did not open", path);
       }
+    }
     if (running == 0) {
       PH_LOG_ERROR(
           "PhantomRuntime: nothing to run. Name the scenes the project opens "

@@ -20,8 +20,13 @@ struct PhResourceServer::Impl {
   bool initialized = false;
   mutable std::shared_mutex cacheMutex;
   std::unordered_map<std::string, std::shared_ptr<PhResource>> cache;
-  std::recursive_mutex creationMutex;
-  std::unordered_set<std::string> creatingIds;
+  // Ids being made, and by which thread: another thread asking for one waits
+  // for it, and only for it -- a model parsed on a loading thread holds up
+  // nothing else. The same thread asking again (a factory making itself) gets
+  // nothing.
+  std::mutex creationMutex;
+  std::condition_variable creationDone;
+  std::unordered_map<std::string, std::thread::id> creatingIds;
 
   // Thread pool for async loads
   std::queue<std::function<void()>> taskQueue;
@@ -122,34 +127,43 @@ std::shared_ptr<PhResource> PhResourceServer::createInternal(
 
   std::shared_ptr<PhResource> resource;
   {
-    std::lock_guard creationLock(_impl->creationMutex);
-    {
-      std::shared_lock lock(_impl->cacheMutex);
-      auto it = _impl->cache.find(id);
-      if (it != _impl->cache.end())
-        return it->second;
+    std::unique_lock creating(_impl->creationMutex);
+    for (;;) {
+      {
+        std::shared_lock lock(_impl->cacheMutex);
+        if (const auto it = _impl->cache.find(id); it != _impl->cache.end())
+          return it->second;
+      }
+      const auto making = _impl->creatingIds.find(id);
+      if (making == _impl->creatingIds.end())
+        break;
+      if (making->second == std::this_thread::get_id())
+        return nullptr;
+      _impl->creationDone.wait(creating);
     }
-
-    if (_impl->creatingIds.contains(id))
-      return nullptr;
-    _impl->creatingIds.insert(id);
-
-    try {
-      resource = factory();
-    } catch (...) {
-      _impl->creatingIds.erase(id);
-      throw;
-    }
-    _impl->creatingIds.erase(id);
-    if (!resource)
-      return nullptr;
-
-    resource->setId(id);
-    {
-      std::unique_lock lock(_impl->cacheMutex);
-      _impl->cache.emplace(id, resource);
-    }
+    _impl->creatingIds.emplace(id, std::this_thread::get_id());
   }
+  const auto finished = [this, &id] {
+    {
+      const std::lock_guard creating(_impl->creationMutex);
+      _impl->creatingIds.erase(id);
+    }
+    _impl->creationDone.notify_all();
+  };
+  try {
+    resource = factory();
+  } catch (...) {
+    finished();
+    throw;
+  }
+  if (resource) {
+    resource->setId(id);
+    std::unique_lock lock(_impl->cacheMutex);
+    _impl->cache.emplace(id, resource);
+  }
+  finished();
+  if (!resource)
+    return nullptr;
 
   if (when == PhResourceLoad::InBackground || resource->loadsInBackground()) {
     loadInBackground(id);

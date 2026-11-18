@@ -781,6 +781,31 @@ void PhAssetServer::preloadAll() {
   }
 }
 
+std::unordered_map<std::string, PhAssetServer::AheadAsset>
+PhAssetServer::aheadAssets() const {
+  std::unordered_map<std::string, AheadAsset> ahead;
+  for (const auto &[path, asset] : _byPath) {
+    if (!asset.isValid())
+      continue;
+    AheadAsset each;
+    each.type = PhTypeRegistry::getTypeByName(asset.typeName);
+    each.source = resolveSource(asset);
+    const std::string extension =
+        pathString(pathFromString(each.source).extension());
+    each.readsIds = isInstanceData(each.source) || extension == ".scene" ||
+                    extension == ".prefab";
+    each.opensAhead = !each.readsIds && isSourceBackedResource(each.type);
+    if (each.readsIds || each.opensAhead)
+      ahead.emplace(asset.id, std::move(each));
+  }
+  return ahead;
+}
+
+std::shared_ptr<PhResource>
+PhAssetServer::makeResource(PhTypeInfo *type, const std::string &source) {
+  return ::makeResource(type, source);
+}
+
 void PhAssetServer::setResourceServer(PhResourceServer *rs) {
   _resourceServer = rs;
 }
