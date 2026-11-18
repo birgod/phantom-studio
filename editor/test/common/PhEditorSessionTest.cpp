@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <string>
 
 #include <gtest/gtest.h>
 
@@ -26,8 +27,13 @@ protected:
   void SetUp() override {
     _previousProject = PhFilePath::projectRoot();
     _previousAssets = PhFilePath::assetsRoot();
-    _root = fs::weakly_canonical(fs::temp_directory_path() /
-                                 "phantom-editor-session-test");
+    // One folder per test: ctest runs them side by side, and a shared one
+    // was removed from under whichever started first.
+    _root = fs::weakly_canonical(
+        fs::temp_directory_path() /
+        ("phantom-editor-session-" +
+         std::string(
+             ::testing::UnitTest::GetInstance()->current_test_info()->name())));
     fs::remove_all(_root);
     fs::create_directories(_root / "assets");
     PhFilePath::setProjectRoot(_root);

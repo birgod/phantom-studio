@@ -81,13 +81,11 @@ PhSceneView::PhSceneView(QQuickItem *parent) : QQuickItem(parent) {
   // so a view that re-rendered after every frame kept a 4K editor presenting
   // at the display rate even with the scene standing still -- and where the
   // window sits on a screen driven by another GPU than the one rendering it,
-  // every one of those presents is also copied across adapters. A few
-  // milliseconds between checks is well inside a frame at the rates scenes run.
-  _frameTimer = new QTimer(this);
-  _frameTimer->setTimerType(Qt::PreciseTimer);
-  _frameTimer->setInterval(4);
-  connect(_frameTimer, &QTimer::timeout, this, &PhSceneView::pollRuntimeFrame);
-  _frameTimer->start();
+  // every one of those presents is also copied across adapters. It looks when
+  // the engine has stepped: a scene's step wakes it once its pictures and its
+  // object directory are out.
+  connect(&PhEditor::getInstance(), &PhEditor::engineUpdated, this,
+          &PhSceneView::pollRuntimeFrame);
 }
 
 void PhSceneView::requestRender() {

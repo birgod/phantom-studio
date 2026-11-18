@@ -311,7 +311,6 @@ private:
   // GUI-thread timer that samples visibility and refreshes QML bindings.
   QTimer *_fpsTimer = nullptr;
   // GUI-thread timer that watches for new runtime frames.
-  QTimer *_frameTimer = nullptr;
   // The runtime frame a render was last requested for; GUI thread only.
   uint64_t _requestedFrameIndex = 0;
   // When the oldest render still owed was requested (epoch = none owed); GUI

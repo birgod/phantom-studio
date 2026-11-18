@@ -32,6 +32,8 @@ template <typename Predicate> bool waitUntil(Predicate predicate) {
   QElapsedTimer timer;
   timer.start();
   while (!predicate() && timer.elapsed() < 2000) {
+    // What the editor's loop does when a scene steps: the views look.
+    PhEditor::getInstance().updateEngine();
     QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }

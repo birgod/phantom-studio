@@ -105,6 +105,10 @@ public:
   // What initialize() does first. A test that builds editor parts without the
   // window attaches the engine it set up.
   static void attachEngine(PhEngine *engine);
+  // One step of the engine, then the views look for what the scenes published
+  // (engineUpdated). The editor's own loop calls it, when the engine is woken
+  // or due; a test without the window calls it itself.
+  void updateEngine();
 
   // The one place the editor is given its engine, which must be initialized
   // and outlive it.
@@ -274,6 +278,9 @@ public:
 
 signals:
   void activeDragChanged();
+  // After every updateEngine(): a scene that stepped woke it, so what it drew
+  // for a view is there to take.
+  void engineUpdated();
 
 private:
   PhEditor() = default;

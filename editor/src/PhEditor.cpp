@@ -285,8 +285,8 @@ bool PhEditor::initialize(PhEngine &engine) {
   _engineUpdateTimer->setTimerType(Qt::PreciseTimer);
   _engineUpdateTimer->setSingleShot(true);
   QTimer *timer = _engineUpdateTimer.get();
-  QObject::connect(timer, &QTimer::timeout, this, [timer] {
-    PhEditor::engine().update();
+  QObject::connect(timer, &QTimer::timeout, this, [this, timer] {
+    updateEngine();
     timer->start(PhEditor::engine().getUpdateInterval());
   });
   engine.setWakeHandler([timer] {
@@ -302,6 +302,11 @@ bool PhEditor::initialize(PhEngine &engine) {
 
   _initialized = true;
   return true;
+}
+
+void PhEditor::updateEngine() {
+  engine().update();
+  emit engineUpdated();
 }
 
 void PhEditor::finalize() {
