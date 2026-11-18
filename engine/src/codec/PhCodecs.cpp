@@ -2,6 +2,36 @@
 
 #include <algorithm>
 #include <cctype>
+#include <mutex>
+#include <vector>
+
+namespace {
+
+struct CodecRegistries {
+  std::mutex mutex;
+  std::vector<PhCodecRegistryBase *> all;
+};
+
+// Never destroyed: a registry made before this one (a function-local static
+// reached first) unregisters itself here at exit, after this would be gone.
+CodecRegistries &codecRegistries() {
+  static auto *registries = new CodecRegistries;
+  return *registries;
+}
+
+} // namespace
+
+PhCodecRegistryBase::PhCodecRegistryBase() {
+  auto &registries = codecRegistries();
+  const std::lock_guard lock(registries.mutex);
+  registries.all.push_back(this);
+}
+
+PhCodecRegistryBase::~PhCodecRegistryBase() {
+  auto &registries = codecRegistries();
+  const std::lock_guard lock(registries.mutex);
+  std::erase(registries.all, this);
+}
 
 PhCodecRegistry<PhImageCodecInterface> &PhImageCodecs() {
   static PhCodecRegistry<PhImageCodecInterface> registry("ImageCodecInterface");
@@ -95,9 +125,12 @@ std::vector<std::string> PhCodecExtensions(std::string_view interfaceName) {
 }
 
 void PhRefreshCodecs() {
-  PhImageCodecs().refresh();
-  Ph3dCodecs().refresh();
-  PhPointCloudCodecs().refresh();
-  PhVideoCodecs().refresh();
-  PhAudioCodecs().refresh();
+  std::vector<PhCodecRegistryBase *> all;
+  {
+    auto &registries = codecRegistries();
+    const std::lock_guard lock(registries.mutex);
+    all = registries.all;
+  }
+  for (PhCodecRegistryBase *registry : all)
+    registry->refresh();
 }

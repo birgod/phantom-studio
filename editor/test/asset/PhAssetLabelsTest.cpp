@@ -7,6 +7,7 @@
 #include <asset/PhAssetServer.hpp>
 #include <asset/PhAssetTypeDesc.hpp>
 #include <resource/PhResourceServer.hpp>
+#include <scene/3d/PhFileImporter3d.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/PhDropServer.hpp>
 
@@ -120,13 +121,21 @@ TEST_F(PhAssetLabelsTest, WrongSameStemAssetDoesNotHideImportableSource) {
   // A file is importable when something imports its kind, and what imports
   // .xml is a plugin that is not in every build. So the test brings an
   // importer of its own, unless the plugin is here with the real one.
+  class XmlImporter : public PhFileImporter3dInterface {
+  public:
+    const char *name() const override { return "test-xml"; }
+    const std::vector<std::string> &extensions() const override {
+      static const std::vector<std::string> extensions{"xml"};
+      return extensions;
+    }
+    std::unique_ptr<PhNode3d> import(const PhDropPayload &,
+                                     PhDropServer &) override {
+      return nullptr;
+    }
+  };
   const bool ownImporter = !drops->hasFileImporter3d("xml");
   if (ownImporter)
-    drops->registerFileImporter3d(
-        "xml",
-        [](const PhDropPayload &, PhDropServer &) -> std::unique_ptr<PhNode3d> {
-          return nullptr;
-        });
+    PhFileImporters3d().add(std::make_shared<XmlImporter>());
 
   model.setAssetServer(assets);
   model.setResourceServer(resources);
@@ -134,7 +143,7 @@ TEST_F(PhAssetLabelsTest, WrongSameStemAssetDoesNotHideImportableSource) {
   EXPECT_TRUE(model.hasPath(dir.filePath("mug.xml")));
 
   if (ownImporter)
-    drops->unregisterFileImporter3d("xml");
+    PhFileImporters3d().remove("test-xml");
   assets->unloadAsset(assetPath.string());
 }
 

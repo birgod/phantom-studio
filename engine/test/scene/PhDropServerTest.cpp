@@ -1,3 +1,4 @@
+#include "scene/3d/PhFileImporter3d.hpp"
 #include <PhEngine.hpp>
 #include <asset/PhAsset.hpp>
 #include <asset/PhAssetServer.hpp>
@@ -170,8 +171,22 @@ TEST(PhDropServerTest, GraphTargetIsDrivenByRegistration) {
   EXPECT_NE(outcome.graphNode, nullptr);
 }
 
-// A file-extension importer claims raw files for the 3D scene.
+// A file importer claims raw files for the 3D scene by their extension, in any
+// case.
 TEST(PhDropServerTest, FileImporterClaimsAnExtension) {
+  class MjcfImporter : public PhFileImporter3dInterface {
+  public:
+    const char *name() const override { return "test-mjcf"; }
+    const std::vector<std::string> &extensions() const override {
+      static const std::vector<std::string> extensions{"mjcf"};
+      return extensions;
+    }
+    std::unique_ptr<PhNode3d> import(const PhDropPayload &,
+                                     PhDropServer &) override {
+      return std::make_unique<PhNode3d>("imported");
+    }
+  };
+
   PhDropServer drops;
   drops.initialize();
 
@@ -179,16 +194,14 @@ TEST(PhDropServerTest, FileImporterClaimsAnExtension) {
   EXPECT_FALSE(drops.canAccept(PhDropTarget::Scene3d, payload));
   EXPECT_FALSE(drops.hasFileImporter3d("mjcf"));
 
-  drops.registerFileImporter3d(
-      "MJCF",
-      [](const PhDropPayload &, PhDropServer &) -> std::unique_ptr<PhNode3d> {
-        return std::make_unique<PhNode3d>("imported");
-      });
-  // Registration and lookup are both case-insensitive.
-  EXPECT_TRUE(drops.hasFileImporter3d("mjcf"));
+  PhFileImporters3d().add(std::make_shared<MjcfImporter>());
+  EXPECT_TRUE(drops.hasFileImporter3d("MJCF"));
   EXPECT_TRUE(drops.canAccept(PhDropTarget::Scene3d, payload));
+  const auto imported = drops.importFile3d("/p/ROBOT.MJCF");
+  ASSERT_NE(imported, nullptr);
+  EXPECT_EQ(imported->getName(), "imported");
 
-  drops.unregisterFileImporter3d("mjcf");
+  PhFileImporters3d().remove("test-mjcf");
   EXPECT_FALSE(drops.hasFileImporter3d("mjcf"));
   EXPECT_FALSE(drops.canAccept(PhDropTarget::Scene3d, payload));
 }

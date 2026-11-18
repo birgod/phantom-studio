@@ -27,6 +27,7 @@
 #include "scene/2d/PhNode2d.hpp"
 #include "scene/2d/components/PhSpriteComponent2d.hpp"
 #include "scene/3d/PhComponent3d.hpp"
+#include "scene/3d/PhFileImporter3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3dArchive.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
@@ -68,21 +69,12 @@ std::string extensionOf(const std::string &path) {
   return ext;
 }
 
-std::string lowered(const std::string &text) {
-  std::string out = text;
-  std::ranges::transform(out, out.begin(),
-                         [](unsigned char c) { return std::tolower(c); });
-  return out;
-}
-
 } // namespace
 
 struct PhDropServer::Impl {
   PhTypeHandlerRegistry<Node3dFactory> factories3d;
   PhTypeHandlerRegistry<LayerFactory> factories2d;
   PhTypeHandlerRegistry<GraphNodeFactory> factoriesGraph;
-  // Keyed by file extension, not by type: resolved directly, no chain walk.
-  std::unordered_map<std::string, Node3dFactory> fileImporters3d;
 };
 
 PhDropOutcome::PhDropOutcome() = default;
@@ -99,7 +91,6 @@ void PhDropServer::finalize() {
   _impl->factories3d.clear();
   _impl->factories2d.clear();
   _impl->factoriesGraph.clear();
-  _impl->fileImporters3d.clear();
 }
 
 PhAssetServer *PhDropServer::assetServer() const {
@@ -125,27 +116,18 @@ void PhDropServer::registerGraph(const std::string &typeName,
   _impl->factoriesGraph.bind(typeName, std::move(factory));
 }
 
-void PhDropServer::registerFileImporter3d(const std::string &extension,
-                                          Node3dFactory importer) {
-  _impl->fileImporters3d[lowered(extension)] = std::move(importer);
-}
-
-void PhDropServer::unregisterFileImporter3d(const std::string &extension) {
-  _impl->fileImporters3d.erase(lowered(extension));
-}
-
 bool PhDropServer::hasFileImporter3d(const std::string &extension) const {
-  return _impl->fileImporters3d.contains(lowered(extension));
+  return PhFileImporter3dForExtension(extension) != nullptr;
 }
 
 std::unique_ptr<PhNode3d>
 PhDropServer::importFile3d(const std::string &filePath) {
-  const auto it = _impl->fileImporters3d.find(extensionOf(filePath));
-  if (it == _impl->fileImporters3d.end())
+  auto *importer = PhFileImporter3dForExtension(extensionOf(filePath));
+  if (!importer)
     return nullptr;
   PhDropPayload payload;
   payload.sourcePath = filePath;
-  return it->second(payload, *this);
+  return importer->import(payload, *this);
 }
 
 std::shared_ptr<PhResource>
@@ -422,23 +404,23 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
     return outcome;
   }
 
-  // Plugin-registered whole-file importers (e.g. MuJoCo MJCF) take precedence
-  // over built-in container handling. This handles both a raw file drop and an
-  // imported .asset whose backing source file has a registered importer.
+  // Whole-file importers (a MuJoCo MJCF) take precedence over built-in
+  // container handling: a raw file drop, and an imported .asset whose source
+  // file one of them takes.
   {
     std::string importPath = payload.path;
     if (auto *as = assetServer()) {
       if (const PhAsset *asset = as->getByPath(payload.path);
-          asset && !_impl->fileImporters3d.contains(extensionOf(importPath)))
+          asset && !hasFileImporter3d(extensionOf(importPath)))
         importPath = PhAssetServer::resolveSource(*asset);
     }
-    if (auto it = _impl->fileImporters3d.find(extensionOf(importPath));
-        it != _impl->fileImporters3d.end()) {
+    if (auto *importer =
+            PhFileImporter3dForExtension(extensionOf(importPath))) {
       // Keep `path` on the asset so the importer can reach its published
       // subresources; the file it reads travels separately.
       PhDropPayload p = payload;
       p.sourcePath = importPath;
-      outcome.node3d = it->second(p, *this);
+      outcome.node3d = importer->import(p, *this);
       return outcome;
     }
   }
@@ -529,7 +511,5 @@ PH_REGISTRATION {
       .base_class<PhSubsystem>()
       .method("hasFileImporter3d", &PhDropServer::hasFileImporter3d)
       .params({"extension"})
-      .method("unregisterFileImporter3d",
-              &PhDropServer::unregisterFileImporter3d)
-      .params({"extension"});
+      .meta(PhMeta::ReadOnly, true);
 }

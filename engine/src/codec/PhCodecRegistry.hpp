@@ -1,5 +1,6 @@
 #pragma once
 
+#include <reflection/PhApi.hpp>
 #include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
@@ -37,13 +38,24 @@
 // This lives below the subsystem layer on purpose: PhImage and friends decode
 // without an initialized engine, so the accessors are process-wide like
 // PhTypeRegistry rather than PhSubsystem-owned.
-template <typename Codec> class PhCodecRegistry {
+// Every codec registry, whichever layer keeps it, is on one list while it
+// lives, so PhRefreshCodecs() empties them all before a plugin's code goes.
+class PH_API PhCodecRegistryBase {
+public:
+  PhCodecRegistryBase();
+  virtual ~PhCodecRegistryBase();
+  PhCodecRegistryBase(const PhCodecRegistryBase &) = delete;
+  PhCodecRegistryBase &operator=(const PhCodecRegistryBase &) = delete;
+
+  // Drop discovered codecs so the next lookup re-runs discovery. Automatic on
+  // type-count changes; explicit calls are for tests and plugin unloads.
+  virtual void refresh() = 0;
+};
+
+template <typename Codec> class PhCodecRegistry : public PhCodecRegistryBase {
 public:
   explicit PhCodecRegistry(std::string baseTypeName)
       : _baseTypeName(std::move(baseTypeName)) {}
-
-  PhCodecRegistry(const PhCodecRegistry &) = delete;
-  PhCodecRegistry &operator=(const PhCodecRegistry &) = delete;
 
   // Runtime-configured codec; takes precedence over reflected ones, most
   // recently added first.
@@ -61,9 +73,7 @@ public:
     });
   }
 
-  // Drop discovered codecs so the next lookup re-runs discovery. Automatic on
-  // type-count changes; explicit calls are for tests.
-  void refresh() {
+  void refresh() override {
     std::unique_lock lock(_mutex);
     _discovered.clear();
     _discoveredTypeCount = 0;

@@ -2039,8 +2039,7 @@ type Resource.ZoomSweepCalibratorResource : BoardCalibratorResource
   property viewCount: int [readonly] [transient]
   property views: List<ZoomStopView>
 type Scene.DropServer : Subsystem
-  method hasFileImporter3d(extension: string) -> bool
-  method unregisterFileImporter3d(extension: string) -> void
+  method hasFileImporter3d(extension: string) -> bool [reads]
 type Scene.LaunchSettings : Settings
   constructor()
   property scenes: List<string>
@@ -2532,6 +2531,7 @@ type Scene3d.ExpressionsComponent3d : Component3d
   property status: Diagnostic [readonly] [transient]
   property targets: Map<string, string>
   property weight: double
+type Scene3d.FileImporter3dInterface [abstract]
 type Scene3d.FootPlacementComponent3d : Component3d
   constructor()
   property alignFeet: bool

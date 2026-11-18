@@ -131,3 +131,21 @@ TEST(PhCodecRegistryTest, BuiltIn3dCodecsAreDiscovered) {
         << "no 3D codec for ." << ext;
   }
 }
+
+// Before a plugin's code goes every codec registry is emptied, whichever layer
+// keeps it (the scene's file importers are not in codec/): a registry is on
+// the list from its construction, and off it at its destruction.
+TEST(PhCodecRegistryTest, EveryRegistryIsRefreshedBeforeAPluginGoes) {
+  struct Counting : PhCodecRegistryBase {
+    int refreshed = 0;
+    void refresh() override { ++refreshed; }
+  };
+  Counting kept;
+  {
+    Counting gone;
+    PhRefreshCodecs();
+    EXPECT_EQ(gone.refreshed, 1);
+  }
+  PhRefreshCodecs();
+  EXPECT_EQ(kept.refreshed, 2);
+}

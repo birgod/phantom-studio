@@ -134,18 +134,7 @@ public:
   void register2d(const std::string &typeName, LayerFactory factory);
   void registerGraph(const std::string &typeName, GraphNodeFactory factory);
 
-  // Register a 3D importer keyed by a lowercase file extension (no dot, e.g.
-  // "xml", "mjcf"). Plugins use this to turn a whole file into a scene subtree
-  // (e.g. a MuJoCo MJCF -> nodes with physics + mesh components). The importer
-  // reads payload.sourcePath for the file and keeps payload.path to resolve the
-  // owning asset. Takes precedence over the built-in container handling.
-  //
-  // This is the drop-time counterpart of PhAssetImporter, which turns a file
-  // into assets at import time; a format may want either, or both.
-  void registerFileImporter3d(const std::string &extension,
-                              Node3dFactory importer);
-  void unregisterFileImporter3d(const std::string &extension);
-  // True if a plugin registered a 3D importer for this file extension
+  // Whether a file importer (PhFileImporter3dInterface) takes this extension
   // (case-insensitive, no dot). Lets the editor treat such files as importable.
   bool hasFileImporter3d(const std::string &extension) const;
   // Run that importer on a bare file, with no asset behind it: the subtree

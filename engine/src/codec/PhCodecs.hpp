@@ -50,7 +50,8 @@ PH_API bool PhEncodeAudio(const PhAudioEncodeInput &in,
 PH_API std::vector<std::string>
 PhCodecExtensions(std::string_view interfaceName);
 
-// Drop every discovered codec, in all domains, so the next lookup rediscovers.
+// Drop every discovered codec, in every registry of any layer (the scene's
+// file importers too), so the next lookup rediscovers.
 // Called before a plugin module is unmapped: a discovered codec is an instance
 // of a class that lives in that module, so it cannot outlive it -- not even
 // until the registries are destroyed at exit.
