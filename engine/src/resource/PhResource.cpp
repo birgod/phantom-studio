@@ -1,21 +1,31 @@
 #include "resource/PhResource.hpp"
 
+#include "PhEngine.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/PhResourceServer.hpp"
 #include "resource/PhResourceUses.hpp"
 
 #include <atomic>
+#include <condition_variable>
 #include <mutex>
+#include <thread>
 
 struct PhResource::Impl {
   std::atomic<size_t> size{0};
   std::atomic<uint64_t> version{0};
   std::atomic<bool> dirty{false};
-  std::atomic<ResourceState> state{ResourceState::Pending};
   mutable std::mutex lifecycleMutex;
-  bool loaded = false;
+  // Told whenever the status settles (Ready, Failed, Unloaded).
+  mutable std::condition_variable settled;
+  PhResourceStatus status = PhResourceStatus::Unloaded;
+  std::string loadError;
+  // The thread running onLoad: a load() from inside it returns, as the
+  // resource is as loaded as it is going to be there.
+  std::thread::id loadingThread;
   int enableCount = 0;
   // What this resource uses (a material's textures), online while it is.
   std::unique_ptr<PhResourceUses> uses;
+  PhSignal<PhResourceChangedEvent> changed;
 };
 
 PhResource::PhResource() : PhObject(), _impl(std::make_unique<Impl>()) {}
@@ -24,74 +34,126 @@ PhResource::PhResource(PhResource &&) noexcept = default;
 PhResource &PhResource::operator=(PhResource &&) noexcept = default;
 
 bool PhResource::isSelfEnabled() const { return false; }
-bool PhResource::needsMainThreadFinalize() const { return false; }
-void PhResource::finalizeOnMainThread() {}
 bool PhResource::loadSource(const std::string &) { return false; }
 
 void PhResource::load() {
-  bool callOnLoad = false;
   {
-    std::lock_guard lock(_impl->lifecycleMutex);
-    if (_impl->loaded)
-      return;
-    _impl->loaded = true;
-    callOnLoad = true;
+    std::unique_lock lock(_impl->lifecycleMutex);
+    for (;;) {
+      if (_impl->status == PhResourceStatus::Ready)
+        return;
+      if (_impl->status != PhResourceStatus::Loading)
+        break;
+      if (_impl->loadingThread == std::this_thread::get_id())
+        return;
+      _impl->settled.wait(lock);
+    }
+    _impl->status = PhResourceStatus::Loading;
+    _impl->loadError.clear();
+    _impl->loadingThread = std::this_thread::get_id();
   }
+  _impl->changed.notify({PhResourceStatus::Loading, getVersion()});
 
-  if (!callOnLoad)
-    return;
-
+  const auto settle = [this](PhResourceStatus status, std::string error) {
+    {
+      const std::lock_guard lock(_impl->lifecycleMutex);
+      _impl->status = status;
+      _impl->loadError = std::move(error);
+      _impl->loadingThread = {};
+    }
+    _impl->settled.notify_all();
+    _impl->changed.notify({status, getVersion()});
+  };
   try {
     onLoad();
+  } catch (const std::exception &e) {
+    settle(PhResourceStatus::Failed, e.what());
+    throw;
   } catch (...) {
-    std::lock_guard lock(_impl->lifecycleMutex);
-    _impl->loaded = false;
+    settle(PhResourceStatus::Failed, "the load failed");
     throw;
   }
+  settle(PhResourceStatus::Ready, {});
+}
+
+void PhResource::requestLoad() {
+  if (isLoaded())
+    return;
+  auto *server = PhEngine::getInstance().findSubsystem<PhResourceServer>();
+  if (server && !getId().empty() && server->getById(getId()).get() == this) {
+    server->loadInBackground(getId());
+    return;
+  }
+  try {
+    load();
+  } catch (...) {
+    // Failed, and says why: a request has no caller to throw to.
+  }
+}
+
+bool PhResource::waitLoaded(std::chrono::milliseconds timeout) const {
+  std::unique_lock lock(_impl->lifecycleMutex);
+  _impl->settled.wait_for(lock, timeout, [this] {
+    return _impl->status == PhResourceStatus::Ready ||
+           _impl->status == PhResourceStatus::Failed;
+  });
+  return _impl->status == PhResourceStatus::Ready;
 }
 
 void PhResource::unload() {
   while (isEnabled())
     disable();
 
-  bool callOnUnload = false;
   {
-    std::lock_guard lock(_impl->lifecycleMutex);
-    if (!_impl->loaded)
+    std::unique_lock lock(_impl->lifecycleMutex);
+    // Not from under a loading thread: what it builds would outlive this.
+    _impl->settled.wait(lock, [this] {
+      return _impl->status != PhResourceStatus::Loading ||
+             _impl->loadingThread == std::this_thread::get_id();
+    });
+    if (_impl->status != PhResourceStatus::Ready)
       return;
-    _impl->loaded = false;
-    callOnUnload = true;
+    _impl->status = PhResourceStatus::Unloaded;
   }
+  onUnload();
+  _impl->settled.notify_all();
+  _impl->changed.notify({PhResourceStatus::Unloaded, getVersion()});
+}
 
-  if (callOnUnload)
-    onUnload();
+PhResourceStatus PhResource::getStatus() const {
+  const std::lock_guard lock(_impl->lifecycleMutex);
+  return _impl->status;
 }
 
 bool PhResource::isLoaded() const {
-  std::lock_guard lock(_impl->lifecycleMutex);
-  return _impl->loaded;
+  return getStatus() == PhResourceStatus::Ready;
+}
+
+std::string PhResource::getLoadError() const {
+  const std::lock_guard lock(_impl->lifecycleMutex);
+  return _impl->loadError;
+}
+
+PhSignal<PhResourceChangedEvent> &PhResource::changed() {
+  return _impl->changed;
 }
 
 void PhResource::reload() {
-  {
-    std::lock_guard lock(_impl->lifecycleMutex);
-    if (!_impl->loaded)
-      return;
-  }
+  if (!isLoaded())
+    return;
   onReload();
   incrementVersion();
   markDirty();
+  _impl->changed.notify({PhResourceStatus::Ready, getVersion()});
 }
 
 void PhResource::edited() {
-  {
-    std::lock_guard lock(_impl->lifecycleMutex);
-    if (!_impl->loaded)
-      return;
-  }
+  if (!isLoaded())
+    return;
   onEdited();
   incrementVersion();
   markDirty();
+  _impl->changed.notify({PhResourceStatus::Ready, getVersion()});
 }
 
 void PhResource::enable() {
@@ -158,20 +220,6 @@ void PhResource::onEnable() {}
 
 void PhResource::onDisable() {}
 
-ResourceState PhResource::getState() const {
-  return _impl->state.load(std::memory_order_acquire);
-}
-
-void PhResource::setState(ResourceState state) {
-  _impl->state.store(state, std::memory_order_release);
-}
-
-bool PhResource::isReady() const { return getState() == ResourceState::Ready; }
-
-bool PhResource::hasFailed() const {
-  return getState() == ResourceState::Failed;
-}
-
 size_t PhResource::getSize() const {
   return _impl->size.load(std::memory_order_acquire);
 }
@@ -201,6 +249,19 @@ void PhResource::clearDirty() {
 }
 
 PH_REGISTRATION {
+  PhEnum<PhResourceStatus>("ResourceStatus")
+      .module("Resource")
+      .value("Unloaded", PhResourceStatus::Unloaded)
+      .value("Loading", PhResourceStatus::Loading)
+      .value("Ready", PhResourceStatus::Ready)
+      .value("Failed", PhResourceStatus::Failed);
+
+  PhType<PhResourceChangedEvent>("ResourceChangedEvent")
+      .module("Resource")
+      .constructor<>()
+      .property("status", &PhResourceChangedEvent::status)
+      .property("version", &PhResourceChangedEvent::version);
+
   PhType<PhResource>("Resource")
       .module("Resource")
       .constructor<>()
@@ -212,9 +273,9 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("dirty", &PhResource::isDirty)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("ready", &PhResource::isReady)
+      .readonly_property("status", &PhResource::getStatus)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("failed", &PhResource::hasFailed)
+      .readonly_property("loadError", &PhResource::getLoadError)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("loaded", &PhResource::isLoaded)
       .meta(PhMeta::EditorVisible, false)
@@ -222,7 +283,12 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("enableCount", &PhResource::getEnableCount)
       .meta(PhMeta::EditorVisible, false)
+      .signal("changed", &PhResource::changed)
       .method("load", &PhResource::load)
+      .method("requestLoad", &PhResource::requestLoad)
+      .meta(PhMeta::Description,
+            "Load on a loading thread and return at once; 'changed' tells "
+            "when it is Ready or Failed.")
       .method("loadSource", &PhResource::loadSource)
       .params({"path"})
       .method("unload", &PhResource::unload)
@@ -233,7 +299,6 @@ PH_REGISTRATION {
       .meta(PhMeta::AssetActionWhen, "sourceBacked")
       .method("enable", &PhResource::enable)
       .method("disable", &PhResource::disable)
-      .method("finalizeOnMainThread", &PhResource::finalizeOnMainThread)
       .method("markDirty", &PhResource::markDirty)
       .method("clearDirty", &PhResource::clearDirty);
 }

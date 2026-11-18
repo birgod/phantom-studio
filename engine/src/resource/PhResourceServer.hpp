@@ -5,10 +5,14 @@
 #include "reflection/PhApi.hpp"
 #include "resource/PhResource.hpp"
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
 #include <vector>
+
+// When createInternal loads what it made.
+enum class PhResourceLoad { Now, InBackground };
 
 class PH_API PhResourceServer : public PhSubsystem {
 private:
@@ -27,7 +31,7 @@ public:
   bool initialize() override;
   void finalize() override;
 
-  // Synchronous: loads CPU data now, returns a Ready resource
+  // Made, cached under `id` and loaded now (self-enabled ones brought online).
   template <typename T> std::shared_ptr<T> create(const std::string &id) {
     return std::static_pointer_cast<T>(
         createInternal(id, []() -> std::shared_ptr<PhResource> {
@@ -35,28 +39,22 @@ public:
         }));
   }
 
+  // The one already cached under `id`, or `factory`'s, cached and then loaded
+  // now or on a loading thread.
   std::shared_ptr<PhResource>
   createInternal(const std::string &id,
-                 std::function<std::shared_ptr<PhResource>()> factory);
+                 std::function<std::shared_ptr<PhResource>()> factory,
+                 PhResourceLoad when = PhResourceLoad::Now);
   std::shared_ptr<PhResource> create(const std::string &typeName,
                                      const std::string &id);
 
-  // Asynchronous: returns immediately (Pending/Loading), poll isReady()
-  template <typename T> std::shared_ptr<T> createAsync(const std::string &id) {
-    return std::static_pointer_cast<T>(
-        createAsyncInternal(id, []() -> std::shared_ptr<PhResource> {
-          return std::make_shared<T>();
-        }));
-  }
-
-  std::shared_ptr<PhResource>
-  createAsyncInternal(const std::string &id,
-                      std::function<std::shared_ptr<PhResource>()> factory);
-  std::shared_ptr<PhResource> createAsync(const std::string &typeName,
-                                          const std::string &id);
-
-  // Call once per frame on the main thread to finalize GPU/main-thread work
-  void processPendingLoads();
+  // PhResource::requestLoad: load the cached resource `id` on a loading thread
+  // (self-enabled ones brought online there too). Now, on this thread, when
+  // the server has not started.
+  void loadInBackground(const std::string &id);
+  // Until no load asked for is still to come or under way, at most `timeout`.
+  // True when none is.
+  bool waitForLoads(std::chrono::milliseconds timeout);
 
   // Re-read a resource from its source at the next safe point (the engine's
   // update). Thread-safe.
@@ -68,13 +66,6 @@ public:
 
   // What was queued -- reloads and edits -- on the calling thread.
   void processQueuedReloads();
-
-  // Runtime safe point for resource lifecycle work. Finalizes async resources
-  // that require the owner thread, then applies queued definition reloads.
-  void processRuntimeSafePoint();
-
-  // Block until all cached resources reach Ready or Failed state
-  void waitAll();
 
   void destroy(const std::string &id);
   void destroyAll();

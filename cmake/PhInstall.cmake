@@ -50,9 +50,9 @@ if(NOT PH_INSTALL_BIN_DIR)
 endif()
 
 # Link-time optimisation for what ships, for a build directory that makes
-# packages: the engine comes out 18% smaller and no slower
-# (polish/design-size.md). Off otherwise, since the engine then takes two
-# minutes to link. Only the installed binaries: tests link as before.
+# packages: the engine comes out 18% smaller and no slower. Off otherwise,
+# since the engine then takes two minutes to link. Only the installed
+# binaries: tests link as before.
 option(PH_LTO "Link-time optimisation for the binaries that are installed" OFF)
 
 function(ph_link_time_optimize TARGET_NAME)

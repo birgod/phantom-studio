@@ -1,12 +1,28 @@
 #pragma once
 
 #include "core/PhObject.hpp"
+#include "core/PhSignal.hpp"
 #include "reflection/PhApi.hpp"
 
+#include <chrono>
+#include <cstdint>
 #include <memory>
 #include <string>
 
-enum class ResourceState { Pending, Loading, Ready, Failed };
+// Whether the CPU-side data is there. One answer, from any thread.
+enum class PhResourceStatus {
+  Unloaded, // never loaded, or unloaded since
+  Loading,  // onLoad is running (here or on a loading thread)
+  Ready,    // loaded
+  Failed,   // onLoad threw; getLoadError says why. load() tries again
+};
+
+// The status moved, or the resource was rebuilt from its definition (a reload,
+// an edit): what a thumbnail, a panel or a script follows.
+struct PhResourceChangedEvent {
+  PhResourceStatus status = PhResourceStatus::Unloaded;
+  uint64_t version = 0;
+};
 
 // A resource has three nested residency layers:
 //
@@ -48,10 +64,21 @@ public:
   // Types that remember where they were loaded from override this.
   virtual void sourceMoved(const std::string &newPath) { (void)newPath; }
 
-  // Loaded layer: CPU data residency. Idempotent.
+  // Loaded layer: CPU data residency, on this thread. Idempotent; when a
+  // loading thread is already at it, waits for that instead of loading twice.
+  // Rethrows what onLoad threw (the status is then Failed).
   void load();
+  // The same on a loading thread of the resource server, returning at once
+  // (loaded here when there is no server). Needs an id the server knows.
+  void requestLoad();
+  // Until loaded or failed, at most `timeout`. True when loaded.
+  bool waitLoaded(std::chrono::milliseconds timeout) const;
   void unload();
-  bool isLoaded() const;
+  PhResourceStatus getStatus() const;
+  bool isLoaded() const; // Ready
+  // Why the last load failed; empty unless Failed.
+  std::string getLoadError() const;
+  PhSignal<PhResourceChangedEvent> &changed();
 
   // Refresh CPU residency in place (re-read the source), preserving
   // online/enable claims, then bump version and mark dirty so dependent GPU
@@ -75,16 +102,6 @@ public:
   // independent of any holder (e.g. render targets, capture streams). Default
   // false: online residency is driven by active holders.
   virtual bool isSelfEnabled() const;
-
-  // Override to defer GPU/main-thread work after a background load.
-  virtual bool needsMainThreadFinalize() const;
-  virtual void finalizeOnMainThread();
-
-  // Async readiness state.
-  ResourceState getState() const;
-  void setState(ResourceState state);
-  bool isReady() const;
-  bool hasFailed() const;
 
   // Resource metadata
   size_t getSize() const;

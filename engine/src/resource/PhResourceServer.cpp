@@ -28,9 +28,9 @@ struct PhResourceServer::Impl {
   std::mutex taskMutex;
   std::condition_variable_any taskCv;
 
-  // Resources that finished background load but need main-thread finalization
-  std::mutex pendingMutex;
-  std::vector<std::shared_ptr<PhResource>> pendingMainThread;
+  // Loads asked for and not yet over (queued or running), and its signal.
+  size_t loadsInFlight = 0;
+  std::condition_variable_any loadsDone;
 
   // Resource ids whose definition changed and await reload at a runtime safe
   // point.
@@ -111,8 +111,8 @@ void PhResourceServer::finalize() {
 }
 
 std::shared_ptr<PhResource> PhResourceServer::createInternal(
-    const std::string &id,
-    std::function<std::shared_ptr<PhResource>()> factory) {
+    const std::string &id, std::function<std::shared_ptr<PhResource>()> factory,
+    PhResourceLoad when) {
   {
     std::shared_lock lock(_impl->cacheMutex);
     auto it = _impl->cache.find(id);
@@ -151,13 +151,15 @@ std::shared_ptr<PhResource> PhResourceServer::createInternal(
     }
   }
 
-  // Load CPU data now; only self-enabled resources are brought online (holder-
-  // driven ones come online when an active holder claims them).
+  if (when == PhResourceLoad::InBackground) {
+    loadInBackground(id);
+    return resource;
+  }
+  // Only self-enabled resources are brought online (holder-driven ones come
+  // online when an active holder claims them).
   resource->load();
   if (resource->isSelfEnabled())
     resource->enable();
-  resource->setState(ResourceState::Ready);
-
   return resource;
 }
 
@@ -170,122 +172,41 @@ PhResourceServer::create(const std::string &typeName, const std::string &id) {
       id, [typeInfo]() { return createResourceInstance(*typeInfo); });
 }
 
-std::shared_ptr<PhResource> PhResourceServer::createAsyncInternal(
-    const std::string &id,
-    std::function<std::shared_ptr<PhResource>()> factory) {
-  {
-    std::shared_lock lock(_impl->cacheMutex);
-    auto it = _impl->cache.find(id);
-    if (it != _impl->cache.end())
-      return it->second;
-  }
-
-  std::shared_ptr<PhResource> resource;
-  {
-    std::lock_guard creationLock(_impl->creationMutex);
-    {
-      std::shared_lock lock(_impl->cacheMutex);
-      auto it = _impl->cache.find(id);
-      if (it != _impl->cache.end())
-        return it->second;
-    }
-
-    if (_impl->creatingIds.contains(id))
-      return nullptr;
-    _impl->creatingIds.insert(id);
-
-    try {
-      resource = factory();
-    } catch (...) {
-      _impl->creatingIds.erase(id);
-      throw;
-    }
-    _impl->creatingIds.erase(id);
-    if (!resource)
-      return nullptr;
-
-    resource->setId(id);
-    {
-      std::unique_lock lock(_impl->cacheMutex);
-      _impl->cache.emplace(id, resource);
-    }
-  }
-
-  // Decode CPU data on a worker thread. Self-enabled resources are also brought
-  // online here; holder-driven ones stay offline until an active holder claims
-  // them. GPU/main-thread finalize is deferred to processPendingLoads.
-  {
-    std::lock_guard lock(_impl->taskMutex);
-    _impl->taskQueue.push([this, resource]() {
-      resource->setState(ResourceState::Loading);
+void PhResourceServer::loadInBackground(const std::string &id) {
+  const auto bringUp = [this, id] {
+    if (auto resource = getById(id)) {
       try {
         resource->load();
-        if (resource->isSelfEnabled())
+        if (resource->isSelfEnabled() && !resource->isEnabled())
           resource->enable();
-        if (resource->needsMainThreadFinalize()) {
-          {
-            std::lock_guard plock(_impl->pendingMutex);
-            _impl->pendingMainThread.push_back(resource);
-          }
-          PhEngine::getInstance().wake();
-        } else {
-          resource->setState(ResourceState::Ready);
-        }
       } catch (...) {
-        resource->setState(ResourceState::Failed);
+        // Failed, and says why (PhResource::getLoadError).
       }
+    }
+  };
+  if (!_impl->initialized) {
+    bringUp();
+    return;
+  }
+  {
+    std::lock_guard lock(_impl->taskMutex);
+    ++_impl->loadsInFlight;
+    _impl->taskQueue.push([this, bringUp] {
+      bringUp();
+      {
+        std::lock_guard done(_impl->taskMutex);
+        --_impl->loadsInFlight;
+      }
+      _impl->loadsDone.notify_all();
     });
   }
   _impl->taskCv.notify_one();
-
-  return resource;
 }
 
-std::shared_ptr<PhResource>
-PhResourceServer::createAsync(const std::string &typeName,
-                              const std::string &id) {
-  PhTypeInfo *typeInfo = resourceTypeByName(typeName);
-  if (!typeInfo)
-    return nullptr;
-  return createAsyncInternal(
-      id, [typeInfo]() { return createResourceInstance(*typeInfo); });
-}
-
-void PhResourceServer::waitAll() {
-  while (true) {
-    processPendingLoads();
-    {
-      std::shared_lock lock(_impl->cacheMutex);
-      bool anyLoading = false;
-      for (const auto &[id, resource] : _impl->cache) {
-        const auto state = resource->getState();
-        if (state == ResourceState::Pending ||
-            state == ResourceState::Loading) {
-          anyLoading = true;
-          break;
-        }
-      }
-      if (!anyLoading)
-        return;
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
-  }
-}
-
-void PhResourceServer::processPendingLoads() {
-  std::vector<std::shared_ptr<PhResource>> pending;
-  {
-    std::lock_guard lock(_impl->pendingMutex);
-    pending.swap(_impl->pendingMainThread);
-  }
-  for (auto &resource : pending) {
-    try {
-      resource->finalizeOnMainThread();
-      resource->setState(ResourceState::Ready);
-    } catch (...) {
-      resource->setState(ResourceState::Failed);
-    }
-  }
+bool PhResourceServer::waitForLoads(std::chrono::milliseconds timeout) {
+  std::unique_lock lock(_impl->taskMutex);
+  return _impl->loadsDone.wait_for(
+      lock, timeout, [this] { return _impl->loadsInFlight == 0; });
 }
 
 void PhResourceServer::queueReload(const std::string &id) {
@@ -329,8 +250,7 @@ void PhResourceServer::processQueuedReloads() {
     auto resource = getById(id);
     if (!resource)
       continue;
-    const auto state = resource->getState();
-    if (state == ResourceState::Pending || state == ResourceState::Loading) {
+    if (resource->getStatus() == PhResourceStatus::Loading) {
       deferred.emplace(id, reread);
       continue;
     }
@@ -344,11 +264,6 @@ void PhResourceServer::processQueuedReloads() {
     for (const auto &[id, reread] : deferred)
       _impl->pendingReloads[id] = _impl->pendingReloads[id] || reread;
   }
-}
-
-void PhResourceServer::processRuntimeSafePoint() {
-  processPendingLoads();
-  processQueuedReloads();
 }
 
 void PhResourceServer::destroy(const std::string &id) {
@@ -410,11 +325,6 @@ PH_REGISTRATION {
                   const std::string &, const std::string &)>(
                   &PhResourceServer::create))
       .params({"typeName", "id"})
-      .method("createAsync",
-              static_cast<std::shared_ptr<PhResource> (PhResourceServer::*)(
-                  const std::string &, const std::string &)>(
-                  &PhResourceServer::createAsync))
-      .params({"typeName", "id"})
       .method("initialize", &PhResourceServer::initialize)
       .method("finalize", &PhResourceServer::finalize)
       .method("isCreated", &PhResourceServer::isCreated)
@@ -426,16 +336,9 @@ PH_REGISTRATION {
       .params({"id"})
       .method("getCreatedIds", &PhResourceServer::getCreatedIds)
       .method("getCacheSize", &PhResourceServer::getCacheSize)
-      .method("processPendingLoads", &PhResourceServer::processPendingLoads)
-      .meta(PhMeta::Internal, true)
       .method("queueReload",
               static_cast<void (PhResourceServer::*)(const std::string &)>(
                   &PhResourceServer::queueReload))
       .method("processQueuedReloads", &PhResourceServer::processQueuedReloads)
-      .meta(PhMeta::Internal, true)
-      .method("processRuntimeSafePoint",
-              &PhResourceServer::processRuntimeSafePoint)
-      .meta(PhMeta::Internal, true)
-      .method("waitAll", &PhResourceServer::waitAll)
       .meta(PhMeta::Internal, true);
 }

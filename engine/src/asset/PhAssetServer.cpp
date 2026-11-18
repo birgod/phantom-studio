@@ -774,9 +774,10 @@ void PhAssetServer::preloadAll() {
     if (rs->isCreated(id))
       continue;
     const std::string source = resolveSource(*asset);
-    trackResource(*asset, rs->createAsyncInternal(id, [ti, source]() {
-      return makeResource(ti, source);
-    }));
+    trackResource(*asset,
+                  rs->createInternal(
+                      id, [ti, source]() { return makeResource(ti, source); },
+                      PhResourceLoad::InBackground));
   }
 }
 
@@ -976,7 +977,7 @@ PhAssetServer::pendingSave(const std::string &canonicalPath) {
   }
   const auto resource = baseline.resource.lock();
   // Still being read in the background: nothing has been done to it yet.
-  if (!resource || resource->getState() == ResourceState::Loading)
+  if (!resource || resource->getStatus() == PhResourceStatus::Loading)
     return pending;
 
   if (!baseline.state)
@@ -1055,7 +1056,7 @@ uint64_t PhAssetServer::revisionsOf(const std::string &canonicalPath) {
       return 0;
     resource = it->second.resource.lock();
   }
-  if (!resource || resource->getState() == ResourceState::Loading)
+  if (!resource || resource->getStatus() == PhResourceStatus::Loading)
     return 0;
   uint64_t folded = 1469598103934665603ull;
   const auto fold = [&folded](uint64_t value) {

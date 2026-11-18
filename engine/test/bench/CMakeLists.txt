@@ -5,3 +5,11 @@ set_target_properties(PhEngineBench PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
+
+# What loading a resource costs, and on which thread; run by hand.
+add_executable(PhResourceProbe ${CMAKE_CURRENT_SOURCE_DIR}/PhResourceProbe.cpp)
+target_link_libraries(PhResourceProbe PRIVATE PhEngine)
+set_target_properties(PhResourceProbe PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)

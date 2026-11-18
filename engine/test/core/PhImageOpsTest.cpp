@@ -196,8 +196,8 @@ PhImage resize(const PhImage &src, int width, int height, bool bilinear) {
   return dst;
 }
 
-// Times the reciprocal since the SIMD kernel (polish/design-simd.md): that
-// was the one change made to what blend gives.
+// Times the reciprocal, as the SIMD kernel does: the one place its blend
+// differs from a division.
 float unit(uint8_t v) { return static_cast<float>(v) * (1.0f / 255.0f); }
 uint8_t byte(float v) {
   return static_cast<uint8_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f);

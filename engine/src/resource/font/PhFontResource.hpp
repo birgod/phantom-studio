@@ -11,8 +11,6 @@
 // resolved through PhFontSystem.
 class PH_API PhFontResource : public PhResource {
 public:
-  bool needsMainThreadFinalize() const override { return false; }
-
   const PhFontFace &face() const { return _face; }
   bool isFaceReady() const { return _face.isReady(); }
 

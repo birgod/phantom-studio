@@ -30,7 +30,10 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
+#include <stdexcept>
 #include <thread>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -238,26 +241,6 @@ protected:
   }
 };
 
-class MainThreadResource : public PhResource {
-public:
-  std::atomic<bool> bgLoadCalled{false};
-  std::atomic<bool> mainFinalizeCalled{false};
-
-  bool isSelfEnabled() const override { return true; }
-
-protected:
-  void onEnable() override {
-    bgLoadCalled.store(true, std::memory_order_release);
-  }
-
-public:
-  bool needsMainThreadFinalize() const override { return true; }
-
-  void finalizeOnMainThread() override {
-    mainFinalizeCalled.store(true, std::memory_order_release);
-  }
-};
-
 class SlowReloadResource : public PhResource {
 public:
   std::atomic<bool> loadStarted{false};
@@ -278,10 +261,15 @@ protected:
 
 static void waitUntilReady(const std::shared_ptr<PhResource> &r,
                            int timeoutMs = 2000) {
-  const auto deadline =
-      std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
-  while (!r->isReady() && std::chrono::steady_clock::now() < deadline)
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  r->waitLoaded(std::chrono::milliseconds(timeoutMs));
+}
+
+// Made and cached now, loaded on a loading thread.
+template <typename T>
+std::shared_ptr<T> createInBackground(PhResourceServer &server,
+                                      const std::string &id) {
+  return std::static_pointer_cast<T>(server.createInternal(
+      id, [] { return std::make_shared<T>(); }, PhResourceLoad::InBackground));
 }
 
 // ============================================================================
@@ -875,7 +863,7 @@ TEST(PhResourceServerTest, CreateAndCache) {
   ASSERT_NE(r1, nullptr);
   // Holder-driven resources are cached alive and Ready, but stay offline until
   // an active holder claims them (no auto-enable).
-  EXPECT_TRUE(r1->isReady());
+  EXPECT_TRUE(r1->isLoaded());
   EXPECT_EQ(r1->enableCallCount, 0);
 
   // Same ID returns the same instance
@@ -945,8 +933,8 @@ TEST(PhResourceServerTest, SyncCreateSetsReadyState) {
 
   auto r = server.create<TestResource>("sync-state-id");
   ASSERT_NE(r, nullptr);
-  EXPECT_TRUE(r->isReady());
-  EXPECT_EQ(r->getState(), ResourceState::Ready);
+  EXPECT_TRUE(r->isLoaded());
+  EXPECT_EQ(r->getStatus(), PhResourceStatus::Ready);
 
   server.finalize();
 }
@@ -960,7 +948,7 @@ TEST(PhResourceServerTest, CreateByTypeNameConstructsReflectedResource) {
   auto text = std::dynamic_pointer_cast<PhTextResource>(resource);
   ASSERT_TRUE(text);
   EXPECT_EQ(text->getId(), "typed-text");
-  EXPECT_TRUE(text->isReady());
+  EXPECT_TRUE(text->isLoaded());
   EXPECT_TRUE(text->isLoaded());
   EXPECT_EQ(server.getById("typed-text"), text);
 
@@ -974,15 +962,16 @@ TEST(PhResourceServerTest, CreateAsyncByTypeNameEventuallyCreatesResource) {
   PhResourceServer server;
   server.initialize();
 
-  auto resource = server.createAsync("TextResource", "typed-text-async");
+  auto resource =
+      createInBackground<PhTextResource>(server, "typed-text-async");
   ASSERT_TRUE(resource);
 
-  server.waitAll();
+  ASSERT_TRUE(server.waitForLoads(std::chrono::seconds(5)));
 
   auto text = std::dynamic_pointer_cast<PhTextResource>(
       server.getById("typed-text-async"));
   ASSERT_TRUE(text);
-  EXPECT_TRUE(text->isReady());
+  EXPECT_TRUE(text->isLoaded());
 
   server.finalize();
 }
@@ -995,19 +984,21 @@ TEST(PhResourceServerTest, FactoryCanResolveAndCreateResources) {
   std::shared_ptr<PhResource> nested;
   std::shared_ptr<PhResource> owner;
 
-  EXPECT_NO_THROW(owner = server.createAsyncInternal(
-                      "owner", [&]() -> std::shared_ptr<PhResource> {
+  EXPECT_NO_THROW(owner = server.createInternal(
+                      "owner",
+                      [&]() -> std::shared_ptr<PhResource> {
                         EXPECT_EQ(server.getById("dependency"), dependency);
                         nested = server.create<TestResource>("nested");
                         return std::make_shared<TestResource>();
-                      }));
+                      },
+                      PhResourceLoad::InBackground));
 
   ASSERT_NE(owner, nullptr);
   EXPECT_EQ(server.getById("owner"), owner);
   EXPECT_EQ(server.getById("nested"), nested);
 
-  server.waitAll();
-  EXPECT_TRUE(owner->isReady());
+  ASSERT_TRUE(server.waitForLoads(std::chrono::seconds(5)));
+  EXPECT_TRUE(owner->isLoaded());
   server.finalize();
 }
 
@@ -1019,12 +1010,13 @@ TEST(PhResourceServerTest, AsyncCreateEventuallyReady) {
   PhResourceServer server;
   server.initialize();
 
-  auto r = server.createAsync<SlowResource>("async-id-1");
+  auto r = createInBackground<SlowResource>(server, "async-id-1");
   ASSERT_NE(r, nullptr);
 
-  waitUntilReady(r);
+  // The whole of it, bringing it online included (Ready is only the data).
+  ASSERT_TRUE(server.waitForLoads(std::chrono::seconds(5)));
 
-  EXPECT_TRUE(r->isReady());
+  EXPECT_TRUE(r->isLoaded());
   EXPECT_TRUE(r->loadCalled.load());
 
   server.finalize();
@@ -1123,29 +1115,14 @@ TEST(PhResourceServerTest, ReloadRequestForUnknownIdIsIgnored) {
   server.finalize();
 }
 
-TEST(PhResourceServerTest, RuntimeSafePointFinalizesLoadsAndAppliesReloads) {
+TEST(PhResourceServerTest, AQueuedReloadIsAppliedWhereItIsAskedFor) {
   PhResourceServer server;
   server.initialize();
 
   auto reloadable = server.create<TestResource>("safe-point-reload");
   ASSERT_NE(reloadable, nullptr);
-  auto finalizing =
-      server.createAsync<MainThreadResource>("safe-point-finalize");
-  ASSERT_NE(finalizing, nullptr);
-
-  const auto deadline =
-      std::chrono::steady_clock::now() + std::chrono::seconds(2);
-  while (!finalizing->bgLoadCalled.load() &&
-         std::chrono::steady_clock::now() < deadline)
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  ASSERT_TRUE(finalizing->bgLoadCalled.load());
-  ASSERT_FALSE(finalizing->isReady());
-
   server.queueReload("safe-point-reload");
-  server.processRuntimeSafePoint();
-
-  EXPECT_TRUE(finalizing->mainFinalizeCalled.load());
-  EXPECT_TRUE(finalizing->isReady());
+  server.processQueuedReloads();
   EXPECT_EQ(reloadable->unloadCallCount, 1);
   EXPECT_EQ(reloadable->loadCallCount, 2);
 
@@ -1156,10 +1133,11 @@ TEST(PhResourceServerTest, ReloadRequestWaitsForPendingAsyncLoad) {
   PhResourceServer server;
   server.initialize();
 
-  auto resource = std::static_pointer_cast<SlowReloadResource>(
-      server.createAsyncInternal("pending-reload", []() {
-        return std::make_shared<SlowReloadResource>();
-      }));
+  auto resource =
+      std::static_pointer_cast<SlowReloadResource>(server.createInternal(
+          "pending-reload",
+          []() { return std::make_shared<SlowReloadResource>(); },
+          PhResourceLoad::InBackground));
   ASSERT_NE(resource, nullptr);
 
   const auto deadline =
@@ -1173,8 +1151,8 @@ TEST(PhResourceServerTest, ReloadRequestWaitsForPendingAsyncLoad) {
   server.processQueuedReloads();
   EXPECT_EQ(resource->reloadCallCount.load(), 0);
 
-  server.waitAll();
-  EXPECT_TRUE(resource->isReady());
+  ASSERT_TRUE(server.waitForLoads(std::chrono::seconds(5)));
+  EXPECT_TRUE(resource->isLoaded());
   server.processQueuedReloads();
   EXPECT_EQ(resource->reloadCallCount.load(), 1);
 
@@ -1185,83 +1163,129 @@ TEST(PhResourceServerTest, AsyncCreateSameIdReturnsSameInstance) {
   PhResourceServer server;
   server.initialize();
 
-  auto r1 = server.createAsync<SlowResource>("async-id-2");
-  auto r2 = server.createAsync<SlowResource>("async-id-2");
+  auto r1 = createInBackground<SlowResource>(server, "async-id-2");
+  auto r2 = createInBackground<SlowResource>(server, "async-id-2");
   EXPECT_EQ(r1.get(), r2.get());
 
   waitUntilReady(r1);
-  EXPECT_TRUE(r1->isReady());
+  EXPECT_TRUE(r1->isLoaded());
 
   server.finalize();
 }
 
-TEST(PhResourceServerTest, AsyncCreateWithMainThreadFinalize) {
+TEST(PhResourceServerTest, WaitForLoadsBlocksUntilEveryLoadIsOver) {
   PhResourceServer server;
   server.initialize();
 
-  auto r = server.createAsync<MainThreadResource>("async-id-3");
-  ASSERT_NE(r, nullptr);
+  createInBackground<SlowResource>(server, "wait-id-1");
+  createInBackground<SlowResource>(server, "wait-id-2");
+  createInBackground<SlowResource>(server, "wait-id-3");
 
-  // Wait for background load
-  const auto deadline =
-      std::chrono::steady_clock::now() + std::chrono::seconds(2);
-  while (!r->bgLoadCalled.load() && std::chrono::steady_clock::now() < deadline)
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
-
-  EXPECT_TRUE(r->bgLoadCalled.load());
-  // Not Ready yet — needs main-thread finalization
-  EXPECT_FALSE(r->isReady());
-
-  server.processPendingLoads();
-
-  EXPECT_TRUE(r->mainFinalizeCalled.load());
-  EXPECT_TRUE(r->isReady());
-
-  server.finalize();
-}
-
-TEST(PhResourceServerTest, WaitAllBlocksUntilReady) {
-  PhResourceServer server;
-  server.initialize();
-
-  server.createAsync<SlowResource>("wait-id-1");
-  server.createAsync<SlowResource>("wait-id-2");
-  server.createAsync<SlowResource>("wait-id-3");
-
-  server.waitAll();
+  ASSERT_TRUE(server.waitForLoads(std::chrono::seconds(5)));
 
   for (const auto &id : server.getCreatedIds())
-    EXPECT_TRUE(server.getById(id)->isReady()) << id << " not ready";
+    EXPECT_TRUE(server.getById(id)->isLoaded()) << id << " not ready";
 
   server.finalize();
 }
 
-TEST(PhResourceServerTest, WaitAllWithMainThreadFinalize) {
+namespace {
+
+// Fails its first load, then loads.
+class FlakyResource : public PhResource {
+public:
+  int attempts = 0;
+
+protected:
+  void onLoad() override {
+    if (++attempts == 1)
+      throw std::runtime_error("the file is not there yet");
+  }
+};
+
+// Loads itself again from inside its own load, as a type's helper can.
+class ReentrantResource : public PhResource {
+protected:
+  void onLoad() override { load(); }
+};
+
+} // namespace
+
+// A load asked for comes on a loading thread and is told: Loading, then Ready.
+TEST(PhResourceServerTest, ARequestedLoadIsToldWhenItIsReady) {
   PhResourceServer server;
   server.initialize();
-
-  auto r = server.createAsync<MainThreadResource>("wait-main-id");
-
-  // waitAll processes pending main-thread finalizations internally
-  server.waitAll();
-
-  EXPECT_TRUE(r->isReady());
-  EXPECT_TRUE(r->mainFinalizeCalled.load());
-
+  auto resource = server.createInternal(
+      "requested", [] { return std::make_shared<SlowReloadResource>(); },
+      PhResourceLoad::InBackground);
+  std::mutex heardMutex;
+  std::vector<PhResourceStatus> heard;
+  const uint64_t listening =
+      resource->changed().connect([&](const PhResourceChangedEvent &event) {
+        const std::lock_guard lock(heardMutex);
+        heard.push_back(event.status);
+      });
+  EXPECT_TRUE(resource->waitLoaded(std::chrono::seconds(5)));
+  EXPECT_EQ(resource->getStatus(), PhResourceStatus::Ready);
+  resource->changed().disconnect(listening);
+  {
+    const std::lock_guard lock(heardMutex);
+    ASSERT_FALSE(heard.empty());
+    EXPECT_EQ(heard.back(), PhResourceStatus::Ready);
+  }
   server.finalize();
+}
+
+// A load on this thread while a loading thread is at it waits for that one:
+// the resource is read once.
+TEST(PhResourceServerTest, ALoadMeetingOneUnderWayWaitsForIt) {
+  PhResourceServer server;
+  server.initialize();
+  auto resource =
+      std::static_pointer_cast<SlowReloadResource>(server.createInternal(
+          "met", [] { return std::make_shared<SlowReloadResource>(); },
+          PhResourceLoad::InBackground));
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (!resource->loadStarted.load() &&
+         std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  ASSERT_TRUE(resource->loadStarted.load());
+  resource->load();
+  EXPECT_TRUE(resource->isLoaded());
+  EXPECT_EQ(resource->loadCallCount.load(), 1);
+  server.finalize();
+}
+
+// A load that threw says why and is tried again by the next load.
+TEST(PhResourceTest, AFailedLoadSaysWhyAndIsTriedAgain) {
+  FlakyResource resource;
+  EXPECT_THROW(resource.load(), std::runtime_error);
+  EXPECT_EQ(resource.getStatus(), PhResourceStatus::Failed);
+  EXPECT_EQ(resource.getLoadError(), "the file is not there yet");
+  resource.load();
+  EXPECT_EQ(resource.getStatus(), PhResourceStatus::Ready);
+  EXPECT_TRUE(resource.getLoadError().empty());
+}
+
+// A load from inside the load returns instead of waiting for itself.
+TEST(PhResourceTest, ALoadFromInsideTheLoadReturns) {
+  ReentrantResource resource;
+  resource.load();
+  EXPECT_TRUE(resource.isLoaded());
 }
 
 TEST(PhResourceServerTest, AsyncThenSyncReturnsSameReadyInstance) {
   PhResourceServer server;
   server.initialize();
 
-  auto r1 = server.createAsync<SlowResource>("async-sync-id");
+  auto r1 = createInBackground<SlowResource>(server, "async-sync-id");
   waitUntilReady(r1);
 
   // Sync create after async has finished should return the same cached instance
   auto r2 = server.create<SlowResource>("async-sync-id");
   EXPECT_EQ(r1.get(), r2.get());
-  EXPECT_TRUE(r2->isReady());
+  EXPECT_TRUE(r2->isLoaded());
 
   server.finalize();
 }

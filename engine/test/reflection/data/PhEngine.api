@@ -1725,20 +1725,25 @@ type Resource.Resource : Object
   method clearDirty() -> void
   method disable() -> void
   method enable() -> void
-  method finalizeOnMainThread() -> void
   method load() -> void
   method loadSource(path: string) -> bool
   method markDirty() -> void
   method reload() -> void
+  method requestLoad() -> void
   method unload() -> void
   property dirty: bool [readonly]
   property enableCount: int [readonly]
   property enabled: bool [readonly]
-  property failed: bool [readonly]
+  property loadError: string [readonly]
   property loaded: bool [readonly]
-  property ready: bool [readonly]
   property size: unsigned long [transient]
+  property status: ResourceStatus [readonly]
   property version: unsigned long [readonly]
+  signal changed(ResourceChangedEvent)
+type Resource.ResourceChangedEvent
+  constructor()
+  property status: ResourceStatus
+  property version: unsigned long
 type Resource.ResourceContainer : Resource
   constructor()
   method getResourceCount() -> unsigned long
@@ -1751,7 +1756,6 @@ type Resource.ResourceEntry
 type Resource.ResourceServer : Subsystem
   constructor()
   method create(typeName: string, id: string) -> Resource
-  method createAsync(typeName: string, id: string) -> Resource
   method destroy(arg0: string) -> void [internal]
   method destroyAll() -> void [internal]
   method finalize() -> void
@@ -1760,11 +1764,8 @@ type Resource.ResourceServer : Subsystem
   method getCreatedIds() -> List<string>
   method initialize() -> bool
   method isCreated(arg0: string) -> bool
-  method processPendingLoads() -> void [internal]
   method processQueuedReloads() -> void [internal]
-  method processRuntimeSafePoint() -> void [internal]
   method queueReload(arg0: string) -> void
-  method waitAll() -> void [internal]
 type Resource.RfidReaderResource : DeviceResource [abstract]
 type Resource.ScanSurfaceResource : PrimitiveMesh3dResource
   constructor()
@@ -4407,6 +4408,7 @@ enum ProjectorShadingMode: Light=0 Decal=1
 enum RenderTextureFormat: RGBA8=0 RGBA16F=1 RGBA32F=2
 enum Renderer2dBlendMode: Normal=0 Additive=1 Multiply=2
 enum ResizeFilter: Nearest=0 Bilinear=1
+enum ResourceStatus: Unloaded=0 Loading=1 Ready=2 Failed=3
 enum RetargetFit: Turns=0 Points=1
 enum RetargetHipsHeight: Held=0 PoseUnder=1
 enum RetargetLowerBody: Auto=0 Follow=1 Ignore=2

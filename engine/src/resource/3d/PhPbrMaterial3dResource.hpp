@@ -12,7 +12,7 @@ class PhTextureResource;
 
 // Physically-based material following OpenPBR, in both the shading model and
 // the parameter names: `base_metalness` is `baseMetalness`, `specular_ior` is
-// `specularIor`. The engine spells members in camelCase (see AGENTS.md), so the
+// `specularIor`. The engine spells members in camelCase, so the
 // specification's snake_case names transliterate rather than appear verbatim,
 // but the vocabulary and the meaning are OpenPBR's.
 //
