@@ -83,6 +83,17 @@ void PhResource::reload() {
   markDirty();
 }
 
+void PhResource::edited() {
+  {
+    std::lock_guard lock(_impl->lifecycleMutex);
+    if (!_impl->loaded)
+      return;
+  }
+  onEdited();
+  incrementVersion();
+  markDirty();
+}
+
 void PhResource::enable() {
   load();
 

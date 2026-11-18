@@ -49,6 +49,7 @@ public:
 protected:
   void onLoad() override;
   void onReload() override;
+  void onEdited() override;
   void onEnable() override;
   void onDisable() override;
   void onUnload() override;

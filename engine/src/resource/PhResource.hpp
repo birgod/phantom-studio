@@ -53,11 +53,16 @@ public:
   void unload();
   bool isLoaded() const;
 
-  // Refresh CPU residency in place, preserving online/enable claims, then bump
-  // version and mark dirty so dependent GPU handles re-prepare lazily. A scene
-  // runtime calls this at its safe point (mutually excluded with render) so a
-  // reload is never observed torn. No-op when not loaded.
+  // Refresh CPU residency in place (re-read the source), preserving
+  // online/enable claims, then bump version and mark dirty so dependent GPU
+  // handles re-prepare lazily. No-op when not loaded.
   void reload();
+  // A property was edited -- by a person or a script: the users follow (the
+  // version), and the resource rebuilds what the edit made stale (onEdited).
+  // ⚠️ Not reload(): that re-reads the source, which here would be slow and
+  // would throw an edit to a source-backed value (a text's text) away.
+  // No-op when not loaded.
+  void edited();
 
   // Online layer: GPU/active residency, reference counted. enable() loads first
   // if needed; the first enable runs onEnable, the last disable runs onDisable.
@@ -103,4 +108,7 @@ protected:
   // re-runs the load hooks (onUnload then onLoad); types that re-decode from a
   // source override this.
   virtual void onReload();
+  // After an edit (edited()). Default nothing: what reads a property reads it
+  // live. A type whose source path can be edited reads the new file here.
+  virtual void onEdited() {}
 };

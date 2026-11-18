@@ -11,10 +11,11 @@
 
 class PhObject;
 
-// A property of `target` was edited as the person edits: a resource's users
-// follow it (the resource server reloads its runtime at the next safe point).
-// Every edit that goes through a command or an edit session says so; a script
-// or a graph writing a value does not.
+// A property of `target` was edited: a resource's users follow it, at the next
+// safe point (PhResource::edited). Every edit through a command or an edit
+// session says so, and so does every script binding's property write --
+// a script's write is not undone with the person's, but it is not lost on
+// the resource's users either.
 PH_API void phPropertyEdited(PhObject *target);
 
 // Generic reflection-driven property set command. Targets any reflected

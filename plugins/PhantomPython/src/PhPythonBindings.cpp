@@ -1,6 +1,7 @@
 #include "PhPythonBindings.hpp"
 
 #include "reflection/PhModuleInfo.hpp"
+#include <command/property/PhSetPropertyCommand.hpp>
 #include <core/PhLog.hpp>
 #include <core/PhObject.hpp>
 #include <core/PhObjectAffinity.hpp>
@@ -1605,6 +1606,65 @@ PhTypeInfo *reflectedObjectType(PhTypeInfo *fallbackTypeInfo,
   return fallbackTypeInfo;
 }
 
+// The engine object `instance` is, if it is one.
+PhObject *asEngineObject(void *instance, PhTypeInfo *type) {
+  static PhTypeInfo *objectType = PhTypeRegistry::getType<PhObject>();
+  return instance && type && objectType
+             ? static_cast<PhObject *>(type->castTo(instance, objectType))
+             : nullptr;
+}
+
+// The one way a script reads or writes a reflected property: on the thread
+// that owns the object, with the GIL let go meanwhile (that thread may need it
+// for a script hook). `owner` is the object as `property` takes it.
+// ⚠️ Every path in (attribute, item, bulk) comes through these, or a script
+// reaches a scene's object from the wrong thread.
+py::object readProperty(const py::object &object, void *owner,
+                        PhTypeInfo *ownerType, const PhPropertyInfo &property) {
+  const auto handle = scriptHandleOf(object);
+  PhPropertyResult result;
+  {
+    py::gil_scoped_release release;
+    const auto work = [&] {
+      if (handle)
+        handle->resolve();
+      result = property.tryGetValue(owner);
+    };
+    if (handle)
+      phRunWhereOwned(handle->reference(), work);
+    else
+      phRunWhereOwned(owner, ownerType, work);
+  }
+  if (!result.success)
+    throw std::runtime_error(result.diagnostic);
+  return PhPythonBindings::toPyObject(result.value);
+}
+
+void writeProperty(const py::object &object, void *owner, PhTypeInfo *ownerType,
+                   const PhPropertyInfo &property, const py::object &value) {
+  const PhVariant converted = toPhVariantForProperty(&property, value);
+  const auto handle = scriptHandleOf(object);
+  PhPropertyResult result;
+  {
+    py::gil_scoped_release release;
+    const auto work = [&] {
+      if (handle)
+        handle->resolve();
+      result = property.trySetValue(owner, converted);
+      // A resource's users follow a script's write as they do a person's.
+      if (result.success)
+        if (auto *object = asEngineObject(owner, ownerType))
+          phPropertyEdited(object);
+    };
+    if (handle)
+      phRunWhereOwned(handle->reference(), work);
+    else
+      phRunWhereOwned(owner, ownerType, work);
+  }
+  if (!result.success)
+    throw std::runtime_error(result.diagnostic);
+}
+
 py::object getReflectedProperty(PhTypeInfo *fallbackTypeInfo, py::object object,
                                 const std::string &name) {
   PhTypeInfo *typeInfo = reflectedObjectType(fallbackTypeInfo, object);
@@ -1620,24 +1680,7 @@ py::object getReflectedProperty(PhTypeInfo *fallbackTypeInfo, py::object object,
     throw std::runtime_error("Type '" + typeInfo->getName() +
                              "' has no property '" + name + "'");
   }
-
-  const auto handle = scriptHandleOf(object);
-  PhPropertyResult result;
-  {
-    py::gil_scoped_release release;
-    const auto work = [&] {
-      if (handle)
-        handle->resolve();
-      result = propertyInfo->tryGetValue(adjustedPtr);
-    };
-    if (handle)
-      phRunWhereOwned(handle->reference(), work);
-    else
-      phRunWhereOwned(ptr, typeInfo, work);
-  }
-  if (!result.success)
-    throw std::runtime_error(result.diagnostic);
-  return PhPythonBindings::toPyObject(result.value);
+  return readProperty(object, adjustedPtr, typeInfo, *propertyInfo);
 }
 
 void setReflectedProperty(PhTypeInfo *fallbackTypeInfo, py::object object,
@@ -1655,24 +1698,7 @@ void setReflectedProperty(PhTypeInfo *fallbackTypeInfo, py::object object,
     throw std::runtime_error("Type '" + typeInfo->getName() +
                              "' has no property '" + name + "'");
   }
-
-  const PhVariant converted = toPhVariantForProperty(propertyInfo, value);
-  const auto handle = scriptHandleOf(object);
-  PhPropertyResult result;
-  {
-    py::gil_scoped_release release;
-    const auto work = [&] {
-      if (handle)
-        handle->resolve();
-      result = propertyInfo->trySetValue(adjustedPtr, converted);
-    };
-    if (handle)
-      phRunWhereOwned(handle->reference(), work);
-    else
-      phRunWhereOwned(ptr, typeInfo, work);
-  }
-  if (!result.success)
-    throw std::runtime_error(result.diagnostic);
+  writeProperty(object, adjustedPtr, typeInfo, *propertyInfo, value);
 }
 
 bool hasReflectedProperty(PhTypeInfo *fallbackTypeInfo, py::object object,
@@ -2722,28 +2748,20 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
             throw std::runtime_error("Missing C++ instance for property '" +
                                      propInfo->getName() + "'");
           }
-          void *ptr = cppObjectPointer(self, typeInfo);
-          PhPropertyResult result = propInfo->tryGetValue(ptr);
-          if (!result.success) {
-            throw std::runtime_error(result.diagnostic);
-          }
-          return toPyObject(result.value);
+          return readProperty(self, cppObjectPointer(self, typeInfo), typeInfo,
+                              *propInfo);
         });
 
     if (!propInfo->isReadOnly() && propInfo->getSetter()) {
-      auto setter = py::cpp_function([typeInfo, propInfo](py::object self,
-                                                          py::object value) {
-        if (!py::hasattr(self, "_cpp_ptr")) {
-          throw std::runtime_error("Missing C++ instance for property '" +
-                                   propInfo->getName() + "'");
-        }
-        void *ptr = cppObjectPointer(self, typeInfo);
-        PhPropertyResult result =
-            propInfo->trySetValue(ptr, toPhVariantForProperty(propInfo, value));
-        if (!result.success) {
-          throw std::runtime_error(result.diagnostic);
-        }
-      });
+      auto setter = py::cpp_function(
+          [typeInfo, propInfo](py::object self, py::object value) {
+            if (!py::hasattr(self, "_cpp_ptr")) {
+              throw std::runtime_error("Missing C++ instance for property '" +
+                                       propInfo->getName() + "'");
+            }
+            writeProperty(self, cppObjectPointer(self, typeInfo), typeInfo,
+                          *propInfo, value);
+          });
 
       py::object property_func =
           py::module_::import("builtins").attr("property");

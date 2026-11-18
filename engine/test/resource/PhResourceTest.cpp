@@ -677,6 +677,32 @@ TEST(PhTextResourceTest, ReloadRereadsSourceFile) {
   std::filesystem::remove(path);
 }
 
+// An edit is not a reload: the users follow (the version moves), and the text
+// written stays -- re-reading the file here threw every edit to a file-backed
+// text away. Only an edit that moves the source reads the new file.
+TEST(PhTextResourceTest, AnEditKeepsWhatWasWrittenAndFollowsANewSource) {
+  const auto first = uniqueTempPath(".txt");
+  const auto second = uniqueTempPath(".txt");
+  writeText(first, "from the file");
+  writeText(second, "from the other file");
+
+  PhTextResource text;
+  text.loadSource(PhFilePath::toUtf8(first));
+  text.load();
+  text.setText("written");
+  const uint64_t version = text.getVersion();
+  text.edited();
+  EXPECT_EQ(text.text(), "written");
+  EXPECT_EQ(text.getVersion(), version + 1);
+
+  text.setSourcePath(PhFilePath::toUtf8(second));
+  text.edited();
+  EXPECT_EQ(text.text(), "from the other file");
+
+  std::filesystem::remove(first);
+  std::filesystem::remove(second);
+}
+
 TEST(PhTextResourceTest, SaveSourceWritesTextAndClearsDirty) {
   const auto path = uniqueTempPath(".txt");
 

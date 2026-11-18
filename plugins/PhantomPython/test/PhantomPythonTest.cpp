@@ -30,6 +30,7 @@
 #include <settings/PhSettingsServer.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -59,9 +60,33 @@ public:
   }
 };
 
+// Says which thread last read or wrote its property.
+std::atomic<std::thread::id> gThreadProbeTouchedOn;
+
+class PhThreadProbeComponent : public PhComponent3d {
+public:
+  int getProbe() const {
+    gThreadProbeTouchedOn = std::this_thread::get_id();
+    return _probe;
+  }
+  void setProbe(int value) {
+    gThreadProbeTouchedOn = std::this_thread::get_id();
+    _probe = value;
+  }
+
+private:
+  int _probe = 0;
+};
+
 void registerPythonBindingProbe() {
   static std::once_flag once;
   std::call_once(once, [] {
+    PhType<PhThreadProbeComponent>("ThreadProbeComponent")
+        .constructor<>()
+        .base_class<PhComponent3d>()
+        .property("probe", &PhThreadProbeComponent::getProbe,
+                  &PhThreadProbeComponent::setProbe);
+
     PhEnum<PhPythonBindingProbeMode>("PythonBindingProbeMode")
         .value("Auto", PhPythonBindingProbeMode::Auto)
         .value("Manual", PhPythonBindingProbeMode::Manual);
@@ -3783,4 +3808,78 @@ assert len(heard) == 1, heard
 )PY",
                                                      "python");
   EXPECT_TRUE(result.success) << result.error << result.diagnostic;
+}
+
+// A scene object is read and written on its scene's thread, however the script
+// spells it: `obj.prop` and `obj['prop']` alike. The attribute once went to
+// the object from the script's own thread, racing the scene it belongs to.
+TEST_F(PhantomPythonTest, AnAttributeIsReadAndWrittenOnItsScenesThread) {
+  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+  ASSERT_NE(scenes, nullptr);
+  auto scene = std::make_shared<PhScene3d>();
+  const std::string path = "scenes/attribute-thread.scene";
+  ASSERT_TRUE(scenes->registerScene(path, scene));
+  const std::string sceneId = scenes->getSceneId(path);
+  auto runtime = scenes->getRuntimeForSceneId(sceneId);
+  ASSERT_NE(runtime, nullptr);
+  runtime->setThreaded(true);
+
+  std::string componentId;
+  std::thread::id sceneThread;
+  ASSERT_TRUE(runtime->runTaskSync([&](PhScene &) {
+    sceneThread = std::this_thread::get_id();
+    auto *node =
+        scene->getRootNode()->addChild(std::make_unique<PhNode3d>("Probe"));
+    auto component = std::make_shared<PhThreadProbeComponent>();
+    componentId = component->getId();
+    node->addComponent(component);
+  }));
+
+  const auto touchedOn = [&](const std::string &code) {
+    gThreadProbeTouchedOn = std::thread::id();
+    const PhScriptResult result = scriptingServer->runString(code, "python");
+    EXPECT_TRUE(result.success) << code << result.error << result.diagnostic;
+    return gThreadProbeTouchedOn.load();
+  };
+  ASSERT_TRUE(scriptingServer
+                  ->runString("from PhantomEngine import PhEngine\n"
+                              "probe = PhEngine().get_subsystem('SceneServer')"
+                              ".get_scene('" +
+                                  sceneId + "').find_object_by_id('" +
+                                  componentId + "')\n",
+                              "python")
+                  .success);
+  EXPECT_EQ(touchedOn("probe.probe = 5\n"), sceneThread);
+  EXPECT_EQ(touchedOn("assert probe.probe == 5\n"), sceneThread);
+  EXPECT_EQ(touchedOn("probe['probe'] = 6\n"), sceneThread);
+  EXPECT_EQ(touchedOn("assert probe['probe'] == 6\n"), sceneThread);
+
+  runtime->setThreaded(false);
+  scenes->unregisterScene(path);
+}
+
+// A script's write to a resource reaches its users as the property panel's
+// does: the version moves at the next update. It is not an undo step.
+TEST_F(PhantomPythonTest, AScriptsWriteToAResourceReachesItsUsers) {
+  auto &engine = PhEngine::getInstance();
+  auto *resources = engine.findSubsystem<PhResourceServer>();
+  ASSERT_NE(resources, nullptr);
+  resources->destroy("script-written-text");
+  auto text = resources->create<PhTextResource>("script-written-text");
+  ASSERT_NE(text, nullptr);
+  text->load();
+  engine.update();
+  const uint64_t version = text->getVersion();
+
+  const PhScriptResult result = scriptingServer->runString(
+      "import PhantomEngine\n"
+      "text = PhantomEngine.PhEngine().get_subsystem('ResourceServer')"
+      ".get_by_id('script-written-text')\n"
+      "text.text = 'from a script'\n",
+      "python");
+  ASSERT_TRUE(result.success) << result.error << result.diagnostic;
+  engine.update();
+  EXPECT_EQ(text->text(), "from a script");
+  EXPECT_EQ(text->getVersion(), version + 1);
+  resources->destroy("script-written-text");
 }

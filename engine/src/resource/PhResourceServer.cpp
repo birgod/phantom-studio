@@ -35,7 +35,8 @@ struct PhResourceServer::Impl {
   // Resource ids whose definition changed and await reload at a runtime safe
   // point.
   std::mutex reloadMutex;
-  std::unordered_set<std::string> pendingReloads;
+  // By id: true to re-read the source (queueReload), false for an edit.
+  std::unordered_map<std::string, bool> pendingReloads;
 
   // Declared last so it is destroyed first: a worker blocks on taskCv/taskMutex
   // until its stop request lands, and ~jthread joins it. Everything a worker
@@ -294,7 +295,18 @@ void PhResourceServer::queueReload(const std::string &id) {
     resource->markDirty();
   {
     std::lock_guard lock(_impl->reloadMutex);
-    _impl->pendingReloads.insert(id);
+    _impl->pendingReloads[id] = true;
+  }
+  PhEngine::getInstance().wake();
+}
+
+void PhResourceServer::queueEdited(PhResource &resource) {
+  if (resource.getId().empty())
+    return;
+  resource.markDirty();
+  {
+    std::lock_guard lock(_impl->reloadMutex);
+    _impl->pendingReloads.try_emplace(resource.getId(), false);
   }
   PhEngine::getInstance().wake();
 }
@@ -305,28 +317,32 @@ void PhResourceServer::queueReload(PhResource &resource) {
 }
 
 void PhResourceServer::processQueuedReloads() {
-  std::unordered_set<std::string> ids;
+  std::unordered_map<std::string, bool> queued;
   {
     std::lock_guard lock(_impl->reloadMutex);
     if (_impl->pendingReloads.empty())
       return;
-    ids.swap(_impl->pendingReloads);
+    queued.swap(_impl->pendingReloads);
   }
-  std::unordered_set<std::string> deferred;
-  for (const auto &id : ids) {
+  std::unordered_map<std::string, bool> deferred;
+  for (const auto &[id, reread] : queued) {
     auto resource = getById(id);
     if (!resource)
       continue;
     const auto state = resource->getState();
     if (state == ResourceState::Pending || state == ResourceState::Loading) {
-      deferred.insert(id);
+      deferred.emplace(id, reread);
       continue;
     }
-    resource->reload();
+    if (reread)
+      resource->reload();
+    else
+      resource->edited();
   }
   if (!deferred.empty()) {
     std::lock_guard lock(_impl->reloadMutex);
-    _impl->pendingReloads.insert(deferred.begin(), deferred.end());
+    for (const auto &[id, reread] : deferred)
+      _impl->pendingReloads[id] = _impl->pendingReloads[id] || reread;
   }
 }
 

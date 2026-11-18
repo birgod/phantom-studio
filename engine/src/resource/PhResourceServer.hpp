@@ -58,15 +58,15 @@ public:
   // Call once per frame on the main thread to finalize GPU/main-thread work
   void processPendingLoads();
 
-  // Queue a resource definition change for reload. Thread-safe; the queued
-  // reload is processed later by a scene runtime at its safe point. This is the
-  // boundary an editor uses instead of mutating a live resource directly.
+  // Re-read a resource from its source at the next safe point (the engine's
+  // update). Thread-safe.
   void queueReload(const std::string &id);
   void queueReload(PhResource &resource);
+  // A property of it was edited: PhResource::edited() at the next safe point
+  // (phPropertyEdited). Thread-safe; a reload queued as well wins.
+  void queueEdited(PhResource &resource);
 
-  // Drain the reload queue and reload the affected cached resources on the
-  // calling thread. Invoked by a scene runtime inside its step ordering so the
-  // reload is mutually excluded with render/update.
+  // What was queued -- reloads and edits -- on the calling thread.
   void processQueuedReloads();
 
   // Runtime safe point for resource lifecycle work. Finalizes async resources

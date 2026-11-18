@@ -30,6 +30,9 @@ bool readTextFile(const std::string &path, std::string &out) {
 
 struct PhTextResource::Impl {
   std::string sourcePath;
+  // The file the text was last read from: an edit reads again only when the
+  // path moved off it.
+  std::string readPath;
   std::string text;
 };
 
@@ -104,6 +107,7 @@ bool PhTextResource::saveSource(const std::string &path) {
 void PhTextResource::onLoad() {
   if (_impl->sourcePath.empty())
     return;
+  _impl->readPath = _impl->sourcePath;
 
   std::string text;
   if (!readTextFile(_impl->sourcePath, text)) {
@@ -123,6 +127,11 @@ void PhTextResource::onReload() {
   if (_impl->sourcePath.empty())
     return;
   onLoad();
+}
+
+void PhTextResource::onEdited() {
+  if (_impl->sourcePath != _impl->readPath)
+    onLoad();
 }
 
 PH_REGISTRATION {

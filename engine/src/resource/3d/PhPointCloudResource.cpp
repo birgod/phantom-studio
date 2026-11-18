@@ -35,6 +35,8 @@ std::string extensionOf(const std::string &path) {
 struct PhPointCloudResource::Impl {
   PhPointCloud pointCloud;
   std::string sourcePath;
+  // The file last read: an edit reads again only when the path moved off it.
+  std::string readPath;
   PhByteArray gpuPointData;
   std::unique_ptr<PhGpuBuffer> pointBuffer;
   bool gpuReady = false;
@@ -224,6 +226,7 @@ void PhPointCloudResource::onLoad() {
   if (_impl->sourcePath.empty()) {
     return;
   }
+  _impl->readPath = _impl->sourcePath;
   const std::string ext = extensionOf(_impl->sourcePath);
   const char *extArg = ext.empty() ? nullptr : ext.c_str();
   auto *codec = PhPointCloudCodecs().findIf(
@@ -243,6 +246,11 @@ void PhPointCloudResource::onReload() {
     return;
   }
   onLoad();
+}
+
+void PhPointCloudResource::onEdited() {
+  if (_impl->sourcePath != _impl->readPath)
+    onLoad();
 }
 
 void PhPointCloudResource::onEnable() {

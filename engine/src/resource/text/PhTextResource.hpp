@@ -41,4 +41,5 @@ public:
 protected:
   void onLoad() override;
   void onReload() override;
+  void onEdited() override;
 };

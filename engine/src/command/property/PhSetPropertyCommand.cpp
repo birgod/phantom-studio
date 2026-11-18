@@ -13,7 +13,7 @@ void phPropertyEdited(PhObject *target) {
   if (!resource)
     return;
   if (auto *server = PhEngine::getInstance().findSubsystem<PhResourceServer>())
-    server->queueReload(*resource);
+    server->queueEdited(*resource);
 }
 
 PhSetPropertyCommand::PhSetPropertyCommand(PhObject *target,

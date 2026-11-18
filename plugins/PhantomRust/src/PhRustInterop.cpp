@@ -2,6 +2,7 @@
 
 #include "core/PhObjectAffinity.hpp"
 #include <PhEngine.hpp>
+#include <command/property/PhSetPropertyCommand.hpp>
 #include <core/PhLog.hpp>
 #include <core/PhObject.hpp>
 #include <reflection/PhContainerInfo.hpp>
@@ -135,6 +136,9 @@ int32_t apiSetProperty(void *object, const char *objectType, const char *name,
     phRunWhereOwned(handle->reference(), [&] {
       handle->resolve();
       set = handle->object()->setProperty(name, written);
+      // A resource's users follow a script's write as they do a person's.
+      if (set)
+        phPropertyEdited(handle->object());
     });
     return set ? 1 : 0;
   } catch (const std::exception &e) {
