@@ -1,4 +1,5 @@
 #include "PhPythonBindings.hpp"
+#include "PhPythonRuntime.hpp"
 
 #include "reflection/PhModuleInfo.hpp"
 #include <command/property/PhSetPropertyCommand.hpp>
@@ -2136,26 +2137,57 @@ void disconnectScriptSignal(PhTypeInfo *typeInfo,
 
 } // namespace
 
-void PhPythonBindings::initialize() {
+bool PhPythonBindings::initialize(const PhPythonRuntime &runtime) {
   g_signalsOpen = true;
   if (Py_IsInitialized())
-    return;
+    return true;
 
-  Py_Initialize();
+  // Py_Initialize() as it was, but told where Python is rather than left to
+  // guess from the host's executable, which is not Python's.
+  PyConfig config;
+  PyConfig_InitPythonConfig(&config);
+  config.parse_argv = 0;
+  const auto set = [&config](wchar_t **field, const std::filesystem::path &path,
+                             const char *what) {
+    if (path.empty())
+      return true;
+    const PyStatus status =
+        PyConfig_SetString(&config, field, path.wstring().c_str());
+    if (PyStatus_Exception(status)) {
+      PH_LOG_ERROR("Python: could not set its {}: {}", what,
+                   status.err_msg ? status.err_msg : "");
+      return false;
+    }
+    return true;
+  };
+  if (!set(&config.home, runtime.home, "home") ||
+      !set(&config.executable, runtime.executable, "executable")) {
+    PyConfig_Clear(&config);
+    return false;
+  }
+  const PyStatus status = Py_InitializeFromConfig(&config);
+  PyConfig_Clear(&config);
+  if (PyStatus_Exception(status)) {
+    PH_LOG_ERROR("Python: {} would not start: {}", runtime.description,
+                 status.err_msg ? status.err_msg : "");
+    return false;
+  }
 
   try {
     py::module sys = py::module::import("sys");
     py::list path = sys.attr("path");
 
     std::filesystem::path exe_path = std::filesystem::current_path();
-
-    path.append((exe_path / "lib" / "python3.12").string());
-    path.append((exe_path / "lib" / "python3.12" / "lib-dynload").string());
-    path.append((exe_path / "lib" / "python3.12" / "site-packages").string());
     path.append((exe_path / "python_modules").string());
     path.append((exe_path / "scripts").string());
 
-  } catch (const std::exception &) {
+    // site.addsitedir, as a virtual environment's own python.exe would: its
+    // .pth files apply too.
+    py::module_ site = py::module_::import("site");
+    for (const auto &packages : runtime.sitePackages)
+      site.attr("addsitedir")(packages);
+  } catch (const std::exception &error) {
+    PH_LOG_WARN("Python: setting up sys.path: {}", error.what());
   }
 
   py::module_::import("__main__");
@@ -2168,6 +2200,7 @@ void PhPythonBindings::initialize() {
   installOutputStreams();
 
   g_mainThreadState = PyEval_SaveThread();
+  return true;
 }
 
 void PhPythonBindings::addSitePackages(const std::vector<std::string> &paths) {

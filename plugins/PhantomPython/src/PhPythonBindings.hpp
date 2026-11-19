@@ -15,9 +15,13 @@ class PhTypeInfo;
 class PhEnumInfo;
 class PhObject;
 
+struct PhPythonRuntime;
+
 class PhPythonBindings {
 public:
-  static void initialize();
+  // Starts the interpreter `runtime` found (PhPythonRuntime::find). False,
+  // with the log saying why, when Python would not start.
+  static bool initialize(const PhPythonRuntime &runtime);
   static void finalize();
   // Appends directories to sys.path after the interpreter is up. Used for the
   // Python payloads plugins ship in their bundles.

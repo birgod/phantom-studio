@@ -4,6 +4,8 @@
 #include <core/PhLog.hpp>
 #include <core/PhObject.hpp>
 #include <os/PhFilePath.hpp>
+#include <plugin/PhPluginManifest.hpp>
+#include <plugin/PhPluginServer.hpp>
 #include <reflection/PhPropertyInfo.hpp>
 #include <reflection/PhReflection.hpp>
 #include <reflection/PhTypeInfo.hpp>
@@ -972,6 +974,40 @@ TEST_F(PhantomPythonTest, ContributesItsOwnLanguageServerSetting) {
                       .empty())
           << "a language server is still declared outside its plugin: "
           << shared->getPropertyAt(i)->getName();
+}
+
+// Which Python runs is this machine's to say, and the runtime obeys it too.
+TEST_F(PhantomPythonTest, WhichPythonRunsIsAUserSettingTheRuntimeObeys) {
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("PythonSettings");
+  ASSERT_NE(type, nullptr);
+  EXPECT_EQ(PhSettingsServer::domainOf(type), PhSettingsDomain::Runtime);
+  EXPECT_EQ(PhSettingsServer::scopeOf(type), PhSettingsScope::User);
+  EXPECT_NE(type->getProperty("installation"), nullptr);
+}
+
+// Left unset, scripts run in the Python the plugin carries -- not one that
+// happens to be installed -- standard library and compiled modules included.
+TEST_F(PhantomPythonTest, ScriptsRunInThePythonThePluginCarries) {
+  auto *plugins = PhEngine::getInstance().findSubsystem<PhPluginServer>();
+  ASSERT_NE(plugins, nullptr);
+  const std::filesystem::path carried =
+      PhFilePath::resolve(plugins->bundleDir("Python")) / "runtime" /
+      PhPluginManifest::platformTag();
+  if (!std::filesystem::is_directory(carried))
+    GTEST_SKIP() << "this build carries no Python";
+
+  PhScriptResult prefix =
+      scriptingServer->runString("import sys\nsys.base_prefix", "python");
+  ASSERT_TRUE(prefix.success) << prefix.diagnostic;
+  std::error_code error;
+  EXPECT_TRUE(std::filesystem::equivalent(
+      PhFilePath::fromUtf8(prefix.value.toString()), carried, error))
+      << prefix.value.toString() << " is not " << PhFilePath::toUtf8(carried);
+
+  PhScriptResult modules = scriptingServer->runString(
+      "import ctypes, decimal, sqlite3, ssl\nssl.OPENSSL_VERSION", "python");
+  ASSERT_TRUE(modules.success) << modules.diagnostic;
+  EXPECT_NE(modules.value.toString().find("OpenSSL"), std::string::npos);
 }
 
 // A type is reached through the module it belongs to and nowhere else, so a

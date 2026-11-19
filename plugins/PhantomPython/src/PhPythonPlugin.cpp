@@ -6,6 +6,10 @@
 #include <scripting/PhScriptingServer.hpp>
 #include "PhPythonBindings.hpp"
 #include "PhPythonLanguage.hpp"
+#include "PhPythonRuntime.hpp"
+#include "PhPythonSettings.hpp"
+#include <core/PhLog.hpp>
+#include <settings/PhSettingsServer.hpp>
 
 #include <filesystem>
 #include <memory>
@@ -69,12 +73,23 @@ bool PhPythonPlugin::initialize() {
     return false;
 
   try {
-    PhPythonBindings::initialize();
+    // Where Python is and which packages it sees, before it starts.
+    auto &engine = PhEngine::getInstance();
+    const auto *settings = PhSettingsServer::section<PhPythonSettings>();
+    PhPythonRuntime runtime;
+    std::string why;
+    if (!PhPythonRuntime::find(
+            settings ? settings->installation : std::string(), runtime, why)) {
+      PH_LOG_ERROR("Python: {}", why);
+      return false;
+    }
+    if (!PhPythonBindings::initialize(runtime))
+      return false;
+    PH_LOG_INFO("Python: {}", runtime.description);
     PhPythonBindings::addSitePackages(collectSitePackages());
 
     _impl->language = std::make_shared<PhPythonLanguage>();
 
-    auto &engine = PhEngine::getInstance();
     auto scriptingServer = engine.findSubsystem<PhScriptingServer>();
 
     if (!scriptingServer)

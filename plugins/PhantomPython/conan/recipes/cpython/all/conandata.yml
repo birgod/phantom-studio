@@ -1,0 +1,6 @@
+sources:
+  "3.15.2":
+    # python.org's own Windows x64 build, as its "python" NuGet package
+    # (https://www.nuget.org/packages/python): the files the installer lays out.
+    url: "https://api.nuget.org/v3-flatcontainer/python/3.15.2/python.3.15.2.nupkg"
+    sha256: "294f5ed7ab97148fcbb57b8c06ba428f6d282c2bbaa266dbe3137284497998f0"

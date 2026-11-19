@@ -13,6 +13,8 @@
 #                    in, beyond the module's own rpath
 #   RUNTIME_FILES    ;-list of libraries copied beside the module that it opens
 #                    itself rather than links (not preloaded)
+#   PRELOADS         ;-list of libraries, relative to the bundle (or absolute),
+#                    preloaded ahead of the vendored ones; not copied
 
 cmake_minimum_required(VERSION 3.27)
 
@@ -55,6 +57,12 @@ function(ph_bundle_licence LIBRARY)
 endfunction()
 
 set(PRELOAD_ENTRIES "")
+
+# Named by the plugin, so first: what is vendored may need them.
+string(REPLACE "|" ";" PRELOADS "${PRELOADS}")
+foreach(PRELOAD ${PRELOADS})
+    list(APPEND PRELOAD_ENTRIES "  \"${PRELOAD}\",")
+endforeach()
 
 if(VENDOR_DEPS)
     # Last build's vendored copies go first. The module's rpath starts with
