@@ -28,12 +28,13 @@ if(CMAKE_HOST_WIN32 AND CMAKE_GENERATOR MATCHES "Makefiles" AND
 endif()
 
 # The oldest macOS the application runs on, for everything built here and for
-# the dependencies Conan builds (ph_conan_install). 14 is where a screen first
-# gives a display link, which is what an output is timed by (PhDisplayClock).
+# the dependencies Conan builds (ph_conan_install). 26 is where libc++ gives
+# std::from_chars for floating point and the std::chrono time zone database
+# (current_zone, zoned_time); a screen's display link (PhDisplayClock) needs 14.
 # Before project(), which is when the compilers are told; a value given on the
 # command line or by a toolchain stands.
 if(CMAKE_HOST_APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
-    set(CMAKE_OSX_DEPLOYMENT_TARGET "14.0" CACHE STRING
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "26.0" CACHE STRING
         "Minimum macOS version to build for" FORCE)
 endif()
 

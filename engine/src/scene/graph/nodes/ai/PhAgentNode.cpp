@@ -2,6 +2,7 @@
 
 #include "ai/PhAgentAttachment.hpp"
 #include "ai/PhAgentSession.hpp"
+#include "core/PhDateTime.hpp"
 #include "core/PhImage.hpp"
 #include "network/PhReflectionRpc.hpp"
 #include "reflection/PhReflection.hpp"
@@ -72,17 +73,13 @@ std::string systemPromptFor(const std::string &instructions, bool observes,
   return prompt;
 }
 
-// The local time, as a person reads it.
+// The local time, as a person reads it. PhDateTime, not std::chrono's time
+// zones: Apple's libc++ has none.
 std::string localTime() {
-  const auto now = std::chrono::system_clock::now();
-  try {
-    return std::format("{:%Y-%m-%d %H:%M:%S}",
-                       std::chrono::current_zone()->to_local(
-                           std::chrono::floor<std::chrono::seconds>(now)));
-  } catch (const std::exception &) {
-    return std::format("{:%Y-%m-%d %H:%M:%S} UTC",
-                       std::chrono::floor<std::chrono::seconds>(now));
-  }
+  const PhDateTime now = PhDateTime::now();
+  return std::format("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", now.year(),
+                     now.month(), now.day(), now.hour(), now.minute(),
+                     now.second());
 }
 
 // At most `bytes` of `text`, cut before a character that would not fit whole.

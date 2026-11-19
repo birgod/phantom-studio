@@ -1,5 +1,6 @@
 #include "resource/device/PhSensorRecorderResource.hpp"
 
+#include "core/PhDateTime.hpp"
 #include "device/sensor/PhSensorRecording.hpp"
 #include "os/PhFilePath.hpp"
 #include "os/PhThread.hpp"
@@ -169,12 +170,12 @@ void PhSensorRecorderResource::startRecording() {
     return;
   }
   if (path.empty()) {
-    const auto now = std::chrono::floor<std::chrono::seconds>(
-        std::chrono::system_clock::now());
-    path = std::format("project://recordings/{} {:%Y-%m-%d %H-%M-%S}.mcap",
-                       fileNameOf(device->getName()),
-                       std::chrono::zoned_time(std::chrono::current_zone(), now)
-                           .get_local_time());
+    // PhDateTime, not std::chrono's time zones: Apple's libc++ has none.
+    const PhDateTime now = PhDateTime::now();
+    path = std::format(
+        "project://recordings/{} {:04}-{:02}-{:02} {:02}-{:02}-{:02}.mcap",
+        fileNameOf(device->getName()), now.year(), now.month(), now.day(),
+        now.hour(), now.minute(), now.second());
   }
   const std::filesystem::path file = PhFilePath::resolve(path);
   auto writer = std::make_unique<PhSensorRecordingWriter>();

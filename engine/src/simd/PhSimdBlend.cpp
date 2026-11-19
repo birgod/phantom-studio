@@ -167,13 +167,20 @@ HWY_AFTER_NAMESPACE();
 #if HWY_ONCE
 namespace PhSimdKernels {
 HWY_EXPORT(BlendRgba8);
+
+// Dispatched from inside the namespace: with a single target (arm64, NEON
+// only) HWY_DYNAMIC_DISPATCH is static dispatch, N_NEON::FUNC_NAME, which a
+// qualified name outside the namespace does not survive.
+void blendRgba8(uint8_t *dst, const uint8_t *over, size_t pixels,
+                PhSimdBlendMode mode, float opacity) {
+  HWY_DYNAMIC_DISPATCH(BlendRgba8)(dst, over, pixels, mode, opacity);
+}
 } // namespace PhSimdKernels
 
 void phSimdBlendRgba8(uint8_t *dst, const uint8_t *over, size_t pixels,
                       PhSimdBlendMode mode, float opacity) {
   if (phSimdEnabled()) {
-    HWY_DYNAMIC_DISPATCH(PhSimdKernels::BlendRgba8)(dst, over, pixels, mode,
-                                                    opacity);
+    PhSimdKernels::blendRgba8(dst, over, pixels, mode, opacity);
     return;
   }
   switch (mode) {
