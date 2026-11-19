@@ -14,7 +14,7 @@
 #   RUNTIME_FILES    ;-list of libraries copied beside the module that it opens
 #                    itself rather than links (not preloaded)
 
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.27)
 
 get_filename_component(MODULE_NAME "${MODULE_FILE}" NAME)
 set(BIN_DIR "${BUNDLE_DIR}/bin/${PLATFORM_TAG}")

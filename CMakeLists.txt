@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.27)
 
 # install() destinations normalized: on Windows PH_INSTALL_DIR is ".", so they
 # read "./shader" and the like, which name the same place either way. Set here,

@@ -30,7 +30,7 @@ ph_install_target(PhantomRuntime)
 set(PH_RUNTIME_FILES
     "$<TARGET_FILE_NAME:PhantomRuntime>"
     "$<TARGET_FILE_NAME:PhEngine>"
-    "$<$<BOOL:${WIN32}>:$<TARGET_RUNTIME_DLL_NAMES:PhantomRuntime>>"
+    "$<$<BOOL:${WIN32}>:$<PATH:GET_FILENAME,$<TARGET_RUNTIME_DLLS:PhantomRuntime>>>"
     "shader"
     "licenses"
     "LICENSE"
