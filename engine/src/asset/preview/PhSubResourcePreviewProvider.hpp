@@ -18,6 +18,7 @@ public:
   ~PhSubResourcePreviewProvider() override;
   uint32_t version() const override { return kPh3dPreviewVersion; }
   bool needsMainThread() const override { return true; }
+  bool handles(const PhAsset &asset) const override;
   std::shared_ptr<PhImage> generate(const PhAsset &asset,
                                     const std::string &sourcePath,
                                     int size) override;

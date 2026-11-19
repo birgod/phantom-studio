@@ -116,7 +116,8 @@ struct PhPreviewServer::Impl {
   PhPreviewProvider *findProvider(const PhAsset &asset) const {
     // A container subresource is identified by its composite id, not by its
     // type, so it is resolved before the type-bound providers.
-    if (subResourceProvider && PhSubAsset::isSubAsset(asset.id))
+    if (subResourceProvider && PhSubAsset::isSubAsset(asset.id) &&
+        subResourceProvider->handles(asset))
       return subResourceProvider.get();
     const auto *provider = providers.find(asset.typeName);
     return provider ? provider->get() : nullptr;

@@ -50,6 +50,11 @@ public:
   // engine update loop instead of the worker.
   virtual bool needsMainThread() const { return false; }
 
+  // Whether this provider previews `asset`. Asked of a provider chosen by the
+  // asset's identity rather than its type (container subresources): one that
+  // claims a type it cannot render leaves the footer at "Generating…" forever.
+  virtual bool handles(const PhAsset &asset) const { return true; }
+
   // Static render. sourcePath is the asset's resolved data file; `size` is the
   // target box edge, for providers that rasterize directly at target
   // resolution. Returning null is valid: the family previews live only (a

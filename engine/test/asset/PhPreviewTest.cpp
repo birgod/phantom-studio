@@ -302,6 +302,13 @@ TEST(PhPreviewSubResource, RendersContainerMesh) {
   subAsset.source = owner.source;
   ASSERT_TRUE(server->supports(subAsset));
 
+  // A subresource nothing renders (a model's animation clip) is not claimed:
+  // claimed, the property footer waited on a picture that never came.
+  PhAsset clipAsset = subAsset;
+  clipAsset.id = owner.id + "#anim:animations/0";
+  clipAsset.typeName = "AnimationClipResource";
+  EXPECT_FALSE(server->supports(clipAsset));
+
   std::string written;
   server->requestThumbnail(subAsset, 128,
                            [&](const std::string &path) { written = path; });

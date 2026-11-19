@@ -863,6 +863,11 @@ void PhAssetBrowserModel::buildSceneContainerChildren(
     addItem(QString::fromStdString(texture.name.empty() ? texture.id
                                                         : texture.name),
             "tex:" + QString::fromStdString(texture.id), "TextureResource");
+  for (const auto &animation : sceneContainer->getAnimations())
+    addItem(QString::fromStdString(animation.name.empty() ? animation.id
+                                                          : animation.name),
+            "anim:" + QString::fromStdString(animation.id),
+            "AnimationClipResource");
 }
 
 namespace {

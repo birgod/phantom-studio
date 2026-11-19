@@ -17,6 +17,8 @@ PH_REGISTRATION {
       .base_class<PhResource>()
       .type_meta(PhMeta::Creatable, true)
       .type_meta(PhMeta::Extensions, "anim")
+      .type_meta(PhMeta::AssetIcon, "keyframes")
+      .type_meta(PhMeta::AssetColor, "#c586c0")
       .property("clip", &PhAnimationClipResource::getClip,
                 &PhAnimationClipResource::setClip)
       .readonly_property("duration", &PhAnimationClipResource::duration);
