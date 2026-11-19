@@ -3,6 +3,7 @@
 #include <core/PhString.hpp>
 #include <core/PhTensor.hpp>
 #include <cv/PhDetectionTracking.hpp>
+#include <cv/PhLineCounting.hpp>
 #include <cv/PhObjectDetection.hpp>
 #include <media/PhMediaDecoder.hpp>
 #include <ml/PhMlBackend.hpp>
@@ -10,6 +11,7 @@
 #include <scene/graph/nodes/cv/PhCountCrossingsNode.hpp>
 #include <scene/graph/nodes/cv/PhTrackDetectionsNode.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -281,6 +283,74 @@ TEST(PhDetectionTracker, BotSortTellsThemApartByHowTheyLook) {
         EXPECT_EQ(t->id, idOf[i]) << "step " << step;
     }
   }
+}
+
+// ── Line counting ──────────────────────────────────────────────────────────
+
+namespace {
+
+PhTrackedDetection trackAt(int id, float bottom, int label, int hits = 10,
+                           float x = 200.0f) {
+  PhTrackedDetection t;
+  t.id = id;
+  t.x = x;
+  t.y = bottom - 80.0f;
+  t.width = 120.0f;
+  t.height = 80.0f;
+  t.score = 0.8f;
+  t.label = label;
+  t.foundAs = label;
+  t.seen = true;
+  t.hits = hits;
+  return t;
+}
+
+} // namespace
+
+TEST(PhLineCounter, ReadsClassGroups) {
+  const auto groups = phClassGroups(" Car/truck /bus, motorcycle,, ");
+  ASSERT_EQ(groups.size(), 2u);
+  EXPECT_EQ(groups[0], (std::vector<std::string>{"car", "truck", "bus"}));
+  EXPECT_EQ(groups[1], (std::vector<std::string>{"motorcycle"}));
+  EXPECT_TRUE(phClassGroups("").empty());
+}
+
+// Each crossing is said once, the way it went; one of a class not counted is
+// said as not counting, and only tallied; a track too new, or one passing
+// beyond the line's end, is not said at all.
+TEST(PhLineCounter, SaysEachCrossingAndWhetherItCounts) {
+  constexpr int kBicycle = 1;
+  PhLineCounterOptions options;
+  options.start = PhVector2f(0.0f, 240.0f);
+  options.end = PhVector2f(640.0f, 240.0f);
+  PhLineCounter counter(options);
+  std::vector<PhLineCrossing> said;
+  for (int step = 0; step < 40; ++step) {
+    const float down = 200.0f + 4.0f * step, up = 280.0f - 4.0f * step;
+    const std::vector<PhTrackedDetection> tracks{
+        trackAt(1, down, kCar), trackAt(2, up, kTruck),
+        trackAt(3, down, kBicycle), trackAt(4, down, kCar, /*hits=*/2),
+        trackAt(5, down, kCar, 10, /*x=*/700.0f)};
+    for (const PhLineCrossing &c : counter.update(tracks))
+      said.push_back(c);
+  }
+  ASSERT_EQ(said.size(), 3u);
+  const auto of = [&](int id) {
+    return *std::ranges::find(said, id, &PhLineCrossing::id);
+  };
+  EXPECT_TRUE(of(1).forward);
+  EXPECT_TRUE(of(1).counts);
+  EXPECT_EQ(of(1).label, kCar);
+  EXPECT_FALSE(of(2).forward);
+  EXPECT_EQ(of(2).label, kTruck);
+  EXPECT_FALSE(of(3).counts);
+  EXPECT_EQ(counter.forwardCount(), 1);
+  EXPECT_EQ(counter.backwardCount(), 1);
+  EXPECT_EQ(counter.tally().at(kBicycle).first, 1);
+
+  counter.resetCounts();
+  EXPECT_EQ(counter.forwardCount(), 0);
+  EXPECT_TRUE(counter.tally().empty());
 }
 
 // ── Nodes ──────────────────────────────────────────────────────────────────

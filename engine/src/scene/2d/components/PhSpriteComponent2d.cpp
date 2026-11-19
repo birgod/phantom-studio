@@ -109,6 +109,61 @@ PhVector2f PhSpriteComponent2d::size() const {
           static_cast<float>(gpu->height()) / _impl->pixelsPerUnit};
 }
 
+PhVector2i PhSpriteComponent2d::pictureSize() const {
+  PhTextureResource *texture = _impl->texture.get();
+  PhGpuTexture *gpu = texture ? texture->getGpuTexture() : nullptr;
+  if (!gpu || !gpu->isValid())
+    return {0, 0};
+  return {static_cast<int>(gpu->width()), static_cast<int>(gpu->height())};
+}
+
+// The picture's first row is drawn at the top (PhShape2d::rect).
+PhVector2f PhSpriteComponent2d::pixelToLocal(const PhVector2f &pixel) const {
+  const PhVector2i pixels = pictureSize();
+  if (pixels.x() <= 0 || pixels.y() <= 0)
+    return {0.0f, 0.0f};
+  float u = pixel.x() / static_cast<float>(pixels.x());
+  float v = 1.0f - pixel.y() / static_cast<float>(pixels.y());
+  if (_impl->flipX)
+    u = 1.0f - u;
+  if (_impl->flipY)
+    v = 1.0f - v;
+  const PhVector2f extent = size();
+  return {(u - _impl->pivot.x()) * extent.x(),
+          (v - _impl->pivot.y()) * extent.y()};
+}
+
+PhVector2f PhSpriteComponent2d::localToPixel(const PhVector2f &local) const {
+  const PhVector2i pixels = pictureSize();
+  const PhVector2f extent = size();
+  if (pixels.x() <= 0 || pixels.y() <= 0 || extent.x() <= 0.0f ||
+      extent.y() <= 0.0f)
+    return {0.0f, 0.0f};
+  float u = local.x() / extent.x() + _impl->pivot.x();
+  float v = local.y() / extent.y() + _impl->pivot.y();
+  if (_impl->flipX)
+    u = 1.0f - u;
+  if (_impl->flipY)
+    v = 1.0f - v;
+  return {u * static_cast<float>(pixels.x()),
+          (1.0f - v) * static_cast<float>(pixels.y())};
+}
+
+PhVector2f PhSpriteComponent2d::pixelToWorld(const PhVector2f &pixel) const {
+  const PhVector2f local = pixelToLocal(pixel);
+  auto *node = getNode();
+  if (!node)
+    return local;
+  const PhMatrix4f world = node->getWorldMatrix();
+  return {world(0, 0) * local.x() + world(0, 1) * local.y() + world(0, 3),
+          world(1, 0) * local.x() + world(1, 1) * local.y() + world(1, 3)};
+}
+
+PhVector2f PhSpriteComponent2d::worldToPixel(const PhVector2f &world) const {
+  auto *node = getNode();
+  return localToPixel(node ? node->worldToLocal(world) : world);
+}
+
 std::optional<PhRectf> PhSpriteComponent2d::localBounds() const {
   const PhVector2f extent = size();
   if (extent.x() <= 0.0f || extent.y() <= 0.0f)
@@ -190,5 +245,14 @@ PH_REGISTRATION {
                 &PhSpriteComponent2d::setSortingOrder)
       .meta(PhMeta::Description,
             "Lower draws first; equal orders keep the hierarchy's order")
-      .readonly_property("size", &PhSpriteComponent2d::size);
+      .readonly_property("size", &PhSpriteComponent2d::size)
+      .method("pixelToWorld", &PhSpriteComponent2d::pixelToWorld)
+      .params({"pixel"})
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "A pixel of the picture (x right, y down from its top-left) in "
+            "the world")
+      .method("worldToPixel", &PhSpriteComponent2d::worldToPixel)
+      .params({"world"})
+      .meta(PhMeta::ReadOnly, true);
 }

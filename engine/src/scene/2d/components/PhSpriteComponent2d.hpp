@@ -44,6 +44,17 @@ public:
 
   // How large it is in world units (zero while there is no picture).
   PhVector2f size() const;
+  // How many pixels its picture has (zero while there is none).
+  PhVector2i pictureSize() const;
+
+  // Between the picture's pixels -- x right, y down, (0, 0) its top-left
+  // corner, what a detector given the picture answers in -- and the node's
+  // frame or the world, as it is drawn (flips included). Zero while there is
+  // no picture.
+  PhVector2f pixelToLocal(const PhVector2f &pixel) const;
+  PhVector2f localToPixel(const PhVector2f &local) const;
+  PhVector2f pixelToWorld(const PhVector2f &pixel) const;
+  PhVector2f worldToPixel(const PhVector2f &world) const;
 
   void draw2d(const PhDraw2dContext &context) override;
   int sortingOrder() const override { return getSortingOrder(); }

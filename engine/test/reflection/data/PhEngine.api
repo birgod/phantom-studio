@@ -2298,6 +2298,42 @@ type Scene2d.Component2d : NodeComponent [scriptable]
   method onSensorEnter(other: Node2d) -> void
   method onSensorExit(other: Node2d) -> void
   property node: Node2d [readonly]
+type Scene2d.CountingLineComponent2d : Component2d
+  constructor()
+  method resetCounts() -> void
+  property anchor: float
+  property backwardCount: int [readonly] [transient]
+  property backwardName: string
+  property classes: string
+  property crossings: int [readonly] [transient]
+  property forwardCount: int [readonly] [transient]
+  property forwardName: string
+  property lastEvent: string [readonly] [transient]
+  property lastId: int [readonly] [transient]
+  property lastLabel: string [readonly] [transient]
+  property length: float
+  property margin: float
+  property minHits: int
+  property minShare: float
+  property net: int [readonly] [transient]
+  property summary: string [readonly] [transient]
+type Scene2d.DetectionTrackerComponent2d : Component2d
+  constructor()
+  method reset() -> void
+  property confirmHits: int
+  property count: int [readonly] [transient]
+  property frameRate: float
+  property highScore: float
+  property inertia: float
+  property lostTime: float
+  property lowMatchOverlap: float
+  property lowScore: float
+  property matchOverlap: float
+  property method: DetectionTrackerMethod
+  property newTrackScore: float
+  property showTracks: bool
+  property steps: int [readonly] [transient]
+  property summary: string [readonly] [transient]
 type Scene2d.JointComponent2d : PhysicsComponent2d
   constructor()
   property anchor: Vector2f
@@ -2343,13 +2379,25 @@ type Scene2d.Node2d : SceneNode [scriptable]
 type Scene2d.ObjectDetectorComponent2d : Component2d
   constructor()
   method detections() -> List<Detection> [reads]
+  method pixelToWorld(pixel: Vector2f) -> Vector2f [reads]
+  method worldToPixel(world: Vector2f) -> Vector2f [reads]
   property classes: string
   property count: int [readonly] [transient]
+  property extraModel: Ref<ModelResource>
+  property flip: bool
+  property focusMax: Vector2f
+  property focusMin: Vector2f
+  property focusOnly: bool
   property framesDetected: int [readonly] [transient]
+  property imageNetValues: bool
+  property inputSize: int
+  property merge: DetectionMerge
   property minScore: float
   property model: Ref<ModelResource>
   property overlap: float
+  property resize: DetectorResize
   property showBoxes: bool
+  property softSigma: float
   property status: Diagnostic [readonly] [transient]
   property summary: string [readonly] [transient]
 type Scene2d.PhysicsComponent2d : Component2d
@@ -2409,6 +2457,8 @@ type Scene2d.Scene2d : Scene
   property viewScale: float [transient]
 type Scene2d.SpriteComponent2d : Component2d
   constructor()
+  method pixelToWorld(pixel: Vector2f) -> Vector2f [reads]
+  method worldToPixel(world: Vector2f) -> Vector2f [reads]
   property color: Color
   property flipX: bool
   property flipY: bool

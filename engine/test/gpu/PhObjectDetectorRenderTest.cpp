@@ -9,6 +9,8 @@
 #include <scene/2d/PhNode2d.hpp>
 #include <scene/2d/PhScene2d.hpp>
 #include <scene/2d/components/PhCameraComponent2d.hpp>
+#include <scene/2d/components/PhCountingLineComponent2d.hpp>
+#include <scene/2d/components/PhDetectionTrackerComponent2d.hpp>
 #include <scene/2d/components/PhObjectDetectorComponent2d.hpp>
 #include <scene/2d/components/PhSpriteComponent2d.hpp>
 #include <scene/PhSceneRuntime.hpp>
@@ -215,6 +217,19 @@ protected:
 
 bool PhObjectDetectorRender::_engineReady = false;
 
+// A camera's picture as a sprite shows it: black, with a red square whose
+// top-left corner is at (x, y).
+std::shared_ptr<PhImage> squareAt(int x, int y, int side = 12) {
+  auto image = std::make_shared<PhImage>(kSide, kSide, PhPixelFormat::RGBA8);
+  for (int py = 0; py < kSide; ++py)
+    for (int px = 0; px < kSide; ++px) {
+      const bool red = px >= x && px < x + side && py >= y && py < y + side;
+      image->setPixel(px, py, red ? PhColor(1.0f, 0.0f, 0.0f, 1.0f)
+                                  : PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    }
+  return image;
+}
+
 } // namespace
 
 // What the camera sees is found, in its pixels, and its pixelToWorld puts it
@@ -331,4 +346,120 @@ TEST_F(PhObjectDetectorRender, TheModelFindsInTheCameraWhatTheDemoFound) {
     EXPECT_NEAR(found[i].width, e["width"].get<float>(), 3.0f) << i;
     EXPECT_NEAR(found[i].height, e["height"].get<float>(), 3.0f) << i;
   }
+}
+
+// A sprite's pixels are where it draws them: x right and y down from its
+// top-left corner, mirrored with it.
+TEST_F(PhObjectDetectorRender, ASpritesPixelsAreWhereItDrawsThem) {
+  auto *sprite = _card->getComponent<PhSpriteComponent2d>();
+  ASSERT_TRUE(stepUntil([&] { return sprite->pictureSize().x() == 8; }));
+  // 8 pixels at 16 a unit about (0.5, 0.5).
+  PhVector2f p = sprite->pixelToWorld({0.0f, 0.0f});
+  EXPECT_NEAR(p.x(), 0.25f, 1e-5f);
+  EXPECT_NEAR(p.y(), 0.75f, 1e-5f);
+  p = sprite->pixelToWorld({8.0f, 8.0f});
+  EXPECT_NEAR(p.x(), 0.75f, 1e-5f);
+  EXPECT_NEAR(p.y(), 0.25f, 1e-5f);
+  const PhVector2f back = sprite->worldToPixel({0.3f, 0.6f});
+  p = sprite->pixelToWorld(back);
+  EXPECT_NEAR(p.x(), 0.3f, 1e-5f);
+  EXPECT_NEAR(p.y(), 0.6f, 1e-5f);
+
+  edit([&] { sprite->setFlipX(true); });
+  p = sprite->pixelToWorld({0.0f, 0.0f});
+  EXPECT_NEAR(p.x(), 0.75f, 1e-5f);
+  EXPECT_NEAR(p.y(), 0.75f, 1e-5f);
+}
+
+// A detector on a sprite looks at the sprite's own picture, at its pixels --
+// not at what a camera draws -- and puts what it finds where the sprite is.
+TEST_F(PhObjectDetectorRender, ADetectorOnASpriteLooksAtItsPicture) {
+  PhObjectDetectorComponent2d *detector = nullptr;
+  edit([&] {
+    auto made = std::make_shared<PhObjectDetectorComponent2d>();
+    made->setModel(PhRef<PhModelResource>(_model));
+    detector = made.get();
+    _card->addComponent(std::move(made));
+  });
+  ASSERT_TRUE(stepUntil([&] { return detector->getCount() > 0; }))
+      << detector->getStatus().message;
+  const auto found = detector->detections();
+  ASSERT_EQ(found.size(), 1u);
+  EXPECT_EQ(detector->pictureSize().x(), 8);
+  EXPECT_NEAR(found[0].x, 0.0f, 0.5f);
+  EXPECT_NEAR(found[0].y, 0.0f, 0.5f);
+  EXPECT_NEAR(found[0].width, 8.0f, 0.5f);
+  EXPECT_NEAR(found[0].height, 8.0f, 0.5f);
+  const PhVector2f centre = detector->pixelToWorld(
+      {found[0].x + 0.5f * found[0].width, found[0].y + 0.5f * found[0].height});
+  EXPECT_NEAR(centre.x(), 0.5f, 0.02f);
+  EXPECT_NEAR(centre.y(), 0.5f, 0.02f);
+}
+
+// A gate as a scene: a camera's picture as a sprite, the detector and the
+// tracker on it, and a line under it. Something going up the picture across
+// the line goes the arrow's way (the line node's +y) and counts once as
+// entering; coming back down, once as leaving.
+TEST_F(PhObjectDetectorRender, ALineOverASpriteCountsWhatCrossesIt) {
+  auto moving = std::make_shared<PhImageTextureResource>();
+  PhObjectDetectorComponent2d *detector = nullptr;
+  PhDetectionTrackerComponent2d *tracker = nullptr;
+  PhCountingLineComponent2d *line = nullptr;
+  edit([&] {
+    moving->pushImage(squareAt(26, 48));
+    // Out of the camera's sight: what it sees stays as it was.
+    auto *gate = _scene->createNode("Gate");
+    gate->setPosition({3.0f, 0.0f});
+    auto sprite = std::make_shared<PhSpriteComponent2d>();
+    sprite->setPixelsPerUnit(32.0f);
+    sprite->setTexture(PhRef<PhTextureResource>(moving));
+    gate->addComponent(std::move(sprite));
+    auto found = std::make_shared<PhObjectDetectorComponent2d>();
+    found->setModel(PhRef<PhModelResource>(_model));
+    found->setMinScore(0.1f);
+    detector = found.get();
+    gate->addComponent(std::move(found));
+    auto follows = std::make_shared<PhDetectionTrackerComponent2d>();
+    // The pictures come as fast as the test steps, not at a camera's rate.
+    follows->setFixedStep(1.0f / 30.0f);
+    tracker = follows.get();
+    gate->addComponent(std::move(follows));
+    // Across the whole picture, through its middle.
+    auto *lineNode = gate->createChild("Line");
+    auto counts = std::make_shared<PhCountingLineComponent2d>();
+    counts->setLength(2.0f);
+    counts->setMargin(2.0f);
+    counts->setClasses("person");
+    line = counts.get();
+    lineNode->addComponent(std::move(counts));
+  });
+
+  const auto show = [&](int y) {
+    const int before = tracker->getSteps();
+    edit([&] { moving->pushImage(squareAt(26, y)); });
+    return stepUntil([&] { return tracker->getSteps() > before; });
+  };
+  ASSERT_TRUE(stepUntil([&] { return tracker->getSteps() > 0; }))
+      << detector->getStatus().message;
+  const auto [start, end] = line->pixelLine();
+  EXPECT_NEAR(start.y(), 32.0f, 0.01f);
+  EXPECT_NEAR(end.y(), 32.0f, 0.01f);
+  EXPECT_NEAR(std::abs(end.x() - start.x()), 64.0f, 0.01f);
+
+  for (int y = 44; y >= 4; y -= 4)
+    ASSERT_TRUE(show(y)) << y << ": " << detector->getStatus().message;
+  EXPECT_EQ(tracker->getCount(), 1) << tracker->getSummary();
+  EXPECT_EQ(line->getForwardCount(), 1) << line->getSummary();
+  EXPECT_EQ(line->getBackwardCount(), 0);
+  EXPECT_EQ(line->getCrossings(), 1);
+  EXPECT_EQ(line->getLastLabel(), "person");
+  EXPECT_EQ(line->getLastEvent(), "enter");
+
+  for (int y = 8; y <= 48; y += 4)
+    ASSERT_TRUE(show(y)) << y << ": " << detector->getStatus().message;
+  EXPECT_EQ(line->getForwardCount(), 1);
+  EXPECT_EQ(line->getBackwardCount(), 1) << line->getSummary();
+  EXPECT_EQ(line->getCrossings(), 2);
+  EXPECT_EQ(line->getLastEvent(), "exit");
+  EXPECT_EQ(line->getNet(), 0);
 }
