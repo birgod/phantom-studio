@@ -9,11 +9,13 @@
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
 #include "resource/3d/PhSceneContainer3dResource.hpp"
 #include "resource/PhResourceServer.hpp"
+#include "resource/animation/PhAnimationClipResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhPreviewOrbit3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/PhScene3dArchive.hpp"
 #include "scene/3d/PhScene3dRenderer.hpp"
+#include "scene/3d/components/PhAnimationComponent3d.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
@@ -69,6 +71,8 @@ struct PhScene3dPreview::Impl {
   std::shared_ptr<PhSceneContainer3dResource> container;
   std::unique_ptr<PhScene3d> scene;
   PhNode3d *cameraNode = nullptr;
+  // What poses the model when a clip is open.
+  PhAnimationComponent3d *animation = nullptr;
   PhPreviewOrbit3d orbit;
   PhScene3dRenderer renderer;
 
@@ -195,10 +199,39 @@ bool PhScene3dPreview::openScene(const std::string &scenePath) {
   return true;
 }
 
+bool PhScene3dPreview::openAnimation(
+    const PhSceneContainer3dResource &container,
+    std::shared_ptr<PhAnimationClipResource> clip) {
+  close();
+  if (!clip)
+    return false;
+  // Framing reads the geometry, which may have been let go while unused.
+  for (const auto &entry : container.getMeshes())
+    entry.mesh->load();
+  auto root = PhScene3dArchive::instantiateContainer(container);
+  if (!root)
+    return false;
+  // A model with animations already plays its first; a clip from elsewhere
+  // needs a player of its own.
+  auto *animation = root->getComponent<PhAnimationComponent3d>();
+  if (!animation) {
+    auto added = std::make_shared<PhAnimationComponent3d>();
+    animation = added.get();
+    root->addComponent(std::move(added));
+  }
+  animation->setClipResource(PhRef<PhAnimationClipResource>(std::move(clip)));
+  if (!_impl->setupScene(std::move(root)))
+    return false;
+  _impl->animation = animation;
+  setAnimationTime(0.0);
+  return true;
+}
+
 bool PhScene3dPreview::isOpen() const { return _impl->scene != nullptr; }
 
 void PhScene3dPreview::close() {
   _impl->cameraNode = nullptr;
+  _impl->animation = nullptr;
   _impl->scene.reset();
   _impl->container.reset();
 }
@@ -211,6 +244,19 @@ void PhScene3dPreview::rotate(float yaw, float pitch) {
 void PhScene3dPreview::resetView() {
   _impl->orbit.reset();
   _impl->applyOrbit();
+}
+
+double PhScene3dPreview::animationDuration() const {
+  return _impl->animation ? _impl->animation->player().duration() : 0.0;
+}
+
+void PhScene3dPreview::setAnimationTime(double seconds) {
+  if (!_impl->animation || !_impl->scene)
+    return;
+  _impl->animation->setTime(seconds);
+  _impl->animation->evaluateNow();
+  // Nothing ticks this scene: skins bend where a step would bend them.
+  _impl->scene->updateContent();
 }
 
 std::shared_ptr<PhImage> PhScene3dPreview::render(int size) {

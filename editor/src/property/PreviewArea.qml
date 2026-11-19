@@ -18,9 +18,10 @@ Rectangle {
 
     function viewerFor(kind) {
         // Anything framed by a 3D camera orbits: a container file, a single
-        // mesh inside one and a material on its preview shape are the same
-        // viewer, seen from a different session.
-        if (kind === "scene3d" || kind === "mesh" || kind === "material")
+        // mesh inside one, a material on its preview shape and a clip on its
+        // model are the same viewer, seen from a different session.
+        if (kind === "scene3d" || kind === "mesh" || kind === "material"
+                || kind === "animation")
             return orbitViewer
         if (kind === "video")
             return videoViewer
@@ -210,18 +211,40 @@ Rectangle {
     Component {
         id: orbitViewer
         Item {
+            id: orbitRoot
+            // A clip plays on its model: the picture orbits as any model's
+            // does, above a transport.
+            readonly property bool animated: propertyModel.previewKind === "animation"
+            Item {
+                id: orbitArea
+                anchors { left: parent.left; right: parent.right; top: parent.top
+                          bottom: orbitRoot.animated ? animationTransport.top : parent.bottom
+                          bottomMargin: orbitRoot.animated ? 4 : 0 }
+            }
             PhLiveImage {
-                anchors.fill: parent
+                anchors.fill: orbitArea
                 source: propertyModel.previewSource
             }
             Text {
-                anchors.centerIn: parent
+                anchors.centerIn: orbitArea
                 visible: propertyModel.previewSource === ""
                 text: "Generating…"
                 color: theme.color.textDisabled; font.pixelSize: theme.font.size.normal
             }
+            PhMediaTransport {
+                id: animationTransport
+                visible: orbitRoot.animated
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                seekable: true
+                playing: propertyModel.animationPreviewPlaying
+                position: propertyModel.previewPosition
+                duration: propertyModel.previewDuration
+                onPlayPause: propertyModel.setAnimationPreviewPlaying(!propertyModel.animationPreviewPlaying)
+                onStop: propertyModel.stopAnimationPreview()
+                onSeek: (s) => propertyModel.seekAnimationPreview(s)
+            }
             MouseArea {
-                anchors.fill: parent
+                anchors.fill: orbitArea
                 cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
                 property real lastX: 0
                 property real lastY: 0

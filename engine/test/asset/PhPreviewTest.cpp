@@ -302,11 +302,20 @@ TEST(PhPreviewSubResource, RendersContainerMesh) {
   subAsset.source = owner.source;
   ASSERT_TRUE(server->supports(subAsset));
 
-  // A subresource nothing renders (a model's animation clip) is not claimed:
-  // claimed, the property footer waited on a picture that never came.
+  // A subresource nothing renders (a model's skin) is not claimed: claimed,
+  // the property footer waited on a picture that never came.
+  PhAsset skinAsset = subAsset;
+  skinAsset.id = owner.id + "#skin:skins/0";
+  skinAsset.typeName = "Skin3dResource";
+  EXPECT_FALSE(server->supports(skinAsset));
+
+  // A model's clip plays on the model; a clip of its own names none.
   PhAsset clipAsset = subAsset;
   clipAsset.id = owner.id + "#anim:animations/0";
   clipAsset.typeName = "AnimationClipResource";
+  EXPECT_TRUE(server->supports(clipAsset));
+  EXPECT_EQ(server->previewSurfaceFor(clipAsset), "animation");
+  clipAsset.id = "a-clip-of-its-own";
   EXPECT_FALSE(server->supports(clipAsset));
 
   std::string written;

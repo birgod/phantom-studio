@@ -10,6 +10,7 @@
 #include <scene/PhDropServer.hpp>
 #include <scene/PhSceneRuntime.hpp>
 
+#include <QElapsedTimer>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -185,15 +186,17 @@ class PH_EDITOR_API PhPropertyModel : public QObject {
   // Renderer folds them all, as in Unity -- kept for this user.
   Q_PROPERTY(QStringList collapsedCards READ collapsedCards NOTIFY
                  collapsedCardsChanged)
-  // Media transport (video / audio). Position and duration are in seconds;
-  // playbackChanged fires often (per frame / per tick) without a full preview
-  // rebuild so the seek bar animates smoothly.
+  // Media transport (video / audio / animation). Position and duration are in
+  // seconds; playbackChanged fires often (per frame / per tick) without a full
+  // preview rebuild so the seek bar animates smoothly.
   Q_PROPERTY(
       bool videoPreviewPlaying READ videoPreviewPlaying NOTIFY playbackChanged)
   Q_PROPERTY(double previewPosition READ previewPosition NOTIFY playbackChanged)
   Q_PROPERTY(double previewDuration READ previewDuration NOTIFY previewChanged)
   Q_PROPERTY(
       bool audioPreviewPlaying READ audioPreviewPlaying NOTIFY playbackChanged)
+  Q_PROPERTY(bool animationPreviewPlaying READ animationPreviewPlaying NOTIFY
+                 playbackChanged)
 
 public:
   explicit PhPropertyModel(QObject *parent = nullptr);
@@ -483,7 +486,10 @@ public:
   Q_INVOKABLE void setAllCardsCollapsed(bool collapsed);
   bool videoPreviewPlaying() const { return _videoPlaying; }
   bool audioPreviewPlaying() const { return _audioPlaying; }
+  bool animationPreviewPlaying() const { return _animationPlaying; }
   double previewPosition() const {
+    if (_previewKind == QStringLiteral("animation"))
+      return _animationPosition;
     return _audioPlayback ? _audioPosition : _videoPosition;
   }
   double previewDuration() const { return _previewDuration; }
@@ -501,6 +507,10 @@ public:
   Q_INVOKABLE void setAudioPreviewPlaying(bool playing);
   Q_INVOKABLE void seekAudioPreview(double seconds);
   Q_INVOKABLE void stopAudioPreview();
+  // An animation clip plays on the model it came with, in the orbit view.
+  Q_INVOKABLE void setAnimationPreviewPlaying(bool playing);
+  Q_INVOKABLE void seekAnimationPreview(double seconds);
+  Q_INVOKABLE void stopAnimationPreview();
   // Deprecated alias kept for any external caller; use setAudioPreviewPlaying.
   Q_INVOKABLE void playAudioPreview();
   // Re-emit the header signal when external state the header reads (e.g. the
@@ -630,6 +640,12 @@ private:
   void stepAudioPreview();
   void stepTexturePreview();
   void stepMediaPreview();
+  void stepAnimationPreview();
+  // The orbit session for the selection (a model, a mesh, a clip on its
+  // model), opened on first use; null when there is none to open.
+  PhScene3dPreview *orbitSession();
+  // Render the orbit session into the live preview image.
+  void publishOrbitFrame();
 
   // Route a Resource-owned property write through the active edit gesture (live
   // apply) or emit a single command when no gesture is active. Scene-owned
@@ -759,6 +775,12 @@ private:
   QTimer *_audioTimer = nullptr;
   bool _audioPlaying = false;
   double _audioPosition = 0.0;
+  // An animation's playhead runs on the wall clock, and wraps: a clip from a
+  // file is a cycle more often than not.
+  QTimer *_animationTimer = nullptr;
+  QElapsedTimer _animationClock;
+  bool _animationPlaying = false;
+  double _animationPosition = 0.0;
   // Live texture preview: holds an enable claim while selected; frames are
   // polled and published only when the shared image identity changes.
   std::shared_ptr<PhTextureResource> _previewTexture;

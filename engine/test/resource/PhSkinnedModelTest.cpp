@@ -1,7 +1,9 @@
+#include <PhEngine.hpp>
 #include <animation/PhAnimationPlayer.hpp>
 #include <codec/3d/Ph3dCodec.hpp>
 #include <codec/PhCodecs.hpp>
 #include <core/PhBase64.hpp>
+#include <core/PhImage.hpp>
 #include <device/sensor/PhSensors.hpp>
 #include <os/PhFilePath.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
@@ -11,6 +13,7 @@
 #include <resource/device/PhSensorSourceResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3dArchive.hpp>
+#include <scene/3d/PhScene3dPreview.hpp>
 #include <scene/3d/components/PhAnimationComponent3d.hpp>
 #include <scene/3d/components/PhExpressionsComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
@@ -687,4 +690,45 @@ TEST(PhSkinnedModel, AnFbxCharacterStandsBendsAndDances) {
   const PhAABB moved = skins.front()->getSkinnedMesh()->getLocalBounds();
   EXPECT_GT((moved.min - bounds.min).norm() + (moved.max - bounds.max).norm(),
             0.01f);
+}
+
+TEST(PhSkinnedModel, TheClipsPreviewPlaysItOnTheModel) {
+  if (!PhEngine::getInstance().initialize())
+    GTEST_SKIP() << "engine init failed (no display/GPU)";
+  Fixture fixture;
+  auto container = std::make_shared<PhSceneContainer3dResource>();
+  ASSERT_TRUE(container->loadFromFile(fixture.path()));
+  ASSERT_EQ(container->getAnimations().size(), 1u);
+
+  constexpr int kSize = 64;
+  std::shared_ptr<PhImage> start, turned, again;
+  {
+    // Gone before the engine: its GPU targets belong to the device.
+    PhScene3dPreview preview;
+    ASSERT_TRUE(
+        preview.openAnimation(*container, container->getAnimations()[0].clip));
+    EXPECT_NEAR(preview.animationDuration(), 1.0, 1e-6);
+    start = preview.render(kSize);
+    // Halfway: the clip loops, so its end is its start again.
+    preview.setAnimationTime(0.5);
+    turned = preview.render(kSize);
+    preview.setAnimationTime(0.0);
+    again = preview.render(kSize);
+  }
+  PhEngine::getInstance().finalize();
+  if (!start)
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_TRUE(turned && again);
+
+  // The bent arm is drawn bent, and going back draws the start again.
+  const auto differing = [&](const PhImage &a, const PhImage &b) {
+    int count = 0;
+    for (int y = 0; y < kSize; ++y)
+      for (int x = 0; x < kSize; ++x)
+        if (std::abs(a.getPixel(x, y).a - b.getPixel(x, y).a) > 0.5f)
+          ++count;
+    return count;
+  };
+  EXPECT_GT(differing(*start, *turned), 10);
+  EXPECT_EQ(differing(*start, *again), 0);
 }

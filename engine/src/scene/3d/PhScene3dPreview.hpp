@@ -5,8 +5,10 @@
 #include <memory>
 #include <string>
 
+class PhAnimationClipResource;
 class PhImage;
 class PhMesh3dResource;
+class PhSceneContainer3dResource;
 
 // Offscreen preview of a 3D scene container file (glb/gltf/fbx/obj): loads the
 // file into a private container, instantiates its node hierarchy in a
@@ -35,6 +37,13 @@ public:
   // one, otherwise frames the whole scene. Orbit is disabled with a scene
   // camera (the author's viewpoint is kept).
   bool openScene(const std::string &scenePath);
+  // Preview `clip` on `container`'s model, whose nodes its tracks name by
+  // path (the model the clip came with). The container's own resources are
+  // drawn as they are and nothing is published. Posed at the clip's start;
+  // framed on the model as it was bound, so a clip that walks off can leave
+  // the frame.
+  bool openAnimation(const PhSceneContainer3dResource &container,
+                     std::shared_ptr<PhAnimationClipResource> clip);
   bool isOpen() const;
   void close();
 
@@ -43,6 +52,11 @@ public:
   // where resetView() returns. A scene's own camera is not turned.
   void rotate(float yaw, float pitch);
   void resetView();
+
+  // The opened clip's length, seconds; 0 when no clip is open.
+  double animationDuration() const;
+  // Pose the model `seconds` into the clip and bend its skins.
+  void setAnimationTime(double seconds);
 
   // Render the current view into a size x size RGBA frame (null on failure).
   std::shared_ptr<PhImage> render(int size);

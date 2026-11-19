@@ -4,6 +4,7 @@
 #include "asset/PhAsset.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "asset/PhAssetTypeDesc.hpp"
+#include "asset/preview/PhAnimationPreviewProvider.hpp"
 #include "asset/preview/PhAudioPreviewProvider.hpp"
 #include "asset/preview/PhFontPreviewProvider.hpp"
 #include "asset/preview/PhImagePreviewProvider.hpp"
@@ -120,7 +121,7 @@ struct PhPreviewServer::Impl {
         subResourceProvider->handles(asset))
       return subResourceProvider.get();
     const auto *provider = providers.find(asset.typeName);
-    return provider ? provider->get() : nullptr;
+    return provider && (*provider)->handles(asset) ? provider->get() : nullptr;
   }
 
   uint32_t versionFor(const PhAsset &asset) const {
@@ -172,6 +173,8 @@ bool PhPreviewServer::initialize() {
                    std::make_shared<PhMediaTexturePreviewProvider>());
   registerProvider("MovieResource", std::make_shared<PhMediaPreviewProvider>());
   registerProvider("FontResource", std::make_shared<PhFontPreviewProvider>());
+  registerProvider("AnimationClipResource",
+                   std::make_shared<PhAnimationPreviewProvider>());
   registerProvider("AudioClipResource",
                    std::make_shared<PhAudioPreviewProvider>());
   registerProvider("SceneContainer3dResource",

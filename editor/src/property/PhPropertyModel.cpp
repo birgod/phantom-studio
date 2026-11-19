@@ -52,8 +52,11 @@
 #include <reflection/PhVariant.hpp>
 #include <resource/3d/PhMaterial3dResource.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhSceneContainer3dResource.hpp>
 #include <resource/PhResource.hpp>
+#include <resource/PhResourceContainer.hpp>
 #include <resource/PhResourceServer.hpp>
+#include <resource/animation/PhAnimationClipResource.hpp>
 #include <resource/audio/PhAudioClipResource.hpp>
 #include <resource/script/PhScriptResource.hpp>
 #include <resource/texture/PhPaintMaskResource.hpp>
@@ -1493,6 +1496,11 @@ void PhPropertyModel::updatePreview() {
         return;
       }
     }
+    // A clip's length is known before anything plays it.
+    if (kind == QStringLiteral("animation"))
+      if (auto clip =
+              std::dynamic_pointer_cast<PhAnimationClipResource>(_resource))
+        _previewDuration = clip->duration();
     if (ts.supports(*asset)) {
       QPointer<PhPropertyModel> self(this);
       const std::string cached = ts.requestThumbnail(
@@ -1588,6 +1596,10 @@ void PhPropertyModel::resetInteractivePreview() {
   _audioPlayback.reset(); // stops + unregisters the voice
   _audioPlaying = false;
   _audioPosition = 0.0;
+  if (_animationTimer)
+    _animationTimer->stop();
+  _animationPlaying = false;
+  _animationPosition = 0.0;
   _previewDuration = 0.0;
   if (_previewTexture) {
     _textureFeed->setTexture(nullptr);
@@ -1673,28 +1685,51 @@ void PhPropertyModel::orbitPreview(qreal dx, qreal dy) {
       emit previewChanged();
     return;
   }
-  if (!_orbitPreview || !_orbitPreview->isOpen()) {
-    auto preview = std::make_unique<PhScene3dPreview>();
-    if (_previewKind == QStringLiteral("mesh")) {
-      // A mesh has no file of its own -- inside a container it is a published
-      // subresource, so the inspected resource is what the session frames.
-      auto mesh = std::dynamic_pointer_cast<PhMesh3dResource>(_resource);
-      if (!mesh)
-        return;
-      mesh->load(); // bounds come from the geometry; framing needs them
-      if (!preview->openMesh(std::move(mesh)))
-        return;
-    } else if (_previewKind == QStringLiteral("scene3d")) {
-      auto &as = _as ? *_as : PhEditor::engine().getSubsystem<PhAssetServer>();
-      const PhAsset *asset = as.getByPath(_previewAssetPath.toStdString());
-      if (!asset || !preview->open(PhAssetServer::resolveSource(*asset)))
-        return;
-    } else {
-      return;
-    }
-    _orbitPreview = std::move(preview);
+  PhScene3dPreview *session = orbitSession();
+  if (!session)
+    return;
+  session->rotate(yaw, pitch);
+  publishOrbitFrame();
+}
+
+PhScene3dPreview *PhPropertyModel::orbitSession() {
+  if (_orbitPreview && _orbitPreview->isOpen())
+    return _orbitPreview.get();
+  auto preview = std::make_unique<PhScene3dPreview>();
+  if (_previewKind == QStringLiteral("mesh")) {
+    // A mesh has no file of its own -- inside a container it is a published
+    // subresource, so the inspected resource is what the session frames.
+    auto mesh = std::dynamic_pointer_cast<PhMesh3dResource>(_resource);
+    if (!mesh)
+      return nullptr;
+    mesh->load(); // bounds come from the geometry; framing needs them
+    if (!preview->openMesh(std::move(mesh)))
+      return nullptr;
+  } else if (_previewKind == QStringLiteral("scene3d")) {
+    auto &as = _as ? *_as : PhEditor::engine().getSubsystem<PhAssetServer>();
+    const PhAsset *asset = as.getByPath(_previewAssetPath.toStdString());
+    if (!asset || !preview->open(PhAssetServer::resolveSource(*asset)))
+      return nullptr;
+  } else if (_previewKind == QStringLiteral("animation")) {
+    // On the model the clip came with: the container it was published from.
+    auto clip = std::dynamic_pointer_cast<PhAnimationClipResource>(_resource);
+    auto container =
+        clip ? std::dynamic_pointer_cast<PhSceneContainer3dResource>(
+                   PhResourceContainer::ownerOf(*clip))
+             : nullptr;
+    if (!container || !preview->openAnimation(*container, std::move(clip)))
+      return nullptr;
+    preview->setAnimationTime(_animationPosition);
+  } else {
+    return nullptr;
   }
-  _orbitPreview->rotate(yaw, pitch);
+  _orbitPreview = std::move(preview);
+  return _orbitPreview.get();
+}
+
+void PhPropertyModel::publishOrbitFrame() {
+  if (!_orbitPreview)
+    return;
   if (auto frame = _orbitPreview->render(kPreviewSize)) {
     PhLiveImageProvider::publish(kLivePreviewKey, std::move(frame));
     _previewSource = PhLiveImageProvider::urlFor(kLivePreviewKey);
@@ -1715,11 +1750,7 @@ void PhPropertyModel::resetPreviewView() {
   if (!_orbitPreview)
     return;
   _orbitPreview->resetView();
-  if (auto frame = _orbitPreview->render(kPreviewSize)) {
-    PhLiveImageProvider::publish(kLivePreviewKey, std::move(frame));
-    _previewSource = PhLiveImageProvider::urlFor(kLivePreviewKey);
-    emit previewChanged();
-  }
+  publishOrbitFrame();
 }
 
 void PhPropertyModel::setVideoPreviewPlaying(bool playing) {
@@ -1860,6 +1891,55 @@ void PhPropertyModel::stopAudioPreview() {
   _audioPlaying = false;
   _audioPosition = 0.0;
   emit playbackChanged();
+}
+
+void PhPropertyModel::setAnimationPreviewPlaying(bool playing) {
+  if (playing == _animationPlaying)
+    return;
+  if (playing) {
+    if (_previewKind != QStringLiteral("animation") || !orbitSession())
+      return;
+    if (!_animationTimer) {
+      _animationTimer = new QTimer(this);
+      _animationTimer->setInterval(33);
+      connect(_animationTimer, &QTimer::timeout, this,
+              &PhPropertyModel::stepAnimationPreview);
+    }
+    _animationClock.start();
+    _animationTimer->start();
+  } else if (_animationTimer) {
+    _animationTimer->stop();
+  }
+  _animationPlaying = playing;
+  emit playbackChanged();
+}
+
+void PhPropertyModel::stepAnimationPreview() {
+  if (!_orbitPreview)
+    return;
+  _animationPosition += static_cast<double>(_animationClock.restart()) / 1000.0;
+  if (_previewDuration > 0.0)
+    _animationPosition = std::fmod(_animationPosition, _previewDuration);
+  _orbitPreview->setAnimationTime(_animationPosition);
+  publishOrbitFrame();
+  emit playbackChanged();
+}
+
+void PhPropertyModel::seekAnimationPreview(double seconds) {
+  PhScene3dPreview *session = orbitSession();
+  if (!session)
+    return;
+  _animationPosition = std::clamp(seconds, 0.0, _previewDuration);
+  session->setAnimationTime(_animationPosition);
+  publishOrbitFrame();
+  emit playbackChanged();
+}
+
+void PhPropertyModel::stopAnimationPreview() {
+  if (_animationTimer)
+    _animationTimer->stop();
+  _animationPlaying = false;
+  seekAnimationPreview(0.0);
 }
 
 void PhPropertyModel::setPreviewExpanded(bool expanded) {
