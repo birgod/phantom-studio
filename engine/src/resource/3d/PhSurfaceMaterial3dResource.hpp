@@ -103,10 +103,6 @@ protected:
   void bindTexture(PhGpuCommandBuffer &cb, uint32_t slot,
                    const std::shared_ptr<PhTextureResource> &texture) const;
 
-  // Drops the pipeline this material points at, so the next draw rebuilds it.
-  // Call when a property that is part of the pipeline key changes.
-  void invalidatePipeline();
-
 private:
   const char *shaderNameFor(const PhMaterialRenderContext &ctx) const;
   bool ensurePipeline(bool instanced, const PhMaterialRenderContext &ctx);

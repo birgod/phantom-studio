@@ -4,21 +4,36 @@
 #include "render/PhColorLut.hpp"
 #include "resource/PhResource.hpp"
 
+#include <atomic>
 #include <memory>
 #include <string>
 
 class PhTextureResource;
 
+// A table and the texture a shader reads it from, made together and replaced
+// together: a shader never reads one table's layout from another's texture,
+// and the texture lives as long as anything holds the table.
+struct PH_API PhColorLutTable {
+  PhColorLut lut;
+  // Laid out as PhColorLut::layout() says; null for an invalid table.
+  std::shared_ptr<PhTextureResource> texture;
+  // Whether this table holds the texture enabled (its GPU copy); let go with
+  // the last holder of the table.
+  mutable std::atomic<bool> textureEnabled{false};
+  ~PhColorLutTable();
+};
+
 /**
  * @brief A 3D colour lookup table as an asset (`.cube`)
  *
  * What a colour correction looks colours up in. Holds the table and, while
- * enabled, the texture a shader reads it from.
+ * enabled, the texture a shader reads it from. The file is read on a loading
+ * thread; a new one (or a reload) replaces the table whole.
  *
  * **Not a texture resource**, though it owns one: a table is not a picture, and
  * as a texture type it would be offered wherever a sprite asks for something
- * to show. The texture is reached through texture() by the one thing that
- * knows how to read it (shader/coloradjust.hlsli).
+ * to show. The texture is reached through table() by the one thing that knows
+ * how to read it (shader/coloradjust.hlsli).
  */
 class PH_API PhColorLutResource : public PhResource {
 private:
@@ -34,25 +49,24 @@ public:
 
   void setSourcePath(const std::string &path);
   const std::string &getSourcePath() const;
-
   bool loadSource(const std::string &path) override;
   void sourceMoved(const std::string &newPath) override;
 
-  // The table. Invalid until a file has been read, or one has been set.
-  const PhColorLut &lut() const;
+  // The table as it is now, never null (its lut invalid until a file has been
+  // read, or one has been set). Held by whatever draws with it for the frame.
+  std::shared_ptr<const PhColorLutTable> table() const;
   // A table made in code rather than read from a file.
   void setLut(PhColorLut lut);
 
   int getLutSize() const;
-  const std::string &getTitle() const;
+  std::string getTitle() const;
 
-  // The table laid out as PhColorLut::layout() says, or null while there is no
-  // valid table. Uploaded on first use.
-  PhTextureResource *texture() const;
+  bool loadsInBackground() const override;
 
 protected:
   void onLoad() override;
   void onReload() override;
+  void onEdited() override;
   void onEnable() override;
   void onDisable() override;
 };

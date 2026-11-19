@@ -2,6 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "core/PhByteArray.hpp"
+#include "core/PhSnapshot.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuPipeline.hpp"
@@ -17,11 +18,9 @@
 #include <unordered_map>
 #include <vector>
 
-struct PhShaderMaterial3dResource::Impl {
-  std::unique_ptr<PhGpuShader> gpuShader;
-  // One per sample count of the pass drawn in, indexed by PhGpuSampleCount.
-  std::shared_ptr<PhGpuPipeline> pipelines[4];
-
+// What a draw reads, written by the setters on the engine's thread. ⚠️ A
+// setter that writes here calls publish(), or the change is never drawn.
+struct ShaderMaterialParams {
   // Textures stored in insertion order so slot indices are deterministic
   std::vector<std::string> textureOrder;
   std::unordered_map<std::string, std::shared_ptr<PhTextureResource>> textures;
@@ -30,6 +29,39 @@ struct PhShaderMaterial3dResource::Impl {
   std::unordered_map<std::string, PhVector4f> vectorParams;
   std::unordered_map<std::string, PhColor> colorParams;
 };
+
+struct PhShaderMaterial3dResource::Impl : ShaderMaterialParams {
+  // Swapped by loadShader under the GPU lock, which every draw holds.
+  std::unique_ptr<PhGpuShader> gpuShader;
+  // One per sample count of the pass drawn in, indexed by PhGpuSampleCount.
+  std::shared_ptr<PhGpuPipeline> pipelines[4];
+
+  // The values as of the last setter, replaced whole: a draw on a scene's
+  // thread reads one version from start to end. ⚠️ A map added to while a
+  // draw walks it crashes the draw.
+  PhSnapshot<ShaderMaterialParams> drawn{
+      std::make_shared<const ShaderMaterialParams>()};
+  void publish() {
+    drawn.set(std::make_shared<const ShaderMaterialParams>(
+        static_cast<const ShaderMaterialParams &>(*this)));
+  }
+};
+
+namespace {
+void bindTextureFrom(const ShaderMaterialParams &params, PhGpuCommandBuffer &cb,
+                     uint32_t slot, const std::string &name) {
+  auto it = params.textures.find(name);
+  if (it == params.textures.end())
+    return;
+  auto &tex = it->second;
+  if (tex && tex->isGpuReady()) {
+    auto *gpuTex = tex->getGpuTexture();
+    auto *gpuSmp = tex->getGpuSampler();
+    if (gpuTex && gpuSmp)
+      cb.bindFragmentSampler(slot, *gpuTex, *gpuSmp);
+  }
+}
+} // namespace
 
 PhShaderMaterial3dResource::PhShaderMaterial3dResource()
     : _impl(std::make_unique<Impl>()) {}
@@ -56,6 +88,8 @@ bool PhShaderMaterial3dResource::loadShader(const std::string &vertSpvPath,
     return false;
   }
 
+  // A draw may be binding the pipelines being dropped.
+  const std::lock_guard render(PhGpuServer::renderMutex());
   _impl->gpuShader = std::move(gpuShader);
   for (auto &pipeline : _impl->pipelines)
     pipeline.reset();
@@ -121,6 +155,7 @@ void PhShaderMaterial3dResource::setTexture(
   if (_impl->textures.find(name) == _impl->textures.end())
     _impl->textureOrder.push_back(name);
   _impl->textures[name] = tex;
+  _impl->publish();
 }
 
 std::shared_ptr<PhTextureResource>
@@ -142,6 +177,7 @@ void PhShaderMaterial3dResource::setTextures(
   std::erase_if(_impl->textureOrder, [&](const std::string &n) {
     return !_impl->textures.contains(n);
   });
+  _impl->publish();
 }
 
 const std::vector<std::string> &
@@ -151,10 +187,12 @@ PhShaderMaterial3dResource::getTextureOrder() const {
 void PhShaderMaterial3dResource::setTextureOrder(
     const std::vector<std::string> &order) {
   _impl->textureOrder = order;
+  _impl->publish();
 }
 
 void PhShaderMaterial3dResource::setFloat(const std::string &name, float v) {
   _impl->floatParams[name] = v;
+  _impl->publish();
 }
 float PhShaderMaterial3dResource::getFloat(const std::string &name) const {
   auto it = _impl->floatParams.find(name);
@@ -163,6 +201,7 @@ float PhShaderMaterial3dResource::getFloat(const std::string &name) const {
 void PhShaderMaterial3dResource::setVector(const std::string &name,
                                            const PhVector4f &v) {
   _impl->vectorParams[name] = v;
+  _impl->publish();
 }
 PhVector4f
 PhShaderMaterial3dResource::getVector(const std::string &name) const {
@@ -172,6 +211,7 @@ PhShaderMaterial3dResource::getVector(const std::string &name) const {
 void PhShaderMaterial3dResource::setColor(const std::string &name,
                                           const PhColor &v) {
   _impl->colorParams[name] = v;
+  _impl->publish();
 }
 PhColor PhShaderMaterial3dResource::getColor(const std::string &name) const {
   auto it = _impl->colorParams.find(name);
@@ -194,16 +234,7 @@ bool PhShaderMaterial3dResource::bindPipeline(PhGpuCommandBuffer &cb,
 void PhShaderMaterial3dResource::bindTextureSlot(PhGpuCommandBuffer &cb,
                                                  uint32_t slot,
                                                  const std::string &name) {
-  auto it = _impl->textures.find(name);
-  if (it == _impl->textures.end())
-    return;
-  auto &tex = it->second;
-  if (tex && tex->isGpuReady()) {
-    auto *gpuTex = tex->getGpuTexture();
-    auto *gpuSmp = tex->getGpuSampler();
-    if (gpuTex && gpuSmp)
-      cb.bindFragmentSampler(slot, *gpuTex, *gpuSmp);
-  }
+  bindTextureFrom(*_impl->drawn.get(), cb, slot, name);
 }
 
 bool PhShaderMaterial3dResource::bind(PhGpuCommandBuffer &cb,
@@ -215,25 +246,31 @@ bool PhShaderMaterial3dResource::bind(PhGpuCommandBuffer &cb,
                       sizeof(float) * 16);
   cb.pushVertexUniformData(0, mvpData);
 
-  for (uint32_t i = 0; i < _impl->textureOrder.size(); ++i)
-    bindTextureSlot(cb, i, _impl->textureOrder[i]);
+  const auto p = _impl->drawn.get();
+  for (uint32_t i = 0; i < p->textureOrder.size(); ++i)
+    bindTextureFrom(*p, cb, i, p->textureOrder[i]);
   return true;
 }
 
 void PhShaderMaterial3dResource::bindSubmesh(PhGpuCommandBuffer &cb) {
-  if (!_impl->textureOrder.empty())
-    bindTextureSlot(cb, 0, _impl->textureOrder[0]);
+  const auto p = _impl->drawn.get();
+  if (!p->textureOrder.empty())
+    bindTextureFrom(*p, cb, 0, p->textureOrder[0]);
 }
 
 bool PhShaderMaterial3dResource::hasLiveTexture() const {
-  for (const auto &[name, texture] : _impl->textures)
+  // Held: the temporary of a range-for initializer is not kept alive.
+  const auto p = _impl->drawn.get();
+  for (const auto &[name, texture] : p->textures)
     if (texture && texture->isLive())
       return true;
   return false;
 }
 
 void PhShaderMaterial3dResource::updateTextures() {
-  for (const auto &[name, texture] : _impl->textures)
+  // Held: the temporary of a range-for initializer is not kept alive.
+  const auto p = _impl->drawn.get();
+  for (const auto &[name, texture] : p->textures)
     if (texture)
       texture->update();
 }

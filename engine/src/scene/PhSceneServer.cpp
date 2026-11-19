@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <functional>
 #include <future>
@@ -58,6 +59,9 @@ const PhScene *sceneOf(const PhObject &object) {
 }
 
 namespace {
+// How long a launch waits for what its scenes use before starting anyway.
+constexpr std::chrono::milliseconds kLaunchLoadWait{120'000};
+
 // What a scene opened from an asset is called: the asset's file name.
 std::string sceneNameForAsset(const std::string &assetPath) {
   return PhFilePath::toUtf8(PhFilePath::fromUtf8(assetPath).stem());
@@ -476,6 +480,18 @@ PhSceneServer::preloadScenes(const std::vector<std::string> &assetPaths,
   return ready;
 }
 
+bool PhSceneServer::preloadScenesAndWait(
+    const std::vector<std::string> &assetPaths,
+    std::chrono::milliseconds timeout) {
+  const auto until = std::chrono::steady_clock::now() + timeout;
+  if (preloadScenes(assetPaths).wait_for(timeout) != std::future_status::ready)
+    return false;
+  const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+      until - std::chrono::steady_clock::now());
+  return PhEngine::getInstance().getSubsystem<PhResourceServer>().waitForLoads(
+      std::max(left, std::chrono::milliseconds(0)));
+}
+
 void PhSceneServer::openSceneAssetInBackground(const std::string &assetPath) {
   if (!getSceneId(assetPath).empty() ||
       !_impl->opening.insert(assetPath).second)
@@ -518,7 +534,10 @@ size_t PhSceneServer::runLaunchScenes() {
     std::vector<std::string> paths;
     for (const auto &scene : launch->scenes)
       paths.push_back(pathOf(scene));
-    preloadScenes(paths).wait();
+    if (!preloadScenesAndWait(paths, kLaunchLoadWait))
+      PH_LOG_WARN("The scenes this project opens at launch start before all "
+                  "they use has loaded (still loading after {} s)",
+                  kLaunchLoadWait.count() / 1000);
   }
   size_t running = 0;
   for (const std::string &scene : launch->scenes) {

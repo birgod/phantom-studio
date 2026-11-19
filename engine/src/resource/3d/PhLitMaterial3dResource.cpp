@@ -1,6 +1,7 @@
 #include "resource/3d/PhLitMaterial3dResource.hpp"
 
 #include "core/PhByteArray.hpp"
+#include "core/PhSnapshot.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/texture/PhTextureResource.hpp"
@@ -22,7 +23,9 @@ struct LitMaterialBlock {
 static_assert(sizeof(LitMaterialBlock) == 96,
               "LitMaterialBlock must be 96 bytes");
 
-struct PhLitMaterial3dResource::Impl {
+// What a draw reads, written by the setters on the engine's thread. ⚠️ A
+// setter that writes here calls publish(), or the change is never drawn.
+struct LitMaterialParams {
   PhColor baseColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float specular = 0.2f;
   float shininess = 32.0f;
@@ -33,6 +36,17 @@ struct PhLitMaterial3dResource::Impl {
   PhRef<PhTextureResource> baseColorMap;
   PhRef<PhTextureResource> normalMap;
   PhRef<PhTextureResource> emissionColorMap;
+};
+
+struct PhLitMaterial3dResource::Impl : LitMaterialParams {
+  // The values as of the last setter, replaced whole: a draw on a scene's
+  // thread reads one version from start to end.
+  PhSnapshot<LitMaterialParams> drawn{
+      std::make_shared<const LitMaterialParams>()};
+  void publish() {
+    drawn.set(std::make_shared<const LitMaterialParams>(
+        static_cast<const LitMaterialParams &>(*this)));
+  }
 };
 
 PhLitMaterial3dResource::PhLitMaterial3dResource()
@@ -46,6 +60,7 @@ void PhLitMaterial3dResource::setBaseColor(const PhColor &color) {
   if (_impl->baseColor == color)
     return;
   _impl->baseColor = color;
+  _impl->publish();
   notifyPropertyChanged("baseColor");
 }
 
@@ -55,6 +70,7 @@ void PhLitMaterial3dResource::setSpecular(float v) {
   if (_impl->specular == v)
     return;
   _impl->specular = v;
+  _impl->publish();
   notifyPropertyChanged("specular");
 }
 
@@ -66,6 +82,7 @@ void PhLitMaterial3dResource::setShininess(float v) {
   if (_impl->shininess == v)
     return;
   _impl->shininess = v;
+  _impl->publish();
   notifyPropertyChanged("shininess");
 }
 
@@ -76,6 +93,7 @@ void PhLitMaterial3dResource::setUvScale(const PhVector2f &s) {
   if (_impl->uvScale == s)
     return;
   _impl->uvScale = s;
+  _impl->publish();
   notifyPropertyChanged("uvScale");
 }
 
@@ -86,6 +104,7 @@ void PhLitMaterial3dResource::setEmissionColor(const PhColor &color) {
   if (_impl->emissionColor == color)
     return;
   _impl->emissionColor = color;
+  _impl->publish();
   notifyPropertyChanged("emissionColor");
 }
 
@@ -96,6 +115,7 @@ void PhLitMaterial3dResource::setEmissionLuminance(float v) {
   if (_impl->emissionLuminance == v)
     return;
   _impl->emissionLuminance = v;
+  _impl->publish();
   notifyPropertyChanged("emissionLuminance");
 }
 
@@ -103,18 +123,21 @@ void PhLitMaterial3dResource::setBaseColorMap(PhRef<PhTextureResource> t) {
   if (_impl->baseColorMap.shared() == t.shared())
     return;
   _impl->baseColorMap = t.shared();
+  _impl->publish();
   notifyPropertyChanged("baseColorMap");
 }
 void PhLitMaterial3dResource::setNormalMap(PhRef<PhTextureResource> t) {
   if (_impl->normalMap.shared() == t.shared())
     return;
   _impl->normalMap = t.shared();
+  _impl->publish();
   notifyPropertyChanged("normalMap");
 }
 void PhLitMaterial3dResource::setEmissionColorMap(PhRef<PhTextureResource> t) {
   if (_impl->emissionColorMap.shared() == t.shared())
     return;
   _impl->emissionColorMap = t.shared();
+  _impl->publish();
   notifyPropertyChanged("emissionColorMap");
 }
 
@@ -130,56 +153,59 @@ PhRef<PhTextureResource> PhLitMaterial3dResource::getEmissionColorMap() const {
 
 void PhLitMaterial3dResource::bindParameters(
     PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx) {
-  bindTexture(cb, 0, _impl->baseColorMap.shared());
-  bindTexture(cb, 1, _impl->normalMap.shared());
-  bindTexture(cb, 2, _impl->emissionColorMap.shared());
+  const auto p = _impl->drawn.get();
+  bindTexture(cb, 0, p->baseColorMap.shared());
+  bindTexture(cb, 1, p->normalMap.shared());
+  bindTexture(cb, 2, p->emissionColorMap.shared());
 
   LitMaterialBlock mb{};
-  mb.baseColor[0] = _impl->baseColor.r;
-  mb.baseColor[1] = _impl->baseColor.g;
-  mb.baseColor[2] = _impl->baseColor.b;
-  mb.baseColor[3] = _impl->baseColor.a;
+  mb.baseColor[0] = p->baseColor.r;
+  mb.baseColor[1] = p->baseColor.g;
+  mb.baseColor[2] = p->baseColor.b;
+  mb.baseColor[3] = p->baseColor.a;
 
-  mb.litParams[0] = _impl->specular;
-  mb.litParams[1] = _impl->shininess;
-  mb.litParams[2] = _impl->emissionLuminance;
+  mb.litParams[0] = p->specular;
+  mb.litParams[1] = p->shininess;
+  mb.litParams[2] = p->emissionLuminance;
 
   mb.cameraPos[0] = ctx.cameraPosition.x();
   mb.cameraPos[1] = ctx.cameraPosition.y();
   mb.cameraPos[2] = ctx.cameraPosition.z();
 
-  mb.emissionColor[0] = _impl->emissionColor.r;
-  mb.emissionColor[1] = _impl->emissionColor.g;
-  mb.emissionColor[2] = _impl->emissionColor.b;
+  mb.emissionColor[0] = p->emissionColor.r;
+  mb.emissionColor[1] = p->emissionColor.g;
+  mb.emissionColor[2] = p->emissionColor.b;
   mb.emissionColor[3] = 1.0f;
 
   // The base colour slot always samples; the shared white texture stands in.
   mb.flags[0] = 1;
-  mb.flags[1] = _impl->normalMap ? 1 : 0;
-  mb.flags[2] = _impl->emissionColorMap ? 1 : 0;
+  mb.flags[1] = p->normalMap ? 1 : 0;
+  mb.flags[2] = p->emissionColorMap ? 1 : 0;
 
-  mb.uvScaleOffset[0] = _impl->uvScale.x();
-  mb.uvScaleOffset[1] = _impl->uvScale.y();
+  mb.uvScaleOffset[0] = p->uvScale.x();
+  mb.uvScaleOffset[1] = p->uvScale.y();
 
   PhByteArray mbData(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
   cb.pushFragmentUniformData(0, mbData);
 }
 
 void PhLitMaterial3dResource::bindSubmesh(PhGpuCommandBuffer &cb) {
-  bindTexture(cb, 0, _impl->baseColorMap.shared());
+  const auto p = _impl->drawn.get();
+  bindTexture(cb, 0, p->baseColorMap.shared());
 }
 
 bool PhLitMaterial3dResource::hasLiveTexture() const {
+  const auto p = _impl->drawn.get();
   for (const auto *map :
-       {&_impl->baseColorMap, &_impl->normalMap, &_impl->emissionColorMap})
+       {&p->baseColorMap, &p->normalMap, &p->emissionColorMap})
     if (*map && (*map)->isLive())
       return true;
   return false;
 }
 
 void PhLitMaterial3dResource::updateTextures() {
-  for (auto *map :
-       {&_impl->baseColorMap, &_impl->normalMap, &_impl->emissionColorMap})
+  const auto p = _impl->drawn.get();
+  for (auto *map : {&p->baseColorMap, &p->normalMap, &p->emissionColorMap})
     if (*map)
       (*map)->update();
 }

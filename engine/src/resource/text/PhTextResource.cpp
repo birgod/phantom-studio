@@ -1,5 +1,6 @@
 #include "resource/text/PhTextResource.hpp"
 
+#include "core/PhSnapshot.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
@@ -33,7 +34,7 @@ struct PhTextResource::Impl {
   // The file the text was last read from: an edit reads again only when the
   // path moved off it.
   std::string readPath;
-  std::string text;
+  PhSnapshot<std::string> text{std::make_shared<const std::string>()};
 };
 
 PhTextResource::PhTextResource() : _impl(std::make_unique<Impl>()) {}
@@ -53,25 +54,26 @@ void PhTextResource::setSourcePath(const std::string &path) {
   notifyPropertyChanged("sourcePath");
 }
 
-const std::string &PhTextResource::text() const { return _impl->text; }
+std::string PhTextResource::text() const { return *_impl->text.get(); }
 
 void PhTextResource::setText(const std::string &text) {
-  if (_impl->text == text)
+  if (*_impl->text.get() == text)
     return;
-  _impl->text = text;
-  setSize(_impl->text.size());
+  _impl->text.set(std::make_shared<const std::string>(text));
+  setSize(text.size());
   markDirty();
   notifyPropertyChanged("text");
   notifyPropertyChanged("empty");
   notifyPropertyChanged("lineCount");
 }
 
-bool PhTextResource::empty() const { return _impl->text.empty(); }
+bool PhTextResource::empty() const { return _impl->text.get()->empty(); }
 
 size_t PhTextResource::lineCount() const {
-  if (_impl->text.empty())
+  const auto text = _impl->text.get();
+  if (text->empty())
     return 0;
-  return static_cast<size_t>(std::ranges::count(_impl->text, '\n')) + 1;
+  return static_cast<size_t>(std::ranges::count(*text, '\n')) + 1;
 }
 
 void PhTextResource::sourceMoved(const std::string &newPath) {
@@ -95,7 +97,7 @@ bool PhTextResource::saveSource(const std::string &path) {
   PhFile file(target);
   if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
     return false;
-  if (!file.write(_impl->text))
+  if (!file.write(*_impl->text.get()))
     return false;
 
   if (_impl->sourcePath != target)
@@ -116,8 +118,8 @@ void PhTextResource::onLoad() {
                 _impl->sourcePath);
     text.clear();
   }
-  _impl->text = std::move(text);
-  setSize(_impl->text.size());
+  setSize(text.size());
+  _impl->text.set(std::make_shared<const std::string>(std::move(text)));
   notifyPropertyChanged("text");
   notifyPropertyChanged("empty");
   notifyPropertyChanged("lineCount");

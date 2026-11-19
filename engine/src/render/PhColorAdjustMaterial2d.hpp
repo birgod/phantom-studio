@@ -3,7 +3,9 @@
 #include "render/PhColorAdjust.hpp"
 #include "render/PhMaterial2d.hpp"
 
-class PhColorLutResource;
+#include <memory>
+
+struct PhColorLutTable;
 
 // The sprite material with a colour correction between the texture and the
 // tint, and optionally a lookup table after it.
@@ -14,8 +16,10 @@ class PhColorLutResource;
 class PH_API PhColorAdjustMaterial2d : public PhMaterial2d {
 public:
   PhColorAdjust adjust;
-  // Not owned; the component holds the reference and its enable claim.
-  PhColorLutResource *lut = nullptr;
+  // The table as it was when the frame began (the component takes it each
+  // frame): held, so a table read meanwhile does not free the texture a draw
+  // is binding.
+  std::shared_ptr<const PhColorLutTable> lut;
   float lutAmount = 1.0f; // 0 = the corrected colour, 1 = the table's answer
 
   // Whether drawing through this changes anything. When it does not, the

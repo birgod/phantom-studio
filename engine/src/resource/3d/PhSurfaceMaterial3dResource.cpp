@@ -18,6 +18,7 @@
 #include "resource/texture/PhTextureResource.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstring>
 #include <map>
@@ -93,9 +94,13 @@ struct PhSurfaceMaterial3dResource::Impl {
   PhGpuPipeline *instancedPipeline = nullptr;
   const PhTextureResource *fallbackTex = nullptr;
 
-  bool doubleSided = true;
-  bool transparent = false;
-  // What the cached pipeline pointers were built for.
+  // Set on the engine's thread, read by a draw on a scene's.
+  std::atomic<bool> doubleSided{true};
+  std::atomic<bool> transparent{false};
+  // What the cached pipeline pointers were built for. A draw's alone: draws
+  // are made one at a time, under the GPU lock.
+  bool pipelineDoubleSided = true;
+  bool pipelineTransparent = false;
   PhShadingMode pipelineMode = PhShadingMode::Full;
   PhMesh3d::Topology pipelineTopology = PhMesh3d::Topology::Triangles;
   PhGpuSampleCount pipelineSampleCount = PhGpuSampleCount::Count1;
@@ -122,7 +127,6 @@ void PhSurfaceMaterial3dResource::setDoubleSided(bool v) {
   if (_impl->doubleSided == v)
     return;
   _impl->doubleSided = v;
-  invalidatePipeline();
   notifyPropertyChanged("doubleSided");
 }
 
@@ -133,13 +137,7 @@ void PhSurfaceMaterial3dResource::setTransparent(bool v) {
   if (_impl->transparent == v)
     return;
   _impl->transparent = v;
-  invalidatePipeline();
   notifyPropertyChanged("transparent");
-}
-
-void PhSurfaceMaterial3dResource::invalidatePipeline() {
-  _impl->pipeline = nullptr;
-  _impl->instancedPipeline = nullptr;
 }
 
 void PhSurfaceMaterial3dResource::bindTexture(
@@ -181,7 +179,11 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   // the process-wide cache means the previous one is still there to switch
   // back to.
   const PhShadingMode mode = ctx.shadingMode;
-  const bool sameState = _impl->pipelineMode == mode &&
+  const bool doubleSided = _impl->doubleSided;
+  const bool transparent = _impl->transparent;
+  const bool sameState = _impl->pipelineDoubleSided == doubleSided &&
+                         _impl->pipelineTransparent == transparent &&
+                         _impl->pipelineMode == mode &&
                          _impl->pipelineTopology == ctx.topology &&
                          _impl->pipelineSampleCount == ctx.sampleCount &&
                          _impl->pipelineMirrored == ctx.mirrored;
@@ -193,6 +195,8 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
     _impl->pipeline = nullptr;
     _impl->instancedPipeline = nullptr;
   }
+  _impl->pipelineDoubleSided = doubleSided;
+  _impl->pipelineTransparent = transparent;
   _impl->pipelineMode = mode;
   _impl->pipelineTopology = ctx.topology;
   _impl->pipelineSampleCount = ctx.sampleCount;
@@ -218,9 +222,8 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   _impl->fallbackTex = cache.fallbackTex.get();
 
   const bool wireframe = mode == PhShadingMode::Wireframe;
-  const SurfacePipelineKey key{shaderNameFor(ctx), _impl->doubleSided,
-                               _impl->transparent, ctx.sampleCount,
-                               instanced,          wireframe,
+  const SurfacePipelineKey key{shaderNameFor(ctx), doubleSided, transparent,
+                               ctx.sampleCount,    instanced,   wireframe,
                                ctx.topology,       ctx.mirrored};
   auto &entry = cache.pipelines[key];
   if (!entry.pipeline || !entry.pipeline->isValid()) {

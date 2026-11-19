@@ -47,7 +47,7 @@ struct PH_API PhScriptSource {
   PhRef<PhScriptResource> getAsset() const;
   void setAsset(PhRef<PhScriptResource> resource);
 
-  const std::string &sourceCode() const;
+  std::string sourceCode() const;
   const std::string &sourceLanguage() const;
   bool empty() const;
 };

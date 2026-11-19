@@ -686,3 +686,51 @@ TEST_F(PhPlaybackSyncTest, AMovieIsHeardFromItsMomentAtItsPosition) {
               1e-9);
   movie.close();
 }
+
+// A clip still decoding when the player is told to start: the start waits for
+// the samples, and once they come it is where it would have been had they been
+// there all along -- on the same sample as everything given that moment.
+TEST_F(PhPlaybackSyncTest, AClipThatArrivesLateIsWhereItWouldHaveBeen) {
+  auto resource = std::make_shared<PhAudioClipResource>();
+  PhAudioPlayer player;
+  player.setClip(PhRef<PhAudioClipResource>(resource));
+  player.open();
+
+  const int64_t start = server->mixFrame() + 100;
+  player.playAt(static_cast<double>(start) / rate, 0.0);
+  pump();
+  pump();
+  EXPECT_EQ(firstHeard(), -1);
+
+  resource->setClip(rampClip(rate)->getClip());
+  played.clear();
+  pump();
+  ASSERT_FALSE(played.empty());
+  for (const auto &[frame, value] : played)
+    ASSERT_FLOAT_EQ(value, rampAt(frame - start, rate))
+        << "at mix frame " << frame;
+}
+
+// A clip replaced while it plays (a reload, a new file) is heard from the same
+// place on, without a stop or a restart.
+TEST_F(PhPlaybackSyncTest, AReplacedClipPlaysOnFromWhereItWas) {
+  auto resource = std::make_shared<PhAudioClipResource>();
+  resource->setClip(rampClip(rate)->getClip());
+  PhAudioPlayer player;
+  player.setClip(PhRef<PhAudioClipResource>(resource));
+  player.open();
+  player.play();
+  pump();
+  pump();
+  const double before = player.position();
+  EXPECT_GT(before, 0.0);
+
+  auto louder = std::make_shared<std::vector<float>>(rate, 0.5f);
+  resource->setClip(std::make_shared<PhAudioClip>(louder, 1, rate));
+  played.clear();
+  pump();
+  EXPECT_EQ(player.playbackState(), PhPlaybackState::Playing);
+  EXPECT_GE(player.position(), before);
+  for (const auto &[frame, value] : played)
+    ASSERT_FLOAT_EQ(value, 0.5f) << "at mix frame " << frame;
+}

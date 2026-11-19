@@ -206,15 +206,20 @@ TEST(PhColorLutResourceTest, LoadsACubeFileAndSurvivesABadOne) {
 
   PhColorLutResource resource;
   EXPECT_TRUE(resource.loadSource(good.string()));
-  EXPECT_TRUE(resource.lut().isValid());
+  resource.load();
+  const auto read = resource.table();
+  EXPECT_TRUE(read->lut.isValid());
   EXPECT_EQ(resource.getLutSize(), 2);
   EXPECT_EQ(resource.getTitle(), "Two");
-  EXPECT_NE(resource.texture(), nullptr);
+  EXPECT_NE(read->texture, nullptr);
 
+  // A new file replaces the table whole; the one taken before is as it was.
   EXPECT_TRUE(resource.loadSource(bad.string()));
-  EXPECT_FALSE(resource.lut().isValid());
-  EXPECT_EQ(resource.texture(), nullptr)
+  EXPECT_FALSE(resource.table()->lut.isValid());
+  EXPECT_EQ(resource.table()->texture, nullptr)
       << "no table, so nothing for a shader to be handed";
+  EXPECT_TRUE(read->lut.isValid());
+  EXPECT_NE(read->texture, nullptr);
 
   std::filesystem::remove_all(dir);
 }

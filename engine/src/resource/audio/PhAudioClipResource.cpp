@@ -5,11 +5,13 @@
 #include "audio/PhResample.hpp"
 #include "audio/device/PhAudioServer.hpp"
 #include "codec/PhCodecs.hpp"
+#include "core/PhSnapshot.hpp"
 #include "media/PhMediaDecoder.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
 
+#include <mutex>
 #include <string_view>
 #include <vector>
 
@@ -45,8 +47,15 @@ std::shared_ptr<PhAudioClip> decodeWithCodec(const std::string &path,
 } // namespace
 
 struct PhAudioClipResource::Impl {
+  // Written on the engine's thread; a loading thread reads a copy.
+  mutable std::mutex pathMutex;
   std::string sourcePath;
-  std::shared_ptr<PhAudioClip> clip = std::make_shared<PhAudioClip>();
+  PhSnapshot<PhAudioClip> clip{std::make_shared<const PhAudioClip>()};
+
+  std::string path() const {
+    std::lock_guard lock(pathMutex);
+    return sourcePath;
+  }
 };
 
 PhAudioClipResource::PhAudioClipResource() : _impl(std::make_unique<Impl>()) {}
@@ -54,8 +63,15 @@ PhAudioClipResource::PhAudioClipResource() : _impl(std::make_unique<Impl>()) {}
 PhAudioClipResource::~PhAudioClipResource() = default;
 
 void PhAudioClipResource::setSourcePath(const std::string &path) {
-  _impl->sourcePath = PhFilePath::shorten(path);
-  _impl->clip = std::make_shared<PhAudioClip>();
+  const std::string shortened = PhFilePath::shorten(path);
+  {
+    std::lock_guard lock(_impl->pathMutex);
+    if (_impl->sourcePath == shortened)
+      return;
+    _impl->sourcePath = shortened;
+  }
+  // What plays keeps the clip it has until the new file is decoded.
+  edited();
 }
 
 const std::string &PhAudioClipResource::getSourcePath() const {
@@ -67,20 +83,31 @@ bool PhAudioClipResource::loadSource(const std::string &path) {
   return true;
 }
 
-void PhAudioClipResource::setClip(std::shared_ptr<PhAudioClip> clip) {
-  _impl->clip = clip ? std::move(clip) : std::make_shared<PhAudioClip>();
-  setSize(_impl->clip->samples()
-              ? _impl->clip->samples()->size() * sizeof(float)
-              : 0);
-  notifyPropertyChanged("duration");
+bool PhAudioClipResource::loadsInBackground() const {
+  return !_impl->path().empty();
 }
 
-const std::shared_ptr<PhAudioClip> &PhAudioClipResource::getClip() const {
-  return _impl->clip;
+void PhAudioClipResource::setClip(std::shared_ptr<const PhAudioClip> clip) {
+  if (!clip)
+    clip = std::make_shared<const PhAudioClip>();
+  setSize(clip->samples() ? clip->samples()->size() * sizeof(float) : 0);
+  _impl->clip.set(std::move(clip));
+  notifyPropertyChanged("duration");
+  // Set from outside a load (code, a test): those playing it are told here.
+  // A load tells them as it becomes Ready.
+  if (getStatus() == PhResourceStatus::Ready) {
+    incrementVersion();
+    changed().notify({PhResourceStatus::Ready, getVersion()});
+  }
+}
+
+std::shared_ptr<const PhAudioClip> PhAudioClipResource::getClip() const {
+  return _impl->clip.get();
 }
 
 void PhAudioClipResource::onLoad() {
-  if (_impl->clip->isValid() || _impl->sourcePath.empty())
+  const std::string path = _impl->path();
+  if (path.empty())
     return;
 
   // Decode at the mixer's format so the voice can be pulled without
@@ -89,14 +116,14 @@ void PhAudioClipResource::onLoad() {
   auto *server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
   const PhAudioFormat format = server ? server->format() : PhAudioFormat{};
 
-  if (auto clip = decodeWithCodec(_impl->sourcePath, format.sampleRate)) {
+  if (auto clip = decodeWithCodec(path, format.sampleRate)) {
     setClip(std::move(clip));
     return;
   }
 
   PhMediaDecoder decoder;
-  if (!decoder.open(_impl->sourcePath, /*video*/ false, /*audio*/ true,
-                    format.sampleRate, format.channels))
+  if (!decoder.open(path, /*video*/ false, /*audio*/ true, format.sampleRate,
+                    format.channels))
     return;
   if (!decoder.info().hasAudio)
     return;
@@ -117,17 +144,26 @@ void PhAudioClipResource::onLoad() {
                                         format.sampleRate));
 }
 
+// The clip that plays is replaced once the new one is decoded, not dropped
+// first: no gap of silence.
+void PhAudioClipResource::onReload() { onLoad(); }
+void PhAudioClipResource::onEdited() { onLoad(); }
+
 int PhAudioClipResource::frameCount() const {
-  return _impl->clip->frameCount();
+  return _impl->clip.get()->frameCount();
 }
 
-int PhAudioClipResource::channels() const { return _impl->clip->channels(); }
+int PhAudioClipResource::channels() const {
+  return _impl->clip.get()->channels();
+}
 
 int PhAudioClipResource::sampleRate() const {
-  return _impl->clip->sampleRate();
+  return _impl->clip.get()->sampleRate();
 }
 
-double PhAudioClipResource::duration() const { return _impl->clip->duration(); }
+double PhAudioClipResource::duration() const {
+  return _impl->clip.get()->duration();
+}
 
 PH_REGISTRATION {
   PhType<PhAudioClipResource>("AudioClipResource")

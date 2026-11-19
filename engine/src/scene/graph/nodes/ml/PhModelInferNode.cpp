@@ -10,7 +10,7 @@ struct PhModelInferNode::Impl {
   PhRef<PhModelResource> model;
   // Dynamic port bookkeeping. Ports are rebuilt when the resident session
   // changes (model swapped / (re)loaded).
-  const PhMlSession *portsBuiltFor = nullptr;
+  std::shared_ptr<PhMlSession> portsBuiltFor;
   std::vector<std::string> inputPorts;
   std::vector<std::string> outputPorts;
 
@@ -18,7 +18,7 @@ struct PhModelInferNode::Impl {
   std::vector<const PhTensor *> lastInputs;
 
   // Job snapshot (prepareJob -> runJob, worker thread).
-  PhMlSession *jobSession = nullptr;
+  std::shared_ptr<PhMlSession> jobSession;
   PhTensorMap jobInputs;
 
   // Result (runJob -> publishResult).
@@ -55,7 +55,7 @@ void PhModelInferNode::onAsyncReset() {
 // once built for the current session.
 void PhModelInferNode::syncPorts() {
   auto *model = _impl->model.get();
-  PhMlSession *session = model ? model->session() : nullptr;
+  std::shared_ptr<PhMlSession> session = model ? model->session() : nullptr;
   if (session == _impl->portsBuiltFor)
     return;
 
@@ -67,23 +67,24 @@ void PhModelInferNode::syncPorts() {
   _impl->outputPorts.clear();
 
   if (session) {
-    for (const auto &spec : model->inputSpecs()) {
+    for (const auto &spec : session->inputSpecs()) {
       addInput(spec.name, "tensor");
       _impl->inputPorts.push_back(spec.name);
     }
-    for (const auto &spec : model->outputSpecs()) {
+    for (const auto &spec : session->outputSpecs()) {
       addOutput(spec.name, "tensor");
       _impl->outputPorts.push_back(spec.name);
     }
   }
-  _impl->portsBuiltFor = session;
+  _impl->portsBuiltFor = std::move(session);
   _impl->lastInputs.clear();
 }
 
 bool PhModelInferNode::prepareJob() {
   syncPorts();
-  auto *model = _impl->model.get();
-  PhMlSession *session = model ? model->session() : nullptr;
+  // The one the ports were built for: a session replaced since is picked up
+  // on the next tick, with its own ports.
+  const std::shared_ptr<PhMlSession> &session = _impl->portsBuiltFor;
   if (!session || _impl->inputPorts.empty())
     return false;
 

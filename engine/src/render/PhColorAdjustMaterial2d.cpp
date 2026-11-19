@@ -24,11 +24,11 @@ bool PhColorAdjustMaterial2d::isIdentity() const {
 }
 
 PhTextureResource *PhColorAdjustMaterial2d::lookupTexture() const {
-  if (!lut || lutAmount <= 0.0f || !lut->lut().isValid())
+  if (!lut || lutAmount <= 0.0f || !lut->lut.isValid())
     return nullptr;
   // Only once it can actually be bound. Until then the answer is the shader
   // without a table, not a pipeline waiting on a texture.
-  PhTextureResource *texture = lut->texture();
+  PhTextureResource *texture = lut->texture.get();
   PhGpuTexture *gpu = texture ? texture->getGpuTexture() : nullptr;
   return gpu && gpu->isValid() ? texture : nullptr;
 }
@@ -58,7 +58,7 @@ PhColorAdjustMaterial2d::fragmentUniform(float opacity, bool hasTexture,
   frag.params[1] =
       lutAmount < 1.0f ? (lutAmount > 0.0f ? lutAmount : 0.0f) : 1.0f;
   if (lookupTexture()) {
-    const PhColorLut::Layout grid = lut->lut().layout();
+    const PhColorLut::Layout grid = lut->lut.layout();
     frag.lutGrid[0] = static_cast<float>(grid.size);
     frag.lutGrid[1] = static_cast<float>(grid.columns);
     frag.lutGrid[2] = static_cast<float>(grid.rows);

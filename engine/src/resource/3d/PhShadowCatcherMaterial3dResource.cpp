@@ -1,6 +1,7 @@
 #include "resource/3d/PhShadowCatcherMaterial3dResource.hpp"
 
 #include "core/PhByteArray.hpp"
+#include "core/PhSnapshot.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "reflection/PhReflection.hpp"
 
@@ -17,9 +18,22 @@ struct ShadowCatcherBlock {
 
 } // namespace
 
-struct PhShadowCatcherMaterial3dResource::Impl {
+// What a draw reads, written by the setters on the engine's thread. ⚠️ A
+// setter that writes here calls publish(), or the change is never drawn.
+struct ShadowCatcherMaterialParams {
   float strength = 1.0f;
   PhColor color = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
+};
+
+struct PhShadowCatcherMaterial3dResource::Impl : ShadowCatcherMaterialParams {
+  // The values as of the last setter, replaced whole: a draw on a scene's
+  // thread reads one version from start to end.
+  PhSnapshot<ShadowCatcherMaterialParams> drawn{
+      std::make_shared<const ShadowCatcherMaterialParams>()};
+  void publish() {
+    drawn.set(std::make_shared<const ShadowCatcherMaterialParams>(
+        static_cast<const ShadowCatcherMaterialParams &>(*this)));
+  }
 };
 
 PhShadowCatcherMaterial3dResource::PhShadowCatcherMaterial3dResource()
@@ -37,6 +51,7 @@ void PhShadowCatcherMaterial3dResource::setShadowStrength(float strength) {
   if (_impl->strength == strength)
     return;
   _impl->strength = strength;
+  _impl->publish();
   notifyPropertyChanged("shadowStrength");
 }
 
@@ -46,18 +61,20 @@ PhColor PhShadowCatcherMaterial3dResource::getShadowColor() const {
 
 void PhShadowCatcherMaterial3dResource::setShadowColor(const PhColor &color) {
   _impl->color = color;
+  _impl->publish();
   notifyPropertyChanged("shadowColor");
 }
 
 void PhShadowCatcherMaterial3dResource::bindParameters(
     PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx) {
+  const auto p = _impl->drawn.get();
   ShadowCatcherBlock block{};
   // Authored in display space, drawn into a linear target (as unlit colours
   // are).
-  block.shadowColor[0] = std::pow(_impl->color.r, 2.2f);
-  block.shadowColor[1] = std::pow(_impl->color.g, 2.2f);
-  block.shadowColor[2] = std::pow(_impl->color.b, 2.2f);
-  block.shadowColor[3] = _impl->strength;
+  block.shadowColor[0] = std::pow(p->color.r, 2.2f);
+  block.shadowColor[1] = std::pow(p->color.g, 2.2f);
+  block.shadowColor[2] = std::pow(p->color.b, 2.2f);
+  block.shadowColor[3] = p->strength;
   block.cameraPos[0] = ctx.cameraPosition.x();
   block.cameraPos[1] = ctx.cameraPosition.y();
   block.cameraPos[2] = ctx.cameraPosition.z();

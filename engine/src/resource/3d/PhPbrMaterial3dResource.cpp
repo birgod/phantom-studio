@@ -1,6 +1,7 @@
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
 
 #include "core/PhByteArray.hpp"
+#include "core/PhSnapshot.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/texture/PhTextureResource.hpp"
@@ -29,7 +30,9 @@ struct PbrMaterialBlock {
 static_assert(sizeof(PbrMaterialBlock) == 160,
               "PbrMaterialBlock must be 160 bytes");
 
-struct PhPbrMaterial3dResource::Impl {
+// What a draw reads, written by the setters on the engine's thread. ⚠️ A
+// setter that writes here calls publish(), or the change is never drawn.
+struct PbrMaterialParams {
   PhColor baseColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float baseMetalness = 0.0f;
   float baseDiffuseRoughness = 0.0f;
@@ -58,6 +61,17 @@ struct PhPbrMaterial3dResource::Impl {
   PhRef<PhTextureResource> emissionColorMap;
 };
 
+struct PhPbrMaterial3dResource::Impl : PbrMaterialParams {
+  // The values as of the last setter, replaced whole: a draw on a scene's
+  // thread reads one version from start to end.
+  PhSnapshot<PbrMaterialParams> drawn{
+      std::make_shared<const PbrMaterialParams>()};
+  void publish() {
+    drawn.set(std::make_shared<const PbrMaterialParams>(
+        static_cast<const PbrMaterialParams &>(*this)));
+  }
+};
+
 PhPbrMaterial3dResource::PhPbrMaterial3dResource()
     : _impl(std::make_unique<Impl>()) {}
 PhPbrMaterial3dResource::~PhPbrMaterial3dResource() = default;
@@ -71,6 +85,7 @@ void PhPbrMaterial3dResource::setBaseColor(const PhColor &c) {
   if (_impl->baseColor == c)
     return;
   _impl->baseColor = c;
+  _impl->publish();
   notifyPropertyChanged("baseColor");
 }
 
@@ -82,6 +97,7 @@ void PhPbrMaterial3dResource::setBaseMetalness(float v) {
   if (_impl->baseMetalness == v)
     return;
   _impl->baseMetalness = v;
+  _impl->publish();
   notifyPropertyChanged("baseMetalness");
 }
 
@@ -93,6 +109,7 @@ void PhPbrMaterial3dResource::setSpecularRoughness(float v) {
   if (_impl->specularRoughness == v)
     return;
   _impl->specularRoughness = v;
+  _impl->publish();
   notifyPropertyChanged("specularRoughness");
 }
 
@@ -104,6 +121,7 @@ void PhPbrMaterial3dResource::setGeometryOcclusion(float v) {
   if (_impl->geometryOcclusion == v)
     return;
   _impl->geometryOcclusion = v;
+  _impl->publish();
   notifyPropertyChanged("geometryOcclusion");
 }
 
@@ -115,6 +133,7 @@ void PhPbrMaterial3dResource::setBaseDiffuseRoughness(float v) {
   if (_impl->baseDiffuseRoughness == v)
     return;
   _impl->baseDiffuseRoughness = v;
+  _impl->publish();
   notifyPropertyChanged("baseDiffuseRoughness");
 }
 
@@ -126,6 +145,7 @@ void PhPbrMaterial3dResource::setSpecularWeight(float v) {
   if (_impl->specularWeight == v)
     return;
   _impl->specularWeight = v;
+  _impl->publish();
   notifyPropertyChanged("specularWeight");
 }
 
@@ -139,6 +159,7 @@ void PhPbrMaterial3dResource::setSpecularIor(float v) {
   if (_impl->specularIor == v)
     return;
   _impl->specularIor = v;
+  _impl->publish();
   notifyPropertyChanged("specularIor");
 }
 
@@ -149,6 +170,7 @@ void PhPbrMaterial3dResource::setSpecularColor(const PhColor &c) {
   if (_impl->specularColor == c)
     return;
   _impl->specularColor = c;
+  _impl->publish();
   notifyPropertyChanged("specularColor");
 }
 
@@ -160,6 +182,7 @@ void PhPbrMaterial3dResource::setCoatWeight(float v) {
   if (_impl->coatWeight == v)
     return;
   _impl->coatWeight = v;
+  _impl->publish();
   notifyPropertyChanged("coatWeight");
 }
 
@@ -171,6 +194,7 @@ void PhPbrMaterial3dResource::setCoatRoughness(float v) {
   if (_impl->coatRoughness == v)
     return;
   _impl->coatRoughness = v;
+  _impl->publish();
   notifyPropertyChanged("coatRoughness");
 }
 
@@ -180,6 +204,7 @@ void PhPbrMaterial3dResource::setCoatIor(float v) {
   if (_impl->coatIor == v)
     return;
   _impl->coatIor = v;
+  _impl->publish();
   notifyPropertyChanged("coatIor");
 }
 
@@ -190,6 +215,7 @@ void PhPbrMaterial3dResource::setUvScale(const PhVector2f &s) {
   if (_impl->uvScale == s)
     return;
   _impl->uvScale = s;
+  _impl->publish();
   notifyPropertyChanged("uvScale");
 }
 
@@ -200,6 +226,7 @@ void PhPbrMaterial3dResource::setEmissionColor(const PhColor &c) {
   if (_impl->emissionColor == c)
     return;
   _impl->emissionColor = c;
+  _impl->publish();
   notifyPropertyChanged("emissionColor");
 }
 
@@ -210,6 +237,7 @@ void PhPbrMaterial3dResource::setEmissionLuminance(float v) {
   if (_impl->emissionLuminance == v)
     return;
   _impl->emissionLuminance = v;
+  _impl->publish();
   notifyPropertyChanged("emissionLuminance");
 }
 
@@ -219,12 +247,14 @@ void PhPbrMaterial3dResource::setBaseColorMap(PhRef<PhTextureResource> t) {
   if (_impl->baseColorMap.shared() == t.shared())
     return;
   _impl->baseColorMap = t.shared();
+  _impl->publish();
   notifyPropertyChanged("baseColorMap");
 }
 void PhPbrMaterial3dResource::setNormalMap(PhRef<PhTextureResource> t) {
   if (_impl->normalMap.shared() == t.shared())
     return;
   _impl->normalMap = t.shared();
+  _impl->publish();
   notifyPropertyChanged("normalMap");
 }
 void PhPbrMaterial3dResource::setMetalnessRoughnessMap(
@@ -232,6 +262,7 @@ void PhPbrMaterial3dResource::setMetalnessRoughnessMap(
   if (_impl->metalnessRoughnessMap.shared() == t.shared())
     return;
   _impl->metalnessRoughnessMap = t.shared();
+  _impl->publish();
   notifyPropertyChanged("metalnessRoughnessMap");
 }
 void PhPbrMaterial3dResource::setGeometryOcclusionMap(
@@ -239,12 +270,14 @@ void PhPbrMaterial3dResource::setGeometryOcclusionMap(
   if (_impl->geometryOcclusionMap.shared() == t.shared())
     return;
   _impl->geometryOcclusionMap = t.shared();
+  _impl->publish();
   notifyPropertyChanged("geometryOcclusionMap");
 }
 void PhPbrMaterial3dResource::setEmissionColorMap(PhRef<PhTextureResource> t) {
   if (_impl->emissionColorMap.shared() == t.shared())
     return;
   _impl->emissionColorMap = t.shared();
+  _impl->publish();
   notifyPropertyChanged("emissionColorMap");
 }
 
@@ -270,22 +303,23 @@ PhRef<PhTextureResource> PhPbrMaterial3dResource::getEmissionColorMap() const {
 
 void PhPbrMaterial3dResource::bindParameters(
     PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx) {
-  bindTexture(cb, 0, _impl->baseColorMap.shared());
-  bindTexture(cb, 1, _impl->normalMap.shared());
-  bindTexture(cb, 2, _impl->emissionColorMap.shared());
-  bindTexture(cb, 3, _impl->metalnessRoughnessMap.shared());
-  bindTexture(cb, 4, _impl->geometryOcclusionMap.shared());
+  const auto p = _impl->drawn.get();
+  bindTexture(cb, 0, p->baseColorMap.shared());
+  bindTexture(cb, 1, p->normalMap.shared());
+  bindTexture(cb, 2, p->emissionColorMap.shared());
+  bindTexture(cb, 3, p->metalnessRoughnessMap.shared());
+  bindTexture(cb, 4, p->geometryOcclusionMap.shared());
 
   PbrMaterialBlock mb{};
-  mb.baseColor[0] = _impl->baseColor.r;
-  mb.baseColor[1] = _impl->baseColor.g;
-  mb.baseColor[2] = _impl->baseColor.b;
-  mb.baseColor[3] = _impl->baseColor.a;
+  mb.baseColor[0] = p->baseColor.r;
+  mb.baseColor[1] = p->baseColor.g;
+  mb.baseColor[2] = p->baseColor.b;
+  mb.baseColor[3] = p->baseColor.a;
 
-  mb.surfaceParams[0] = _impl->baseMetalness;
-  mb.surfaceParams[1] = _impl->specularRoughness;
-  mb.surfaceParams[2] = _impl->geometryOcclusion;
-  mb.surfaceParams[3] = _impl->emissionLuminance;
+  mb.surfaceParams[0] = p->baseMetalness;
+  mb.surfaceParams[1] = p->specularRoughness;
+  mb.surfaceParams[2] = p->geometryOcclusion;
+  mb.surfaceParams[3] = p->emissionLuminance;
 
   mb.cameraPos[0] = ctx.cameraPosition.x();
   mb.cameraPos[1] = ctx.cameraPosition.y();
@@ -294,32 +328,32 @@ void PhPbrMaterial3dResource::bindParameters(
   // The base colour slot always samples: the shared white texture stands in
   // when no map is set, so there is no branch to take.
   mb.flags[0] = 1;
-  mb.flags[1] = _impl->normalMap ? 1 : 0;
-  mb.flags[2] = _impl->metalnessRoughnessMap ? 1 : 0;
-  mb.flags[3] = _impl->geometryOcclusionMap ? 1 : 0;
+  mb.flags[1] = p->normalMap ? 1 : 0;
+  mb.flags[2] = p->metalnessRoughnessMap ? 1 : 0;
+  mb.flags[3] = p->geometryOcclusionMap ? 1 : 0;
 
-  mb.emissionColor[0] = _impl->emissionColor.r;
-  mb.emissionColor[1] = _impl->emissionColor.g;
-  mb.emissionColor[2] = _impl->emissionColor.b;
+  mb.emissionColor[0] = p->emissionColor.r;
+  mb.emissionColor[1] = p->emissionColor.g;
+  mb.emissionColor[2] = p->emissionColor.b;
   mb.emissionColor[3] = 1.0f;
 
-  mb.flags2[0] = _impl->emissionColorMap ? 1 : 0;
+  mb.flags2[0] = p->emissionColorMap ? 1 : 0;
 
-  mb.uvScaleOffset[0] = _impl->uvScale.x();
-  mb.uvScaleOffset[1] = _impl->uvScale.y();
+  mb.uvScaleOffset[0] = p->uvScale.x();
+  mb.uvScaleOffset[1] = p->uvScale.y();
 
-  mb.specularParams[0] = _impl->specularWeight;
-  mb.specularParams[1] = _impl->specularIor;
-  mb.specularParams[2] = _impl->baseDiffuseRoughness;
+  mb.specularParams[0] = p->specularWeight;
+  mb.specularParams[1] = p->specularIor;
+  mb.specularParams[2] = p->baseDiffuseRoughness;
 
-  mb.specularColor[0] = _impl->specularColor.r;
-  mb.specularColor[1] = _impl->specularColor.g;
-  mb.specularColor[2] = _impl->specularColor.b;
+  mb.specularColor[0] = p->specularColor.r;
+  mb.specularColor[1] = p->specularColor.g;
+  mb.specularColor[2] = p->specularColor.b;
   mb.specularColor[3] = 1.0f;
 
-  mb.coatParams[0] = _impl->coatWeight;
-  mb.coatParams[1] = _impl->coatRoughness;
-  mb.coatParams[2] = _impl->coatIor;
+  mb.coatParams[0] = p->coatWeight;
+  mb.coatParams[1] = p->coatRoughness;
+  mb.coatParams[2] = p->coatIor;
 
   PhByteArray mbData(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
   cb.pushFragmentUniformData(0, mbData);
@@ -339,65 +373,66 @@ static_assert(sizeof(PbrAsLitBlock) == 96, "PbrAsLitBlock must be 96 bytes");
 
 void PhPbrMaterial3dResource::bindSimpleParameters(
     PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx) {
+  const auto p = _impl->drawn.get();
   // The Lit shader's three maps, in its order.
-  bindTexture(cb, 0, _impl->baseColorMap.shared());
-  bindTexture(cb, 1, _impl->normalMap.shared());
-  bindTexture(cb, 2, _impl->emissionColorMap.shared());
+  bindTexture(cb, 0, p->baseColorMap.shared());
+  bindTexture(cb, 1, p->normalMap.shared());
+  bindTexture(cb, 2, p->emissionColorMap.shared());
 
   PbrAsLitBlock mb{};
-  mb.baseColor[0] = _impl->baseColor.r;
-  mb.baseColor[1] = _impl->baseColor.g;
-  mb.baseColor[2] = _impl->baseColor.b;
-  mb.baseColor[3] = _impl->baseColor.a;
+  mb.baseColor[0] = p->baseColor.r;
+  mb.baseColor[1] = p->baseColor.g;
+  mb.baseColor[2] = p->baseColor.b;
+  mb.baseColor[3] = p->baseColor.a;
 
   // Blinn-Phong has no metalness and no index of refraction, so the two
   // controls it does have are read off the ones that survive translation: a
   // metal reflects more, and a smooth surface reflects more tightly. Rough to
   // shininess is the usual reciprocal mapping.
-  mb.litParams[0] =
-      _impl->specularWeight * (0.25f + 0.75f * _impl->baseMetalness);
+  mb.litParams[0] = p->specularWeight * (0.25f + 0.75f * p->baseMetalness);
   mb.litParams[1] =
-      2.0f /
-      std::max(_impl->specularRoughness * _impl->specularRoughness, 1e-3f);
-  mb.litParams[2] = _impl->emissionLuminance;
+      2.0f / std::max(p->specularRoughness * p->specularRoughness, 1e-3f);
+  mb.litParams[2] = p->emissionLuminance;
 
   mb.cameraPos[0] = ctx.cameraPosition.x();
   mb.cameraPos[1] = ctx.cameraPosition.y();
   mb.cameraPos[2] = ctx.cameraPosition.z();
 
-  mb.emissionColor[0] = _impl->emissionColor.r;
-  mb.emissionColor[1] = _impl->emissionColor.g;
-  mb.emissionColor[2] = _impl->emissionColor.b;
+  mb.emissionColor[0] = p->emissionColor.r;
+  mb.emissionColor[1] = p->emissionColor.g;
+  mb.emissionColor[2] = p->emissionColor.b;
   mb.emissionColor[3] = 1.0f;
 
   mb.flags[0] = 1;
-  mb.flags[1] = _impl->normalMap ? 1 : 0;
-  mb.flags[2] = _impl->emissionColorMap ? 1 : 0;
+  mb.flags[1] = p->normalMap ? 1 : 0;
+  mb.flags[2] = p->emissionColorMap ? 1 : 0;
 
-  mb.uvScaleOffset[0] = _impl->uvScale.x();
-  mb.uvScaleOffset[1] = _impl->uvScale.y();
+  mb.uvScaleOffset[0] = p->uvScale.x();
+  mb.uvScaleOffset[1] = p->uvScale.y();
 
   PhByteArray data(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
   cb.pushFragmentUniformData(0, data);
 }
 
 void PhPbrMaterial3dResource::bindSubmesh(PhGpuCommandBuffer &cb) {
-  bindTexture(cb, 0, _impl->baseColorMap.shared());
+  const auto p = _impl->drawn.get();
+  bindTexture(cb, 0, p->baseColorMap.shared());
 }
 
 bool PhPbrMaterial3dResource::hasLiveTexture() const {
+  const auto p = _impl->drawn.get();
   for (const auto *map :
-       {&_impl->baseColorMap, &_impl->normalMap, &_impl->metalnessRoughnessMap,
-        &_impl->geometryOcclusionMap, &_impl->emissionColorMap})
+       {&p->baseColorMap, &p->normalMap, &p->metalnessRoughnessMap,
+        &p->geometryOcclusionMap, &p->emissionColorMap})
     if (*map && (*map)->isLive())
       return true;
   return false;
 }
 
 void PhPbrMaterial3dResource::updateTextures() {
-  for (auto *map :
-       {&_impl->baseColorMap, &_impl->normalMap, &_impl->metalnessRoughnessMap,
-        &_impl->geometryOcclusionMap, &_impl->emissionColorMap})
+  const auto p = _impl->drawn.get();
+  for (auto *map : {&p->baseColorMap, &p->normalMap, &p->metalnessRoughnessMap,
+                    &p->geometryOcclusionMap, &p->emissionColorMap})
     if (*map)
       (*map)->update();
 }

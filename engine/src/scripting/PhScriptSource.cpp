@@ -18,7 +18,7 @@ std::string PhScriptSource::moduleId(const std::string &ownerId) const {
   return "embedded:" + ownerId;
 }
 
-const std::string &PhScriptSource::sourceCode() const {
+std::string PhScriptSource::sourceCode() const {
   if (mode == PhScriptSourceMode::Embedded)
     return code;
   if (const auto *resource = asset.get())

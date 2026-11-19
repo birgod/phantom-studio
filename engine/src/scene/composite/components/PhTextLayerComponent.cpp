@@ -21,6 +21,10 @@ struct PhTextLayerComponent::Impl {
   PhVector2f contentSize{0.0f, 0.0f};
 
   PhRef<PhFontResource> font;
+  // The face the layout and the glyphs are from: held, so a face chosen
+  // meanwhile cannot close it under them, and compared, so the text is laid
+  // out again in the new one.
+  std::shared_ptr<const PhFontFace> laidOutWith;
   PhTextMaterial2d material; // holds the fill colour
   PhShape2d shape; // glyph triangles normalized to the node [0,1] frame
   uint64_t revision = 0;
@@ -137,10 +141,12 @@ bool PhTextLayerComponent::updateLayout() {
   if (!_impl->font)
     return false;
   _impl->font->load();
-  if (!_impl->font->isFaceReady())
+  std::shared_ptr<const PhFontFace> face = _impl->font->face();
+  if (!face->isReady())
     return false;
-  _impl->layout = phLayoutText(_impl->font->face(), _impl->text, _impl->align,
-                               _impl->lineSpacing);
+  _impl->layout =
+      phLayoutText(*face, _impl->text, _impl->align, _impl->lineSpacing);
+  _impl->laidOutWith = std::move(face);
   _impl->layoutDirty = false;
   updateContentSize();
   syncLayerSize();
@@ -211,7 +217,7 @@ void PhTextLayerComponent::rebuild() {
     return;
   }
 
-  const PhFontFace &font = _impl->font->face();
+  const PhFontFace &font = *_impl->laidOutWith;
   const PhTextLayout &layout = _impl->layout;
   const float fs = static_cast<float>(_impl->fontSize);
   const float ascent = font.metrics().ascent * fs;
@@ -244,6 +250,11 @@ PhMaterial2d *PhTextLayerComponent::material() const {
 }
 
 void PhTextLayerComponent::onUpdateContent() {
+  if (_impl->font && _impl->laidOutWith &&
+      _impl->font->face() != _impl->laidOutWith) {
+    _impl->layoutDirty = true;
+    _impl->dirty = true;
+  }
   if (_impl->layoutDirty)
     updateLayout();
   if (_impl->dirty)

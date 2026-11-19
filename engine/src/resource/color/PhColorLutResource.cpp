@@ -1,52 +1,74 @@
 #include "resource/color/PhColorLutResource.hpp"
 
 #include "core/PhImage.hpp"
+#include "core/PhLog.hpp"
+#include "core/PhSnapshot.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/texture/PhImageTextureResource.hpp"
-#include <core/PhLog.hpp>
+
+#include <mutex>
+
+PhColorLutTable::~PhColorLutTable() {
+  if (texture && textureEnabled)
+    texture->disable();
+}
 
 struct PhColorLutResource::Impl {
+  // Written on the engine's thread; a loading thread reads a copy.
+  mutable std::mutex pathMutex;
   std::string sourcePath;
-  PhColorLut lut;
-  bool loaded = false; // the file has been read, whether or not it was a table
+  PhSnapshot<PhColorLutTable> table{std::make_shared<const PhColorLutTable>()};
+  // Whether the resource is enabled, and so the table's texture should be:
+  // one lock for the two, so a table made while it is being disabled is not
+  // left holding a GPU copy.
+  std::mutex enableMutex;
   bool enabled = false;
 
-  // The table as a texture. An image texture that is not an asset: it is made
-  // here, shows only this table, and nothing else can refer to it.
-  std::shared_ptr<PhImageTextureResource> texture;
+  std::string path() const {
+    std::lock_guard lock(pathMutex);
+    return sourcePath;
+  }
 
-  void rebuildTexture() {
-    const bool wasEnabled = texture && enabled;
-    if (wasEnabled)
-      texture->disable();
-    texture.reset();
-    if (!lut.isValid())
-      return;
-    // A tap never leaves its tile, so the wrap mode is never consulted; clamp
-    // is what a table would mean if it were.
-    texture =
-        std::make_shared<PhImageTextureResource>(PhTextureWrap::ClampToEdge);
-    texture->setImage(lut.toImage());
+  void publish(PhColorLut lut) {
+    auto next = std::make_shared<PhColorLutTable>();
+    next->lut = std::move(lut);
+    if (next->lut.isValid()) {
+      // A tap never leaves its tile, so the wrap mode is never consulted;
+      // clamp is what a table would mean if it were. An image texture that is
+      // not an asset: it shows only this table, and nothing else refers to it.
+      auto texture =
+          std::make_shared<PhImageTextureResource>(PhTextureWrap::ClampToEdge);
+      texture->setImage(next->lut.toImage());
+      next->texture = std::move(texture);
+    }
+    std::lock_guard lock(enableMutex);
     if (enabled)
-      texture->enable();
+      enableTexture(*next);
+    table.set(std::move(next));
+  }
+
+  static void enableTexture(const PhColorLutTable &table) {
+    if (table.texture && !table.textureEnabled.exchange(true))
+      table.texture->enable();
   }
 };
 
 PhColorLutResource::PhColorLutResource() : _impl(std::make_unique<Impl>()) {}
-PhColorLutResource::~PhColorLutResource() {
-  if (_impl->texture && _impl->enabled)
-    _impl->texture->disable();
-}
+PhColorLutResource::~PhColorLutResource() = default;
 
 void PhColorLutResource::setSourcePath(const std::string &path) {
   const std::string shortened = PhFilePath::shorten(path);
-  if (_impl->sourcePath == shortened)
-    return;
-  _impl->sourcePath = shortened;
-  _impl->loaded = false;
+  {
+    std::lock_guard lock(_impl->pathMutex);
+    if (_impl->sourcePath == shortened)
+      return;
+    _impl->sourcePath = shortened;
+  }
   notifyPropertyChanged("sourcePath");
+  // A loaded one reads the new file; what draws keeps the old table till then.
+  edited();
 }
 
 const std::string &PhColorLutResource::getSourcePath() const {
@@ -55,84 +77,78 @@ const std::string &PhColorLutResource::getSourcePath() const {
 
 bool PhColorLutResource::loadSource(const std::string &path) {
   setSourcePath(path);
-  onLoad();
   return true;
 }
 
 void PhColorLutResource::sourceMoved(const std::string &newPath) {
   // The same file under another name: the table read from it still stands.
-  _impl->sourcePath = PhFilePath::shorten(newPath);
+  {
+    std::lock_guard lock(_impl->pathMutex);
+    _impl->sourcePath = PhFilePath::shorten(newPath);
+  }
   notifyPropertyChanged("sourcePath");
 }
 
-const PhColorLut &PhColorLutResource::lut() const { return _impl->lut; }
+std::shared_ptr<const PhColorLutTable> PhColorLutResource::table() const {
+  return _impl->table.get();
+}
 
 void PhColorLutResource::setLut(PhColorLut lut) {
-  _impl->lut = std::move(lut);
-  _impl->loaded = true;
-  _impl->rebuildTexture();
+  _impl->publish(std::move(lut));
   incrementVersion();
   notifyPropertyChanged("lutSize");
   notifyPropertyChanged("title");
 }
 
-int PhColorLutResource::getLutSize() const { return _impl->lut.size(); }
-const std::string &PhColorLutResource::getTitle() const {
-  return _impl->lut.title();
+int PhColorLutResource::getLutSize() const {
+  return _impl->table.get()->lut.size();
+}
+std::string PhColorLutResource::getTitle() const {
+  return _impl->table.get()->lut.title();
 }
 
-PhTextureResource *PhColorLutResource::texture() const {
-  return _impl->texture.get();
+bool PhColorLutResource::loadsInBackground() const {
+  return !_impl->path().empty();
 }
 
 void PhColorLutResource::onLoad() {
-  if (_impl->loaded || _impl->sourcePath.empty())
+  const std::string path = _impl->path();
+  if (path.empty())
     return;
-  // Read once per path, whatever comes of it: a file that is not a table is
-  // reported here and not again on every frame that asks for the texture.
-  _impl->loaded = true;
-
   PhColorLut lut;
-  PhFile file(_impl->sourcePath);
+  PhFile file(path);
   if (!file.open(PhFile::ReadOnly | PhFile::Text)) {
     PH_LOG_WARN("Could not read {}; the lookup table is empty until its file "
                 "is back",
-                _impl->sourcePath);
+                path);
   } else {
     const std::string text = file.readAll();
     std::string error;
     if (!PhColorLut::parseCube(text, lut, &error)) {
-      PH_LOG_WARN("{} is not a lookup table this reads: {}", _impl->sourcePath,
-                  error);
+      PH_LOG_WARN("{} is not a lookup table this reads: {}", path, error);
       lut = PhColorLut();
     }
     setSize(text.size());
   }
-  _impl->lut = std::move(lut);
-  _impl->rebuildTexture();
-  incrementVersion();
-  notifyPropertyChanged("lutSize");
-  notifyPropertyChanged("title");
+  setLut(std::move(lut));
 }
 
-void PhColorLutResource::onReload() {
-  if (_impl->sourcePath.empty())
-    return;
-  _impl->loaded = false;
-  onLoad();
-}
+// The table that draws stays until the new one is read.
+void PhColorLutResource::onReload() { onLoad(); }
+void PhColorLutResource::onEdited() { onLoad(); }
 
 void PhColorLutResource::onEnable() {
+  std::lock_guard lock(_impl->enableMutex);
   _impl->enabled = true;
-  onLoad();
-  if (_impl->texture)
-    _impl->texture->enable();
+  Impl::enableTexture(*_impl->table.get());
 }
 
 void PhColorLutResource::onDisable() {
-  if (_impl->texture)
-    _impl->texture->disable();
+  std::lock_guard lock(_impl->enableMutex);
   _impl->enabled = false;
+  const auto table = _impl->table.get();
+  if (table->texture && table->textureEnabled.exchange(false))
+    table->texture->disable();
 }
 
 PH_REGISTRATION {

@@ -321,7 +321,8 @@ TEST_F(PhLayerColorAdjustRender, ATableIsReadAsTheCpuReadsIt) {
   PhImage looked;
   ASSERT_TRUE(fixture.readBack(looked));
   expectPatches(
-      plain, looked, [&](const PhColor &in) { return table->lut().sample(in); },
+      plain, looked,
+      [&](const PhColor &in) { return table->table()->lut.sample(in); },
       "bent table");
 }
 
@@ -350,7 +351,7 @@ TEST_F(PhLayerColorAdjustRender,
       plain, looked,
       [&](const PhColor &in) {
         const PhColor corrected = settings.apply(in);
-        return corrected.lerp(table->lut().sample(corrected), 0.25f);
+        return corrected.lerp(table->table()->lut.sample(corrected), 0.25f);
       },
       "a quarter of the table");
 }

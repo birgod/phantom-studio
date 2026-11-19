@@ -2,14 +2,24 @@
 
 #include "reflection/PhReflection.hpp"
 
+PhFontResource::PhFontResource()
+    : _face(std::make_shared<const PhFontFace>()) {}
+
 void PhFontResource::onLoad() {
-  if (!_face.isReady())
-    _face.open(faceFile());
+  if (!isFaceReady())
+    reloadFace();
 }
 
-void PhFontResource::onUnload() { _face.close(); }
+void PhFontResource::onUnload() {
+  _face.set(std::make_shared<const PhFontFace>());
+}
 
-void PhFontResource::reloadFace() { _face.open(faceFile()); }
+void PhFontResource::reloadFace() {
+  auto face = std::make_shared<PhFontFace>();
+  face->open(faceFile());
+  _face.set(std::move(face));
+  incrementVersion();
+}
 
 // Abstract: no constructor — never offered in asset menus; concrete faces come
 // from PhFileFontResource / PhSystemFontResource.

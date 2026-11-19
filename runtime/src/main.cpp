@@ -29,6 +29,7 @@
 #include <PhProject.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -261,7 +262,9 @@ int main(int argc, char *argv[]) {
       std::vector<std::string> paths;
       for (const auto &scene : arguments.scenes)
         paths.push_back(sceneAssetPath(scene));
-      scenes.preloadScenes(paths).wait();
+      if (!scenes.preloadScenesAndWait(paths, std::chrono::minutes(2)))
+        PH_LOG_WARN("PhantomRuntime: starting before all the scenes use has "
+                    "loaded (still loading after 2 minutes)");
       for (const auto &path : paths) {
         if (!scenes.runSceneAsset(path).empty())
           ++running;

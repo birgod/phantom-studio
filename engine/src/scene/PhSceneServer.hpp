@@ -9,6 +9,7 @@
 #include "scene/PhSceneObjectDirectory.hpp"
 #include "PhEngineConfig.hpp"
 
+#include <chrono>
 #include <functional>
 #include <future>
 #include <memory>
@@ -106,6 +107,11 @@ public:
   std::shared_future<void>
   preloadScenes(const std::vector<std::string> &assetPaths,
                 std::function<void()> done = {});
+  // For a show about to start: read ahead as preloadScenes does, then wait
+  // until every load under way has finished too (a picture decoding, a sound),
+  // so the first frame has all of it. False when `timeout` passed first.
+  bool preloadScenesAndWait(const std::vector<std::string> &assetPaths,
+                            std::chrono::milliseconds timeout);
   // A scene opened without holding the thread that asks: read ahead, then
   // opened (openSceneAsset) on the engine's thread; `opened` tells when.
   // Nothing when it is open, or being opened, already.

@@ -92,5 +92,5 @@ PhFontPreviewProvider::generate(const PhAsset &asset,
   if (!font)
     return nullptr;
   font->load();
-  return rasterizeSpecimen(font->face(), size);
+  return rasterizeSpecimen(*font->face(), size);
 }

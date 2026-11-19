@@ -1,6 +1,7 @@
 #include "resource/3d/PhUnlitMaterial3dResource.hpp"
 
 #include "core/PhByteArray.hpp"
+#include "core/PhSnapshot.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/texture/PhTextureResource.hpp"
@@ -17,9 +18,22 @@ struct UnlitMaterialBlock {
 static_assert(sizeof(UnlitMaterialBlock) == 32,
               "UnlitMaterialBlock must be 32 bytes");
 
-struct PhUnlitMaterial3dResource::Impl {
+// What a draw reads, written by the setters on the engine's thread. ⚠️ A
+// setter that writes here calls publish(), or the change is never drawn.
+struct UnlitMaterialParams {
   PhColor baseColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   PhRef<PhTextureResource> baseColorMap;
+};
+
+struct PhUnlitMaterial3dResource::Impl : UnlitMaterialParams {
+  // The values as of the last setter, replaced whole: a draw on a scene's
+  // thread reads one version from start to end.
+  PhSnapshot<UnlitMaterialParams> drawn{
+      std::make_shared<const UnlitMaterialParams>()};
+  void publish() {
+    drawn.set(std::make_shared<const UnlitMaterialParams>(
+        static_cast<const UnlitMaterialParams &>(*this)));
+  }
 };
 
 PhUnlitMaterial3dResource::PhUnlitMaterial3dResource()
@@ -33,6 +47,7 @@ void PhUnlitMaterial3dResource::setBaseColor(const PhColor &color) {
   if (_impl->baseColor == color)
     return;
   _impl->baseColor = color;
+  _impl->publish();
   notifyPropertyChanged("baseColor");
 }
 
@@ -40,6 +55,7 @@ void PhUnlitMaterial3dResource::setBaseColorMap(PhRef<PhTextureResource> tex) {
   if (_impl->baseColorMap.shared() == tex.shared())
     return;
   _impl->baseColorMap = tex.shared();
+  _impl->publish();
   notifyPropertyChanged("baseColorMap");
 }
 
@@ -49,31 +65,35 @@ PhRef<PhTextureResource> PhUnlitMaterial3dResource::getBaseColorMap() const {
 
 void PhUnlitMaterial3dResource::bindParameters(
     PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx) {
+  const auto p = _impl->drawn.get();
   (void)ctx;
-  bindTexture(cb, 0, _impl->baseColorMap.shared());
+  bindTexture(cb, 0, p->baseColorMap.shared());
 
   UnlitMaterialBlock mb{};
-  mb.baseColor[0] = _impl->baseColor.r;
-  mb.baseColor[1] = _impl->baseColor.g;
-  mb.baseColor[2] = _impl->baseColor.b;
-  mb.baseColor[3] = _impl->baseColor.a;
-  mb.flags[0] = _impl->baseColorMap ? 1 : 0;
+  mb.baseColor[0] = p->baseColor.r;
+  mb.baseColor[1] = p->baseColor.g;
+  mb.baseColor[2] = p->baseColor.b;
+  mb.baseColor[3] = p->baseColor.a;
+  mb.flags[0] = p->baseColorMap ? 1 : 0;
 
   PhByteArray mbData(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
   cb.pushFragmentUniformData(0, mbData);
 }
 
 void PhUnlitMaterial3dResource::bindSubmesh(PhGpuCommandBuffer &cb) {
-  bindTexture(cb, 0, _impl->baseColorMap.shared());
+  const auto p = _impl->drawn.get();
+  bindTexture(cb, 0, p->baseColorMap.shared());
 }
 
 bool PhUnlitMaterial3dResource::hasLiveTexture() const {
-  return _impl->baseColorMap && _impl->baseColorMap->isLive();
+  const auto p = _impl->drawn.get();
+  return p->baseColorMap && p->baseColorMap->isLive();
 }
 
 void PhUnlitMaterial3dResource::updateTextures() {
-  if (_impl->baseColorMap)
-    _impl->baseColorMap->update();
+  const auto p = _impl->drawn.get();
+  if (p->baseColorMap)
+    p->baseColorMap->update();
 }
 
 PH_REGISTRATION {

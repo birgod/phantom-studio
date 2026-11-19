@@ -4,6 +4,7 @@
 #include "audio/PhAudioClip.hpp"
 #include "audio/device/PhAudioServer.hpp"
 #include "audio/device/PhAudioSource.hpp"
+#include "core/PhSignal.hpp"
 #include "resource/PhResourceClaim.hpp"
 #include "resource/audio/PhAudioClipResource.hpp"
 
@@ -11,6 +12,7 @@
 #include <atomic>
 #include <climits>
 #include <cmath>
+#include <mutex>
 #include <vector>
 
 namespace {
@@ -24,33 +26,58 @@ namespace {
 // is silent up to that frame, and a start found already passed begins where
 // the clip would have been by now -- either way every voice given the frame is
 // on the same sample from then on.
+//
+// The clip can be replaced while it plays (a reload, a clip still decoding when
+// the player opened): the playhead stays, and a start waits for samples to
+// start on.
 class PhClipVoice : public PhAudioSource {
 public:
-  PhClipVoice(std::shared_ptr<const std::vector<float>> pcm, int channels,
-              const PhAudioServer *clock)
-      : _pcm(std::move(pcm)), _channels(channels), _clock(clock) {
-    _totalFrames = _channels > 0 ? _pcm->size() / _channels : 0;
+  explicit PhClipVoice(const PhAudioServer *clock) : _clock(clock) {}
+
+  // ⚠️ Takes the lock the device thread reads under, so the clip it lets go is
+  // freed here, never on the device thread.
+  void setClip(std::shared_ptr<const PhAudioClip> clip) {
+    {
+      std::lock_guard lock(_clipMutex);
+      if (clip == _clip)
+        return;
+      _clip.swap(clip);
+      const size_t total = _clip && _clip->isValid()
+                               ? static_cast<size_t>(_clip->frameCount())
+                               : 0;
+      _totalFrames.store(total, std::memory_order_release);
+      _sampleRate.store(_clip ? _clip->sampleRate() : 0,
+                        std::memory_order_release);
+      if (_phase.load(std::memory_order_acquire) > static_cast<double>(total))
+        _phase.store(static_cast<double>(total), std::memory_order_release);
+    }
   }
 
   int read(float *out, int frames, int channels) override {
-    const int lead = takeStart(frames);
-    if (lead < 0 || _paused.load(std::memory_order_acquire) ||
-        _totalFrames == 0)
+    std::lock_guard lock(_clipMutex);
+    const size_t totalFrames = _totalFrames.load(std::memory_order_acquire);
+    // No samples yet: a start waits for them rather than passing unheard.
+    if (totalFrames == 0)
       return 0;
+    const int lead = takeStart(frames, totalFrames);
+    if (lead < 0 || _paused.load(std::memory_order_acquire))
+      return 0;
+    const float *pcm = _clip->samples()->data();
+    const int clipChannels = _clip->channels();
     double phase = _phase.load(std::memory_order_acquire);
     const double rate = _rate.load(std::memory_order_acquire);
     const bool loop = _loop.load(std::memory_order_acquire);
     std::fill_n(out, static_cast<size_t>(lead) * channels, 0.0f);
     int f = lead;
     for (; f < frames; ++f) {
-      if (phase >= static_cast<double>(_totalFrames)) {
+      if (phase >= static_cast<double>(totalFrames)) {
         if (loop)
-          phase -= static_cast<double>(_totalFrames);
+          phase -= static_cast<double>(totalFrames);
         else
           break;
       }
       const size_t fi = static_cast<size_t>(phase);
-      phMapAudioChannels(_pcm->data() + fi * _channels, _channels,
+      phMapAudioChannels(pcm + fi * clipChannels, clipChannels,
                          out + static_cast<size_t>(f) * channels, channels, 1);
       phase += rate;
     }
@@ -76,13 +103,25 @@ public:
   bool startPending() const {
     return _startFrame.load(std::memory_order_acquire) != kNoStart;
   }
+  // Before the samples arrive the frame is kept as asked; setClip brings it
+  // within the clip.
   void setFrame(double frame) {
-    _phase.store(std::clamp(frame, 0.0, static_cast<double>(_totalFrames)),
-                 std::memory_order_release);
+    const size_t total = totalFrames();
+    frame = std::max(frame, 0.0);
+    if (total > 0)
+      frame = std::min(frame, static_cast<double>(total));
+    _phase.store(frame, std::memory_order_release);
   }
   double frame() const { return _phase.load(std::memory_order_acquire); }
-  bool atEnd() const { return frame() >= static_cast<double>(_totalFrames); }
-  size_t totalFrames() const { return _totalFrames; }
+  // With no samples yet nothing has ended.
+  bool atEnd() const {
+    const size_t total = totalFrames();
+    return total > 0 && frame() >= static_cast<double>(total);
+  }
+  size_t totalFrames() const {
+    return _totalFrames.load(std::memory_order_acquire);
+  }
+  int sampleRate() const { return _sampleRate.load(std::memory_order_acquire); }
   void setRate(double rate) { _rate.store(rate, std::memory_order_release); }
   void setLoop(bool loop) { _loop.store(loop, std::memory_order_release); }
 
@@ -91,7 +130,7 @@ private:
 
   // Silent frames before a start that falls in this block: 0 when there is
   // none, -1 when it falls after this block.
-  int takeStart(int frames) {
+  int takeStart(int frames, size_t totalFrames) {
     int64_t start = _startFrame.load(std::memory_order_acquire);
     if (start == kNoStart || !_clock)
       return 0;
@@ -105,7 +144,7 @@ private:
     double phase = _startPhase.load(std::memory_order_acquire);
     if (offset < 0)
       phase += static_cast<double>(-offset) * _rate.load();
-    const double total = static_cast<double>(_totalFrames);
+    const double total = static_cast<double>(totalFrames);
     if (phase >= total && _loop.load() && total > 0.0)
       phase = std::fmod(phase, total);
     _phase.store(phase, std::memory_order_release);
@@ -113,10 +152,11 @@ private:
     return static_cast<int>(std::max<int64_t>(offset, 0));
   }
 
-  std::shared_ptr<const std::vector<float>> _pcm;
-  int _channels;
+  std::mutex _clipMutex;
+  std::shared_ptr<const PhAudioClip> _clip;
   const PhAudioServer *_clock;
-  size_t _totalFrames = 0;
+  std::atomic<size_t> _totalFrames{0};
+  std::atomic<int> _sampleRate{0};
   std::atomic<double> _phase{0.0}; // playhead, in frames
   std::atomic<double> _rate{1.0};
   std::atomic<bool> _loop{false};
@@ -138,15 +178,21 @@ struct PhAudioPlayer::Impl {
 
   std::shared_ptr<PhClipVoice> voice;
   PhAudioServer *server = nullptr;
-  int sampleRate = 0;
+  // The clip resource's changed(), which hands its new clip to the voice.
+  PhSignal<PhResourceChangedEvent>::ConnectionId following = 0;
   bool autoRegister = true;
   std::string bus;
 
   float effectiveGain() const { return mute ? 0.0f : volume; }
 
-  double toSeconds(double frame) const {
-    return sampleRate > 0 ? frame / sampleRate : 0.0;
+  // The clip's rate; before it has arrived, the mixer's, which every clip is
+  // decoded at.
+  int sampleRate() const {
+    if (voice && voice->sampleRate() > 0)
+      return voice->sampleRate();
+    return server ? server->format().sampleRate : PhAudioFormat{}.sampleRate;
   }
+  double toSeconds(double frame) const { return frame / sampleRate(); }
 };
 
 PhAudioPlayer::PhAudioPlayer() : _impl(std::make_unique<Impl>()) {}
@@ -172,24 +218,26 @@ void PhAudioPlayer::open() {
   if (_impl->active)
     return;
   _impl->active = true;
+  // Has it loaded, on a loading thread when it has a file to decode: the voice
+  // takes the clip when it is there, and plays from then.
   _impl->clip.setActive(true);
 
-  auto *res = _impl->clip.get();
+  const std::shared_ptr<PhAudioClipResource> res = _impl->clip.shared();
   if (!res)
     return;
-  if (!res->getClip()->isValid())
-    res->load();
-  const auto &clip = res->getClip();
-  if (!clip->isValid())
-    return;
 
-  _impl->sampleRate = clip->sampleRate();
   _impl->server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
-  _impl->voice = std::make_shared<PhClipVoice>(clip->samples(),
-                                               clip->channels(), _impl->server);
+  _impl->voice = std::make_shared<PhClipVoice>(_impl->server);
   _impl->voice->setGain(_impl->effectiveGain());
   _impl->voice->setRate(_impl->rate);
   _impl->voice->setLoop(_impl->loop);
+  // Told on a loading thread. ⚠️ A disconnect does not wait for a call under
+  // way, so the call holds what it touches, never the player.
+  _impl->following = res->changed().connect(
+      [voice = _impl->voice, res](const PhResourceChangedEvent &) {
+        voice->setClip(res->getClip());
+      });
+  _impl->voice->setClip(res->getClip());
 
   if (_impl->server && _impl->autoRegister)
     _impl->server->addSource(_impl->voice.get(), _impl->bus);
@@ -201,6 +249,9 @@ void PhAudioPlayer::open() {
 void PhAudioPlayer::close() {
   if (!_impl->active)
     return;
+  if (auto res = _impl->clip.shared(); res && _impl->following)
+    res->changed().disconnect(_impl->following);
+  _impl->following = 0;
   if (_impl->server && _impl->autoRegister && _impl->voice)
     _impl->server->removeSource(_impl->voice.get());
   _impl->voice.reset();
@@ -251,7 +302,7 @@ void PhAudioPlayer::stop() {
 
 void PhAudioPlayer::seek(double seconds) {
   if (_impl->voice)
-    _impl->voice->setFrame(std::max(0.0, seconds) * _impl->sampleRate);
+    _impl->voice->setFrame(std::max(0.0, seconds) * _impl->sampleRate());
 }
 
 void PhAudioPlayer::playAt(double mixTime, double position) {
@@ -265,7 +316,7 @@ void PhAudioPlayer::playAt(double mixTime, double position) {
   }
   // The mix clock counts at the mixer's rate, the clip at its own.
   _impl->voice->startAt(std::llround(mixTime * _impl->server->sampleRate()),
-                        std::max(0.0, position) * _impl->sampleRate);
+                        std::max(0.0, position) * _impl->sampleRate());
 }
 
 PhPlaybackState PhAudioPlayer::playbackState() const {

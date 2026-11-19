@@ -70,7 +70,7 @@ void PhColorAdjustLayerComponent::setLut(PhRef<PhColorLutResource> lut) {
   if (_impl->lut.shared() == lut.shared())
     return;
   _impl->lut = lut.shared();
-  _impl->material.lut = _impl->lut.get();
+  _impl->material.lut = _impl->lut ? _impl->lut->table() : nullptr;
   notifyPropertyChanged("lut");
 }
 
@@ -88,6 +88,12 @@ void PhColorAdjustLayerComponent::setLutAmount(float amount) {
     return;
   _impl->material.lutAmount = amount;
   notifyPropertyChanged("lutAmount");
+}
+
+void PhColorAdjustLayerComponent::onUpdateContent() {
+  // Once a frame, before it draws: a table read or made since is taken here,
+  // and the draw keeps to this one.
+  _impl->material.lut = _impl->lut ? _impl->lut->table() : nullptr;
 }
 
 PhMaterial2d *PhColorAdjustLayerComponent::material() const {

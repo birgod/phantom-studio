@@ -12,6 +12,7 @@
 #include <reflection/PhReflection.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
+#include <resource/3d/PhShaderMaterial3dResource.hpp>
 #include <resource/3d/PhUnlitMaterial3dResource.hpp>
 #include <resource/PhResource.hpp>
 #include <resource/PhResourceClaim.hpp>
@@ -1490,4 +1491,72 @@ TEST(PhMesh3dResourceTest, AViewNeverMixesTwoGeometries) {
   stop = true;
   replacing.join();
   EXPECT_EQ(mixed, 0);
+}
+
+// Text read on a scene's thread (a script compiling) while the engine's thread
+// replaces it: every read is one whole version, never a string half written.
+TEST(PhTextResourceTest, TextReadWhileReplacedIsOneWholeVersion) {
+  PhTextResource text;
+  const std::string a(4096, 'a');
+  const std::string b(8192, 'b');
+  text.setText(a);
+  std::atomic<bool> stop{false};
+  std::thread replacing([&] {
+    for (int i = 0; !stop; ++i)
+      text.setText(i % 2 ? a : b);
+  });
+  int torn = 0;
+  for (int i = 0; i < 20000; ++i) {
+    const std::string read = text.text();
+    if (read != a && read != b)
+      ++torn;
+  }
+  stop = true;
+  replacing.join();
+  EXPECT_EQ(torn, 0);
+}
+
+// A draw walks a shader material's textures and parameters while the engine's
+// thread adds to them. Walking the maps themselves crashed when one grew under
+// it; a draw now walks the version it took.
+TEST(PhMaterialSnapshotTest, AShaderMaterialGrowingWhileDrawnIsWalkedWhole) {
+  PhShaderMaterial3dResource material;
+  std::atomic<bool> stop{false};
+  std::thread setting([&] {
+    for (int i = 0; !stop; ++i) {
+      material.setFloat("f" + std::to_string(i % 512), static_cast<float>(i));
+      material.setTexture("t" + std::to_string(i % 64),
+                          std::make_shared<PhImageTextureResource>());
+    }
+  });
+  int walked = 0;
+  for (int i = 0; i < 20000; ++i) {
+    material.updateTextures();
+    walked += material.hasLiveTexture() ? 0 : 1;
+  }
+  stop = true;
+  setting.join();
+  EXPECT_EQ(walked, 20000);
+}
+
+// The same for a PBR material's maps: a draw copies them while a setter
+// replaces them, which with one shared field could free a texture mid-copy.
+TEST(PhMaterialSnapshotTest, APbrMaterialsMapsReplacedWhileDrawnStayWhole) {
+  PhPbrMaterial3dResource material;
+  auto first = std::make_shared<PhImageTextureResource>();
+  auto second = std::make_shared<PhImageTextureResource>();
+  std::atomic<bool> stop{false};
+  std::thread setting([&] {
+    for (int i = 0; !stop; ++i) {
+      material.setBaseColorMap(
+          PhRef<PhTextureResource>(i % 2 ? first : second));
+      material.setNormalMap(PhRef<PhTextureResource>(i % 2 ? second : first));
+    }
+  });
+  for (int i = 0; i < 20000; ++i) {
+    material.updateTextures();
+    EXPECT_FALSE(material.hasLiveTexture());
+  }
+  stop = true;
+  setting.join();
 }

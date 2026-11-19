@@ -26,7 +26,9 @@ public:
   // (PhScriptResource infers its language from the extension).
   virtual void setSourcePath(const std::string &path);
 
-  const std::string &text() const;
+  // A copy: the text is replaced whole (an edit, a reload) while a scene's
+  // thread may be reading it to compile.
+  std::string text() const;
   void setText(const std::string &text);
 
   bool empty() const;

@@ -73,6 +73,20 @@ TEST(PhModelResourceTest, LoadsSessionAndSpecs) {
   res->disable();
 }
 
+// Another device remakes the session; one a run took before stays usable --
+// a run under way is not left with a session freed under it.
+TEST(PhModelResourceTest, ASessionTakenStaysUsableWhenTheModelIsRemade) {
+  ensureMlBackend();
+  auto res = loadMockModel();
+  const std::shared_ptr<PhMlSession> held = res->session();
+  ASSERT_NE(held, nullptr);
+  res->setDevice(PhMlDevice::Cpu);
+  ASSERT_NE(res->session(), nullptr);
+  EXPECT_NE(res->session(), held);
+  EXPECT_EQ(held->inputSpecs().size(), 1u);
+  res->disable();
+}
+
 TEST(PhModelResourceTest, FormatsSpecInfoForPropertyPanel) {
   ensureMlBackend();
   auto res = loadMockModel();

@@ -24,8 +24,7 @@ public:
   PhModelResource();
   ~PhModelResource() override;
 
-  // Asset source (model file). Stored here; the session is built lazily on
-  // load.
+  // Asset source (model file). Stored here; the session is made on load.
   bool loadSource(const std::string &path) override;
   // The model file, for a user that loads its own session (one that runs on
   // its own thread: a session is not run from two at once).
@@ -43,8 +42,10 @@ public:
   PhMlDevice device() const;
   void setDevice(PhMlDevice device);
 
-  // Resident session and its I/O specs. Null / empty until loaded.
-  PhMlSession *session() const;
+  // Resident session and its I/O specs. Null / empty until loaded, which is
+  // on a loading thread (making a session takes seconds). A reload or another
+  // backend replaces the session; one taken here stays usable while held.
+  std::shared_ptr<PhMlSession> session() const;
   std::vector<PhTensorSpec> inputSpecs() const;
   std::vector<PhTensorSpec> outputSpecs() const;
 
@@ -53,7 +54,11 @@ public:
   std::string inputInfo() const;
   std::string outputInfo() const;
 
+  bool loadsInBackground() const override;
+
 protected:
   void onLoad() override;
   void onUnload() override;
+  void onReload() override;
+  void onEdited() override;
 };

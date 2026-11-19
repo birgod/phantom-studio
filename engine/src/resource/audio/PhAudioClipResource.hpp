@@ -13,9 +13,10 @@ class PhAudioClip;
  *
  * Holds a PhAudioClip (the CPU PCM data) and gives it asset identity. Decodes
  * the whole file to interleaved float at the audio server's format on load
- * (analogous to PhImageTextureResource for images). Suited to short sound
- * effects; long music should stream through PhMediaPlayer instead. Playback
- * lives in PhAudioPlayer (scene side), which references this clip.
+ * (analogous to PhImageTextureResource for images), on a loading thread. Suited
+ * to short sound effects; long music should stream through PhMediaPlayer
+ * instead. Playback lives in PhAudioPlayer (scene side), which references this
+ * clip.
  */
 class PH_API PhAudioClipResource : public PhResource {
 private:
@@ -35,15 +36,22 @@ public:
   const std::string &getSourcePath() const;
   bool loadSource(const std::string &path) override;
 
-  // The decoded CPU clip (never null; empty until loaded).
-  void setClip(std::shared_ptr<PhAudioClip> clip);
-  const std::shared_ptr<PhAudioClip> &getClip() const;
+  // The decoded clip, never null (empty until loaded). A reload or a new file
+  // replaces it whole; one taken here stays as it was for as long as it is
+  // held. Players follow the replacement through changed().
+  void setClip(std::shared_ptr<const PhAudioClip> clip);
+  std::shared_ptr<const PhAudioClip> getClip() const;
 
   int frameCount() const;
   int channels() const;
   int sampleRate() const;
   double duration() const;
 
+  // Decoding a file is not done on the thread that asks.
+  bool loadsInBackground() const override;
+
 protected:
   void onLoad() override;
+  void onReload() override;
+  void onEdited() override;
 };
