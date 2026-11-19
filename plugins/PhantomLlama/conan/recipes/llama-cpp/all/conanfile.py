@@ -11,11 +11,6 @@ from conan.tools.files import save, copy, get, rmdir, export_conandata_patches, 
 required_conan_version = ">=2.0.9"
 
 
-# Based on the conan-center-index recipe (0.6.0), which stops short of 1.0.
-# Phantom: llama-common keeps its vendored cpp-httplib (the same 0.66 the
-# engine uses) built without TLS, instead of pulling cpp-httplib + OpenSSL
-# from conan-center. The plugin loads models from project assets and never
-# downloads anything through common.
 class LlamaCppConan(ConanFile):
     name = "llama-cpp"
     description = "Inference of LLaMA model in pure C/C++"

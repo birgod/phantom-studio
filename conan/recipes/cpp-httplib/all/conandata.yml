@@ -1,4 +1,4 @@
 sources:
-  "0.66.0":
-    url: "https://github.com/yhirose/cpp-httplib/archive/refs/tags/v0.66.0.tar.gz"
-    sha256: "537a77cdb96d3b4ad64d0b7103971de52eac75cd4ee03a2fdb84417b0d742459"
+  "0.67.0":
+    url: "https://github.com/yhirose/cpp-httplib/archive/refs/tags/v0.67.0.tar.gz"
+    sha256: "be711ddaf7a3655d8f23aa5655709250b24d247aedd4b2629989d18b6164e5be"
