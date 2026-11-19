@@ -11,7 +11,7 @@ class PhantomPythonConan(ConanFile):
     }
 
     def requirements(self):
-        self.requires("pybind11/3.0.4")
+        self.requires("pybind11/3.1.0")
 
         if not self.options.use_system_python:
             self.requires("cpython/3.12.7")
