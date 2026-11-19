@@ -47,8 +47,21 @@ public:
   // line-based and whose body is length-prefixed -- LSP -- can use both.
   bool readExactly(std::string &out, size_t size);
   void closeStdin();
-  void terminate(); // request graceful exit (SIGTERM); the group, when one
-  int wait();       // wait for exit; returns exit code (-1 on error)
+  // Ends it, the group when one: SIGTERM, which a program may catch; on
+  // Windows at once (TerminateProcess), exit code 0.
+  void terminate();
+  // Asks it to stop, so that it finishes what it is doing and exits as it
+  // would. SIGTERM, the group when one; Windows has no signal for a program
+  // without a console window, so there it sets the event the program waits on
+  // with listenForInterrupt(), and asks the child alone. False when it is not
+  // running or, on Windows, does not listen: terminate() is what ends it then.
+  bool interrupt();
+  // In the program being run: `handler` is called, on a thread of its own,
+  // once interrupt() asks it to stop. Windows only, where it is how it hears;
+  // elsewhere that is SIGTERM, which the program handles itself, and this is
+  // false.
+  static bool listenForInterrupt(void (*handler)());
+  int wait(); // wait for exit; returns exit code (-1 on error)
   bool waitForFinished(std::chrono::milliseconds timeout, int &exitCode);
 
 private:

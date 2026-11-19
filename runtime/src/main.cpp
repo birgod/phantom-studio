@@ -1,8 +1,8 @@
 // PhantomRuntime: a project run as a show, with the engine alone -- no Qt, no
 // editor. What the project opens at launch (PhLaunchSettings) opens and plays
 // as it was saved; the outputs come up as this machine has them patched (the
-// same User settings the editor uses). It runs until SIGINT / SIGTERM (or the
-// console closing on Windows).
+// same User settings the editor uses). It runs until SIGINT / SIGTERM (on
+// Windows Ctrl+C, the console closing, or PhProcess::interrupt()).
 //
 //   PhantomRuntime [project folder | phantom.toml]
 //                  [--scene <scene asset>]...  instead of the launch scenes
@@ -24,6 +24,7 @@
 #include <ai/PhMcpServer.hpp>
 #include <core/PhLog.hpp>
 #include <os/PhFilePath.hpp>
+#include <os/PhProcess.hpp>
 #include <plugin/PhPluginServer.hpp>
 #include <scene/PhSceneServer.hpp>
 #include <PhProject.hpp>
@@ -172,6 +173,11 @@ void handleStopRequests() {
 #ifdef _WIN32
   g_finished = CreateEventW(nullptr, TRUE, FALSE, nullptr);
   SetConsoleCtrlHandler(onConsoleEvent, TRUE);
+  // Started by another program, it has no console that program can signal:
+  // PhProcess::interrupt() is how that one asks.
+  if (!PhProcess::listenForInterrupt([] { PhEngine::getInstance().quit(); }))
+    std::fprintf(stderr, "PhantomRuntime: cannot be asked to stop by another "
+                         "program, only ended\n");
 #else
   struct sigaction action{};
   action.sa_handler = onSignal;

@@ -77,3 +77,33 @@ TEST(PhProcess, TerminatingAGroupEndsItsGrandchildren) {
             std::future_status::ready);
   proc.wait();
 }
+
+// Only a running process can be asked to stop.
+TEST(PhProcess, NothingRunningIsNotInterrupted) {
+  PhProcess proc;
+  EXPECT_FALSE(proc.interrupt());
+}
+
+#if defined(_WIN32)
+// Windows has nothing to ask a program that does not listen with: interrupt()
+// says so, and leaves it running for terminate() to end.
+TEST(PhProcess, AProgramThatDoesNotListenIsNotInterrupted) {
+  PhProcess proc;
+  ASSERT_TRUE(proc.start("cmd", {"/d", "/c", "ping -n 30 127.0.0.1"}));
+  std::string line;
+  ASSERT_TRUE(proc.readLine(line));
+  EXPECT_FALSE(proc.interrupt());
+  EXPECT_TRUE(proc.isRunning());
+  proc.terminate();
+  proc.wait();
+}
+#else
+// SIGTERM: what a program ends on unless it handles it.
+TEST(PhProcess, InterruptingEndsAProgramThatDoesNotHandleIt) {
+  PhProcess proc;
+  ASSERT_TRUE(proc.start("sleep", {"30"}));
+  EXPECT_TRUE(proc.interrupt());
+  int code = 0;
+  EXPECT_TRUE(proc.waitForFinished(std::chrono::seconds(10), code));
+}
+#endif

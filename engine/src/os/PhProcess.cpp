@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -34,6 +35,19 @@ std::string quoteArg(const std::string &s) {
   }
   r += '"';
   return r;
+}
+
+// What interrupt() sets in the process `pid` and listenForInterrupt() waits on
+// there: per session, as the console's own stop events are.
+std::wstring interruptEventName(DWORD pid) {
+  return L"Local\\PhProcess.interrupt." + std::to_wstring(pid);
+}
+
+void (*g_interruptHandler)() = nullptr;
+
+VOID CALLBACK onInterrupt(PVOID, BOOLEAN) {
+  if (g_interruptHandler)
+    g_interruptHandler();
 }
 } // namespace
 
@@ -337,6 +351,39 @@ void PhProcess::terminate() {
     TerminateJobObject(_impl->job, 0);
   else if (_impl->started)
     TerminateProcess(_impl->pi.hProcess, 0);
+}
+
+bool PhProcess::interrupt() {
+  if (!isRunning())
+    return false;
+  HANDLE event =
+      OpenEventW(EVENT_MODIFY_STATE, FALSE,
+                 interruptEventName(_impl->pi.dwProcessId).c_str());
+  if (!event)
+    return false; // it does not listen, or not yet
+  const bool asked = SetEvent(event) != 0;
+  CloseHandle(event);
+  return asked;
+}
+
+bool PhProcess::listenForInterrupt(void (*handler)()) {
+  if (g_interruptHandler || !handler)
+    return false;
+  HANDLE event = CreateEventW(nullptr, TRUE, FALSE,
+                              interruptEventName(GetCurrentProcessId()).c_str());
+  if (!event)
+    return false;
+  g_interruptHandler = handler;
+  // The event and the wait stay for the life of the process: the ask may
+  // come at any time until it ends.
+  HANDLE wait = nullptr;
+  if (!RegisterWaitForSingleObject(&wait, event, onInterrupt, nullptr, INFINITE,
+                                   WT_EXECUTEONLYONCE)) {
+    g_interruptHandler = nullptr;
+    CloseHandle(event);
+    return false;
+  }
+  return true;
 }
 
 int PhProcess::wait() {
@@ -659,6 +706,16 @@ void PhProcess::terminate() {
   else if (_impl->pid > 0)
     ::kill(_impl->pid, SIGTERM);
 }
+
+bool PhProcess::interrupt() {
+  if (!isRunning())
+    return false;
+  if (_impl->groupId > 0)
+    return ::kill(-_impl->groupId, SIGTERM) == 0;
+  return ::kill(_impl->pid, SIGTERM) == 0;
+}
+
+bool PhProcess::listenForInterrupt(void (*)()) { return false; }
 
 int PhProcess::wait() {
   if (_impl->finished)

@@ -113,7 +113,7 @@ protected:
     }
     std::string seen;
     if (waitForLine(process, "PhantomRuntime: running", 120s, seen))
-      process.terminate();
+      EXPECT_TRUE(process.interrupt());
     code = exitCode(process);
     std::string line;
     while (process.readLineFor(line, 100ms))
@@ -163,7 +163,7 @@ TEST_F(PhRuntimeTest, RunsTheLaunchScenesUntilToldToStop) {
   // Still running a moment later: nothing ends it but being asked.
   std::this_thread::sleep_for(500ms);
   EXPECT_TRUE(process.isRunning());
-  process.terminate();
+  EXPECT_TRUE(process.interrupt());
   EXPECT_TRUE(waitForLine(process, "PhantomRuntime: stopping", 60s, seen))
       << seen;
   EXPECT_EQ(exitCode(process), 0) << seen;
@@ -186,7 +186,7 @@ TEST_F(PhRuntimeTest, ASceneNamedOnTheCommandLineRunsInstead) {
   std::string seen;
   ASSERT_TRUE(waitForLine(process, "PhantomRuntime: running", 120s, seen))
       << seen;
-  process.terminate();
+  EXPECT_TRUE(process.interrupt());
   EXPECT_EQ(exitCode(process), 0) << seen;
 }
 
@@ -295,7 +295,7 @@ TEST_F(PhRuntimeTest, ItsEndpointLooksButDoesNotEdit) {
                            {"arguments", {{"type", "CreateNodeCommand"}}}}}});
   EXPECT_NE(edit.dump().find("not allowed"), std::string::npos) << edit.dump();
 
-  process.terminate();
+  EXPECT_TRUE(process.interrupt());
   EXPECT_EQ(exitCode(process), 0) << seen;
 }
 
@@ -392,7 +392,7 @@ TEST_F(PhRuntimeTest, AnExportRunsOnItsOwnWithWhatTheProjectUses) {
     std::string seen;
     ASSERT_TRUE(waitForLine(process, "PhantomRuntime: running", 120s, seen))
         << seen;
-    process.terminate();
+    EXPECT_TRUE(process.interrupt());
     EXPECT_EQ(exitCode(process), 0) << seen;
   }
 }
