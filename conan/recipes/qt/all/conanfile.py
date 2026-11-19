@@ -57,7 +57,8 @@ class QtConan(ConanFile):
 
     def package(self):
         for archive in self._archives():
-            destination = os.path.join(self.package_folder, archive["destination"])
+            destination = os.path.normpath(
+                os.path.join(self.package_folder, archive["destination"]))
             os.makedirs(destination, exist_ok=True)
             self._extract(os.path.join(self.build_folder, os.path.basename(archive["url"])),
                           destination)
