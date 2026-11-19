@@ -64,7 +64,7 @@ TEST(PhAiModelResource, AnIdIsItsFile) {
   ASSERT_TRUE(model);
   ASSERT_TRUE(model->loadSource(file.string()));
   EXPECT_EQ(model->changes, 1);
-  EXPECT_EQ(model->getSize(), 10u);
+  EXPECT_EQ(model->fileBytes(), 10u);
   EXPECT_EQ(phAiModelFile("model-asset-id"), file.string());
   EXPECT_EQ(phAiModelFile("gpt-4o-mini"), "gpt-4o-mini");
   EXPECT_EQ(phAiModelFile(""), "");

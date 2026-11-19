@@ -540,6 +540,7 @@ void PhEngine::update() {
   }
   getSubsystem<PhInputServer>().update();
   getSubsystem<PhResourceServer>().processQueuedReloads();
+  getSubsystem<PhResourceServer>().keepWithinBudget();
   getSubsystem<PhSceneServer>().updateRuntimes();
   // Which scene draws with which one's pictures, worked out again whenever a
   // scene has published something new. Here because it looks inside

@@ -60,11 +60,14 @@ void PhTextResource::setText(const std::string &text) {
   if (*_impl->text.get() == text)
     return;
   _impl->text.set(std::make_shared<const std::string>(text));
-  setSize(text.size());
   markDirty();
   notifyPropertyChanged("text");
   notifyPropertyChanged("empty");
   notifyPropertyChanged("lineCount");
+}
+
+size_t PhTextResource::contentBytes() const {
+  return _impl->text.get()->size();
 }
 
 bool PhTextResource::empty() const { return _impl->text.get()->empty(); }
@@ -118,7 +121,6 @@ void PhTextResource::onLoad() {
                 _impl->sourcePath);
     text.clear();
   }
-  setSize(text.size());
   _impl->text.set(std::make_shared<const std::string>(std::move(text)));
   notifyPropertyChanged("text");
   notifyPropertyChanged("empty");

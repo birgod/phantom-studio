@@ -54,7 +54,14 @@ public:
   // and only for whoever asks.
   std::shared_ptr<const PhImage> acquireImage() const override;
 
+  // The pixels read from its file are let go when nothing draws it (the GPU
+  // copy went with the last holder already) and read again when something
+  // does; a picture handed over in code or pushed live is not.
+  size_t contentBytes() const override;
+  bool canReleaseContent() const override;
+
 protected:
+  void onUnload() override;
   void onLoad() override;
   void onReload() override;
   void onEdited() override;

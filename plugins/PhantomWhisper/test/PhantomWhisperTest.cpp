@@ -190,7 +190,7 @@ TEST(PhWhisperRuntime, TellsAWhisperModelFromASileroOne) {
   PhWhisperModelResource resource;
   resource.loadSource(vad);
   EXPECT_TRUE(resource.isVoiceDetector());
-  EXPECT_GT(resource.getSize(), 0u);
+  EXPECT_GT(resource.fileBytes(), 0u);
   resource.loadSource(model);
   EXPECT_FALSE(resource.isVoiceDetector());
 

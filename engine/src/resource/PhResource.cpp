@@ -11,7 +11,6 @@
 #include <thread>
 
 struct PhResource::Impl {
-  std::atomic<size_t> size{0};
   std::atomic<uint64_t> version{0};
   std::atomic<bool> dirty{false};
   mutable std::mutex lifecycleMutex;
@@ -22,7 +21,14 @@ struct PhResource::Impl {
   // The thread running onLoad: a load() from inside it returns, as the
   // resource is as loaded as it is going to be there.
   std::thread::id loadingThread;
+  // releaseIfUnused is in onUnload: a load waits for it to finish.
+  bool releasing = false;
   int enableCount = 0;
+  std::atomic<std::chrono::steady_clock::rep> lastUsed{0};
+
+  void touch() {
+    lastUsed = std::chrono::steady_clock::now().time_since_epoch().count();
+  }
   // A rebuild on a loading thread is one at a time: one asked for while one
   // waits is the same one (re-reading if either asked to).
   std::atomic<bool> rebuildQueued{false};
@@ -44,6 +50,10 @@ void PhResource::load() {
   {
     std::unique_lock lock(_impl->lifecycleMutex);
     for (;;) {
+      if (_impl->releasing) {
+        _impl->settled.wait(lock);
+        continue;
+      }
       if (_impl->status == PhResourceStatus::Ready)
         return;
       if (_impl->status != PhResourceStatus::Loading)
@@ -59,6 +69,7 @@ void PhResource::load() {
   _impl->changed.notify({PhResourceStatus::Loading, getVersion()});
 
   const auto settle = [this](PhResourceStatus status, std::string error) {
+    _impl->touch();
     {
       const std::lock_guard lock(_impl->lifecycleMutex);
       _impl->status = status;
@@ -112,8 +123,9 @@ void PhResource::unload() {
     std::unique_lock lock(_impl->lifecycleMutex);
     // Not from under a loading thread: what it builds would outlive this.
     _impl->settled.wait(lock, [this] {
-      return _impl->status != PhResourceStatus::Loading ||
-             _impl->loadingThread == std::this_thread::get_id();
+      return !_impl->releasing &&
+             (_impl->status != PhResourceStatus::Loading ||
+              _impl->loadingThread == std::this_thread::get_id());
     });
     if (_impl->status != PhResourceStatus::Ready)
       return;
@@ -122,6 +134,30 @@ void PhResource::unload() {
   onUnload();
   _impl->settled.notify_all();
   _impl->changed.notify({PhResourceStatus::Unloaded, getVersion()});
+}
+
+bool PhResource::releaseIfUnused() {
+  {
+    std::lock_guard lock(_impl->lifecycleMutex);
+    if (_impl->enableCount > 0 || _impl->releasing ||
+        _impl->status != PhResourceStatus::Ready || !canReleaseContent())
+      return false;
+    _impl->status = PhResourceStatus::Unloaded;
+    _impl->releasing = true;
+  }
+  onUnload();
+  {
+    std::lock_guard lock(_impl->lifecycleMutex);
+    _impl->releasing = false;
+  }
+  _impl->settled.notify_all();
+  _impl->changed.notify({PhResourceStatus::Unloaded, getVersion()});
+  return true;
+}
+
+std::chrono::steady_clock::time_point PhResource::lastUsed() const {
+  return std::chrono::steady_clock::time_point(
+      std::chrono::steady_clock::duration(_impl->lastUsed.load()));
 }
 
 PhResourceStatus PhResource::getStatus() const {
@@ -179,18 +215,24 @@ void PhResource::rebuildHere(bool reread) {
 }
 
 void PhResource::enable() {
-  // What loads off the thread that asks is not waited for: the holder sees it
-  // when it is there (onEnable still runs now).
-  if (loadsInBackground())
-    requestLoad();
-  else
-    load();
-
+  // Counted before it loads: releaseIfUnused, seeing a holder, keeps it.
   bool callOnEnable = false;
   {
     std::lock_guard lock(_impl->lifecycleMutex);
     ++_impl->enableCount;
     callOnEnable = _impl->enableCount == 1;
+  }
+  // What loads off the thread that asks is not waited for: the holder sees it
+  // when it is there (onEnable still runs now).
+  try {
+    if (loadsInBackground())
+      requestLoad();
+    else
+      load();
+  } catch (...) {
+    std::lock_guard lock(_impl->lifecycleMutex);
+    --_impl->enableCount;
+    throw;
   }
 
   if (!callOnEnable)
@@ -221,6 +263,7 @@ void PhResource::disable() {
   }
 
   if (callOnDisable) {
+    _impl->touch();
     onDisable();
     if (_impl->uses)
       _impl->uses->setActive(false);
@@ -246,14 +289,6 @@ void PhResource::onReload() {
 void PhResource::onEnable() {}
 
 void PhResource::onDisable() {}
-
-size_t PhResource::getSize() const {
-  return _impl->size.load(std::memory_order_acquire);
-}
-
-void PhResource::setSize(size_t size) {
-  _impl->size.store(size, std::memory_order_release);
-}
 
 uint64_t PhResource::getVersion() const {
   return _impl->version.load(std::memory_order_acquire);
@@ -293,9 +328,8 @@ PH_REGISTRATION {
       .module("Resource")
       .constructor<>()
       .base_class<PhObject>()
-      .property("size", &PhResource::getSize, &PhResource::setSize)
+      .readonly_property("contentBytes", &PhResource::contentBytes)
       .meta(PhMeta::EditorVisible, false)
-      .meta(PhMeta::Transient, true)
       .readonly_property("version", &PhResource::getVersion)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("dirty", &PhResource::isDirty)

@@ -21,6 +21,8 @@ struct PhImageTextureResource::Impl {
   // written: a draw holding the one before keeps it whole.
   mutable std::mutex imageMutex;
   std::shared_ptr<const PhImage> image;
+  // `image` is the file's, as read: it can be let go and read again.
+  bool imageFromSource = false;
   std::atomic<bool> uploadQueued{false};
 
   // Live push: written from a producer thread, consumed in update().
@@ -68,6 +70,7 @@ void PhImageTextureResource::setImage(std::shared_ptr<PhImage> image) {
     if (_impl->image == image)
       return;
     _impl->image = std::move(image);
+    _impl->imageFromSource = false;
   }
   markGpuDirty();
   notifyPropertyChanged("image");
@@ -96,6 +99,7 @@ void PhImageTextureResource::readSource() {
   {
     const std::lock_guard lock(_impl->imageMutex);
     _impl->image = std::move(image);
+    _impl->imageFromSource = true;
     _impl->readPath = path;
   }
   notifyPropertyChanged("image");
@@ -190,6 +194,7 @@ void PhImageTextureResource::update() {
   {
     const std::lock_guard lock(_impl->imageMutex);
     _impl->image = frame;
+    _impl->imageFromSource = false;
   }
   if (frame)
     uploadImageToGpu(*frame);
@@ -211,6 +216,33 @@ std::shared_ptr<const PhImage> PhImageTextureResource::acquireImage() const {
 }
 
 void PhImageTextureResource::onEnable() { prepareGpuResources(); }
+
+size_t PhImageTextureResource::contentBytes() const {
+  size_t bytes = 0;
+  if (const auto image = getImage())
+    bytes += image->totalBytes();
+  std::lock_guard lock(_impl->readableMutex);
+  if (_impl->readable)
+    bytes += _impl->readable->totalBytes();
+  return bytes;
+}
+
+bool PhImageTextureResource::canReleaseContent() const {
+  const std::lock_guard lock(_impl->imageMutex);
+  return _impl->image && _impl->imageFromSource && !_impl->live &&
+         _impl->readPath == _impl->sourcePath;
+}
+
+void PhImageTextureResource::onUnload() {
+  {
+    const std::lock_guard lock(_impl->imageMutex);
+    _impl->image.reset();
+    _impl->imageFromSource = false;
+  }
+  std::lock_guard lock(_impl->readableMutex);
+  _impl->readable.reset();
+  _impl->readableSource.reset();
+}
 
 bool PhImageTextureResource::loadSource(const std::string &path) {
   setSourcePath(path);

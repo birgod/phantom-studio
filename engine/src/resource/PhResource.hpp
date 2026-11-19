@@ -109,9 +109,19 @@ public:
   // false: online residency is driven by active holders.
   virtual bool isSelfEnabled() const;
 
-  // Resource metadata
-  size_t getSize() const;
-  void setSize(size_t size);
+  // What the content (decoded pixels, samples, points) takes in memory now:
+  // what letting it go would give back. 0 for a type that does not say.
+  virtual size_t contentBytes() const { return 0; }
+  // Whether the content can be let go and read again just as it is: all of it
+  // came from its source, and nothing has been made or changed in memory since
+  // (a picture painted in code, a text typed into). Default false.
+  virtual bool canReleaseContent() const { return false; }
+  // Let the content go (unload) when nothing holds it online and it can be
+  // read again: one step with enable(), so a claim made meanwhile reads it
+  // again rather than finding it gone. True when it was let go.
+  bool releaseIfUnused();
+  // When it was last in use: loaded, or let go by its last holder.
+  std::chrono::steady_clock::time_point lastUsed() const;
 
   // Versioning & dirty tracking
   uint64_t getVersion() const;

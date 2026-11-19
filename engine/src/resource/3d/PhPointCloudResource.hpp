@@ -61,6 +61,10 @@ public:
   bool isGpuReady() const;
   // A file is read and packed on a loading thread.
   bool loadsInBackground() const override;
+  // A cloud read from its file is let go while nothing draws it, and read
+  // again when something does; a live or handed-over one is not.
+  size_t contentBytes() const override;
+  bool canReleaseContent() const override;
 
 protected:
   void onLoad() override;

@@ -7,6 +7,8 @@
 // M2  first use on the GPU: what a draw pays, under the one GPU lock every
 //     scene and output draws under, the first time it touches the resource.
 // M3  a reload while a draw uses the texture: whether the two collide.
+// M4  letting go: the memory several pictures nothing draws give back, and
+//     what taking one up again costs.
 
 #include "PhEngine.hpp"
 #include "gpu/PhGpuServer.hpp"
@@ -25,6 +27,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -132,6 +135,48 @@ void race(PhEngine &engine, PhResourceServer &resources,
               static_cast<unsigned long long>(draws.load()));
 }
 
+// Resident memory of this process, in MB; -1 where it is not known (Linux
+// only: the probe is run by hand).
+double residentMb() {
+  std::FILE *statm = std::fopen("/proc/self/statm", "r");
+  if (!statm)
+    return -1.0;
+  long pages = 0;
+  long resident = 0;
+  const int read = std::fscanf(statm, "%ld %ld", &pages, &resident);
+  std::fclose(statm);
+  return read == 2 ? resident * 4096.0 / (1024.0 * 1024.0) : -1.0;
+}
+
+void release(PhResourceServer &resources, const std::string &path) {
+  constexpr int kPictures = 4;
+  std::vector<std::shared_ptr<PhImageTextureResource>> pictures;
+  for (int i = 0; i < kPictures; ++i) {
+    double open = 0;
+    auto texture =
+        openImage(resources, "probe-release-" + std::to_string(i), path, open);
+    // Drawn once, then nothing holds it.
+    texture->enable();
+    resources.waitForLoads(std::chrono::seconds(60));
+    texture->disable();
+    pictures.push_back(texture);
+  }
+  const double before = residentMb();
+  const size_t held = resources.contentBytes();
+  const size_t released = resources.releaseUnused(0, std::chrono::seconds(0));
+  const double after = residentMb();
+  const auto start = Clock::now();
+  pictures.front()->enable();
+  resources.waitForLoads(std::chrono::seconds(60));
+  const double again = msSince(start);
+  pictures.front()->disable();
+  std::printf("M4 release: %d pictures held %.0f MB of content, let go of "
+              "%.0f MB; resident %.0f -> %.0f MB; taking one up again read it "
+              "in %.1f ms\n",
+              kPictures, held / (1024.0 * 1024.0), released / (1024.0 * 1024.0),
+              before, after, again);
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -153,6 +198,7 @@ int main(int argc, char **argv) {
   image(resources, argv[2]);
   if (argc > 3)
     race(engine, resources, argv[2], std::atoi(argv[3]));
+  release(resources, argv[2]);
   engine.finalize();
   return 0;
 }

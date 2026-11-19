@@ -55,6 +55,10 @@ public:
   std::string outputInfo() const;
 
   bool loadsInBackground() const override;
+  // The session is let go while nothing runs the model, and made again when
+  // something does.
+  size_t contentBytes() const override;
+  bool canReleaseContent() const override;
 
 protected:
   void onLoad() override;

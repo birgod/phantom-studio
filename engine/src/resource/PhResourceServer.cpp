@@ -1,9 +1,13 @@
 #include "resource/PhResourceServer.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhLog.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeRegistry.hpp"
+#include "resource/PhResourceSettings.hpp"
+#include "settings/PhSettingsServer.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <functional>
@@ -15,6 +19,8 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+
+#include <SDL3/SDL_cpuinfo.h>
 
 struct PhResourceServer::Impl {
   bool initialized = false;
@@ -42,6 +48,9 @@ struct PhResourceServer::Impl {
   std::mutex reloadMutex;
   // By id: true to re-read the source (queueReload), false for an edit.
   std::unordered_map<std::string, bool> pendingReloads;
+
+  // When keepWithinBudget last looked; the engine's thread only.
+  std::chrono::steady_clock::time_point lastBudgetCheck;
 
   // Declared last so it is destroyed first: a worker blocks on taskCv/taskMutex
   // until its stop request lands, and ~jthread joins it. Everything a worker
@@ -289,6 +298,73 @@ void PhResourceServer::processQueuedReloads() {
   }
 }
 
+namespace {
+// Unused for less than this, content stays whatever the budget says: a scene
+// switched away from and straight back is not read twice.
+constexpr std::chrono::seconds kReleaseAfterIdle{10};
+} // namespace
+
+size_t PhResourceServer::contentBytes() const {
+  std::shared_lock lock(_impl->cacheMutex);
+  size_t total = 0;
+  for (const auto &[id, resource] : _impl->cache)
+    total += resource->contentBytes();
+  return total;
+}
+
+size_t PhResourceServer::memoryBudget() const {
+  constexpr size_t kMb = 1024 * 1024;
+  if (const auto *settings = PhSettingsServer::section<PhResourceSettings>())
+    if (settings->memoryBudgetMb > 0)
+      return static_cast<size_t>(settings->memoryBudgetMb) * kMb;
+  const int systemMb = SDL_GetSystemRAM();
+  return static_cast<size_t>(systemMb > 0 ? systemMb : 4096) * kMb / 4;
+}
+
+size_t PhResourceServer::releaseUnused(size_t budget,
+                                       std::chrono::milliseconds idleFor) {
+  struct Held {
+    std::shared_ptr<PhResource> resource;
+    size_t bytes = 0;
+    std::chrono::steady_clock::time_point lastUsed;
+  };
+  std::vector<Held> held;
+  size_t total = 0;
+  {
+    std::shared_lock lock(_impl->cacheMutex);
+    held.reserve(_impl->cache.size());
+    for (const auto &[id, resource] : _impl->cache) {
+      const size_t bytes = resource->contentBytes();
+      total += bytes;
+      if (bytes > 0)
+        held.push_back({resource, bytes, resource->lastUsed()});
+    }
+  }
+  if (total <= budget)
+    return 0;
+  std::ranges::sort(held, {}, &Held::lastUsed);
+  const auto before = std::chrono::steady_clock::now() - idleFor;
+  size_t released = 0;
+  for (const Held &each : held) {
+    if (total - released <= budget || each.lastUsed > before)
+      break;
+    if (each.resource->releaseIfUnused())
+      released += each.bytes;
+  }
+  if (released > 0)
+    PH_LOG_DEBUG("Let go of {} MB of content nothing uses (budget {} MB)",
+                 released / (1024 * 1024), budget / (1024 * 1024));
+  return released;
+}
+
+void PhResourceServer::keepWithinBudget() {
+  const auto now = std::chrono::steady_clock::now();
+  if (now - _impl->lastBudgetCheck < std::chrono::seconds(1))
+    return;
+  _impl->lastBudgetCheck = now;
+  releaseUnused(memoryBudget(), kReleaseAfterIdle);
+}
+
 void PhResourceServer::destroy(const std::string &id) {
   std::shared_ptr<PhResource> resource;
   {
@@ -363,5 +439,17 @@ PH_REGISTRATION {
               static_cast<void (PhResourceServer::*)(const std::string &)>(
                   &PhResourceServer::queueReload))
       .method("processQueuedReloads", &PhResourceServer::processQueuedReloads)
+      .meta(PhMeta::Internal, true)
+      .method("contentBytes", &PhResourceServer::contentBytes)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "Bytes of decoded content (pictures, sounds, point clouds) all "
+            "loaded resources hold in memory.")
+      .method("memoryBudget", &PhResourceServer::memoryBudget)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "Bytes of content kept while nothing uses it before the longest "
+            "unused is let go (Settings > Resources).")
+      .method("keepWithinBudget", &PhResourceServer::keepWithinBudget)
       .meta(PhMeta::Internal, true);
 }

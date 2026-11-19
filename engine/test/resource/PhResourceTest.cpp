@@ -125,6 +125,14 @@ protected:
 
 class TestResource : public PhResource {
 public:
+  // A reflected value of its own, for edits to land in.
+  size_t weight = 0;
+  // What it says about its content (releaseUnused).
+  size_t bytes = 0;
+  bool releasable = false;
+  size_t contentBytes() const override { return isLoaded() ? bytes : 0; }
+  bool canReleaseContent() const override { return releasable; }
+
   int updateCallCount = 0;
   int loadCallCount = 0;
   int unloadCallCount = 0;
@@ -139,7 +147,9 @@ protected:
 };
 
 PH_REGISTRATION {
-  PhType<TestResource>("TestResource").base_class<PhResource>();
+  PhType<TestResource>("TestResource")
+      .base_class<PhResource>()
+      .property("weight", &TestResource::weight);
 }
 
 TEST(PhRenderTextureTest, DefaultsToTransparentClearColor) {
@@ -305,13 +315,10 @@ TEST(PhResourceTest, VersionIncrement) {
   EXPECT_EQ(r.getVersion(), 2u);
 }
 
-TEST(PhResourceTest, IdAndSize) {
+TEST(PhResourceTest, Id) {
   TestResource r;
   r.setId("test-id-1234");
   EXPECT_EQ(r.getId(), "test-id-1234");
-
-  r.setSize(1024);
-  EXPECT_EQ(r.getSize(), 1024u);
 }
 
 TEST(PhResourceTest, LoadUnloadCallbacksRunOnce) {
@@ -422,7 +429,7 @@ TEST(PhScriptResourceTest, InlineCodeUpdatesSizeAndDirtyState) {
 
   EXPECT_FALSE(script.empty());
   EXPECT_EQ(script.text(), "print('hello')");
-  EXPECT_EQ(script.getSize(), std::string("print('hello')").size());
+  EXPECT_EQ(script.contentBytes(), std::string("print('hello')").size());
   EXPECT_TRUE(script.isDirty());
 }
 
@@ -543,7 +550,7 @@ TEST_F(PhScriptResourceLanguageTest, LoadSourceReadsTextAndInfersLanguage) {
   script.load();
 
   EXPECT_EQ(script.text(), "print('from file')\n");
-  EXPECT_EQ(script.getSize(), script.text().size());
+  EXPECT_EQ(script.contentBytes(), script.text().size());
 
   std::filesystem::remove(path);
 }
@@ -624,7 +631,7 @@ TEST(PhTextResourceTest, InlineTextUpdatesSizeDirtyStateAndLineCount) {
 
   EXPECT_FALSE(text.empty());
   EXPECT_EQ(text.text(), "hello\nworld");
-  EXPECT_EQ(text.getSize(), std::string("hello\nworld").size());
+  EXPECT_EQ(text.contentBytes(), std::string("hello\nworld").size());
   EXPECT_EQ(text.lineCount(), 2u);
   EXPECT_TRUE(text.isDirty());
 }
@@ -641,7 +648,7 @@ TEST(PhTextResourceTest, LoadSourceReadsText) {
   text.load();
 
   EXPECT_EQ(text.text(), "from file\nsecond line");
-  EXPECT_EQ(text.getSize(), text.text().size());
+  EXPECT_EQ(text.contentBytes(), text.text().size());
   EXPECT_EQ(text.lineCount(), 2u);
 
   std::filesystem::remove(path);
@@ -1099,21 +1106,21 @@ TEST(PhResourceServerTest, CommandAfterApplyCanQueueReloadOnUndoRedo) {
   };
 
   commands.execute(std::make_unique<PhSetPropertyCommand>(
-      r.get(), "size", PhVariant(static_cast<size_t>(64)), 0, afterApply));
+      r.get(), "weight", PhVariant(static_cast<size_t>(64)), 0, afterApply));
   server.processQueuedReloads();
-  EXPECT_EQ(r->getSize(), 64u);
+  EXPECT_EQ(r->weight, 64u);
   EXPECT_EQ(r->unloadCallCount, 1);
   EXPECT_EQ(r->loadCallCount, 2);
 
   commands.undo();
   server.processQueuedReloads();
-  EXPECT_EQ(r->getSize(), 0u);
+  EXPECT_EQ(r->weight, 0u);
   EXPECT_EQ(r->unloadCallCount, 2);
   EXPECT_EQ(r->loadCallCount, 3);
 
   commands.redo();
   server.processQueuedReloads();
-  EXPECT_EQ(r->getSize(), 64u);
+  EXPECT_EQ(r->weight, 64u);
   EXPECT_EQ(r->unloadCallCount, 3);
   EXPECT_EQ(r->loadCallCount, 4);
 
@@ -1559,4 +1566,121 @@ TEST(PhMaterialSnapshotTest, APbrMaterialsMapsReplacedWhileDrawnStayWhole) {
   }
   stop = true;
   setting.join();
+}
+
+// Content is let go only while nothing holds the resource online, and read
+// again when something takes it up.
+TEST(PhResourceReleaseTest, OnlyWhatNothingHoldsIsLetGoAndItIsReadAgain) {
+  TestResource r;
+  r.releasable = true;
+  r.bytes = 100;
+  r.enable();
+  EXPECT_FALSE(r.releaseIfUnused()) << "held: a scene draws it";
+  r.disable();
+  EXPECT_TRUE(r.releaseIfUnused());
+  EXPECT_EQ(r.getStatus(), PhResourceStatus::Unloaded);
+  EXPECT_EQ(r.unloadCallCount, 1);
+  EXPECT_FALSE(r.releaseIfUnused()) << "nothing left to let go";
+
+  r.enable();
+  EXPECT_TRUE(r.isLoaded());
+  EXPECT_EQ(r.loadCallCount, 2);
+  r.disable();
+}
+
+// Content that could not be read again as it is -- made in code, typed into --
+// stays, however far over the budget memory is.
+TEST(PhResourceReleaseTest, WhatCannotBeReadAgainStays) {
+  PhResourceServer server;
+  server.initialize();
+  auto kept = server.create<TestResource>("release-kept");
+  kept->bytes = 1000;
+  EXPECT_EQ(server.releaseUnused(0, std::chrono::milliseconds(0)), 0u);
+  EXPECT_TRUE(kept->isLoaded());
+  server.finalize();
+}
+
+// Over the budget, the longest unused goes first, and only until it fits;
+// what was used a moment ago stays even then.
+TEST(PhResourceReleaseTest, OverTheBudgetTheLongestUnusedGoesFirst) {
+  PhResourceServer server;
+  server.initialize();
+  std::vector<std::shared_ptr<TestResource>> made;
+  for (const char *id :
+       {"release-oldest", "release-middle", "release-newest"}) {
+    auto r = server.create<TestResource>(id);
+    r->releasable = true;
+    r->bytes = 100;
+    // Used, then let go: in this order.
+    r->enable();
+    r->disable();
+    made.push_back(r);
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  EXPECT_EQ(server.contentBytes(), 300u);
+
+  EXPECT_EQ(server.releaseUnused(150, std::chrono::milliseconds(0)), 200u);
+  EXPECT_FALSE(made[0]->isLoaded());
+  EXPECT_FALSE(made[1]->isLoaded());
+  EXPECT_TRUE(made[2]->isLoaded());
+
+  made[0]->enable();
+  made[0]->disable();
+  EXPECT_EQ(server.releaseUnused(0, std::chrono::hours(1)), 0u)
+      << "nothing has been unused for an hour";
+  server.finalize();
+}
+
+// A claim racing a release: whoever enables finds it loaded, never let go
+// under it.
+TEST(PhResourceReleaseTest, AClaimMadeWhileReleasingFindsItLoaded) {
+  TestResource r;
+  r.releasable = true;
+  r.bytes = 100;
+  r.load();
+  std::atomic<bool> stop{false};
+  std::thread releasing([&] {
+    while (!stop)
+      r.releaseIfUnused();
+  });
+  int foundGone = 0;
+  for (int i = 0; i < 20000; ++i) {
+    r.enable();
+    if (!r.isLoaded())
+      ++foundGone;
+    r.disable();
+  }
+  stop = true;
+  releasing.join();
+  EXPECT_EQ(foundGone, 0);
+}
+
+// A picture read from its file is let go and read again; one handed over in
+// code has no file to come back from and stays.
+TEST(PhResourceReleaseTest, APictureFromItsFileIsLetGoAndReadAgain) {
+  const auto dir =
+      std::filesystem::temp_directory_path() / "ph_release_picture_test";
+  std::filesystem::create_directories(dir);
+  const auto file = dir / "picture.png";
+  auto pixels = PhImage::createSolid(8, 8, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  ASSERT_TRUE(pixels && pixels->save(PhFilePath::toUtf8(file).c_str()));
+
+  PhImageTextureResource texture;
+  texture.loadSource(PhFilePath::toUtf8(file));
+  texture.load();
+  ASSERT_NE(texture.getImage(), nullptr);
+  EXPECT_GT(texture.contentBytes(), 0u);
+  EXPECT_TRUE(texture.canReleaseContent());
+  EXPECT_TRUE(texture.releaseIfUnused());
+  EXPECT_EQ(texture.getImage(), nullptr);
+  EXPECT_EQ(texture.contentBytes(), 0u);
+
+  texture.load();
+  ASSERT_NE(texture.getImage(), nullptr);
+  EXPECT_EQ(texture.getImage()->width(), 8);
+
+  texture.setImage(PhImage::createSolid(4, 4, PhColor::White));
+  EXPECT_FALSE(texture.canReleaseContent()) << "made in code";
+  EXPECT_FALSE(texture.releaseIfUnused());
+  std::filesystem::remove_all(dir);
 }

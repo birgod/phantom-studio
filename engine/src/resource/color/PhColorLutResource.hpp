@@ -62,9 +62,14 @@ public:
   std::string getTitle() const;
 
   bool loadsInBackground() const override;
+  // A table read from its file is let go while nothing uses it, and read
+  // again when something does; one set in code is not.
+  size_t contentBytes() const override;
+  bool canReleaseContent() const override;
 
 protected:
   void onLoad() override;
+  void onUnload() override;
   void onReload() override;
   void onEdited() override;
   void onEnable() override;

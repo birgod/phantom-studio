@@ -31,6 +31,9 @@ public:
   void sourceMoved(const std::string &newPath) override;
 
   const std::string &filePath() const;
+  // The file's size, as it was when named. The provider holds the loaded
+  // model, so contentBytes() says nothing for it.
+  size_t fileBytes() const;
 
 protected:
   // A derived type reads what it needs to know of the file (its header) here.

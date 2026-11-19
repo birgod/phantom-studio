@@ -29,6 +29,8 @@ public:
   // A copy: the text is replaced whole (an edit, a reload) while a scene's
   // thread may be reading it to compile.
   std::string text() const;
+  // Kept while the resource lives: what is typed into it may not be saved.
+  size_t contentBytes() const override;
   void setText(const std::string &text);
 
   bool empty() const;

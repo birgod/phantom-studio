@@ -1085,6 +1085,7 @@ type Render.Warp2d
   property mode: WarpMode
   property tessellation: int
 type Resource.AiModelResource : Resource
+  property fileBytes: unsigned long [readonly]
   property filePath: string [readonly]
 type Resource.AnimationClipResource : Resource
   constructor()
@@ -1731,12 +1732,12 @@ type Resource.Resource : Object
   method reload() -> void
   method requestLoad() -> void
   method unload() -> void
+  property contentBytes: unsigned long [readonly]
   property dirty: bool [readonly]
   property enableCount: int [readonly]
   property enabled: bool [readonly]
   property loadError: string [readonly]
   property loaded: bool [readonly]
-  property size: unsigned long [transient]
   property status: ResourceStatus [readonly]
   property version: unsigned long [readonly]
   signal changed(ResourceChangedEvent)
@@ -1755,6 +1756,7 @@ type Resource.ResourceEntry
   property typeName: string
 type Resource.ResourceServer : Subsystem
   constructor()
+  method contentBytes() -> unsigned long [reads]
   method create(typeName: string, id: string) -> Resource
   method destroy(arg0: string) -> void [internal]
   method destroyAll() -> void [internal]
@@ -1764,8 +1766,13 @@ type Resource.ResourceServer : Subsystem
   method getCreatedIds() -> List<string>
   method initialize() -> bool
   method isCreated(arg0: string) -> bool
+  method keepWithinBudget() -> void [internal]
+  method memoryBudget() -> unsigned long [reads]
   method processQueuedReloads() -> void [internal]
   method queueReload(arg0: string) -> void
+type Resource.ResourceSettings : Settings
+  constructor()
+  property memoryBudgetMb: int
 type Resource.RfidReaderResource : DeviceResource [abstract]
 type Resource.ScanSurfaceResource : PrimitiveMesh3dResource
   constructor()

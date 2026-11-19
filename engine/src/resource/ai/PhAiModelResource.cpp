@@ -9,6 +9,7 @@
 
 struct PhAiModelResource::Impl {
   std::string path;
+  size_t fileBytes = 0;
 };
 
 PhAiModelResource::PhAiModelResource() : _impl(std::make_unique<Impl>()) {}
@@ -18,7 +19,7 @@ bool PhAiModelResource::loadSource(const std::string &path) {
   _impl->path = path;
   std::error_code ec;
   const auto size = std::filesystem::file_size(path, ec);
-  setSize(ec ? 0 : static_cast<size_t>(size));
+  _impl->fileBytes = ec ? 0 : static_cast<size_t>(size);
   sourceChanged();
   return true;
 }
@@ -28,6 +29,8 @@ void PhAiModelResource::sourceMoved(const std::string &newPath) {
 }
 
 const std::string &PhAiModelResource::filePath() const { return _impl->path; }
+
+size_t PhAiModelResource::fileBytes() const { return _impl->fileBytes; }
 
 std::string phAiModelFile(const std::string &model) {
   if (model.empty())
@@ -67,5 +70,7 @@ PH_REGISTRATION {
       .readonly_property("filePath", &PhAiModelResource::filePath)
       .meta(PhMeta::Description,
             "Where the model file is: inside the project when it was copied "
-            "in, where it lies when it was referenced.");
+            "in, where it lies when it was referenced.")
+      .readonly_property("fileBytes", &PhAiModelResource::fileBytes)
+      .meta(PhMeta::Description, "How big the model file is, in bytes.");
 }

@@ -71,6 +71,20 @@ public:
   // What was queued -- reloads and edits -- on the calling thread.
   void processQueuedReloads();
 
+  // Decoded content in memory, all resources together (contentBytes()).
+  size_t contentBytes() const;
+  // The most content kept while nothing uses it: the setting
+  // (PhResourceSettings), or a quarter of this machine's memory.
+  size_t memoryBudget() const;
+  // While the content held is over `budget`, let go of what nothing has used
+  // for at least `idleFor`, the longest unused first (releaseIfUnused). What
+  // is let go is read again when something takes it up. Returns the bytes
+  // let go.
+  size_t releaseUnused(size_t budget, std::chrono::milliseconds idleFor);
+  // releaseUnused against memoryBudget(), at most once a second: the engine
+  // calls it every update.
+  void keepWithinBudget();
+
   void destroy(const std::string &id);
   void destroyAll();
 

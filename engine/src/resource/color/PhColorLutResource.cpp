@@ -8,6 +8,7 @@
 #include "reflection/PhReflection.hpp"
 #include "resource/texture/PhImageTextureResource.hpp"
 
+#include <atomic>
 #include <mutex>
 
 PhColorLutTable::~PhColorLutTable() {
@@ -20,6 +21,8 @@ struct PhColorLutResource::Impl {
   mutable std::mutex pathMutex;
   std::string sourcePath;
   PhSnapshot<PhColorLutTable> table{std::make_shared<const PhColorLutTable>()};
+  // The table is the file's, as read: it can be let go and read again.
+  std::atomic<bool> tableFromSource{false};
   // Whether the resource is enabled, and so the table's texture should be:
   // one lock for the two, so a table made while it is being disabled is not
   // left holding a GPU copy.
@@ -95,6 +98,7 @@ std::shared_ptr<const PhColorLutTable> PhColorLutResource::table() const {
 
 void PhColorLutResource::setLut(PhColorLut lut) {
   _impl->publish(std::move(lut));
+  _impl->tableFromSource = false;
   incrementVersion();
   notifyPropertyChanged("lutSize");
   notifyPropertyChanged("title");
@@ -128,9 +132,28 @@ void PhColorLutResource::onLoad() {
       PH_LOG_WARN("{} is not a lookup table this reads: {}", path, error);
       lut = PhColorLut();
     }
-    setSize(text.size());
   }
   setLut(std::move(lut));
+  _impl->tableFromSource = true;
+}
+
+size_t PhColorLutResource::contentBytes() const {
+  const auto table = _impl->table.get();
+  if (!table->lut.isValid())
+    return 0;
+  const size_t entries = static_cast<size_t>(table->lut.size()) *
+                         table->lut.size() * table->lut.size();
+  // The table's floats and its picture's (RGBA float).
+  return entries * (3 + 4) * sizeof(float);
+}
+
+bool PhColorLutResource::canReleaseContent() const {
+  return _impl->tableFromSource && !_impl->path().empty();
+}
+
+void PhColorLutResource::onUnload() {
+  _impl->publish(PhColorLut());
+  _impl->tableFromSource = false;
 }
 
 // The table that draws stays until the new one is read.

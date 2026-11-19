@@ -11,6 +11,7 @@
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
 
+#include <atomic>
 #include <mutex>
 #include <string_view>
 #include <vector>
@@ -51,6 +52,8 @@ struct PhAudioClipResource::Impl {
   mutable std::mutex pathMutex;
   std::string sourcePath;
   PhSnapshot<PhAudioClip> clip{std::make_shared<const PhAudioClip>()};
+  // The clip is the file's, as decoded: it can be let go and decoded again.
+  std::atomic<bool> clipFromSource{false};
 
   std::string path() const {
     std::lock_guard lock(pathMutex);
@@ -88,10 +91,15 @@ bool PhAudioClipResource::loadsInBackground() const {
 }
 
 void PhAudioClipResource::setClip(std::shared_ptr<const PhAudioClip> clip) {
+  publishClip(std::move(clip), false);
+}
+
+void PhAudioClipResource::publishClip(std::shared_ptr<const PhAudioClip> clip,
+                                      bool fromSource) {
   if (!clip)
     clip = std::make_shared<const PhAudioClip>();
-  setSize(clip->samples() ? clip->samples()->size() * sizeof(float) : 0);
   _impl->clip.set(std::move(clip));
+  _impl->clipFromSource = fromSource;
   notifyPropertyChanged("duration");
   // Set from outside a load (code, a test): those playing it are told here.
   // A load tells them as it becomes Ready.
@@ -117,7 +125,7 @@ void PhAudioClipResource::onLoad() {
   const PhAudioFormat format = server ? server->format() : PhAudioFormat{};
 
   if (auto clip = decodeWithCodec(path, format.sampleRate)) {
-    setClip(std::move(clip));
+    publishClip(std::move(clip), true);
     return;
   }
 
@@ -140,8 +148,23 @@ void PhAudioClipResource::onLoad() {
                 chunk.begin() + static_cast<size_t>(frames) * channels);
   }
 
-  setClip(std::make_shared<PhAudioClip>(std::move(pcm), channels,
-                                        format.sampleRate));
+  publishClip(std::make_shared<PhAudioClip>(std::move(pcm), channels,
+                                            format.sampleRate),
+              true);
+}
+
+size_t PhAudioClipResource::contentBytes() const {
+  const auto clip = _impl->clip.get();
+  return clip->samples() ? clip->samples()->size() * sizeof(float) : 0;
+}
+
+bool PhAudioClipResource::canReleaseContent() const {
+  return _impl->clipFromSource && !_impl->path().empty();
+}
+
+void PhAudioClipResource::onUnload() {
+  _impl->clip.set(std::make_shared<const PhAudioClip>());
+  _impl->clipFromSource = false;
 }
 
 // The clip that plays is replaced once the new one is decoded, not dropped

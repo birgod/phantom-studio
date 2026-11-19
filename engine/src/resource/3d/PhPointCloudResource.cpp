@@ -9,6 +9,7 @@
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstring>
 #include <filesystem>
@@ -74,6 +75,8 @@ struct PhPointCloudResource::Impl {
   // The file last read: an edit reads again only when the path moved off it.
   std::string readPath;
   std::shared_ptr<PhGpuBuffer> pointBuffer;
+  // The cloud is the file's, as read: it can be let go and read again.
+  std::atomic<bool> cloudFromSource{false};
   bool gpuReady = false;
   bool dynamic = false;
   mutable std::mutex gpuMutex;
@@ -85,6 +88,7 @@ PhPointCloudResource::PhPointCloudResource()
 PhPointCloudResource::~PhPointCloudResource() = default;
 
 void PhPointCloudResource::setPointCloud(PhPointCloud pointCloud) {
+  _impl->cloudFromSource = false;
   auto next = std::make_shared<const PhPointCloud>(std::move(pointCloud));
   // Packed here, on the thread that hands it over (a loading thread for a
   // file), not in the draw that uploads it.
@@ -249,6 +253,7 @@ void PhPointCloudResource::onLoad() {
   PhPointCloud pointCloud;
   if (codec->decode(PhFilePath::resolveString(_impl->sourcePath), pointCloud)) {
     setPointCloud(std::move(pointCloud));
+    _impl->cloudFromSource = true;
   }
 }
 
@@ -275,10 +280,27 @@ bool PhPointCloudResource::loadsInBackground() const {
 
 void PhPointCloudResource::onDisable() {}
 
+size_t PhPointCloudResource::contentBytes() const {
+  std::lock_guard lock(_impl->gpuMutex);
+  size_t bytes = _impl->pointCloud->getPointData().size();
+  if (_impl->gpuPointData)
+    bytes += _impl->gpuPointData->size();
+  return bytes;
+}
+
+bool PhPointCloudResource::canReleaseContent() const {
+  std::lock_guard lock(_impl->gpuMutex);
+  return _impl->cloudFromSource && !_impl->dynamic &&
+         !_impl->sourcePath.empty() && _impl->readPath == _impl->sourcePath;
+}
+
 void PhPointCloudResource::onUnload() {
   std::lock_guard lock(_impl->gpuMutex);
+  _impl->pointCloud = std::make_shared<PhPointCloud>();
+  _impl->gpuPointData.reset();
   _impl->pointBuffer.reset();
   _impl->gpuReady = false;
+  _impl->cloudFromSource = false;
 }
 
 PH_REGISTRATION {

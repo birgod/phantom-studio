@@ -2202,7 +2202,7 @@ script.language = "python"
 assert script.empty
 script.text = "print('resource run')"
 assert not script.empty
-assert script.size == len(script.text)
+assert script.content_bytes == len(script.text)
 
 run_result = script.run()
 assert run_result.success, run_result.diagnostic
@@ -2288,7 +2288,7 @@ assert text.empty
 assert text.line_count == 0
 text.text = "hello\npython"
 assert not text.empty
-assert text.size == len(text.text)
+assert text.content_bytes == len(text.text)
 assert text.line_count == 2
 assert text.is_a("TextResource")
 

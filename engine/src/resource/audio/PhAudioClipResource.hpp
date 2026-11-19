@@ -23,6 +23,8 @@ private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
+  void publishClip(std::shared_ptr<const PhAudioClip> clip, bool fromSource);
+
 public:
   PhAudioClipResource();
   ~PhAudioClipResource() override;
@@ -49,9 +51,14 @@ public:
 
   // Decoding a file is not done on the thread that asks.
   bool loadsInBackground() const override;
+  // A clip decoded from its file is let go while nothing plays it, and decoded
+  // again when something does; one set in code is not.
+  size_t contentBytes() const override;
+  bool canReleaseContent() const override;
 
 protected:
   void onLoad() override;
+  void onUnload() override;
   void onReload() override;
   void onEdited() override;
 };

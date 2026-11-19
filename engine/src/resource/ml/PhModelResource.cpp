@@ -4,15 +4,20 @@
 #include "core/PhLog.hpp"
 #include "core/PhSnapshot.hpp"
 #include "ml/PhMlBackend.hpp"
+#include "os/PhFilePath.hpp"
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
 
+#include <filesystem>
 #include <mutex>
 
 // What a load made, replaced whole: a run under way keeps the session it
 // started with.
 struct PhModelLoaded {
   std::shared_ptr<PhMlSession> session;
+  // The model file's size: what a session takes is the backend's to know,
+  // and the weights it holds are about this.
+  size_t bytes = 0;
   std::vector<PhTensorSpec> inputSpecs;
   std::vector<PhTensorSpec> outputSpecs;
 };
@@ -134,6 +139,10 @@ void PhModelResource::onLoad() {
   if (!desc.path.empty()) {
     loaded->session = phCreateMlSession(desc);
     if (loaded->session) {
+      std::error_code error;
+      const auto bytes = std::filesystem::file_size(
+          PhFilePath::fromUtf8(PhFilePath::resolveString(desc.path)), error);
+      loaded->bytes = error ? 0 : static_cast<size_t>(bytes);
       loaded->inputSpecs = loaded->session->inputSpecs();
       loaded->outputSpecs = loaded->session->outputSpecs();
     } else {
@@ -143,6 +152,14 @@ void PhModelResource::onLoad() {
   _impl->loaded.set(std::move(loaded));
   notifyPropertyChanged("inputInfo");
   notifyPropertyChanged("outputInfo");
+}
+
+size_t PhModelResource::contentBytes() const {
+  return _impl->loaded.get()->bytes;
+}
+
+bool PhModelResource::canReleaseContent() const {
+  return !_impl->desc().path.empty();
 }
 
 void PhModelResource::onUnload() {
