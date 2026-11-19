@@ -333,14 +333,14 @@ PhRPLidarResource::Impl::start(std::string &why) {
     link.reset();
   }
   if (!link) {
-      why = (serial && rates.size() > 1
+    why = serial && rates.size() > 1
               ? std::format("Nothing answered on {} at 115200, 256000, 460800 "
                             "or 1000000 baud.",
                             where)
           : serial ? std::format("Nothing answered on {} at {} baud.", where,
                                  rates.front())
-                   : std::format("Nothing answered on {}.", where)));
-      return nullptr;
+                   : std::format("Nothing answered on {}.", where);
+    return nullptr;
   }
 
   // Asked before it scans: each of these is a command, and the driver stops
@@ -364,11 +364,11 @@ PhRPLidarResource::Impl::start(std::string &why) {
   if (SL_IS_OK(link->driver->getHealth(health, kAskMs)) &&
       health.status == SL_LIDAR_STATUS_ERROR) {
     // Its self-protection: a reset is what brings it out.
-    why = (std::format("{} on {} reports error {:#x}; it is reset and tried "
-                       "again.",
-                       name, where, health.error_code));
-      link->driver->reset());
-      return nullptr;
+    why = std::format("{} on {} reports error {:#x}; it is reset and tried "
+                      "again.",
+                      name, where, health.error_code);
+    link->driver->reset();
+    return nullptr;
   }
 
   std::vector<sl::LidarScanMode> modes;

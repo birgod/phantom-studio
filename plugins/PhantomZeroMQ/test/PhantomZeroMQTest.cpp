@@ -9,7 +9,12 @@
 #include <thread>
 
 #include <gtest/gtest.h>
+
+#ifdef _WIN32
+#include <process.h>
+#else
 #include <unistd.h>
+#endif
 
 namespace {
 
@@ -36,7 +41,14 @@ std::string inproc(const char *what) {
 }
 
 // A TCP port no other run of this test takes at the same time.
-int freePort() { return 20000 + static_cast<int>(getpid() % 20000); }
+int freePort() {
+#ifdef _WIN32
+  const int pid = _getpid();
+#else
+  const int pid = static_cast<int>(getpid());
+#endif
+  return 20000 + pid % 20000;
+}
 
 } // namespace
 

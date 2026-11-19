@@ -211,7 +211,7 @@ ph_gtest_discover_tests(PhTimecodeTest)
 
 add_executable(PhEngineTest ${CMAKE_CURRENT_SOURCE_DIR}/PhEngineTest.cpp)
 
-target_link_libraries(PhEngineTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+target_link_libraries(PhEngineTest PRIVATE PhEngine SDL3::SDL3 GTest::gtest GTest::gtest_main)
 
 set_target_properties(PhEngineTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
