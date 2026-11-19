@@ -101,6 +101,28 @@ function(_ph_pch_kind TARGET OUT)
     set(${OUT} "${KIND}" PARENT_SCOPE)
 endfunction()
 
+# A C++ source compiled as Objective-C++ (-xobjective-c++, for AppKit/Metal)
+# cannot read a header precompiled as C++: clang refuses it. Such a source goes
+# without, whichever target it is in.
+function(_ph_pch_skip_objcxx TARGET)
+    get_target_property(SOURCES ${TARGET} SOURCES)
+    get_target_property(SOURCE_DIR ${TARGET} SOURCE_DIR)
+    foreach(SOURCE IN LISTS SOURCES)
+        if(SOURCE MATCHES "^\\$<")
+            continue()
+        endif()
+        if(NOT IS_ABSOLUTE "${SOURCE}")
+            set(SOURCE "${SOURCE_DIR}/${SOURCE}")
+        endif()
+        get_source_file_property(OPTIONS "${SOURCE}"
+            TARGET_DIRECTORY ${TARGET} COMPILE_OPTIONS)
+        if(OPTIONS MATCHES "-xobjective-c\\+\\+")
+            set_source_files_properties("${SOURCE}" TARGET_DIRECTORY ${TARGET}
+                PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+        endif()
+    endforeach()
+endfunction()
+
 function(_ph_pch_has_cxx TARGET OUT)
     get_target_property(SOURCES ${TARGET} SOURCES)
     foreach(SOURCE IN LISTS SOURCES)
@@ -131,9 +153,11 @@ function(ph_precompile_headers)
 
     _ph_pch_cxx(HEADERS ${PH_PCH_HEADERS})
     target_precompile_headers(PhEngine PRIVATE ${HEADERS})
+    _ph_pch_skip_objcxx(PhEngine)
     _ph_pch_cxx(QT_HEADERS ${PH_PCH_QT_HEADERS})
     if(TARGET PhEditor)
         target_precompile_headers(PhEditor PRIVATE ${HEADERS} ${QT_HEADERS})
+        _ph_pch_skip_objcxx(PhEditor)
     endif()
 
     set(TARGETS "")
@@ -195,6 +219,7 @@ function(ph_precompile_headers)
             set(HOST PhPrecompiledExecutable)
         endif()
         target_precompile_headers(${CANDIDATE} REUSE_FROM ${HOST})
+        _ph_pch_skip_objcxx(${CANDIDATE})
         # Says when the shared header does not fit (it is then read as text).
         if(NOT MSVC)
             target_compile_options(${CANDIDATE} PRIVATE
