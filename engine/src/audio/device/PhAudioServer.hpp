@@ -243,6 +243,11 @@ public:
   bool hasChain() const;
 
   bool isDeviceOpen() const;
+  // Whether the devices have been opened yet: that is put off until something
+  // is first to be heard -- a source, a tap, an input listened to, a test
+  // tone, or a caller asking for the device. Before, a device or format set is
+  // remembered, and format() answers what was asked for.
+  bool isOpened() const;
 
   // The open output device, or null in silent mode. Read-only access for
   // whoever needs to ask what is actually running -- a settings panel, or a

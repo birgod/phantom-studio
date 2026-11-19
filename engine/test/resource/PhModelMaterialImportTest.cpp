@@ -1,9 +1,14 @@
+#include <PhEngine.hpp>
 #include <codec/3d/Ph3dCodec.hpp>
 #include <codec/PhCodecRegistry.hpp>
 #include <codec/PhCodecs.hpp>
 #include <core/PhColor.hpp>
 #include <core/PhImage.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhPbrMaterial3dResource.hpp>
 #include <resource/3d/PhSceneContainer3dResource.hpp>
+#include <resource/PhResourceServer.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
 #include <resource/texture/PhTextureResource.hpp>
 
 #include <chrono>
@@ -313,4 +318,59 @@ f 5 6 7
   EXPECT_GT(first.baseColor.g + second.baseColor.g, 0.9f);
   EXPECT_NE(first.baseColor.r > 0.5f, second.baseColor.r > 0.5f)
       << "both materials came back the same colour";
+}
+
+// A model's parts let go while nothing uses them are read back from its file
+// when one is wanted -- once for all of them, so its siblings come back too --
+// and an edit to its material, which is not read back, stays.
+TEST(PhModelMaterialImport, PartsLetGoAreReadBackFromTheModelTogether) {
+  ModelFixture fixture;
+  const std::string png = fixture.writePng("label.png");
+  if (png.empty())
+    GTEST_SKIP() << "no PNG encoder available";
+  const std::string path = fixture.write("released.gltf", gltfWithMaterials(R"([
+    {"name": "Label", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}
+  ])",
+                                                                            R"(,
+  "textures": [{"source": 0}],
+  "images": [{"uri": "label.png"}])"));
+
+  auto &engine = PhEngine::getInstance();
+  ASSERT_TRUE(engine.initialize());
+  auto &resources = engine.getSubsystem<PhResourceServer>();
+  auto model = std::static_pointer_cast<PhSceneContainer3dResource>(
+      resources.createInternal("released-model", [&path] {
+        auto made = std::make_shared<PhSceneContainer3dResource>();
+        made->loadSource(path);
+        return made;
+      }));
+  ASSERT_TRUE(model);
+  model->publishInto(resources);
+  ASSERT_TRUE(resources.waitForLoads(std::chrono::seconds(10)));
+  auto mesh = std::dynamic_pointer_cast<PhMesh3dResource>(
+      resources.getById("released-model#mesh:meshes/0"));
+  auto texture = std::dynamic_pointer_cast<PhImageTextureResource>(
+      resources.getById("released-model#tex:textures/0"));
+  auto material = std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
+      resources.getById("released-model#mat:materials/0"));
+  ASSERT_TRUE(mesh && texture && material);
+  const PhColor edited(0.0f, 1.0f, 0.0f, 1.0f);
+  material->setBaseColor(edited);
+
+  EXPECT_GT(mesh->contentBytes(), 0u);
+  EXPECT_GT(texture->contentBytes(), 0u);
+  EXPECT_TRUE(mesh->releaseIfUnused());
+  EXPECT_TRUE(texture->releaseIfUnused());
+  EXPECT_EQ(mesh->getVertexCount(), 0u);
+  EXPECT_EQ(texture->getImage(), nullptr);
+
+  mesh->load();
+  EXPECT_EQ(mesh->getVertexCount(), 3u);
+  EXPECT_NE(texture->getImage(), nullptr) << "read back with its sibling";
+  EXPECT_EQ(material->getBaseColor(), edited);
+
+  // Content handed over in code is the mesh's own: nothing reads it back.
+  mesh->setMesh(std::make_shared<PhMesh3d>());
+  EXPECT_FALSE(mesh->canReleaseContent());
+  engine.finalize();
 }

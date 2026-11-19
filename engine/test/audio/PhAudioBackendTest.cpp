@@ -1156,3 +1156,42 @@ TEST(PhAudioBackendTest, ClampingHappensAfterTheChainNotBefore) {
   server.removeSource(&b);
   server.finalize();
 }
+
+// A started server holds no device until something is to be heard: an empty
+// project, a headless tool or a runtime that plays nothing leaves the
+// headphones alone. The format is already the one asked for, so what decodes
+// ahead of the first sound decodes at the rate the device is then asked for.
+TEST(PhAudioBackendTest, NothingIsOpenedUntilSomethingIsToBeHeard) {
+  PhAudioServer server;
+  ASSERT_TRUE(server.initialize());
+  server.unregisterBackend(PhMiniaudioBackend::kName); // no sound card
+  auto desk = std::make_shared<FakeBackend>("desk", "main");
+  server.registerBackend(desk);
+  EXPECT_FALSE(server.isOpened());
+  EXPECT_FALSE(server.isDeviceOpen());
+  EXPECT_EQ(desk->opens, 0);
+  EXPECT_EQ(server.format().sampleRate, PhAudioFormat{}.sampleRate);
+
+  CountingSource source;
+  server.addSource(&source);
+  EXPECT_TRUE(server.isOpened());
+  EXPECT_TRUE(server.isDeviceOpen());
+  EXPECT_EQ(server.getOutputDeviceName(), "main");
+  server.removeSource(&source);
+  server.finalize();
+}
+
+// Choosing a device is setting up the sound: that opens it, without waiting
+// for something to play.
+TEST(PhAudioBackendTest, ChoosingADeviceOpensIt) {
+  PhAudioServer server;
+  ASSERT_TRUE(server.initialize());
+  server.unregisterBackend(PhMiniaudioBackend::kName);
+  server.registerBackend(std::make_shared<FakeBackend>("desk", "main"));
+  server.registerBackend(std::make_shared<FakeBackend>("rack", "iface"));
+  ASSERT_FALSE(server.isOpened());
+  server.setOutputDeviceId("rack:iface");
+  EXPECT_TRUE(server.isOpened());
+  EXPECT_EQ(server.getOutputDeviceName(), "iface");
+  server.finalize();
+}

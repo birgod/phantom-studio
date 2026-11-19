@@ -54,6 +54,14 @@ public:
   // and only for whoever asks.
   std::shared_ptr<const PhImage> acquireImage() const override;
 
+  // Pixels as the container this texture belongs to read them from its file
+  // (an image inside a model): let go while nothing draws it, and put back by
+  // the container when something does. setImage makes them this texture's
+  // own again, which nothing can read back.
+  void setImageFromOwner(std::shared_ptr<PhImage> image);
+  // Its pixels were let go and its container is to put them back.
+  bool needsOwnerContent() const;
+
   // The pixels read from its file are let go when nothing draws it (the GPU
   // copy went with the last holder already) and read again when something
   // does; a picture handed over in code or pushed live is not.

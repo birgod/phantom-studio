@@ -6,6 +6,7 @@
 #include "gpu/PhGpuTexture.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/PhResourceContainer.hpp"
 #include "resource/PhResourceServer.hpp"
 
 #include <atomic>
@@ -23,6 +24,10 @@ struct PhImageTextureResource::Impl {
   std::shared_ptr<const PhImage> image;
   // `image` is the file's, as read: it can be let go and read again.
   bool imageFromSource = false;
+  // `image` is the container's this texture belongs to (an image inside a
+  // model's file): let go, the container puts it back (setImageFromOwner).
+  bool imageFromOwner = false;
+  bool released = false;
   std::atomic<bool> uploadQueued{false};
 
   // Live push: written from a producer thread, consumed in update().
@@ -71,6 +76,8 @@ void PhImageTextureResource::setImage(std::shared_ptr<PhImage> image) {
       return;
     _impl->image = std::move(image);
     _impl->imageFromSource = false;
+    _impl->imageFromOwner = false;
+    _impl->released = false;
   }
   markGpuDirty();
   notifyPropertyChanged("image");
@@ -86,7 +93,21 @@ std::shared_ptr<const PhImage> PhImageTextureResource::getImage() const {
 }
 
 bool PhImageTextureResource::loadsInBackground() const {
-  return !_impl->sourcePath.empty();
+  if (!_impl->sourcePath.empty())
+    return true;
+  const std::lock_guard lock(_impl->imageMutex);
+  return _impl->imageFromOwner;
+}
+
+void PhImageTextureResource::setImageFromOwner(std::shared_ptr<PhImage> image) {
+  setImage(std::move(image));
+  const std::lock_guard lock(_impl->imageMutex);
+  _impl->imageFromOwner = true;
+}
+
+bool PhImageTextureResource::needsOwnerContent() const {
+  const std::lock_guard lock(_impl->imageMutex);
+  return _impl->imageFromOwner && _impl->released;
 }
 
 void PhImageTextureResource::readSource() {
@@ -106,6 +127,14 @@ void PhImageTextureResource::readSource() {
 }
 
 void PhImageTextureResource::onLoad() {
+  // Let go earlier: the model it is from puts it back, reading its file.
+  if (needsOwnerContent()) {
+    if (auto owner = PhResourceContainer::ownerOf(*this))
+      owner->refillContent();
+    if (isEnabled())
+      uploadNow();
+    return;
+  }
   if (getImage() || _impl->sourcePath.empty())
     return;
   readSource();
@@ -229,8 +258,10 @@ size_t PhImageTextureResource::contentBytes() const {
 
 bool PhImageTextureResource::canReleaseContent() const {
   const std::lock_guard lock(_impl->imageMutex);
-  return _impl->image && _impl->imageFromSource && !_impl->live &&
-         _impl->readPath == _impl->sourcePath;
+  if (!_impl->image || _impl->live)
+    return false;
+  return _impl->imageFromOwner ||
+         (_impl->imageFromSource && _impl->readPath == _impl->sourcePath);
 }
 
 void PhImageTextureResource::onUnload() {
@@ -238,6 +269,7 @@ void PhImageTextureResource::onUnload() {
     const std::lock_guard lock(_impl->imageMutex);
     _impl->image.reset();
     _impl->imageFromSource = false;
+    _impl->released = _impl->imageFromOwner;
   }
   std::lock_guard lock(_impl->readableMutex);
   _impl->readable.reset();

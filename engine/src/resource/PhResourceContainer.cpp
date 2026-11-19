@@ -1,5 +1,6 @@
 #include "resource/PhResourceContainer.hpp"
 
+#include "PhEngine.hpp"
 #include "asset/PhAsset.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/PhResourceServer.hpp"
@@ -83,6 +84,17 @@ void PhResourceContainer::publishInto(PhResourceServer &rs) const {
       continue;
     rs.createInternal(gid, [r = entry.resource]() { return r; });
   }
+}
+
+std::shared_ptr<PhResourceContainer>
+PhResourceContainer::ownerOf(const PhResource &resource) {
+  const std::string &id = resource.getId();
+  if (!PhSubAsset::isSubAsset(id))
+    return nullptr;
+  auto *server = PhEngine::getInstance().findSubsystem<PhResourceServer>();
+  return server ? std::dynamic_pointer_cast<PhResourceContainer>(
+                      server->getById(PhSubAsset::ownerOf(id)))
+                : nullptr;
 }
 
 void PhResourceContainer::clearResources() {

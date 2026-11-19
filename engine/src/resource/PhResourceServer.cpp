@@ -174,6 +174,10 @@ std::shared_ptr<PhResource> PhResourceServer::createInternal(
   if (!resource)
     return nullptr;
 
+  if (when == PhResourceLoad::IfRoom) {
+    loadInBackground(id, true);
+    return resource;
+  }
   if (when == PhResourceLoad::InBackground || resource->loadsInBackground()) {
     loadInBackground(id);
     return resource;
@@ -196,8 +200,15 @@ PhResourceServer::create(const std::string &typeName, const std::string &id) {
 }
 
 void PhResourceServer::loadInBackground(const std::string &id) {
-  runInBackground([this, id] {
+  loadInBackground(id, false);
+}
+
+void PhResourceServer::loadInBackground(const std::string &id, bool ifRoom) {
+  runInBackground([this, id, ifRoom] {
     if (auto resource = getById(id)) {
+      if (ifRoom && !resource->isSelfEnabled() &&
+          contentBytes() >= memoryBudget())
+        return;
       try {
         resource->load();
         if (resource->isSelfEnabled() && !resource->isEnabled())

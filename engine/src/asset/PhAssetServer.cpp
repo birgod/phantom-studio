@@ -777,7 +777,7 @@ void PhAssetServer::preloadAll() {
     trackResource(*asset,
                   rs->createInternal(
                       id, [ti, source]() { return makeResource(ti, source); },
-                      PhResourceLoad::InBackground));
+                      PhResourceLoad::IfRoom));
   }
 }
 

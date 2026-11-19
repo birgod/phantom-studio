@@ -52,4 +52,16 @@ public:
   // id like any other resource. Sets each subresource's own id to the global
   // id.
   void publishInto(PhResourceServer &rs) const;
+
+  // Whether a subresource whose content was let go (releaseIfUnused) can have
+  // it put back from this container's source. Default false.
+  virtual bool canRefillContent() const { return false; }
+  // Put back the content of every subresource that let its own go, reading
+  // the source once for all of them. Called from such a subresource's load,
+  // on whichever thread loads it.
+  virtual void refillContent() {}
+  // The container `resource` was published from ("<container>#<local>"), when
+  // the resource server holds it.
+  static std::shared_ptr<PhResourceContainer>
+  ownerOf(const PhResource &resource);
 };

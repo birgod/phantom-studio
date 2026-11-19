@@ -69,6 +69,19 @@ public:
   void setMesh(std::shared_ptr<PhMesh3d> mesh);
   // The geometry now (never null).
   std::shared_ptr<PhMesh3d> getMesh() const;
+  // Geometry as the container this mesh belongs to read it from its file
+  // (PhResourceContainer::refillContent): let go while nothing draws it, and
+  // put back by the container when something does. setMesh makes it this
+  // mesh's own again, which nothing can read back.
+  void setMeshFromOwner(std::shared_ptr<PhMesh3d> mesh);
+  // Its geometry was let go and its container is to put it back.
+  bool needsOwnerContent() const;
+
+  size_t contentBytes() const override;
+  bool canReleaseContent() const override;
+  // One whose geometry its container puts back reads the file: not on the
+  // thread that asks.
+  bool loadsInBackground() const override;
 
   // The mesh drawn orthographically in its local coordinates, with the mapping
   // back from pixels and the surface under each of `probes`. Throws when
@@ -114,6 +127,8 @@ public:
   bool isGpuReady() const;
 
 protected:
+  void onLoad() override;
+  void onUnload() override;
   void onEnable() override;
   void onDisable() override;
 };

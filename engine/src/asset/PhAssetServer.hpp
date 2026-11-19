@@ -222,8 +222,9 @@ public:
   // Open an asset by its id (resolves the path internally).
   std::shared_ptr<PhResource> openAssetById(const std::string &id);
 
-  // Async-create all non-scene assets in the resource cache. Resources become
-  // available via the resource server; load() runs in background.
+  // Every non-scene asset made in the resource cache and read ahead on a
+  // loading thread -- while the content held fits the memory budget; past it
+  // the rest are read when something uses them (PhResourceLoad::IfRoom).
   void preloadAll();
 
   // Map a file extension (lower-case, no dot) to an asset type name.

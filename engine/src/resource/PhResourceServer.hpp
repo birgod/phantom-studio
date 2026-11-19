@@ -12,12 +12,21 @@
 #include <vector>
 
 // When createInternal loads what it made.
-enum class PhResourceLoad { Now, InBackground };
+enum class PhResourceLoad {
+  Now,
+  InBackground,
+  // On a loading thread, and only while the content held is under the memory
+  // budget (PhResourceServer::memoryBudget): a read-ahead, which past the
+  // budget would only be let go again. Self-enabled ones load regardless.
+  IfRoom,
+};
 
 class PH_API PhResourceServer : public PhSubsystem {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
+
+  void loadInBackground(const std::string &id, bool ifRoom);
 
 public:
   PhResourceServer();

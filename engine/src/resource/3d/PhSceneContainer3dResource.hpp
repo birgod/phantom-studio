@@ -126,6 +126,10 @@ public:
   bool addNode(Node node);
 
   bool loadFromFile(const std::string &filepath);
+  // A mesh or an image of the file let go while nothing used it is read
+  // back from the file, once for all of them.
+  bool canRefillContent() const override;
+  void refillContent() override;
   bool loadSource(const std::string &path) override;
   void prepareGpuResources();
 

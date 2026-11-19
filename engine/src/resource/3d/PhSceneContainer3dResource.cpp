@@ -16,7 +16,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <unordered_map>
@@ -38,7 +41,82 @@ struct PhSceneContainer3dResource::Impl {
   std::vector<Node> nodes;
   bool loaded = false;
   bool gpuReady = false;
+  // The file read last: what a mesh or an image let go is read back from.
+  std::string sourcePath;
+  // One read of the file at a time, however many let-go parts ask at once.
+  std::mutex refillMutex;
 };
+
+namespace {
+
+// A primitive's geometry as the engine holds it.
+std::shared_ptr<PhMesh3d> meshFromDecoded(const Ph3dDecodeMesh &decoded) {
+  const bool lines = decoded.topology == Ph3dDecodeTopology::Lines;
+  auto meshData = std::make_shared<PhMesh3d>();
+  meshData->setTopology(lines ? PhMesh3d::Topology::Lines
+                              : PhMesh3d::Topology::Triangles);
+  uint32_t vertexCount = static_cast<uint32_t>(decoded.vertices.size());
+  std::vector<PhMesh3d::Vertex> vertices(vertexCount);
+  for (uint32_t vertexIndex = 0; vertexIndex < vertexCount; ++vertexIndex) {
+    const auto &src = decoded.vertices[vertexIndex];
+    vertices[vertexIndex] = {src.position, src.normal, src.color, src.texCoord};
+  }
+  PhByteArray vertexData(reinterpret_cast<const uint8_t *>(vertices.data()),
+                         vertexCount * sizeof(PhMesh3d::Vertex));
+  meshData->setVertexData(std::move(vertexData), vertexCount);
+  if (decoded.joints.size() == vertexCount &&
+      decoded.weights.size() == vertexCount) {
+    std::vector<PhMesh3d::Influence> influences(vertexCount);
+    for (uint32_t i = 0; i < vertexCount; ++i)
+      influences[i] = {decoded.joints[i], decoded.weights[i]};
+    meshData->setInfluences(std::move(influences));
+  }
+  std::vector<PhMesh3d::MorphTarget> targets;
+  for (const auto &target : decoded.morphTargets)
+    if (target.positions.size() == vertexCount)
+      targets.push_back({target.name, target.positions,
+                         target.normals.size() == vertexCount
+                             ? target.normals
+                             : std::vector<PhVector3f>{},
+                         target.weight});
+  meshData->setMorphTargets(std::move(targets));
+
+  uint32_t indexCount = static_cast<uint32_t>(decoded.indices.size());
+  if (indexCount > 0) {
+    PhByteArray indexData(
+        reinterpret_cast<const uint8_t *>(decoded.indices.data()),
+        indexCount * sizeof(uint32_t));
+    meshData->setIndexData(std::move(indexData), indexCount);
+  }
+
+  return meshData;
+}
+
+// The file's pixels as an engine image. Returns null for a channel count the
+// engine has no format for, which is the one thing that can go wrong here.
+std::shared_ptr<PhImage> toImage(const Ph3dDecodeTexture &texture) {
+  PhImage::Format format = PhImage::Format::Unknown;
+  switch (texture.channels) {
+  case 1:
+    format = PhImage::Format::R8;
+    break;
+  case 3:
+    format = PhImage::Format::RGB8;
+    break;
+  case 4:
+    format = PhImage::Format::RGBA8;
+    break;
+  default:
+    return nullptr;
+  }
+  auto image = std::make_shared<PhImage>(texture.width, texture.height, format);
+  if (texture.data.size() < image->totalBytes())
+    return nullptr;
+  std::memcpy(image->data(), texture.data.data(), image->totalBytes());
+  return image;
+}
+
+} // namespace
 
 PhSceneContainer3dResource::PhSceneContainer3dResource()
     : _impl(std::make_unique<Impl>()) {}
@@ -185,7 +263,56 @@ bool PhSceneContainer3dResource::loadFromFile(const std::string &filepath) {
     return false;
   }
 
-  return applyDecodeResult(std::move(result));
+  const std::lock_guard lock(_impl->refillMutex);
+  if (!applyDecodeResult(std::move(result)))
+    return false;
+  _impl->sourcePath = filepath;
+  return true;
+}
+
+bool PhSceneContainer3dResource::canRefillContent() const {
+  return !_impl->sourcePath.empty();
+}
+
+void PhSceneContainer3dResource::refillContent() {
+  const std::lock_guard lock(_impl->refillMutex);
+  const auto indexOf = [](const std::string &id) -> size_t {
+    const auto slash = id.find('/');
+    return slash == std::string::npos
+               ? SIZE_MAX
+               : static_cast<size_t>(
+                     std::strtoull(id.c_str() + slash + 1, nullptr, 10));
+  };
+  std::vector<std::pair<size_t, PhImageTextureResource *>> images;
+  for (const auto &entry : _impl->textures)
+    if (auto *image =
+            dynamic_cast<PhImageTextureResource *>(entry.texture.get());
+        image && image->needsOwnerContent())
+      images.emplace_back(indexOf(entry.id), image);
+  std::vector<std::pair<size_t, PhMesh3dResource *>> meshes;
+  for (const auto &entry : _impl->meshes)
+    if (entry.mesh && entry.mesh->needsOwnerContent())
+      meshes.emplace_back(indexOf(entry.id), entry.mesh.get());
+  // Put back already, by a part that asked first.
+  if (images.empty() && meshes.empty())
+    return;
+
+  const std::string extension =
+      PhFilePath::toUtf8(PhFilePath::fromUtf8(_impl->sourcePath).extension());
+  auto *codec = Ph3dCodecForExtension(extension);
+  Ph3dDecodeResult result;
+  if (!codec || !codec->decode(_impl->sourcePath, result)) {
+    PH_LOG_ERROR("PhSceneContainer3dResource: could not read '{}' again for "
+                 "the parts of it that were let go",
+                 _impl->sourcePath);
+    return;
+  }
+  for (const auto &[index, image] : images)
+    if (index < result.textures.size())
+      image->setImageFromOwner(toImage(result.textures[index]));
+  for (const auto &[index, mesh] : meshes)
+    if (index < result.primitives.size())
+      mesh->setMeshFromOwner(meshFromDecoded(result.primitives[index].mesh));
 }
 
 void PhSceneContainer3dResource::prepareGpuResources() {
@@ -362,34 +489,6 @@ void PhSceneContainer3dResource::onEnable() {
 
 void PhSceneContainer3dResource::onDisable() {}
 
-namespace {
-
-// The file's pixels as an engine image. Returns null for a channel count the
-// engine has no format for, which is the one thing that can go wrong here.
-std::shared_ptr<PhImage> toImage(const Ph3dDecodeTexture &texture) {
-  PhImage::Format format = PhImage::Format::Unknown;
-  switch (texture.channels) {
-  case 1:
-    format = PhImage::Format::R8;
-    break;
-  case 3:
-    format = PhImage::Format::RGB8;
-    break;
-  case 4:
-    format = PhImage::Format::RGBA8;
-    break;
-  default:
-    return nullptr;
-  }
-  auto image = std::make_shared<PhImage>(texture.width, texture.height, format);
-  if (texture.data.size() < image->totalBytes())
-    return nullptr;
-  std::memcpy(image->data(), texture.data.data(), image->totalBytes());
-  return image;
-}
-
-} // namespace
-
 bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
   clearSceneContents();
 
@@ -407,7 +506,7 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     texture->setWrapV(source.wrapV);
     texture->setMinFilter(source.minFilter);
     texture->setMagFilter(source.magFilter);
-    texture->setImage(image);
+    texture->setImageFromOwner(image);
     const std::string index = std::to_string(i);
     const std::string textureId = "textures/" + index;
     const std::string name = result.textures[i].name.empty()
@@ -462,48 +561,9 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     const std::string primitiveId = "primitives/" + index;
 
     const bool lines = primitiveData.mesh.topology == Ph3dDecodeTopology::Lines;
-    auto meshData = std::make_shared<PhMesh3d>();
-    meshData->setTopology(lines ? PhMesh3d::Topology::Lines
-                                : PhMesh3d::Topology::Triangles);
-    uint32_t vertexCount =
-        static_cast<uint32_t>(primitiveData.mesh.vertices.size());
-    std::vector<PhMesh3d::Vertex> vertices(vertexCount);
-    for (uint32_t vertexIndex = 0; vertexIndex < vertexCount; ++vertexIndex) {
-      const auto &src = primitiveData.mesh.vertices[vertexIndex];
-      vertices[vertexIndex] = {src.position, src.normal, src.color,
-                               src.texCoord};
-    }
-    PhByteArray vertexData(reinterpret_cast<const uint8_t *>(vertices.data()),
-                           vertexCount * sizeof(PhMesh3d::Vertex));
-    meshData->setVertexData(std::move(vertexData), vertexCount);
-    if (primitiveData.mesh.joints.size() == vertexCount &&
-        primitiveData.mesh.weights.size() == vertexCount) {
-      std::vector<PhMesh3d::Influence> influences(vertexCount);
-      for (uint32_t i = 0; i < vertexCount; ++i)
-        influences[i] = {primitiveData.mesh.joints[i],
-                         primitiveData.mesh.weights[i]};
-      meshData->setInfluences(std::move(influences));
-    }
-    std::vector<PhMesh3d::MorphTarget> targets;
-    for (const auto &target : primitiveData.mesh.morphTargets)
-      if (target.positions.size() == vertexCount)
-        targets.push_back({target.name, target.positions,
-                           target.normals.size() == vertexCount
-                               ? target.normals
-                               : std::vector<PhVector3f>{},
-                           target.weight});
-    meshData->setMorphTargets(std::move(targets));
-
-    uint32_t indexCount =
-        static_cast<uint32_t>(primitiveData.mesh.indices.size());
-    if (indexCount > 0) {
-      PhByteArray indexData(
-          reinterpret_cast<const uint8_t *>(primitiveData.mesh.indices.data()),
-          indexCount * sizeof(uint32_t));
-      meshData->setIndexData(std::move(indexData), indexCount);
-    }
-
-    auto mesh = std::make_shared<PhMesh3dResource>(std::move(meshData));
+    auto meshData = meshFromDecoded(primitiveData.mesh);
+    auto mesh = std::make_shared<PhMesh3dResource>();
+    mesh->setMeshFromOwner(std::move(meshData));
     const std::string meshName = primitiveData.mesh.name.empty()
                                      ? "Mesh " + index
                                      : primitiveData.mesh.name;

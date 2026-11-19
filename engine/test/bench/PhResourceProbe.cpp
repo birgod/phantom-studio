@@ -9,8 +9,11 @@
 // M3  a reload while a draw uses the texture: whether the two collide.
 // M4  letting go: the memory several pictures nothing draws give back, and
 //     what taking one up again costs.
+// M5  the same for a model: its meshes and images let go together, and read
+//     back from its file when one is wanted.
 
 #include "PhEngine.hpp"
+#include "asset/PhAsset.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
@@ -177,6 +180,46 @@ void release(PhResourceServer &resources, const std::string &path) {
               before, after, again);
 }
 
+void releaseModel(PhResourceServer &resources, const std::string &path) {
+  auto model = std::static_pointer_cast<PhSceneContainer3dResource>(
+      resources.createInternal("probe-release-model", [&path] {
+        auto made = std::make_shared<PhSceneContainer3dResource>();
+        made->loadSource(path);
+        return made;
+      }));
+  model->publishInto(resources);
+  resources.waitForLoads(std::chrono::seconds(60));
+  std::vector<std::shared_ptr<PhResource>> parts;
+  size_t held = 0;
+  for (const auto &entry : model->getResourceEntries())
+    if (auto part =
+            resources.getById(PhSubAsset::makeId(model->getId(), entry.id))) {
+      held += part->contentBytes();
+      parts.push_back(part);
+    }
+  const double before = residentMb();
+  size_t released = 0;
+  for (const auto &part : parts) {
+    const size_t bytes = part->contentBytes();
+    if (part->releaseIfUnused())
+      released += bytes;
+  }
+  const double after = residentMb();
+  const auto start = Clock::now();
+  if (!parts.empty())
+    parts.front()->load();
+  const double again = msSince(start);
+  size_t back = 0;
+  for (const auto &part : parts)
+    back += part->contentBytes();
+  std::printf("M5 model release: %zu parts held %.0f MB, let go of %.0f MB; "
+              "resident %.0f -> %.0f MB; one taken up again read the file in "
+              "%.1f ms and brought back %.0f MB\n",
+              parts.size(), held / (1024.0 * 1024.0),
+              released / (1024.0 * 1024.0), before, after, again,
+              back / (1024.0 * 1024.0));
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -199,6 +242,7 @@ int main(int argc, char **argv) {
   if (argc > 3)
     race(engine, resources, argv[2], std::atoi(argv[3]));
   release(resources, argv[2]);
+  releaseModel(resources, argv[1]);
   engine.finalize();
   return 0;
 }

@@ -33,6 +33,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
@@ -1683,4 +1684,24 @@ TEST(PhResourceReleaseTest, APictureFromItsFileIsLetGoAndReadAgain) {
   EXPECT_FALSE(texture.canReleaseContent()) << "made in code";
   EXPECT_FALSE(texture.releaseIfUnused());
   std::filesystem::remove_all(dir);
+}
+
+// Read ahead only while there is room: past the memory budget a read-ahead
+// would be let go again, so it waits until something uses it.
+TEST(PhResourceReleaseTest, AReadAheadPastTheBudgetWaitsToBeUsed) {
+  PhResourceServer server;
+  server.initialize();
+  auto big = server.create<TestResource>("ahead-big");
+  big->bytes = std::numeric_limits<size_t>::max() / 4;
+  const auto make = [] { return std::make_shared<TestResource>(); };
+  auto ahead =
+      server.createInternal("ahead-waits", make, PhResourceLoad::IfRoom);
+  ASSERT_TRUE(server.waitForLoads(std::chrono::seconds(5)));
+  EXPECT_FALSE(ahead->isLoaded());
+
+  big->bytes = 0;
+  auto room = server.createInternal("ahead-room", make, PhResourceLoad::IfRoom);
+  ASSERT_TRUE(server.waitForLoads(std::chrono::seconds(5)));
+  EXPECT_TRUE(room->isLoaded());
+  server.finalize();
 }

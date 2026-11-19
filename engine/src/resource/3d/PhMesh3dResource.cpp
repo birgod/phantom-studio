@@ -7,6 +7,7 @@
 #include "gpu/PhGpuServer.hpp"
 #include "math/PhAABB.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/PhResourceContainer.hpp"
 
 #include <atomic>
 #include <mutex>
@@ -74,6 +75,10 @@ struct PhMesh3dResource::Geometry {
 struct PhMesh3dResource::Impl {
   mutable std::mutex mutex;
   std::shared_ptr<Geometry> current;
+  // The geometry is its container's, read from the file (setMeshFromOwner).
+  std::atomic<bool> fromOwner{false};
+  // ... and was let go: the container's to put back.
+  std::atomic<bool> released{false};
   bool gpuWritable = false;
   std::optional<PhAABB> bounds;
 
@@ -119,6 +124,8 @@ PhMesh3dResource::PhMesh3dResource(std::shared_ptr<PhMesh3d> mesh)
 PhMesh3dResource::~PhMesh3dResource() = default;
 
 void PhMesh3dResource::setMesh(std::shared_ptr<PhMesh3d> mesh) {
+  _impl->fromOwner = false;
+  _impl->released = false;
   auto next = std::make_shared<Geometry>();
   next->mesh = mesh ? std::move(mesh) : std::make_shared<PhMesh3d>();
   {
@@ -200,6 +207,50 @@ PhGpuBuffer *PhMesh3dResource::getIndexBuffer() const {
 }
 
 bool PhMesh3dResource::isGpuReady() const { return view().isGpuReady(); }
+
+void PhMesh3dResource::setMeshFromOwner(std::shared_ptr<PhMesh3d> mesh) {
+  setMesh(std::move(mesh));
+  _impl->fromOwner = true;
+}
+
+bool PhMesh3dResource::needsOwnerContent() const {
+  return _impl->fromOwner && _impl->released;
+}
+
+size_t PhMesh3dResource::contentBytes() const {
+  const auto geometry = _impl->geometry();
+  if (!geometry || !geometry->mesh)
+    return 0;
+  return geometry->mesh->getVertexData().size() +
+         geometry->mesh->getIndexData().size();
+}
+
+bool PhMesh3dResource::canReleaseContent() const {
+  return _impl->fromOwner && !_impl->released;
+}
+
+bool PhMesh3dResource::loadsInBackground() const { return _impl->fromOwner; }
+
+void PhMesh3dResource::onLoad() {
+  if (!needsOwnerContent())
+    return;
+  if (auto owner = PhResourceContainer::ownerOf(*this))
+    owner->refillContent();
+}
+
+void PhMesh3dResource::onUnload() {
+  if (!_impl->fromOwner)
+    return;
+  // An empty geometry in its place; a draw holding the one before keeps it.
+  auto empty = std::make_shared<Geometry>();
+  empty->mesh = std::make_shared<PhMesh3d>();
+  {
+    const std::lock_guard lock(_impl->mutex);
+    empty->gpuWritable = _impl->gpuWritable;
+    _impl->current = std::move(empty);
+  }
+  _impl->released = true;
+}
 
 void PhMesh3dResource::onEnable() {
   if (isDirty() && !getVertexData().empty())

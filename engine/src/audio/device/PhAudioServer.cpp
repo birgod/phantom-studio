@@ -330,6 +330,11 @@ struct PhAudioServer::Impl : public PhAudioCallback {
 
   // Pulls the mix when no device does. See startIdleClock().
   bool running = false;
+  // Started by the engine and nothing heard yet: the devices wait to be opened
+  // (ensureOpen), and a device or format chosen meanwhile is only remembered.
+  // A server driven by hand (a test) is never deferred: it opens as it is
+  // configured.
+  bool deferred = false;
   std::jthread idleClock;
   // Notices a device that went away, and one that came back. See watch().
   std::jthread watcher;
@@ -757,7 +762,7 @@ struct PhAudioServer::Impl : public PhAudioCallback {
   void openLink(Output &output) {
     closeLink(output);
     output.oneWay = false;
-    if (output.deviceId.empty())
+    if (output.deviceId.empty() || deferred)
       return;
     auto link = std::make_unique<PhAudioOutputLink>();
     PhAudioDeviceDesc desc;
@@ -955,7 +960,38 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     return none;
   }
 
+  // What the mix runs at before a device says: what was asked for, with the
+  // defaults where nothing was. A clip decoded before the device opens is
+  // decoded at this rate, and the device is then asked for it.
+  void adoptRequested() {
+    format = requested;
+    if (format.channels <= 0)
+      format.channels = PhAudioFormat{}.channels;
+    if (format.sampleRate <= 0)
+      format.sampleRate = PhAudioFormat{}.sampleRate;
+  }
+
+  // The devices, the first time something is to be heard: an empty project, a
+  // headless tool or a runtime that plays nothing does not take the
+  // headphones. The mix clock starts here too.
+  void ensureOpen() {
+    if (!deferred)
+      return;
+    deferred = false;
+    openOutput();
+    startWatching();
+    if (device)
+      PH_LOG_INFO("PhAudioServer: output on \"{}\" {}Hz {}ch", device->name(),
+                  format.sampleRate, format.channels);
+    else
+      PH_LOG_WARN("PhAudioServer: no output device, running silent");
+  }
+
   void openOutput() {
+    if (deferred) {
+      adoptRequested();
+      return;
+    }
     PhAudioDeviceDesc desc;
     desc.direction = PhAudioDirection::Playback;
     desc.format = requested;
@@ -1505,18 +1541,10 @@ bool PhAudioServer::initialize() {
   }
 
   _impl->running = true;
-  _impl->openOutput();
-  _impl->startWatching();
-
-  if (!_impl->device) {
-    // Headless / no audio device: run silent (not a fatal error). The mix is
-    // still rendered, on the idle clock, for whoever taps it.
-    PH_LOG_WARN("PhAudioServer: no output device, running silent");
-    return true;
-  }
-  PH_LOG_INFO("PhAudioServer: output on \"{}\" {}Hz {}ch",
-              _impl->device->name(), _impl->format.sampleRate,
-              _impl->format.channels);
+  // Opened when something is first to be heard (ensureOpen); with no device
+  // then, the mix runs silent on the idle clock for whoever taps it.
+  _impl->deferred = true;
+  _impl->adoptRequested();
   return true;
 }
 
@@ -1531,6 +1559,7 @@ void PhAudioServer::finalize() {
   // Whatever pulls the mix calls into Impl from its own thread, so it goes
   // first. Only then is it safe for this thread to touch what it was reading.
   _impl->running = false;
+  _impl->deferred = false;
   _impl->stopIdleClock();
   _impl->device.reset();
   _impl->mainDuplex = false;
@@ -1673,6 +1702,7 @@ void PhAudioServer::addSource(PhAudioSource *source,
   std::lock_guard lock(_impl->control);
   if (!source)
     return;
+  _impl->ensureOpen();
   // One bus at a time: a source is pull-based, so being on two would consume it
   // twice and neither would hear all of it. Adding it again is how it changes
   // which one.
@@ -1706,6 +1736,7 @@ void PhAudioServer::playOneShot(std::shared_ptr<PhAudioSource> voice,
   std::lock_guard lock(_impl->control);
   if (!voice)
     return;
+  _impl->ensureOpen();
   PhAudioSource *source = voice.get();
   _impl->voices.push_back({source, busName, std::move(voice)});
   _impl->reapAndRepublish();
@@ -1715,6 +1746,7 @@ void PhAudioServer::addTap(PhAudioTap *tap, const std::string &busName) {
   std::lock_guard lock(_impl->control);
   if (!tap)
     return;
+  _impl->ensureOpen();
   auto found = std::find_if(
       _impl->listeners.begin(), _impl->listeners.end(),
       [&](const Impl::Listener &listener) { return listener.tap == tap; });
@@ -1865,6 +1897,7 @@ void PhAudioServer::setOutputNames(const std::vector<std::string> &names) {
 void PhAudioServer::setOutputDevices(
     const std::vector<PhAudioOutputBinding> &bindings) {
   std::lock_guard lock(_impl->control);
+  _impl->ensureOpen();
   _impl->refused.clear();
   _impl->bindings = bindings;
   for (Impl::Output &output : _impl->outputs) {
@@ -1908,6 +1941,7 @@ void PhAudioServer::addInputListener(PhAudioCallback *listener,
   std::lock_guard lock(_impl->control);
   if (!listener)
     return;
+  _impl->ensureOpen();
   auto found = std::find_if(
       _impl->ears.begin(), _impl->ears.end(),
       [&](const Impl::Ear &ear) { return ear.listener == listener; });
@@ -1928,6 +1962,7 @@ void PhAudioServer::removeInputListener(PhAudioCallback *listener) {
 void PhAudioServer::setInputDevices(
     const std::vector<PhAudioInputBinding> &bindings) {
   std::lock_guard lock(_impl->control);
+  _impl->ensureOpen();
   _impl->refused.clear();
   _impl->inputBindings = bindings;
 
@@ -1984,7 +2019,8 @@ PhAudioServer::getInputLevels(const std::string &input) const {
 
 void PhAudioServer::checkDevices() {
   std::unique_lock lock(_impl->control);
-  _impl->checkDevices(lock);
+  if (!_impl->deferred)
+    _impl->checkDevices(lock);
 }
 
 bool PhAudioServer::showControlPanel(const std::string &output) {
@@ -2031,6 +2067,7 @@ std::vector<float> PhAudioServer::getBusLevels(const std::string &name) const {
 void PhAudioServer::playTestTone(int channel, double seconds,
                                  const std::string &output) {
   std::lock_guard lock(_impl->control);
+  _impl->ensureOpen();
   PhAudioOutputLink *link = nullptr;
   int width = _impl->deviceChannels;
   if (!output.empty()) {
@@ -2109,7 +2146,14 @@ bool PhAudioServer::isDeviceOpen() const {
 
 PhAudioDevice *PhAudioServer::getOutputDevice() const {
   std::lock_guard lock(_impl->control);
+  // Asking for the device is wanting it.
+  _impl->ensureOpen();
   return _impl->device.get();
+}
+
+bool PhAudioServer::isOpened() const {
+  std::lock_guard lock(_impl->control);
+  return _impl->running && !_impl->deferred;
 }
 
 const PhAudioFormat &PhAudioServer::format() const { return _impl->format; }
@@ -2121,7 +2165,11 @@ void PhAudioServer::setOutputDeviceId(const std::string &deviceId) {
   _impl->refused.clear();
   _impl->device.reset();
   _impl->outputDeviceId = deviceId;
-  _impl->openOutput();
+  // Choosing a device is setting up the sound: it opens now, if it had not.
+  if (_impl->deferred)
+    _impl->ensureOpen();
+  else
+    _impl->openOutput();
 }
 
 const std::string &PhAudioServer::getOutputDeviceId() const {
@@ -2136,7 +2184,10 @@ void PhAudioServer::setFormat(const PhAudioFormat &format) {
   _impl->refused.clear();
   _impl->device.reset();
   _impl->requested = format;
-  _impl->openOutput();
+  if (_impl->deferred)
+    _impl->ensureOpen();
+  else
+    _impl->openOutput();
 }
 
 std::vector<PhAudioDeviceInfo>
@@ -2209,6 +2260,12 @@ PH_REGISTRATION {
       .base_class<PhSubsystem>()
       .method("isDeviceOpen", &PhAudioServer::isDeviceOpen)
       .meta(PhMeta::ReadOnly, true)
+      .method("isOpened", &PhAudioServer::isOpened)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "Whether the output has been opened: not until something is "
+            "first to be heard, so a project that plays nothing holds no "
+            "audio device.")
       .method("mixTime", &PhAudioServer::mixTime)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,

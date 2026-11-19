@@ -184,6 +184,7 @@ type Audio.AudioServer : Subsystem
   method getOutputLevels(output: string) -> List<float> [reads]
   method getOutputs() -> List<AudioOutputInfo> [reads]
   method isDeviceOpen() -> bool [reads]
+  method isOpened() -> bool [reads]
   method mixTime() -> double [reads]
   method playTestTone(channel: int, seconds: double, output: string) -> void
   method showControlPanel(output: string) -> bool
