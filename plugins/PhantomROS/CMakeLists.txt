@@ -60,10 +60,12 @@ else()
 endif()
 set(ENV{PYTHONPATH} "${_ph_ros_site}")
 
-# The ROS prefix, and on Windows the pixi environment beside it for the few
-# third-party packages ROS's own configs ask for (console_bridge). Scoped to
-# this directory.
+# The ROS prefix, the vendored packages it keeps under opt/ (console_bridge,
+# found by ROS's own configs), and on Windows the pixi environment beside it
+# for the third-party packages it does not vendor. Scoped to this directory.
 set(_ph_ros_prefixes "${PH_ROS_ROOT_CMAKE}")
+file(GLOB _ph_ros_vendored LIST_DIRECTORIES true "${PH_ROS_ROOT_CMAKE}/opt/*")
+list(APPEND _ph_ros_prefixes ${_ph_ros_vendored})
 if(WIN32)
     # In the installation's folder, or beside it as ROS documents the layout
     # (C:\pixi_ws\.pixi with C:\pixi_ws\ros2-windows).
@@ -135,13 +137,29 @@ set_target_properties(PhantomROSBridge PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${_ph_ros_bundle_bin}"
     PDB_OUTPUT_DIRECTORY "${_ph_ros_bundle_bin}")
 if(NOT WIN32)
-    # ROS's libraries where they are installed; the engine four levels up, as
-    # for the plugin module.
-    set(_ph_bridge_rpath "${PH_ROS_ROOT_CMAKE}/lib" "$ORIGIN/../../../..")
+    # ROS's libraries where they are installed, its vendored ones, and the
+    # engine four levels up, as for the plugin module.
+    set(_ph_bridge_rpath "${PH_ROS_ROOT_CMAKE}/lib")
+    foreach(_ph_vendored ${_ph_ros_vendored})
+        if(IS_DIRECTORY "${_ph_vendored}/lib")
+            list(APPEND _ph_bridge_rpath "${_ph_vendored}/lib")
+        endif()
+    endforeach()
+    list(APPEND _ph_bridge_rpath "$ORIGIN/../../../..")
     set_property(TARGET PhantomROSBridge APPEND
                  PROPERTY BUILD_RPATH ${_ph_bridge_rpath})
     set_property(TARGET PhantomROSBridge APPEND
                  PROPERTY INSTALL_RPATH ${_ph_bridge_rpath})
+    # This reaches only the bridge's own dependencies. What ROS needs below
+    # them, and what it opens itself (the middleware, message typesupports),
+    # is found by ROS's rpath where its libraries have one, else only on a
+    # sourced shell's LD_LIBRARY_PATH -- set before the process starts.
+    #
+    # The message packages' targets bring their Python bindings too (and with
+    # them libpython); only what the bridge calls is kept.
+    if(NOT APPLE)
+        target_link_options(PhantomROSBridge PRIVATE "LINKER:--as-needed")
+    endif()
 endif()
 
 # ROS's libraries are the installation's, never copied into the bundle.

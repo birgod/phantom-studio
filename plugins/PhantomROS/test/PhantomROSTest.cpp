@@ -1,4 +1,5 @@
 #include <core/PhImage.hpp>
+#include <cv/PhOccupancyGrid.hpp>
 #include <device/range/PhRange.hpp>
 #include <math/PhQuaternion.hpp>
 #include <scene/3d/PhNode3d.hpp>
@@ -7,6 +8,7 @@
 #include <PhRosConvert.hpp>
 #include <PhRosDeviceResource.hpp>
 #include <PhRosProcess.hpp>
+#include <PhRosPublisherResource.hpp>
 #include <PhRosRuntime.hpp>
 #include <PhRosTfComponent3d.hpp>
 #include <PhRosTopicNodes.hpp>
@@ -619,11 +621,13 @@ TEST_F(RosRuntimeTest, RunsAPythonNodeAsAChildProcess) {
   };
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::seconds(40);
-  while (std::chrono::steady_clock::now() < deadline && !seen())
+  bool appeared = false;
+  while (std::chrono::steady_clock::now() < deadline && !(appeared = seen()))
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   const std::string status = device->getStatus().message;
+  // Asked before the process is stopped: its topic goes with it.
   device->disable();
-  ASSERT_TRUE(seen()) << "device status: " << status;
+  ASSERT_TRUE(appeared) << "device status: " << status;
 }
 
 TEST_F(RosRuntimeTest, KnowsEveryInstalledMessageType) {
@@ -765,4 +769,96 @@ TEST_F(RosRuntimeTest, TfComponentMovesItsNodeToTheFrame) {
       node->transform().rotation() * PhVector3f(0.0f, 0.0f, 1.0f);
   EXPECT_TRUE(forward.isApprox(PhVector3f(-1.0f, 0.0f, 0.0f), 1e-4f))
       << forward.transpose();
+}
+
+namespace {
+
+// What a SLAM offers, published by hand.
+class FakeSlam : public PhSensorSourceResource {
+public:
+  std::shared_ptr<PhOccupancyGridSensor> occupancy =
+      std::make_shared<PhOccupancyGridSensor>("Occupancy");
+  std::shared_ptr<PhPoseSensor> pose = std::make_shared<PhPoseSensor>("Pose");
+  FakeSlam() { setSensors({occupancy, pose}); }
+};
+
+} // namespace
+
+// A map published before anyone listens is still there for a planner that
+// subscribes later (latched), turned onto ROS's floor; the pose goes on /tf.
+TEST_F(RosRuntimeTest, PublisherSendsAMapAndAPoseToRos) {
+  auto slam = std::make_shared<FakeSlam>();
+  PhOccupancyGridFrame grid;
+  grid.width = 3;
+  grid.height = 2;
+  grid.cellSize = 0.5f;
+  grid.cells = {0, 100, -1, 100, 0, 0};
+  slam->occupancy->publish(grid);
+
+  PhRosPublisherResource publisher;
+  publisher.setTopicNamespace("/ph_ros_publisher_test");
+  publisher.setTopics("Occupancy /ph_ros_publisher_test/map");
+  publisher.setTfChildFrame("ph_publisher_camera");
+  publisher.setSource(PhRef<PhSensorSourceResource>(slam));
+  publisher.setPublishing(true);
+
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(20);
+  while (std::chrono::steady_clock::now() < deadline &&
+         publisher.getStatus().severity != PhSeverity::Ok)
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  ASSERT_EQ(publisher.getStatus().severity, PhSeverity::Ok)
+      << publisher.getStatus().message;
+  EXPECT_NE(publisher.getStatus().message.find("/ph_ros_publisher_test/pose"),
+            std::string::npos)
+      << publisher.getStatus().message;
+
+  std::mutex mutex;
+  std::optional<PhRosValue> received;
+  std::string error;
+  auto subscription = backend->subscribeMessage(
+      "/ph_ros_publisher_test/map", "nav_msgs/msg/OccupancyGrid",
+      [&](PhRosValue message) {
+        std::lock_guard lock(mutex);
+        received = std::move(message);
+      },
+      error);
+  ASSERT_TRUE(subscription) << error;
+
+  std::optional<PhMatrix4f> camera;
+  while (std::chrono::steady_clock::now() < deadline) {
+    PhPoseFrame where;
+    where.position = PhVector3f(1.0f, 2.0f, 3.0f);
+    slam->pose->publish(where);
+    camera = backend->lookupTransform("map", "ph_publisher_camera");
+    {
+      std::lock_guard lock(mutex);
+      if (received && camera)
+        break;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+  publisher.setPublishing(false);
+
+  std::lock_guard lock(mutex);
+  ASSERT_TRUE(received) << publisher.getStatus().message;
+  const PhRosValue *info = received->field("info");
+  ASSERT_TRUE(info);
+  EXPECT_EQ(info->field("width")->asDouble(), 2.0);
+  EXPECT_EQ(info->field("height")->asDouble(), 3.0);
+  EXPECT_FLOAT_EQ(info->field("resolution")->asDouble(), 0.5);
+  EXPECT_EQ(received->field("header")->field("frame_id")->text, "map");
+  const PhRosValue *data = received->field("data");
+  ASSERT_TRUE(data);
+  ASSERT_EQ(data->items.size(), 6u);
+  int occupied = 0;
+  for (const PhRosValue &cell : data->items)
+    occupied += cell.asDouble() == 100.0;
+  EXPECT_EQ(occupied, 2);
+
+  ASSERT_TRUE(camera) << "no TF from the pose";
+  // Scene (1, 2, 3) -- right, up, forward -- is ROS (3, -1, 2).
+  EXPECT_NEAR((*camera)(0, 3), 3.0f, 1e-4f);
+  EXPECT_NEAR((*camera)(1, 3), -1.0f, 1e-4f);
+  EXPECT_NEAR((*camera)(2, 3), 2.0f, 1e-4f);
 }

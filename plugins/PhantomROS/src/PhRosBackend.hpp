@@ -4,9 +4,11 @@
 #include <device/range/PhRange.hpp>
 #include <device/sensor/PhSensor.hpp>
 
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -156,6 +158,11 @@ public:
   // one ({"linear": {"x": 0.5}}) is a whole Twist. False with `error` when a
   // value does not fit its field. The graph's thread, or any.
   virtual bool publish(const PhRosValue &message, std::string &error) = 0;
+  // Sends a message already serialized as rmw writes it (CDR, with its
+  // encapsulation header): what a sample made into bytes on the plugin's side
+  // is, without a tree of values for every cell of a map. Any thread.
+  virtual bool publishSerialized(std::span<const std::byte> message,
+                                 std::string &error) = 0;
 };
 
 class PhRosBackend {

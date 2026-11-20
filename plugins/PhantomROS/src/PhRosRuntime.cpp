@@ -142,8 +142,8 @@ fs::path launcherPython(const fs::path &root) {
   return line;
 }
 
-// The directories an installation's libraries live in. On Windows that is its
-// bin, its vendored packages under opt, and the pixi / conda environment its
+// The directories an installation's libraries live in: its own, its vendored
+// packages' under opt, and on Windows the pixi / conda environment its
 // third-party libraries come from.
 std::vector<std::string> libraryDirs(const fs::path &root) {
   std::vector<fs::path> dirs;
@@ -157,6 +157,9 @@ std::vector<std::string> libraryDirs(const fs::path &root) {
     dirs.push_back(fs::path(pixi) / "Library" / "bin");
 #else
   dirs.push_back(root / "lib");
+  if (fs::is_directory(root / "opt", ec))
+    for (const auto &entry : fs::directory_iterator(root / "opt", ec))
+      dirs.push_back(entry.path() / "lib");
 #endif
   std::vector<std::string> existing;
   for (const auto &dir : dirs)
@@ -198,6 +201,30 @@ std::string lastErrorText() {
 }
 #endif
 
+// What to do when ROS's libraries were not found: on Linux they find each
+// other by an rpath, when the build gave them one, or on LD_LIBRARY_PATH as
+// the process started with it -- the loader does not read it again. Empty
+// when that was set, and elsewhere.
+std::string libraryPathHint(const fs::path &root) {
+#if defined(__linux__)
+  // The environment the process started with, not the one changed since.
+  std::ifstream started("/proc/self/environ", std::ios::binary);
+  const fs::path lib = (root / "lib").lexically_normal();
+  for (std::string entry; std::getline(started, entry, '\0');)
+    if (entry.starts_with("LD_LIBRARY_PATH="))
+      for (const auto &dir : splitPaths(entry.substr(16)))
+        if (fs::path(dir).lexically_normal() == lib)
+          return {};
+  return " -- ROS's libraries find each other on LD_LIBRARY_PATH as the "
+         "process started: start Phantom Studio from a shell that sourced " +
+         (root / "setup.bash").string() +
+         ", or build ROS with CMAKE_INSTALL_RPATH=$ORIGIN";
+#else
+  (void)root;
+  return {};
+#endif
+}
+
 // Makes `root`'s libraries reachable and maps the bridge. Its factory, or
 // null with `why`.
 PhRosCreateBackendFn loadBridge(const fs::path &root, std::string &why) {
@@ -207,6 +234,11 @@ PhRosCreateBackendFn loadBridge(const fs::path &root, std::string &why) {
     AddDllDirectory(fs::path(dir).wstring().c_str());
 #endif
   prependEnv("PATH", dirs);
+#if !defined(_WIN32)
+  // rcpputils::find_library_path reads it when it looks. The dynamic loader
+  // does not: it read it when the process started.
+  prependEnv("LD_LIBRARY_PATH", dirs);
+#endif
   prependEnv("AMENT_PREFIX_PATH", {root.string()});
 
   const fs::path bridge =
@@ -276,6 +308,7 @@ PhRosBackend *PhRosRuntime::acquire() {
     }
     g_create = loadBridge(root, why);
     if (!g_create) {
+      why += libraryPathHint(root);
       if (why != g_status)
         PH_LOG_ERROR("ROS: {}", why);
       g_status = why;
@@ -297,6 +330,8 @@ PhRosBackend *PhRosRuntime::acquire() {
   std::unique_ptr<PhRosBackend> backend(g_create());
   if (!backend->start(config, why)) {
     why = "cannot start ROS: " + why;
+    if (why.find("load") != std::string::npos)
+      why += libraryPathHint(g_root);
     if (why != g_status)
       PH_LOG_ERROR("ROS: {}", why);
     g_status = why;

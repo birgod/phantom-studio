@@ -38,13 +38,19 @@ struct Layout {
 // writes colour the way PCL and RViz do, one uint32 0xAARRGGBB, rather than
 // r g b a in order.
 std::string pointBytes(const PhPointCloud &cloud, const Layout &layout,
-                       bool packed) {
+                       bool packed,
+                       const PhMatrix4f &transform = PhMatrix4f::Identity()) {
   std::string out;
   const uint32_t count = cloud.getPointCount();
   out.reserve(static_cast<size_t>(count) * layout.stride);
+  const bool moved = !transform.isIdentity();
   for (uint32_t i = 0; i < count; ++i) {
     PhVector3f p(0.0f, 0.0f, 0.0f);
     cloud.readPosition(i, p);
+    if (moved) {
+      const auto q = transform * PhVector4f(p.x(), p.y(), p.z(), 1.0f);
+      p = PhVector3f(q(0), q(1), q(2));
+    }
     append(out, p.x());
     append(out, p.y());
     append(out, p.z());
@@ -74,6 +80,50 @@ std::string pointBytes(const PhPointCloud &cloud, const Layout &layout,
 
 } // namespace
 
+std::vector<std::byte> phEncodePointCloud2(const PhPointCloud &cloud,
+                                           const PhRosHeader &header,
+                                           bool colors, bool intensities,
+                                           const PhMatrix4f &transform) {
+  Layout layout;
+  layout.colors = colors;
+  layout.intensities = intensities;
+  layout.stride = 12 + (colors ? 4 : 0) + (intensities ? 4 : 0);
+  const uint32_t count = cloud.getPointCount();
+  PhCdrWriter cdr;
+  phWriteRosHeader(cdr, header);
+  cdr.write(static_cast<uint32_t>(1));     // height
+  cdr.write(static_cast<uint32_t>(count)); // width
+  struct Field {
+    const char *name;
+    uint32_t offset;
+    uint8_t type;
+  };
+  std::vector<Field> fields = {
+      {"x", 0, kRosFloat32}, {"y", 4, kRosFloat32}, {"z", 8, kRosFloat32}};
+  uint32_t offset = 12;
+  if (colors) {
+    fields.push_back({"rgb", offset, kRosUint32});
+    offset += 4;
+  }
+  if (intensities)
+    fields.push_back({"intensity", offset, kRosFloat32});
+  cdr.write(static_cast<uint32_t>(fields.size()));
+  for (const Field &field : fields) {
+    cdr.writeString(field.name);
+    cdr.write(field.offset);
+    cdr.write(field.type);
+    cdr.write(static_cast<uint32_t>(1)); // count
+  }
+  cdr.write(false); // is_bigendian
+  cdr.write(layout.stride);
+  cdr.write(layout.stride * count); // row_step
+  const std::string points = pointBytes(cloud, layout, true, transform);
+  cdr.writeSequence(std::span(reinterpret_cast<const uint8_t *>(points.data()),
+                              points.size()));
+  cdr.write(true); // is_dense: no point is left out
+  return cdr.take();
+}
+
 std::string phEncodePointCloud(const PhPointCloud &cloud,
                                PhPointCloudEncoding encoding, bool colors,
                                bool intensities, const std::string &frameId) {
@@ -85,42 +135,11 @@ std::string phEncodePointCloud(const PhPointCloud &cloud,
 
   switch (encoding) {
   case PhPointCloudEncoding::PointCloud2: {
-    PhCdrWriter cdr;
     PhRosHeader header;
     header.timeNs = static_cast<int64_t>(cloud.getTimestampNs());
     header.frameId = !frameId.empty() ? frameId : cloud.getFrameId();
-    phWriteRosHeader(cdr, header);
-    cdr.write(static_cast<uint32_t>(1));     // height
-    cdr.write(static_cast<uint32_t>(count)); // width
-    struct Field {
-      const char *name;
-      uint32_t offset;
-      uint8_t type;
-    };
-    std::vector<Field> fields = {
-        {"x", 0, kRosFloat32}, {"y", 4, kRosFloat32}, {"z", 8, kRosFloat32}};
-    uint32_t offset = 12;
-    if (colors) {
-      fields.push_back({"rgb", offset, kRosUint32});
-      offset += 4;
-    }
-    if (intensities)
-      fields.push_back({"intensity", offset, kRosFloat32});
-    cdr.write(static_cast<uint32_t>(fields.size()));
-    for (const Field &field : fields) {
-      cdr.writeString(field.name);
-      cdr.write(field.offset);
-      cdr.write(field.type);
-      cdr.write(static_cast<uint32_t>(1)); // count
-    }
-    cdr.write(false); // is_bigendian
-    cdr.write(layout.stride);
-    cdr.write(layout.stride * count); // row_step
-    const std::string points = pointBytes(cloud, layout, true);
-    cdr.writeSequence(std::span(
-        reinterpret_cast<const uint8_t *>(points.data()), points.size()));
-    cdr.write(true); // is_dense: no point is left out
-    const std::vector<std::byte> bytes = cdr.take();
+    const std::vector<std::byte> bytes =
+        phEncodePointCloud2(cloud, header, colors, intensities);
     return std::string(reinterpret_cast<const char *>(bytes.data()),
                        bytes.size());
   }

@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <mutex>
 #include <sstream>
@@ -15,6 +16,9 @@
 #include <Eigen/Core>
 #include <ament_index_cpp/get_resource.hpp>
 #include <ament_index_cpp/get_resources.hpp>
+#if __has_include(<ament_index_cpp/version.h>)
+#include <ament_index_cpp/version.h>
+#endif
 #include <class_loader/class_loader.hpp>
 #include <rcl/validate_topic_name.h>
 #include <rclcpp/rclcpp.hpp>
@@ -180,11 +184,64 @@ public:
     return true;
   }
 
+  bool publishSerialized(std::span<const std::byte> message,
+                         std::string &error) override {
+    if (_ros.expired()) {
+      error = "ROS is not running";
+      return false;
+    }
+    rclcpp::SerializedMessage serialized(message.size());
+    auto &raw = serialized.get_rcl_serialized_message();
+    std::memcpy(raw.buffer, message.data(), message.size());
+    raw.buffer_length = message.size();
+    try {
+      _publisher->publish(serialized);
+    } catch (const std::exception &e) {
+      error = e.what();
+      return false;
+    }
+    return true;
+  }
+
 private:
   std::weak_ptr<Ros> _ros;
   std::shared_ptr<rclcpp::GenericPublisher> _publisher;
   std::shared_ptr<const PhRosMessageType> _type;
 };
+
+// The ament index's resources of a type, package -> prefix, and one's
+// content. Its API took std::filesystem in 1.13 and dropped the string one in
+// 1.14 (Lyrical); the distributions before have only the string one.
+#if defined(AMENT_INDEX_CPP_VERSION_GTE)
+#if AMENT_INDEX_CPP_VERSION_GTE(1, 13, 0)
+#define PH_AMENT_INDEX_PATHS
+#endif
+#endif
+
+std::map<std::string, std::string> indexResources(const std::string &type) {
+#if defined(PH_AMENT_INDEX_PATHS)
+  std::map<std::string, std::string> resources;
+  for (const auto &[name, prefix] :
+       ament_index_cpp::get_resources_by_name(type))
+    resources.emplace(name, prefix.string());
+  return resources;
+#else
+  return ament_index_cpp::get_resources(type);
+#endif
+}
+
+bool indexResource(const std::string &type, const std::string &name,
+                   std::string &content) {
+#if defined(PH_AMENT_INDEX_PATHS)
+  auto found = ament_index_cpp::get_resource(type, name);
+  if (!found.resourcePath)
+    return false;
+  content = std::move(found.contents);
+  return true;
+#else
+  return ament_index_cpp::get_resource(type, name, content);
+#endif
+}
 
 // A ROS transform as a matrix: rotation from the quaternion, then the
 // translation.
@@ -244,7 +301,8 @@ public:
       init.auto_initialize_logging(false);
       if (config.domainId >= 0)
         init.set_domain_id(static_cast<size_t>(config.domainId));
-      rcutils_logging_initialize();
+      if (rcutils_logging_initialize() != RCUTILS_RET_OK)
+        log(PhRosLogLevel::Warn, "ROS's logging did not start");
       rcutils_logging_set_output_handler(forwardRosLog);
 
       ros->context = std::make_shared<rclcpp::Context>();
@@ -618,10 +676,9 @@ private:
     std::vector<ComponentEntry> entries;
     try {
       for (const auto &[package, prefix] :
-           ament_index_cpp::get_resources("rclcpp_components")) {
+           indexResources("rclcpp_components")) {
         std::string content;
-        if (!ament_index_cpp::get_resource("rclcpp_components", package,
-                                           content))
+        if (!indexResource("rclcpp_components", package, content))
           continue;
         for (const std::string &line : split(content, '\n')) {
           auto parts = split(line, ';');
@@ -734,10 +791,9 @@ private:
     std::vector<std::string> types;
     try {
       for (const auto &[package, prefix] :
-           ament_index_cpp::get_resources("rosidl_interfaces")) {
+           indexResources("rosidl_interfaces")) {
         std::string content;
-        if (!ament_index_cpp::get_resource("rosidl_interfaces", package,
-                                           content))
+        if (!indexResource("rosidl_interfaces", package, content))
           continue;
         for (std::string line : split(content, '\n')) {
           while (!line.empty() && (line.back() == '\r' || line.back() == ' '))

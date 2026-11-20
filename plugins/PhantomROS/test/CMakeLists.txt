@@ -2,6 +2,7 @@ file(GLOB PH_ROS_PLUGIN_SOURCES CONFIGURE_DEPENDS
      ${CMAKE_CURRENT_SOURCE_DIR}/../src/*.cpp)
 
 add_executable(PhantomROSTest
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhantomROSEncodeTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomROSUrdfTest.cpp
     ${PH_ROS_PLUGIN_SOURCES}
 )
@@ -26,7 +27,7 @@ set_target_properties(PhantomROSTest PROPERTIES
 # without this it could pass against code the shipped module does not contain.
 add_dependencies(PhantomROSTest PhantomROS)
 
-# Without ROS only the URDF tests are built: the rest need its message headers
+# Without ROS only the URDF and message tests are built: the rest need its message headers
 # and its bridge.
 if(TARGET PhantomROSBridge)
     target_sources(PhantomROSTest PRIVATE
@@ -38,6 +39,11 @@ if(TARGET PhantomROSBridge)
     # machine without it. ROS itself it reaches the way the plugin does, by
     # mapping the built bridge.
     target_link_libraries(PhantomROSTest PRIVATE ${sensor_msgs_TARGETS})
+    # The targets name ROS's libraries (their Python bindings too); with only
+    # their headers used, none is kept.
+    if(UNIX AND NOT APPLE)
+        target_link_options(PhantomROSTest PRIVATE "LINKER:--as-needed")
+    endif()
 
     target_compile_definitions(PhantomROSTest PRIVATE
         PH_ROS_BUILD_ROOT="${PH_ROS_ROOT_CMAKE}"

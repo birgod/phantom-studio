@@ -6,6 +6,7 @@
 #include <scene/PhDropServer.hpp>
 #include "PhRosDeviceResource.hpp"
 #include "PhRosLink.hpp"
+#include "PhRosPublisherResource.hpp"
 #include "PhRosRuntime.hpp"
 #include "PhUrdfImporter.hpp"
 
@@ -40,9 +41,10 @@ bool PhRosPlugin::initialize() {
 void PhRosPlugin::finalize() {
   if (!_initialized)
     return;
-  // Graph nodes first (the plugin server has already stopped the devices):
-  // their subscriptions call into this module, which is unmapped right after
-  // this returns. Then ROS itself.
+  // Publishers and graph nodes first (the plugin server has already stopped
+  // the devices): their threads and subscriptions call into this module, which
+  // is unmapped right after this returns. Then ROS itself.
+  PhRosPublisherResource::stopAll();
   PhRosLink::releaseAll();
   PhRosRuntime::shutdown();
   _initialized = false;

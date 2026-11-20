@@ -1,10 +1,13 @@
 #pragma once
 
+#include "math/PhMatrix.hpp"
 #include "reflection/PhApi.hpp"
 #include "scene/graph/PhGraphNode.hpp"
 
+#include <cstddef>
 #include <memory>
 #include <string>
+#include <vector>
 
 // How Encode Point Cloud writes a cloud. Stored by name.
 enum class PhPointCloudEncoding : uint8_t {
@@ -49,3 +52,11 @@ PH_API std::string phEncodePointCloud(const PhPointCloud &cloud,
                                       PhPointCloudEncoding encoding,
                                       bool colors, bool intensities,
                                       const std::string &frameId = {});
+
+struct PhRosHeader;
+// sensor_msgs/msg/PointCloud2 (CDR) with `header`, each position moved by
+// `transform` first -- a change of axes for a receiver that has others.
+PH_API std::vector<std::byte>
+phEncodePointCloud2(const PhPointCloud &cloud, const PhRosHeader &header,
+                    bool colors, bool intensities,
+                    const PhMatrix4f &transform = PhMatrix4f::Identity());
