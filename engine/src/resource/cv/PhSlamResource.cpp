@@ -1,6 +1,7 @@
 #include "resource/cv/PhSlamResource.hpp"
 
 #include "core/PhFrameStamp.hpp"
+#include "cv/PhOccupancyGrid.hpp"
 #include "cv/PhSlam.hpp"
 #include "cv/PhSlamMap.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
@@ -15,6 +16,7 @@
 #include <chrono>
 #include <format>
 #include <mutex>
+#include <optional>
 
 namespace {
 
@@ -47,6 +49,8 @@ struct PhSlamResource::Impl {
       std::make_shared<PhPointCloudSensor>("Map");
   std::shared_ptr<PhPointCloudSensor> path =
       std::make_shared<PhPointCloudSensor>("Path");
+  std::shared_ptr<PhOccupancyGridSensor> occupancy =
+      std::make_shared<PhOccupancyGridSensor>("Occupancy");
 
   mutable std::mutex mutex;
   PhRef<PhSensorSourceResource> camera;
@@ -56,6 +60,9 @@ struct PhSlamResource::Impl {
   bool useImu = true;
   PhSlamSettings settings;
   PhSlamMapOptions mapOptions;
+  PhOccupancyOptions occupancyOptions;
+  bool autoFloor = true;
+  float floorHeight = 0.0f;
 
   std::atomic<bool> restartAsked{false};
   std::atomic<bool> saveAsked{false};
@@ -88,7 +95,40 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
   PhSlamSettings running;
   uint64_t seen = 0, imuSeen = 0, graph = 0, mapSent = 0;
   int64_t lastMapNs = 0;
+  std::optional<float> floorSeen;
   std::shared_ptr<PhImuSensor> imuFrom;
+
+  PhOccupancyOptions occupying;
+  // The map, the path and the occupancy grid, when the map changed and the
+  // last went out long enough ago: each is the whole map.
+  const auto sendMap = [&](const PhSensorStamp &stamp) {
+    const int64_t now = PhFrameStamp::now();
+    if (built.version() == mapSent || now - lastMapNs < kMapEveryNs)
+      return;
+    mapSent = built.version();
+    lastMapNs = now;
+    PhPointCloudFrame points;
+    points.stamp = stamp;
+    points.points = std::make_shared<PhPointCloud>(built.points());
+    map->publish(std::move(points));
+    PhPointCloudFrame route;
+    route.stamp = stamp;
+    route.points = pathCloud(built.path());
+    path->publish(std::move(route));
+    // The floor is looked for under where the camera went.
+    PhOccupancyOptions asked = occupying;
+    if (const auto route = built.path(); !route.empty()) {
+      float sum = 0.0f;
+      for (const PhVector3f &at : route)
+        sum += at.y();
+      asked.cameraY = sum / static_cast<float>(route.size());
+    }
+    PhOccupancyGridFrame grid = phOccupancyGrid(built.grid(), asked);
+    grid.stamp = stamp;
+    floorSeen =
+        grid.cells.empty() ? std::nullopt : std::optional<float>(grid.floorY);
+    occupancy->publish(std::move(grid));
+  };
 
   const auto startOver = [&] {
     session.reset();
@@ -98,6 +138,7 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
     tracking = false;
     map->publish({});
     path->publish({});
+    occupancy->publish({});
   };
 
   while (!stop.stop_requested()) {
@@ -107,6 +148,16 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
     PhSlamMapOptions options;
     {
       std::lock_guard lock(mutex);
+      PhOccupancyOptions asked = occupancyOptions;
+      if (!autoFloor)
+        asked.floorY = floorHeight;
+      // Other heights are another grid of the same map: it goes out again.
+      if (asked.obstacleLow != occupying.obstacleLow ||
+          asked.obstacleHigh != occupying.obstacleHigh ||
+          asked.floorTolerance != occupying.floorTolerance ||
+          asked.floorY != occupying.floorY)
+        mapSent = 0;
+      occupying = asked;
       if (auto *device = camera.get())
         depth = device->find<PhDepthSensor>(depthSensor);
       imu = findImu();
@@ -159,6 +210,10 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
     const uint64_t count = depth->frameCount();
     const auto sample = depth->latest();
     if (count == seen || !sample || !sample->depth) {
+      // What changed since the last frame still goes out: the map's last
+      // keyframes come after the frame that made them.
+      if (sample)
+        sendMap(sample->stamp);
       owner->waitWorker(stop, std::chrono::milliseconds(2));
       continue;
     }
@@ -231,23 +286,13 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
             .normalized();
     pose->publish(where);
 
-    const int64_t now = PhFrameStamp::now();
-    if (built.version() != mapSent && now - lastMapNs >= kMapEveryNs) {
-      mapSent = built.version();
-      lastMapNs = now;
-      PhPointCloudFrame points;
-      points.stamp = sample->stamp;
-      points.points = std::make_shared<PhPointCloud>(built.points());
-      map->publish(std::move(points));
-      PhPointCloudFrame route;
-      route.stamp = sample->stamp;
-      route.points = pathCloud(built.path());
-      path->publish(std::move(route));
-    }
+    sendMap(sample->stamp);
 
     owner->setStreaming(true);
     const std::string said =
-        std::format("{} keyframes{}{}", built.keyframeCount(),
+        std::format("{} keyframes{}{}{}", built.keyframeCount(),
+                    floorSeen ? std::format(", floor at {:.2f} m", *floorSeen)
+                              : std::string(", no floor seen yet"),
                     result.note.empty() ? "" : ", ", result.note);
     owner->status().report(
         result.tracking ? PhDiagnostic::ok("Tracking: " + said)
@@ -262,7 +307,8 @@ PhSlamResource::PhSlamResource() : _impl(std::make_shared<Impl>()) {
   // The map's points are in scene axes, as a tracker's floor is.
   _impl->map->setToDevice(phSensorOpticalToScene());
   _impl->path->setToDevice(phSensorOpticalToScene());
-  setSensors({_impl->pose, _impl->map, _impl->path});
+  _impl->occupancy->setToDevice(phSensorOpticalToScene());
+  setSensors({_impl->pose, _impl->map, _impl->path, _impl->occupancy});
 }
 
 PhSlamResource::~PhSlamResource() { stopWorker(); }
@@ -313,6 +359,15 @@ PH_SLAM_VALUE(float, getResolution, setResolution, mapOptions.resolution,
               "resolution", std::max(given, 0.005f))
 PH_SLAM_VALUE(int, getStride, setStride, mapOptions.stride, "stride",
               std::clamp(given, 1, 16))
+PH_SLAM_VALUE(float, getObstacleLow, setObstacleLow,
+              occupancyOptions.obstacleLow, "obstacleLow",
+              std::max(given, 0.0f))
+PH_SLAM_VALUE(float, getObstacleHigh, setObstacleHigh,
+              occupancyOptions.obstacleHigh, "obstacleHigh",
+              std::max(given, 0.01f))
+PH_SLAM_VALUE(bool, getAutoFloor, setAutoFloor, autoFloor, "autoFloor", given)
+PH_SLAM_VALUE(float, getFloorHeight, setFloorHeight, floorHeight, "floorHeight",
+              given)
 #undef PH_SLAM_VALUE
 
 // The SLAM's own depth cut follows the map's: what is left out of one is
@@ -480,6 +535,29 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "A voxel is in the map once this many keyframes saw it: 2 drops "
             "what one glance alone made up.")
+      .PH_SLAM_PROPERTY("obstacleLow", getObstacleLow, setObstacleLow)
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Description,
+            "Occupancy: how high over the floor, in metres, something is in "
+            "the way. Lower is the floor's own roughness: a rug, a "
+            "threshold.")
+      .PH_SLAM_PROPERTY("obstacleHigh", getObstacleHigh, setObstacleHigh)
+      .meta(PhMeta::Min, 0.01f)
+      .meta(PhMeta::Step, 0.05f)
+      .meta(PhMeta::Description,
+            "Occupancy: up to how high over the floor, in metres -- the "
+            "robot's height. What is above it passes over.")
+      .PH_SLAM_PROPERTY("autoFloor", getAutoFloor, setAutoFloor)
+      .meta(PhMeta::Description,
+            "Find the floor in the map (its lowest wide layer); off, it is "
+            "at Floor Height.")
+      .PH_SLAM_PROPERTY("floorHeight", getFloorHeight, setFloorHeight)
+      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Description,
+            "The floor's height in the map, in metres, when it is not found: "
+            "the map starts where the camera did, so this is minus the "
+            "camera's height over the floor then.")
       .readonly_property("keyframeCount", &PhSlamResource::getKeyframeCount)
       .meta(PhMeta::Transient, true)
       .readonly_property("tracking", &PhSlamResource::isTracking)

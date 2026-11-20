@@ -1,10 +1,12 @@
 #include <core/PhFrameStamp.hpp>
+#include <cv/PhOccupancyGrid.hpp>
 #include <cv/PhSlam.hpp>
 #include <cv/PhSlamMap.hpp>
 #include <device/depthcamera/PhDepthCamera.hpp>
 #include <device/range/PhRange.hpp>
 #include <resource/cv/PhSlamResource.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <functional>
@@ -100,8 +102,8 @@ float worstOffTheRoom(const PhPointCloud &cloud) {
 }
 
 // A SLAM that knows the truth: each frame's time in milliseconds is one past
-// the index of a pose in `path`. Every third frame is a keyframe; nudge() moves them all, as a loop
-// closing would.
+// the index of a pose in `path`. Every third frame is a keyframe; nudge() moves
+// them all, as a loop closing would.
 class TruthSlam final : public PhSlamSession {
 public:
   explicit TruthSlam(std::vector<PhMatrix4f> path) : _path(std::move(path)) {}
@@ -319,5 +321,112 @@ TEST(PhSlamResource, AMapLoadedFromAFileIsShown) {
     return latest && latest->points && latest->points->getPointCount() > 500;
   }));
   EXPECT_LT(worstOffTheRoom(*map->latest()->points), 0.05f);
+  slam.disable();
+}
+
+// A floor with a table on it and a lamp hanging over it: the table's top is in
+// a robot's way, the lamp is above it, the floor round them is free, and past
+// what was seen nothing is known.
+TEST(PhOccupancyGrid, WhatIsInTheWayOfARobotOnTheFloor) {
+  PhVoxelGrid grid(0.05f);
+  const float floorY = -0.4f; // the camera started 40 cm up
+  for (float x = -1.0f; x < 1.0f; x += 0.025f)
+    for (float z = 0.0f; z < 2.0f; z += 0.025f)
+      grid.insert(PhVector3f(x, floorY + 0.01f, z));
+  for (float x = 0.2f; x < 0.6f; x += 0.025f) // the table, 0.7 m high
+    for (float z = 1.0f; z < 1.4f; z += 0.025f)
+      grid.insert(PhVector3f(x, floorY + 0.7f, z));
+  for (float x = -0.6f; x < -0.4f; x += 0.025f) // the lamp, 1.8 m high
+    for (float z = 0.4f; z < 0.6f; z += 0.025f)
+      grid.insert(PhVector3f(x, floorY + 1.8f, z));
+
+  const auto floor = phFindFloorHeight(grid);
+  ASSERT_TRUE(floor);
+  EXPECT_NEAR(*floor, floorY, 0.03f);
+
+  const PhOccupancyGridFrame map = phOccupancyGrid(grid, {});
+  ASSERT_GT(map.width, 0);
+  auto cellAt = [&](float x, float z) {
+    const int i =
+        static_cast<int>(std::floor((x - map.originX) / map.cellSize));
+    const int j =
+        static_cast<int>(std::floor((z - map.originZ) / map.cellSize));
+    return map.at(i, j);
+  };
+  EXPECT_EQ(cellAt(0.4f, 1.2f), 100) << "under the table";
+  EXPECT_EQ(cellAt(-0.5f, 0.5f), 0) << "under the lamp";
+  EXPECT_EQ(cellAt(0.0f, 0.2f), 0) << "open floor";
+  EXPECT_EQ(map.cellSize, 0.05f);
+
+  // A taller robot passes under nothing: the lamp is in its way too.
+  PhOccupancyOptions tall;
+  tall.obstacleHigh = 2.0f;
+  tall.floorY = floorY;
+  EXPECT_EQ(phOccupancyGrid(grid, tall)
+                .at(static_cast<int>((-0.5f - map.originX) / map.cellSize),
+                    static_cast<int>((0.5f - map.originZ) / map.cellSize)),
+            100);
+
+  // Seen from above: occupied dark, free light, unknown clear.
+  const auto picture = phSensorPicture(map, {});
+  ASSERT_TRUE(picture);
+  EXPECT_EQ(picture->width(), map.width);
+  const auto points = phSensorPoints(map, {});
+  EXPECT_GT(points->getPointCount(), 1000u);
+}
+
+TEST(PhSlamResource, TheRoomAsWhereARobotCanGo) {
+  PhTestProviders providers;
+  auto provider = std::make_shared<TruthSlamProvider>();
+  for (int i = 0; i < 12; ++i)
+    provider->path.push_back(poseAt(0.0f, 0.4f, 0.0f, i * 30.0f));
+  providers.add<PhSlamProvider>(provider);
+
+  auto camera = std::make_shared<FakeDepthCamera>();
+  PhSlamResource slam;
+  slam.setCamera(camera);
+  slam.setMaxDepth(10.0f);
+  slam.setStride(1);
+  slam.enable();
+  auto occupancy = slam.find<PhOccupancyGridSensor>();
+  ASSERT_TRUE(occupancy);
+  auto pose = slam.find<PhPoseSensor>();
+  for (int i = 0; i < 12; ++i) {
+    PhDepthFrame frame;
+    frame.stamp.hostTimeNs = int64_t{i + 1} * 1'000'000;
+    frame.depth = depthFrom(provider->path[i]);
+    frame.intrinsics = intrinsics();
+    const uint64_t before = pose->frameCount();
+    camera->depth->publish(std::move(frame));
+    ASSERT_TRUE(waitFor([&] { return pose->frameCount() > before; }));
+  }
+  std::shared_ptr<const PhOccupancyGridFrame> map;
+  auto cellAt = [&](float x, float z) {
+    const int i =
+        static_cast<int>(std::floor((x - map->originX) / map->cellSize));
+    const int j =
+        static_cast<int>(std::floor((z - map->originZ) / map->cellSize));
+    return map->at(std::clamp(i, 0, map->width - 1),
+                   std::clamp(j, 0, map->height - 1));
+  };
+  // The last keyframes' part comes after the last frame: the whole room is
+  // there once the map goes out again. The wall's points are at x = 2, in
+  // the cells from 2.00 on.
+  const bool walled = waitFor([&] {
+    map = occupancy->latest();
+    return map && !map->cells.empty() && cellAt(kHalf + 0.01f, 0.0f) == 100;
+  });
+  ASSERT_TRUE(walled) << "a wall";
+
+  EXPECT_NEAR(map->floorY, 0.0f, 0.05f);
+  EXPECT_EQ(cellAt(-kHalf + 0.02f, 0.3f), 100) << "the wall across";
+  // Floor the camera saw: 40 cm up, it sees the floor from 0.73 m on, the
+  // further the sparser (a 64 x 48 depth).
+  bool floorNear = false;
+  for (float dx = -0.1f; dx <= 0.1f; dx += 0.05f)
+    for (float dz = -0.1f; dz <= 0.1f; dz += 0.05f)
+      floorNear |= cellAt(0.0f + dx, 1.5f + dz) == 0;
+  EXPECT_TRUE(floorNear) << "the floor";
+  EXPECT_NE(slam.getStatus().message.find("floor at"), std::string::npos);
   slam.disable();
 }

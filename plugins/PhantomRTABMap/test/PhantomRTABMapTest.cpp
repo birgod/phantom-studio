@@ -1,4 +1,5 @@
 #include <core/PhImage.hpp>
+#include <cv/PhOccupancyGrid.hpp>
 #include <cv/PhSlamMap.hpp>
 #include <device/depthcamera/PhDepthCamera.hpp>
 #include <device/sensor/PhSensorRecording.hpp>
@@ -13,6 +14,7 @@
 #include <cstring>
 #include <filesystem>
 #include <format>
+#include <map>
 #include <numbers>
 #include <thread>
 
@@ -488,6 +490,23 @@ TEST(PhantomRTABMapTake, RunsOverARecordedWalk) {
     const PhPointCloud points = map.points();
     drawMap(points, map.path(), true, folder / "above.png");
     drawMap(points, map.path(), false, folder / "side.png");
+    // Where a robot could go, on a grey that unknown shows through to.
+    PhOccupancyOptions under;
+    float carriedAt = 0.0f;
+    for (const PhVector3f &at : map.path())
+      carriedAt += at.y() / static_cast<float>(map.path().size());
+    under.cameraY = carriedAt;
+    const PhOccupancyGridFrame occupancy = phOccupancyGrid(map.grid(), under);
+    if (const auto picture = phSensorPicture(occupancy, {})) {
+      PhImage shown(picture->width(), picture->height(), PhPixelFormat::RGB8);
+      for (int i = 0; i < picture->width() * picture->height(); ++i) {
+        const uint8_t *p = picture->data() + i * 4;
+        for (int c = 0; c < 3; ++c)
+          shown.data()[i * 3 + c] = p[3] ? p[c] : 110;
+      }
+      shown.save((folder / "occupancy.png").string().c_str());
+      std::printf("floor at %.2f m\n", occupancy.floorY);
+    }
   }
   EXPECT_GT(frames, 0);
 }

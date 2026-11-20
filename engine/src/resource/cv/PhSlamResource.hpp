@@ -13,8 +13,9 @@
 // the map is built here (PhSlamMap).
 //
 // Sensors: "Pose" (the camera in the map, scene axes), "Map" (one point per
-// voxel, coloured as seen) and "Path" (where the keyframes were taken). All
-// three are in the map's frame, which starts where the camera started (its
+// voxel, coloured as seen), "Path" (where the keyframes were taken) and
+// "Occupancy" (where on the floor a robot can go, PhOccupancyGrid.hpp). All
+// are in the map's frame, which starts where the camera started (its
 // up turned to gravity when there is an IMU). Shown under a node, that node
 // is the map's origin.
 class PH_API PhSlamResource : public PhProcessorResource {
@@ -72,6 +73,19 @@ public:
   void setStride(int stride);
   int getMinKeyframes() const;
   void setMinKeyframes(int keyframes);
+
+  // The occupancy grid ("Occupancy"): what is between these heights over the
+  // floor is in the robot's way.
+  float getObstacleLow() const;
+  void setObstacleLow(float metres);
+  float getObstacleHigh() const;
+  void setObstacleHigh(float metres);
+  // The floor's height in the map, found from it (the lowest wide layer) or
+  // as given.
+  bool getAutoFloor() const;
+  void setAutoFloor(bool on);
+  float getFloorHeight() const;
+  void setFloorHeight(float y);
 
   int getKeyframeCount() const;
   bool isTracking() const;
