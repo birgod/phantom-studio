@@ -1,0 +1,6 @@
+sources:
+  "0.24.2":
+    # The tag's archive; 0.24.2 is the first release that builds against
+    # OpenCV 5 (introlab/rtabmap#1732).
+    url: https://github.com/introlab/rtabmap/archive/refs/tags/0.24.2.tar.gz
+    sha256: 96cca356c37d50609d7e1bc6379ce0ff3f66ecbd153583669bd0ba23b91ba969

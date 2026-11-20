@@ -63,6 +63,11 @@ function(ph_conan_install)
     endforeach()
 
     _ph_conan_export_recipes("${CMAKE_SOURCE_DIR}/conan/recipes")
+    set(plugins_dir "${CMAKE_SOURCE_DIR}/plugins")
+    cmake_path(IS_PREFIX plugins_dir "${conanfile_dir}" in_plugins)
+    if(in_plugins)
+        _ph_conan_export_recipes("${plugins_dir}/conan/recipes")
+    endif()
     _ph_conan_export_recipes("${conanfile_dir}/conan/recipes")
     execute_process(
         COMMAND ${cmd}
@@ -77,9 +82,11 @@ endfunction()
 
 # Exports the recipes kept in a folder of this repository to the local Conan
 # cache, so a requirement that names one resolves to ours rather than to
-# conancenter's. The tree's own recipes are in conan/recipes; a dependency only
-# one plugin uses keeps its recipe in that plugin's conan/recipes, next to the
-# conanfile that requires it, and goes away with the plugin.
+# conancenter's. The engine's, editor's and applications' recipes are in
+# conan/recipes; those several plugins share (OpenCV, PCL) in
+# plugins/conan/recipes, exported for a plugin's conanfile only; a dependency
+# only one plugin uses keeps its recipe in that plugin's conan/recipes, next to
+# the conanfile that requires it, and goes away with the plugin.
 #
 # Laid out as conan-center-index is, which lets a recipe be copied over as is:
 #

@@ -1,0 +1,10 @@
+[plugin]
+id = "RTABMap"
+name = "RTAB-Map"
+version = "0.1.0"
+module = "RTABMap"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "RTAB-Map RGB-D SLAM for the SLAM asset: odometry, loop closure and relocalisation."
+category = "Data"
+default_enabled = false

@@ -1873,6 +1873,27 @@ type Resource.ShadowCatcherMaterial3dResource : SurfaceMaterial3dResource
 type Resource.Skin3dResource : Resource
   property jointCount: unsigned long [readonly]
   property jointPaths: List<string> [readonly]
+type Resource.SlamResource : ProcessorResource
+  constructor()
+  method getDepthSensorListStr() -> string [reads]
+  method getImuSensorListStr() -> string [reads]
+  method getMethodListStr() -> string [reads]
+  method reset() -> void
+  method saveMap() -> void
+  property camera: Ref<SensorSourceResource>
+  property depthSensor: string
+  property imuSensor: string
+  property imuSource: Ref<SensorSourceResource>
+  property keyframeCount: int [readonly] [transient]
+  property localizeOnly: bool
+  property mapFile: string
+  property maxDepth: float
+  property method: string
+  property minKeyframes: int
+  property resolution: float
+  property stride: int
+  property tracking: bool [readonly] [transient]
+  property useImu: bool
 type Resource.SphereMesh3dResource : PrimitiveMesh3dResource
   constructor()
   property radius: float
@@ -4561,6 +4582,7 @@ module CV
   function boxMethodNames() -> List<string>
   function faceMethodNames(stage: FaceStage) -> List<string>
   function flowMethodNames() -> List<string>
+  function slamMethodNames() -> List<string>
 module ML
   function backendNames() -> List<string>
 module Math

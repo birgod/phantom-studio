@@ -1,0 +1,455 @@
+#include "resource/cv/PhSlamResource.hpp"
+
+#include "core/PhFrameStamp.hpp"
+#include "cv/PhSlam.hpp"
+#include "cv/PhSlamMap.hpp"
+#include "device/depthcamera/PhDepthCamera.hpp"
+#include "device/range/PhRange.hpp"
+#include "os/PhFilePath.hpp"
+#include "os/PhThread.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/cv/PhDepthFilterResource.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <format>
+#include <mutex>
+
+namespace {
+
+// How often the map goes out at most: it is the whole map each time.
+constexpr int64_t kMapEveryNs = 500'000'000;
+
+std::string joined(const std::vector<std::string> &names) {
+  std::string out;
+  for (const auto &name : names)
+    out += (out.empty() ? "" : "\n") + name;
+  return out;
+}
+
+std::shared_ptr<PhPointCloud> pathCloud(const std::vector<PhVector3f> &path) {
+  std::vector<PhPointCloud::Point> points;
+  points.reserve(path.size());
+  for (const PhVector3f &at : path)
+    points.push_back({at, PhColor(1.0f, 0.6f, 0.1f), 0.0f});
+  auto cloud = std::make_shared<PhPointCloud>();
+  cloud->setPoints(points);
+  return cloud;
+}
+
+} // namespace
+
+struct PhSlamResource::Impl {
+  PhSlamResource *owner = nullptr;
+  std::shared_ptr<PhPoseSensor> pose = std::make_shared<PhPoseSensor>("Pose");
+  std::shared_ptr<PhPointCloudSensor> map =
+      std::make_shared<PhPointCloudSensor>("Map");
+  std::shared_ptr<PhPointCloudSensor> path =
+      std::make_shared<PhPointCloudSensor>("Path");
+
+  mutable std::mutex mutex;
+  PhRef<PhSensorSourceResource> camera;
+  std::string depthSensor;
+  PhRef<PhSensorSourceResource> imuSource;
+  std::string imuSensor;
+  bool useImu = true;
+  PhSlamSettings settings;
+  PhSlamMapOptions mapOptions;
+
+  std::atomic<bool> restartAsked{false};
+  std::atomic<bool> saveAsked{false};
+  std::atomic<int> keyframes{0};
+  std::atomic<bool> tracking{false};
+
+  // The IMU: its own source, else the camera's -- or, behind a Depth Filter,
+  // the camera's that the filter reads.
+  std::shared_ptr<PhImuSensor> findImu() const {
+    if (!useImu)
+      return nullptr;
+    if (auto *source = imuSource.get())
+      return source->find<PhImuSensor>(imuSensor);
+    PhSensorSourceResource *device = camera.get();
+    for (int hops = 0; device && hops < 4; ++hops) {
+      if (auto imu = device->find<PhImuSensor>(imuSensor))
+        return imu;
+      auto *filter = dynamic_cast<PhDepthFilterResource *>(device);
+      device = filter ? filter->getSource().get() : nullptr;
+    }
+    return nullptr;
+  }
+
+  void run(std::stop_token stop);
+};
+
+void PhSlamResource::Impl::run(std::stop_token stop) {
+  std::unique_ptr<PhSlamSession> session;
+  PhSlamMap built;
+  PhSlamSettings running;
+  uint64_t seen = 0, imuSeen = 0, graph = 0, mapSent = 0;
+  int64_t lastMapNs = 0;
+  std::shared_ptr<PhImuSensor> imuFrom;
+
+  const auto startOver = [&] {
+    session.reset();
+    built.clear();
+    graph = 0;
+    keyframes = 0;
+    tracking = false;
+    map->publish({});
+    path->publish({});
+  };
+
+  while (!stop.stop_requested()) {
+    std::shared_ptr<PhDepthSensor> depth;
+    std::shared_ptr<PhImuSensor> imu;
+    PhSlamSettings settings;
+    PhSlamMapOptions options;
+    {
+      std::lock_guard lock(mutex);
+      if (auto *device = camera.get())
+        depth = device->find<PhDepthSensor>(depthSensor);
+      imu = findImu();
+      settings = this->settings;
+      options = mapOptions;
+    }
+    built.setOptions(options);
+    if (restartAsked.exchange(false) || settings.method != running.method ||
+        settings.mapFile != running.mapFile ||
+        settings.localizeOnly != running.localizeOnly ||
+        settings.maxDepth != running.maxDepth)
+      startOver();
+    running = settings;
+    if (imu != imuFrom) {
+      imuFrom = imu;
+      imuSeen = imu ? imu->frameCount() : 0;
+    }
+
+    if (!depth) {
+      owner->status().report(PhDiagnostic::info("Choose a depth camera."));
+      owner->setStreaming(false);
+      owner->waitWorker(stop, std::chrono::milliseconds(100));
+      continue;
+    }
+    if (!session) {
+      std::string error;
+      PhSlamSettings opening = settings;
+      opening.mapFile = settings.mapFile.empty()
+                            ? std::string()
+                            : PhFilePath::resolveString(settings.mapFile);
+      session = phCreateSlamSession(opening, error);
+      if (!session) {
+        owner->status().report(PhDiagnostic::error(error));
+        owner->waitWorker(stop, std::chrono::seconds(1));
+        continue;
+      }
+    }
+
+    if (saveAsked.exchange(false)) {
+      std::string error;
+      if (settings.mapFile.empty())
+        owner->status().report(
+            PhDiagnostic::warning("Say which map file to save to."));
+      else if (!session->save(PhFilePath::resolveString(settings.mapFile),
+                              error))
+        owner->status().report(PhDiagnostic::error(error));
+    }
+
+    const uint64_t count = depth->frameCount();
+    const auto sample = depth->latest();
+    if (count == seen || !sample || !sample->depth) {
+      owner->waitWorker(stop, std::chrono::milliseconds(2));
+      continue;
+    }
+    seen = count;
+
+    PhSlamFrame frame;
+    frame.timeNs = sample->stamp.hostTimeNs;
+    frame.depth = sample->depth;
+    frame.color = sample->color;
+    frame.intrinsics = sample->intrinsics;
+    if (imu) {
+      for (const auto &reading : imu->since(imuSeen))
+        frame.imu.push_back(*reading);
+      imuSeen = imu->frameCount();
+      // Both poses are on their device; a separate IMU is taken as sitting
+      // where the camera does.
+      if (!imuSource.get())
+        frame.imuToOptical = depth->toDevice().inverse() * imu->toDevice();
+    }
+
+    PhSlamResult result;
+    std::string error;
+    if (!session->process(frame, result, error)) {
+      owner->status().report(PhDiagnostic::error(error));
+      owner->setStreaming(false);
+      continue;
+    }
+    if (result.keyframe)
+      built.addKeyframe(*result.keyframe, frame, result.pose);
+    if (result.graphVersion != graph) {
+      graph = result.graphVersion;
+      const auto believed = session->keyframes();
+      // Keyframes of a map that was loaded, which this map has not seen.
+      for (const PhSlamKeyframe &keyframe : believed) {
+        PhSlamFrame seen;
+        if (!built.hasKeyframe(keyframe.id) &&
+            session->keyframeFrame(keyframe.id, seen))
+          built.addKeyframe(keyframe.id, seen, keyframe.pose);
+      }
+      built.updatePoses(believed);
+    }
+    keyframes = static_cast<int>(built.keyframeCount());
+    tracking = result.tracking;
+
+    PhPoseFrame where;
+    where.stamp = sample->stamp;
+    where.position =
+        PhVector3f(result.pose(0, 3), result.pose(1, 3), result.pose(2, 3));
+    where.rotation =
+        PhQuaternionf(PhMatrix3f(result.pose.toEigen().block<3, 3>(0, 0)))
+            .normalized();
+    pose->publish(where);
+
+    const int64_t now = PhFrameStamp::now();
+    if (built.version() != mapSent && now - lastMapNs >= kMapEveryNs) {
+      mapSent = built.version();
+      lastMapNs = now;
+      PhPointCloudFrame points;
+      points.stamp = sample->stamp;
+      points.points = std::make_shared<PhPointCloud>(built.points());
+      map->publish(std::move(points));
+      PhPointCloudFrame route;
+      route.stamp = sample->stamp;
+      route.points = pathCloud(built.path());
+      path->publish(std::move(route));
+    }
+
+    owner->setStreaming(true);
+    const std::string said =
+        std::format("{} keyframes{}{}", built.keyframeCount(),
+                    result.note.empty() ? "" : ", ", result.note);
+    owner->status().report(
+        result.tracking ? PhDiagnostic::ok("Tracking: " + said)
+                        : PhDiagnostic::warning(
+                              "Lost: move back to somewhere seen. " + said));
+  }
+  owner->setStreaming(false);
+}
+
+PhSlamResource::PhSlamResource() : _impl(std::make_shared<Impl>()) {
+  _impl->owner = this;
+  // The map's points are in scene axes, as a tracker's floor is.
+  _impl->map->setToDevice(phSensorOpticalToScene());
+  _impl->path->setToDevice(phSensorOpticalToScene());
+  setSensors({_impl->pose, _impl->map, _impl->path});
+}
+
+PhSlamResource::~PhSlamResource() { stopWorker(); }
+
+void PhSlamResource::onEnable() {
+  status().info("Starting.");
+  startWorker(
+      "SLAM", [this](std::stop_token stop) { _impl->run(stop); },
+      PhThread::Priority::Normal);
+}
+
+void PhSlamResource::onDisable() { stopWorker(); }
+
+#define PH_SLAM_REF(Name, member, property)                                    \
+  PhRef<PhSensorSourceResource> PhSlamResource::get##Name() const {            \
+    std::lock_guard lock(_impl->mutex);                                        \
+    return _impl->member.shared();                                             \
+  }                                                                            \
+  void PhSlamResource::set##Name(PhRef<PhSensorSourceResource> given) {        \
+    {                                                                          \
+      std::lock_guard lock(_impl->mutex);                                      \
+      _impl->member = given.get() == this ? nullptr : given.shared();          \
+    }                                                                          \
+    notifyPropertyChanged(property);                                           \
+  }
+PH_SLAM_REF(Camera, camera, "camera")
+PH_SLAM_REF(ImuSource, imuSource, "imuSource")
+#undef PH_SLAM_REF
+
+#define PH_SLAM_VALUE(Type, Get, Set, member, property, value)                 \
+  Type PhSlamResource::Get() const {                                           \
+    std::lock_guard lock(_impl->mutex);                                        \
+    return _impl->member;                                                      \
+  }                                                                            \
+  void PhSlamResource::Set(Type given) {                                       \
+    {                                                                          \
+      std::lock_guard lock(_impl->mutex);                                      \
+      _impl->member = value;                                                   \
+    }                                                                          \
+    notifyPropertyChanged(property);                                           \
+  }
+PH_SLAM_VALUE(bool, getUseImu, setUseImu, useImu, "useImu", given)
+PH_SLAM_VALUE(bool, getLocalizeOnly, setLocalizeOnly, settings.localizeOnly,
+              "localizeOnly", given)
+PH_SLAM_VALUE(float, getMaxDepth, setMaxDepth, mapOptions.maxDepth, "maxDepth",
+              std::max(given, 0.1f))
+PH_SLAM_VALUE(float, getResolution, setResolution, mapOptions.resolution,
+              "resolution", std::max(given, 0.005f))
+PH_SLAM_VALUE(int, getStride, setStride, mapOptions.stride, "stride",
+              std::clamp(given, 1, 16))
+#undef PH_SLAM_VALUE
+
+// The SLAM's own depth cut follows the map's: what is left out of one is
+// noise to the other too.
+#define PH_SLAM_TEXT(Get, Set, member, property)                               \
+  const std::string &PhSlamResource::Get() const { return _impl->member; }     \
+  void PhSlamResource::Set(const std::string &given) {                         \
+    {                                                                          \
+      std::lock_guard lock(_impl->mutex);                                      \
+      _impl->member = given;                                                   \
+    }                                                                          \
+    notifyPropertyChanged(property);                                           \
+  }
+PH_SLAM_TEXT(getDepthSensor, setDepthSensor, depthSensor, "depthSensor")
+PH_SLAM_TEXT(getImuSensor, setImuSensor, imuSensor, "imuSensor")
+PH_SLAM_TEXT(getMethod, setMethod, settings.method, "method")
+PH_SLAM_TEXT(getMapFile, setMapFile, settings.mapFile, "mapFile")
+#undef PH_SLAM_TEXT
+
+int PhSlamResource::getMinKeyframes() const {
+  std::lock_guard lock(_impl->mutex);
+  return static_cast<int>(_impl->mapOptions.minPoints);
+}
+
+void PhSlamResource::setMinKeyframes(int keyframes) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->mapOptions.minPoints = static_cast<uint32_t>(std::max(keyframes, 1));
+  }
+  notifyPropertyChanged("minKeyframes");
+}
+
+std::string PhSlamResource::getDepthSensorListStr() const {
+  std::lock_guard lock(_impl->mutex);
+  auto *device = _impl->camera.get();
+  return device ? device->getSensorListStr(PhDepthFrame::kKind) : std::string();
+}
+
+std::string PhSlamResource::getImuSensorListStr() const {
+  std::lock_guard lock(_impl->mutex);
+  auto *device =
+      _impl->imuSource.get() ? _impl->imuSource.get() : _impl->camera.get();
+  return device ? device->getSensorListStr(PhImuFrame::kKind) : std::string();
+}
+
+std::string PhSlamResource::getMethodListStr() const {
+  return joined(phSlamMethodNames());
+}
+
+int PhSlamResource::getKeyframeCount() const { return _impl->keyframes; }
+
+bool PhSlamResource::isTracking() const { return _impl->tracking; }
+
+void PhSlamResource::reset() {
+  _impl->restartAsked = true;
+  wakeWorker();
+}
+
+void PhSlamResource::saveMap() {
+  _impl->saveAsked = true;
+  wakeWorker();
+}
+
+#define PH_SLAM_PROPERTY(name, Get, Set)                                       \
+  property(name, &PhSlamResource::Get, &PhSlamResource::Set)
+
+PH_REGISTRATION {
+  PhType<PhSlamResource>("SlamResource")
+      .module("Resource")
+      .constructor<>()
+      .base_class<PhProcessorResource>()
+      .type_meta(PhMeta::Category, "Processing")
+      .type_meta(PhMeta::AssetIcon, "map")
+      .type_meta(PhMeta::AssetPreview, "media")
+      .type_meta("label", std::string("SLAM"))
+      .type_meta(PhMeta::Description,
+                 "A moving depth camera mapping where it goes while finding "
+                 "where it is in that map: Pose, Map and Path. The way of "
+                 "doing it comes from a plugin (RTAB-Map).")
+      .method("getDepthSensorListStr", &PhSlamResource::getDepthSensorListStr)
+      .meta(PhMeta::ReadOnly, true)
+      .method("getImuSensorListStr", &PhSlamResource::getImuSensorListStr)
+      .meta(PhMeta::ReadOnly, true)
+      .method("getMethodListStr", &PhSlamResource::getMethodListStr)
+      .meta(PhMeta::ReadOnly, true)
+      .PH_SLAM_PROPERTY("camera", getCamera, setCamera)
+      .meta(PhMeta::Description,
+            "The depth camera: a camera, or a Depth Filter in front of one.")
+      .property(
+          "depthSensor",
+          [](const PhSlamResource &r) { return r.getDepthSensor(); },
+          [](PhSlamResource &r, const std::string &v) { r.setDepthSensor(v); })
+      .meta("options_method", "getDepthSensorListStr")
+      .meta(PhMeta::Description,
+            "Which of the camera's depth sensors, by name. Empty is its "
+            "first.")
+      .PH_SLAM_PROPERTY("useImu", getUseImu, setUseImu)
+      .meta(PhMeta::Description,
+            "Use an IMU's motion between frames, and its gravity for up, when "
+            "there is one and the way of mapping takes it.")
+      .PH_SLAM_PROPERTY("imuSource", getImuSource, setImuSource)
+      .meta(PhMeta::Description,
+            "Where the IMU is, when it is not the camera's own. Taken as "
+            "sitting where the camera does.")
+      .property(
+          "imuSensor", [](const PhSlamResource &r) { return r.getImuSensor(); },
+          [](PhSlamResource &r, const std::string &v) { r.setImuSensor(v); })
+      .meta("options_method", "getImuSensorListStr")
+      .meta(PhMeta::Description, "Which IMU, by name. Empty is the first.")
+      .property(
+          "method", [](const PhSlamResource &r) { return r.getMethod(); },
+          [](PhSlamResource &r, const std::string &v) { r.setMethod(v); })
+      .meta(PhMeta::ProviderKind, "slam")
+      .meta("options_method", "getMethodListStr")
+      .meta(PhMeta::Description,
+            "The way of mapping, from the plugins there are. Empty is the "
+            "first.")
+      .property(
+          "mapFile", [](const PhSlamResource &r) { return r.getMapFile(); },
+          [](PhSlamResource &r, const std::string &v) { r.setMapFile(v); })
+      .meta(PhMeta::Widget, "path")
+      .meta(PhMeta::Description,
+            "A map saved before (Save Map), to start from. Empty starts a new "
+            "one.")
+      .PH_SLAM_PROPERTY("localizeOnly", getLocalizeOnly, setLocalizeOnly)
+      .meta(PhMeta::Description,
+            "With a map file: find where the camera is in it and follow, "
+            "adding nothing to it.")
+      .PH_SLAM_PROPERTY("maxDepth", getMaxDepth, setMaxDepth)
+      .meta(PhMeta::Min, 0.1f)
+      .meta(PhMeta::Step, 0.5f)
+      .meta(PhMeta::Description,
+            "Readings further than this many metres are left out: a depth "
+            "camera's error grows with distance.")
+      .PH_SLAM_PROPERTY("resolution", getResolution, setResolution)
+      .meta(PhMeta::Min, 0.005f)
+      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Description, "The side of the map's voxels, in metres.")
+      .PH_SLAM_PROPERTY("stride", getStride, setStride)
+      .meta(PhMeta::Min, 1)
+      .meta(PhMeta::Max, 16)
+      .meta(PhMeta::Description,
+            "Every how many depth pixels, each way, go into the map.")
+      .PH_SLAM_PROPERTY("minKeyframes", getMinKeyframes, setMinKeyframes)
+      .meta(PhMeta::Min, 1)
+      .meta(PhMeta::Description,
+            "A voxel is in the map once this many keyframes saw it: 2 drops "
+            "what one glance alone made up.")
+      .readonly_property("keyframeCount", &PhSlamResource::getKeyframeCount)
+      .meta(PhMeta::Transient, true)
+      .readonly_property("tracking", &PhSlamResource::isTracking)
+      .meta(PhMeta::Transient, true)
+      .method("reset", &PhSlamResource::reset)
+      .meta(PhMeta::AssetAction, "Reset")
+      .meta(PhMeta::Description,
+            "Start again from nothing, or from the map file.")
+      .method("saveMap", &PhSlamResource::saveMap)
+      .meta(PhMeta::AssetAction, "Save Map")
+      .meta(PhMeta::Description, "Write the map to the map file.");
+}

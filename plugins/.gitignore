@@ -5,6 +5,9 @@
 # Whitelist this file and the shared plugin build glue.
 !.gitignore
 !CMakeLists.txt
+# Conan recipes and settings several plugins share.
+!conan/
+!conan/**
 
 # Whitelist plugins that ship with the main repo: track their whole source tree.
 # Both lines are required per directory — "!Dir/" re-includes the directory so
@@ -100,6 +103,8 @@
 !PhantomRPLidar/**
 !PhantomRSLidar/
 !PhantomRSLidar/**
+!PhantomRTABMap/
+!PhantomRTABMap/**
 !PhantomURG/
 !PhantomURG/**
 !PhantomRust/

@@ -1,0 +1,82 @@
+#pragma once
+
+#include "core/PhRef.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/device/PhProcessorResource.hpp"
+
+#include <memory>
+#include <string>
+
+// A moving depth camera mapping where it goes while finding where it is in
+// that map (PhSlam.hpp): the way of doing it comes from a provider (RTAB-Map),
+// the map is built here (PhSlamMap).
+//
+// Sensors: "Pose" (the camera in the map, scene axes), "Map" (one point per
+// voxel, coloured as seen) and "Path" (where the keyframes were taken). All
+// three are in the map's frame, which starts where the camera started (its
+// up turned to gravity when there is an IMU). Shown under a node, that node
+// is the map's origin.
+class PH_API PhSlamResource : public PhProcessorResource {
+public:
+  struct Impl;
+
+private:
+  std::shared_ptr<Impl> _impl;
+
+public:
+  PhSlamResource();
+  ~PhSlamResource() override;
+
+  // The depth camera: a camera, or a Depth Filter in front of one.
+  PhRef<PhSensorSourceResource> getCamera() const;
+  void setCamera(PhRef<PhSensorSourceResource> camera);
+  // Its depth sensor; empty, its first.
+  const std::string &getDepthSensor() const;
+  void setDepthSensor(const std::string &name);
+  std::string getDepthSensorListStr() const;
+  // Where the IMU is: a device of its own, or empty for the camera's (or,
+  // behind a Depth Filter, the camera the filter reads).
+  PhRef<PhSensorSourceResource> getImuSource() const;
+  void setImuSource(PhRef<PhSensorSourceResource> source);
+  // Its IMU sensor; empty, its first.
+  const std::string &getImuSensor() const;
+  void setImuSensor(const std::string &name);
+  std::string getImuSensorListStr() const;
+  bool getUseImu() const;
+  void setUseImu(bool use);
+
+  // One of the ways the providers offer (PhSlamMethod::name); empty, the
+  // first.
+  const std::string &getMethod() const;
+  void setMethod(const std::string &method);
+  std::string getMethodListStr() const;
+  // A map saved before, to start from; empty starts a new one.
+  const std::string &getMapFile() const;
+  void setMapFile(const std::string &path);
+  // With a map file: find where the camera is in it and follow, adding
+  // nothing.
+  bool getLocalizeOnly() const;
+  void setLocalizeOnly(bool on);
+
+  float getMaxDepth() const;
+  void setMaxDepth(float metres);
+  float getResolution() const;
+  void setResolution(float metres);
+  int getStride() const;
+  void setStride(int stride);
+  int getMinKeyframes() const;
+  void setMinKeyframes(int keyframes);
+
+  int getKeyframeCount() const;
+  bool isTracking() const;
+
+  // Starts again from nothing (or from the map file).
+  void reset();
+  // Writes the map to the map file (asked of the running SLAM; done between
+  // two frames).
+  void saveMap();
+
+protected:
+  void onEnable() override;
+  void onDisable() override;
+};

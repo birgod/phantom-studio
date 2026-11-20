@@ -5,6 +5,6 @@ version = "0.1.0"
 module = "PCL"
 api = "1"
 author = "birgod.com and Phantom Studio contributors"
-description = "PCL point cloud import and processing."
+description = "PCL point cloud segmentation, tracking and alignment nodes."
 category = "Data"
 default_enabled = false
