@@ -1,0 +1,299 @@
+#include "media/PhMediaStreamEncoder.hpp"
+
+#include "core/PhLog.hpp"
+
+#include <avbridge.h>
+
+namespace {
+
+avb_video_codec toAvb(PhMediaVideoCodec codec) {
+  switch (codec) {
+  case PhMediaVideoCodec::HEVC:
+    return AVB_VIDEO_CODEC_HEVC;
+  case PhMediaVideoCodec::VP8:
+    return AVB_VIDEO_CODEC_VP8;
+  case PhMediaVideoCodec::VP9:
+    return AVB_VIDEO_CODEC_VP9;
+  case PhMediaVideoCodec::AV1:
+    return AVB_VIDEO_CODEC_AV1;
+  default:
+    return AVB_VIDEO_CODEC_H264;
+  }
+}
+
+avb_audio_codec toAvb(PhMediaAudioCodec codec) {
+  return codec == PhMediaAudioCodec::Opus ? AVB_AUDIO_CODEC_OPUS
+                                          : AVB_AUDIO_CODEC_AAC;
+}
+
+avb_video_profile toAvb(PhMediaVideoProfile profile) {
+  switch (profile) {
+  case PhMediaVideoProfile::H264ConstrainedBaseline:
+    return AVB_VIDEO_PROFILE_H264_CONSTRAINED_BASELINE;
+  case PhMediaVideoProfile::H264Baseline:
+    return AVB_VIDEO_PROFILE_H264_BASELINE;
+  case PhMediaVideoProfile::H264Main:
+    return AVB_VIDEO_PROFILE_H264_MAIN;
+  case PhMediaVideoProfile::H264High:
+    return AVB_VIDEO_PROFILE_H264_HIGH;
+  case PhMediaVideoProfile::HevcMain:
+    return AVB_VIDEO_PROFILE_HEVC_MAIN;
+  default:
+    return AVB_VIDEO_PROFILE_AUTO;
+  }
+}
+
+avb_rate_control toAvb(PhMediaRateControl control) {
+  switch (control) {
+  case PhMediaRateControl::CBR:
+    return AVB_RATE_CONTROL_CBR;
+  case PhMediaRateControl::VBR:
+    return AVB_RATE_CONTROL_VBR;
+  default:
+    return AVB_RATE_CONTROL_AUTO;
+  }
+}
+
+avb_hardware_policy toAvb(PhMediaHardware hardware) {
+  switch (hardware) {
+  case PhMediaHardware::Prefer:
+    return AVB_HARDWARE_PREFER;
+  case PhMediaHardware::Require:
+    return AVB_HARDWARE_REQUIRE;
+  default:
+    return AVB_HARDWARE_DISABLED;
+  }
+}
+
+PhMediaStreamResult toResult(avb_result result) {
+  switch (result) {
+  case AVB_OK:
+    return PhMediaStreamResult::Ok;
+  case AVB_ERROR_AGAIN:
+    return PhMediaStreamResult::Again;
+  case AVB_ERROR_EOF:
+    return PhMediaStreamResult::End;
+  default:
+    return PhMediaStreamResult::Error;
+  }
+}
+
+} // namespace
+
+struct PhMediaStreamEncoder::Impl {
+  avb_stream_encoder *enc = nullptr;
+  bool isVideo = false;
+  VideoConfig video;
+  std::string error;
+
+  void fail(const char *what) {
+    const char *e = enc ? avb_stream_encoder_get_last_error(enc) : nullptr;
+    error = std::string(what) + ": " + (e && *e ? e : "unknown error");
+  }
+
+  bool finishOpen(avb_result result, const char *what) {
+    if (result == AVB_OK)
+      return true;
+    fail(what);
+    PH_LOG_WARN("PhMediaStreamEncoder: {}", error);
+    avb_stream_encoder_close(enc);
+    enc = nullptr;
+    return false;
+  }
+};
+
+PhMediaStreamEncoder::PhMediaStreamEncoder() : _impl(std::make_unique<Impl>()) {}
+
+PhMediaStreamEncoder::~PhMediaStreamEncoder() { close(); }
+
+bool PhMediaStreamEncoder::openVideo(const VideoConfig &config) {
+  close();
+  if (config.inputFormat != PhPixelFormat::RGBA8 &&
+      config.inputFormat != PhPixelFormat::BGRA8 &&
+      config.inputFormat != PhPixelFormat::NV12) {
+    _impl->error = "video input must be RGBA8, BGRA8 or NV12";
+    return false;
+  }
+  avb_video_stream_encode_params p = avb_video_stream_encode_params_default();
+  p.video.codec = toAvb(config.codec);
+  p.video.width = config.width;
+  p.video.height = config.height;
+  p.video.frame_rate = config.frameRate;
+  p.video.bitrate = config.bitrate;
+  p.video.input_format = config.inputFormat == PhPixelFormat::NV12
+                             ? AVB_PIXEL_FORMAT_NV12
+                         : config.inputFormat == PhPixelFormat::BGRA8
+                             ? AVB_PIXEL_FORMAT_BGRA8
+                             : AVB_PIXEL_FORMAT_RGBA8;
+  p.video.input_memory = AVB_VIDEO_MEMORY_CPU;
+  p.video.hardware_policy = toAvb(config.hardware);
+  p.profile = toAvb(config.profile);
+  p.gop_size = config.gopSize;
+  p.max_b_frames = config.maxBFrames;
+  p.low_latency = config.lowLatency ? 1 : 0;
+  p.rate_control = toAvb(config.rateControl);
+  p.max_bitrate = config.maxBitrate;
+  p.repeat_parameter_sets = config.repeatParameterSets ? 1 : 0;
+  p.bitstream = config.bitstream == PhMediaBitstream::LengthPrefixed
+                    ? AVB_BITSTREAM_LENGTH_PREFIXED
+                    : AVB_BITSTREAM_ANNEXB;
+  _impl->isVideo = true;
+  _impl->video = config;
+  if (!_impl->finishOpen(avb_stream_encoder_open_video(&_impl->enc, &p),
+                         "opening the video encoder"))
+    return false;
+  const PhMediaStreamInfo i = info();
+  PH_LOG_DEBUG("PhMediaStreamEncoder: {} {}x{} on {} ({})", i.codecName,
+               i.width, i.height, i.backendName,
+               i.hardware ? "hardware" : "software");
+  return true;
+}
+
+bool PhMediaStreamEncoder::openAudio(const AudioConfig &config) {
+  close();
+  avb_audio_stream_encode_params p = avb_audio_stream_encode_params_default();
+  p.audio.codec = toAvb(config.codec);
+  p.audio.sample_rate = config.sampleRate;
+  p.audio.channels = config.channels;
+  p.audio.bitrate = config.bitrate;
+  _impl->isVideo = false;
+  return _impl->finishOpen(avb_stream_encoder_open_audio(&_impl->enc, &p),
+                           "opening the audio encoder");
+}
+
+void PhMediaStreamEncoder::close() {
+  if (_impl->enc) {
+    avb_stream_encoder_close(_impl->enc);
+    _impl->enc = nullptr;
+  }
+}
+
+bool PhMediaStreamEncoder::isOpen() const { return _impl->enc != nullptr; }
+
+PhMediaStreamResult PhMediaStreamEncoder::sendVideo(const PhImage &image,
+                                                    double ptsSec) {
+  if (!_impl->enc || !_impl->isVideo) {
+    _impl->error = "the encoder is not open for video";
+    return PhMediaStreamResult::Error;
+  }
+  const VideoConfig &v = _impl->video;
+  if (!image.isValid() || image.format() != v.inputFormat ||
+      image.width() != v.width || image.height() != v.height) {
+    _impl->error = "the image does not match the encoder's size and format";
+    return PhMediaStreamResult::Error;
+  }
+  const int w = image.width();
+  const int h = image.height();
+  // PhImage packs its planes back to back; avb takes each by pointer.
+  avb_video_frame frame{};
+  frame.width = w;
+  frame.height = h;
+  frame.memory_type = AVB_VIDEO_MEMORY_CPU;
+  frame.pts_sec = -1.0;
+  auto *base = const_cast<unsigned char *>(image.data());
+  const int planes = phImagePlaneCount(v.inputFormat);
+  frame.plane_count = planes;
+  for (int plane = 0; plane < planes; ++plane) {
+    const size_t offset = phImagePlaneOffset(w, h, v.inputFormat, plane);
+    frame.plane_data[plane] = base + offset;
+    frame.plane_offset[plane] = static_cast<int>(offset);
+    frame.plane_stride[plane] = static_cast<int>(phImageRowBytes(
+        phImagePlaneWidth(w, v.inputFormat, plane),
+        phImagePlaneFormat(v.inputFormat, plane)));
+  }
+  frame.format = v.inputFormat == PhPixelFormat::NV12    ? AVB_PIXEL_FORMAT_NV12
+                 : v.inputFormat == PhPixelFormat::BGRA8 ? AVB_PIXEL_FORMAT_BGRA8
+                                                         : AVB_PIXEL_FORMAT_RGBA8;
+  frame.data = frame.plane_data[0];
+  frame.stride = frame.plane_stride[0];
+  frame.data_size = static_cast<int>(image.totalBytes());
+  const avb_result r = avb_stream_encoder_send_video(_impl->enc, &frame, ptsSec);
+  if (r != AVB_OK)
+    _impl->fail("sending video");
+  return toResult(r);
+}
+
+PhMediaStreamResult PhMediaStreamEncoder::sendAudio(const float *interleaved,
+                                                    int frames, double ptsSec) {
+  if (!_impl->enc || _impl->isVideo) {
+    _impl->error = "the encoder is not open for audio";
+    return PhMediaStreamResult::Error;
+  }
+  const avb_result r =
+      avb_stream_encoder_send_audio_f32(_impl->enc, interleaved, frames, ptsSec);
+  if (r != AVB_OK)
+    _impl->fail("sending audio");
+  return toResult(r);
+}
+
+PhMediaStreamResult PhMediaStreamEncoder::receive(PhMediaPacket &out) {
+  if (!_impl->enc) {
+    _impl->error = "the encoder is not open";
+    return PhMediaStreamResult::Error;
+  }
+  avb_encoded_packet pkt{};
+  const avb_result r = avb_stream_encoder_receive_packet(_impl->enc, &pkt);
+  if (r != AVB_OK) {
+    if (r != AVB_ERROR_AGAIN && r != AVB_ERROR_EOF)
+      _impl->fail("receiving a packet");
+    return toResult(r);
+  }
+  out.data.assign(pkt.data, pkt.data + pkt.size);
+  out.pts = pkt.pts;
+  out.dts = pkt.dts;
+  out.duration = pkt.duration;
+  out.timescale = pkt.time_base_den;
+  out.keyframe = pkt.keyframe != 0;
+  return PhMediaStreamResult::Ok;
+}
+
+void PhMediaStreamEncoder::requestKeyframe() {
+  if (_impl->enc && _impl->isVideo)
+    avb_stream_encoder_request_keyframe(_impl->enc);
+}
+
+bool PhMediaStreamEncoder::setBitrate(int bitrate) {
+  if (!_impl->enc)
+    return false;
+  if (avb_stream_encoder_set_bitrate(_impl->enc, bitrate) == AVB_OK)
+    return true;
+  _impl->fail("changing the bitrate");
+  return false;
+}
+
+bool PhMediaStreamEncoder::flush() {
+  if (!_impl->enc)
+    return false;
+  if (avb_stream_encoder_flush(_impl->enc) == AVB_OK)
+    return true;
+  _impl->fail("flushing");
+  return false;
+}
+
+PhMediaStreamInfo PhMediaStreamEncoder::info() const {
+  PhMediaStreamInfo result;
+  avb_stream_info i{};
+  if (!_impl->enc || avb_stream_encoder_get_info(_impl->enc, &i) != AVB_OK)
+    return result;
+  result.isVideo = i.is_video != 0;
+  result.backendName = i.backend_name ? i.backend_name : "";
+  result.codecName = i.codec_name ? i.codec_name : "";
+  result.width = i.width;
+  result.height = i.height;
+  result.frameRate = i.frame_rate;
+  result.sampleRate = i.sample_rate;
+  result.channels = i.channels;
+  result.encoderDelay = i.encoder_delay;
+  result.bitstream = i.bitstream == AVB_BITSTREAM_LENGTH_PREFIXED
+                         ? PhMediaBitstream::LengthPrefixed
+                     : i.bitstream == AVB_BITSTREAM_ANNEXB
+                         ? PhMediaBitstream::AnnexB
+                         : PhMediaBitstream::Auto;
+  if (i.extradata && i.extradata_size > 0)
+    result.extraData.assign(i.extradata, i.extradata + i.extradata_size);
+  result.timescale = i.time_base_den;
+  result.hardware = i.hardware_device != AVB_HW_DEVICE_AUTO;
+  return result;
+}
+
+std::string PhMediaStreamEncoder::lastError() const { return _impl->error; }

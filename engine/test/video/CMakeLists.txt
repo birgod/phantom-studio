@@ -21,3 +21,15 @@ set_target_properties(PhMediaDecoderTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhMediaDecoderTest)
+
+add_executable(PhMediaStreamTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMediaStreamTest.cpp)
+
+target_link_libraries(PhMediaStreamTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhMediaStreamTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhMediaStreamTest)
