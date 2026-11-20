@@ -4224,6 +4224,11 @@ type SceneGraph.VoiceActivityNode : GraphNode
 type SceneGraph.VoiceDetectorNode : GraphNode [abstract]
   property threshold: float
 type SceneGraph.VoiceNode : GraphNode [abstract]
+type SceneGraph.VoxelizeNode : GraphNode
+  constructor()
+  property minPoints: int
+  property point: VoxelPoint
+  property voxelSize: float
 type SceneGraph.WebSocketClientNode : GraphNode
   constructor()
   property url: string
@@ -4494,7 +4499,7 @@ enum PixelFormat: Unknown=0 R8=1 RG8=2 RGB8=3 RGBA8=4 BGR8=5 BGRA8=6 R16F=7 RGBA
 enum PlaybackState: Stopped=0 Playing=1 Paused=2 Ended=3
 enum PluginState: Discovered=0 Disabled=1 Unsupported=2 Incompatible=3 Unresolved=4 Failed=5 Loaded=6 Active=7
 enum PointCloudEncoding: Raw=0 PointCloud2=1 Pcd=2
-enum PointShape: Square=0 Round=1
+enum PointShape: Square=0 Round=1 Cube=2
 enum PointSizeUnit: Pixels=0 Metres=1
 enum ProjectionType: Perspective=0 Orthographic=1
 enum ProjectorBlendMode: Normal=0 Additive=1 Multiply=2
@@ -4546,6 +4551,7 @@ enum TypeKind: Primitive=0 Class=1 Enum=2 Container=3
 enum UndistortFit: SameLens=0 Inside=1 Whole=2
 enum VisionFormat: PNG=0 JPEG=1
 enum VoiceActivityMode: Voice=0 Hold=1
+enum VoxelPoint: Centroid=0 Centre=1
 enum WarpMode: Keystone=0 Warp=1
 enum WarpScanFit: CameraView=0 ModelUv=1
 enum WorkflowState: NotReady=0 Ready=1 Done=2
@@ -5529,6 +5535,10 @@ node VoiceActivityNode
   output speaking: bool
   output started: exec
   output utterance: audio
+node VoxelizeNode
+  input pointCloud: pointCloud
+  output count: number
+  output pointCloud: pointCloud
 node WebSocketClientNode
   input data: string
   input trigger: exec

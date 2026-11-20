@@ -34,12 +34,16 @@ static_assert(sizeof(PointCloudUniform) == 128);
 
 struct PhPointCloudDraw3d::Impl {
   std::unique_ptr<PhGpuShader> gpuShader;
-  // One per sample count of the pass drawn in (indexed by PhGpuSampleCount),
-  // for one-pixel points and for squares.
-  std::shared_ptr<PhGpuPipeline> pipelines[4][2];
+  // How one point is drawn: a vertex of a point list, the four of a square's
+  // strip, or the 36 of a cube's triangles.
+  enum Form { Points, Squares, Cubes };
 
-  PhGpuPipeline *ensurePipeline(PhGpuSampleCount sampleCount, bool squares) {
-    auto &slot = pipelines[static_cast<size_t>(sampleCount)][squares ? 1 : 0];
+  // One per sample count of the pass drawn in (indexed by PhGpuSampleCount)
+  // and form.
+  std::shared_ptr<PhGpuPipeline> pipelines[4][3];
+
+  PhGpuPipeline *ensurePipeline(PhGpuSampleCount sampleCount, Form form) {
+    auto &slot = pipelines[static_cast<size_t>(sampleCount)][form];
     if (slot)
       return slot.get();
 
@@ -66,10 +70,10 @@ struct PhPointCloudDraw3d::Impl {
     using GpuPoint = PhPointCloudResource::GpuPoint;
     PhGpuGraphicsPipelineDesc desc;
     desc.shader = gpuShader.get();
-    // A point per instance either way: one vertex of a point list, or the four
-    // of a square's strip (see point_cloud.vert.hlsl).
-    desc.topology = squares ? PhGpuPrimitiveTopology::TriangleStrip
-                            : PhGpuPrimitiveTopology::PointList;
+    // A point per instance whatever its form (see point_cloud.vert.hlsl).
+    desc.topology = form == Cubes     ? PhGpuPrimitiveTopology::TriangleList
+                    : form == Squares ? PhGpuPrimitiveTopology::TriangleStrip
+                                      : PhGpuPrimitiveTopology::PointList;
     desc.vertexBindings.push_back(
         {0, sizeof(GpuPoint), PhGpuVertexInputRate::Instance});
     desc.vertexAttributes.push_back(
@@ -116,11 +120,15 @@ void PhPointCloudDraw3d::draw(const PhRender3dContext &context,
     return;
   // Squares need the viewport to size them in pixels; without one, or at a
   // pixel, a point is a point. A size in metres is pixels only per point.
+  const bool cubes = style.shape == PhPointShape::Cube;
   const bool metres = style.sizeUnit == PhPointSizeUnit::Metres;
-  const bool squares = (metres || style.pointSize > 1.0f) &&
+  const bool squares = !cubes && (metres || style.pointSize > 1.0f) &&
                        context.viewportWidth > 0.0f &&
                        context.viewportHeight > 0.0f;
-  PhGpuPipeline *pipeline = _impl->ensurePipeline(context.sampleCount, squares);
+  const Impl::Form form = cubes     ? Impl::Cubes
+                          : squares ? Impl::Squares
+                                    : Impl::Points;
+  PhGpuPipeline *pipeline = _impl->ensurePipeline(context.sampleCount, form);
   if (!pipeline)
     return;
 
@@ -139,8 +147,10 @@ void PhPointCloudDraw3d::draw(const PhRender3dContext &context,
     uniform.heightRange[2] = 2.0f / context.viewportWidth;
     uniform.heightRange[3] = 2.0f / context.viewportHeight;
   }
-  uniform.pointSize = squares ? style.pointSize : 1.0f;
-  uniform.shape[0] = style.shape == PhPointShape::Round ? 1.0f : 0.0f;
+  uniform.pointSize = squares || cubes ? style.pointSize : 1.0f;
+  uniform.shape[0] = cubes                                ? 2.0f
+                     : style.shape == PhPointShape::Round ? 1.0f
+                                                          : 0.0f;
   uniform.shape[1] = metres ? 1.0f : 0.0f;
   // A metre across the screen at w = 1 is the length of the clip-space x row:
   // the model's scale and the projection's together.
@@ -162,7 +172,7 @@ void PhPointCloudDraw3d::draw(const PhRender3dContext &context,
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&uniform),
                      sizeof(uniform)));
   cb.bindVertexBuffer(0, *taken.buffer, 0);
-  cb.draw(squares ? 4 : 1, taken.count);
+  cb.draw(cubes ? 36 : squares ? 4 : 1, taken.count);
 }
 
 void PhPointCloudDraw3d::release() {
@@ -176,7 +186,8 @@ PH_REGISTRATION {
   PhEnum<PhPointShape>("PointShape")
       .module("Scene3d")
       .value("Square", PhPointShape::Square)
-      .value("Round", PhPointShape::Round);
+      .value("Round", PhPointShape::Round)
+      .value("Cube", PhPointShape::Cube);
   PhEnum<PhPointSizeUnit>("PointSizeUnit")
       .module("Scene3d")
       .value("Pixels", PhPointSizeUnit::Pixels)

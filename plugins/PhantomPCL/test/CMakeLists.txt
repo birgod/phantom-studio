@@ -1,7 +1,6 @@
 add_executable(PhantomPCLTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomPCLTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPclPointCloud.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPclVoxelDownsampleNode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPclSegmentation.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPclAsyncNode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPclRegionGrowingNode.cpp

@@ -16,7 +16,9 @@ enum class PhPointCloudColorMode : uint8_t {
   Height,
 };
 
-enum class PhPointShape : uint8_t { Square, Round };
+// A cube is pointSize metres a side whatever the size unit: points that are
+// voxel centres drawn as the voxels.
+enum class PhPointShape : uint8_t { Square, Round, Cube };
 
 // What a point's size is in: pixels on the screen (the same at any distance),
 // or metres in the scene (a surface of points stays closed as you come near).

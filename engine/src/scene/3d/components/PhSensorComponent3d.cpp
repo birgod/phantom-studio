@@ -454,6 +454,9 @@ PH_REGISTRATION {
             "points closed as you come near.")
       .property("pointShape", &PhSensorComponent3d::getPointShape,
                 &PhSensorComponent3d::setPointShape)
+      .meta(PhMeta::Description,
+            "Square, round, or a cube point size metres a side whatever the "
+            "size unit: voxel centres drawn as the voxels.")
       .property("eyeDome", &PhSensorComponent3d::getEyeDome,
                 &PhSensorComponent3d::setEyeDome)
       .meta(PhMeta::Min, 0.0f)

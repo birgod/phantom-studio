@@ -263,6 +263,9 @@ PH_REGISTRATION {
             "points closed as you come near.")
       .property("pointShape", &PhPointCloudRendererComponent3d::getPointShape,
                 &PhPointCloudRendererComponent3d::setPointShape)
+      .meta(PhMeta::Description,
+            "Square, round, or a cube point size metres a side whatever the "
+            "size unit: voxel centres drawn as the voxels.")
       .property("eyeDome", &PhPointCloudRendererComponent3d::getEyeDome,
                 &PhPointCloudRendererComponent3d::setEyeDome)
       .meta(PhMeta::Min, 0.0f)

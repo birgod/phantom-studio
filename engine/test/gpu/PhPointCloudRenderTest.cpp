@@ -164,3 +164,30 @@ TEST_F(PhPointCloudRender, EyeDomeLightingDarkensTheFarSideOfAnEdge) {
   EXPECT_NEAR(brightness(*shaded, cx - 30, cy), brightness(*plain, cx - 30, cy),
               8);
 }
+
+// A voxel drawn as a cube, seen from above and in front: its top is lit more
+// than its front, so a grid of them reads as solid.
+TEST_F(PhPointCloudRender, ACubeIsLitFromAbove) {
+  PhScene3d scene;
+  auto &cloud = addCloud(scene, {{PhVector3f(0, 0, 0), PhColor::White, 0}});
+  cloud.setPointShape(PhPointShape::Cube);
+  cloud.setPointSize(0.5f);
+
+  PhSceneCaptureRequest request;
+  request.position = PhVector3f(0.0f, 1.5f, -1.5f);
+  request.target = PhVector3f(0.0f, 0.0f, 0.0f);
+  request.fieldOfView = kFieldOfView;
+  request.size = kSize;
+  auto result = PhSceneCapture::capture(scene, request, {});
+  ASSERT_TRUE(result.image) << result.error;
+  const PhImage &image = *result.image;
+  if (const char *dir = std::getenv("PH_POINT_SNAPSHOT_DIR"))
+    image.save((std::filesystem::path(dir) / "cube.png").string().c_str());
+
+  const int cx = image.width() / 2, cy = image.height() / 2;
+  const int top = brightness(image, cx, cy - 12);
+  const int front = brightness(image, cx, cy + 12);
+  EXPECT_GT(front, 64) << "the front face is drawn";
+  EXPECT_GT(top, front + 20);
+  EXPECT_LT(brightness(image, cx + 70, cy), 32) << "nothing beside it";
+}

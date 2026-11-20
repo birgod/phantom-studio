@@ -1,5 +1,6 @@
 #include "PhPclRegistration.hpp"
 
+#include <core/PhVoxelGrid.hpp>
 #include "PhPclPointCloud.hpp"
 
 #include <algorithm>
@@ -18,8 +19,8 @@ using Xyz = pcl::PointCloud<pcl::PointXYZ>;
 using WithNormals = pcl::PointCloud<pcl::PointNormal>;
 
 Xyz::Ptr positionsOf(const PhPointCloud &cloud, float leafSize) {
-  const PhPointCloud thinned = voxelDownsample(cloud, leafSize);
-  const auto coloured = toPcl(thinned);
+  const auto coloured =
+      toPcl(leafSize > 0.0f ? phVoxelDownsample(cloud, leafSize) : cloud);
   auto out = std::make_shared<Xyz>();
   out->reserve(coloured->size());
   for (const auto &p : *coloured)

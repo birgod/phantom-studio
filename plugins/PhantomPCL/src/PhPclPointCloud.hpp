@@ -18,9 +18,4 @@ namespace PhPcl {
 pcl::PointCloud<pcl::PointXYZRGB>::Ptr toPcl(const PhPointCloud &cloud);
 PhPointCloud fromPcl(const pcl::PointCloud<pcl::PointXYZRGB> &cloud);
 
-// One point per occupied cube of side `leafSize` metres, at the centroid of
-// the points in it, with their mean colour. What a depth camera's 400k points
-// need before anything per-point runs on them.
-PhPointCloud voxelDownsample(const PhPointCloud &cloud, float leafSize);
-
 } // namespace PhPcl
