@@ -1,14 +1,22 @@
-#include "PhRtabmapSlam.hpp"
-
 #include <core/PhImage.hpp>
 #include <cv/PhSlamMap.hpp>
+#include <device/depthcamera/PhDepthCamera.hpp>
+#include <device/sensor/PhSensorRecording.hpp>
+#include "PhRtabmapSlam.hpp"
 
-#include <gtest/gtest.h>
-
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <format>
 #include <filesystem>
 #include <numbers>
+#include <thread>
+
+#include <gtest/gtest.h>
 
 // RTAB-Map driven the way the SLAM asset drives it, on a camera moving round a
 // box room whose walls are a chequer of grey levels: what it says of where
@@ -100,6 +108,35 @@ float offTheRoom(const PhVector3f &p) {
                    std::abs(p.y() - kCeiling)});
 }
 
+// What the SLAM asset does with a result: a keyframe handed over goes in at
+// once; when the graph changes, the keyframes not yet seen are fetched and
+// every pose is taken again.
+void follow(PhSlamSession &session, const PhSlamResult &result,
+            const PhSlamFrame &frame, PhSlamMap &map, uint64_t &graph) {
+  if (result.keyframe)
+    map.addKeyframe(*result.keyframe, frame, result.pose);
+  if (result.graphVersion == graph)
+    return;
+  graph = result.graphVersion;
+  const auto keyframes = session.keyframes();
+  for (const PhSlamKeyframe &keyframe : keyframes) {
+    PhSlamFrame seen;
+    if (!map.hasKeyframe(keyframe.id) &&
+        session.keyframeFrame(keyframe.id, seen))
+      map.addKeyframe(keyframe.id, seen, keyframe.pose);
+  }
+  map.updatePoses(keyframes);
+}
+
+// The mapping runs on a thread of its own: what the last frames made is
+// fetched once it has caught up.
+void catchUp(PhSlamSession &session, PhSlamMap &map, uint64_t &graph) {
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  PhSlamResult result;
+  result.graphVersion = graph + 1;
+  follow(session, result, PhSlamFrame{}, map, graph);
+}
+
 } // namespace
 
 TEST(PhantomRTABMap, FollowsTheCameraRoundTheRoomInSceneAxes) {
@@ -107,8 +144,11 @@ TEST(PhantomRTABMap, FollowsTheCameraRoundTheRoomInSceneAxes) {
   std::string error;
   PhSlamSettings settings;
   settings.maxDepth = 6.0f;
+  // Two seconds of frames: a keyframe every second would be two.
+  settings.options["Rtabmap/DetectionRate"] = "5";
   auto session = provider.createSession(settings, error);
   ASSERT_TRUE(session) << error;
+  uint64_t graph = 0;
 
   // A metre on and a little up, turning 20 degrees, at 30 frames a second.
   // RTAB-Map's map starts where the camera started: truth is relative to that.
@@ -127,8 +167,7 @@ TEST(PhantomRTABMap, FollowsTheCameraRoundTheRoomInSceneAxes) {
         error))
         << error;
     lost += !result.tracking;
-    if (result.keyframe)
-      map.addKeyframe(*result.keyframe, frameAt(truth, 0), result.pose);
+    follow(*session, result, PhSlamFrame{}, map, graph);
     last = start.inverse() * truth;
     if (i == kFrames - 1) {
       // Where it says the camera is against where it is, from the start.
@@ -166,8 +205,10 @@ TEST(PhantomRTABMap, SavesAMapThatOpensAgainWithItsKeyframes) {
   PhRtabmapSlamProvider provider;
   std::string error;
   std::vector<int64_t> made;
+  PhSlamSettings settings;
+  settings.options["Rtabmap/DetectionRate"] = "5";
   {
-    auto session = provider.createSession({}, error);
+    auto session = provider.createSession(settings, error);
     ASSERT_TRUE(session) << error;
     for (int i = 0; i < 40; ++i) {
       PhSlamResult result;
@@ -176,14 +217,14 @@ TEST(PhantomRTABMap, SavesAMapThatOpensAgainWithItsKeyframes) {
                   int64_t{1'000'000'000} + i * 33'333'333LL),
           result, error))
           << error;
-      if (result.keyframe)
-        made.push_back(*result.keyframe);
     }
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    for (const PhSlamKeyframe &keyframe : session->keyframes())
+      made.push_back(keyframe.id);
     ASSERT_FALSE(made.empty());
     ASSERT_TRUE(session->save(file.string(), error)) << error;
   }
 
-  PhSlamSettings settings;
   settings.mapFile = file.string();
   settings.localizeOnly = true;
   auto session = provider.createSession(settings, error);
@@ -207,4 +248,228 @@ TEST(PhantomRTABMap, SaysItNeedsColour) {
   PhSlamResult result;
   EXPECT_FALSE(session->process(frame, result, error));
   EXPECT_NE(error.find("colour"), std::string::npos);
+}
+
+// ── A recorded walk ─────────────────────────────────────────────────────────
+// PHANTOM_SLAM_TAKE=<a Sensor Recorder's .mcap of a depth camera> runs RTAB-Map
+// over it as the SLAM asset would, and says how it went. Set
+// PHANTOM_SLAM_IMU=0 to leave the IMU out, PHANTOM_SLAM_CLOCK=host to put the
+// frames on the host's arrival times instead of the device's, and
+// PHANTOM_SLAM_OUT=<folder> for the map seen from above and from the side.
+
+namespace {
+
+// The map's points, from above (x, z) or from the side (x, y), on a picture
+// `size` wide, with the path in red.
+void drawMap(const PhPointCloud &points, const std::vector<PhVector3f> &path,
+             bool above, const std::filesystem::path &file) {
+  PhAABB box = points.getBounds();
+  for (const PhVector3f &p : path)
+    box.expand(p);
+  if (!box.isValid())
+    return;
+  const int vertical = above ? 2 : 1;
+  const float spanX = box.max.x() - box.min.x();
+  const float spanV = box.max[vertical] - box.min[vertical];
+  const float scale = 800.0f / std::max({spanX, spanV, 0.01f});
+  const int w = static_cast<int>(spanX * scale) + 9;
+  const int h = static_cast<int>(spanV * scale) + 9;
+  PhImage image(w, h, PhPixelFormat::RGB8);
+  image.fill(20, 20, 24);
+  // Seen from above, a floor plan: only what is within 40 cm of the height
+  // the camera was carried at, so walls are lines and a wall mapped twice
+  // shows as two. From the side, the nearest to the viewer (smallest z).
+  float carried = 0.0f;
+  for (const PhVector3f &p : path)
+    carried += p.y() / static_cast<float>(path.size());
+  std::vector<float> depth(static_cast<size_t>(w) * h, -1e9f);
+  auto put = [&](const PhVector3f &p, const uint8_t rgb[3], bool force) {
+    const int x = static_cast<int>((p.x() - box.min.x()) * scale) + 4;
+    const int y =
+        h - 1 -
+        (static_cast<int>((p[vertical] - box.min[vertical]) * scale) + 4);
+    if (x < 0 || y < 0 || x >= w || y >= h)
+      return;
+    const float d = above ? p.y() : -p.z();
+    float &held = depth[static_cast<size_t>(y) * w + x];
+    if (!force && d <= held)
+      return;
+    held = d;
+    std::memcpy(image.data() + (static_cast<size_t>(y) * w + x) * 3, rgb, 3);
+  };
+  for (uint32_t i = 0; i < points.getPointCount(); ++i) {
+    PhVector3f p;
+    PhColor c;
+    points.readPosition(i, p);
+    if (above && std::abs(p.y() - carried) > 0.4f)
+      continue;
+    points.readColor(i, c);
+    const uint8_t rgb[3] = {PhColor::floatToByte(c.r),
+                            PhColor::floatToByte(c.g),
+                            PhColor::floatToByte(c.b)};
+    put(p, rgb, false);
+  }
+  const uint8_t red[3] = {255, 40, 40};
+  for (const PhVector3f &p : path)
+    put(p, red, true);
+  image.save(file.string().c_str());
+}
+
+} // namespace
+
+TEST(PhantomRTABMapTake, RunsOverARecordedWalk) {
+  const char *take = std::getenv("PHANTOM_SLAM_TAKE");
+  if (!take)
+    GTEST_SKIP() << "PHANTOM_SLAM_TAKE is not set";
+  const char *imuSetting = std::getenv("PHANTOM_SLAM_IMU");
+  const bool useImu = !imuSetting || std::string(imuSetting) != "0";
+  const char *clockSetting = std::getenv("PHANTOM_SLAM_CLOCK");
+  const bool deviceClock = !clockSetting || std::string(clockSetting) != "host";
+
+  PhSensorRecordingReader reader;
+  std::string error;
+  ASSERT_TRUE(reader.open(take, error)) << error;
+  int depthAt = -1, imuAt = -1;
+  for (size_t i = 0; i < reader.sensors().size(); ++i) {
+    if (reader.sensors()[i].kind == PhDepthFrame::kKind)
+      depthAt = static_cast<int>(i);
+    if (reader.sensors()[i].kind == PhImuFrame::kKind)
+      imuAt = static_cast<int>(i);
+  }
+  ASSERT_GE(depthAt, 0) << "no depth in the take";
+  const PhMatrix4f imuToOptical =
+      imuAt >= 0 ? PhMatrix4f(reader.sensors()[depthAt].toDevice.inverse() *
+                              reader.sensors()[imuAt].toDevice)
+                 : PhMatrix4f::Identity();
+
+  PhRtabmapSlamProvider provider;
+  PhSlamSettings settings;
+  settings.maxDepth = 4.0f;
+  // "Name=value;Name=value"
+  if (const char *options = std::getenv("PHANTOM_SLAM_OPTIONS")) {
+    std::string text = options;
+    for (size_t at = 0; at < text.size();) {
+      const size_t end = std::min(text.find(';', at), text.size());
+      const std::string item = text.substr(at, end - at);
+      const size_t equals = item.find('=');
+      if (equals != std::string::npos)
+        settings.options[item.substr(0, equals)] = item.substr(equals + 1);
+      at = end + 1;
+    }
+  }
+  const char *realtimeSetting = std::getenv("PHANTOM_SLAM_REALTIME");
+  const bool realtime = realtimeSetting && std::string(realtimeSetting) == "1";
+  auto session = provider.createSession(settings, error);
+  ASSERT_TRUE(session) << error;
+  PhSlamMap map({.resolution = 0.03f, .maxDepth = 4.0f});
+  uint64_t graph = 0;
+  // As live: a frame that comes while the one before is still being worked
+  // on is never seen.
+  int64_t busyUntilNs = 0;
+  int skipped = 0;
+
+  PhDepthSensor depthPlayed("Depth");
+  PhImuSensor imuPlayed("IMU", 512);
+  std::vector<PhImuFrame> pending;
+  int frames = 0, lost = 0, loops = 0;
+  int64_t firstNs = 0, lastNs = 0, lastImuNs = 0;
+  double processSeconds = 0;
+  int64_t worstImuGapNs = 0;
+  std::vector<PhVector3f> route;
+  ASSERT_TRUE(reader.read(0, [&](size_t which, int64_t hostNs, uint64_t,
+                                 std::span<const std::byte> data) {
+    if (static_cast<int>(which) == imuAt) {
+      phSensorRecordingCodec(PhImuFrame::kKind)->play(imuPlayed, data, 0);
+      PhImuFrame sample = *imuPlayed.latest();
+      sample.stamp.hostTimeNs =
+          deviceClock ? sample.stamp.deviceTimeNs : hostNs;
+      if (lastImuNs)
+        worstImuGapNs =
+            std::max(worstImuGapNs, sample.stamp.hostTimeNs - lastImuNs);
+      lastImuNs = sample.stamp.hostTimeNs;
+      if (useImu)
+        pending.push_back(sample);
+      return true;
+    }
+    if (static_cast<int>(which) != depthAt)
+      return true;
+    phSensorRecordingCodec(PhDepthFrame::kKind)->play(depthPlayed, data, 0);
+    const auto sample = depthPlayed.latest();
+    PhSlamFrame frame;
+    frame.timeNs = deviceClock ? sample->stamp.deviceTimeNs : hostNs;
+    // PHANTOM_SLAM_DUMP_AT="9.5,41.5": the pictures at those seconds, and how
+    // fast the camera was turning then.
+    if (const char *at = std::getenv("PHANTOM_SLAM_DUMP_AT");
+        at && std::getenv("PHANTOM_SLAM_OUT")) {
+      const double seconds = firstNs ? (frame.timeNs - firstNs) * 1e-9 : 0.0;
+      std::string list = at;
+      for (size_t from = 0; from < list.size();) {
+        const size_t end = std::min(list.find(',', from), list.size());
+        const double wanted = std::stod(list.substr(from, end - from));
+        if (std::abs(seconds - wanted) < 0.017) {
+          const std::filesystem::path folder(std::getenv("PHANTOM_SLAM_OUT"));
+          std::filesystem::create_directories(folder);
+          const std::string stem = std::format("{:.1f}", wanted);
+          sample->color->save((folder / (stem + "_color.png")).string().c_str());
+          PhDepthOps::colorizeDepth(*sample->depth, 0.3f, 4.0f)
+              ->save((folder / (stem + "_depth.png")).string().c_str());
+          const PhVector3f gyro = imuPlayed.latest() ? imuPlayed.latest()->gyro
+                                                     : PhVector3f::Zero();
+          std::printf("at %.1f s: turning %.0f deg/s\n", seconds,
+                      gyro.norm() * 57.3f);
+        }
+        from = end + 1;
+      }
+    }
+    frame.depth = sample->depth;
+    frame.color = sample->color;
+    frame.intrinsics = sample->intrinsics;
+    if (realtime && frame.timeNs < busyUntilNs) {
+      ++skipped;
+      return true;
+    }
+    frame.imu = std::move(pending);
+    pending.clear();
+    frame.imuToOptical = imuToOptical;
+    if (!firstNs)
+      firstNs = frame.timeNs;
+    lastNs = frame.timeNs;
+    PhSlamResult result;
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_TRUE(session->process(frame, result, error)) << error;
+    const double took =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+            .count();
+    processSeconds += took;
+    busyUntilNs = frame.timeNs + static_cast<int64_t>(took * 1e9);
+    ++frames;
+    lost += !result.tracking;
+    loops += result.note == "loop closed";
+    follow(*session, result, frame, map, graph);
+    route.emplace_back(result.pose(0, 3), result.pose(1, 3), result.pose(2, 3));
+    return true;
+  }));
+  catchUp(*session, map, graph);
+
+  float travelled = 0;
+  for (size_t i = 1; i < route.size(); ++i)
+    travelled += (route[i] - route[i - 1]).norm();
+  std::printf("take: %.1f s, %d frames (%.0f ms each), IMU %s on the %s "
+              "clock (worst gap %.1f ms)\n"
+              "lost %d frames, %zu keyframes, %d loop closures, %d frames "
+              "skipped as live\n"
+              "travelled %.2f m, ended %.2f m from the start\n",
+              (lastNs - firstNs) * 1e-9, frames,
+              frames ? processSeconds * 1000.0 / frames : 0.0,
+              useImu ? "used" : "left out", deviceClock ? "device" : "host",
+              worstImuGapNs * 1e-6, lost, map.keyframeCount(), loops, skipped,
+              travelled, route.empty() ? 0.0f : route.back().norm());
+  if (const char *out = std::getenv("PHANTOM_SLAM_OUT")) {
+    const std::filesystem::path folder(out);
+    std::filesystem::create_directories(folder);
+    const PhPointCloud points = map.points();
+    drawMap(points, map.path(), true, folder / "above.png");
+    drawMap(points, map.path(), false, folder / "side.png");
+  }
+  EXPECT_GT(frames, 0);
 }

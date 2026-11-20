@@ -164,14 +164,33 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
     seen = count;
 
     PhSlamFrame frame;
-    frame.timeNs = sample->stamp.hostTimeNs;
     frame.depth = sample->depth;
     frame.color = sample->color;
     frame.intrinsics = sample->intrinsics;
+    std::vector<PhImuFrame> readings;
     if (imu) {
       for (const auto &reading : imu->since(imuSeen))
-        frame.imu.push_back(*reading);
+        readings.push_back(*reading);
       imuSeen = imu->frameCount();
+    }
+    // One clock for the frame and its IMU. A camera reaches the host tens of
+    // milliseconds after its IMU does, so on arrival times the IMU's turn is
+    // matched to the wrong picture; the device's own clock, which both carry,
+    // has them where they were measured.
+    // Only the camera's own IMU shares its clock.
+    const bool deviceClock =
+        !imuSource.get() && sample->stamp.deviceTimeNs != 0 &&
+        std::ranges::all_of(readings, [](const PhImuFrame &reading) {
+          return reading.stamp.deviceTimeNs != 0;
+        });
+    frame.timeNs =
+        deviceClock ? sample->stamp.deviceTimeNs : sample->stamp.hostTimeNs;
+    for (PhImuFrame &reading : readings) {
+      if (deviceClock)
+        reading.stamp.hostTimeNs = reading.stamp.deviceTimeNs;
+      frame.imu.push_back(reading);
+    }
+    if (imu) {
       // Both poses are on their device; a separate IMU is taken as sitting
       // where the camera does.
       if (!imuSource.get())

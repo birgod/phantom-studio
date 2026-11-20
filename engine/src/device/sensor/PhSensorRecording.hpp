@@ -209,7 +209,12 @@ public:
       PhRecordedSample sample;
       sample.timeNs = frame->stamp.hostTimeNs + epochOffsetNs;
       sample.sequence = frame->stamp.sequence;
-      sample.data = encode(*frame, PhRosHeader{sample.timeNs, frameId});
+      // The header says when it was measured, as ROS's does: the device's
+      // clock when it has one (the clock its sensors share), else when it
+      // reached the host. The message's own time is always the host's.
+      const int64_t measured =
+          frame->stamp.deviceTimeNs ? frame->stamp.deviceTimeNs : sample.timeNs;
+      sample.data = encode(*frame, PhRosHeader{measured, frameId});
       out.push_back(std::move(sample));
     }
     return lost;

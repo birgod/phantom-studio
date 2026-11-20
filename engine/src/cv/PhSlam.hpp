@@ -8,6 +8,7 @@
 #include "reflection/PhApi.hpp"
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -30,14 +31,18 @@
 
 // What a camera saw at one instant, as a SLAM step takes it.
 struct PhSlamFrame {
-  int64_t timeNs = 0; // PhFrameStamp::now()'s clock
+  // When it was seen: on the device's clock when it has one, else
+  // PhFrameStamp::now()'s. The IMU's samples are on the same.
+  int64_t timeNs = 0;
   // R32F, metres along the optical axis; 0 = no reading.
   std::shared_ptr<const PhImage> depth;
   // RGB8 on the depth's pixel grid; null when there is none (a provider that
   // needs it says so).
   std::shared_ptr<const PhImage> color;
   PhCameraIntrinsics intrinsics;
-  // The IMU's samples since the frame before, in its own frame, and where
+  // The IMU's samples since the frame before, their stamp.hostTimeNs on
+  // timeNs's clock (the caller puts them on one: a device's own clock when
+  // the camera and its IMU share one), in the IMU's own frame, and where
   // the IMU sits: its frame to the camera's optical frame. Optical, not scene
   // axes: a mirror would flip what a gyro measures (an axial vector) the
   // other way from a position. Empty without one.
@@ -83,6 +88,10 @@ struct PhSlamSettings {
   // Readings further than this are left out, in metres; 0 is the provider's
   // own choice.
   float maxDepth = 0.0f;
+  // The provider's own settings, by its names (RTAB-Map's
+  // "Odom/ImageDecimation"): what only one way has. A name it does not know
+  // is its to refuse.
+  std::map<std::string, std::string> options;
 };
 
 // A running SLAM. Fed from one thread at a time.

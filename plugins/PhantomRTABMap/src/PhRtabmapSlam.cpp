@@ -4,11 +4,18 @@
 #include <core/PhLog.hpp>
 #include <os/PhFilePath.hpp>
 
+#include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <format>
+#include <map>
+#include <mutex>
+#include <optional>
 #include <random>
 #include <set>
+#include <thread>
 
 #include <opencv2/imgproc.hpp>
 #include <rtabmap/core/CameraModel.h>
@@ -58,6 +65,39 @@ cv::Mat depthMat(const PhImage &depth) {
       .clone();
 }
 
+// Depth only where there is colour too. Colour registered to a depth camera's
+// grid is black where the colour camera, whose view is narrower, saw nothing:
+// a frame round the picture. Its inner edge would be the strongest corners
+// in the picture, and they stay put on the screen however the camera turns,
+// so the odometry matched them and was dragged off. RTAB-Map takes features
+// only where there is depth (Vis/DepthAsMask), so there is none there, nor a
+// few pixels in from it; the map gets no black points from it either.
+std::shared_ptr<PhImage> depthWhereColored(const PhImage &depth,
+                                           const PhImage &color) {
+  const int w = depth.width(), h = depth.height();
+  if (color.width() != w || color.height() != h)
+    return nullptr;
+  const int channels = color.format() == PhPixelFormat::RGBA8  ? 4
+                       : color.format() == PhPixelFormat::RGB8 ? 3
+                                                               : 0;
+  if (!channels)
+    return nullptr;
+  cv::Mat blank(h, w, CV_8UC1);
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x) {
+      const uint8_t *p =
+          color.data() + (static_cast<size_t>(y) * w + x) * channels;
+      blank.at<uint8_t>(y, x) = p[0] == 0 && p[1] == 0 && p[2] == 0 ? 255 : 0;
+    }
+  cv::dilate(blank, blank, cv::Mat(), cv::Point(-1, -1), 4);
+  auto out = std::make_shared<PhImage>(w, h, PhPixelFormat::R32F);
+  const auto *in = reinterpret_cast<const float *>(depth.data());
+  auto *kept = reinterpret_cast<float *>(out->data());
+  for (int i = 0; i < w * h; ++i)
+    kept[i] = blank.data[i] ? 0.0f : in[i];
+  return out;
+}
+
 // RTAB-Map takes colour as BGR.
 cv::Mat bgrMat(const PhImage &color) {
   const int w = color.width(), h = color.height();
@@ -105,8 +145,8 @@ std::shared_ptr<PhImage> colorImage(const cv::Mat &bgr) {
   cv::cvtColor(bgr, rgb, cv::COLOR_BGR2RGB);
   auto out = std::make_shared<PhImage>(rgb.cols, rgb.rows, PhPixelFormat::RGB8);
   for (int y = 0; y < rgb.rows; ++y)
-    std::memcpy(out->data() + static_cast<size_t>(y) * rgb.cols * 3,
-                rgb.ptr(y), static_cast<size_t>(rgb.cols) * 3);
+    std::memcpy(out->data() + static_cast<size_t>(y) * rgb.cols * 3, rgb.ptr(y),
+                static_cast<size_t>(rgb.cols) * 3);
   return out;
 }
 
@@ -159,22 +199,38 @@ public:
       _parameters[Parameters::kVisMaxDepth()] =
           std::to_string(settings.maxDepth);
 
+    for (const auto &[name, value] : settings.options) {
+      if (!Parameters::getDefaultParameters().contains(name)) {
+        _error = "RTAB-Map has no setting called " + name + ".";
+        return;
+      }
+      _parameters[name] = value;
+    }
     _database = workingDatabase();
     if (!settings.mapFile.empty()) {
       std::error_code ec;
       std::filesystem::copy_file(settings.mapFile, _database, ec);
       if (ec)
-        _error = "Cannot read the map " + settings.mapFile + ": " +
-                 ec.message();
+        _error =
+            "Cannot read the map " + settings.mapFile + ": " + ec.message();
       _loaded = !ec;
     }
     _odometry.reset(rtabmap::Odometry::create(_parameters));
     _imuFilter.reset(
         rtabmap::IMUFilter::create(rtabmap::IMUFilter::kMadgwick, _parameters));
+    Parameters::parse(_parameters, Parameters::kRtabmapDetectionRate(), _rate);
     _rtabmap.init(_parameters, _database.string());
+    // The keyframes of a map that was loaded are there to be fetched.
+    if (_loaded)
+      _graph = 1;
+    _mapper = std::jthread([this](std::stop_token stop) { mapLoop(stop); });
   }
 
   ~RtabmapSession() override {
+    _mapper.request_stop();
+    _wake.notify_all();
+    if (_mapper.joinable())
+      _mapper.join();
     _rtabmap.close(false);
     std::error_code ec;
     std::filesystem::remove(_database, ec);
@@ -182,6 +238,12 @@ public:
 
   const std::string &error() const { return _error; }
 
+  // Odometry, here, every frame: the pose comes back at once. The map --
+  // keyframes, loop closures, the correction they make -- is RTAB-Map's
+  // graph, updated on a thread of its own at Rtabmap/DetectionRate from the
+  // newest frame, as RTAB-Map's own mapping thread does. Updating it on every
+  // frame took several times a frame's time, and live the frames in between
+  // were lost: the odometry then had to match pictures far apart.
   bool process(const PhSlamFrame &frame, PhSlamResult &result,
                std::string &error) override {
     if (!frame.depth || !frame.color) {
@@ -191,62 +253,75 @@ public:
     }
     const double stamp = static_cast<double>(frame.timeNs) * 1e-9;
     feedImu(frame);
+    PhSlamFrame seen = frame;
+    if (auto masked = depthWhereColored(*frame.depth, *frame.color))
+      seen.depth = masked;
 
     const PhCameraIntrinsics &k = frame.intrinsics;
     rtabmap::CameraModel model(
         k.fx, k.fy, k.cx, k.cy, rtabmap::CameraModel::opticalRotation(), 0.0,
         cv::Size(frame.depth->width(), frame.depth->height()));
-    rtabmap::SensorData data(bgrMat(*frame.color), depthMat(*frame.depth),
-                             model, _nextId++, stamp);
+    rtabmap::SensorData data(bgrMat(*seen.color), depthMat(*seen.depth), model,
+                             _nextId++, stamp);
 
     rtabmap::OdometryInfo info;
     const Transform odometry = _odometry->process(data, &info);
-    result.tracking = !odometry.isNull();
-    result.pose = _lastPose;
-    if (odometry.isNull()) {
-      result.graphVersion = _graph;
-      result.note = "odometry lost";
-      return true;
+    if (const char *trace =
+            std::getenv("PHANTOM_RTABMAP_TRACE")) { // DEBUG-TRACE
+      static FILE *out = std::fopen(trace, "w");
+      std::fprintf(out,
+                   "%.3f feat %d match %d inl %d ratio %.2f lost %d dist %.3f "
+                   "rollErr %.3f pitchErr %.3f\n",
+                   stamp, info.features, info.reg.matches, info.reg.inliers,
+                   info.reg.inliersRatio, info.lost,
+                   odometry.isNull() ? 0.0f : odometry.getNorm(),
+                   info.gravityRollError, info.gravityPitchError);
+      std::fflush(out);
     }
 
-    const bool added = _rtabmap.process(data, odometry, info.reg.covariance);
-    const rtabmap::Statistics &stats = _rtabmap.getStatistics();
-    if (_loaded) {
-      // The keyframes of the map that was loaded are there to be fetched.
-      _loaded = false;
-      ++_graph;
+    std::lock_guard lock(_stateMutex);
+    // Lost is what the odometry says: after a failure it starts again from
+    // its last pose and hands that back, so the pose alone is not null.
+    result.tracking = !odometry.isNull() && !info.lost;
+    if (!odometry.isNull()) {
+      _lastPose = toScene(_mapCorrection * odometry);
+      const bool due = _rate <= 0.0f || stamp - _lastMapped >= 1.0 / _rate;
+      if (due && !_job) {
+        _job = Job{data, odometry, info.reg.covariance, seen};
+        _lastMapped = stamp;
+        _wake.notify_one();
+      }
     }
-    if (stats.loopClosureId() > 0 || stats.proximityDetectionId() > 0) {
-      ++_graph;
-      result.note = "loop closed";
-    }
-
-    const Transform pose = _rtabmap.getMapCorrection() * odometry;
-    _lastPose = toScene(pose);
     result.pose = _lastPose;
-    if (added && !_localizeOnly) {
-      const int id = _rtabmap.getLastLocationId();
-      if (id > 0 && _rtabmap.getLocalOptimizedPoses().contains(id) &&
-          _given.insert(id).second)
-        result.keyframe = id;
-    }
     result.graphVersion = _graph;
+    result.note = odometry.isNull() ? "odometry lost" : std::move(_note);
+    _note.clear();
     return true;
   }
 
   std::vector<PhSlamKeyframe> keyframes() const override {
+    std::lock_guard lock(_mapMutex);
     std::vector<PhSlamKeyframe> out;
     for (const auto &[id, pose] : _rtabmap.getLocalOptimizedPoses())
       out.push_back({id, 0, toScene(pose)});
     return out;
   }
 
+  // A keyframe this session made is handed back as it came in (once); one of
+  // a loaded map comes out of RTAB-Map's memory.
   bool keyframeFrame(int64_t id, PhSlamFrame &frame) const override {
+    std::lock_guard lock(_mapMutex);
+    if (const auto kept = _keptFrames.find(static_cast<int>(id));
+        kept != _keptFrames.end()) {
+      frame = kept->second;
+      _keptFrames.erase(kept);
+      return true;
+    }
     const rtabmap::Memory *memory = _rtabmap.getMemory();
     if (!memory)
       return false;
-    rtabmap::SensorData data = memory->getNodeData(static_cast<int>(id), true,
-                                                   false, false, false);
+    rtabmap::SensorData data =
+        memory->getNodeData(static_cast<int>(id), true, false, false, false);
     cv::Mat image, depth;
     data.uncompressData(&image, &depth);
     if (data.cameraModels().empty())
@@ -268,16 +343,16 @@ public:
   // was written, as a new session of it that the graph joins at the next
   // loop closure.
   bool save(const std::string &path, std::string &error) override {
+    std::lock_guard lock(_mapMutex);
     _rtabmap.close(true, path);
     _database = workingDatabase();
     std::error_code ec;
     std::filesystem::copy_file(path, _database, ec);
-    if (ec) {
+    if (ec)
       error = "Cannot write the map " + path + ": " + ec.message();
-      _database = workingDatabase();
-    }
     _rtabmap.init(_parameters, _database.string());
-    _loaded = !ec;
+    std::lock_guard state(_stateMutex);
+    ++_graph;
     return !ec;
   }
 
@@ -296,8 +371,7 @@ private:
       }
       if (!_hasGyro || !_hasAccel)
         continue;
-      const double stamp =
-          static_cast<double>(sample.stamp.hostTimeNs) * 1e-9;
+      const double stamp = static_cast<double>(sample.stamp.hostTimeNs) * 1e-9;
       _imuFilter->update(_gyro.x(), _gyro.y(), _gyro.z(), _accel.x(),
                          _accel.y(), _accel.z(), stamp);
       double qx = 0, qy = 0, qz = 0, qw = 1;
@@ -312,18 +386,82 @@ private:
     }
   }
 
+  // What the mapping thread takes next: the newest frame due.
+  struct Job {
+    rtabmap::SensorData data;
+    Transform odometry;
+    cv::Mat covariance;
+    PhSlamFrame frame;
+  };
+
+  void mapLoop(std::stop_token stop) {
+    while (!stop.stop_requested()) {
+      Job job;
+      {
+        std::unique_lock lock(_stateMutex);
+        _wake.wait(lock, [&] { return _job || stop.stop_requested(); });
+        if (stop.stop_requested())
+          return;
+        job = std::move(*_job);
+      }
+      bool changed = false;
+      std::string note;
+      Transform correction;
+      {
+        std::lock_guard lock(_mapMutex);
+        const bool added =
+            _rtabmap.process(job.data, job.odometry, job.covariance);
+        const rtabmap::Statistics &stats = _rtabmap.getStatistics();
+        if (stats.loopClosureId() > 0 || stats.proximityDetectionId() > 0) {
+          changed = true;
+          note = "loop closed";
+        }
+        const int id = _rtabmap.getLastLocationId();
+        if (added && !_localizeOnly && id > 0 &&
+            _rtabmap.getLocalOptimizedPoses().contains(id) &&
+            !_keptFrames.contains(id) && _given.insert(id).second) {
+          _keptFrames[id] = std::move(job.frame);
+          changed = true;
+        }
+        correction = _rtabmap.getMapCorrection();
+      }
+      std::lock_guard lock(_stateMutex);
+      _mapCorrection = correction;
+      if (changed)
+        ++_graph;
+      if (!note.empty())
+        _note = note;
+      _job.reset();
+    }
+  }
+
   rtabmap::ParametersMap _parameters;
   std::unique_ptr<rtabmap::Odometry> _odometry;
   std::unique_ptr<rtabmap::IMUFilter> _imuFilter;
+  float _rate = 1.0f; // Hz; 0 maps every frame
+  double _lastMapped = 0.0;
+
+  // The graph, and what the mapping thread made that is yet to be fetched.
+  mutable std::mutex _mapMutex;
   rtabmap::Rtabmap _rtabmap;
+  mutable std::map<int, PhSlamFrame> _keptFrames;
+  std::set<int> _given;
   std::filesystem::path _database;
+
+  // What the two threads hand each other.
+  std::mutex _stateMutex;
+  std::condition_variable _wake;
+  std::optional<Job> _job;
+  Transform _mapCorrection = Transform::getIdentity();
+  uint64_t _graph = 0;
+  std::string _note;
+  PhMatrix4f _lastPose = PhMatrix4f::Identity();
+  std::jthread _mapper;
+
   std::string _error;
   bool _localizeOnly = false;
   bool _loaded = false;
   int _nextId = 1;
-  uint64_t _graph = 0;
-  std::set<int> _given;
-  PhMatrix4f _lastPose = PhMatrix4f::Identity();
   PhVector3f _gyro = PhVector3f::Zero(), _accel = PhVector3f::Zero();
   bool _hasGyro = false, _hasAccel = false;
 };

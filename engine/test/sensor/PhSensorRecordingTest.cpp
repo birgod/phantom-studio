@@ -1,6 +1,8 @@
 #include "device/sensor/PhSensorRecording.hpp"
 
 #include "core/PhFrameStamp.hpp"
+#include "core/PhImage.hpp"
+#include "device/depthcamera/PhDepthCamera.hpp"
 #include "device/range/PhRange.hpp"
 #include "device/sensor/PhTrackedObjects.hpp"
 #include "os/PhFilePath.hpp"
@@ -224,6 +226,99 @@ TEST(PhSensorRecording, ATakeReadsBackAsItWasRecorded) {
                 return true;
               });
   EXPECT_EQ(fromHalfway, 25);
+}
+
+// A depth camera's take, for running what reads it (a SLAM) again on the same
+// walk: depth to the millimetre, the colour as JPEG close to what it was, the
+// lens, and every IMU sample between two frames.
+TEST(PhSensorRecording, ADepthCameraAndItsImuReadBack) {
+  constexpr int w = 64, h = 48;
+  PhDepthSensor depth("Depth");
+  PhImuSensor imu("IMU", 512);
+  PhMatrix4f imuPose = PhMatrix4f::Identity();
+  imuPose(0, 3) = 0.0055f;
+  imu.setToDevice(imuPose);
+
+  PhDepthFrame frame;
+  frame.stamp.hostTimeNs = 1'000'000'000;
+  auto metres = std::make_shared<PhImage>(w, h, PhPixelFormat::R32F);
+  auto color = std::make_shared<PhImage>(w, h, PhPixelFormat::RGB8);
+  for (int i = 0; i < w * h; ++i) {
+    reinterpret_cast<float *>(metres->data())[i] =
+        i % 9 == 0 ? 0.0f : 0.5f + 0.001234f * i;
+    color->data()[i * 3] = static_cast<uint8_t>((i % w) * 3);
+    color->data()[i * 3 + 1] = 120;
+    color->data()[i * 3 + 2] = 60;
+  }
+  frame.depth = metres;
+  frame.color = color;
+  frame.intrinsics = PhCameraIntrinsics::fromFovY(w, h, 1.0f);
+  frame.intrinsics.distortion = PhLensDistortion::BrownConrady;
+  frame.intrinsics.coeffs[0] = 0.1f;
+  frame.maxRange = 6.0f;
+
+  const auto file = testFile("depth_take.mcap");
+  std::string error;
+  {
+    PhSensorRecordingWriter writer;
+    ASSERT_TRUE(writer.open(file, "FakeCamera", "Lab", error)) << error;
+    EXPECT_TRUE(writer.record(depth));
+    EXPECT_TRUE(writer.record(imu));
+    for (int i = 0; i < 20; ++i) {
+      PhImuFrame sample;
+      sample.stamp.hostTimeNs = 1'000'000'000 + int64_t{i} * 2'500'000;
+      sample.gyro = PhVector3f(0.01f * i, -0.2f, 0.3f);
+      sample.accel = PhVector3f(0.0f, -9.81f, 0.1f * i);
+      sample.hasGyro = i % 2 == 0;
+      sample.hasAccel = i % 2 == 1;
+      imu.publish(sample);
+    }
+    depth.publish(frame);
+    writer.record(depth);
+    writer.record(imu);
+    EXPECT_EQ(writer.counts().messages, 21u);
+    writer.close();
+  }
+
+  PhSensorRecordingReader reader;
+  ASSERT_TRUE(reader.open(file, error)) << error;
+  ASSERT_EQ(reader.sensors().size(), 2u);
+  PhDepthSensor playedDepth("Depth");
+  PhImuSensor playedImu("IMU", 512);
+  size_t imuAt = reader.sensors()[0].kind == "Imu" ? 0 : 1;
+  EXPECT_TRUE(reader.sensors()[imuAt].toDevice.isApprox(imuPose));
+  int imuSamples = 0;
+  ASSERT_TRUE(reader.read(0, [&](size_t which, int64_t, uint64_t,
+                                 std::span<const std::byte> data) {
+    const auto &kind = reader.sensors()[which].kind;
+    if (kind == "Imu") {
+      EXPECT_TRUE(phSensorRecordingCodec("Imu")->play(playedImu, data, 0));
+      const auto got = playedImu.latest();
+      EXPECT_EQ(got->hasGyro, imuSamples % 2 == 0);
+      EXPECT_EQ(got->hasAccel, imuSamples % 2 == 1);
+      EXPECT_FLOAT_EQ(got->accel.z(), 0.1f * imuSamples);
+      ++imuSamples;
+    } else {
+      EXPECT_TRUE(phSensorRecordingCodec("Depth")->play(playedDepth, data, 0));
+    }
+    return true;
+  }));
+  EXPECT_EQ(imuSamples, 20);
+
+  const auto got = playedDepth.latest();
+  ASSERT_TRUE(got && got->depth && got->color);
+  EXPECT_EQ(got->intrinsics.width, w);
+  EXPECT_FLOAT_EQ(got->intrinsics.fx, frame.intrinsics.fx);
+  EXPECT_EQ(got->intrinsics.distortion, PhLensDistortion::BrownConrady);
+  EXPECT_FLOAT_EQ(got->intrinsics.coeffs[0], 0.1f);
+  EXPECT_FLOAT_EQ(got->maxRange, 6.0f);
+  for (int i = 0; i < w * h; ++i)
+    ASSERT_NEAR(reinterpret_cast<const float *>(got->depth->data())[i],
+                reinterpret_cast<const float *>(metres->data())[i], 0.00051f)
+        << i;
+  EXPECT_EQ(got->color->format(), PhPixelFormat::RGB8);
+  EXPECT_NEAR(got->color->data()[1], 120, 6);
+  std::filesystem::remove(file);
 }
 
 // A take something else wrote: ROS 2 LaserScans without this engine's

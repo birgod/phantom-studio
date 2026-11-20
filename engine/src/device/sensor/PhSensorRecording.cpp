@@ -1,7 +1,9 @@
 #include "device/sensor/PhSensorRecording.hpp"
 
 #include "core/PhFrameStamp.hpp"
+#include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
+#include "device/depthcamera/PhDepthCamera.hpp"
 #include "device/range/PhRange.hpp"
 #include "os/PhFilePath.hpp"
 
@@ -135,13 +137,206 @@ protected:
   }
 };
 
+// sensor_msgs/Imu, in the IMU's own frame. Orientation is not measured
+// (covariance -1 says so, REP 145); a sample carries what it had, and the
+// other vector as it last was.
+class PhImuRecordingCodec final : public PhSensorRecordingCodecOf<PhImuFrame> {
+public:
+  const char *schemaName() const override { return "sensor_msgs/msg/Imu"; }
+  const char *schemaText() const override {
+    static const std::string text =
+        std::string("std_msgs/Header header\n"
+                    "geometry_msgs/Quaternion orientation\n"
+                    "float64[9] orientation_covariance\n"
+                    "geometry_msgs/Vector3 angular_velocity\n"
+                    "float64[9] angular_velocity_covariance\n"
+                    "geometry_msgs/Vector3 linear_acceleration\n"
+                    "float64[9] linear_acceleration_covariance\n") +
+        phRosHeaderSchema() +
+        "================================================================"
+        "================\n"
+        "MSG: geometry_msgs/Quaternion\n"
+        "float64 x\nfloat64 y\nfloat64 z\nfloat64 w\n"
+        "================================================================"
+        "================\n"
+        "MSG: geometry_msgs/Vector3\n"
+        "float64 x\nfloat64 y\nfloat64 z\n";
+    return text.c_str();
+  }
+  // As many as come between two camera frames, many times over: whoever
+  // integrates them reads every one since it last looked.
+  std::shared_ptr<PhSensor> makeSensor(const std::string &name) const override {
+    return std::make_shared<PhImuSensor>(name, 512);
+  }
+
+protected:
+  std::vector<std::byte> encode(const PhImuFrame &frame,
+                                const PhRosHeader &header) const override {
+    PhCdrWriter cdr;
+    phWriteRosHeader(cdr, header);
+    for (double q : {0.0, 0.0, 0.0, 1.0})
+      cdr.write(q);
+    covariance(cdr, -1.0);
+    vector(cdr, frame.gyro);
+    covariance(cdr, frame.hasGyro ? 0.0 : -1.0);
+    vector(cdr, frame.accel);
+    covariance(cdr, frame.hasAccel ? 0.0 : -1.0);
+    return cdr.take();
+  }
+
+  bool decode(std::span<const std::byte> data,
+              PhImuFrame &frame) const override {
+    PhCdrReader cdr(data);
+    frame.stamp.deviceTimeNs = phReadRosHeader(cdr).timeNs;
+    for (int i = 0; i < 4 + 9; ++i)
+      cdr.read<double>(); // orientation: not measured
+    frame.gyro = vector(cdr);
+    frame.hasGyro = cdr.read<double>() >= 0.0;
+    for (int i = 1; i < 9; ++i)
+      cdr.read<double>();
+    frame.accel = vector(cdr);
+    frame.hasAccel = cdr.read<double>() >= 0.0;
+    for (int i = 1; i < 9; ++i)
+      cdr.read<double>();
+    return cdr.ok();
+  }
+
+private:
+  // A covariance's first element says whether the vector was measured (0)
+  // or not (-1).
+  static void covariance(PhCdrWriter &cdr, double first) {
+    cdr.write(first);
+    for (int i = 1; i < 9; ++i)
+      cdr.write(0.0);
+  }
+  static void vector(PhCdrWriter &cdr, const PhVector3f &v) {
+    cdr.write(static_cast<double>(v.x()));
+    cdr.write(static_cast<double>(v.y()));
+    cdr.write(static_cast<double>(v.z()));
+  }
+  static PhVector3f vector(PhCdrReader &cdr) {
+    const auto x = static_cast<float>(cdr.read<double>());
+    const auto y = static_cast<float>(cdr.read<double>());
+    const auto z = static_cast<float>(cdr.read<double>());
+    return PhVector3f(x, y, z);
+  }
+};
+
+// A depth camera's frame: its depth, the colour registered to it and the lens,
+// as one message so they stay one sample. Depth goes as millimetres in 16 bits
+// (ROS's 16UC1: under a millimetre lost, and it compresses), colour as JPEG --
+// raw, a minute of one camera would be gigabytes.
+class PhDepthRecordingCodec final
+    : public PhSensorRecordingCodecOf<PhDepthFrame> {
+public:
+  const char *schemaName() const override {
+    return "phantom_msgs/msg/DepthFrame";
+  }
+  const char *schemaText() const override {
+    static const std::string text =
+        std::string("std_msgs/Header header\n"
+                    "uint32 width\n"
+                    "uint32 height\n"
+                    "float32 fx\nfloat32 fy\nfloat32 cx\nfloat32 cy\n"
+                    "uint8 distortion\n"
+                    "float32[8] coefficients\n"
+                    "float32 min_range\n"
+                    "float32 max_range\n"
+                    "uint16[] depth_mm\n"
+                    "string color_format\n"
+                    "uint8[] color\n") +
+        phRosHeaderSchema();
+    return text.c_str();
+  }
+
+protected:
+  std::vector<std::byte> encode(const PhDepthFrame &frame,
+                                const PhRosHeader &header) const override {
+    PhCdrWriter cdr;
+    phWriteRosHeader(cdr, header);
+    const PhImage *depth = frame.depth.get();
+    const bool hasDepth = depth && depth->format() == PhPixelFormat::R32F;
+    const int width = hasDepth ? depth->width() : 0;
+    const int height = hasDepth ? depth->height() : 0;
+    cdr.write(static_cast<uint32_t>(width));
+    cdr.write(static_cast<uint32_t>(height));
+    const PhCameraIntrinsics &k = frame.intrinsics;
+    cdr.write(k.fx);
+    cdr.write(k.fy);
+    cdr.write(k.cx);
+    cdr.write(k.cy);
+    cdr.write(static_cast<uint8_t>(k.distortion));
+    for (float c : k.coeffs)
+      cdr.write(c);
+    cdr.write(frame.minRange);
+    cdr.write(frame.maxRange);
+    std::vector<uint16_t> millimetres(static_cast<size_t>(width) * height);
+    if (hasDepth) {
+      const auto *metres = reinterpret_cast<const float *>(depth->data());
+      for (size_t i = 0; i < millimetres.size(); ++i)
+        millimetres[i] = static_cast<uint16_t>(
+            std::clamp(std::lround(metres[i] * 1000.0f), 0L, 65535L));
+    }
+    cdr.writeSequence(std::span<const uint16_t>(millimetres));
+    PhByteArray jpeg;
+    const bool hasColor =
+        frame.color && frame.color->encode("jpg", jpeg, {{"quality", 90}});
+    cdr.writeString(hasColor ? "jpeg" : "");
+    cdr.writeSequence(std::span<const uint8_t>(hasColor ? jpeg.data() : nullptr,
+                                               hasColor ? jpeg.size() : 0));
+    return cdr.take();
+  }
+
+  bool decode(std::span<const std::byte> data,
+              PhDepthFrame &frame) const override {
+    PhCdrReader cdr(data);
+    frame.stamp.deviceTimeNs = phReadRosHeader(cdr).timeNs;
+    const auto width = static_cast<int>(cdr.read<uint32_t>());
+    const auto height = static_cast<int>(cdr.read<uint32_t>());
+    PhCameraIntrinsics &k = frame.intrinsics;
+    k.width = width;
+    k.height = height;
+    k.fx = cdr.read<float>();
+    k.fy = cdr.read<float>();
+    k.cx = cdr.read<float>();
+    k.cy = cdr.read<float>();
+    k.distortion = static_cast<PhLensDistortion>(cdr.read<uint8_t>());
+    for (float &c : k.coeffs)
+      c = cdr.read<float>();
+    frame.minRange = cdr.read<float>();
+    frame.maxRange = cdr.read<float>();
+    const std::vector<uint16_t> millimetres = cdr.readSequence<uint16_t>();
+    const std::string format = cdr.readString();
+    const std::vector<uint8_t> color = cdr.readSequence<uint8_t>();
+    if (!cdr.ok() || millimetres.size() != static_cast<size_t>(width) * height)
+      return false;
+    auto depth = std::make_shared<PhImage>(width, height, PhPixelFormat::R32F);
+    auto *metres = reinterpret_cast<float *>(depth->data());
+    for (size_t i = 0; i < millimetres.size(); ++i)
+      metres[i] = millimetres[i] * 0.001f;
+    frame.depth = depth;
+    if (format == "jpeg" && !color.empty()) {
+      auto picture = std::make_shared<PhImage>();
+      if (picture->load(color.data(), color.size()))
+        frame.color = picture;
+    }
+    return true;
+  }
+};
+
 struct Registry {
   std::mutex mutex;
   std::map<std::string, std::shared_ptr<const PhSensorRecordingCodec>> codecs;
 
   Registry() {
-    auto laserScan = std::make_shared<PhLaserScanRecordingCodec>();
-    codecs[laserScan->kind()] = laserScan;
+    for (std::shared_ptr<const PhSensorRecordingCodec> codec :
+         {std::shared_ptr<const PhSensorRecordingCodec>(
+              std::make_shared<PhLaserScanRecordingCodec>()),
+          std::shared_ptr<const PhSensorRecordingCodec>(
+              std::make_shared<PhImuRecordingCodec>()),
+          std::shared_ptr<const PhSensorRecordingCodec>(
+              std::make_shared<PhDepthRecordingCodec>())})
+      codecs[codec->kind()] = codec;
   }
 };
 
