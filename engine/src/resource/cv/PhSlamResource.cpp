@@ -117,7 +117,8 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
     if (restartAsked.exchange(false) || settings.method != running.method ||
         settings.mapFile != running.mapFile ||
         settings.localizeOnly != running.localizeOnly ||
-        settings.maxDepth != running.maxDepth)
+        settings.maxDepth != running.maxDepth ||
+        settings.options != running.options)
       startOver();
     running = settings;
     if (imu != imuFrom) {
@@ -331,6 +332,20 @@ PH_SLAM_TEXT(getMethod, setMethod, settings.method, "method")
 PH_SLAM_TEXT(getMapFile, setMapFile, settings.mapFile, "mapFile")
 #undef PH_SLAM_TEXT
 
+std::map<std::string, std::string> PhSlamResource::getOptions() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->settings.options;
+}
+
+void PhSlamResource::setOptions(
+    const std::map<std::string, std::string> &options) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->settings.options = options;
+  }
+  notifyPropertyChanged("options");
+}
+
 int PhSlamResource::getMinKeyframes() const {
   std::lock_guard lock(_impl->mutex);
   return static_cast<int>(_impl->mapOptions.minPoints);
@@ -440,6 +455,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "With a map file: find where the camera is in it and follow, "
             "adding nothing to it.")
+      .PH_SLAM_PROPERTY("options", getOptions, setOptions)
+      .meta(PhMeta::Description,
+            "The way of mapping's own settings, by its names: RTAB-Map's "
+            "Odom/ImageDecimation, Rtabmap/DetectionRate, Reg/Strategy... "
+            "Changing them starts again.")
       .PH_SLAM_PROPERTY("maxDepth", getMaxDepth, setMaxDepth)
       .meta(PhMeta::Min, 0.1f)
       .meta(PhMeta::Step, 0.5f)

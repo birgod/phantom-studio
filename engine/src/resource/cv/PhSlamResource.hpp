@@ -4,6 +4,7 @@
 #include "reflection/PhApi.hpp"
 #include "resource/device/PhProcessorResource.hpp"
 
+#include <map>
 #include <memory>
 #include <string>
 
@@ -57,6 +58,11 @@ public:
   // nothing.
   bool getLocalizeOnly() const;
   void setLocalizeOnly(bool on);
+
+  // The provider's own settings by its names (RTAB-Map's
+  // "Odom/ImageDecimation"), for what only one way has.
+  std::map<std::string, std::string> getOptions() const;
+  void setOptions(const std::map<std::string, std::string> &options);
 
   float getMaxDepth() const;
   void setMaxDepth(float metres);

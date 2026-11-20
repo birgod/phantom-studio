@@ -1890,6 +1890,7 @@ type Resource.SlamResource : ProcessorResource
   property maxDepth: float
   property method: string
   property minKeyframes: int
+  property options: Map<string, string>
   property resolution: float
   property stride: int
   property tracking: bool [readonly] [transient]

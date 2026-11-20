@@ -5,8 +5,6 @@
 #include <os/PhFilePath.hpp>
 
 #include <condition_variable>
-#include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <format>
@@ -18,6 +16,7 @@
 #include <thread>
 
 #include <opencv2/imgproc.hpp>
+#include <pcl/common/io.h>
 #include <rtabmap/core/CameraModel.h>
 #include <rtabmap/core/IMU.h>
 #include <rtabmap/core/IMUFilter.h>
@@ -28,6 +27,9 @@
 #include <rtabmap/core/Rtabmap.h>
 #include <rtabmap/core/SensorData.h>
 #include <rtabmap/core/Statistics.h>
+#include <rtabmap/core/util3d.h>
+#include <rtabmap/core/util3d_filtering.h>
+#include <rtabmap/core/util3d_surface.h>
 #include <rtabmap/utilite/ULogger.h>
 
 using rtabmap::Parameters;
@@ -181,6 +183,9 @@ public:
     // Its own TORO: g2o and GTSAM are not built.
     _parameters[Parameters::kOptimizerStrategy()] = "0";
     _parameters[Parameters::kOdomF2MBundleAdjustment()] = "0";
+    // Odometry on pictures half the size: a D435's 848 x 480 took twice as
+    // long as a frame lasts, and live the frames in between were lost.
+    _parameters[Parameters::kOdomImageDecimation()] = "2";
     // Every keyframe stays at hand, with its pictures for keyframeFrame().
     _parameters[Parameters::kRtabmapTimeThr()] = "0";
     _parameters[Parameters::kMemBinDataKept()] = "true";
@@ -219,6 +224,12 @@ public:
     _imuFilter.reset(
         rtabmap::IMUFilter::create(rtabmap::IMUFilter::kMadgwick, _parameters));
     Parameters::parse(_parameters, Parameters::kRtabmapDetectionRate(), _rate);
+    int registration = 0;
+    Parameters::parse(_parameters, Parameters::kRegStrategy(), registration);
+    _depthScan = registration == 1 || registration == 2;
+    Parameters::parse(_parameters, Parameters::kIcpVoxelSize(), _scanVoxel);
+    if (settings.maxDepth > 0.0f)
+      _maxDepth = settings.maxDepth;
     _rtabmap.init(_parameters, _database.string());
     // The keyframes of a map that was loaded are there to be fetched.
     if (_loaded)
@@ -263,21 +274,11 @@ public:
         cv::Size(frame.depth->width(), frame.depth->height()));
     rtabmap::SensorData data(bgrMat(*seen.color), depthMat(*seen.depth), model,
                              _nextId++, stamp);
+    if (_depthScan)
+      data.setLaserScan(scanFrom(data.depthOrRightRaw(), model));
 
     rtabmap::OdometryInfo info;
     const Transform odometry = _odometry->process(data, &info);
-    if (const char *trace =
-            std::getenv("PHANTOM_RTABMAP_TRACE")) { // DEBUG-TRACE
-      static FILE *out = std::fopen(trace, "w");
-      std::fprintf(out,
-                   "%.3f feat %d match %d inl %d ratio %.2f lost %d dist %.3f "
-                   "rollErr %.3f pitchErr %.3f\n",
-                   stamp, info.features, info.reg.matches, info.reg.inliers,
-                   info.reg.inliersRatio, info.lost,
-                   odometry.isNull() ? 0.0f : odometry.getNorm(),
-                   info.gravityRollError, info.gravityPitchError);
-      std::fflush(out);
-    }
 
     std::lock_guard lock(_stateMutex);
     // Lost is what the odometry says: after a failure it starts again from
@@ -369,7 +370,10 @@ private:
         _accel = sample.accel;
         _hasAccel = true;
       }
-      if (!_hasGyro || !_hasAccel)
+      // The filter steps on the gyroscope's samples, with the newest
+      // acceleration: the two come as separate streams whose times
+      // interleave, and a step on each would go back in time.
+      if (!sample.hasGyro || !_hasAccel)
         continue;
       const double stamp = static_cast<double>(sample.stamp.hostTimeNs) * 1e-9;
       _imuFilter->update(_gyro.x(), _gyro.y(), _gyro.z(), _accel.x(),
@@ -384,6 +388,26 @@ private:
       rtabmap::SensorData data(imu, 0, stamp);
       _odometry->process(data);
     }
+  }
+
+  // The depth's points as a scan, for registration by shape (Reg/Strategy 1
+  // or 2): what holds where colour has nothing to match, a white wall or
+  // ceiling still having its corners. Thinned to the ICP's voxels, with
+  // normals for point-to-plane.
+  rtabmap::LaserScan scanFrom(const cv::Mat &depth,
+                              const rtabmap::CameraModel &model) const {
+    // Organised (a point per pixel, NaN where there is no reading): the
+    // valid ones are named, or voxelize returns nothing.
+    pcl::IndicesPtr valid(new std::vector<int>);
+    auto cloud = rtabmap::util3d::cloudFromDepth(depth, model, 4, _maxDepth,
+                                                 0.2f, valid.get());
+    cloud = rtabmap::util3d::voxelize(cloud, valid, _scanVoxel);
+    if (cloud->size() < 50)
+      return {};
+    auto normals = rtabmap::util3d::computeNormals(cloud, 10);
+    pcl::PointCloud<pcl::PointNormal> withNormals;
+    pcl::concatenateFields(*cloud, *normals, withNormals);
+    return rtabmap::util3d::laserScanFromPointCloud(withNormals);
   }
 
   // What the mapping thread takes next: the newest frame due.
@@ -439,6 +463,9 @@ private:
   std::unique_ptr<rtabmap::Odometry> _odometry;
   std::unique_ptr<rtabmap::IMUFilter> _imuFilter;
   float _rate = 1.0f; // Hz; 0 maps every frame
+  bool _depthScan = false;
+  float _maxDepth = 4.0f;
+  float _scanVoxel = 0.05f;
   double _lastMapped = 0.0;
 
   // The graph, and what the mapping thread made that is yet to be fetched.
