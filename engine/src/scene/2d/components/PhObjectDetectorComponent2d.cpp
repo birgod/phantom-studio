@@ -3,6 +3,7 @@
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhString.hpp"
+#include "cv/PhClassNames.hpp"
 #include "ml/PhMlBackend.hpp"
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
@@ -120,6 +121,7 @@ struct PhObjectDetectorComponent2d::Impl {
   double handedTime = 0.0;
   // What the worker found, waiting for the scene thread.
   std::vector<PhDetection> found;
+  std::vector<std::string> foundNames;
   PhVector2i foundSize = PhVector2i(0, 0);
   double foundTime = 0.0;
   uint64_t foundSequence = 0;
@@ -131,6 +133,7 @@ struct PhObjectDetectorComponent2d::Impl {
   bool showLabels = true;
   // The scene thread's: what the property says.
   std::vector<PhDetection> detections;
+  std::vector<std::string> names;
   PhVector2i size = PhVector2i(0, 0);
   double time = 0.0;
   uint64_t takenSequence = 0;
@@ -186,6 +189,11 @@ void PhObjectDetectorComponent2d::Impl::run(std::stop_token stop) {
   // A sprite's: the last picture, looked at again when a setting changes.
   std::shared_ptr<const PhImage> lastImage;
   double lastTime = 0.0;
+  // The model asset's class names, read again when what is written there or
+  // the model changes (a file beside it is only looked for then).
+  std::string namesPath, namesWritten;
+  std::vector<std::string> names;
+  bool namesRead = false;
 
   // ⚠️ The last to hold a feed destroys its texture, and the scene may have
   // let go of this one meanwhile: handed back rather than dropped here, so it
@@ -323,9 +331,24 @@ void PhObjectDetectorComponent2d::Impl::run(std::stop_token stop) {
       continue;
     }
 
+    if (const PhModelResource *m = modelRef.get();
+        !namesRead || m->path() != namesPath ||
+        m->getClassNames() != namesWritten) {
+      namesPath = m->path();
+      namesWritten = m->getClassNames();
+      namesRead = true;
+      if (auto now = m->classNameList(); now != names) {
+        names = std::move(now);
+        // What a setting changed is looked at again: so is what new names
+        // keep or leave out.
+        seenRevision = ~uint64_t(0);
+      }
+    }
     std::vector<PhObjectDetector *> detectors;
     for (Slot *slot : {&main, &extra})
       if (slot->detector) {
+        // One set of classes for both: an ensemble is of models of the same.
+        slot->detector->setClassNames(names);
         slot->detector->setFreeInputSize(jobInputSize);
         slot->detector->setImageNetValues(jobImageNet);
         slot->detector->setResize(jobResize);
@@ -339,6 +362,7 @@ void PhObjectDetectorComponent2d::Impl::run(std::stop_token stop) {
                           .count();
     std::lock_guard lock(mutex);
     found = std::move(kept);
+    foundNames = main.detector->classNames();
     foundSize = PhVector2i(readable->width(), readable->height());
     foundTime = taken;
     ++foundSequence;
@@ -473,9 +497,19 @@ std::string PhObjectDetectorComponent2d::getSummary() const {
   for (const auto &d : _impl->detections) {
     if (!summary.empty())
       summary += ", ";
-    summary += std::format("{} {:.2f}", phCocoLabel(d.label), d.score);
+    summary +=
+        std::format("{} {:.2f}", phClassName(_impl->names, d.label), d.score);
   }
   return summary;
+}
+
+const std::vector<std::string> &
+PhObjectDetectorComponent2d::classNames() const {
+  return _impl->names;
+}
+
+std::string PhObjectDetectorComponent2d::getClassesInfo() const {
+  return _impl->names.empty() ? "COCO's 80" : phJoinClassNames(_impl->names);
 }
 
 PhDiagnostic PhObjectDetectorComponent2d::getStatus() const {
@@ -617,6 +651,7 @@ void PhObjectDetectorComponent2d::onUpdateContent() {
     if (_impl->foundSequence != _impl->takenSequence) {
       _impl->takenSequence = _impl->foundSequence;
       _impl->detections = _impl->found;
+      _impl->names = _impl->foundNames;
       _impl->size = _impl->foundSize;
       _impl->time = _impl->foundTime;
       ++_impl->framesDetected;
@@ -676,7 +711,9 @@ void PhObjectDetectorComponent2d::drawGizmo(const PhGizmo2dContext &context) {
     box(d.x, d.y, d.width, d.height, d.score >= 0.5f ? 2.0f : 1.0f, color);
     if (_impl->showLabels)
       phAddStrokeLabel2d(context.batch, pixelToWorld({d.x, d.y}),
-                         std::format("{} {:.2f}", phCocoLabel(d.label), d.score),
+                         std::format("{} {:.2f}",
+                                     phClassName(_impl->names, d.label),
+                                     d.score),
                          kLabelPixels, context.worldPerPixel, color);
   }
 }
@@ -786,6 +823,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Transient, true)
       .readonly_property("summary", &PhObjectDetectorComponent2d::getSummary)
       .meta(PhMeta::Transient, true)
+      .readonly_property("classNames",
+                         &PhObjectDetectorComponent2d::getClassesInfo)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Description,
+            "The model's classes, by index: its Class Names, a file beside "
+            "it, its metadata, or COCO's 80")
       .readonly_property("status", &PhObjectDetectorComponent2d::getStatus)
       .meta(PhMeta::Transient, true)
       .readonly_property("framesDetected",

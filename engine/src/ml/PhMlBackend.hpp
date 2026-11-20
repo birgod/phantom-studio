@@ -5,6 +5,7 @@
 #include "ml/PhMlTypes.hpp"
 #include "reflection/PhApi.hpp"
 
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -25,6 +26,11 @@ public:
 
   // Blocking inference. Returns an empty map on failure.
   virtual PhTensorMap run(const PhTensorMap &inputs) = 0;
+
+  // What the model file says of itself beyond its tensors: an ONNX model's
+  // custom metadata (an Ultralytics export's "names", a training tool's
+  // "classes"). Empty when it says nothing or the backend cannot tell.
+  virtual std::map<std::string, std::string> metadata() const { return {}; }
 };
 
 // Abstract ML framework. Implemented by plugins (PhantomONNXRuntime,

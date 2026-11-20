@@ -54,6 +54,19 @@ public:
   std::string inputInfo() const;
   std::string outputInfo() const;
 
+  // The names of a detector's classes, as written by hand (PhClassNames: one
+  // a line, comma-separated, or a pasted JSON / YAML / labels file). Empty
+  // leaves them to the model.
+  const std::string &getClassNames() const;
+  void setClassNames(const std::string &names);
+  // The names to use: those written here, else those in a file beside the
+  // model (classes.txt, <model>.names, ...); empty when neither has any --
+  // then the model's own metadata, or COCO's, as PhObjectDetector decides.
+  std::vector<std::string> classNameList() const;
+  // What the classes are taken to be, for the panel: the names and where they
+  // come from.
+  std::string classesInfo() const;
+
   bool loadsInBackground() const override;
   // The session is let go while nothing runs the model, and made again when
   // something does.

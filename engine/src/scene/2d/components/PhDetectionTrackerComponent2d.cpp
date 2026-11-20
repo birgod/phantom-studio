@@ -3,6 +3,7 @@
 #include "reflection/PhReflection.hpp"
 #include "render/PhPrimitiveBatch.hpp"
 #include "render/PhStrokeText.hpp"
+#include "cv/PhClassNames.hpp"
 #include "scene/2d/PhNode2d.hpp"
 #include "scene/2d/components/PhObjectDetectorComponent2d.hpp"
 
@@ -28,6 +29,13 @@ PhColor idColor(int id) {
   const float b[] = {0, 0, x, 1, 1, x};
   return {0.2f + 0.8f * r[sector], 0.2f + 0.8f * g[sector],
           0.2f + 0.8f * b[sector], 1.0f};
+}
+
+// The classes' names of what the detector found; none (COCO's) without one.
+const std::vector<std::string> &
+namesOf(const PhObjectDetectorComponent2d *found) {
+  static const std::vector<std::string> kNone;
+  return found ? found->classNames() : kNone;
 }
 
 } // namespace
@@ -137,7 +145,7 @@ std::string PhDetectionTrackerComponent2d::getSummary() const {
   for (const PhTrackedDetection &t : tracks()) {
     if (!summary.empty())
       summary += ", ";
-    summary += std::format("#{} {}", t.id, phCocoLabel(t.label));
+    summary += std::format("#{} {}", t.id, phClassName(namesOf(detector()), t.label));
   }
   return summary;
 }
@@ -229,7 +237,7 @@ void PhDetectionTrackerComponent2d::drawGizmo(const PhGizmo2dContext &context) {
       if (!t.seen)
         shown = PhColor(0.6f * color.r, 0.6f * color.g, 0.6f * color.b, 1.0f);
       phAddStrokeLabel2d(context.batch, PhVector2f(corner.x(), corner.y()),
-                         std::format("#{} {}", t.id, phCocoLabel(t.label)),
+                         std::format("#{} {}", t.id, phClassName(namesOf(detector()), t.label)),
                          kLabelPixels, context.worldPerPixel, shown,
                          /*below=*/true);
     }

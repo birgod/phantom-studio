@@ -30,6 +30,8 @@
 // the same, as what it was most found as, for the summary.
 //
 // Wire Track Detections' `stepped` to `step` and its `tracks` to `tracks`.
+// For a model of classes of its own, wire Detect Objects' `names` to `names`:
+// `classes` and what is said are then in its names (PhClassNames), not COCO's.
 // Each crossing pulses `forward` or `backward` with `id`, `label` (the class's
 // name) and `event` (forwardName or backwardName) -- one a step, the rest the
 // steps after. `image` draws the line on a picture.

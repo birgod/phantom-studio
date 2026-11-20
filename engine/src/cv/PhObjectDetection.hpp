@@ -114,12 +114,12 @@ PH_API std::vector<PhDetection> phDecodeDetr(const PhTensor &labels,
 
 // A bare DETR head's outputs as what was found: each query's surest class, at
 // least `minScore` sure, most certain first, in the pixels of a picture
-// width x height. Class indices of COCO's category ids (C > 80) are read as
-// the 80; a category in neither is left out.
-PH_API std::vector<PhDetection> phDecodeDetrHead(const PhTensor &logits,
-                                                 const PhTensor &boxes,
-                                                 int width, int height,
-                                                 float minScore = 0.3f);
+// width x height. With `cocoCategories`, class indices of COCO's category ids
+// (C > 80) are read as the 80 and a category in neither is left out; without,
+// a logit's index is its class.
+PH_API std::vector<PhDetection>
+phDecodeDetrHead(const PhTensor &logits, const PhTensor &boxes, int width,
+                 int height, float minScore = 0.3f, bool cocoCategories = true);
 
 // The index of COCO's category id among the 80 classes (phCocoLabel's), or -1
 // for an id none of them has.
@@ -218,6 +218,13 @@ public:
   // The classes it tells apart (of its output: 91 for COCO's category ids);
   // 0 when the model does not say (an RT-DETR export).
   int classCount() const;
+
+  // Its classes' names by index (PhClassNames): those given, else those its
+  // model's metadata names, else none -- COCO's. A bare DETR head with names
+  // of its own has its logits read as those classes, not as COCO's category
+  // ids.
+  void setClassNames(std::vector<std::string> names);
+  const std::vector<std::string> &classNames() const;
 
   // How a bare DETR head wants the picture's values: 0..1 (Hugging Face's
   // processors leave them so; the default), or less ImageNet's mean over its

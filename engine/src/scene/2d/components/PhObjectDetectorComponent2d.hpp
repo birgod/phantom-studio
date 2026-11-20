@@ -85,6 +85,10 @@ public:
   int getCount() const;
   // "person 0.92, cup 0.61": the found, for a panel.
   std::string getSummary() const;
+  // The names of the model's classes, by the labels it gives
+  // (PhClassNames); empty for COCO's. Those of the last answer.
+  const std::vector<std::string> &classNames() const;
+  std::string getClassesInfo() const;
   PhDiagnostic getStatus() const;
   // How many pictures it has looked at: a tracker, a test or a script
   // waiting for the next answer.

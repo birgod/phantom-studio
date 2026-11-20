@@ -3,7 +3,9 @@
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhString.hpp"
 #include "core/PhTensor.hpp"
+#include "cv/PhClassNames.hpp"
 #include "cv/PhMatting.hpp"
 #include "ml/PhMlBackend.hpp"
 #include "reflection/PhReflection.hpp"
@@ -454,7 +456,8 @@ phDetect(const std::vector<PhObjectDetector *> &detectors,
            detector->detect(*view.image, plan.minScore, ownOverlap)) {
         if (!plan.classes.empty() &&
             std::ranges::find(plan.classes,
-                              std::string(phCocoLabel(d.label))) ==
+                              PhString::toLower(phClassName(
+                                  detector->classNames(), d.label))) ==
                 plan.classes.end())
           continue;
         if (view.mirror)
@@ -572,7 +575,8 @@ std::vector<PhDetection> phDecodeDetr(const PhTensor &labels,
 
 std::vector<PhDetection> phDecodeDetrHead(const PhTensor &logits,
                                           const PhTensor &boxes, int width,
-                                          int height, float minScore) {
+                                          int height, float minScore,
+                                          bool cocoCategories) {
   std::vector<PhDetection> found;
   const float *l = logits.floatData();
   const float *b = boxes.floatData();
@@ -582,7 +586,8 @@ std::vector<PhDetection> phDecodeDetrHead(const PhTensor &logits,
     return found;
   const int64_t queries = boxes.dim(1);
   const int64_t classes = logits.dim(2);
-  const bool categories = classes > static_cast<int64_t>(kCoco.size());
+  const bool categories =
+      cocoCategories && classes > static_cast<int64_t>(kCoco.size());
   // A score at least minScore is a logit at least this.
   const float least = minScore <= 0.0f ? -std::numeric_limits<float>::infinity()
                       : minScore >= 1.0f
@@ -632,6 +637,8 @@ struct PhObjectDetector::Impl {
   PhDetectorResize resize = PhDetectorResize::Native;
   // Whether the export leaves the picture's size free.
   bool freeWidth = false, freeHeight = false;
+  // The classes' names: given, or the model's own; empty for COCO's.
+  std::vector<std::string> names, ownNames;
 
   bool readYolox(const std::vector<PhTensorSpec> &inputs,
                  const std::vector<PhTensorSpec> &outputs);
@@ -759,6 +766,8 @@ PhObjectDetector::PhObjectDetector(std::unique_ptr<PhMlSession> session)
     _impl->problem = "The model could not be loaded.";
     return;
   }
+  _impl->ownNames = phClassNamesOfMetadata(_impl->session->metadata());
+  _impl->names = _impl->ownNames;
   const auto inputs = _impl->session->inputSpecs();
   const auto outputs = _impl->session->outputSpecs();
   if (_impl->readYolox(inputs, outputs) || _impl->readDetr(inputs, outputs))
@@ -786,6 +795,12 @@ PhDetectorKind PhObjectDetector::kind() const { return _impl->kind; }
 const std::string &PhObjectDetector::problem() const { return _impl->problem; }
 int PhObjectDetector::inputSize() const { return _impl->size; }
 int PhObjectDetector::classCount() const { return _impl->classes; }
+void PhObjectDetector::setClassNames(std::vector<std::string> names) {
+  _impl->names = names.empty() ? _impl->ownNames : std::move(names);
+}
+const std::vector<std::string> &PhObjectDetector::classNames() const {
+  return _impl->names;
+}
 void PhObjectDetector::setImageNetValues(bool imageNet) {
   _impl->imageNet = imageNet;
 }
@@ -909,7 +924,8 @@ std::vector<PhDetection> PhObjectDetector::detect(const PhImage &picture,
         !boxes->second)
       return {};
     return phDecodeDetrHead(*logits->second, *boxes->second, canvasWidth,
-                            canvasHeight, minScore);
+                            canvasHeight, minScore,
+                            /*cocoCategories=*/_impl->names.empty());
   }
 
   if (_impl->resize == PhDetectorResize::Stretch) {

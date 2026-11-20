@@ -1,5 +1,6 @@
 #include "scene/2d/components/PhCountingLineComponent2d.hpp"
 
+#include "cv/PhClassNames.hpp"
 #include "cv/PhObjectDetection.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhPrimitiveBatch.hpp"
@@ -124,7 +125,8 @@ std::string PhCountingLineComponent2d::getSummary() const {
   for (const auto &[label, counts] : _impl->counter.tally()) {
     if (!summary.empty())
       summary += ", ";
-    summary += std::string(phCocoLabel(label)) + " " + _impl->forwardName +
+    summary += phClassName(_impl->counter.options().names, label) + " " +
+               _impl->forwardName +
                " " + std::to_string(counts.first) + " " +
                _impl->backwardName + " " + std::to_string(counts.second);
   }
@@ -193,6 +195,8 @@ void PhCountingLineComponent2d::onUpdateContent() {
 
   PhLineCounterOptions options = _impl->options;
   std::tie(options.start, options.end) = pixelLine();
+  if (auto *found = follows->detector())
+    options.names = found->classNames();
   _impl->counter.setOptions(options);
   const auto &crossed = _impl->counter.update(follows->tracks());
   bool counted = false;
@@ -202,7 +206,7 @@ void PhCountingLineComponent2d::onUpdateContent() {
     counted = true;
     ++_impl->crossings;
     _impl->lastId = c.id;
-    _impl->lastLabel = std::string(phCocoLabel(c.label));
+    _impl->lastLabel = phClassName(options.names, c.label);
     _impl->lastEvent = c.forward ? _impl->forwardName : _impl->backwardName;
   }
   if (counted)

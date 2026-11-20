@@ -463,3 +463,26 @@ TEST_F(PhObjectDetectorRender, ALineOverASpriteCountsWhatCrossesIt) {
   EXPECT_EQ(line->getLastEvent(), "exit");
   EXPECT_EQ(line->getNet(), 0);
 }
+
+// A model trained on its own classes: the names written on the model asset
+// are what the detector keeps by and says. The stand-in's class 0 is a "kei"
+// here, not COCO's person.
+TEST_F(PhObjectDetectorRender, SaysTheClassesTheModelAssetNames) {
+  edit([&] {
+    _model->setClassNames("kei\ntrailer");
+    _detector->setClasses("kei");
+  });
+  ASSERT_TRUE(stepUntil([&] { return _detector->getCount() > 0; }))
+      << _detector->getStatus().message;
+  EXPECT_EQ(_detector->getSummary(), "kei 0.81");
+  EXPECT_EQ(_detector->getClassesInfo(), "kei, trailer");
+
+  // Kept by the model's names: COCO's "person" is not one of them.
+  edit([&] {
+    _detector->setClasses("person");
+    _card->setPosition({0.25f, 0.0f});
+  });
+  ASSERT_TRUE(stepUntil([&] {
+    return _detector->getFramesDetected() > 1 && _detector->getCount() == 0;
+  }));
+}

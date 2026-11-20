@@ -41,6 +41,8 @@ struct PhLineCounterOptions {
   // Groups of class names, comma-separated, a group's joined by '/'; empty
   // counts all.
   std::string classes = "car/truck/bus, motorcycle";
+  // The detector's class names, by index (PhClassNames); empty for COCO's.
+  std::vector<std::string> names;
 };
 
 struct PhLineCrossing {

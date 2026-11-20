@@ -25,4 +25,6 @@ public:
   std::vector<PhTensorSpec> inputSpecs() const override;
   std::vector<PhTensorSpec> outputSpecs() const override;
   PhTensorMap run(const PhTensorMap &inputs) override;
+  // The model's custom metadata (metadata_props), read once at load.
+  std::map<std::string, std::string> metadata() const override;
 };

@@ -4,6 +4,7 @@
 #include "core/PhImageOps.hpp"
 #include "core/PhImagePainter.hpp"
 #include "core/PhTensor.hpp"
+#include "cv/PhClassNames.hpp"
 #include "cv/PhLineCounting.hpp"
 #include "cv/PhObjectDetection.hpp"
 #include "reflection/PhReflection.hpp"
@@ -66,6 +67,7 @@ PhCountCrossingsNode::PhCountCrossingsNode() : _impl(std::make_unique<Impl>()) {
   addExecInput("step");
   addExecInput("reset");
   addInput("tracks", "tensor");
+  addInput("names", "string");
   addInput("image", "image");
   addOutput("forwardCount", "number");
   addOutput("backwardCount", "number");
@@ -166,7 +168,11 @@ void PhCountCrossingsNode::onStart() {
 
 void PhCountCrossingsNode::process() {
   Impl &impl = *_impl;
-  impl.counter.setOptions(impl.options);
+  // Detect Objects' names, when wired: a model with classes of its own.
+  PhLineCounterOptions options = impl.options;
+  if (const PhVariant &names = findInput("names")->value(); names.isString())
+    options.names = phParseClassNames(names.toString());
+  impl.counter.setOptions(options);
   if (const uint64_t r = findInput("reset")->revision(); r != impl.seenReset) {
     impl.seenReset = r;
     impl.counter.resetCounts();
@@ -190,7 +196,7 @@ void PhCountCrossingsNode::process() {
   for (const auto &[label, counts] : impl.counter.tally()) {
     if (!summary.empty())
       summary += ", ";
-    summary += std::string(phCocoLabel(label)) + " " + impl.forwardName + " " +
+    summary += phClassName(options.names, label) + " " + impl.forwardName + " " +
                std::to_string(counts.first) + " " + impl.backwardName + " " +
                std::to_string(counts.second);
   }
@@ -229,7 +235,7 @@ void PhCountCrossingsNode::process() {
     const PhLineCrossing e = impl.events.front();
     impl.events.pop_front();
     findOutput("id")->setValue(static_cast<double>(e.id));
-    findOutput("label")->setValue(std::string(phCocoLabel(e.label)));
+    findOutput("label")->setValue(phClassName(options.names, e.label));
     findOutput("event")->setValue(e.forward ? impl.forwardName
                                             : impl.backwardName);
     trigger(e.forward ? "forward" : "backward");

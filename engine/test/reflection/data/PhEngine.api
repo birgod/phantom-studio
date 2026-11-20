@@ -1473,6 +1473,8 @@ type Resource.MicrophoneResource : DeviceResource
 type Resource.ModelResource : Resource
   constructor()
   property backend: string
+  property classNames: string
+  property classes: string [readonly] [transient]
   property device: MlDevice
   property inputs: string [readonly]
   property outputs: string [readonly]
@@ -2383,6 +2385,7 @@ type Scene2d.ObjectDetectorComponent2d : Component2d
   method detections() -> List<Detection> [reads]
   method pixelToWorld(pixel: Vector2f) -> Vector2f [reads]
   method worldToPixel(world: Vector2f) -> Vector2f [reads]
+  property classNames: string [readonly] [transient]
   property classes: string
   property count: int [readonly] [transient]
   property extraModel: Ref<ModelResource>
@@ -4645,6 +4648,7 @@ node CompareNode
   output out: bool
 node CountCrossingsNode
   input image: image
+  input names: string
   input reset: exec
   input step: exec
   input tracks: tensor
@@ -4701,6 +4705,7 @@ node DetectObjectsNode
   output error: string
   output image: image
   output milliseconds: number
+  output names: string
 node DetectPeopleNode
   input image: image
   output count: number

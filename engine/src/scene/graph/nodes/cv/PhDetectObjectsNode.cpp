@@ -5,6 +5,7 @@
 #include "core/PhImagePainter.hpp"
 #include "core/PhString.hpp"
 #include "core/PhTensor.hpp"
+#include "cv/PhClassNames.hpp"
 #include "cv/PhObjectDetection.hpp"
 #include "ml/PhMlBackend.hpp"
 #include "reflection/PhReflection.hpp"
@@ -86,6 +87,8 @@ struct PhDetectObjectsNode::Impl {
   double milliseconds = 0.0;
   std::shared_ptr<PhImage> shown;
   std::string error;
+  // The classes' names the detector used (PhClassNames); empty for COCO's.
+  std::vector<std::string> names;
 };
 
 PhDetectObjectsNode::PhDetectObjectsNode() : _impl(std::make_unique<Impl>()) {
@@ -95,6 +98,7 @@ PhDetectObjectsNode::PhDetectObjectsNode() : _impl(std::make_unique<Impl>()) {
   addOutput("detections", "tensor");
   addOutput("count", "number");
   addOutput("image", "image");
+  addOutput("names", "string");
   addOutput("milliseconds", "number");
   addOutput("error", "string");
   addExecOutput("done");
@@ -209,9 +213,13 @@ void PhDetectObjectsNode::runJob() {
     _impl->error = "The extra model: " + _impl->error;
     return;
   }
+  // The model asset's class names (written there, or in a file beside it);
+  // none leaves them to the model's metadata, or COCO's.
+  const std::vector<std::string> names = _impl->jobModel->classNameList();
   std::vector<PhObjectDetector *> detectors;
   for (Slot *slot : {&_impl->main, &_impl->extra})
     if (slot->detector) {
+      slot->detector->setClassNames(names);
       slot->detector->setFreeInputSize(_impl->jobInputSize);
       slot->detector->setImageNetValues(_impl->jobImageNet);
       slot->detector->setResize(_impl->jobResize);
@@ -230,6 +238,7 @@ void PhDetectObjectsNode::runJob() {
   const auto began = std::chrono::steady_clock::now();
   const std::vector<PhDetection> kept =
       phDetect(detectors, *picture, _impl->jobPlan);
+  _impl->names = _impl->main.detector->classNames();
   _impl->milliseconds = std::chrono::duration<double, std::milli>(
                             std::chrono::steady_clock::now() - began)
                             .count();
@@ -291,6 +300,7 @@ void PhDetectObjectsNode::publishResult() {
   findOutput("count")->setValue(static_cast<double>(_impl->count));
   findOutput("image")->setValue(_impl->shown ? PhVariant(_impl->shown)
                                              : PhVariant());
+  findOutput("names")->setValue(phJoinClassNames(_impl->names));
   findOutput("milliseconds")->setValue(_impl->milliseconds);
   findOutput("error")->setValue(_impl->error);
   if (_impl->error.empty())

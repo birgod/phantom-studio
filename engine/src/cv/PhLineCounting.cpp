@@ -1,6 +1,7 @@
 #include "cv/PhLineCounting.hpp"
 
 #include "core/PhString.hpp"
+#include "cv/PhClassNames.hpp"
 #include "cv/PhObjectDetection.hpp"
 
 #include <algorithm>
@@ -52,7 +53,8 @@ struct PhLineCounter::Impl {
       total += weight;
       if (weight > anyMost.second)
         anyMost = {label, weight};
-      const std::string name(phCocoLabel(label));
+      const std::string name =
+          PhString::toLower(phClassName(options.names, label));
       bool inGroup = false;
       for (size_t g = 0; g < groups.size(); ++g)
         if (std::ranges::find(groups[g], name) != groups[g].end()) {

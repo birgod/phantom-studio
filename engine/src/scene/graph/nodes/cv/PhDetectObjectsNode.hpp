@@ -15,9 +15,13 @@ class PhModelResource;
 // raw export, the RT-DETR family's, or a bare DETR head as Hugging Face
 // exports D-FINE and RF-DETR), for Track Detections to follow.
 // `detections` is a tensor with a row for each, the most certain first: x, y,
-// width, height (pixels), score, label (the COCO class's index). Boxes that
+// width, height (pixels), score, label (the class's index). Boxes that
 // overlap more than `overlap` are one thing whatever class each says -- a
 // DETR may give one car as both a car and a truck. `image` shows them.
+//
+// The classes are the model's: named on the model asset (Class Names), in a
+// file beside it, or in its metadata, else COCO's 80 (PhClassNames). `names`
+// gives them, comma-separated -- empty for COCO's -- for Count Crossings.
 //
 // Keep the minimum score low (0.1) when a tracker follows: ByteTrack and its
 // kin carry a track on through the unsure detections.

@@ -138,6 +138,7 @@ struct PhOnnxSession::Impl {
   std::vector<std::string> outputNames;
   std::vector<PhTensorSpec> inputSpecs;
   std::vector<PhTensorSpec> outputSpecs;
+  std::map<std::string, std::string> metadata;
 };
 
 PhOnnxSession::PhOnnxSession(const PhModelDesc &desc)
@@ -202,6 +203,17 @@ PhOnnxSession::PhOnnxSession(const PhModelDesc &desc)
       _impl->outputSpecs.push_back(
           {name.get(), info.GetShape(), fromOnnx(info.GetElementType())});
     }
+    // Not having any is not a failure to load.
+    try {
+      Ort::ModelMetadata meta = _impl->session->GetModelMetadata();
+      for (const auto &key : meta.GetCustomMetadataMapKeysAllocated(alloc)) {
+        auto value = meta.LookupCustomMetadataMapAllocated(key.get(), alloc);
+        if (value)
+          _impl->metadata[key.get()] = value.get();
+      }
+    } catch (const Ort::Exception &e) {
+      PH_LOG_WARN("ONNX metadata of {} unread: {}", desc.path, e.what());
+    }
   } catch (const Ort::Exception &e) {
     PH_LOG_ERROR("ONNX load failed for {}: {}", desc.path, e.what());
     _impl->session.reset();
@@ -222,6 +234,10 @@ bool PhOnnxSession::deviceAvailable(PhMlDevice device) {
 }
 
 bool PhOnnxSession::isValid() const { return _impl->session != nullptr; }
+
+std::map<std::string, std::string> PhOnnxSession::metadata() const {
+  return _impl->metadata;
+}
 
 std::vector<PhTensorSpec> PhOnnxSession::inputSpecs() const {
   return _impl->inputSpecs;

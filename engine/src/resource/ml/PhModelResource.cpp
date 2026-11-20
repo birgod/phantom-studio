@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhSnapshot.hpp"
+#include "cv/PhClassNames.hpp"
 #include "ml/PhMlBackend.hpp"
 #include "os/PhFilePath.hpp"
 #include "os/PhThread.hpp"
@@ -29,6 +30,7 @@ struct PhModelResource::Impl {
   std::string path;
   std::string backend; // "" -> resolve by extension / default
   PhMlDevice device = PhMlDevice::Auto;
+  std::string classNames;
   PhSnapshot<PhModelLoaded> loaded{std::make_shared<const PhModelLoaded>()};
 
   PhModelDesc desc() const {
@@ -95,6 +97,50 @@ void PhModelResource::setDevice(PhMlDevice device) {
   notifyPropertyChanged("device");
 }
 
+const std::string &PhModelResource::getClassNames() const {
+  return _impl->classNames;
+}
+void PhModelResource::setClassNames(const std::string &names) {
+  {
+    std::lock_guard lock(_impl->definitionMutex);
+    if (_impl->classNames == names)
+      return;
+    _impl->classNames = names;
+  }
+  notifyPropertyChanged("classNames");
+  notifyPropertyChanged("classes");
+}
+
+std::vector<std::string> PhModelResource::classNameList() const {
+  std::string written, path;
+  {
+    std::lock_guard lock(_impl->definitionMutex);
+    written = _impl->classNames;
+    path = _impl->path;
+  }
+  if (auto names = phParseClassNames(written); !names.empty())
+    return names;
+  return phClassNamesBeside(path);
+}
+
+std::string PhModelResource::classesInfo() const {
+  std::vector<std::string> names = phParseClassNames(_impl->classNames);
+  std::string from = "written here";
+  if (names.empty()) {
+    names = phClassNamesBeside(path());
+    from = "a file beside the model";
+  }
+  if (names.empty()) {
+    if (const auto session = this->session())
+      names = phClassNamesOfMetadata(session->metadata());
+    from = "the model's metadata";
+  }
+  if (names.empty())
+    return "COCO's 80 (none given)";
+  return std::to_string(names.size()) + " from " + from + ": " +
+         phJoinClassNames(names);
+}
+
 std::shared_ptr<PhMlSession> PhModelResource::session() const {
   return _impl->loaded.get()->session;
 }
@@ -152,6 +198,7 @@ void PhModelResource::onLoad() {
   _impl->loaded.set(std::move(loaded));
   notifyPropertyChanged("inputInfo");
   notifyPropertyChanged("outputInfo");
+  notifyPropertyChanged("classes");
 }
 
 size_t PhModelResource::contentBytes() const {
@@ -198,5 +245,22 @@ PH_REGISTRATION {
       .readonly_property("inputs",
                          [](const PhModelResource &r) { return r.inputInfo(); })
       .readonly_property(
-          "outputs", [](const PhModelResource &r) { return r.outputInfo(); });
+          "outputs", [](const PhModelResource &r) { return r.outputInfo(); })
+      .property("classNames", &PhModelResource::getClassNames,
+                &PhModelResource::setClassNames)
+      .meta(PhMeta::Widget, "multiline")
+      .meta(PhMeta::Description,
+            "A detector's class names, by index: one a line or "
+            "comma-separated, or a labels file pasted in (JSON list, "
+            "id2label, COCO categories, YOLO data.yaml names). Empty: those "
+            "in a file beside the model (classes.txt, <model>.names), or in "
+            "its metadata, or COCO's 80")
+      .readonly_property("classes",
+                         [](const PhModelResource &r) {
+                           return r.classesInfo();
+                         })
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Description,
+            "The class names a detector on this model uses, and where they "
+            "come from");
 }
