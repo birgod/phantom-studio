@@ -10,13 +10,16 @@
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuShader.hpp"
 
+#include <algorithm>
 #include <cstdint>
 
 // Fragment uniform block — must match tonemap.frag.hlsl ToneMapBlock.
 struct ToneMapBlock {
-  float params[4]; // x=exposure, y=mode, z=premultiplied output
+  float params[4];      // x=exposure, y=mode, z=premultiplied output
+  float eyeDome[4];     // x=strength, y=radius px, zw=one pixel in uv
+  float depthToView[4]; // P22, P23, P32, P33
 };
-static_assert(sizeof(ToneMapBlock) == 16, "ToneMapBlock must be 16 bytes");
+static_assert(sizeof(ToneMapBlock) == 48, "ToneMapBlock must be 48 bytes");
 
 // Fragment uniform block — must match fxaa.frag.hlsl FxaaBlock.
 struct FxaaBlock {
@@ -40,8 +43,12 @@ struct PhPostProcessChain::Impl {
   std::unique_ptr<PhGpuTexture> intermediate;
   std::unique_ptr<PhGpuSampler> sampler;
 
+  // Depth is read texel for texel: not every backend filters a depth format.
+  std::unique_ptr<PhGpuSampler> depthSampler;
   std::unique_ptr<PhGpuShader> toneMapShader;
   std::shared_ptr<PhGpuPipeline> toneMapPipeline;
+  std::unique_ptr<PhGpuShader> eyeDomeShader;
+  std::shared_ptr<PhGpuPipeline> eyeDomePipeline;
   std::unique_ptr<PhGpuShader> fxaaShader;
   std::shared_ptr<PhGpuPipeline> fxaaPipeline;
 
@@ -53,12 +60,15 @@ struct PhPostProcessChain::Impl {
   float exposure = 1.0f;
   bool fxaa = true;
 
+  float eyeDomeStrength = 0.0f;
+  float eyeDomeRadius = 1.5f;
+
   bool ensurePipelines();
-  // One fullscreen pass: `source` in, `target` out, with `block` at fragment
-  // uniform slot 0.
+  // One fullscreen pass: `source` (and `depth`, when given, at slot 1) in,
+  // `target` out, with `block` at fragment uniform slot 0.
   bool runPass(PhGpuCommandBuffer &cb, PhGpuPipeline &pipeline,
                PhGpuTexture &source, PhGpuTexture &target, const void *block,
-               size_t blockSize);
+               size_t blockSize, PhGpuTexture *depth = nullptr);
 };
 
 bool PhPostProcessChain::Impl::ensurePipelines() {
@@ -81,8 +91,21 @@ bool PhPostProcessChain::Impl::ensurePipelines() {
     }
     sampler = std::move(smp);
   }
+  if (!depthSampler) {
+    auto smp = device->newSampler();
+    smp->setMinFilter(PhGpuSamplerFilter::Nearest);
+    smp->setMagFilter(PhGpuSamplerFilter::Nearest);
+    smp->setAddressModeU(PhGpuSamplerAddressMode::ClampToEdge);
+    smp->setAddressModeV(PhGpuSamplerAddressMode::ClampToEdge);
+    smp->setAddressModeW(PhGpuSamplerAddressMode::ClampToEdge);
+    if (!smp->create()) {
+      PH_LOG_ERROR("PhPostProcessChain: depth sampler create failed");
+      return false;
+    }
+    depthSampler = std::move(smp);
+  }
 
-  auto build = [&](const char *fragPath,
+  auto build = [&](const char *fragPath, uint32_t samplers,
                    std::unique_ptr<PhGpuShader> &outShader,
                    std::shared_ptr<PhGpuPipeline> &outPipeline) {
     if (outPipeline && outPipeline->isValid())
@@ -96,7 +119,7 @@ bool PhPostProcessChain::Impl::ensurePipelines() {
       return false;
     }
     shader->setVertexUniformBufferCount(0);
-    shader->setFragmentSamplerCount(1);
+    shader->setFragmentSamplerCount(samplers);
     shader->setFragmentUniformBufferCount(1);
     if (!shader->create() || !shader->isValid())
       return false;
@@ -119,16 +142,18 @@ bool PhPostProcessChain::Impl::ensurePipelines() {
     return true;
   };
 
-  return build("exe://shader/tonemap.frag.spv", toneMapShader,
+  return build("exe://shader/tonemap.frag.spv", 1, toneMapShader,
                toneMapPipeline) &&
-         build("exe://shader/fxaa.frag.spv", fxaaShader, fxaaPipeline);
+         build("exe://shader/tonemap_edl.frag.spv", 2, eyeDomeShader,
+               eyeDomePipeline) &&
+         build("exe://shader/fxaa.frag.spv", 1, fxaaShader, fxaaPipeline);
 }
 
 bool PhPostProcessChain::Impl::runPass(PhGpuCommandBuffer &cb,
                                        PhGpuPipeline &pipeline,
                                        PhGpuTexture &source,
                                        PhGpuTexture &target, const void *block,
-                                       size_t blockSize) {
+                                       size_t blockSize, PhGpuTexture *depth) {
   PhGpuColorTargetInfo color;
   color.texture = &target;
   // The pass covers every pixel, so there is nothing to preserve underneath.
@@ -140,6 +165,8 @@ bool PhPostProcessChain::Impl::runPass(PhGpuCommandBuffer &cb,
 
   cb.bindGraphicsPipeline(pipeline);
   cb.bindFragmentSampler(0, source, *sampler);
+  if (depth)
+    cb.bindFragmentSampler(1, *depth, *depthSampler);
   cb.pushFragmentUniformData(
       0, PhByteArray(static_cast<const uint8_t *>(block), blockSize));
   cb.draw(3);
@@ -213,10 +240,17 @@ void PhPostProcessChain::setExposure(float exposure) {
 float PhPostProcessChain::getExposure() const { return _impl->exposure; }
 
 void PhPostProcessChain::setFxaaEnabled(bool enabled) { _impl->fxaa = enabled; }
+void PhPostProcessChain::setEyeDome(float strength, float radiusPixels) {
+  _impl->eyeDomeStrength = std::max(strength, 0.0f);
+  _impl->eyeDomeRadius = std::max(radiusPixels, 0.5f);
+}
+float PhPostProcessChain::getEyeDomeStrength() const {
+  return _impl->eyeDomeStrength;
+}
 bool PhPostProcessChain::getFxaaEnabled() const { return _impl->fxaa; }
 
 bool PhPostProcessChain::render(PhGpuCommandBuffer &cb, PhGpuTexture &hdrSource,
-                                PhGpuTexture &ldrTarget) {
+                                PhGpuTexture &ldrTarget, const Depth *depth) {
   if (!_impl->ensurePipelines())
     return false;
 
@@ -224,11 +258,30 @@ bool PhPostProcessChain::render(PhGpuCommandBuffer &cb, PhGpuTexture &hdrSource,
   tone.params[0] = _impl->exposure;
   tone.params[1] = static_cast<float>(_impl->toneMapping);
 
+  // Eye-dome lighting rides on tone mapping: the same pass, reading the depth
+  // as well.
+  PhGpuTexture *eyeDomeDepth = nullptr;
+  if (_impl->eyeDomeStrength > 0.0f && depth && depth->texture &&
+      hdrSource.width() > 0 && hdrSource.height() > 0) {
+    eyeDomeDepth = depth->texture;
+    tone.eyeDome[0] = _impl->eyeDomeStrength;
+    tone.eyeDome[1] = _impl->eyeDomeRadius;
+    tone.eyeDome[2] = 1.0f / static_cast<float>(hdrSource.width());
+    tone.eyeDome[3] = 1.0f / static_cast<float>(hdrSource.height());
+    const PhMatrix4f &p = depth->projection;
+    tone.depthToView[0] = p(2, 2);
+    tone.depthToView[1] = p(2, 3);
+    tone.depthToView[2] = p(3, 2);
+    tone.depthToView[3] = p(3, 3);
+  }
+  PhGpuPipeline &toneMap =
+      eyeDomeDepth ? *_impl->eyeDomePipeline : *_impl->toneMapPipeline;
+
   // Without FXAA there is one pass, straight into the caller's target, and the
   // intermediate is never touched.
   if (!_impl->fxaa) {
-    return _impl->runPass(cb, *_impl->toneMapPipeline, hdrSource, ldrTarget,
-                          &tone, sizeof(tone));
+    return _impl->runPass(cb, toneMap, hdrSource, ldrTarget, &tone,
+                          sizeof(tone), eyeDomeDepth);
   }
 
   if (!isReady())
@@ -237,8 +290,8 @@ bool PhPostProcessChain::render(PhGpuCommandBuffer &cb, PhGpuTexture &hdrSource,
   // FXAA filters across edges, and an edge against a transparent hole only
   // filters right premultiplied (see fxaa.frag.hlsl).
   tone.params[2] = 1.0f;
-  if (!_impl->runPass(cb, *_impl->toneMapPipeline, hdrSource,
-                      *_impl->intermediate, &tone, sizeof(tone)))
+  if (!_impl->runPass(cb, toneMap, hdrSource, *_impl->intermediate, &tone,
+                      sizeof(tone), eyeDomeDepth))
     return false;
 
   FxaaBlock fxaa{};
@@ -253,6 +306,9 @@ bool PhPostProcessChain::render(PhGpuCommandBuffer &cb, PhGpuTexture &hdrSource,
 void PhPostProcessChain::invalidate() {
   _impl->toneMapPipeline.reset();
   _impl->toneMapShader.reset();
+  _impl->eyeDomePipeline.reset();
+  _impl->eyeDomeShader.reset();
+  _impl->depthSampler.reset();
   _impl->fxaaPipeline.reset();
   _impl->fxaaShader.reset();
   _impl->sampler.reset();

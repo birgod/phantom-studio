@@ -9,6 +9,10 @@ cbuffer PointCloudBlock : register(b0, space1)
     int colorMode;
     float minIntensity;
     float maxIntensity;
+    // x: round (1) or square (0); y: pointSize is in metres (1) or pixels (0);
+    // z: clip-space units per metre across at w = 1, so a size in metres
+    // becomes pixels where the point is.
+    float4 shape;
 };
 
 // One point per instance. A point list cannot be drawn bigger than a pixel on
@@ -30,6 +34,8 @@ struct Input
 struct Output
 {
     float4 color : TEXCOORD0;
+    // Where in a round point the fragment is, -1..1 across; 0 in a square.
+    float2 corner : TEXCOORD1;
     float4 position : SV_Position;
     float pointSize : PSIZE;
 };
@@ -44,12 +50,19 @@ Output main(Input input)
 {
     Output output;
     float4 clip = mul(mvp, float4(input.position, 1.0));
-    if (pointSize > 1.0) {
+    output.corner = float2(0.0, 0.0);
+    // A size in metres is the pixels it covers where the point is, never less
+    // than one: far points stay visible.
+    float pixels = shape.y > 0.5
+        ? clamp(pointSize * shape.z / (max(clip.w, 1e-5) * heightRange.z), 1.0, 256.0)
+        : pointSize;
+    if (heightRange.z > 0.0) {
         // Strip order: (-,-) (+,-) (-,+) (+,+). Offset after projection, by
         // w, so the square stays the same number of pixels at any distance.
         float2 corner = float2((input.vertexId & 1) ? 0.5 : -0.5,
                                (input.vertexId & 2) ? 0.5 : -0.5);
-        clip.xy += corner * pointSize * heightRange.zw * clip.w;
+        clip.xy += corner * pixels * heightRange.zw * clip.w;
+        output.corner = shape.x > 0.5 ? corner * 2.0 : float2(0.0, 0.0);
     }
     output.position = clip;
     output.pointSize = 1.0;

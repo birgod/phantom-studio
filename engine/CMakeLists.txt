@@ -136,6 +136,8 @@ set(SHADER_VARIANTS
     "sprite.frag|sprite.frag.hlsl|"
     "sprite_grade.frag|sprite.frag.hlsl|PH_SPRITE_GRADE"
     "sprite_grade_lut.frag|sprite.frag.hlsl|PH_SPRITE_GRADE PH_SPRITE_LUT"
+    "tonemap.frag|tonemap.frag.hlsl|"
+    "tonemap_edl.frag|tonemap.frag.hlsl|PH_TONEMAP_EDL"
     "ycocg_resolve.frag|ycocg_resolve.frag.hlsl|"
     "ycocg_resolve_alpha.frag|ycocg_resolve.frag.hlsl|PH_YCOCG_ALPHA"
 )

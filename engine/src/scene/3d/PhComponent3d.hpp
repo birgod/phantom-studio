@@ -86,6 +86,15 @@ struct PhDepthRender3dContext {
 // behind a wall stays hidden.
 enum class PhRender3dPass { Opaque, Transparent, Overlay };
 
+// What the things drawn ask of the passes after the scene's, raised as they
+// draw and read by the renderer once the pass is done.
+struct PhRender3dRequests {
+  // Eye-dome lighting (PhPostProcessChain::setEyeDome): the strongest any
+  // drawn thing asked for, over the whole picture. 0 is none.
+  float eyeDome = 0.0f;
+  float eyeDomeRadius = 0.0f;
+};
+
 struct PhRender3dContext {
   PhGpuCommandBuffer &commandBuffer;
   PhMatrix4f viewProjection;
@@ -108,6 +117,9 @@ struct PhRender3dContext {
   // in it has to be built for: above Count1 for a camera with MSAA in the
   // Opaque and Transparent passes; the Overlay pass is always single-sampled.
   PhGpuSampleCount sampleCount = PhGpuSampleCount::Count1;
+  // Null where nothing after the pass reads them (a depth pass, a render
+  // texture).
+  PhRender3dRequests *requests = nullptr;
 };
 
 // Context for PhComponent3d::renderGizmo. Editor-only visualizations append

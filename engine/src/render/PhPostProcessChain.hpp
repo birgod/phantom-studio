@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gpu/PhGpuTexture.hpp"
+#include "math/PhMatrix.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhToneMapping.hpp"
 
@@ -47,11 +48,23 @@ public:
   float getExposure() const;
   void setFxaaEnabled(bool enabled);
   bool getFxaaEnabled() const;
+  // Eye-dome lighting: shading from the depth alone, which is what shows a
+  // point cloud's shape (it has no normals to light). 0 is off. Needs the
+  // depth handed to render().
+  void setEyeDome(float strength, float radiusPixels);
+  float getEyeDomeStrength() const;
+
+  // The scene's depth, for the passes that read it: the texture (Sampler
+  // usage) and the projection it was drawn with.
+  struct Depth {
+    PhGpuTexture *texture = nullptr;
+    PhMatrix4f projection = PhMatrix4f::Identity();
+  };
 
   // Run the chain from `hdrSource` into `ldrTarget`. Opens its own render
   // passes, so call it outside one. `ldrTarget` is fully overwritten.
   bool render(PhGpuCommandBuffer &cb, PhGpuTexture &hdrSource,
-              PhGpuTexture &ldrTarget);
+              PhGpuTexture &ldrTarget, const Depth *depth = nullptr);
 
   // Colour format the scene must render into for this chain to have anything
   // to work with.

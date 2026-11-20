@@ -140,7 +140,9 @@ void PhScene3dRenderer::setSize(int width, int height) {
   }
   depthTarget->setType(PhGpuTextureType::Texture2D);
   depthTarget->setFormat(PhGpuTextureFormat::D32F);
-  depthTarget->setUsage(PhGpuTextureUsage::DepthStencilTarget);
+  // Sampler as well: eye-dome lighting reads it in the tone-map pass.
+  depthTarget->setUsage(PhGpuTextureUsage::DepthStencilTarget |
+                        PhGpuTextureUsage::Sampler);
   depthTarget->setSize(width, height);
   depthTarget->setMipLevels(1);
 
@@ -356,9 +358,18 @@ bool PhScene3dRenderer::renderImpl(
   if (warp && !warp->render(*commandBuffer, *_impl->sceneTarget))
     return false;
 
-  // Exposure, tone mapping and FXAA, once, into the display image.
+  // Exposure, tone mapping and FXAA, once, into the display image. Eye-dome
+  // lighting when something drawn asked for it; through a lens the depth is
+  // the straight one, which does not line up with the picture.
+  const PhRender3dRequests &requests = scene.getFrameRequests();
+  _impl->postProcess.setEyeDome(warp ? 0.0f : requests.eyeDome,
+                                requests.eyeDomeRadius);
+  PhPostProcessChain::Depth depth;
+  depth.texture = _impl->depthTarget.get();
+  depth.projection = camera->getProjectionMatrix();
   if (!_impl->postProcess.render(*commandBuffer, *_impl->sceneTarget,
-                                 *_impl->displayTarget)) {
+                                 *_impl->displayTarget,
+                                 warp ? nullptr : &depth)) {
     return false;
   }
 

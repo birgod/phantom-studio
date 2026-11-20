@@ -8,9 +8,11 @@
 #include "gpu/PhGpuPipeline.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuShader.hpp"
+#include "reflection/PhReflection.hpp"
 #include "render/PhPostProcessChain.hpp"
 #include "resource/3d/PhPointCloudResource.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstring>
 
@@ -24,8 +26,9 @@ struct PointCloudUniform {
   int32_t colorMode = 0;
   float minIntensity = 0.0f;
   float maxIntensity = 1.0f;
+  float shape[4];
 };
-static_assert(sizeof(PointCloudUniform) == 112);
+static_assert(sizeof(PointCloudUniform) == 128);
 
 } // namespace
 
@@ -112,8 +115,10 @@ void PhPointCloudDraw3d::draw(const PhRender3dContext &context,
   if (taken.count == 0)
     return;
   // Squares need the viewport to size them in pixels; without one, or at a
-  // pixel, a point is a point.
-  const bool squares = style.pointSize > 1.0f && context.viewportWidth > 0.0f &&
+  // pixel, a point is a point. A size in metres is pixels only per point.
+  const bool metres = style.sizeUnit == PhPointSizeUnit::Metres;
+  const bool squares = (metres || style.pointSize > 1.0f) &&
+                       context.viewportWidth > 0.0f &&
                        context.viewportHeight > 0.0f;
   PhGpuPipeline *pipeline = _impl->ensurePipeline(context.sampleCount, squares);
   if (!pipeline)
@@ -135,9 +140,21 @@ void PhPointCloudDraw3d::draw(const PhRender3dContext &context,
     uniform.heightRange[3] = 2.0f / context.viewportHeight;
   }
   uniform.pointSize = squares ? style.pointSize : 1.0f;
+  uniform.shape[0] = style.shape == PhPointShape::Round ? 1.0f : 0.0f;
+  uniform.shape[1] = metres ? 1.0f : 0.0f;
+  // A metre across the screen at w = 1 is the length of the clip-space x row:
+  // the model's scale and the projection's together.
+  uniform.shape[2] = mvp.row(0).head<3>().norm();
   uniform.colorMode = static_cast<int32_t>(style.colorMode);
   uniform.minIntensity = style.minIntensity;
   uniform.maxIntensity = style.maxIntensity;
+
+  if (context.requests && style.eyeDome > 0.0f) {
+    auto &requests = *context.requests;
+    requests.eyeDome = std::max(requests.eyeDome, style.eyeDome);
+    requests.eyeDomeRadius =
+        std::max(requests.eyeDomeRadius, style.eyeDomeRadius);
+  }
 
   auto &cb = context.commandBuffer;
   cb.bindGraphicsPipeline(*pipeline);
@@ -153,4 +170,15 @@ void PhPointCloudDraw3d::release() {
     for (auto &pipeline : perSampleCount)
       pipeline.reset();
   _impl->gpuShader.reset();
+}
+
+PH_REGISTRATION {
+  PhEnum<PhPointShape>("PointShape")
+      .module("Scene3d")
+      .value("Square", PhPointShape::Square)
+      .value("Round", PhPointShape::Round);
+  PhEnum<PhPointSizeUnit>("PointSizeUnit")
+      .module("Scene3d")
+      .value("Pixels", PhPointSizeUnit::Pixels)
+      .value("Metres", PhPointSizeUnit::Metres);
 }

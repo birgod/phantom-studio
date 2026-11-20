@@ -2852,11 +2852,15 @@ type Scene3d.PointCloudRendererComponent3d : Component3d
   constructor()
   property colorMode: ColorMode
   property constantColor: Color
+  property eyeDome: float
+  property eyeDomeRadius: float [px]
   property maxIntensity: float
   property minIntensity: float
   property pickRadius: float
   property pointCloud: Ref<PointCloudResource>
+  property pointShape: PointShape
   property pointSize: float
+  property sizeUnit: PointSizeUnit
 type Scene3d.ProjectorComponent3d : LightSource3d
   constructor()
   property aspectRatio: float [readonly]
@@ -2975,14 +2979,18 @@ type Scene3d.SensorComponent3d : Component3d
   property colorMode: ColorMode
   property constantColor: Color
   property device: Ref<SensorSourceResource>
+  property eyeDome: float
+  property eyeDomeRadius: float [px]
   property frustumDepth: float
   property maxDepth: float
   property pointCount: unsigned int [readonly] [transient]
+  property pointShape: PointShape
   property pointSize: float
   property sensor: string
   property showActuators: bool
   property showFrustums: bool
   property showPoints: bool
+  property sizeUnit: PointSizeUnit
   property stride: int
 type Scene3d.SkinComponent3d : Component3d
   constructor()
@@ -4486,6 +4494,8 @@ enum PixelFormat: Unknown=0 R8=1 RG8=2 RGB8=3 RGBA8=4 BGR8=5 BGRA8=6 R16F=7 RGBA
 enum PlaybackState: Stopped=0 Playing=1 Paused=2 Ended=3
 enum PluginState: Discovered=0 Disabled=1 Unsupported=2 Incompatible=3 Unresolved=4 Failed=5 Loaded=6 Active=7
 enum PointCloudEncoding: Raw=0 PointCloud2=1 Pcd=2
+enum PointShape: Square=0 Round=1
+enum PointSizeUnit: Pixels=0 Metres=1
 enum ProjectionType: Perspective=0 Orthographic=1
 enum ProjectorBlendMode: Normal=0 Additive=1 Multiply=2
 enum ProjectorProjectionType: Perspective=0 Orthographic=1

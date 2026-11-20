@@ -36,8 +36,19 @@ public:
   void setConstantColor(const PhColor &color);
   PhColor getConstantColor() const;
 
+  // In pixels or metres, as the size unit says.
   void setPointSize(float pointSize);
   float getPointSize() const;
+  void setSizeUnit(PhPointSizeUnit unit);
+  PhPointSizeUnit getSizeUnit() const;
+  void setPointShape(PhPointShape shape);
+  PhPointShape getPointShape() const;
+  // Eye-dome lighting over the picture while this is in view: shading from
+  // depth that shows the cloud's shape. 0 is off.
+  void setEyeDome(float strength);
+  float getEyeDome() const;
+  void setEyeDomeRadius(float pixels);
+  float getEyeDomeRadius() const;
 
   void setIntensityRange(float minIntensity, float maxIntensity);
   float getMinIntensity() const;

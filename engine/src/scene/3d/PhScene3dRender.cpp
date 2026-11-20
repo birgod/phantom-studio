@@ -440,6 +440,10 @@ const PhEnvironmentRenderData *PhScene3d::getFrameEnvironment() const {
   return _impl->hasFrameEnvironment ? &_impl->frameEnvironment : nullptr;
 }
 
+const PhRender3dRequests &PhScene3d::getFrameRequests() const {
+  return _impl->frameRequests;
+}
+
 void PhScene3d::prepareEnvironment(PhGpuCommandBuffer &commandBuffer,
                                    PhScene3dRenderMode mode) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
@@ -535,6 +539,8 @@ void PhScene3d::renderSceneViewLocked(
                             shadingMode,
                             PhRender3dPass::Opaque,
                             &meshBatch};
+  _impl->frameRequests = {};
+  context.requests = &_impl->frameRequests;
   renderNode(getRootNode(), context);
   meshBatch.flush(context);
 

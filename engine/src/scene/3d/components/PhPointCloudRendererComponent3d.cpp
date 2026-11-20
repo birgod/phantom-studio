@@ -16,6 +16,10 @@ struct PhPointCloudRendererComponent3d::Impl {
   PhPointCloudColorMode colorMode = PhPointCloudColorMode::Attribute;
   PhColor constantColor = PhColor::White;
   float pointSize = 2.0f;
+  PhPointSizeUnit sizeUnit = PhPointSizeUnit::Pixels;
+  PhPointShape shape = PhPointShape::Round;
+  float eyeDome = 0.0f;
+  float eyeDomeRadius = 1.5f;
   float minIntensity = 0.0f;
   float maxIntensity = 1.0f;
   float pickRadius = 0.05f;
@@ -65,7 +69,7 @@ PhColor PhPointCloudRendererComponent3d::getConstantColor() const {
 }
 
 void PhPointCloudRendererComponent3d::setPointSize(float pointSize) {
-  pointSize = std::max(1.0f, pointSize);
+  pointSize = std::max(0.0001f, pointSize);
   if (_impl->pointSize == pointSize) {
     return;
   }
@@ -76,6 +80,24 @@ void PhPointCloudRendererComponent3d::setPointSize(float pointSize) {
 float PhPointCloudRendererComponent3d::getPointSize() const {
   return _impl->pointSize;
 }
+
+#define PH_POINT_STYLE_VALUE(Type, Name, member, property, value)              \
+  void PhPointCloudRendererComponent3d::set##Name(Type given) {                \
+    const Type next = value;                                                   \
+    if (_impl->member == next)                                                 \
+      return;                                                                  \
+    _impl->member = next;                                                      \
+    notifyPropertyChanged(property);                                           \
+  }                                                                            \
+  Type PhPointCloudRendererComponent3d::get##Name() const {                    \
+    return _impl->member;                                                      \
+  }
+PH_POINT_STYLE_VALUE(PhPointSizeUnit, SizeUnit, sizeUnit, "sizeUnit", given)
+PH_POINT_STYLE_VALUE(PhPointShape, PointShape, shape, "pointShape", given)
+PH_POINT_STYLE_VALUE(float, EyeDome, eyeDome, "eyeDome", std::max(given, 0.0f))
+PH_POINT_STYLE_VALUE(float, EyeDomeRadius, eyeDomeRadius, "eyeDomeRadius",
+                     std::clamp(given, 0.5f, 8.0f))
+#undef PH_POINT_STYLE_VALUE
 
 void PhPointCloudRendererComponent3d::setIntensityRange(float minIntensity,
                                                         float maxIntensity) {
@@ -122,6 +144,10 @@ void PhPointCloudRendererComponent3d::render3d(
   style.colorMode = _impl->colorMode;
   style.constantColor = _impl->constantColor;
   style.pointSize = _impl->pointSize;
+  style.sizeUnit = _impl->sizeUnit;
+  style.shape = _impl->shape;
+  style.eyeDome = _impl->eyeDome;
+  style.eyeDomeRadius = _impl->eyeDomeRadius;
   style.minIntensity = _impl->minIntensity;
   style.maxIntensity = _impl->maxIntensity;
   _impl->draw.draw(
@@ -227,6 +253,33 @@ PH_REGISTRATION {
                 &PhPointCloudRendererComponent3d::setConstantColor)
       .property("pointSize", &PhPointCloudRendererComponent3d::getPointSize,
                 &PhPointCloudRendererComponent3d::setPointSize)
+      .meta(PhMeta::Description,
+            "How big a point is, in the size unit: pixels, or metres in the "
+            "scene.")
+      .property("sizeUnit", &PhPointCloudRendererComponent3d::getSizeUnit,
+                &PhPointCloudRendererComponent3d::setSizeUnit)
+      .meta(PhMeta::Description,
+            "Pixels stay the same at any distance; metres keep a surface of "
+            "points closed as you come near.")
+      .property("pointShape", &PhPointCloudRendererComponent3d::getPointShape,
+                &PhPointCloudRendererComponent3d::setPointShape)
+      .property("eyeDome", &PhPointCloudRendererComponent3d::getEyeDome,
+                &PhPointCloudRendererComponent3d::setEyeDome)
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Step, 0.1f)
+      .meta(PhMeta::Description,
+            "Eye-dome lighting: shading from depth that shows the points' "
+            "shape. Darkens edges over the whole picture while this is in "
+            "view. 0 is off.")
+      .property("eyeDomeRadius",
+                &PhPointCloudRendererComponent3d::getEyeDomeRadius,
+                &PhPointCloudRendererComponent3d::setEyeDomeRadius)
+      .meta(PhMeta::Min, 0.5f)
+      .meta(PhMeta::Max, 8.0f)
+      .meta(PhMeta::Unit, "px")
+      .meta(PhMeta::Description,
+            "How far round each pixel eye-dome lighting looks: wider is "
+            "softer, thicker edges.")
       .property(
           "minIntensity",
           [](const PhPointCloudRendererComponent3d &r) {

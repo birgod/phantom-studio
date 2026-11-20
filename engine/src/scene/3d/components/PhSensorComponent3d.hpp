@@ -63,8 +63,19 @@ public:
   // Depth readings beyond this are left out; 0 = the sensor's own range.
   float getMaxDepth() const;
   void setMaxDepth(float metres);
+  // In pixels or metres, as the size unit says.
   float getPointSize() const;
-  void setPointSize(float pixels);
+  void setPointSize(float size);
+  PhPointSizeUnit getSizeUnit() const;
+  void setSizeUnit(PhPointSizeUnit unit);
+  PhPointShape getPointShape() const;
+  void setPointShape(PhPointShape shape);
+  // Eye-dome lighting over the picture while the points are in view
+  // (PhPointCloudRendererComponent3d::setEyeDome).
+  float getEyeDome() const;
+  void setEyeDome(float strength);
+  float getEyeDomeRadius() const;
+  void setEyeDomeRadius(float pixels);
   PhPointCloudColorMode getColorMode() const;
   void setColorMode(PhPointCloudColorMode mode);
   PhColor getConstantColor() const;

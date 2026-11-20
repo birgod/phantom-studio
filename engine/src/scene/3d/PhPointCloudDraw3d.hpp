@@ -16,6 +16,12 @@ enum class PhPointCloudColorMode : uint8_t {
   Height,
 };
 
+enum class PhPointShape : uint8_t { Square, Round };
+
+// What a point's size is in: pixels on the screen (the same at any distance),
+// or metres in the scene (a surface of points stays closed as you come near).
+enum class PhPointSizeUnit : uint8_t { Pixels, Metres };
+
 // Draws a point cloud resource in a 3D pass: the shader, a pipeline per sample
 // count, and the uniforms. Shared by everything that shows points -- the Point
 // Cloud renderer for a cloud asset, the Sensor component for a live one -- so
@@ -29,8 +35,14 @@ public:
     PhPointCloudColorMode colorMode = PhPointCloudColorMode::Attribute;
     PhColor constantColor = PhColor::White;
     float pointSize = 2.0f;
+    PhPointSizeUnit sizeUnit = PhPointSizeUnit::Pixels;
+    PhPointShape shape = PhPointShape::Round;
     float minIntensity = 0.0f;
     float maxIntensity = 1.0f;
+    // Eye-dome lighting asked of the picture while this is drawn (0 none);
+    // PhRender3dRequests.
+    float eyeDome = 0.0f;
+    float eyeDomeRadius = 1.5f;
   };
 
   PhPointCloudDraw3d();

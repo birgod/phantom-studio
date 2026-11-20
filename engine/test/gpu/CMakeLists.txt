@@ -620,3 +620,16 @@ set_target_properties(PhObjectDetectorRenderTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhObjectDetectorRenderTest PROPERTIES RUN_SERIAL TRUE)
+
+add_executable(PhPointCloudRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPointCloudRenderTest.cpp)
+
+target_link_libraries(PhPointCloudRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhPointCloudRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device, like the other render tests.
+ph_gtest_discover_tests(PhPointCloudRenderTest PROPERTIES RUN_SERIAL TRUE)

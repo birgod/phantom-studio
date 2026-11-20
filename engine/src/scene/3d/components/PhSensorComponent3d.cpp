@@ -197,13 +197,29 @@ void PhSensorComponent3d::setMaxDepth(float metres) {
 float PhSensorComponent3d::getPointSize() const {
   return _impl->style.pointSize;
 }
-void PhSensorComponent3d::setPointSize(float pixels) {
-  pixels = std::max(1.0f, pixels);
-  if (_impl->style.pointSize == pixels)
+void PhSensorComponent3d::setPointSize(float size) {
+  size = std::max(0.0001f, size);
+  if (_impl->style.pointSize == size)
     return;
-  _impl->style.pointSize = pixels;
+  _impl->style.pointSize = size;
   notifyPropertyChanged("pointSize");
 }
+
+#define PH_SENSOR_STYLE_VALUE(Type, Name, member, property, value)             \
+  Type PhSensorComponent3d::get##Name() const { return _impl->style.member; }  \
+  void PhSensorComponent3d::set##Name(Type given) {                            \
+    const Type next = value;                                                   \
+    if (_impl->style.member == next)                                           \
+      return;                                                                  \
+    _impl->style.member = next;                                                \
+    notifyPropertyChanged(property);                                           \
+  }
+PH_SENSOR_STYLE_VALUE(PhPointSizeUnit, SizeUnit, sizeUnit, "sizeUnit", given)
+PH_SENSOR_STYLE_VALUE(PhPointShape, PointShape, shape, "pointShape", given)
+PH_SENSOR_STYLE_VALUE(float, EyeDome, eyeDome, "eyeDome", std::max(given, 0.0f))
+PH_SENSOR_STYLE_VALUE(float, EyeDomeRadius, eyeDomeRadius, "eyeDomeRadius",
+                      std::clamp(given, 0.5f, 8.0f))
+#undef PH_SENSOR_STYLE_VALUE
 
 PhPointCloudColorMode PhSensorComponent3d::getColorMode() const {
   return _impl->style.colorMode;
@@ -428,6 +444,32 @@ PH_REGISTRATION {
                 &PhSensorComponent3d::setMaxDepth)
       .property("pointSize", &PhSensorComponent3d::getPointSize,
                 &PhSensorComponent3d::setPointSize)
+      .meta(PhMeta::Description,
+            "How big a point is, in the size unit: pixels, or metres in the "
+            "scene.")
+      .property("sizeUnit", &PhSensorComponent3d::getSizeUnit,
+                &PhSensorComponent3d::setSizeUnit)
+      .meta(PhMeta::Description,
+            "Pixels stay the same at any distance; metres keep a surface of "
+            "points closed as you come near.")
+      .property("pointShape", &PhSensorComponent3d::getPointShape,
+                &PhSensorComponent3d::setPointShape)
+      .property("eyeDome", &PhSensorComponent3d::getEyeDome,
+                &PhSensorComponent3d::setEyeDome)
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Step, 0.1f)
+      .meta(PhMeta::Description,
+            "Eye-dome lighting: shading from depth that shows the points' "
+            "shape. Darkens edges over the whole picture while this is in "
+            "view. 0 is off.")
+      .property("eyeDomeRadius", &PhSensorComponent3d::getEyeDomeRadius,
+                &PhSensorComponent3d::setEyeDomeRadius)
+      .meta(PhMeta::Min, 0.5f)
+      .meta(PhMeta::Max, 8.0f)
+      .meta(PhMeta::Unit, "px")
+      .meta(PhMeta::Description,
+            "How far round each pixel eye-dome lighting looks: wider is "
+            "softer, thicker edges.")
       .property("colorMode", &PhSensorComponent3d::getColorMode,
                 &PhSensorComponent3d::setColorMode)
       .property("constantColor", &PhSensorComponent3d::getConstantColor,

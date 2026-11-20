@@ -115,6 +115,9 @@ public:
   // none. Valid until the next call. What a view needs from it before opening
   // its own pass -- the grading, which is the scene's and not the viewer's.
   const PhEnvironmentRenderData *getFrameEnvironment() const;
+  // What the last scene pass's drawn things asked of the passes after it.
+  // Valid until the next pass.
+  const PhRender3dRequests &getFrameRequests() const;
 
   // Lit geometry, opaque then transparent. Draws into whatever target the
   // caller has bound -- an HDR one, when a post-process chain follows.

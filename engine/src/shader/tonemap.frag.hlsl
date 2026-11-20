@@ -15,7 +15,46 @@ SamplerState sourceSmp : register(s0, space2);
 cbuffer ToneMapBlock : register(b0, space3)
 {
     float4 params; // x=exposure, y=mode, z=premultiplied output
+    // Eye-dome lighting (PH_TONEMAP_EDL): x=strength, y=radius in pixels,
+    // zw=one pixel in uv.
+    float4 eyeDome;
+    // Rows 2 and 3 of the projection, z and w: what turns a depth back into a
+    // distance along the view, perspective or orthographic alike.
+    float4 depthToView; // P22, P23, P32, P33
 };
+
+#ifdef PH_TONEMAP_EDL
+Texture2D depthMap : register(t1, space2);
+SamplerState depthSmp : register(s1, space2);
+
+// Distance along the view of a depth, from d * (P32 z + P33) = P22 z + P23.
+// The view looks down -z here, so z itself is negative. The cleared depth
+// (nothing drawn) is taken as far away.
+float viewLog2(float d)
+{
+    if (d >= 1.0)
+        return 16.0;
+    float z = (depthToView.y - d * depthToView.w) / (d * depthToView.z - depthToView.x);
+    return log2(max(abs(z), 1e-4));
+}
+
+// Boucheny's eye-dome lighting: a pixel darkens by how much nearer than it its
+// neighbours are, in log distance. Points have no normals to light, and this is
+// what shows their shape: edges and folds read as shading, at any scale.
+float eyeDomeShade(float2 uv)
+{
+    float centre = viewLog2(depthMap.SampleLevel(depthSmp, uv, 0).r);
+    float response = 0.0;
+    [unroll]
+    for (int i = 0; i < 8; ++i) {
+        float angle = i * 0.785398;
+        float2 offset = float2(cos(angle), sin(angle)) * eyeDome.y * eyeDome.zw;
+        float neighbour = viewLog2(depthMap.SampleLevel(depthSmp, uv + offset, 0).r);
+        response += max(0.0, centre - neighbour);
+    }
+    return exp(-eyeDome.x * response);
+}
+#endif
 
 #define PH_TONEMAP_NONE 0
 #define PH_TONEMAP_REINHARD 1
@@ -60,6 +99,9 @@ float4 main(Input input) : SV_Target
     // base colour textures, so an unlit surface round-trips exactly when tone
     // mapping is off.
     color = pow(color, (float3)(1.0 / 2.2));
+#ifdef PH_TONEMAP_EDL
+    color *= eyeDomeShade(input.uv);
+#endif
     float alpha = saturate(source.a);
     return params.z > 0.5 ? float4(color * alpha, alpha) : float4(color, alpha);
 }

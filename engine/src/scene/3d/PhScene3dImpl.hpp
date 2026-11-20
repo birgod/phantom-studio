@@ -87,6 +87,7 @@ struct PhScene3d::Impl {
   // until the next call. Empty when the scene has none.
   PhEnvironmentRenderData frameEnvironment;
   bool hasFrameEnvironment = false;
+  PhRender3dRequests frameRequests;
 
   std::vector<PhComponent3d *> priorityHandlers;
 
