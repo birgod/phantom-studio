@@ -180,8 +180,10 @@ public:
     // (bridge()), not by itself.
     _parameters[Parameters::kOdomStrategy()] = "0";
     _parameters[Parameters::kOdomResetCountdown()] = "0";
-    // Its own TORO: g2o and GTSAM are not built.
-    _parameters[Parameters::kOptimizerStrategy()] = "0";
+    // GTSAM, keeping every keyframe to the gravity its IMU saw (Optimizer/
+    // GravitySigma): TORO cannot, and the map drifted down at one end, its
+    // floor tilted by a metre and more.
+    _parameters[Parameters::kOptimizerStrategy()] = "2";
     _parameters[Parameters::kOdomF2MBundleAdjustment()] = "0";
     // Odometry on pictures half the size: a D435's 848 x 480 took twice as
     // long as a frame lasts, and live the frames in between were lost.
@@ -296,7 +298,12 @@ public:
       _lastPose = toScene(_mapCorrection * odometry);
       const bool due = _rate <= 0.0f || stamp - _lastMapped >= 1.0 / _rate;
       if (due && !_job && result.tracking) {
-        _job = Job{data, odometry, info.reg.covariance, seen};
+        // The keyframe carries the IMU's way: what its gravity link is
+        // made of. (Not given to the odometry, which had its samples.)
+        rtabmap::SensorData mapped = data;
+        if (!_lastImu.empty())
+          mapped.setIMU(_lastImu);
+        _job = Job{mapped, odometry, info.reg.covariance, seen};
         _lastMapped = stamp;
         _wake.notify_one();
       }
@@ -432,6 +439,7 @@ private:
                        covariance(0.01),
                        cv::Vec3d(_accel.x(), _accel.y(), _accel.z()),
                        covariance(0.04), imuInBase(frame.imuToOptical));
+      _lastImu = imu;
       rtabmap::SensorData data(imu, 0, stamp);
       _odometry->process(data);
     }
@@ -515,6 +523,7 @@ private:
   Transform _turnAtGood;
   Transform _turn;
   double _bridgedSince = 0.0;
+  rtabmap::IMU _lastImu;
   float _rate = 1.0f; // Hz; 0 maps every frame
   bool _depthScan = false;
   float _maxDepth = 4.0f;

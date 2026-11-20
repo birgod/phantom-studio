@@ -3,15 +3,16 @@ import os
 from conan import ConanFile
 from conan.errors import ConanInvalidConfiguration
 from conan.tools.cmake import CMake, CMakeDeps, CMakeToolchain, cmake_layout
-from conan.tools.files import copy, get, replace_in_file, rmdir
+from conan.tools.files import copy, get, replace_in_file, rmdir, save
 
 required_conan_version = ">=2.0"
 
 
 # RTAB-Map's core library (and utilite, which it is built on), for a program
 # that drives it in-process: no GUI, apps, tools, examples or tests, and no
-# camera SDK -- frames are handed to it. Graph optimisation is its own TORO;
-# the IMU filter its own Madgwick. Everything optional that RTAB-Map would
+# camera SDK -- frames are handed to it. Graph optimisation is GTSAM, which
+# keeps poses to the IMU's gravity (its own TORO is there too); the IMU filter
+# its own Madgwick. Everything optional that RTAB-Map would
 # look for on the machine is switched off by name.
 
 class RtabmapConan(ConanFile):
@@ -35,7 +36,7 @@ class RtabmapConan(ConanFile):
     # Everything RTAB-Map can take that this build does without.
     _off = ("QT", "TORCH", "PYTHON", "PDAL", "LIBLAS", "CUDASIFT", "FREENECT",
             "FREENECT2", "K4W2", "K4A", "OPENNI", "OPENNI2", "DC1394", "G2O",
-            "GTSAM", "CERES", "MRPT", "VERTIGO", "CVSBA", "POINTMATCHER",
+            "CERES", "MRPT", "VERTIGO", "CVSBA", "POINTMATCHER",
             "CCCORELIB", "OPEN3D", "LOAM", "FLOAM", "LIOSAM", "FLYCAPTURE2",
             "ZED", "ZEDOC", "REALSENSE", "REALSENSE_SLAM", "REALSENSE2",
             "MYNTEYE", "DEPTHAI", "XVSDK", "ORBBEC_SDK", "OCTOMAP", "GRIDMAP",
@@ -61,6 +62,7 @@ class RtabmapConan(ConanFile):
         self.requires("pcl/1.15.1", transitive_headers=True)
         self.requires("eigen/[>=3.4 <6]", transitive_headers=True)
         self.requires("zlib/[>=1.2.11 <2]")
+        self.requires("gtsam/4.3.0", transitive_headers=True)
 
     def validate(self):
         modules = set(str(self.dependencies["opencv"].options.modules).split(","))
@@ -94,6 +96,23 @@ class RtabmapConan(ConanFile):
             "FIND_PACKAGE(PCL 1.7 REQUIRED QUIET COMPONENTS common io kdtree search "
             "surface filters registration sample_consensus segmentation )",
             "FIND_PACKAGE(PCL REQUIRED CONFIG)")
+        # GTSAM 4.3's API (AttitudeFactor<Pose3>): its probe compiles against
+        # the target before Conan's CMakeDeps has its usage requirements in
+        # place and fails, and this GTSAM is the 4.3 release.
+        save(self, os.path.join(self.source_folder, "cmake_modules",
+                                "CheckGTSAMFeatures.cmake"),
+             "ADD_DEFINITIONS(-DRTABMAP_GTSAM_HAS_ATTITUDE_FACTOR_TEMPLATE)\n")
+        # GTSAM without Boost returns std::optional, which has no
+        # is_initialized(); has_value() is in both.
+        replace_in_file(
+            self, os.path.join(self.source_folder, "corelib", "src",
+                               "optimizer", "OptimizerGTSAM.cpp"),
+            ".is_initialized()", ".has_value()")
+        # Boost was for GTSAM before 4.3 (and libpointmatcher, not built);
+        # this GTSAM is built without it and RTAB-Map's GTSAM code uses none.
+        replace_in_file(self, cmakelists,
+                        "IF(libpointmatcher_FOUND OR GTSAM_FOUND)",
+                        "IF(libpointmatcher_FOUND)")
         # The C++ standard is the profile's (C++20). RTAB-Map picks its own
         # when it is not 17, and appends -std=c++14 or 11 after the
         # toolchain's -- below what PCL 1.15 builds with.
@@ -119,7 +138,7 @@ class RtabmapConan(ConanFile):
             tc.cache_variables[switch] = False
         for feature in self._off:
             tc.cache_variables[f"WITH_{feature}"] = False
-        for feature in ("TORO", "MADGWICK", "ORB_OCTREE"):
+        for feature in ("TORO", "MADGWICK", "ORB_OCTREE", "GTSAM"):
             tc.cache_variables[f"WITH_{feature}"] = True
         # Its own copy of SQLite (the map's database) and no VTK, whatever
         # the machine has.
@@ -160,4 +179,4 @@ class RtabmapConan(ConanFile):
         core.libs = ["rtabmap_core"]
         core.includedirs = [include]
         core.requires = ["utilite", "opencv::opencv", "pcl::pcl",
-                         "eigen::eigen", "zlib::zlib"]
+                         "eigen::eigen", "zlib::zlib", "gtsam::gtsam"]
