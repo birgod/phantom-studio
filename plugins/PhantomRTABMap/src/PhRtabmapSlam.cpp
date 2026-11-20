@@ -2,6 +2,7 @@
 
 #include <core/PhImage.hpp>
 #include <core/PhLog.hpp>
+#include <os/PhFilePath.hpp>
 
 #include <cstring>
 #include <filesystem>
@@ -109,9 +110,18 @@ std::shared_ptr<PhImage> colorImage(const cv::Mat &bgr) {
   return out;
 }
 
+// In the cache, not the temporary folder: a map is hundreds of megabytes, and
+// a temporary folder in memory with a quota (tmpfs) fills, SQLite fails, and
+// RTAB-Map's assertion on it throws from its own thread -- which ends the
+// process.
 std::filesystem::path workingDatabase() {
+  std::filesystem::path folder = PhFilePath::cacheRoot();
+  folder = folder.empty() ? std::filesystem::temp_directory_path()
+                          : folder / "rtabmap";
+  std::error_code ec;
+  std::filesystem::create_directories(folder, ec);
   std::random_device random;
-  return std::filesystem::temp_directory_path() /
+  return folder /
          std::format("phantom-rtabmap-{:08x}{:08x}.db", random(), random());
 }
 
@@ -134,6 +144,13 @@ public:
     // Every keyframe stays at hand, with its pictures for keyframeFrame().
     _parameters[Parameters::kRtabmapTimeThr()] = "0";
     _parameters[Parameters::kMemBinDataKept()] = "true";
+    // Only keyframes go in the database. By default every frame RTAB-Map
+    // looked at and let go is kept too, pictures and all: 300 MB in 40 s of
+    // a camera standing still.
+    _parameters[Parameters::kMemNotLinkedNodesKept()] = "false";
+    // The map is in memory and written to a file only when saved: nothing
+    // grows on the disk while it runs.
+    _parameters[Parameters::kDbSqlite3InMemory()] = "true";
     _parameters[Parameters::kMemIncrementalMemory()] =
         settings.localizeOnly ? "false" : "true";
     _parameters[Parameters::kMemInitWMWithAllNodes()] =
