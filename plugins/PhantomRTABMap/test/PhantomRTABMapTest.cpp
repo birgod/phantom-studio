@@ -11,8 +11,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <format>
 #include <filesystem>
+#include <format>
 #include <numbers>
 #include <thread>
 
@@ -376,6 +376,7 @@ TEST(PhantomRTABMapTake, RunsOverARecordedWalk) {
   double processSeconds = 0;
   int64_t worstImuGapNs = 0;
   std::vector<PhVector3f> route;
+  std::vector<std::pair<double, double>> lostSpans;
   ASSERT_TRUE(reader.read(0, [&](size_t which, int64_t hostNs, uint64_t,
                                  std::span<const std::byte> data) {
     if (static_cast<int>(which) == imuAt) {
@@ -410,7 +411,8 @@ TEST(PhantomRTABMapTake, RunsOverARecordedWalk) {
           const std::filesystem::path folder(std::getenv("PHANTOM_SLAM_OUT"));
           std::filesystem::create_directories(folder);
           const std::string stem = std::format("{:.1f}", wanted);
-          sample->color->save((folder / (stem + "_color.png")).string().c_str());
+          sample->color->save(
+              (folder / (stem + "_color.png")).string().c_str());
           PhDepthOps::colorizeDepth(*sample->depth, 0.3f, 4.0f)
               ->save((folder / (stem + "_depth.png")).string().c_str());
           const PhVector3f gyro = imuPlayed.latest() ? imuPlayed.latest()->gyro
@@ -444,6 +446,13 @@ TEST(PhantomRTABMapTake, RunsOverARecordedWalk) {
     busyUntilNs = frame.timeNs + static_cast<int64_t>(took * 1e9);
     ++frames;
     lost += !result.tracking;
+    // Spans of lost frames, in seconds from the start.
+    const double now = (frame.timeNs - firstNs) * 1e-9;
+    if (!result.tracking && (lostSpans.empty() || lostSpans.back().second >= 0))
+      lostSpans.emplace_back(now, -1.0);
+    else if (result.tracking && !lostSpans.empty() &&
+             lostSpans.back().second < 0)
+      lostSpans.back().second = now;
     loops += result.note == "loop closed";
     follow(*session, result, frame, map, graph);
     route.emplace_back(result.pose(0, 3), result.pose(1, 3), result.pose(2, 3));
@@ -464,6 +473,15 @@ TEST(PhantomRTABMapTake, RunsOverARecordedWalk) {
               useImu ? "used" : "left out", deviceClock ? "device" : "host",
               worstImuGapNs * 1e-6, lost, map.keyframeCount(), loops, skipped,
               travelled, route.empty() ? 0.0f : route.back().norm());
+  int brief = 0;
+  std::printf("lost from - to (s):");
+  for (const auto &[from, to] : lostSpans) {
+    if (to >= 0 && to - from < 0.2)
+      ++brief;
+    else
+      std::printf(" %.1f-%.1f", from, to);
+  }
+  std::printf(", and %d under 0.2 s\n", brief);
   if (const char *out = std::getenv("PHANTOM_SLAM_OUT")) {
     const std::filesystem::path folder(out);
     std::filesystem::create_directories(folder);
@@ -472,4 +490,74 @@ TEST(PhantomRTABMapTake, RunsOverARecordedWalk) {
     drawMap(points, map.path(), false, folder / "side.png");
   }
   EXPECT_GT(frames, 0);
+}
+
+// Lost while it turns: a second of nothing to see (a lens against a wall)
+// while the camera turns a quarter, the IMU saying so. Picked up again, it
+// faces the way it really does -- not the way it faced when it was lost,
+// which would lay everything mapped after turned by a quarter.
+TEST(PhantomRTABMap, ATurnWhileLostIsCarriedByTheImu) {
+  PhRtabmapSlamProvider provider;
+  std::string error;
+  PhSlamSettings settings;
+  settings.maxDepth = 6.0f;
+  auto session = provider.createSession(settings, error);
+  ASSERT_TRUE(session) << error;
+
+  constexpr float kQuarter = 90.0f;
+  constexpr int64_t kFrameNs = 33'333'333;
+  int64_t now = 1'000'000'000;
+  float yaw = 0.0f;
+  // The IMU sits on the optical frame: turning +z towards +x (the scene's
+  // yaw) is a turn about the optical +y, and at rest it feels the floor
+  // pushing up, along the optical -y.
+  auto imuFor = [&](float degreesPerSecond) {
+    std::vector<PhImuFrame> samples;
+    for (int i = 0; i < 8; ++i) {
+      PhImuFrame sample;
+      sample.stamp.hostTimeNs = now - kFrameNs + (i + 1) * kFrameNs / 8;
+      sample.gyro = PhVector3f(0.0f, degreesPerSecond * 0.0174533f, 0.0f);
+      sample.accel = PhVector3f(0.0f, -9.81f, 0.0f);
+      sample.hasGyro = sample.hasAccel = true;
+      samples.push_back(sample);
+    }
+    return samples;
+  };
+  auto step = [&](bool blind, float degreesPerSecond) {
+    now += kFrameNs;
+    yaw += degreesPerSecond * kFrameNs * 1e-9f;
+    PhSlamFrame frame = frameAt(poseAt(0.0f, 1.2f, 0.0f, yaw), now);
+    if (blind) {
+      auto depth =
+          std::make_shared<PhImage>(kWidth, kHeight, PhPixelFormat::R32F);
+      auto color =
+          std::make_shared<PhImage>(kWidth, kHeight, PhPixelFormat::RGB8);
+      std::memset(depth->data(), 0, kWidth * kHeight * 4);
+      std::memset(color->data(), 0, kWidth * kHeight * 3);
+      frame.depth = depth;
+      frame.color = color;
+    }
+    frame.imu = imuFor(degreesPerSecond);
+    PhSlamResult result;
+    EXPECT_TRUE(session->process(frame, result, error)) << error;
+    return result;
+  };
+  // Which way it looks, in the map: whose heading is the IMU's (with an IMU,
+  // RTAB-Map turns its map to the IMU's world), not the camera's at the start.
+  auto facing = [](const PhSlamResult &r) {
+    return std::atan2(r.pose(0, 2), r.pose(2, 2)) * 57.2958f;
+  };
+  PhSlamResult before;
+  for (int i = 0; i < 30; ++i)
+    before = step(false, 0.0f);
+  bool lost = false;
+  for (int i = 0; i < 30; ++i)
+    lost |= !step(true, kQuarter).tracking;
+  EXPECT_TRUE(lost);
+  PhSlamResult result;
+  for (int i = 0; i < 30; ++i)
+    result = step(false, 0.0f);
+  EXPECT_TRUE(result.tracking);
+  EXPECT_NEAR(yaw, kQuarter, 1.0f);
+  EXPECT_NEAR(facing(result) - facing(before), kQuarter, 12.0f);
 }

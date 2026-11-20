@@ -176,10 +176,10 @@ public:
   explicit RtabmapSession(const PhSlamSettings &settings)
       : _localizeOnly(settings.localizeOnly) {
     _parameters[Parameters::kRGBDEnabled()] = "true";
-    // Frame-to-map odometry; when it loses its way it starts again from the
-    // last pose, and the graph joins the pieces at the next loop closure.
+    // Frame-to-map odometry. When it loses its way it is started again here
+    // (bridge()), not by itself.
     _parameters[Parameters::kOdomStrategy()] = "0";
-    _parameters[Parameters::kOdomResetCountdown()] = "1";
+    _parameters[Parameters::kOdomResetCountdown()] = "0";
     // Its own TORO: g2o and GTSAM are not built.
     _parameters[Parameters::kOptimizerStrategy()] = "0";
     _parameters[Parameters::kOdomF2MBundleAdjustment()] = "0";
@@ -278,16 +278,24 @@ public:
       data.setLaserScan(scanFrom(data.depthOrRightRaw(), model));
 
     rtabmap::OdometryInfo info;
-    const Transform odometry = _odometry->process(data, &info);
+    Transform odometry = _odometry->process(data, &info);
+    // Lost is what the odometry says, not a null pose.
+    result.tracking = !odometry.isNull() && !info.lost;
+    if (result.tracking) {
+      if (_bridgedSince > 0.0 && info.reg.covariance.at<double>(0, 0) >= 9999)
+        info.reg.covariance = gapCovariance(stamp - _bridgedSince);
+      _bridgedSince = 0.0;
+      _lastGood = odometry;
+      _turnAtGood = _turn;
+    } else {
+      odometry = bridge(stamp);
+    }
 
     std::lock_guard lock(_stateMutex);
-    // Lost is what the odometry says: after a failure it starts again from
-    // its last pose and hands that back, so the pose alone is not null.
-    result.tracking = !odometry.isNull() && !info.lost;
     if (!odometry.isNull()) {
       _lastPose = toScene(_mapCorrection * odometry);
       const bool due = _rate <= 0.0f || stamp - _lastMapped >= 1.0 / _rate;
-      if (due && !_job) {
+      if (due && !_job && result.tracking) {
         _job = Job{data, odometry, info.reg.covariance, seen};
         _lastMapped = stamp;
         _wake.notify_one();
@@ -295,7 +303,7 @@ public:
     }
     result.pose = _lastPose;
     result.graphVersion = _graph;
-    result.note = odometry.isNull() ? "odometry lost" : std::move(_note);
+    result.note = result.tracking ? std::move(_note) : "odometry lost";
     _note.clear();
     return true;
   }
@@ -358,6 +366,41 @@ public:
   }
 
 private:
+  // Lost: the odometry starts again from the last good pose, turned as the
+  // IMU says the camera turned since -- a camera turned away and back would
+  // otherwise carry on from the way it faced when it was lost, and all it
+  // mapped after would lie turned by that. Where it went meanwhile is not
+  // known; without an IMU it does not turn either.
+  Transform bridge(double stamp) {
+    if (_lastGood.isNull())
+      return {};
+    if (_bridgedSince == 0.0)
+      _bridgedSince = stamp;
+    Transform turn = Transform::getIdentity();
+    if (!_turn.isNull() && !_turnAtGood.isNull())
+      turn = _turnAtGood.inverse() * _turn;
+    const Transform pose =
+        Transform(_lastGood.x(), _lastGood.y(), _lastGood.z(), 0, 0, 0) *
+        _lastGood.rotation() * turn;
+    _odometry->reset(pose);
+    return pose;
+  }
+
+  // Joined to what came before, loosely: the first frame after a restart
+  // says it is not linked (9999), and RTAB-Map would start the graph again
+  // there -- a piece of map of its own until a loop closure finds it. The
+  // way it faces is the IMU's; where it is, anywhere a walk could take it
+  // in the gap.
+  static cv::Mat gapCovariance(double seconds) {
+    cv::Mat covariance = cv::Mat::eye(6, 6, CV_64FC1);
+    const double metres = std::max(0.05, 0.5 * seconds);
+    for (int i = 0; i < 3; ++i)
+      covariance.at<double>(i, i) = metres * metres;
+    for (int i = 3; i < 6; ++i)
+      covariance.at<double>(i, i) = 0.01 + 0.01 * seconds;
+    return covariance;
+  }
+
   // The IMU's samples, each with the orientation the filter makes of them so
   // far (RTAB-Map's odometry takes only samples that have one).
   void feedImu(const PhSlamFrame &frame) {
@@ -380,6 +423,10 @@ private:
                          _accel.y(), _accel.z(), stamp);
       double qx = 0, qy = 0, qz = 0, qw = 1;
       _imuFilter->getOrientation(qx, qy, qz, qw);
+      // The base's way in the world, as RTAB-Map's odometry reads it.
+      _turn = Transform(0, 0, 0, static_cast<float>(qx), static_cast<float>(qy),
+                        static_cast<float>(qz), static_cast<float>(qw)) *
+              imuInBase(frame.imuToOptical).rotation().inverse();
       rtabmap::IMU imu(cv::Vec4d(qx, qy, qz, qw), covariance(0.01),
                        cv::Vec3d(_gyro.x(), _gyro.y(), _gyro.z()),
                        covariance(0.01),
@@ -462,6 +509,12 @@ private:
   rtabmap::ParametersMap _parameters;
   std::unique_ptr<rtabmap::Odometry> _odometry;
   std::unique_ptr<rtabmap::IMUFilter> _imuFilter;
+  // For bridging what the odometry lost: its last good pose, and the IMU's
+  // way then and now (null without an IMU).
+  Transform _lastGood;
+  Transform _turnAtGood;
+  Transform _turn;
+  double _bridgedSince = 0.0;
   float _rate = 1.0f; // Hz; 0 maps every frame
   bool _depthScan = false;
   float _maxDepth = 4.0f;
