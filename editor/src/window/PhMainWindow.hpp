@@ -326,7 +326,10 @@ private:
     std::string sceneId;
     PhScene::SceneType sceneType = PhScene::SceneType::Custom;
     QFlexDock::DockPanel *panel = nullptr;
-    PhSceneView *view = nullptr;
+    // The view is a QML item, destroyed with its panel's contents (a restore
+    // that rebuilds the panel) while the entry stays: it goes null rather than
+    // dangling, and the next activation finds the new one.
+    QPointer<PhSceneView> view;
   };
   std::map<QString, SceneEntry> _sceneEntries;
   // A scene opened by anyone else -- a script, a remote tool -- opens here
