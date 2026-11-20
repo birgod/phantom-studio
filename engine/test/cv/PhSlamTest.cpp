@@ -116,6 +116,7 @@ public:
       error = "no such pose";
       return false;
     }
+    odometry.push_back(frame.odometry);
     result.tracking = true;
     result.pose = _path[index];
     if (index % 3 == 0) {
@@ -145,6 +146,7 @@ public:
   }
 
   std::vector<PhMatrix4f> _path;
+  std::vector<std::optional<PhMatrix4f>> odometry; // as each frame had it
   std::vector<PhSlamKeyframe> _keyframes;
   int64_t _nextId = 1;
   uint64_t _graph = 0;
@@ -154,15 +156,17 @@ class TruthSlamProvider final : public PhSlamProvider {
 public:
   std::vector<PhMatrix4f> path;
   std::vector<PhMatrix4f> loaded;
+  TruthSlam *session = nullptr; // the newest made
   std::string name() const override { return "Truth"; }
   std::vector<PhSlamMethod> methods() const override {
     return {{"Truth", false, false, "Knows where the camera is."}};
   }
   std::unique_ptr<PhSlamSession> createSession(const PhSlamSettings &,
                                                std::string &) override {
-    auto session = std::make_unique<TruthSlam>(path);
-    session->loadMap(loaded);
-    return session;
+    auto made = std::make_unique<TruthSlam>(path);
+    made->loadMap(loaded);
+    session = made.get();
+    return made;
   }
 };
 
@@ -171,6 +175,13 @@ public:
   FakeDepthCamera() { setSensors({depth}); }
   std::shared_ptr<PhDepthSensor> depth =
       std::make_shared<PhDepthSensor>("Depth");
+};
+
+class FakePoseSource final : public PhSensorSourceResource {
+public:
+  FakePoseSource() { setSensors({odometry}); }
+  std::shared_ptr<PhPoseSensor> odometry =
+      std::make_shared<PhPoseSensor>("Odometry", 16);
 };
 
 bool waitFor(const std::function<bool()> &done) {
@@ -277,6 +288,61 @@ TEST(PhSlamResource, PublishesWhereTheCameraIsAndTheMap) {
   EXPECT_LT(worstOffTheRoom(*map->latest()->points), 0.05f);
   EXPECT_EQ(slam.getStatus().severity, PhSeverity::Ok);
   slam.disable();
+}
+
+// The legs' odometry as the camera had it when each picture was taken: the
+// base's pose between the two samples around that instant, and the camera
+// where it is mounted on the base.
+TEST(PhSlamResource, HandsOnWhereTheLegsHadTheCamera) {
+  PhTestProviders providers;
+  auto provider = std::make_shared<TruthSlamProvider>();
+  for (int i = 0; i < 4; ++i)
+    provider->path.push_back(poseAt(0.0f, 1.0f, 0.0f, 0.0f));
+  providers.add<PhSlamProvider>(provider);
+
+  auto camera = std::make_shared<FakeDepthCamera>();
+  auto legs = std::make_shared<FakePoseSource>();
+  PhSlamResource slam;
+  slam.setCamera(camera);
+  slam.setOdometrySource(legs);
+  slam.setCameraOnRobot(PhVector3f(0.0f, 0.3f, 0.2f));
+  slam.setCameraOnRobotRotation(PhVector3f(10.0f, 0.0f, 0.0f));
+  slam.enable();
+  auto pose = slam.find<PhPoseSensor>();
+
+  // The base walks along x at 0.1 m a millisecond.
+  const auto walk = [&](double ms) {
+    PhPoseFrame base;
+    base.stamp.hostTimeNs = static_cast<int64_t>(ms * 1e6);
+    base.position = PhVector3f(static_cast<float>(0.1 * ms), 0.0f, 0.0f);
+    legs->odometry->publish(base);
+  };
+  for (int i = 0; i < 4; ++i) {
+    walk(i + 0.5);
+    walk(i + 1.5);
+    PhDepthFrame frame;
+    frame.stamp.hostTimeNs = int64_t{i + 1} * 1'000'000;
+    frame.depth = depthFrom(provider->path[i]);
+    frame.intrinsics = intrinsics();
+    const uint64_t before = pose->frameCount();
+    camera->depth->publish(std::move(frame));
+    ASSERT_TRUE(waitFor([&] { return pose->frameCount() > before; }))
+        << i << ": " << slam.getStatus().message;
+  }
+  slam.disable();
+
+  ASSERT_TRUE(provider->session);
+  const auto &seen = provider->session->odometry;
+  ASSERT_EQ(seen.size(), 4u);
+  for (int i = 0; i < 4; ++i) {
+    ASSERT_TRUE(seen[i]) << i;
+    const PhMatrix4f &at = *seen[i];
+    EXPECT_NEAR(at(0, 3), 0.1f * (i + 1), 1e-4f) << i;
+    EXPECT_NEAR(at(1, 3), 0.3f, 1e-5f);
+    EXPECT_NEAR(at(2, 3), 0.2f, 1e-5f);
+    // Tilted down: its forward points below the horizon.
+    EXPECT_NEAR(at(1, 2), -std::sin(10.0f * 3.14159265f / 180.0f), 1e-4f);
+  }
 }
 
 TEST(PhSlamResource, SaysWhenThereIsNoWayOfMapping) {

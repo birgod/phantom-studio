@@ -35,6 +35,10 @@ constexpr const char *kImuType = "sensor_msgs/msg/Imu";
 constexpr const char *kRangeType = "sensor_msgs/msg/Range";
 constexpr const char *kScanType = "sensor_msgs/msg/LaserScan";
 constexpr const char *kPointsType = "sensor_msgs/msg/PointCloud2";
+constexpr const char *kOdometryType = "nav_msgs/msg/Odometry";
+// Odometry poses kept: a second at 64 Hz, for a reader that wants the one
+// at a camera frame's instant.
+constexpr size_t kOdometryHistory = 64;
 
 // What the device runs. A change rebuilds it.
 struct Config {
@@ -50,6 +54,7 @@ struct Config {
   std::string rangeTopic;
   std::string scanTopic;
   std::string pointsTopic;
+  std::string odometryTopic;
   std::string deviceFrame;
 
   bool operator==(const Config &) const = default;
@@ -64,6 +69,7 @@ struct Sensors {
   std::shared_ptr<PhRangeSensor> range;
   std::shared_ptr<PhLaserScanSensor> scan;
   std::shared_ptr<PhPointCloudSensor> points;
+  std::shared_ptr<PhPoseSensor> odometry;
 };
 
 // A sensor and the subscription feeding it: where the subscription's messages
@@ -240,7 +246,8 @@ struct PhRosDeviceResource::Impl {
           std::static_pointer_cast<PhSensor>(sensors.imu),
           std::static_pointer_cast<PhSensor>(sensors.range),
           std::static_pointer_cast<PhSensor>(sensors.scan),
-          std::static_pointer_cast<PhSensor>(sensors.points)})
+          std::static_pointer_cast<PhSensor>(sensors.points),
+          std::static_pointer_cast<PhSensor>(sensors.odometry)})
       if (sensor)
         sensor->setToDevice(PhMatrix4f::Identity());
 
@@ -322,6 +329,16 @@ struct PhRosDeviceResource::Impl {
       keep(backend.subscribePoints(config.pointsTopic, sinkFor(sensors.points),
                                    error),
            sensors.points, error);
+    }
+    // Not placed by its frame: it says where the robot is, not where a
+    // sensor sits on it.
+    if (sensors.odometry && !config.odometryTopic.empty()) {
+      std::string error;
+      if (auto handle = backend.subscribeOdometry(
+              config.odometryTopic, sinkFor(sensors.odometry), error))
+        subscriptions.push_back(std::move(handle));
+      else
+        failed(error);
     }
     return problems;
   }
@@ -464,6 +481,11 @@ void PhRosDeviceResource::declareSensors() {
       sensors.points = old.points
                            ? old.points
                            : std::make_shared<PhPointCloudSensor>("Points");
+    if (!config.odometryTopic.empty())
+      sensors.odometry =
+          old.odometry
+              ? old.odometry
+              : std::make_shared<PhPoseSensor>("Odometry", kOdometryHistory);
     _impl->sensors = sensors;
   }
   std::vector<std::shared_ptr<PhSensor>> declared;
@@ -473,7 +495,8 @@ void PhRosDeviceResource::declareSensors() {
         std::static_pointer_cast<PhSensor>(sensors.imu),
         std::static_pointer_cast<PhSensor>(sensors.range),
         std::static_pointer_cast<PhSensor>(sensors.scan),
-        std::static_pointer_cast<PhSensor>(sensors.points)})
+        std::static_pointer_cast<PhSensor>(sensors.points),
+        std::static_pointer_cast<PhSensor>(sensors.odometry)})
     if (sensor)
       declared.push_back(sensor);
   setSensors(std::move(declared));
@@ -593,6 +616,9 @@ std::string PhRosDeviceResource::getScanTopicListStr() const {
 std::string PhRosDeviceResource::getPointsTopicListStr() const {
   return topicListStr(kPointsType, getPointsTopic(), getRemappedTopics());
 }
+std::string PhRosDeviceResource::getOdometryTopicListStr() const {
+  return topicListStr(kOdometryType, getOdometryTopic(), getRemappedTopics());
+}
 
 #define PH_ROS_DEVICE_FIELD(Name, field, redeclare)                            \
   std::string PhRosDeviceResource::get##Name() const {                         \
@@ -615,6 +641,7 @@ PH_ROS_DEVICE_FIELD(ImuTopic, imuTopic, true)
 PH_ROS_DEVICE_FIELD(RangeTopic, rangeTopic, true)
 PH_ROS_DEVICE_FIELD(ScanTopic, scanTopic, true)
 PH_ROS_DEVICE_FIELD(PointsTopic, pointsTopic, true)
+PH_ROS_DEVICE_FIELD(OdometryTopic, odometryTopic, true)
 PH_ROS_DEVICE_FIELD(DeviceFrame, deviceFrame, false)
 
 #undef PH_ROS_DEVICE_FIELD
@@ -670,6 +697,7 @@ PH_REGISTRATION {
       .method("getRangeTopicListStr", &R::getRangeTopicListStr)
       .method("getScanTopicListStr", &R::getScanTopicListStr)
       .method("getPointsTopicListStr", &R::getPointsTopicListStr)
+      .method("getOdometryTopicListStr", &R::getOdometryTopicListStr)
       .property("cameraTopic", &R::getCameraTopic, &R::setCameraTopic)
       .meta("options_method", "getImageTopicListStr")
       .meta(PhMeta::Widget, "editableOptions")
@@ -715,5 +743,13 @@ PH_REGISTRATION {
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "sensor_msgs/PointCloud2 to offer as the Points sensor (a 3D "
-            "LiDAR, or any cloud).");
+            "LiDAR, or any cloud).")
+      .property("odometryTopic", &R::getOdometryTopic, &R::setOdometryTopic)
+      .meta("options_method", "getOdometryTopicListStr")
+      .meta(PhMeta::Widget, "editableOptions")
+      .meta(PhMeta::Description,
+            "nav_msgs/Odometry to offer as the Odometry sensor: where the "
+            "robot's base is by its legs' or wheels' count, in a scene's axes "
+            "(its forward +z). What a SLAM carries on with where it cannot "
+            "see.");
 }

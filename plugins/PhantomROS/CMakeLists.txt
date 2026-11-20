@@ -87,6 +87,7 @@ find_package(rclcpp_components REQUIRED)
 find_package(class_loader REQUIRED)
 find_package(ament_index_cpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(rosidl_typesupport_introspection_cpp REQUIRED)
 get_cmake_property(_ph_cache_after CACHE_VARIABLES)
@@ -131,7 +132,8 @@ target_link_libraries(PhantomROSBridge PRIVATE
     ament_index_cpp::ament_index_cpp
     tf2_ros::tf2_ros
     rosidl_typesupport_introspection_cpp::rosidl_typesupport_introspection_cpp
-    ${sensor_msgs_TARGETS})
+    ${sensor_msgs_TARGETS}
+    ${nav_msgs_TARGETS})
 set_target_properties(PhantomROSBridge PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${_ph_ros_bundle_bin}"
     RUNTIME_OUTPUT_DIRECTORY "${_ph_ros_bundle_bin}"

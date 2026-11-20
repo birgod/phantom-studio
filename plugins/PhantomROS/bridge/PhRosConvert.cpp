@@ -2,6 +2,7 @@
 
 #include "device/range/PhRange.hpp"
 #include <core/PhByteArray.hpp>
+#include "PhRosAxes.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -216,6 +217,23 @@ PhImuFrame phRosImu(const sensor_msgs::msg::Imu &msg) {
   frame.gyro = PhVector3f(static_cast<float>(msg.angular_velocity.x),
                           static_cast<float>(msg.angular_velocity.y),
                           static_cast<float>(msg.angular_velocity.z));
+  return frame;
+}
+
+PhPoseFrame phRosOdometry(const nav_msgs::msg::Odometry &msg) {
+  PhPoseFrame frame;
+  frame.stamp.deviceTimeNs = phRosStampNs(msg.header.stamp);
+  const auto &position = msg.pose.pose.position;
+  const auto &orientation = msg.pose.pose.orientation;
+  frame.position = PhRosAxes::point(PhVector3f(static_cast<float>(position.x),
+                                               static_cast<float>(position.y),
+                                               static_cast<float>(position.z)));
+  frame.rotation =
+      PhRosAxes::rotation(PhQuaternionf(static_cast<float>(orientation.w),
+                                        static_cast<float>(orientation.x),
+                                        static_cast<float>(orientation.y),
+                                        static_cast<float>(orientation.z))
+                              .normalized());
   return frame;
 }
 

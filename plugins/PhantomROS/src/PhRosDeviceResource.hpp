@@ -29,6 +29,8 @@
 //   "Range"   sensor_msgs/Range
 //   "Scan"    sensor_msgs/LaserScan, a planar scan
 //   "Points"  sensor_msgs/PointCloud2, a 3D scan in the cloud's frame
+//   "Odometry" nav_msgs/Odometry, the base in its odometry frame (a Pose in a
+//             scene's axes), the last second kept
 // A camera's info topic left empty is its image topic's sibling camera_info
 // (/camera/image_raw -> /camera/camera_info), the image_transport convention.
 //
@@ -84,6 +86,8 @@ public:
   void setScanTopic(const std::string &topic);
   std::string getPointsTopic() const;
   void setPointsTopic(const std::string &topic);
+  std::string getOdometryTopic() const;
+  void setOdometryTopic(const std::string &topic);
 
   // The topics this device's nodes are remapped onto ("-r image:=/cam/image"),
   // fully qualified: what they will publish once the device runs.
@@ -99,6 +103,7 @@ public:
   std::string getRangeTopicListStr() const;
   std::string getScanTopicListStr() const;
   std::string getPointsTopicListStr() const;
+  std::string getOdometryTopicListStr() const;
 
   // ── Placement ──────────────────────────────────────────────────────────
   // The TF frame the device sits at ("base_link"); empty places nothing.

@@ -38,7 +38,8 @@ if(TARGET PhantomROSBridge)
     # header-only, so the test imports nothing from ROS and lists its tests on a
     # machine without it. ROS itself it reaches the way the plugin does, by
     # mapping the built bridge.
-    target_link_libraries(PhantomROSTest PRIVATE ${sensor_msgs_TARGETS})
+    target_link_libraries(PhantomROSTest PRIVATE ${sensor_msgs_TARGETS}
+                                                 ${nav_msgs_TARGETS})
     # The targets name ROS's libraries (their Python bindings too); with only
     # their headers used, none is kept.
     if(UNIX AND NOT APPLE)

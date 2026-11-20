@@ -58,6 +58,25 @@ struct PhSlamResource::Impl {
   PhRef<PhSensorSourceResource> imuSource;
   std::string imuSensor;
   bool useImu = true;
+  PhRef<PhSensorSourceResource> odometrySource;
+  std::string odometrySensor;
+  PhVector3f cameraOnRobot = PhVector3f::Zero();
+  PhVector3f cameraOnRobotRotation = PhVector3f::Zero();
+
+  // The camera on the robot's base.
+  PhMatrix4f cameraMount() const {
+    constexpr float kRadians = 3.14159265358979f / 180.0f;
+    PhMatrix4f mount = PhMatrix4f::Identity();
+    const PhMatrix3f turn =
+        PhQuaternionf::fromEulerYXZ(cameraOnRobotRotation * kRadians)
+            .toRotationMatrix();
+    for (int r = 0; r < 3; ++r) {
+      for (int c = 0; c < 3; ++c)
+        mount(r, c) = turn(r, c);
+      mount(r, 3) = cameraOnRobot[r];
+    }
+    return mount;
+  }
   PhSlamSettings settings;
   PhSlamMapOptions mapOptions;
   PhOccupancyOptions occupancyOptions;
@@ -144,6 +163,8 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
   while (!stop.stop_requested()) {
     std::shared_ptr<PhDepthSensor> depth;
     std::shared_ptr<PhImuSensor> imu;
+    std::shared_ptr<PhPoseSensor> odometry;
+    PhMatrix4f mount = PhMatrix4f::Identity();
     PhSlamSettings settings;
     PhSlamMapOptions options;
     {
@@ -161,6 +182,9 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
       if (auto *device = camera.get())
         depth = device->find<PhDepthSensor>(depthSensor);
       imu = findImu();
+      if (auto *source = odometrySource.get())
+        odometry = source->find<PhPoseSensor>(odometrySensor);
+      mount = cameraMount();
       settings = this->settings;
       options = mapOptions;
     }
@@ -253,6 +277,20 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
         frame.imuToOptical = depth->toDevice().inverse() * imu->toDevice();
     }
 
+    // Where the legs had the camera when the picture was taken: both on
+    // arrival times, the odometry's samples interpolated.
+    if (odometry)
+      if (auto base = phPoseAt(*odometry, sample->stamp.hostTimeNs)) {
+        PhMatrix4f at = PhMatrix4f::Identity();
+        const PhMatrix3f turn = base->rotation.normalized().toRotationMatrix();
+        for (int r = 0; r < 3; ++r) {
+          for (int c = 0; c < 3; ++c)
+            at(r, c) = turn(r, c);
+          at(r, 3) = base->position[r];
+        }
+        frame.odometry = at * mount;
+      }
+
     PhSlamResult result;
     std::string error;
     if (!session->process(frame, result, error)) {
@@ -336,6 +374,7 @@ void PhSlamResource::onDisable() { stopWorker(); }
   }
 PH_SLAM_REF(Camera, camera, "camera")
 PH_SLAM_REF(ImuSource, imuSource, "imuSource")
+PH_SLAM_REF(OdometrySource, odometrySource, "odometrySource")
 #undef PH_SLAM_REF
 
 #define PH_SLAM_VALUE(Type, Get, Set, member, property, value)                 \
@@ -351,6 +390,10 @@ PH_SLAM_REF(ImuSource, imuSource, "imuSource")
     notifyPropertyChanged(property);                                           \
   }
 PH_SLAM_VALUE(bool, getUseImu, setUseImu, useImu, "useImu", given)
+PH_SLAM_VALUE(PhVector3f, getCameraOnRobot, setCameraOnRobot, cameraOnRobot,
+              "cameraOnRobot", given)
+PH_SLAM_VALUE(PhVector3f, getCameraOnRobotRotation, setCameraOnRobotRotation,
+              cameraOnRobotRotation, "cameraOnRobotRotation", given)
 PH_SLAM_VALUE(bool, getLocalizeOnly, setLocalizeOnly, settings.localizeOnly,
               "localizeOnly", given)
 PH_SLAM_VALUE(float, getMaxDepth, setMaxDepth, mapOptions.maxDepth, "maxDepth",
@@ -383,6 +426,8 @@ PH_SLAM_VALUE(float, getFloorHeight, setFloorHeight, floorHeight, "floorHeight",
   }
 PH_SLAM_TEXT(getDepthSensor, setDepthSensor, depthSensor, "depthSensor")
 PH_SLAM_TEXT(getImuSensor, setImuSensor, imuSensor, "imuSensor")
+PH_SLAM_TEXT(getOdometrySensor, setOdometrySensor, odometrySensor,
+             "odometrySensor")
 PH_SLAM_TEXT(getMethod, setMethod, settings.method, "method")
 PH_SLAM_TEXT(getMapFile, setMapFile, settings.mapFile, "mapFile")
 #undef PH_SLAM_TEXT
@@ -427,6 +472,12 @@ std::string PhSlamResource::getImuSensorListStr() const {
   return device ? device->getSensorListStr(PhImuFrame::kKind) : std::string();
 }
 
+std::string PhSlamResource::getOdometrySensorListStr() const {
+  std::lock_guard lock(_impl->mutex);
+  auto *source = _impl->odometrySource.get();
+  return source ? source->getSensorListStr(PhPoseFrame::kKind) : std::string();
+}
+
 std::string PhSlamResource::getMethodListStr() const {
   return joined(phSlamMethodNames());
 }
@@ -467,6 +518,9 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .method("getMethodListStr", &PhSlamResource::getMethodListStr)
       .meta(PhMeta::ReadOnly, true)
+      .method("getOdometrySensorListStr",
+              &PhSlamResource::getOdometrySensorListStr)
+      .meta(PhMeta::ReadOnly, true)
       .PH_SLAM_PROPERTY("camera", getCamera, setCamera)
       .meta(PhMeta::Description,
             "The depth camera: a camera, or a Depth Filter in front of one.")
@@ -491,6 +545,30 @@ PH_REGISTRATION {
           [](PhSlamResource &r, const std::string &v) { r.setImuSensor(v); })
       .meta("options_method", "getImuSensorListStr")
       .meta(PhMeta::Description, "Which IMU, by name. Empty is the first.")
+      .PH_SLAM_PROPERTY("odometrySource", getOdometrySource, setOdometrySource)
+      .meta(PhMeta::Description,
+            "Where the robot's legs or wheels say it is: a ROS Device with "
+            "its Odometry topic, or anything with a Pose sensor. Used to "
+            "guess each step and to carry on where the camera sees nothing. "
+            "Empty: none.")
+      .property(
+          "odometrySensor",
+          [](const PhSlamResource &r) { return r.getOdometrySensor(); },
+          [](PhSlamResource &r, const std::string &v) {
+            r.setOdometrySensor(v);
+          })
+      .meta("options_method", "getOdometrySensorListStr")
+      .meta(PhMeta::Description,
+            "Which Pose sensor, by name. Empty is the first.")
+      .PH_SLAM_PROPERTY("cameraOnRobot", getCameraOnRobot, setCameraOnRobot)
+      .meta(PhMeta::Description,
+            "Where the camera sits on the robot's base, in metres: x right, "
+            "y up, z forward of the base's origin.")
+      .PH_SLAM_PROPERTY("cameraOnRobotRotation", getCameraOnRobotRotation,
+                        setCameraOnRobotRotation)
+      .meta(PhMeta::Description,
+            "How the camera is turned on the base, in degrees as a node's "
+            "rotation is (x tilts it down, y turns it right).")
       .property(
           "method", [](const PhSlamResource &r) { return r.getMethod(); },
           [](PhSlamResource &r, const std::string &v) { r.setMethod(v); })

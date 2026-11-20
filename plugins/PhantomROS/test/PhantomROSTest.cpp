@@ -19,6 +19,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <numbers>
 #include <thread>
 
 #include <gtest/gtest.h>
@@ -171,6 +172,25 @@ TEST(RosConvert, ScanHasZeroForNoReturn) {
   EXPECT_FLOAT_EQ(frame.ranges[1], 0.0f);
   EXPECT_FLOAT_EQ(frame.angleMin, -1.0f);
   EXPECT_FLOAT_EQ(frame.maxRange, 10.0f);
+}
+
+// A base at (2, 1, 0.3) turned a quarter to the left: in the scene, x right
+// and z forward, it is 2 m ahead and 1 m to the left, facing left (-x).
+TEST(RosConvert, OdometryIsTheBaseInSceneAxes) {
+  nav_msgs::msg::Odometry msg;
+  msg.header.stamp.sec = 3;
+  msg.pose.pose.position.x = 2.0;
+  msg.pose.pose.position.y = 1.0;
+  msg.pose.pose.position.z = 0.3;
+  msg.pose.pose.orientation.z = std::sin(std::numbers::pi / 4);
+  msg.pose.pose.orientation.w = std::cos(std::numbers::pi / 4);
+  const PhPoseFrame pose = phRosOdometry(msg);
+  EXPECT_EQ(pose.stamp.deviceTimeNs, 3'000'000'000);
+  EXPECT_TRUE(pose.position.isApprox(PhVector3f(-1.0f, 0.3f, 2.0f), 1e-5f))
+      << pose.position.transpose();
+  const PhVector3f forward = pose.rotation * PhVector3f(0.0f, 0.0f, 1.0f);
+  EXPECT_TRUE(forward.isApprox(PhVector3f(-1.0f, 0.0f, 0.0f), 1e-5f))
+      << forward.transpose();
 }
 
 TEST(RosConvert, PointCloudKeepsFinitePointsAndTheirColour) {
@@ -861,4 +881,41 @@ TEST_F(RosRuntimeTest, PublisherSendsAMapAndAPoseToRos) {
   EXPECT_NEAR((*camera)(0, 3), 3.0f, 1e-4f);
   EXPECT_NEAR((*camera)(1, 3), -1.0f, 1e-4f);
   EXPECT_NEAR((*camera)(2, 3), 2.0f, 1e-4f);
+}
+
+// A robot's odometry topic becomes the device's Odometry sensor, in a scene's
+// axes: 2 m forward in ROS is 2 m along the scene's z.
+TEST_F(RosRuntimeTest, OdometryTopicBecomesAPoseSensor) {
+  const std::string topic = "/ph_ros_odometry_test/odom";
+  std::string error;
+  auto publisher = backend->advertise(topic, "nav_msgs/msg/Odometry",
+                                      PhRosQos::Default, error);
+  ASSERT_TRUE(publisher) << error;
+
+  auto device = std::make_shared<PhRosDeviceResource>();
+  device->setOdometryTopic(topic);
+  device->enable();
+  auto odometry = device->find<PhPoseSensor>("Odometry");
+  ASSERT_TRUE(odometry);
+
+  PhRosValue x = PhRosValue::object();
+  x.fields.emplace_back("x", PhRosValue::ofFloat(2.0));
+  PhRosValue inner = PhRosValue::object();
+  inner.fields.emplace_back("position", x);
+  PhRosValue pose = PhRosValue::object();
+  pose.fields.emplace_back("pose", inner);
+  PhRosValue message = PhRosValue::object();
+  message.fields.emplace_back("pose", pose);
+
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(20);
+  while (std::chrono::steady_clock::now() < deadline && !odometry->latest()) {
+    ASSERT_TRUE(publisher->publish(message, error)) << error;
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+  const auto latest = odometry->latest();
+  device->disable();
+  ASSERT_TRUE(latest) << device->getStatus().message;
+  EXPECT_TRUE(latest->position.isApprox(PhVector3f(0.0f, 0.0f, 2.0f), 1e-5f))
+      << latest->position.transpose();
 }

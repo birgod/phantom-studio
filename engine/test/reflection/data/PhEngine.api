@@ -1878,10 +1878,13 @@ type Resource.SlamResource : ProcessorResource
   method getDepthSensorListStr() -> string [reads]
   method getImuSensorListStr() -> string [reads]
   method getMethodListStr() -> string [reads]
+  method getOdometrySensorListStr() -> string [reads]
   method reset() -> void
   method saveMap() -> void
   property autoFloor: bool
   property camera: Ref<SensorSourceResource>
+  property cameraOnRobot: Vector3f
+  property cameraOnRobotRotation: Vector3f
   property depthSensor: string
   property floorHeight: float
   property imuSensor: string
@@ -1894,6 +1897,8 @@ type Resource.SlamResource : ProcessorResource
   property minKeyframes: int
   property obstacleHigh: float
   property obstacleLow: float
+  property odometrySensor: string
+  property odometrySource: Ref<SensorSourceResource>
   property options: Map<string, string>
   property resolution: float
   property stride: int

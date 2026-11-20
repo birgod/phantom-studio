@@ -580,3 +580,63 @@ TEST(PhantomRTABMap, ATurnWhileLostIsCarriedByTheImu) {
   EXPECT_NEAR(yaw, kQuarter, 1.0f);
   EXPECT_NEAR(facing(result) - facing(before), kQuarter, 12.0f);
 }
+
+// Blind for a metre's walk and a turn: the legs' count carries it, so when it
+// sees again it is where it went. Their odometry has an origin of its own --
+// only how it moved is taken from it.
+TEST(PhantomRTABMap, AWalkWhileBlindIsCarriedByTheLegs) {
+  PhRtabmapSlamProvider provider;
+  std::string error;
+  PhSlamSettings settings;
+  settings.maxDepth = 6.0f;
+  auto session = provider.createSession(settings, error);
+  ASSERT_TRUE(session) << error;
+
+  const PhMatrix4f odometryOrigin = poseAt(3.0f, -0.4f, 7.0f, 40.0f);
+  constexpr int64_t kFrameNs = 33'333'333;
+  int64_t now = 1'000'000'000;
+  PhMatrix4f truth = poseAt(0.0f, 1.2f, -1.0f, 0.0f);
+  auto step = [&](bool blind) {
+    now += kFrameNs;
+    PhSlamFrame frame = frameAt(truth, now);
+    if (blind) {
+      auto depth =
+          std::make_shared<PhImage>(kWidth, kHeight, PhPixelFormat::R32F);
+      auto color =
+          std::make_shared<PhImage>(kWidth, kHeight, PhPixelFormat::RGB8);
+      std::memset(depth->data(), 0, kWidth * kHeight * 4);
+      std::memset(color->data(), 0, kWidth * kHeight * 3);
+      frame.depth = depth;
+      frame.color = color;
+    }
+    frame.odometry = odometryOrigin * truth;
+    PhSlamResult result;
+    EXPECT_TRUE(session->process(frame, result, error)) << error;
+    return result;
+  };
+  PhSlamResult before;
+  for (int i = 0; i < 30; ++i)
+    before = step(false);
+  ASSERT_TRUE(before.tracking);
+  const PhMatrix4f start = truth;
+
+  bool lost = false;
+  for (int i = 1; i <= 30; ++i) {
+    truth = poseAt(0.0f, 1.2f, -1.0f + i / 30.0f, i);
+    lost |= !step(true).tracking;
+  }
+  EXPECT_TRUE(lost);
+  PhSlamResult result;
+  for (int i = 0; i < 30; ++i)
+    result = step(false);
+  EXPECT_TRUE(result.tracking);
+
+  // How it moved, in the camera's frame before: a metre ahead, turned 30
+  // degrees right.
+  const PhMatrix4f expected = start.inverse() * truth;
+  const PhMatrix4f moved = before.pose.inverse() * result.pose;
+  for (int r = 0; r < 3; ++r)
+    EXPECT_NEAR(moved(r, 3), expected(r, 3), 0.1f) << "axis " << r;
+  const float turned = std::atan2(moved(0, 2), moved(2, 2)) * 57.2958f;
+  EXPECT_NEAR(turned, 30.0f, 3.0f);
+}

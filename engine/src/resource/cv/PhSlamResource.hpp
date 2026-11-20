@@ -47,6 +47,23 @@ public:
   bool getUseImu() const;
   void setUseImu(bool use);
 
+  // Where the robot's legs or wheels say it is: a Pose sensor (a ROS
+  // Device's Odometry), its base in its own odometry frame, scene axes. What
+  // a way of mapping may use to guess each step and to carry on where it
+  // cannot see. Empty: none.
+  PhRef<PhSensorSourceResource> getOdometrySource() const;
+  void setOdometrySource(PhRef<PhSensorSourceResource> source);
+  const std::string &getOdometrySensor() const;
+  void setOdometrySensor(const std::string &name);
+  std::string getOdometrySensorListStr() const;
+  // Where the camera sits on the robot's base: metres, and degrees as the
+  // editor shows a node's rotation, in the base's scene axes (its forward
+  // +z, its up +y).
+  PhVector3f getCameraOnRobot() const;
+  void setCameraOnRobot(PhVector3f position);
+  PhVector3f getCameraOnRobotRotation() const;
+  void setCameraOnRobotRotation(PhVector3f degrees);
+
   // One of the ways the providers offer (PhSlamMethod::name); empty, the
   // first.
   const std::string &getMethod() const;

@@ -54,6 +54,11 @@ PhMatrix4f toScene(const Transform &pose) {
   return PhMatrix4f(Eigen::Matrix4f(m * pose.toEigen4f() * m.transpose()));
 }
 
+Transform fromScene(const PhMatrix4f &pose) {
+  const Eigen::Matrix4f m = rosToScene();
+  return Transform::fromEigen4f(m.transpose() * pose.toEigen() * m);
+}
+
 // The IMU in the base frame: the camera's optical frame sits in the base as
 // RTAB-Map's optical rotation says.
 Transform imuInBase(const PhMatrix4f &imuToOptical) {
@@ -279,18 +284,30 @@ public:
     if (_depthScan)
       data.setLaserScan(scanFrom(data.depthOrRightRaw(), model));
 
+    // The legs' step since the frame before, as the camera moved: what the
+    // odometry starts its search from (in place of its own guess from how it
+    // was moving), and what carries it where it cannot see.
+    const Transform legs =
+        frame.odometry ? fromScene(*frame.odometry) : Transform();
+    Transform step;
+    if (!legs.isNull() && !_legsBefore.isNull())
+      step = _legsBefore.inverse() * legs;
+    _legsBefore = legs;
+
     rtabmap::OdometryInfo info;
-    Transform odometry = _odometry->process(data, &info);
+    Transform odometry = step.isNull() ? _odometry->process(data, &info)
+                                       : _odometry->process(data, step, &info);
     // Lost is what the odometry says, not a null pose.
     result.tracking = !odometry.isNull() && !info.lost;
     if (result.tracking) {
       if (_bridgedSince > 0.0 && info.reg.covariance.at<double>(0, 0) >= 9999)
-        info.reg.covariance = gapCovariance(stamp - _bridgedSince);
+        info.reg.covariance = gapCovariance(stamp - _bridgedSince, _legsGap);
       _bridgedSince = 0.0;
       _lastGood = odometry;
       _turnAtGood = _turn;
+      _legsAtGood = legs;
     } else {
-      odometry = bridge(stamp);
+      odometry = bridge(stamp, legs);
     }
 
     std::lock_guard lock(_stateMutex);
@@ -373,16 +390,25 @@ public:
   }
 
 private:
-  // Lost: the odometry starts again from the last good pose, turned as the
-  // IMU says the camera turned since -- a camera turned away and back would
-  // otherwise carry on from the way it faced when it was lost, and all it
-  // mapped after would lie turned by that. Where it went meanwhile is not
-  // known; without an IMU it does not turn either.
-  Transform bridge(double stamp) {
+  // Lost: the odometry starts again from the last good pose, moved as the
+  // legs say the camera moved since; without them, turned as the IMU says it
+  // turned -- a camera turned away and back would otherwise carry on from the
+  // way it faced when it was lost, and all it mapped after would lie turned
+  // by that. Without legs where it went meanwhile is not known; without an
+  // IMU either it does not turn.
+  Transform bridge(double stamp, const Transform &legs) {
     if (_lastGood.isNull())
       return {};
     if (_bridgedSince == 0.0)
       _bridgedSince = stamp;
+    _legsGap.reset();
+    if (!legs.isNull() && !_legsAtGood.isNull()) {
+      const Transform moved = _legsAtGood.inverse() * legs;
+      _legsGap = moved.getNorm();
+      const Transform pose = _lastGood * moved;
+      _odometry->reset(pose);
+      return pose;
+    }
     Transform turn = Transform::getIdentity();
     if (!_turn.isNull() && !_turnAtGood.isNull())
       turn = _turnAtGood.inverse() * _turn;
@@ -397,10 +423,12 @@ private:
   // says it is not linked (9999), and RTAB-Map would start the graph again
   // there -- a piece of map of its own until a loop closure finds it. The
   // way it faces is the IMU's; where it is, anywhere a walk could take it
-  // in the gap.
-  static cv::Mat gapCovariance(double seconds) {
+  // in the gap -- or, carried by the legs over `legs` metres, within a tenth
+  // of that (a legged robot's odometry slips by a few percent).
+  static cv::Mat gapCovariance(double seconds, std::optional<double> legs) {
     cv::Mat covariance = cv::Mat::eye(6, 6, CV_64FC1);
-    const double metres = std::max(0.05, 0.5 * seconds);
+    const double metres =
+        legs ? std::max(0.02, 0.1 * *legs) : std::max(0.05, 0.5 * seconds);
     for (int i = 0; i < 3; ++i)
       covariance.at<double>(i, i) = metres * metres;
     for (int i = 3; i < 6; ++i)
@@ -522,6 +550,11 @@ private:
   Transform _lastGood;
   Transform _turnAtGood;
   Transform _turn;
+  // The legs' pose for the camera (PhSlamFrame::odometry, ROS axes): at the
+  // frame before, at the last good one, and how far they went while lost.
+  Transform _legsBefore;
+  Transform _legsAtGood;
+  std::optional<double> _legsGap;
   double _bridgedSince = 0.0;
   rtabmap::IMU _lastImu;
   float _rate = 1.0f; // Hz; 0 maps every frame
@@ -560,7 +593,9 @@ private:
 std::vector<PhSlamMethod> PhRtabmapSlamProvider::methods() const {
   return {{kRgbd, true, true,
            "Visual odometry from colour and depth (with the IMU's "
-           "orientation when there is one), loop closure by appearance."}};
+           "orientation when there is one, and the robot's own odometry to "
+           "guess each step and carry on where it sees nothing), loop "
+           "closure by appearance."}};
 }
 
 std::unique_ptr<PhSlamSession>

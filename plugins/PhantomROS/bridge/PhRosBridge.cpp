@@ -621,6 +621,19 @@ public:
   }
 
   std::unique_ptr<PhRosHandle>
+  subscribeOdometry(const std::string &topic,
+                    std::function<void(PhPoseFrame)> sink,
+                    std::string &error) override {
+    return subscribeSimple<nav_msgs::msg::Odometry, PhPoseFrame>(
+        topic, "nav_msgs/msg/Odometry", std::move(sink), error,
+        [](const nav_msgs::msg::Odometry &msg, Binding &, PhPoseFrame &frame,
+           std::string &) {
+          frame = phRosOdometry(msg);
+          return true;
+        });
+  }
+
+  std::unique_ptr<PhRosHandle>
   subscribeRange(const std::string &topic,
                  std::function<void(PhRangeFrame)> sink,
                  std::string &error) override {

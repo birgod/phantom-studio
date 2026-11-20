@@ -250,6 +250,12 @@ public:
   virtual std::unique_ptr<PhRosHandle>
   subscribeImu(const std::string &topic, std::function<void(PhImuFrame)> sink,
                std::string &error) = 0;
+  // nav_msgs/Odometry: where the robot's base is, in a scene's axes
+  // (phRosOdometry).
+  virtual std::unique_ptr<PhRosHandle>
+  subscribeOdometry(const std::string &topic,
+                    std::function<void(PhPoseFrame)> sink,
+                    std::string &error) = 0;
   // sensor_msgs/Range.
   virtual std::unique_ptr<PhRosHandle>
   subscribeRange(const std::string &topic,

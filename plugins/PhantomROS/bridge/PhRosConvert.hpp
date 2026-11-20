@@ -10,6 +10,7 @@
 #include <vector>
 
 #include <builtin_interfaces/msg/time.hpp>
+#include <nav_msgs/msg/odometry.hpp>
 #include <sensor_msgs/msg/camera_info.hpp>
 #include <sensor_msgs/msg/image.hpp>
 #include <sensor_msgs/msg/imu.hpp>
@@ -63,6 +64,11 @@ PhCameraIntrinsics phRosIntrinsics(const sensor_msgs::msg::CameraInfo &msg);
 // An IMU sample. A field whose covariance starts with -1 was not measured
 // (REP 145) and is left out.
 PhImuFrame phRosImu(const sensor_msgs::msg::Imu &msg);
+// Where a robot's base is in its odometry frame (its legs' or wheels' count
+// of how it moved), in a scene's axes: the base's forward is +z, its up +y.
+// A pose, unlike a sensor's reading, is placed in a scene, so it changes axes
+// here.
+PhPoseFrame phRosOdometry(const nav_msgs::msg::Odometry &msg);
 
 PhRangeFrame phRosRange(const sensor_msgs::msg::Range &msg);
 
