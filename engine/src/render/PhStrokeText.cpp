@@ -1,10 +1,12 @@
 #include "render/PhStrokeText.hpp"
 
+#include "core/PhImagePainter.hpp"
 #include "render/PhPrimitiveBatch.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -108,6 +110,58 @@ void phAddStrokeText(PhPrimitiveBatch &batch, const PhVector3f &origin,
     }
     x += kAdvance;
   }
+}
+
+void phForEachStrokeSegment(
+    std::string_view text,
+    const std::function<void(float, float, float, float)> &segment) {
+  float x = 0.0f;
+  for (const char raw : text) {
+    const char c =
+        static_cast<char>(std::tolower(static_cast<unsigned char>(raw)));
+    if (const char *glyph = glyphOf(c)) {
+      bool have = false;
+      float px = 0.0f, py = 0.0f;
+      for (const char *p = glyph; *p;) {
+        if (*p == '|') {
+          have = false;
+          ++p;
+          continue;
+        }
+        const float gx = x + static_cast<float>(p[0] - '0');
+        const float gy = static_cast<float>(p[1] - '0');
+        if (have)
+          segment(px, py, gx, gy);
+        px = gx;
+        py = gy;
+        have = true;
+        p += 2;
+      }
+    }
+    x += kAdvance;
+  }
+}
+
+void phPaintStrokeLabel(const PhImagePainter &paint, float x, float y,
+                        std::string_view text, float heightPx,
+                        const std::array<uint8_t, 3> &colour, bool above) {
+  if (text.empty())
+    return;
+  // As phAddStrokeLabel2d: eight units of glyphs, a unit of margin round.
+  const float unit = heightPx / 10.0f;
+  const float top = above ? y - 10.0f * unit : y;
+  const float width = (phStrokeTextWidth(text) + 2.0f) * unit;
+  paint.rectangle(static_cast<int>(std::floor(x)),
+                  static_cast<int>(std::floor(top)),
+                  static_cast<int>(std::ceil(x + width)),
+                  static_cast<int>(std::ceil(top + 10.0f * unit)), {0, 0, 0});
+  const int thickness = std::max(1, static_cast<int>(std::lround(unit * 0.9f)));
+  // Glyph y is up from the bottom; the picture's is down from the top.
+  const float left = x + unit, bottom = top + 9.0f * unit;
+  phForEachStrokeSegment(text, [&](float x0, float y0, float x1, float y1) {
+    paint.line(left + x0 * unit, bottom - y0 * unit, left + x1 * unit,
+               bottom - y1 * unit, thickness, colour);
+  });
 }
 
 void phAddStrokeLabel2d(PhPrimitiveBatch &batch, const PhVector2f &at,

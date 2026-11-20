@@ -380,3 +380,44 @@ TEST(PhMjpegServerNode, SendsEachNewPictureToItsClients) {
   node.stop();
   EXPECT_LT(std::chrono::steady_clock::now() - began, std::chrono::seconds(2));
 }
+
+// What a scene paints is RGBA (a picture with what was found drawn on it):
+// sent as it is, without being shrunk, it is a JPEG all the same.
+TEST(PhMjpegServerNode, SendsAnRgbaPictureAsItIs) {
+  PhMjpegServerNode node;
+  const uint16_t port = freePort();
+  node.setPort(port);
+  node.setMaxRate(0.0f);
+  node.start();
+  ASSERT_EQ(node.findOutput("error")->value().toString(), "");
+
+  std::mutex mutex;
+  std::string got;
+  std::atomic<bool> enough{false};
+  std::thread viewer([&] {
+    PhHttpClient c("http://127.0.0.1:" + std::to_string(port));
+    c.setReadTimeout(5);
+    c.getStream("/video_feed", [&](const char *data, size_t size) {
+      std::lock_guard lock(mutex);
+      got.append(data, size);
+      if (countOf(got, "--frame\r\n") >= 2)
+        enough = true;
+      return !enough;
+    });
+  });
+  for (int i = 0; i < 300 && node.clientCount() == 0; ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  ASSERT_EQ(node.clientCount(), 1);
+  for (int i = 0; i < 100 && !enough; ++i) {
+    auto picture = std::make_shared<PhImage>(64, 48, PhPixelFormat::RGBA8);
+    for (int y = 0; y < 48; ++y)
+      for (int x = 0; x < 64; ++x)
+        picture->setPixel(x, y, PhColor(i % 2 ? 1.0f : 0.0f, 0.5f, 0.2f, 1.0f));
+    node.findInput("image")->setValue(PhVariant(picture));
+    node.process();
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  viewer.join();
+  EXPECT_TRUE(enough);
+  node.stop();
+}

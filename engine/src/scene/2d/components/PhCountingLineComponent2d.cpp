@@ -10,6 +10,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
+#include <format>
 #include <tuple>
 
 namespace {
@@ -20,6 +22,10 @@ PhVector2f transformed(const PhMatrix4f &m, const PhVector2f &p) {
 }
 
 PhVector3f at(const PhVector2f &p) { return {p.x(), p.y(), 0.0f}; }
+
+// How many crossings are remembered for a graph to pick up: more than can
+// happen between two of its frames.
+constexpr size_t kRecent = 32;
 
 } // namespace
 
@@ -35,6 +41,18 @@ struct PhCountingLineComponent2d::Impl {
   int lastId = -1;
   std::string lastLabel;
   std::string lastEvent;
+  // The last counted crossings, a line each (getRecentCrossings).
+  std::deque<std::string> recent;
+  std::string recentText;
+
+  void remember(const std::string &line) {
+    recent.push_back(line);
+    while (recent.size() > kRecent)
+      recent.pop_front();
+    recentText.clear();
+    for (const auto &r : recent)
+      recentText += r + "\n";
+  }
 };
 
 PhCountingLineComponent2d::PhCountingLineComponent2d()
@@ -133,6 +151,10 @@ std::string PhCountingLineComponent2d::getSummary() const {
   return summary;
 }
 
+const std::string &PhCountingLineComponent2d::getRecentCrossings() const {
+  return _impl->recentText;
+}
+
 const std::map<int, std::pair<int, int>> &
 PhCountingLineComponent2d::tally() const {
   return _impl->counter.tally();
@@ -144,8 +166,11 @@ void PhCountingLineComponent2d::resetCounts() {
   _impl->lastId = -1;
   _impl->lastLabel.clear();
   _impl->lastEvent.clear();
+  _impl->recent.clear();
+  _impl->recentText.clear();
   for (const char *name : {"forwardCount", "backwardCount", "net", "crossings",
-                           "lastId", "lastLabel", "lastEvent", "summary"})
+                           "lastId", "lastLabel", "lastEvent", "summary",
+                           "recentCrossings"})
     notifyPropertyChanged(name);
 }
 
@@ -208,10 +233,13 @@ void PhCountingLineComponent2d::onUpdateContent() {
     _impl->lastId = c.id;
     _impl->lastLabel = phClassName(options.names, c.label);
     _impl->lastEvent = c.forward ? _impl->forwardName : _impl->backwardName;
+    _impl->remember(std::format("{}\t{}\t{}\t{}", _impl->crossings,
+                                _impl->lastEvent, _impl->lastLabel, c.id));
   }
   if (counted)
-    for (const char *name : {"forwardCount", "backwardCount", "net",
-                             "crossings", "lastId", "lastLabel", "lastEvent"})
+    for (const char *name :
+         {"forwardCount", "backwardCount", "net", "crossings", "lastId",
+          "lastLabel", "lastEvent", "recentCrossings"})
       notifyPropertyChanged(name);
   if (!crossed.empty())
     notifyPropertyChanged("summary");
@@ -348,6 +376,13 @@ PH_REGISTRATION {
       .meta(PhMeta::Transient, true)
       .readonly_property("summary", &PhCountingLineComponent2d::getSummary)
       .meta(PhMeta::Transient, true)
+      .readonly_property("recentCrossings",
+                         &PhCountingLineComponent2d::getRecentCrossings)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Description,
+            "The last counted crossings, a line each: number, event, class, "
+            "track id, split by tabs")
       .method("resetCounts", &PhCountingLineComponent2d::resetCounts)
       .meta(PhMeta::Description, "Start the counts over");
 }

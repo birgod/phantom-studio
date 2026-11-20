@@ -6,6 +6,7 @@
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
+#include "scene/PhSceneNode.hpp"
 #include "scene/PhSceneObjectDirectory.hpp"
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/PhSceneServer.hpp"
@@ -35,13 +36,25 @@ std::optional<PhVariant> readObjectProperty(PhObject *target,
 
 std::optional<PhVariant> readMirroredProperty(const PhSceneRuntime &runtime,
                                               const std::string &targetId,
-                                              const std::string &propertyName) {
+                                              const std::string &propertyName,
+                                              const std::string &componentType) {
   auto directory = runtime.latestObjectDirectory();
   if (!directory)
     return std::nullopt;
   auto *entry = directory->findObject(targetId);
   if (!entry)
     return std::nullopt;
+  // A node named for one of its components.
+  if (!componentType.empty() && entry->typeName != componentType) {
+    entry = nullptr;
+    for (const auto &object : directory->objects)
+      if (object.parentId == targetId && object.typeName == componentType) {
+        entry = &object;
+        break;
+      }
+    if (!entry)
+      return std::nullopt;
+  }
   auto it = entry->propertyValues.find(propertyName);
   if (it == entry->propertyValues.end())
     return std::nullopt;
@@ -50,17 +63,31 @@ std::optional<PhVariant> readMirroredProperty(const PhSceneRuntime &runtime,
 
 std::optional<PhVariant> readRuntimeProperty(PhSceneRuntime &runtime,
                                              const std::string &targetId,
-                                             const std::string &propertyName) {
+                                             const std::string &propertyName,
+                                             const std::string &componentType) {
   std::optional<PhVariant> result;
   runtime.runTaskSync([&](PhScene &scene) {
-    result = readObjectProperty(scene.findObjectById(targetId), propertyName);
+    PhObject *object = scene.findObjectById(targetId);
+    if (auto *node = dynamic_cast<PhSceneNode *>(object);
+        node && !componentType.empty()) {
+      object = nullptr;
+      for (auto *component : node->nodeComponents())
+        if (auto *type = component->getTypeInfo();
+            type && type->getName() == componentType) {
+          object = component;
+          break;
+        }
+    }
+    result = readObjectProperty(object, propertyName);
   });
   return result;
 }
+} // namespace
 
-std::optional<PhVariant> resolveGraphProperty(PhGraphNode &node,
-                                              const std::string &targetId,
-                                              const std::string &propertyName) {
+std::optional<PhVariant> phReadSceneProperty(PhGraphNode &node,
+                                             const std::string &targetId,
+                                             const std::string &propertyName,
+                                             const std::string &componentType) {
   if (targetId.empty())
     return std::nullopt;
   if (auto *graph = node.getGraph())
@@ -73,10 +100,10 @@ std::optional<PhVariant> resolveGraphProperty(PhGraphNode &node,
   if (!runtime)
     return std::nullopt;
   if (runtime->isThreaded())
-    return readMirroredProperty(*runtime, targetId, propertyName);
-  return readRuntimeProperty(*runtime, targetId, propertyName);
+    return readMirroredProperty(*runtime, targetId, propertyName,
+                                componentType);
+  return readRuntimeProperty(*runtime, targetId, propertyName, componentType);
 }
-} // namespace
 
 PhGetPropertyNode::PhGetPropertyNode() : _impl(std::make_unique<Impl>()) {
   setName("Get Property");
@@ -105,7 +132,7 @@ void PhGetPropertyNode::process() {
   auto outs = getOutputs();
   if (outs.empty() || _impl->targetId.empty() || _impl->property.empty())
     return;
-  auto value = resolveGraphProperty(*this, _impl->targetId, _impl->property);
+  auto value = phReadSceneProperty(*this, _impl->targetId, _impl->property);
   if (value)
     outs.front()->setValue(std::move(*value));
 }

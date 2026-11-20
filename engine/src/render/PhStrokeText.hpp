@@ -4,9 +4,13 @@
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 
+#include <array>
+#include <cstdint>
+#include <functional>
 #include <string_view>
 
 class PhPrimitiveBatch;
+struct PhImagePainter;
 
 // Text drawn as lines, for what the editor draws over a view (a label on a
 // box): no font, no texture, the same constant-width lines every gizmo is
@@ -25,6 +29,20 @@ PH_API void phAddStrokeText(PhPrimitiveBatch &batch, const PhVector3f &origin,
                             const PhVector3f &right, const PhVector3f &up,
                             std::string_view text, float widthPx,
                             const PhColor &color);
+
+// Each stroke of `text` as a segment, in glyph units (x across, y up from the
+// first glyph's bottom-left): for drawing it anywhere else.
+PH_API void phForEachStrokeSegment(
+    std::string_view text,
+    const std::function<void(float x0, float y0, float x1, float y1)> &segment);
+
+// A label painted onto RGBA8 pixels (PhImagePainter), `heightPx` tall, on a
+// dark backdrop: its top-left at (x, y) in the picture's pixels (y down), or
+// its bottom-left when `above`.
+PH_API void phPaintStrokeLabel(const PhImagePainter &paint, float x, float y,
+                               std::string_view text, float heightPx,
+                               const std::array<uint8_t, 3> &colour,
+                               bool above = false);
 
 // A label over a 2D view (z = 0, y up), upright and `heightPx` tall on screen
 // whatever the zoom, on a dark backdrop so it reads over a picture: its

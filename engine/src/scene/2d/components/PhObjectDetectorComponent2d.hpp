@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+class PhImage;
 class PhModelResource;
 
 /**
@@ -78,6 +79,9 @@ public:
   // What was found in the last picture looked at, most certain first, in its
   // pixels.
   std::vector<PhDetection> detections() const;
+  // The picture itself (RGB8 or RGBA8), as it was looked at: what a view of
+  // what was found is drawn on.
+  std::shared_ptr<const PhImage> picture() const;
   // That picture's size, and when it was taken (seconds, steady clock): what
   // a tracker steps by.
   PhVector2i pictureSize() const;

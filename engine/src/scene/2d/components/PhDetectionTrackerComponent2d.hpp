@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+class PhImage;
 class PhObjectDetectorComponent2d;
 
 /**
@@ -60,6 +61,16 @@ public:
   // Each track's id and class under its box ("#3 car").
   bool getShowLabels() const;
   void setShowLabels(bool show);
+
+  // Whether to paint `picture`.
+  bool getDrawPicture() const;
+  void setDrawPicture(bool draw);
+  // The picture the detector last looked at, with what is followed and the
+  // Counting Lines under this node painted on it: boxes and their "#3 car",
+  // each line with its margin, its arrow and its counts, the part looked at
+  // again. Made once a step, while Draw Picture is on; null otherwise. What a
+  // stream (MJPEG Server) shows of the gate.
+  std::shared_ptr<PhImage> getPicture() const;
 
   // The tracks after the last step, ordered by id, in the picture's pixels.
   const std::vector<PhTrackedDetection> &tracks() const;

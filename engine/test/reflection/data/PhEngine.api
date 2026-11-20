@@ -2318,12 +2318,14 @@ type Scene2d.CountingLineComponent2d : Component2d
   property minHits: int
   property minShare: float
   property net: int [readonly] [transient]
+  property recentCrossings: string [readonly] [transient]
   property summary: string [readonly] [transient]
 type Scene2d.DetectionTrackerComponent2d : Component2d
   constructor()
   method reset() -> void
   property confirmHits: int
   property count: int [readonly] [transient]
+  property drawPicture: bool
   property fixedStep: float
   property frameRate: float
   property highScore: float
@@ -2334,6 +2336,7 @@ type Scene2d.DetectionTrackerComponent2d : Component2d
   property matchOverlap: float
   property method: DetectionTrackerMethod
   property newTrackScore: float
+  property picture: Image [readonly] [transient]
   property showLabels: bool
   property showTracks: bool
   property steps: int [readonly] [transient]
@@ -3728,6 +3731,9 @@ type SceneGraph.LensEncoderSensorNode : SensorNode
   constructor()
 type SceneGraph.LerpNode : GraphNode
   constructor()
+type SceneGraph.LineCrossingsNode : GraphNode
+  constructor()
+  property line: string
 type SceneGraph.LlmNode : AsyncGraphNode
   constructor()
 type SceneGraph.LogNode : GraphNode
@@ -4918,6 +4924,16 @@ node LerpNode
   input b: number
   input t: number
   output out: number
+node LineCrossingsNode
+  output backward: exec
+  output backwardCount: number
+  output crossed: exec
+  output error: string
+  output event: string
+  output forward: exec
+  output forwardCount: number
+  output id: number
+  output label: string
 node LlmNode
   input model: chatModel
   input prompt: string

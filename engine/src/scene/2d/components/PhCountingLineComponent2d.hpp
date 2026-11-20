@@ -63,6 +63,11 @@ public:
   const std::string &getLastEvent() const;
   // "car enter 3 exit 1, boat enter 1 exit 0": every class, counted or not.
   std::string getSummary() const;
+  // The last counted crossings, oldest first, one a line: its number (as
+  // `crossings` counted it), the event, the class and the track's id, split by
+  // tabs ("12\tenter\tcar\t31"). What a graph (Line Crossings) passes on one by
+  // one, none missed between two of its frames.
+  const std::string &getRecentCrossings() const;
   const std::map<int, std::pair<int, int>> &tally() const;
   void resetCounts();
 

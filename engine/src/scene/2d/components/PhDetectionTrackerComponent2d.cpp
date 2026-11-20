@@ -1,10 +1,14 @@
 #include "scene/2d/components/PhDetectionTrackerComponent2d.hpp"
 
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "core/PhImagePainter.hpp"
+#include "cv/PhClassNames.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhPrimitiveBatch.hpp"
 #include "render/PhStrokeText.hpp"
-#include "cv/PhClassNames.hpp"
 #include "scene/2d/PhNode2d.hpp"
+#include "scene/2d/components/PhCountingLineComponent2d.hpp"
 #include "scene/2d/components/PhObjectDetectorComponent2d.hpp"
 
 #include <algorithm>
@@ -49,7 +53,36 @@ struct PhDetectionTrackerComponent2d::Impl {
   int seenFrames = -1;
   double lastTime = 0.0;
   int steps = 0;
+
+  bool drawPicture = false;
+  // Painted when asked for, once a step: the stream reads it every frame.
+  std::shared_ptr<PhImage> picture;
+  int paintedSteps = -1;
+  int paintedCrossings = -1;
 };
+
+namespace {
+
+PhImagePainter::Colour bytesOf(const PhColor &c) {
+  const auto b = [](float v) {
+    return static_cast<uint8_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f));
+  };
+  return {b(c.r), b(c.g), b(c.b)};
+}
+
+// The Counting Lines under `node` (and on it) that count `tracker`'s tracks.
+void linesUnder(PhNode2d *node, const PhDetectionTrackerComponent2d *tracker,
+                std::vector<PhCountingLineComponent2d *> &lines) {
+  if (!node || !node->isActiveInHierarchy())
+    return;
+  if (auto *line = node->getEnabledComponent<PhCountingLineComponent2d>();
+      line && line->tracker() == tracker)
+    lines.push_back(line);
+  for (auto *child : node->getChildren())
+    linesUnder(child, tracker, lines);
+}
+
+} // namespace
 
 PhDetectionTrackerComponent2d::PhDetectionTrackerComponent2d()
     : _impl(std::make_unique<Impl>()) {}
@@ -129,6 +162,125 @@ void PhDetectionTrackerComponent2d::setShowLabels(bool show) {
   notifyPropertyChanged("showLabels");
 }
 
+bool PhDetectionTrackerComponent2d::getDrawPicture() const {
+  return _impl->drawPicture;
+}
+void PhDetectionTrackerComponent2d::setDrawPicture(bool draw) {
+  if (_impl->drawPicture == draw)
+    return;
+  _impl->drawPicture = draw;
+  _impl->picture.reset();
+  _impl->paintedSteps = -1;
+  notifyPropertyChanged("drawPicture");
+  notifyPropertyChanged("picture");
+}
+
+std::shared_ptr<PhImage> PhDetectionTrackerComponent2d::getPicture() const {
+  Impl &impl = *_impl;
+  auto *found = detector();
+  if (!impl.drawPicture || !found)
+    return nullptr;
+  std::vector<PhCountingLineComponent2d *> lines;
+  linesUnder(getNode(), this, lines);
+  int crossings = 0;
+  for (const auto *line : lines)
+    crossings += line->getCrossings();
+  if (impl.picture && impl.paintedSteps == impl.steps &&
+      impl.paintedCrossings == crossings)
+    return impl.picture;
+
+  const auto source = found->picture();
+  if (!source)
+    return nullptr;
+  auto shown = PhImageOps::convert(*source, PhPixelFormat::RGBA8);
+  if (!shown)
+    return nullptr;
+  const int w = shown->width(), h = shown->height();
+  const PhImagePainter paint{shown->data(), w, h};
+  // Marks as thick and labels as tall for 1080 lines as for 480.
+  const int thick = std::max(1, static_cast<int>(std::lround(h / 360.0f)));
+  const float text = std::max(12.0f, h / 34.0f);
+
+  // The part looked at again.
+  if (const PhVector2f a = found->getFocusMin(), b = found->getFocusMax();
+      a != b) {
+    const float x0 = std::clamp(std::min(a.x(), b.x()), 0.0f, 1.0f) * (w - 1);
+    const float y0 = std::clamp(std::min(a.y(), b.y()), 0.0f, 1.0f) * (h - 1);
+    const float x1 = std::clamp(std::max(a.x(), b.x()), 0.0f, 1.0f) * (w - 1);
+    const float y1 = std::clamp(std::max(a.y(), b.y()), 0.0f, 1.0f) * (h - 1);
+    const PhImagePainter::Colour grey{170, 170, 170};
+    paint.line(x0, y0, x1, y0, 1, grey);
+    paint.line(x1, y0, x1, y1, 1, grey);
+    paint.line(x1, y1, x0, y1, 1, grey);
+    paint.line(x0, y1, x0, y0, 1, grey);
+  }
+
+  for (const PhCountingLineComponent2d *line : lines) {
+    const auto [start, end] = line->pixelLine();
+    const PhVector2f d = end - start;
+    const float length = std::hypot(d.x(), d.y());
+    paint.line(start.x(), start.y(), end.x(), end.y(), thick + 1,
+               {255, 230, 0});
+    if (length <= 0.0f)
+      continue;
+    // Forward is to the right of start -> end, y down: d turned clockwise.
+    const PhVector2f n(-d.y() / length, d.x() / length);
+    for (const float k : {line->getMargin(), -line->getMargin()}) {
+      const PhVector2f a = start + k * n, b = end + k * n;
+      paint.line(a.x(), a.y(), b.x(), b.y(), 1, {160, 140, 0});
+    }
+    const PhVector2f mid = start + 0.5f * d;
+    const PhVector2f tip = mid + 2.5f * text * n;
+    const PhVector2f along = d / length;
+    paint.line(mid.x(), mid.y(), tip.x(), tip.y(), thick + 1, {0, 255, 120});
+    for (const float k : {1.0f, -1.0f}) {
+      const PhVector2f barb = tip - 0.7f * text * n + k * 0.5f * text * along;
+      paint.line(tip.x(), tip.y(), barb.x(), barb.y(), thick + 1,
+                 {0, 255, 120});
+    }
+    // Its counts beside the arrow.
+    phPaintStrokeLabel(paint, mid.x() + 0.5f * text, mid.y(),
+                       std::format("{} {} {} {}", line->getForwardName(),
+                                   line->getForwardCount(),
+                                   line->getBackwardName(),
+                                   line->getBackwardCount()),
+                       text, {255, 230, 0});
+  }
+
+  const auto &names = namesOf(found);
+  for (const PhTrackedDetection &t : tracks()) {
+    const auto colour = bytesOf(idColor(t.id));
+    const float x0 = std::clamp(t.x, 0.0f, static_cast<float>(w - 1));
+    const float y0 = std::clamp(t.y, 0.0f, static_cast<float>(h - 1));
+    const float x1 = std::clamp(t.x + t.width, 0.0f, static_cast<float>(w - 1));
+    const float y1 = std::clamp(t.y + t.height, 0.0f, static_cast<float>(h - 1));
+    if (t.seen) {
+      paint.line(x0, y0, x1, y0, thick, colour);
+      paint.line(x1, y0, x1, y1, thick, colour);
+      paint.line(x1, y1, x0, y1, thick, colour);
+      paint.line(x0, y1, x0, y0, thick, colour);
+    } else {
+      const float cw = 0.2f * (x1 - x0), ch = 0.2f * (y1 - y0);
+      for (const auto &[cx, cy, sx, sy] :
+           {std::array{x0, y0, 1.0f, 1.0f}, std::array{x1, y0, -1.0f, 1.0f},
+            std::array{x1, y1, -1.0f, -1.0f},
+            std::array{x0, y1, 1.0f, -1.0f}}) {
+        paint.line(cx, cy, cx + sx * cw, cy, thick, colour);
+        paint.line(cx, cy, cx, cy + sy * ch, thick, colour);
+      }
+    }
+    paint.cross(0.5f * (x0 + x1), y1, 2 + thick * 2, colour);
+    phPaintStrokeLabel(paint, x0, y1 + thick,
+                       std::format("#{} {}", t.id, phClassName(names, t.label)),
+                       text, colour);
+  }
+
+  impl.picture = std::move(shown);
+  impl.paintedSteps = impl.steps;
+  impl.paintedCrossings = crossings;
+  return impl.picture;
+}
+
 const std::vector<PhTrackedDetection> &
 PhDetectionTrackerComponent2d::tracks() const {
   return _impl->tracker.tracks();
@@ -198,6 +350,10 @@ void PhDetectionTrackerComponent2d::onUpdateContent() {
   ++_impl->steps;
   notifyPropertyChanged("count");
   notifyPropertyChanged("summary");
+  // ⚠️ Said, or a scene's published copy of it -- what a graph reads -- keeps
+  // the first picture for ever.
+  if (_impl->drawPicture)
+    notifyPropertyChanged("picture");
 }
 
 void PhDetectionTrackerComponent2d::drawGizmo(const PhGizmo2dContext &context) {
@@ -329,6 +485,18 @@ PH_REGISTRATION {
             "Seconds each picture stands for; 0 takes them from when the "
             "pictures were taken. A movie read faster than it plays wants "
             "its frame time here")
+      .property("drawPicture", &PhDetectionTrackerComponent2d::getDrawPicture,
+                &PhDetectionTrackerComponent2d::setDrawPicture)
+      .meta(PhMeta::Description,
+            "Paint Picture: the detector's picture with the tracks, the "
+            "Counting Lines and their counts on it, once a step -- for a "
+            "stream (MJPEG Server) to show")
+      .readonly_property("picture", &PhDetectionTrackerComponent2d::getPicture)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Description,
+            "The detector's picture with what is followed and counted painted "
+            "on it, while Draw Picture is on")
       .property("showTracks", &PhDetectionTrackerComponent2d::getShowTracks,
                 &PhDetectionTrackerComponent2d::setShowTracks)
       .meta(PhMeta::Description, "Draw the tracks over the editor's view")

@@ -122,6 +122,7 @@ struct PhObjectDetectorComponent2d::Impl {
   // What the worker found, waiting for the scene thread.
   std::vector<PhDetection> found;
   std::vector<std::string> foundNames;
+  std::shared_ptr<const PhImage> foundPicture;
   PhVector2i foundSize = PhVector2i(0, 0);
   double foundTime = 0.0;
   uint64_t foundSequence = 0;
@@ -134,6 +135,7 @@ struct PhObjectDetectorComponent2d::Impl {
   // The scene thread's: what the property says.
   std::vector<PhDetection> detections;
   std::vector<std::string> names;
+  std::shared_ptr<const PhImage> picture;
   PhVector2i size = PhVector2i(0, 0);
   double time = 0.0;
   uint64_t takenSequence = 0;
@@ -363,6 +365,7 @@ void PhObjectDetectorComponent2d::Impl::run(std::stop_token stop) {
     std::lock_guard lock(mutex);
     found = std::move(kept);
     foundNames = main.detector->classNames();
+    foundPicture = readable;
     foundSize = PhVector2i(readable->width(), readable->height());
     foundTime = taken;
     ++foundSequence;
@@ -480,6 +483,10 @@ void PhObjectDetectorComponent2d::setShowLabels(bool show) {
 
 std::vector<PhDetection> PhObjectDetectorComponent2d::detections() const {
   return _impl->detections;
+}
+
+std::shared_ptr<const PhImage> PhObjectDetectorComponent2d::picture() const {
+  return _impl->picture;
 }
 
 PhVector2i PhObjectDetectorComponent2d::pictureSize() const {
@@ -652,6 +659,7 @@ void PhObjectDetectorComponent2d::onUpdateContent() {
       _impl->takenSequence = _impl->foundSequence;
       _impl->detections = _impl->found;
       _impl->names = _impl->foundNames;
+      _impl->picture = std::move(_impl->foundPicture);
       _impl->size = _impl->foundSize;
       _impl->time = _impl->foundTime;
       ++_impl->framesDetected;

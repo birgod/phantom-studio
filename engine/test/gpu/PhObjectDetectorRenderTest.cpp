@@ -13,6 +13,8 @@
 #include <scene/2d/components/PhDetectionTrackerComponent2d.hpp>
 #include <scene/2d/components/PhObjectDetectorComponent2d.hpp>
 #include <scene/2d/components/PhSpriteComponent2d.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/nodes/cv/PhLineCrossingsNode.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
 #include "PhTestProviders.hpp"
@@ -434,13 +436,38 @@ TEST_F(PhObjectDetectorRender, ALineOverASpriteCountsWhatCrossesIt) {
     lineNode->addComponent(std::move(counts));
   });
 
+  // What a graph hears of the line: each crossing once, by its event and
+  // class -- what goes to the web page as insertAction.
+  PhLineCrossingsNode crossings;
+  std::vector<std::string> heard;
+  uint64_t seenCrossed = crossings.findOutput("crossed")->revision();
+  const auto listen = [&] {
+    // A few frames: one crossing comes out a frame.
+    for (int i = 0; i < 3; ++i) {
+      crossings.process();
+      if (const uint64_t r = crossings.findOutput("crossed")->revision();
+          r != seenCrossed) {
+        seenCrossed = r;
+        heard.push_back(crossings.findOutput("event")->value().toString() +
+                        " " +
+                        crossings.findOutput("label")->value().toString());
+      }
+    }
+  };
   const auto show = [&](int y) {
     const int before = tracker->getSteps();
     edit([&] { moving->pushImage(squareAt(26, y)); });
-    return stepUntil([&] { return tracker->getSteps() > before; });
+    const bool stepped =
+        stepUntil([&] { return tracker->getSteps() > before; });
+    listen();
+    return stepped;
   };
   ASSERT_TRUE(stepUntil([&] { return tracker->getSteps() > 0; }))
       << detector->getStatus().message;
+  // Named by the line's node: the Counting Line on it.
+  crossings.setLine(line->getNode()->getId());
+  listen();
+  EXPECT_EQ(crossings.findOutput("error")->value().toString(), "");
   const auto [start, end] = line->pixelLine();
   EXPECT_NEAR(start.y(), 32.0f, 0.01f);
   EXPECT_NEAR(end.y(), 32.0f, 0.01f);
@@ -462,6 +489,25 @@ TEST_F(PhObjectDetectorRender, ALineOverASpriteCountsWhatCrossesIt) {
   EXPECT_EQ(line->getCrossings(), 2);
   EXPECT_EQ(line->getLastEvent(), "exit");
   EXPECT_EQ(line->getNet(), 0);
+  EXPECT_EQ(heard, (std::vector<std::string>{"enter person", "exit person"}));
+  EXPECT_DOUBLE_EQ(crossings.findOutput("forwardCount")->value().toReal(), 1.0);
+
+  // The picture for a stream: the detector's, with the line painted across
+  // its middle (yellow) and the track's box.
+  EXPECT_FALSE(tracker->getPicture());
+  edit([&] { tracker->setDrawPicture(true); });
+  std::shared_ptr<PhImage> painted;
+  edit([&] { painted = tracker->getPicture(); });
+  ASSERT_TRUE(painted);
+  ASSERT_EQ(painted->width(), kSide);
+  const PhColor onLine = painted->getPixel(2, 32);
+  EXPECT_GT(onLine.r, 0.9f);
+  EXPECT_GT(onLine.g, 0.8f);
+  EXPECT_LT(onLine.b, 0.2f);
+  // Asked again with nothing new: the same picture, not painted again.
+  std::shared_ptr<PhImage> again;
+  edit([&] { again = tracker->getPicture(); });
+  EXPECT_EQ(again, painted);
 }
 
 // A model trained on its own classes: the names written on the model asset

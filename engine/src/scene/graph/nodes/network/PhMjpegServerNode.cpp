@@ -182,9 +182,10 @@ void PhMjpegServerNode::process() {
     shown = PhImageOps::resize(*picture, _impl->maxWidth, h);
   }
   if (shown) {
+    // ⚠️ RGB or grey only: JPEG has no alpha, and the encoder refuses RGBA
+    // -- a picture with marks painted on it is RGBA.
     const PhPixelFormat f = shown->format();
-    if (f != PhPixelFormat::RGB8 && f != PhPixelFormat::RGBA8 &&
-        f != PhPixelFormat::R8)
+    if (f != PhPixelFormat::RGB8 && f != PhPixelFormat::R8)
       shown = PhImageOps::convert(*shown, PhPixelFormat::RGB8);
   }
   PhByteArray bytes;
