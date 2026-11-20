@@ -153,3 +153,15 @@ set_target_properties(PhProcessorFormsTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhProcessorFormsTest)
+
+add_executable(PhDepthFilterTest ${CMAKE_CURRENT_SOURCE_DIR}/PhDepthFilterTest.cpp)
+
+target_link_libraries(PhDepthFilterTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhDepthFilterTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhDepthFilterTest)

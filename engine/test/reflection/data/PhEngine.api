@@ -298,7 +298,11 @@ type Codec.GltfCodec : Ph3dCodecInterface
 type Codec.ImageCodecInterface [abstract]
 type Codec.JpegCodec : ImageCodecInterface
   constructor()
+type Codec.PcdCodec : PointCloudCodecInterface
+  constructor()
 type Codec.Ph3dCodecInterface [abstract]
+type Codec.PlyCodec : PointCloudCodecInterface
+  constructor()
 type Codec.PngCodec : ImageCodecInterface
   constructor()
 type Codec.PointCloudCodecInterface [abstract]
@@ -1227,6 +1231,16 @@ type Resource.DepthCameraResource : DeviceResource [abstract]
   property infrared: bool
   property registerColor: bool
   property serial: string
+type Resource.DepthFilterResource : ProcessorResource
+  constructor()
+  method getSensorListStr() -> string
+  property edgeTolerance: float
+  property holdFrames: int
+  property minSupport: int
+  property motionTolerance: float
+  property sensor: string
+  property smoothing: float
+  property source: Ref<SensorSourceResource>
 type Resource.DeviceResource : SensorSourceResource
 type Resource.DigitalOutputResource : PinActuatorResource
   constructor()

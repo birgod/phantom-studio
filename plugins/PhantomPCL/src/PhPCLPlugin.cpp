@@ -14,8 +14,6 @@ bool PhPCLPlugin::initialize() {
   if (_impl->initialized) {
     return false;
   }
-  // The codec is a reflected type; PhCodecRegistry discovers it from this
-  // shared library with no registration call.
   _impl->initialized = true;
   return true;
 }

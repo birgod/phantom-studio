@@ -7,7 +7,6 @@
 #include <scene/graph/PhGraphPort.hpp>
 #include "PhPclAlignNode.hpp"
 #include "PhPclPointCloud.hpp"
-#include "PhPclPointCloudCodec.hpp"
 #include "PhPclRegionGrowingNode.hpp"
 #include "PhPclRegistration.hpp"
 #include "PhPclSegmentation.hpp"
@@ -20,6 +19,9 @@
 #include <random>
 
 #include <gtest/gtest.h>
+#include <pcl/io/pcd_io.h>
+#include <pcl/io/ply_io.h>
+#include <pcl/point_types.h>
 
 namespace {
 
@@ -34,58 +36,88 @@ PhPointCloud makeTestCloud() {
   return cloud;
 }
 
-void expectCloudShape(const PhPointCloud &cloud) {
-  ASSERT_TRUE(cloud.isValid());
-  EXPECT_EQ(cloud.getPointCount(), 2u);
-
-  PhVector3f position;
-  PhColor color;
-  float intensity = 0.0f;
-  ASSERT_TRUE(cloud.readPosition(0, position));
-  ASSERT_TRUE(cloud.readColor(0, color));
-  ASSERT_TRUE(cloud.readIntensity(0, intensity));
-  EXPECT_FLOAT_EQ(position.x(), 1.0f);
-  EXPECT_FLOAT_EQ(position.y(), 2.0f);
-  EXPECT_FLOAT_EQ(position.z(), 3.0f);
-  EXPECT_NEAR(color.r, 1.0f, 1.0f / 255.0f);
-  EXPECT_NEAR(color.g, 0.0f, 1.0f / 255.0f);
-  EXPECT_NEAR(color.b, 0.0f, 1.0f / 255.0f);
-  EXPECT_FLOAT_EQ(intensity, 0.25f);
-}
-
 } // namespace
 
-// The codec is a reflected type, found by the registry without a registration
-// call -- see PhPCLPlugin::initialize.
-TEST(PhantomPCLPluginTest, CodecIsDiscoveredThroughReflection) {
-  EXPECT_NE(
-      PhPointCloudCodecs().findIf([](const PhPointCloudCodecInterface &c) {
-        return c.canDecode("pcd");
-      }),
-      nullptr);
-  EXPECT_NE(
-      PhPointCloudCodecs().findIf([](const PhPointCloudCodecInterface &c) {
-        return c.canEncode("ply");
-      }),
-      nullptr);
-}
-
-TEST(PhPclPointCloudCodecTest, RoundTripsPcdAndPly) {
-  PhPclPointCloudCodec codec;
+// The engine's PLY / PCD codecs against PCL's own reader and writer: what one
+// writes, the other reads, in every PCD body PCL writes (binary_compressed is
+// LZF, field after field).
+TEST(PhPclPointCloudCodecTest, EngineFilesAndPclFilesReadEachOther) {
   const auto dir = std::filesystem::temp_directory_path() / "phantom_pcl_test";
   std::filesystem::create_directories(dir);
 
   for (const char *ext : {"pcd", "ply"}) {
-    const auto path = dir / (std::string("cloud.") + ext);
+    const auto path = (dir / (std::string("engine.") + ext)).string();
+    auto *codec = PhPointCloudCodecs().findIf(
+        [&](const PhPointCloudCodecInterface &c) { return c.canEncode(ext); });
+    ASSERT_NE(codec, nullptr);
+    ASSERT_TRUE(codec->encode(path, makeTestCloud()));
+    pcl::PointCloud<pcl::PointXYZRGBA> read;
+    ASSERT_EQ(std::string(ext) == "pcd" ? pcl::io::loadPCDFile(path, read)
+                                        : pcl::io::loadPLYFile(path, read),
+              0)
+        << ext;
+    ASSERT_EQ(read.size(), 2u);
+    EXPECT_FLOAT_EQ(read[0].z, 3.0f);
+    EXPECT_EQ(read[0].r, 255);
+    EXPECT_EQ(read[1].g, 255);
+    std::filesystem::remove(path);
+  }
 
-    ASSERT_TRUE(codec.encode(path.string(), makeTestCloud()));
-
-    PhPointCloud decoded;
-    ASSERT_TRUE(codec.decode(path.string(), decoded));
-    expectCloudShape(decoded);
-
-    std::error_code ec;
-    std::filesystem::remove(path, ec);
+  pcl::PointCloud<pcl::PointXYZRGB> written;
+  const PhPointCloud source = makeTestCloud();
+  for (uint32_t i = 0; i < source.getPointCount(); ++i) {
+    PhVector3f position;
+    PhColor color;
+    source.readPosition(i, position);
+    source.readColor(i, color);
+    pcl::PointXYZRGB p;
+    p.x = position.x();
+    p.y = position.y();
+    p.z = position.z();
+    p.r = PhColor::floatToByte(color.r);
+    p.g = PhColor::floatToByte(color.g);
+    p.b = PhColor::floatToByte(color.b);
+    written.push_back(p);
+  }
+  auto *pcd = PhPointCloudCodecs().findIf(
+      [](const PhPointCloudCodecInterface &c) { return c.canDecode("pcd"); });
+  auto *ply = PhPointCloudCodecs().findIf(
+      [](const PhPointCloudCodecInterface &c) { return c.canDecode("ply"); });
+  ASSERT_NE(pcd, nullptr);
+  ASSERT_NE(ply, nullptr);
+  const auto check = [](const PhPointCloud &cloud) {
+    ASSERT_EQ(cloud.getPointCount(), 2u);
+    PhVector3f position;
+    PhColor color;
+    cloud.readPosition(1, position);
+    cloud.readColor(1, color);
+    EXPECT_FLOAT_EQ(position.x(), -1.0f);
+    EXPECT_FLOAT_EQ(position.z(), 4.0f);
+    EXPECT_NEAR(color.g, 1.0f, 1e-3f);
+    EXPECT_NEAR(color.r, 0.0f, 1e-3f);
+  };
+  const auto path = [&](const char *name) { return (dir / name).string(); };
+  pcl::PCDWriter pcdWriter;
+  ASSERT_EQ(pcdWriter.writeASCII(path("ascii.pcd"), written), 0);
+  ASSERT_EQ(pcdWriter.writeBinary(path("binary.pcd"), written), 0);
+  ASSERT_EQ(pcdWriter.writeBinaryCompressed(path("compressed.pcd"), written),
+            0);
+  for (const char *name : {"ascii.pcd", "binary.pcd", "compressed.pcd"}) {
+    SCOPED_TRACE(name);
+    PhPointCloud cloud;
+    ASSERT_TRUE(pcd->decode(path(name), cloud));
+    check(cloud);
+    std::filesystem::remove(path(name));
+  }
+  pcl::PLYWriter plyWriter;
+  ASSERT_EQ(plyWriter.write(path("ascii.ply"), written, false), 0);
+  ASSERT_EQ(plyWriter.write(path("binary.ply"), written, true), 0);
+  for (const char *name : {"ascii.ply", "binary.ply"}) {
+    SCOPED_TRACE(name);
+    PhPointCloud cloud;
+    ASSERT_TRUE(ply->decode(path(name), cloud));
+    check(cloud);
+    std::filesystem::remove(path(name));
   }
 }
 
