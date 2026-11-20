@@ -22,7 +22,9 @@ public:
     std::unordered_map<std::string, std::string> headers;
 
     bool ok() const { return status >= 200 && status < 300; }
-    std::string header(const std::string &key) const;
+    // Exported on its own: a nested type's members are not, by the class's
+    // PH_API.
+    PH_API std::string header(const std::string &key) const;
   };
 
   // baseUrl: "http://host:port" or "https://host".

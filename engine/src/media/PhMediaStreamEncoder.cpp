@@ -213,6 +213,35 @@ PhMediaStreamResult PhMediaStreamEncoder::sendVideo(const PhImage &image,
   return toResult(r);
 }
 
+PhMediaStreamResult PhMediaStreamEncoder::sendVideo(const uint8_t *pixels,
+                                                    int stride, double ptsSec) {
+  if (!_impl->enc || !_impl->isVideo) {
+    _impl->error = "the encoder is not open for video";
+    return PhMediaStreamResult::Error;
+  }
+  const VideoConfig &v = _impl->video;
+  if (!pixels || (v.inputFormat != PhPixelFormat::RGBA8 &&
+                  v.inputFormat != PhPixelFormat::BGRA8) ||
+      stride < v.width * 4) {
+    _impl->error = "packed rows need an RGBA8/BGRA8 encoder and a full stride";
+    return PhMediaStreamResult::Error;
+  }
+  avb_video_frame frame{};
+  frame.width = v.width;
+  frame.height = v.height;
+  frame.memory_type = AVB_VIDEO_MEMORY_CPU;
+  frame.pts_sec = -1.0;
+  frame.format = v.inputFormat == PhPixelFormat::BGRA8 ? AVB_PIXEL_FORMAT_BGRA8
+                                                       : AVB_PIXEL_FORMAT_RGBA8;
+  frame.plane_count = 1;
+  frame.plane_data[0] = frame.data = const_cast<unsigned char *>(pixels);
+  frame.plane_stride[0] = frame.stride = stride;
+  const avb_result r = avb_stream_encoder_send_video(_impl->enc, &frame, ptsSec);
+  if (r != AVB_OK)
+    _impl->fail("sending video");
+  return toResult(r);
+}
+
 PhMediaStreamResult PhMediaStreamEncoder::sendAudio(const float *interleaved,
                                                     int frames, double ptsSec) {
   if (!_impl->enc || _impl->isVideo) {

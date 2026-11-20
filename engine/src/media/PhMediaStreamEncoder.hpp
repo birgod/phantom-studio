@@ -65,6 +65,10 @@ public:
 
   // An image of the configured size and inputFormat. Timestamps must increase.
   PhMediaStreamResult sendVideo(const PhImage &image, double ptsSec);
+  // Packed rows of the configured size when inputFormat is RGBA8 or BGRA8: a
+  // GPU read-back sent where it lies, without being copied into a PhImage.
+  PhMediaStreamResult sendVideo(const uint8_t *pixels, int stride,
+                                double ptsSec);
   // Interleaved float. The first call's ptsSec starts the stream; later
   // timestamps follow from the sample count.
   PhMediaStreamResult sendAudio(const float *interleaved, int frames,

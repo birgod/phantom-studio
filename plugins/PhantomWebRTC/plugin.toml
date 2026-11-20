@@ -1,0 +1,10 @@
+[plugin]
+id = "WebRTC"
+name = "WebRTC"
+version = "0.1.0"
+module = "WebRTC"
+api = "1"
+author = "Phantom Studio contributors"
+description = "WebRTC output and input: send a canvas to browsers over WHEP, and receive a stream from a browser or OBS over WHIP."
+category = "Media"
+default_enabled = false

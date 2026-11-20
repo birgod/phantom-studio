@@ -121,6 +121,8 @@
 !PhantomVMC/**
 !PhantomVOICEVOX/
 !PhantomVOICEVOX/**
+!PhantomWebRTC/
+!PhantomWebRTC/**
 !PhantomWhisper/
 !PhantomWhisper/**
 !PhantomZeroMQ/
