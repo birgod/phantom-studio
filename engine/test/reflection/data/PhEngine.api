@@ -2322,6 +2322,7 @@ type Scene2d.DetectionTrackerComponent2d : Component2d
   method reset() -> void
   property confirmHits: int
   property count: int [readonly] [transient]
+  property fixedStep: float
   property frameRate: float
   property highScore: float
   property inertia: float
@@ -2331,6 +2332,7 @@ type Scene2d.DetectionTrackerComponent2d : Component2d
   property matchOverlap: float
   property method: DetectionTrackerMethod
   property newTrackScore: float
+  property showLabels: bool
   property showTracks: bool
   property steps: int [readonly] [transient]
   property summary: string [readonly] [transient]
@@ -2397,6 +2399,7 @@ type Scene2d.ObjectDetectorComponent2d : Component2d
   property overlap: float
   property resize: DetectorResize
   property showBoxes: bool
+  property showLabels: bool
   property softSigma: float
   property status: Diagnostic [readonly] [transient]
   property summary: string [readonly] [transient]

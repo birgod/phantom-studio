@@ -2,6 +2,7 @@
 
 #include "reflection/PhReflection.hpp"
 #include "render/PhPrimitiveBatch.hpp"
+#include "render/PhStrokeText.hpp"
 #include "scene/2d/PhNode2d.hpp"
 #include "scene/2d/components/PhObjectDetectorComponent2d.hpp"
 
@@ -14,6 +15,8 @@ namespace {
 
 // A gap longer than this is the stream having stopped, not how things move.
 constexpr double kLongestStep = 1.0;
+// How tall a track's label is on screen.
+constexpr float kLabelPixels = 13.0f;
 
 // Golden-ratio hues: neighbouring ids far apart.
 PhColor idColor(int id) {
@@ -33,6 +36,7 @@ struct PhDetectionTrackerComponent2d::Impl {
   PhDetectionTrackerOptions options;
   PhDetectionTracker tracker;
   bool showTracks = true;
+  bool showLabels = true;
   float fixedStep = 0.0f;
   int seenFrames = -1;
   double lastTime = 0.0;
@@ -105,6 +109,16 @@ void PhDetectionTrackerComponent2d::setShowTracks(bool show) {
     return;
   _impl->showTracks = show;
   notifyPropertyChanged("showTracks");
+}
+
+bool PhDetectionTrackerComponent2d::getShowLabels() const {
+  return _impl->showLabels;
+}
+void PhDetectionTrackerComponent2d::setShowLabels(bool show) {
+  if (_impl->showLabels == show)
+    return;
+  _impl->showLabels = show;
+  notifyPropertyChanged("showLabels");
 }
 
 const std::vector<PhTrackedDetection> &
@@ -208,6 +222,17 @@ void PhDetectionTrackerComponent2d::drawGizmo(const PhGizmo2dContext &context) {
     const float arm = std::max(3.0f, 0.05f * t.width);
     context.batch.addLine(at(mx - arm, y1), at(mx + arm, y1), 2.0f, color);
     context.batch.addLine(at(mx, y1 - arm), at(mx, y1 + arm), 2.0f, color);
+    if (_impl->showLabels) {
+      const PhVector3f corner = at(x0, y1);
+      // Dimmer while it is only expected.
+      PhColor shown = color;
+      if (!t.seen)
+        shown = PhColor(0.6f * color.r, 0.6f * color.g, 0.6f * color.b, 1.0f);
+      phAddStrokeLabel2d(context.batch, PhVector2f(corner.x(), corner.y()),
+                         std::format("#{} {}", t.id, phCocoLabel(t.label)),
+                         kLabelPixels, context.worldPerPixel, shown,
+                         /*below=*/true);
+    }
   }
 }
 
@@ -299,6 +324,10 @@ PH_REGISTRATION {
       .property("showTracks", &PhDetectionTrackerComponent2d::getShowTracks,
                 &PhDetectionTrackerComponent2d::setShowTracks)
       .meta(PhMeta::Description, "Draw the tracks over the editor's view")
+      .property("showLabels", &PhDetectionTrackerComponent2d::getShowLabels,
+                &PhDetectionTrackerComponent2d::setShowLabels)
+      .meta(PhMeta::Description,
+            "Write each track's id and class under its box (\"#3 car\")")
       .readonly_property("count", &PhDetectionTrackerComponent2d::getCount)
       .meta(PhMeta::Transient, true)
       .readonly_property("summary", &PhDetectionTrackerComponent2d::getSummary)

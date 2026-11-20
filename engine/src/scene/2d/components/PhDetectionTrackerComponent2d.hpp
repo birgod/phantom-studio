@@ -57,6 +57,9 @@ public:
   void setFixedStep(float seconds);
   bool getShowTracks() const;
   void setShowTracks(bool show);
+  // Each track's id and class under its box ("#3 car").
+  bool getShowLabels() const;
+  void setShowLabels(bool show);
 
   // The tracks after the last step, ordered by id, in the picture's pixels.
   const std::vector<PhTrackedDetection> &tracks() const;

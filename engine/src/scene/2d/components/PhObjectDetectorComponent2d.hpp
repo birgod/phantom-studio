@@ -71,6 +71,9 @@ public:
   void setFocusOnly(bool only);
   bool getShowBoxes() const;
   void setShowBoxes(bool show);
+  // Each box's class and score over it ("car 0.82").
+  bool getShowLabels() const;
+  void setShowLabels(bool show);
 
   // What was found in the last picture looked at, most certain first, in its
   // pixels.

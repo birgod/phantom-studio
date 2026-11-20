@@ -7,6 +7,7 @@
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhPrimitiveBatch.hpp"
+#include "render/PhStrokeText.hpp"
 #include "resource/ml/PhModelResource.hpp"
 #include "resource/texture/PhRenderTextureResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
@@ -27,6 +28,9 @@
 #include <thread>
 
 namespace {
+
+// How tall a box's label is on screen.
+constexpr float kLabelPixels = 13.0f;
 
 // A colour of its own for each class, far apart for neighbouring labels.
 PhColor labelColor(int label) {
@@ -124,6 +128,7 @@ struct PhObjectDetectorComponent2d::Impl {
   PhDiagnostic workerStatus = PhDiagnostic::notInUse();
 
   bool showBoxes = true;
+  bool showLabels = true;
   // The scene thread's: what the property says.
   std::vector<PhDetection> detections;
   PhVector2i size = PhVector2i(0, 0);
@@ -438,6 +443,17 @@ void PhObjectDetectorComponent2d::setShowBoxes(bool show) {
   notifyPropertyChanged("showBoxes");
 }
 
+bool PhObjectDetectorComponent2d::getShowLabels() const {
+  return _impl->showLabels;
+}
+
+void PhObjectDetectorComponent2d::setShowLabels(bool show) {
+  if (_impl->showLabels == show)
+    return;
+  _impl->showLabels = show;
+  notifyPropertyChanged("showLabels");
+}
+
 std::vector<PhDetection> PhObjectDetectorComponent2d::detections() const {
   return _impl->detections;
 }
@@ -655,9 +671,14 @@ void PhObjectDetectorComponent2d::drawGizmo(const PhGizmo2dContext &context) {
     box(x0 * size.x(), y0 * size.y(), (x1 - x0) * size.x(),
         (y1 - y0) * size.y(), 1.0f, PhColor{0.7f, 0.7f, 0.7f, 1.0f});
   }
-  for (const auto &d : _impl->detections)
-    box(d.x, d.y, d.width, d.height, d.score >= 0.5f ? 2.0f : 1.0f,
-        labelColor(d.label));
+  for (const auto &d : _impl->detections) {
+    const PhColor color = labelColor(d.label);
+    box(d.x, d.y, d.width, d.height, d.score >= 0.5f ? 2.0f : 1.0f, color);
+    if (_impl->showLabels)
+      phAddStrokeLabel2d(context.batch, pixelToWorld({d.x, d.y}),
+                         std::format("{} {:.2f}", phCocoLabel(d.label), d.score),
+                         kLabelPixels, context.worldPerPixel, color);
+  }
 }
 
 PH_REGISTRATION {
@@ -757,6 +778,10 @@ PH_REGISTRATION {
       .property("showBoxes", &PhObjectDetectorComponent2d::getShowBoxes,
                 &PhObjectDetectorComponent2d::setShowBoxes)
       .meta(PhMeta::Description, "Draw what is found over the editor's view")
+      .property("showLabels", &PhObjectDetectorComponent2d::getShowLabels,
+                &PhObjectDetectorComponent2d::setShowLabels)
+      .meta(PhMeta::Description,
+            "Write each box's class and score over it (\"car 0.82\")")
       .readonly_property("count", &PhObjectDetectorComponent2d::getCount)
       .meta(PhMeta::Transient, true)
       .readonly_property("summary", &PhObjectDetectorComponent2d::getSummary)
