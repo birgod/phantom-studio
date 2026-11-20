@@ -17,7 +17,7 @@ public:
   bool inEditor = true;   // served while the editor runs
   bool inRuntime = false; // served while the runtime runs a show
   std::string address = "127.0.0.1";
-  int port = 8765;
+  int port = 8106;
   std::string token;              // empty = none (refused off loopback)
   std::vector<std::string> tools; // empty = every tool
   // What the runtime's endpoint lets a caller do besides look: call methods
