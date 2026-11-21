@@ -19,8 +19,8 @@
 
 #include <ouster/core/lidar_frame.h>
 #include <ouster/core/packet.h>
-#include <ouster/core/sensor_config.h>
-#include <ouster/core/sensor_info.h>
+#include <ouster/core/lidar_config.h>
+#include <ouster/core/lidar_info.h>
 #include <ouster/core/xyzlut.h>
 #include <ouster/pcap/pcap_packet_source.h>
 #include <ouster/sensor/sensor_packet_source.h>
@@ -164,7 +164,7 @@ public:
     return session;
   }
 
-  const os::core::SensorInfo &info() const { return *_info; }
+  const os::core::LidarInfo &info() const { return *_info; }
 
   // Packets for up to `timeout`. False when the source has failed and wants
   // starting again.
@@ -192,7 +192,7 @@ private:
         _live(live), _owner(owner) {}
 
   bool open(std::string &why) {
-    std::optional<os::core::SensorInfo> metadata;
+    std::optional<os::core::LidarInfo> metadata;
     if (!_config.metadataPath.empty()) {
       const std::string file = resolvedFile(_config.metadataPath);
       if (!isFile(file)) {
@@ -217,7 +217,7 @@ private:
             // Without one named, the SDK looks beside the capture.
             if (metadata)
               options.sensor_info =
-                  std::vector<os::core::SensorInfo>{*metadata};
+                  std::vector<os::core::LidarInfo>{*metadata};
           });
       if (_capture->sensor_info().empty()) {
         why = _config.capturePath + " has no metadata beside it";
@@ -229,7 +229,7 @@ private:
         why = "no sensor hostname set";
         return false;
       }
-      os::core::SensorConfig desired;
+      os::core::LidarConfig desired;
       if (!_config.lidarMode.empty())
         desired.lidar_mode = os::core::lidar_mode_of_string(_config.lidarMode);
       // Given metadata, the SDK opens the ports it names: the ones asked for
@@ -246,13 +246,13 @@ private:
             o.imu_port = static_cast<uint16_t>(_config.imuPort);
             o.config_timeout = kConfigTimeout;
             if (configure) {
-              o.sensor_config = std::vector<os::core::SensorConfig>{desired};
+              o.sensor_config = std::vector<os::core::LidarConfig>{desired};
             } else {
               o.do_not_reinitialize = true;
               o.no_auto_udp_dest = true;
             }
             if (metadata)
-              o.sensor_info = std::vector<os::core::SensorInfo>{*metadata};
+              o.sensor_info = std::vector<os::core::LidarInfo>{*metadata};
           });
       if (_sensor->sensor_info().empty()) {
         why = _config.hostname + " gave no metadata";
@@ -263,7 +263,11 @@ private:
 
     _batcher = std::make_unique<os::core::FrameBatcher>(_info);
     _frame = std::make_unique<os::core::LidarFrame>(_info);
-    _lut.emplace(*_info, /*use_extrinsics=*/false);
+    // In the sensor's own frame: a LUT applies sensor_to_body, so it is built
+    // from a copy without one.
+    os::core::LidarInfo sensorFrame = *_info;
+    sensorFrame.sensor_to_body = os::core::mat4d::Identity();
+    _lut.emplace(sensorFrame);
     return true;
   }
 
@@ -431,7 +435,7 @@ private:
   const Live &_live;
   const PhLidarResource &_owner;
 
-  std::shared_ptr<os::core::SensorInfo> _info;
+  std::shared_ptr<os::core::LidarInfo> _info;
   std::unique_ptr<os::sensor::SensorPacketSource> _sensor;
   std::unique_ptr<os::pcap::PcapPacketSource> _capture;
   std::unique_ptr<os::core::FrameBatcher> _batcher;
@@ -493,7 +497,7 @@ PhOusterLidarResource::openLidar(const PhLidarConfig &common,
   auto session = Session::start(config, sensors, _impl->live, *this, why);
   if (!session)
     return nullptr;
-  const os::core::SensorInfo &info = session->info();
+  const os::core::LidarInfo &info = session->info();
   OUSTER_LOG_INFO("ouster: {} is a {} ({}, {}x{})", sourceOf(config),
                   info.prod_line, info.sn, info.format.columns_per_frame,
                   info.format.pixels_per_column);

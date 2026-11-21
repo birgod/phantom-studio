@@ -1,0 +1,14 @@
+diff --git a/ouster_core/CMakeLists.txt b/ouster_core/CMakeLists.txt
+index bdc3785..a413762 100644
+--- a/ouster_core/CMakeLists.txt
++++ b/ouster_core/CMakeLists.txt
+@@ -63,6 +63,9 @@ target_link_libraries(ouster_core
+     $<BUILD_INTERFACE:tsl::robin_map>
+     )
+ target_compile_definitions(ouster_core PRIVATE EIGEN_MPL2_ONLY)
++# spdlog's bundled fmt 10.2.1 fails its compile-time format checks in C++20
++# with clang 20+; leave them to run time.
++target_compile_definitions(ouster_core PRIVATE FMT_CONSTEVAL=)
+ if(BUILD_SHARED_LIBRARY)
+   target_compile_definitions(ouster_core PRIVATE BUILD_SHARED_LIBS_EXPORT)
+   target_compile_definitions(ouster_build PRIVATE BUILD_SHARED_LIBS_EXPORT)

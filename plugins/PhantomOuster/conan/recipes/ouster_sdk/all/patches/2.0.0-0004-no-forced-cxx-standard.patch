@@ -1,0 +1,30 @@
+diff --git a/ouster_algorithm/CMakeLists.txt b/ouster_algorithm/CMakeLists.txt
+index c6b1962..bcabd9a 100644
+--- a/ouster_algorithm/CMakeLists.txt
++++ b/ouster_algorithm/CMakeLists.txt
+@@ -12,10 +12,6 @@ add_library(ouster_algorithm STATIC
+   src/custom_voxel_downsample.cpp
+   src/wall.cpp
+ )
+-set_target_properties(ouster_algorithm PROPERTIES
+-  CXX_STANDARD 14
+-  CXX_STANDARD_REQUIRED ON
+-)
+ 
+ target_include_directories(ouster_algorithm
+   PUBLIC
+diff --git a/ouster_io/CMakeLists.txt b/ouster_io/CMakeLists.txt
+index 3013ad3..3050602 100644
+--- a/ouster_io/CMakeLists.txt
++++ b/ouster_io/CMakeLists.txt
+@@ -5,10 +5,6 @@ find_package(PNG REQUIRED)
+ add_library(ouster_io STATIC
+   src/image_io.cpp
+ )
+-set_target_properties(ouster_io PROPERTIES
+-  CXX_STANDARD 14
+-  CXX_STANDARD_REQUIRED ON
+-)
+ 
+ target_include_directories(ouster_io
+   PUBLIC

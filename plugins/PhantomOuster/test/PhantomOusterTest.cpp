@@ -49,7 +49,10 @@ std::vector<PhVector3f> referencePoints() {
         batcher.batch(*packet, frame))
       break;
   }
-  const os::core::XYZLutT<double> lut(*info, false);
+  // In the sensor's frame, as the plugin publishes them.
+  os::core::LidarInfo sensorFrame = *info;
+  sensorFrame.sensor_to_body = os::core::mat4d::Identity();
+  const os::core::XYZLutT<double> lut(sensorFrame);
   const auto xyz = lut(frame);
   const auto range = frame.field<uint32_t>(os::core::ChanField::RANGE);
   std::vector<PhVector3f> points;

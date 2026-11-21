@@ -1,0 +1,17 @@
+diff --git a/ouster_pcap/src/ip_reassembler.cpp b/ouster_pcap/src/ip_reassembler.cpp
+index c0e35cc..860f160 100644
+--- a/ouster_pcap/src/ip_reassembler.cpp
++++ b/ouster_pcap/src/ip_reassembler.cpp
+@@ -30,9 +30,12 @@
+ #include "ip_reassembler.h"
+ 
+ #include <tins/arp.h>
++#include <tins/config.h>
+ #include <tins/constants.h>
+ #include <tins/detail/pdu_helpers.h>
++#ifdef TINS_HAVE_DOT11
+ #include <tins/dot11/dot11_base.h>
++#endif
+ #include <tins/dot1q.h>
+ #include <tins/eapol.h>
+ #include <tins/ethernetII.h>

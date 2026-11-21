@@ -1,0 +1,27 @@
+sources:
+  "2.0.0":
+    url: "https://github.com/ouster-lidar/ouster-sdk/archive/refs/tags/v2.0.0.tar.gz"
+    sha256: "b0f2e6bb1a623db6b1441c3f78deb9d50b11e2bf87a7cae1b3837e9ac6c39e98"
+patches:
+  "2.0.0":
+    - patch_file: "patches/2.0.0-0001-use-conan-packages.patch"
+      patch_description: "Use Conan's robin-map, OpenSSL, zstd, glad and Sophus instead of the vendored copies and module finds"
+      patch_type: "conan"
+    - patch_file: "patches/2.0.0-0002-shared-library-optional-sensor.patch"
+      patch_description: "Build shared_library without ouster_sensor when build_sensor=False"
+      patch_type: "conan"
+    - patch_file: "patches/2.0.0-0003-add-stdexcept-include.patch"
+      patch_description: "Include <stdexcept> where std::invalid_argument is thrown"
+      patch_type: "portability"
+    - patch_file: "patches/2.0.0-0004-no-forced-cxx-standard.patch"
+      patch_description: "Leave the C++ standard of ouster_algorithm and ouster_io to the consumer"
+      patch_type: "conan"
+    - patch_file: "patches/2.0.0-0005-optional-tbb.patch"
+      patch_description: "OUSTER_USE_TBB: evaluate plumb candidates serially without TBB"
+      patch_type: "conan"
+    - patch_file: "patches/2.0.0-0006-bundled-fmt-consteval.patch"
+      patch_description: "Skip the bundled fmt 10.2.1's compile-time format checks, which clang 20+ rejects in C++20"
+      patch_type: "portability"
+    - patch_file: "patches/2.0.0-0007-libtins-without-dot11.patch"
+      patch_description: "Build ouster_pcap against a libtins without 802.11 (the header is included, never used)"
+      patch_type: "conan"

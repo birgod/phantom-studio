@@ -14,6 +14,9 @@ class PhantomOusterConan(ConanFile):
         "ouster_sdk/*:build_osf": False,
         "ouster_sdk/*:build_mapping": False,
         "ouster_sdk/*:build_viz": False,
+        # 2.0's ouster_algorithm (always built, unused here) runs one loop on
+        # TBB; without it the loop runs serially and onetbb stays out.
+        "ouster_sdk/*:with_tbb": False,
         # The SDK uses libtins only to put fragmented UDP back together; its
         # TCP stream tracking pulls in a whole compiled Boost, and WPA2 a
         # second use of OpenSSL.
@@ -24,7 +27,9 @@ class PhantomOusterConan(ConanFile):
     }
 
     def requirements(self):
-        self.requires("ouster_sdk/1.0.1")
+        # The plugin's own recipe (conan/recipes/ouster_sdk): conan-center's
+        # stops at 1.0.1.
+        self.requires("ouster_sdk/2.0.0")
         # The engine's Eigen, not the 3.4 the SDK's recipe asks for: its
         # headers hand Eigen types across (the XYZ lookup table, the frame's
         # fields), and two versions in one module are two definitions of the

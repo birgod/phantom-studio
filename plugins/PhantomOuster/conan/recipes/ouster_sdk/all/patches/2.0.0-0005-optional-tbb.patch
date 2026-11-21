@@ -1,0 +1,68 @@
+diff --git a/ouster_algorithm/CMakeLists.txt b/ouster_algorithm/CMakeLists.txt
+index bcabd9a..b0f59f0 100644
+--- a/ouster_algorithm/CMakeLists.txt
++++ b/ouster_algorithm/CMakeLists.txt
+@@ -2,7 +2,10 @@ cmake_minimum_required(VERSION 3.16.3)
+ 
+ find_package(Eigen3 REQUIRED)
+ find_package(tsl-robin-map REQUIRED)
+-find_package(TBB CONFIG REQUIRED)
++option(OUSTER_USE_TBB "Evaluate plumb candidates on the TBB pool." ON)
++if(OUSTER_USE_TBB)
++  find_package(TBB CONFIG REQUIRED)
++endif()
+ 
+ add_library(ouster_algorithm STATIC
+   src/align_clouds.cpp
+@@ -23,11 +26,15 @@ target_link_libraries(ouster_algorithm
+   PUBLIC
+     Eigen3::Eigen
+     OusterSDK::ouster_core
+-    TBB::tbb
++    $<$<BOOL:${OUSTER_USE_TBB}>:TBB::tbb>
+   PRIVATE
+     $<BUILD_INTERFACE:tsl::robin_map>
+ )
+ 
++if(OUSTER_USE_TBB)
++  target_compile_definitions(ouster_algorithm PRIVATE OUSTER_USE_TBB)
++endif()
++
+ add_library(OusterSDK::ouster_algorithm ALIAS ouster_algorithm)
+ 
+ set_property(TARGET ouster_algorithm PROPERTY POSITION_INDEPENDENT_CODE ON)
+diff --git a/ouster_algorithm/src/plumb.cpp b/ouster_algorithm/src/plumb.cpp
+index c536ec9..bd505b2 100644
+--- a/ouster_algorithm/src/plumb.cpp
++++ b/ouster_algorithm/src/plumb.cpp
+@@ -1,7 +1,9 @@
+ #include "ouster/algorithm/plumb.h"
+ 
++#ifdef OUSTER_USE_TBB
+ #include <tbb/blocked_range.h>
+ #include <tbb/parallel_for.h>
++#endif
+ 
+ #include <Eigen/Core>
+ #include <Eigen/Geometry>
+@@ -64,6 +66,7 @@ Eigen::Matrix3d rotation_from_rotvec(const Eigen::Vector3d& rotvec) {
+ // occupied cells; `keys` is scratch reused across the candidates one task runs.
+ template <typename Body>
+ void for_each_candidate(size_t candidate_count, Body&& body) {
++#ifdef OUSTER_USE_TBB
+     tbb::parallel_for(tbb::blocked_range<size_t>(0, candidate_count),
+                       [&](const tbb::blocked_range<size_t>& range) {
+                           std::vector<int64_t> keys;
+@@ -71,6 +74,12 @@ void for_each_candidate(size_t candidate_count, Body&& body) {
+                               body(index, keys);
+                           }
+                       });
++#else
++    std::vector<int64_t> keys;
++    for (size_t index = 0; index != candidate_count; ++index) {
++        body(index, keys);
++    }
++#endif
+ }
+ 
+ Eigen::Matrix3d rotation_xy(double x_deg, double y_deg) {

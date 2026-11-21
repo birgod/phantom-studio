@@ -1,0 +1,110 @@
+diff --git a/ouster_algorithm/CMakeLists.txt b/ouster_algorithm/CMakeLists.txt
+index 755d924..c6b1962 100644
+--- a/ouster_algorithm/CMakeLists.txt
++++ b/ouster_algorithm/CMakeLists.txt
+@@ -1,6 +1,7 @@
+ cmake_minimum_required(VERSION 3.16.3)
+ 
+ find_package(Eigen3 REQUIRED)
++find_package(tsl-robin-map REQUIRED)
+ find_package(TBB CONFIG REQUIRED)
+ 
+ add_library(ouster_algorithm STATIC
+diff --git a/ouster_core/CMakeLists.txt b/ouster_core/CMakeLists.txt
+index e4f7db2..bdc3785 100644
+--- a/ouster_core/CMakeLists.txt
++++ b/ouster_core/CMakeLists.txt
+@@ -4,7 +4,7 @@ find_package(Threads REQUIRED)
+ find_package(nmea REQUIRED)
+ find_package(libzip REQUIRED)
+ find_package(OpenSSL REQUIRED)
+-find_package(RobinMap REQUIRED MODULE)
++find_package(tsl-robin-map REQUIRED)
+ 
+ include(Coverage)
+ 
+@@ -59,7 +59,7 @@ target_link_libraries(ouster_core
+     nmea
+     ouster_build
+     libzip::zip
+-    ${OPENSSL_LIBRARIES}
++    OpenSSL::Crypto
+     $<BUILD_INTERFACE:tsl::robin_map>
+     )
+ target_compile_definitions(ouster_core PRIVATE EIGEN_MPL2_ONLY)
+diff --git a/ouster_mapping/CMakeLists.txt b/ouster_mapping/CMakeLists.txt
+index 285e54e..14d8d12 100644
+--- a/ouster_mapping/CMakeLists.txt
++++ b/ouster_mapping/CMakeLists.txt
+@@ -52,7 +52,6 @@ target_include_directories(ouster_mapping
+      ouster_transform
+      ${CERES_INCLUDE_DIRS}
+      ${EIGEN3_INCLUDE_DIRS}
+-     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../thirdparty/sophus>
+    PUBLIC
+       $<INSTALL_INTERFACE:include>
+       $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+@@ -91,7 +90,7 @@ target_link_libraries(ouster_mapping
+     OusterSDK::ouster_algorithm
+   PRIVATE
+     ${MAPPING_OS_LIBRARIES}
+-    $<BUILD_INTERFACE:Sophus::Sophus>
++    Sophus::Sophus
+     TBB::tbb
+     ${CERES_LIBRARIES_INTERNAL}
+     Eigen3::Eigen
+diff --git a/ouster_osf/CMakeLists.txt b/ouster_osf/CMakeLists.txt
+index fac0f8a..f7e9c5c 100644
+--- a/ouster_osf/CMakeLists.txt
++++ b/ouster_osf/CMakeLists.txt
+@@ -8,6 +8,7 @@ option(OUSTER_OSF_NO_THREADING "Don't use threads, useful for WASM targets" OFF)
+ 
+ # ==== Requirements ====
+ find_package(ZLIB REQUIRED)
++find_package(zstd REQUIRED)
+ find_package(PNG REQUIRED)
+ find_package(Eigen3 REQUIRED)
+ find_package(CURL REQUIRED)
+@@ -154,6 +155,7 @@ target_link_libraries(ouster_osf
+     PNG::PNG
+     ZLIB::ZLIB
+     zpng
++    zstd
+     $<BUILD_INTERFACE:CURL::libcurl>
+ )
+ target_include_directories(ouster_osf
+diff --git a/ouster_viz/CMakeLists.txt b/ouster_viz/CMakeLists.txt
+index cb8ffba..e899181 100644
+--- a/ouster_viz/CMakeLists.txt
++++ b/ouster_viz/CMakeLists.txt
+@@ -15,7 +15,7 @@ add_library(ouster_viz STATIC src/point_viz.cpp src/cloud.cpp src/camera.cpp src
+   src/gltext.cpp src/misc.cpp src/glfw.cpp src/framebuffer.cpp src/screenshot_utils.cpp src/mesh.cpp
+   src/zone_monitor_voxel_mesh.cpp src/buffers.cpp src/object_overlay.cpp src/ouster_icon.cpp)
+ target_link_libraries(ouster_viz
+-  PRIVATE Eigen3::Eigen glfw ${GL_LOADER} OpenGL::GL ouster_core glad ouster_io)
++  PRIVATE Eigen3::Eigen glfw ${GL_LOADER} OpenGL::GL ouster_core glad::glad ouster_io)
+ 
+ # macOS has no per-window icon; set the application (Dock) icon via Cocoa.
+ if(APPLE)
+@@ -42,7 +42,7 @@ target_include_directories(ouster_viz
+ add_library(OusterSDK::ouster_viz ALIAS ouster_viz)
+ 
+ # ==== Install ====
+-install(TARGETS ouster_viz glad
++install(TARGETS ouster_viz
+         EXPORT ouster-sdk-targets
+         RUNTIME DESTINATION bin
+         ARCHIVE DESTINATION lib
+diff --git a/ouster_viz/src/glfw.h b/ouster_viz/src/glfw.h
+index c8ef267..e712a5a 100644
+--- a/ouster_viz/src/glfw.h
++++ b/ouster_viz/src/glfw.h
+@@ -7,7 +7,7 @@
+ 
+ // clang-format off
+ // GLAD must be included before GLFW
+-#include "glad.h"
++#include <glad/gl.h>
+ #include <GLFW/glfw3.h>
+ // clang-format on
+ 
