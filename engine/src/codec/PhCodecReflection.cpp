@@ -2,6 +2,7 @@
 #include "codec/audio/PhAudioCodec.hpp"
 #include "codec/image/PhImageCodec.hpp"
 #include "codec/pointcloud/PhPointCloudCodec.hpp"
+#include "codec/splat/PhSplatCodec.hpp"
 #include "codec/video/PhVideoCodec.hpp"
 #include <reflection/PhReflection.hpp>
 
@@ -18,6 +19,9 @@ PH_REGISTRATION {
   PhType<PhPointCloudCodecInterface>("PointCloudCodecInterface")
       .module("Codec")
       .type_meta(PhMeta::Description, "Point cloud decode/encode codec");
+  PhType<PhSplatCodecInterface>("SplatCodecInterface")
+      .module("Codec")
+      .type_meta(PhMeta::Description, "Gaussian splat decode/encode codec");
   PhType<PhVideoCodecInterface>("VideoCodecInterface")
       .module("Codec")
       .type_meta(PhMeta::Description, "Compressed video stream decode codec");

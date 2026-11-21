@@ -57,7 +57,13 @@ public:
   // The reflected type a file of this extension imports as (leading dot and
   // case tolerated), or empty when nothing claims it -- the file still imports,
   // it just has no resource behind it. Cached alongside describe().
+  // Of several types claiming one, the one that asks nothing of the file
+  // (PhMeta::ClaimsFile).
   static std::string typeForExtension(std::string_view extension);
+  // The type the file at `path` imports as: of the types claiming its
+  // extension, the first whose PhMeta::ClaimsFile method says it is theirs,
+  // else typeForExtension's.
+  static std::string typeForFile(const std::string &path);
 
   // Drop the cache after types appear or disappear (plugin load/unload).
   static void invalidate();

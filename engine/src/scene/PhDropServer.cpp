@@ -6,6 +6,7 @@
 #include "asset/PhAssetTypeDesc.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhRef.hpp"
+#include "core/PhString.hpp"
 #include "media/PhMediaPlayback.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
@@ -430,6 +431,24 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
     return outcome;
   }
 
+  // A resource a component shows (PhMeta::ShownBy): a node with that
+  // component showing it, named after its file.
+  if (const std::string shownBy =
+          PhTypeChain::metadataString(payload.typeName, PhMeta::ShownBy);
+      !shownBy.empty()) {
+    const auto words = PhString::split(shownBy, ' ');
+    auto resource = words.size() == 2 ? resolveResource(payload) : nullptr;
+    if (!resource)
+      return outcome;
+    auto node = std::make_unique<PhNode3d>(
+        payload.path.empty() ? resource->getName() : stemOf(payload.path));
+    if (node->createComponentWithProperties(
+            std::string(words[0]),
+            {{std::string(words[1]), PhVariant(resource)}}))
+      outcome.node3d = std::move(node);
+    return outcome;
+  }
+
   // Built-in: a 3D scene container becomes either a single mesh node (when a
   // "mesh:<id>" fragment selects one primitive) or its full node hierarchy.
   auto container = loadContainer(*this, payload.path);
@@ -500,6 +519,8 @@ bool PhDropServer::canAccept(PhDropTarget target, const PhDropPayload &payload,
     return endsWith(payload.path, ".prefab") ||
            hasFileImporter3d(extensionOf(payload.path)) ||
            _impl->factories3d.find(payload.typeName) != nullptr ||
+           !PhTypeChain::metadataString(payload.typeName, PhMeta::ShownBy)
+                .empty() ||
            PhAssetTypes::describe(payload.typeName).isContainer;
   }
   return false;

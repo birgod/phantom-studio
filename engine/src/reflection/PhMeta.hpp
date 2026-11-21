@@ -90,11 +90,19 @@ inline constexpr std::string_view AssetColor = "assetColor";
 inline constexpr std::string_view AssetAction = "assetAction";
 inline constexpr std::string_view AssetActionWhen = "assetActionWhen";
 inline constexpr std::string_view Extensions = "extensions";
+// On a resource type: "<component type> <property>", the 3D component that
+// shows it and its property naming it. Dropped into a 3D scene, the resource
+// becomes a node with that component showing it.
+inline constexpr std::string_view ShownBy = "shownBy";
 // Names a codec domain by its interface ("Ph3dCodecInterface") whose codecs'
 // extensions this type also claims. For a resource that is a view over
 // whatever formats are decodable, so a plugin codec adds its format with no
 // change to the resource.
 inline constexpr std::string_view CodecExtensions = "codecExtensions";
+// Names a static method `bool (std::string path)` that says whether a file is
+// this type's, for an extension another type claims too (a .ply of splats or
+// of points): the type whose method says yes wins, else the one with none.
+inline constexpr std::string_view ClaimsFile = "claimsFile";
 inline constexpr std::string_view PathFilter = "pathFilter";
 inline constexpr std::string_view PathMode = "pathMode";
 inline constexpr std::string_view Creatable = "creatable";

@@ -26,8 +26,7 @@ PhImportedAsset makeAssetFor(const fs::path &dataPath,
   PhImportedAsset imported;
   imported.assetPath = pathString(assetPath);
   imported.asset.id = PhAsset::generateId();
-  imported.asset.typeName =
-      PhAssetServer::typeForExtension(pathString(dataPath.extension()));
+  imported.asset.typeName = PhAssetTypes::typeForFile(pathString(dataPath));
   imported.asset.mode = mode;
   // A project-owned file is addressed through assets://; an external reference
   // keeps its absolute path.
@@ -42,8 +41,7 @@ PhImportedAsset makeAssetFor(const fs::path &dataPath,
 }
 
 std::string resourceType(const fs::path &path) {
-  const std::string typeName =
-      PhAssetServer::typeForExtension(pathString(path.extension()));
+  const std::string typeName = PhAssetTypes::typeForFile(pathString(path));
   PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("Resource");
   return type && base && PhTypeRegistry::isDerivedFrom(type, base) &&

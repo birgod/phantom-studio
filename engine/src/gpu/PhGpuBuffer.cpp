@@ -87,8 +87,10 @@ bool PhGpuBuffer::create() {
     createInfo.usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
     break;
   case PhGpuBufferType::Storage:
+    // Read by compute and by draws (a vertex stage's storage buffers).
     createInfo.usage = SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ |
-                       SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE;
+                       SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE |
+                       SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
     break;
   default:
     createInfo.usage = SDL_GPU_BUFFERUSAGE_VERTEX;

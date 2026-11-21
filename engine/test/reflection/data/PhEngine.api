@@ -306,6 +306,11 @@ type Codec.PlyCodec : PointCloudCodecInterface
 type Codec.PngCodec : ImageCodecInterface
   constructor()
 type Codec.PointCloudCodecInterface [abstract]
+type Codec.SplatCodecInterface [abstract]
+type Codec.SplatFileCodec : SplatCodecInterface
+  constructor()
+type Codec.SplatPlyCodec : SplatCodecInterface
+  constructor()
 type Codec.VideoCodecInterface [abstract]
 type Codec.WavCodec : AudioCodecInterface
   constructor()
@@ -1333,6 +1338,14 @@ type Resource.GamepadResource : DeviceResource
   property index: int
   property stickDeadZone: float
   property triggerDeadZone: float
+type Resource.GaussianSplatResource : Resource
+  constructor()
+  method claimsFile(arg0: string) -> bool [static] [internal]
+  method saveSource(arg0: string) -> bool
+  property problem: string [readonly]
+  property shDegree: int [readonly]
+  property sourcePath: string
+  property splatCount: unsigned int [readonly]
 type Resource.HandEyeCalibratorResource : BoardCalibratorResource
   constructor()
   method capture() -> bool
@@ -2775,6 +2788,11 @@ type Scene3d.FullBodyIkComponent3d : Component3d
   property rightHandTarget: Ref<Node3d>
   property status: Diagnostic [readonly] [transient]
   property weight: double
+type Scene3d.GaussianSplatRendererComponent3d : Component3d
+  constructor()
+  property shDegree: int
+  property splatScale: float
+  property splats: Ref<GaussianSplatResource>
 type Scene3d.GridRendererComponent3d : Component3d
   constructor()
   property axisAligned: bool

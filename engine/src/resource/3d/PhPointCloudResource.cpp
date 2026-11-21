@@ -310,6 +310,8 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhResource>()
       .type_meta(PhMeta::Extensions, "pcd ply")
+      .type_meta(PhMeta::ShownBy,
+                 std::string("PointCloudRendererComponent3d pointCloud"))
       .property("sourcePath", &PhPointCloudResource::getSourcePath,
                 &PhPointCloudResource::setSourcePath)
       .meta(PhMeta::Widget, "path")

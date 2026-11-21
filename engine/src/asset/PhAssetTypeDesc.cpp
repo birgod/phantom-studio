@@ -1,12 +1,14 @@
 #include "asset/PhAssetTypeDesc.hpp"
 
 #include <codec/PhCodecs.hpp>
+#include <reflection/PhMethodInfo.hpp>
 #include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 
 #include <algorithm>
 #include <cctype>
+#include <filesystem>
 #include <mutex>
 #include <sstream>
 #include <unordered_map>
@@ -15,7 +17,8 @@ namespace {
 
 std::mutex g_mutex;
 std::unordered_map<std::string, PhAssetTypeDesc> g_cache;
-std::unordered_map<std::string, std::string> g_typeByExtension;
+// Every type claiming an extension, in the order found.
+std::unordered_map<std::string, std::vector<std::string>> g_typeByExtension;
 bool g_typeByExtensionBuilt = false;
 
 std::vector<std::string> splitWords(const std::string &text) {
@@ -107,7 +110,10 @@ const PhAssetTypeDesc &PhAssetTypes::describe(const PhAsset &asset) {
   return describe(asset.typeName);
 }
 
-std::string PhAssetTypes::typeForExtension(std::string_view extension) {
+namespace {
+
+// The types claiming an extension (leading dot and case tolerated).
+std::vector<std::string> claimants(std::string_view extension) {
   if (extension.starts_with('.'))
     extension.remove_prefix(1);
   std::string key(extension);
@@ -121,16 +127,54 @@ std::string PhAssetTypes::typeForExtension(std::string_view extension) {
     if (PhTypeInfo *base = PhTypeRegistry::getTypeByName("Resource"))
       for (PhTypeInfo *type : PhTypeRegistry::getAllDerivedTypes(base))
         if (type && declaresExtensions(type))
-          for (const std::string &claimed : ownExtensions(type))
-            g_typeByExtension[claimed] = type->getName();
+          for (const std::string &claimed : ownExtensions(type)) {
+            auto &list = g_typeByExtension[claimed];
+            if (std::ranges::find(list, type->getName()) == list.end())
+              list.push_back(type->getName());
+          }
     // Scene files are PhScene assets (loaded by the scene server), not
     // resources.
-    g_typeByExtension.emplace("scene", "Scene3d");
-    g_typeByExtension.emplace("yml", "Scene3d");
+    g_typeByExtension.emplace("scene", std::vector<std::string>{"Scene3d"});
+    g_typeByExtension.emplace("yml", std::vector<std::string>{"Scene3d"});
     g_typeByExtensionBuilt = true;
   }
   const auto it = g_typeByExtension.find(key);
-  return it != g_typeByExtension.end() ? it->second : std::string{};
+  return it != g_typeByExtension.end() ? it->second
+                                       : std::vector<std::string>{};
+}
+
+bool asksOfFiles(const std::string &typeName) {
+  const PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
+  return type && type->hasMetadata(PhMeta::ClaimsFile);
+}
+
+} // namespace
+
+std::string PhAssetTypes::typeForExtension(std::string_view extension) {
+  const std::vector<std::string> types = claimants(extension);
+  for (const std::string &type : types)
+    if (!asksOfFiles(type))
+      return type;
+  return types.empty() ? std::string{} : types.front();
+}
+
+std::string PhAssetTypes::typeForFile(const std::string &path) {
+  const std::string extension =
+      std::filesystem::path(path).extension().string();
+  for (const std::string &name : claimants(extension)) {
+    PhTypeInfo *type = PhTypeRegistry::getTypeByName(name);
+    if (!type || !type->hasMetadata(PhMeta::ClaimsFile))
+      continue;
+    PhMethodInfo *method =
+        type->getMethod(type->getMetadata(PhMeta::ClaimsFile).toString());
+    if (!method || !method->isStatic())
+      continue;
+    const PhVariant argument(path);
+    const PhInvokeResult said = method->tryCall(nullptr, {&argument, 1});
+    if (said.success && said.value.toBool())
+      return name;
+  }
+  return typeForExtension(extension);
 }
 
 void PhAssetTypes::invalidate() {

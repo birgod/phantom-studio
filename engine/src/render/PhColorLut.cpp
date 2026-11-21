@@ -2,6 +2,7 @@
 
 #include "core/PhImage.hpp"
 #include "core/PhString.hpp"
+#include "math/PhHalf.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -11,36 +12,6 @@
 #include <cstring>
 
 namespace {
-
-uint16_t floatToHalf(float value) {
-  uint32_t bits = 0;
-  std::memcpy(&bits, &value, sizeof(bits));
-  const uint32_t sign = (bits >> 16) & 0x8000u;
-  const uint32_t rawExponent = (bits >> 23) & 0xffu;
-  uint32_t mantissa = bits & 0x7fffffu;
-  if (rawExponent == 0xffu)
-    return static_cast<uint16_t>(sign | (mantissa ? 0x7e00u : 0x7c00u));
-
-  const int exponent = static_cast<int>(rawExponent) - 127 + 15;
-  if (exponent >= 31)
-    return static_cast<uint16_t>(sign | 0x7c00u);
-  if (exponent <= 0) {
-    if (exponent < -10)
-      return static_cast<uint16_t>(sign);
-    mantissa |= 0x800000u;
-    const int shift = 14 - exponent;
-    uint32_t half = mantissa >> shift;
-    if ((mantissa >> (shift - 1)) & 1u)
-      ++half;
-    return static_cast<uint16_t>(sign | half);
-  }
-  // A carry out of the mantissa lands in the exponent, which is the next
-  // value up -- so rounding needs no case of its own.
-  uint32_t half = (static_cast<uint32_t>(exponent) << 10) | (mantissa >> 13);
-  if (mantissa & 0x1000u)
-    ++half;
-  return static_cast<uint16_t>(sign | half);
-}
 
 void fail(std::string *error, std::string message) {
   if (error)
@@ -191,7 +162,7 @@ std::shared_ptr<PhImage> PhColorLut::toImage() const {
   // Tiles past the last blue step stay black: nothing addresses them.
   std::vector<uint16_t> texels(
       static_cast<size_t>(grid.width()) * grid.height() * 4, 0);
-  const uint16_t one = floatToHalf(1.0f);
+  const uint16_t one = phFloatToHalf(1.0f);
   for (int b = 0; b < _size; ++b) {
     const int tileX = (b % grid.columns) * _size;
     const int tileY = (b / grid.columns) * _size;
@@ -200,9 +171,9 @@ std::shared_ptr<PhImage> PhColorLut::toImage() const {
         const PhColor value = entry(r, g, b);
         const size_t at =
             (static_cast<size_t>(tileY + g) * grid.width() + tileX + r) * 4;
-        texels[at] = floatToHalf(value.r);
-        texels[at + 1] = floatToHalf(value.g);
-        texels[at + 2] = floatToHalf(value.b);
+        texels[at] = phFloatToHalf(value.r);
+        texels[at + 1] = phFloatToHalf(value.g);
+        texels[at + 2] = phFloatToHalf(value.b);
         texels[at + 3] = one;
       }
     }

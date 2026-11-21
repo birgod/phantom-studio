@@ -112,6 +112,11 @@ public:
   void bindIndexBuffer(PhGpuBuffer &buffer, uint32_t offset = 0,
                        bool use16BitIndices = false);
 
+  // Read-only storage buffers the vertex stage reads, from `firstSlot` (t..
+  // in space0). Inside a render pass.
+  void bindVertexStorageBuffers(uint32_t firstSlot,
+                                std::span<PhGpuBuffer *const> buffers);
+
   // Texture binding
   void bindFragmentSampler(uint32_t slot, PhGpuTexture &texture,
                            PhGpuSampler &sampler);

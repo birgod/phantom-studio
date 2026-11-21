@@ -1,7 +1,11 @@
 #include "codec/PhCodecs.hpp"
 
+#include "os/PhFilePath.hpp"
+
 #include <algorithm>
 #include <cctype>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <vector>
 
@@ -47,6 +51,28 @@ PhCodecRegistry<PhPointCloudCodecInterface> &PhPointCloudCodecs() {
   static PhCodecRegistry<PhPointCloudCodecInterface> registry(
       "PointCloudCodecInterface");
   return registry;
+}
+
+PhCodecRegistry<PhSplatCodecInterface> &PhSplatCodecs() {
+  static PhCodecRegistry<PhSplatCodecInterface> registry("SplatCodecInterface");
+  return registry;
+}
+
+PhSplatCodecInterface *PhSplatCodecFor(const std::string &path) {
+  std::string ext = std::filesystem::path(path).extension().string();
+  if (!ext.empty() && ext.front() == '.')
+    ext.erase(ext.begin());
+  std::ranges::transform(ext, ext.begin(), [](unsigned char c) {
+    return static_cast<char>(std::tolower(c));
+  });
+  // A PLY's header names its properties within its first few kilobytes.
+  std::string head(4096, '\0');
+  std::ifstream in(PhFilePath::resolve(path), std::ios::binary);
+  in.read(head.data(), static_cast<std::streamsize>(head.size()));
+  head.resize(static_cast<size_t>(std::max<std::streamsize>(in.gcount(), 0)));
+  return PhSplatCodecs().findIf([&](const PhSplatCodecInterface &codec) {
+    return codec.canDecode(ext, head);
+  });
 }
 
 PhCodecRegistry<PhVideoCodecInterface> &PhVideoCodecs() {

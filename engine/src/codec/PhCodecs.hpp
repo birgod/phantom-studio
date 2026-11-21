@@ -5,6 +5,7 @@
 #include "codec/audio/PhAudioCodec.hpp"
 #include "codec/image/PhImageCodec.hpp"
 #include "codec/pointcloud/PhPointCloudCodec.hpp"
+#include "codec/splat/PhSplatCodec.hpp"
 #include "codec/video/PhVideoCodec.hpp"
 #include <reflection/PhApi.hpp>
 
@@ -18,6 +19,7 @@
 PH_API PhCodecRegistry<PhImageCodecInterface> &PhImageCodecs();
 PH_API PhCodecRegistry<Ph3dCodecInterface> &Ph3dCodecs();
 PH_API PhCodecRegistry<PhPointCloudCodecInterface> &PhPointCloudCodecs();
+PH_API PhCodecRegistry<PhSplatCodecInterface> &PhSplatCodecs();
 PH_API PhCodecRegistry<PhVideoCodecInterface> &PhVideoCodecs();
 PH_API PhCodecRegistry<PhAudioCodecInterface> &PhAudioCodecs();
 

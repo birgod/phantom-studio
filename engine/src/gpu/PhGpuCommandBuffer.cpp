@@ -250,6 +250,19 @@ void PhGpuCommandBuffer::bindComputePipeline(PhGpuComputePipeline &pipeline) {
         static_cast<SDL_GPUComputePipeline *>(pipeline.nativePipeline()));
 }
 
+void PhGpuCommandBuffer::bindVertexStorageBuffers(
+    uint32_t firstSlot, std::span<PhGpuBuffer *const> buffers) {
+  if (!_impl->renderPass)
+    return;
+  std::vector<SDL_GPUBuffer *> native;
+  for (PhGpuBuffer *buffer : buffers)
+    native.push_back(buffer
+                         ? static_cast<SDL_GPUBuffer *>(buffer->nativeBuffer())
+                         : nullptr);
+  SDL_BindGPUVertexStorageBuffers(_impl->renderPass, firstSlot, native.data(),
+                                  static_cast<uint32_t>(native.size()));
+}
+
 void PhGpuCommandBuffer::bindComputeStorageBuffers(
     uint32_t firstSlot, std::span<PhGpuBuffer *const> buffers) {
   if (!_impl->computePass)

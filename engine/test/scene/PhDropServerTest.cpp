@@ -4,13 +4,17 @@
 #include <asset/PhAssetServer.hpp>
 #include <os/PhFilePath.hpp>
 #include <reflection/PhReflection.hpp>
+#include <resource/3d/PhGaussianSplatResource.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhPointCloudResource.hpp>
 #include <resource/3d/PhSceneContainer3dResource.hpp>
 #include <resource/PhResourceServer.hpp>
 #include <resource/media/PhMovieResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <resource/texture/PhRenderTextureResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/components/PhGaussianSplatRendererComponent3d.hpp>
+#include <scene/3d/components/PhPointCloudRendererComponent3d.hpp>
 #include <scene/PhDropServer.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
@@ -348,5 +352,47 @@ TEST(PhDropServerTest, AFragmentResolvesToThePublishedSubresource) {
   EXPECT_EQ(drops.resolveResource(payload), container);
 
   fs::remove_all(dir);
+  engine.finalize();
+}
+
+// A resource a 3D component shows (PhMeta::ShownBy) dropped into a 3D scene
+// is a node with that component showing it: splats, points.
+TEST(PhDropServerTest, AShownResourceBecomesANodeShowingIt) {
+  auto &engine = PhEngine::getInstance();
+  if (!engine.initialize())
+    GTEST_SKIP() << "engine init failed (no display/GPU)";
+  auto *rs = engine.findSubsystem<PhResourceServer>();
+  ASSERT_NE(rs, nullptr);
+  PhDropServer drops;
+  drops.initialize();
+  const auto objectPayload = [](const std::string &id, const char *typeName) {
+    PhDropPayload payload;
+    payload.kind = PhDropPayload::Kind::Object;
+    payload.objectId = id;
+    payload.typeName = typeName;
+    return payload;
+  };
+
+  auto splats = rs->create<PhGaussianSplatResource>("drop-splats");
+  ASSERT_NE(splats, nullptr);
+  const auto splatPayload =
+      objectPayload("drop-splats", "GaussianSplatResource");
+  EXPECT_TRUE(drops.canAccept(PhDropTarget::Scene3d, splatPayload));
+  auto outcome = drops.resolve(PhDropTarget::Scene3d, splatPayload);
+  ASSERT_NE(outcome.node3d, nullptr);
+  auto *renderer =
+      outcome.node3d->getComponent<PhGaussianSplatRendererComponent3d>();
+  ASSERT_NE(renderer, nullptr);
+  EXPECT_EQ(renderer->getSplats().get(), splats.get());
+
+  auto cloud = rs->create<PhPointCloudResource>("drop-points");
+  ASSERT_NE(cloud, nullptr);
+  outcome = drops.resolve(PhDropTarget::Scene3d,
+                          objectPayload("drop-points", "PointCloudResource"));
+  ASSERT_NE(outcome.node3d, nullptr);
+  auto *points =
+      outcome.node3d->getComponent<PhPointCloudRendererComponent3d>();
+  ASSERT_NE(points, nullptr);
+  EXPECT_EQ(points->getPointCloud().get(), cloud.get());
   engine.finalize();
 }
