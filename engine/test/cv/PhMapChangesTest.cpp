@@ -1,0 +1,342 @@
+#include "cv/PhMapChanges.hpp"
+
+#include "core/PhImage.hpp"
+#include "core/PhPointCloud.hpp"
+#include "device/depthcamera/PhDepthCamera.hpp"
+#include "device/range/PhRange.hpp"
+#include "device/sensor/PhTrackedObjects.hpp"
+#include "resource/cv/PhChangeDetectorResource.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <functional>
+#include <numbers>
+#include <thread>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+namespace {
+
+constexpr float kHalf = 2.0f;    // the room is 4 m by 4 m
+constexpr float kCeiling = 2.5f; // and 2.5 m high, floor at y = 0
+
+struct Box {
+  Eigen::Vector3f low, high;
+};
+
+PhCameraIntrinsics lens() {
+  return PhCameraIntrinsics::fromFovY(160, 120, 1.0f);
+}
+
+// A camera at (x, y, z) turned `yaw` degrees (+z towards +x) and pitched
+// `pitch` degrees down: its scene axes to the room.
+PhMatrix4f poseAt(float x, float y, float z, float yaw, float pitch = 0.0f) {
+  const float a = yaw * std::numbers::pi_v<float> / 180.0f;
+  const float b = pitch * std::numbers::pi_v<float> / 180.0f;
+  Eigen::Matrix3f turn = (Eigen::AngleAxisf(a, Eigen::Vector3f::UnitY()) *
+                          Eigen::AngleAxisf(b, Eigen::Vector3f::UnitX()))
+                             .toRotationMatrix();
+  Eigen::Matrix4f m = Eigen::Matrix4f::Identity();
+  m.block<3, 3>(0, 0) = turn;
+  m.block<3, 1>(0, 3) = Eigen::Vector3f(x, y, z);
+  return PhMatrix4f(m);
+}
+
+// What the camera at `pose` measures of the room and the boxes in it.
+PhImage depthOf(const PhMatrix4f &pose, const std::vector<Box> &boxes) {
+  const PhCameraIntrinsics k = lens();
+  PhImage depth(k.width, k.height, PhPixelFormat::R32F);
+  auto *values = reinterpret_cast<float *>(depth.data());
+  const Eigen::Matrix4f m = pose.toEigen();
+  const Eigen::Vector3f from = m.block<3, 1>(0, 3);
+  for (int v = 0; v < k.height; ++v)
+    for (int u = 0; u < k.width; ++u) {
+      const PhVector3f o =
+          k.deproject(static_cast<float>(u), static_cast<float>(v), 1.0f);
+      // z is 1 along the ray, so the distance along it is the depth.
+      const Eigen::Vector3f dir =
+          m.block<3, 3>(0, 0) * Eigen::Vector3f(o.x(), -o.y(), 1.0f);
+      float nearest = 1e9f;
+      const float lo[3] = {-kHalf, 0.0f, -kHalf};
+      const float hi[3] = {kHalf, kCeiling, kHalf};
+      for (int a = 0; a < 3; ++a)
+        if (std::abs(dir[a]) > 1e-6f)
+          nearest = std::min(nearest,
+                             ((dir[a] > 0 ? hi[a] : lo[a]) - from[a]) / dir[a]);
+      for (const Box &box : boxes) {
+        float t0 = 0.0f, t1 = 1e9f;
+        for (int a = 0; a < 3; ++a) {
+          if (std::abs(dir[a]) < 1e-9f) {
+            if (from[a] < box.low[a] || from[a] > box.high[a])
+              t0 = 1e9f;
+            continue;
+          }
+          const float ta = (box.low[a] - from[a]) / dir[a];
+          const float tb = (box.high[a] - from[a]) / dir[a];
+          t0 = std::max(t0, std::min(ta, tb));
+          t1 = std::min(t1, std::max(ta, tb));
+        }
+        if (t0 <= t1 && t0 > 0.0f)
+          nearest = std::min(nearest, t0);
+      }
+      values[v * k.width + u] = nearest;
+    }
+  return depth;
+}
+
+// Looking round the room from its middle, a little down.
+std::vector<PhMatrix4f> round(float jitter = 0.0f) {
+  std::vector<PhMatrix4f> poses;
+  for (int i = 0; i < 12; ++i) {
+    // A pose a little off, as a SLAM's is: centimetres and a degree.
+    const float off = (i % 2 ? 1.0f : -1.0f) * jitter;
+    poses.push_back(poseAt(0.1f + off, 1.0f, -0.1f - off,
+                           i * 30.0f + 50.0f * off, 20.0f + 50.0f * off));
+  }
+  return poses;
+}
+
+PhMapChangeDetector learnt(const std::vector<Box> &boxes) {
+  PhMapChangeDetector detector;
+  for (const PhMatrix4f &pose : round())
+    detector.learn(depthOf(pose, boxes), lens(), pose);
+  detector.finishLearning(1);
+  return detector;
+}
+
+void look(PhMapChangeDetector &detector, const std::vector<Box> &boxes,
+          int times, float jitter = 0.0f) {
+  for (int t = 0; t < times; ++t)
+    for (const PhMatrix4f &pose : round(jitter))
+      detector.observe(depthOf(pose, boxes), lens(), pose);
+}
+
+const Box kChair{{0.8f, 0.0f, 0.8f}, {1.3f, 0.9f, 1.3f}};
+const Box kCrate{{-1.3f, 0.0f, 0.6f}, {-0.8f, 0.5f, 1.1f}};
+
+} // namespace
+
+// The reference drawn from where it was learnt is what the camera saw.
+TEST(PhMapChanges, TheReferenceIsDrawnAsTheCameraSawIt) {
+  const PhMapChangeDetector detector = learnt({kChair});
+  ASSERT_TRUE(detector.hasReference());
+  const PhMatrix4f pose = round()[1];
+  const PhImage seen = depthOf(pose, {kChair});
+  const PhExpectedDepth drawn =
+      phExpectedDepth(detector.reference(), 0.05f,
+                      PhMatrix4f(pose.toEigen().inverse()), lens());
+  const auto *values = reinterpret_cast<const float *>(seen.data());
+  int near = 0, drawnAt = 0;
+  for (size_t i = 0; i < drawn.depth.size(); ++i) {
+    if (drawn.point[i] < 0)
+      continue;
+    ++drawnAt;
+    near += std::abs(drawn.depth[i] - values[i]) < 0.08f;
+  }
+  EXPECT_GT(drawnAt, static_cast<int>(drawn.depth.size() * 0.95));
+  EXPECT_GT(near, static_cast<int>(drawnAt * 0.97));
+}
+
+// Looked at again as it was, a little off where the camera thinks it is:
+// nothing changed.
+TEST(PhMapChanges, NothingChangedIsNoChange) {
+  PhMapChangeDetector detector = learnt({kChair, kCrate});
+  look(detector, {kChair, kCrate}, 3, 0.02f);
+  EXPECT_TRUE(detector.things().empty())
+      << detector.added().size() << " added, " << detector.removed().size()
+      << " removed";
+}
+
+// The chair taken away, a crate brought in: one removed, one added, where
+// they are.
+TEST(PhMapChanges, ATakenThingIsRemovedABroughtOneAdded) {
+  PhMapChangeDetector detector = learnt({kChair});
+  const uint64_t before = detector.version();
+  look(detector, {kCrate}, 2);
+  EXPECT_NE(detector.version(), before);
+  const auto things = detector.things();
+  ASSERT_EQ(things.size(), 2u);
+  const PhObject3d *added = nullptr, *removed = nullptr;
+  for (const PhObject3d &thing : things)
+    (thing.label == PhMapChangeDetector::kAdded ? added : removed) = &thing;
+  ASSERT_TRUE(added && removed);
+  // What of the chair was mapped: the faces seen from the room's middle, so
+  // its box leans towards there, within the chair.
+  EXPECT_GT(removed->centre.x(), kChair.low.x());
+  EXPECT_LT(removed->centre.x(), kChair.high.x());
+  EXPECT_GT(removed->centre.z(), kChair.low.z());
+  EXPECT_LT(removed->centre.z(), kChair.high.z());
+  EXPECT_NEAR(removed->centre.y() + 0.5f * removed->size.y(), 0.9f, 0.08f);
+  EXPECT_NEAR(added->centre.x(), -1.05f, 0.1f);
+  EXPECT_NEAR(added->centre.z(), 0.85f, 0.1f);
+  EXPECT_NEAR(added->centre.y() + 0.5f * added->size.y(), 0.5f, 0.08f);
+
+  // Put back, the chair is there again and the crate gone: no change.
+  look(detector, {kChair}, 2);
+  EXPECT_TRUE(detector.things().empty())
+      << detector.added().size() << " added, " << detector.removed().size()
+      << " removed";
+}
+
+// A crate set down in front of the chair hides it from where the camera
+// stands: the chair is not removed for being out of sight.
+TEST(PhMapChanges, WhatIsHiddenIsNotRemoved) {
+  PhMapChangeDetector detector;
+  const PhMatrix4f pose = poseAt(0.0f, 1.0f, -1.0f, 45.0f, 20.0f);
+  for (int i = 0; i < 3; ++i)
+    detector.learn(depthOf(pose, {kChair}), lens(), pose);
+  detector.finishLearning(1);
+  const Box inFront{{0.1f, 0.0f, 0.1f}, {0.7f, 1.3f, 0.5f}};
+  for (int i = 0; i < 6; ++i)
+    detector.observe(depthOf(pose, {kChair, inFront}), lens(), pose);
+  EXPECT_TRUE(detector.removed().empty()) << detector.removed().size();
+  EXPECT_FALSE(detector.added().empty());
+}
+
+// Seen once is not yet a change.
+TEST(PhMapChanges, AChangeCountsOnceItIsSeenAgain) {
+  PhMapChangeDetector detector = learnt({kChair});
+  const PhMatrix4f pose = round()[1];
+  detector.observe(depthOf(pose, {}), lens(), pose);
+  EXPECT_TRUE(detector.removed().empty());
+  for (int i = 0; i < detector.options.confirm; ++i)
+    detector.observe(depthOf(pose, {}), lens(), pose);
+  EXPECT_FALSE(detector.removed().empty());
+}
+
+// ── The asset ────────────────────────────────────────────────────────────
+
+namespace {
+
+class FakeDepthCamera final : public PhSensorSourceResource {
+public:
+  FakeDepthCamera() { setSensors({depth}); }
+  std::shared_ptr<PhDepthSensor> depth =
+      std::make_shared<PhDepthSensor>("Depth");
+  int64_t time = 1'000'000'000;
+  // The next frame's time: 30 frames a second.
+  int64_t next() { return time += 33'000'000; }
+  void show(const PhMatrix4f &pose, const std::vector<Box> &boxes, int64_t at) {
+    PhDepthFrame frame;
+    frame.stamp.hostTimeNs = at;
+    frame.depth = std::make_shared<PhImage>(depthOf(pose, boxes));
+    frame.intrinsics = lens();
+    depth->publish(std::move(frame));
+  }
+};
+
+// A SLAM as the detector sees one: where the camera is, and the map.
+class FakeSlam final : public PhSensorSourceResource {
+public:
+  FakeSlam() { setSensors({pose, map}); }
+  std::shared_ptr<PhPoseSensor> pose = std::make_shared<PhPoseSensor>("Pose");
+  std::shared_ptr<PhPointCloudSensor> map =
+      std::make_shared<PhPointCloudSensor>("Map");
+  void at(const PhMatrix4f &where, int64_t time) {
+    PhPoseFrame frame;
+    frame.stamp.hostTimeNs = time;
+    const Eigen::Matrix4f m = where.toEigen();
+    frame.position = PhVector3f(m(0, 3), m(1, 3), m(2, 3));
+    frame.rotation =
+        PhQuaternionf(PhMatrix3f(m.block<3, 3>(0, 0))).normalized();
+    pose->publish(frame);
+  }
+};
+
+bool waitFor(const std::function<bool()> &done, double seconds = 10.0) {
+  const auto until =
+      std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+  while (std::chrono::steady_clock::now() < until) {
+    if (done())
+      return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(3));
+  }
+  return done();
+}
+
+bool has(const PhObjectSensor &objects, const std::string &label) {
+  const auto frame = objects.latest();
+  return frame && std::ranges::any_of(frame->objects, [&](const auto &o) {
+           return o.label == label;
+         });
+}
+
+} // namespace
+
+// A camera standing still learns the room, then the chair is taken away.
+TEST(PhChangeDetectorResource, AStillCameraLearnsThenSeesWhatWasTaken) {
+  auto camera = std::make_shared<FakeDepthCamera>();
+  PhChangeDetectorResource changes;
+  changes.setSource(PhRef<PhSensorSourceResource>(camera));
+  changes.setLearnTime(0.5f);
+  changes.enable();
+  const auto objects = changes.find<PhObjectSensor>("Objects");
+  const auto points = changes.find<PhPointCloudSensor>("Changes");
+  ASSERT_TRUE(objects && points);
+  const PhMatrix4f pose = round()[1];
+  ASSERT_TRUE(waitFor([&] {
+    camera->show(pose, {kChair}, camera->next());
+    return changes.getReferencePoints() > 0;
+  })) << changes.getStatus().message;
+  ASSERT_TRUE(waitFor([&] {
+    camera->show(pose, {}, camera->next());
+    return has(*objects, "removed");
+  })) << changes.getStatus().message;
+  EXPECT_FALSE(has(*objects, "added"));
+  ASSERT_TRUE(points->latest() && points->latest()->points);
+  EXPECT_GT(points->latest()->points->getPointCount(), 10u);
+
+  // Taken again, what is there now is the reference: nothing has changed.
+  changes.takeReference();
+  ASSERT_TRUE(waitFor([&] {
+    camera->show(pose, {}, camera->next());
+    return changes.getReferencePoints() > 0 && objects->latest() &&
+           objects->latest()->objects.empty();
+  })) << changes.getStatus().message;
+  changes.disable();
+}
+
+// A camera going round, placed by a SLAM and held up to its map: the crate
+// brought in is added, where it is in the map.
+TEST(PhChangeDetectorResource, AMovingCameraIsHeldUpToASlamsMap) {
+  PhMapChangeDetector learnt = ::learnt({kChair});
+  auto camera = std::make_shared<FakeDepthCamera>();
+  auto slam = std::make_shared<FakeSlam>();
+  {
+    std::vector<PhPointCloud::Point> map;
+    for (const PhVector3f &p : learnt.reference())
+      map.push_back({p, PhColor::White, 0.0f});
+    auto cloud = std::make_shared<PhPointCloud>();
+    cloud->setPoints(map);
+    slam->map->publish(PhPointCloudFrame{{}, std::move(cloud), 0.0f, 0.0f});
+  }
+  PhChangeDetectorResource changes;
+  changes.setSource(PhRef<PhSensorSourceResource>(camera));
+  changes.setPoseSource(PhRef<PhSensorSourceResource>(slam));
+  changes.setReferenceSource(PhRef<PhSensorSourceResource>(slam));
+  changes.enable();
+  const auto objects = changes.find<PhObjectSensor>("Objects");
+  const auto poses = round();
+  size_t i = 0;
+  ASSERT_TRUE(waitFor([&] {
+    const PhMatrix4f &pose = poses[i++ % poses.size()];
+    const int64_t at = camera->next();
+    slam->at(pose, at);
+    camera->show(pose, {kChair, kCrate}, at);
+    return has(*objects, "added");
+  })) << changes.getStatus().message;
+  EXPECT_EQ(changes.getReferencePoints(),
+            static_cast<int>(learnt.reference().size()));
+  const auto frame = objects->latest();
+  const auto crate = std::ranges::find(frame->objects, std::string("added"),
+                                       &PhTrackedObject::label);
+  EXPECT_NEAR(crate->position.x(), -1.05f, 0.15f);
+  // Its foot is within the margin of the floor, which is no change: it
+  // stands that much above it.
+  EXPECT_NEAR(crate->position.y(), 0.1f, 0.05f);
+  EXPECT_NEAR(crate->position.y() + crate->height, 0.5f, 0.06f);
+  EXPECT_FALSE(has(*objects, "removed"));
+  changes.disable();
+}

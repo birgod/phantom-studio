@@ -1,6 +1,7 @@
 #include "cv/PhObjects3d.hpp"
 
 #include "core/PhImage.hpp"
+#include "cv/PhClassNames.hpp"
 #include "cv/PhSegmentation.hpp"
 
 #include <algorithm>
@@ -416,4 +417,45 @@ std::vector<PhObject3d> phFindObjects3d(const PhDepthPoints &seen,
   std::ranges::stable_sort(objects, std::greater{},
                            [](const PhObject3d &o) { return o.points.size(); });
   return objects;
+}
+
+std::vector<PhTrackedObject>
+PhStandingObjects::update(const std::vector<PhObject3d> &things,
+                          const std::vector<std::string> &names) {
+  std::vector<PhTrackedObject> before = std::move(_last);
+  _last.clear();
+  for (const PhObject3d &thing : things) {
+    PhTrackedObject object;
+    object.label = phClassName(names, thing.label);
+    object.score = thing.score;
+    object.yaw = thing.yaw;
+    object.width = thing.size.x();
+    object.height = thing.size.y();
+    object.depth = thing.size.z();
+    object.position =
+        PhVector3f(thing.centre.x(), thing.centre.y() - 0.5f * thing.size.y(),
+                   thing.centre.z());
+    const float reach =
+        std::max(0.5f, 0.5f * std::max(object.width, object.depth));
+    const auto distance = [&](const PhTrackedObject &old) {
+      return old.label != object.label || old.id == 0
+                 ? std::numeric_limits<float>::max()
+                 : (old.position.toEigen() - object.position.toEigen()).norm();
+    };
+    const auto same = std::ranges::min_element(before, {}, distance);
+    if (same != before.end() && distance(*same) < reach) {
+      object.id = same->id;
+      object.age = same->age;
+      same->id = 0; // taken
+    } else {
+      object.id = _next++;
+    }
+    _last.push_back(object);
+  }
+  return _last;
+}
+
+void PhStandingObjects::clear() {
+  _last.clear();
+  _next = 1;
 }

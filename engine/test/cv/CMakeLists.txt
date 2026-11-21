@@ -195,3 +195,12 @@ set_target_properties(PhSegmentationTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhSegmentationTest)
+
+add_executable(PhMapChangesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMapChangesTest.cpp)
+target_link_libraries(PhMapChangesTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhMapChangesTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhMapChangesTest)

@@ -495,7 +495,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhProcessorResource>()
       .type_meta(PhMeta::Category, "Processing")
-      .type_meta(PhMeta::AssetIcon, "shapes")
+      .type_meta(PhMeta::AssetIcon, "mask")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("Segmentation"))
       .type_meta(PhMeta::Description,

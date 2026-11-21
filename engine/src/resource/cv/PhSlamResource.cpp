@@ -216,8 +216,7 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
   std::vector<std::string> keepClasses, classNames;
   std::string labelProblem;
   bool labelled = false;
-  std::vector<PhTrackedObject> things;
-  int nextThing = 1;
+  PhStandingObjects things;
   // Declared after what it uses: it is stopped and joined first.
   std::jthread labeler([&](std::stop_token done) {
     std::unique_ptr<PhSegmenter> segmenter;
@@ -277,39 +276,7 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
     }
     PhObjectFrame frame;
     frame.stamp = stamp;
-    std::vector<PhTrackedObject> before = std::move(things);
-    things.clear();
-    for (const PhObject3d &thing : built.things()) {
-      PhTrackedObject object;
-      object.label = phClassName(names, thing.label);
-      object.score = thing.score;
-      object.yaw = thing.yaw;
-      object.width = thing.size.x();
-      object.height = thing.size.y();
-      object.depth = thing.size.z();
-      object.position =
-          PhVector3f(thing.centre.x(), thing.centre.y() - 0.5f * thing.size.y(),
-                     thing.centre.z());
-      const auto same =
-          std::ranges::min_element(before, {}, [&](const PhTrackedObject &old) {
-            return old.label != object.label || old.id == 0
-                       ? std::numeric_limits<float>::max()
-                       : (old.position.toEigen() - object.position.toEigen())
-                             .norm();
-          });
-      if (same != before.end() && same->label == object.label &&
-          same->id != 0 &&
-          (same->position.toEigen() - object.position.toEigen()).norm() <
-              std::max(0.5f, 0.5f * std::max(object.width, object.depth))) {
-        object.id = same->id;
-        object.age = same->age;
-        same->id = 0;
-      } else {
-        object.id = nextThing++;
-      }
-      things.push_back(object);
-    }
-    frame.objects = things;
+    frame.objects = things.update(built.things(), names);
     objects->publish(std::move(frame));
   };
 

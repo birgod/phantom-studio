@@ -1,6 +1,7 @@
 #pragma once
 
 #include "calibration/PhCalibrationSolve.hpp"
+#include "device/sensor/PhTrackedObjects.hpp"
 #include "math/PhCameraIntrinsics.hpp"
 #include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
@@ -8,6 +9,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <vector>
 
 class PhImage;
@@ -110,3 +112,18 @@ PH_API std::vector<PhObject3d>
 phFindObjects3d(const PhDepthPoints &seen, const PhSegmentation *segmentation,
                 bool apart, const std::optional<PhPlane> &floor,
                 const PhObjects3dOptions &options);
+
+// Things that stay where they are (a map's), as tracked objects keeping their
+// ids from one update to the next: one of the same class near where one was
+// -- half a metre, or half its size -- is the same. Each stands where its box's
+// bottom is, its class named by `names` (PhClassNames). Not thread safe.
+class PH_API PhStandingObjects {
+public:
+  std::vector<PhTrackedObject> update(const std::vector<PhObject3d> &things,
+                                      const std::vector<std::string> &names);
+  void clear();
+
+private:
+  std::vector<PhTrackedObject> _last;
+  int _next = 1;
+};

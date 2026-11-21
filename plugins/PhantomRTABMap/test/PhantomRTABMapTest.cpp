@@ -2,6 +2,7 @@
 #include <codec/3d/PhGltfWriter.hpp>
 #include <core/PhImage.hpp>
 #include <cv/PhClassNames.hpp>
+#include <cv/PhMapChanges.hpp>
 #include <cv/PhOccupancyGrid.hpp>
 #include <cv/PhRoomPlanes.hpp>
 #include <cv/PhSegmentation.hpp>
@@ -277,7 +278,8 @@ TEST(PhantomRTABMap, SaysItNeedsColour) {
 // frames on the host's arrival times instead of the device's, and
 // PHANTOM_SLAM_OUT=<folder> for the map seen from above and from the side.
 // PHANTOM_SLAM_CLASSES=<a segmentation model's .onnx> to label each keyframe
-// and say what things the map holds.
+// and say what things the map holds. PHANTOM_SLAM_CHANGES=1 holds every tenth
+// frame up to the map it made: nothing changed, so what is found is false.
 
 namespace {
 
@@ -422,6 +424,13 @@ TEST(PhantomRTABMapTake, RunsOverARecordedWalk) {
   double processSeconds = 0;
   int64_t worstImuGapNs = 0;
   std::vector<PhVector3f> route;
+  struct Held {
+    std::shared_ptr<const PhImage> depth;
+    PhCameraIntrinsics intrinsics;
+    PhMatrix4f pose;
+  };
+  std::vector<Held> held;
+  const bool changes = std::getenv("PHANTOM_SLAM_CHANGES") != nullptr;
   std::vector<std::pair<double, double>> lostSpans;
   ASSERT_TRUE(reader.read(0, [&](size_t which, int64_t hostNs, uint64_t,
                                  std::span<const std::byte> data) {
@@ -502,6 +511,8 @@ TEST(PhantomRTABMapTake, RunsOverARecordedWalk) {
     loops += result.note == "loop closed";
     follow(*session, result, frame, map, graph, label);
     route.emplace_back(result.pose(0, 3), result.pose(1, 3), result.pose(2, 3));
+    if (changes && result.tracking && frames % 10 == 0)
+      held.push_back({frame.depth, frame.intrinsics, result.pose});
     return true;
   }));
   catchUp(*session, map, graph, label);
@@ -593,6 +604,35 @@ TEST(PhantomRTABMapTake, RunsOverARecordedWalk) {
       const PhPointCloud named = map.classPoints();
       drawMap(named, map.path(), true, folder / "classes_above.png");
     }
+  }
+  if (changes) {
+    PhMapChangeDetector detector;
+    detector.options.voxelSize = map.options().resolution;
+    // PHANTOM_SLAM_CHANGES=<n>: the map's voxels n keyframes saw.
+    const auto seenBy = static_cast<uint32_t>(
+        std::max(1, std::atoi(std::getenv("PHANTOM_SLAM_CHANGES"))));
+    std::vector<PhVector3f> reference;
+    for (const auto &voxel : map.grid().voxels(seenBy))
+      reference.push_back(voxel.centroid);
+    detector.setReference(std::move(reference));
+    const auto began = std::chrono::steady_clock::now();
+    for (const Held &look : held)
+      detector.observe(*look.depth, look.intrinsics, look.pose);
+    const double ms = std::chrono::duration<double, std::milli>(
+                          std::chrono::steady_clock::now() - began)
+                          .count();
+    std::printf("changes: %zu looks against %zu points (%.0f ms each): %zu "
+                "added, %zu removed voxels\n",
+                held.size(), detector.reference().size(),
+                held.empty() ? 0.0 : ms / held.size(), detector.added().size(),
+                detector.removed().size());
+    for (const PhObject3d &thing : detector.things())
+      std::printf(
+          "change: %s, %zu voxels at %.2f %.2f %.2f, %.2f x %.2f x "
+          "%.2f m\n",
+          thing.label == PhMapChangeDetector::kAdded ? "added" : "removed",
+          thing.points.size(), thing.centre.x(), thing.centre.y(),
+          thing.centre.z(), thing.size.x(), thing.size.y(), thing.size.z());
   }
   EXPECT_GT(frames, 0);
   if (segmenter) {
