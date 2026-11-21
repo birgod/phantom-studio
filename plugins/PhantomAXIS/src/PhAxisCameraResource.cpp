@@ -358,7 +358,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhDeviceResource>()
       .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::AssetIcon, "cctv")
+      .type_meta(PhMeta::AssetIcon, "device-cctv")
       .type_meta(PhMeta::AssetColor, "#ffcc33")
       // A picture to preview live, and so a source for a Media Player.
       .type_meta(PhMeta::AssetPreview, "media")
