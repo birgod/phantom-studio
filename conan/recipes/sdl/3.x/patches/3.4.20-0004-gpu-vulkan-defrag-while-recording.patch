@@ -1,0 +1,51 @@
+diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
+index ddea964..e63b704 100644
+--- a/src/gpu/vulkan/SDL_gpu_vulkan.c
++++ b/src/gpu/vulkan/SDL_gpu_vulkan.c
+@@ -1280,6 +1280,10 @@ struct VulkanRenderer
+     SDL_Mutex *windowLock;
+ 
+     Uint8 defragInProgress;
++    /* Command buffers acquired and not yet submitted or cancelled. A defrag
++     * moves resources and records their layouts: run while another command
++     * buffer is being recorded, it leaves that one's recorded layouts wrong. */
++    SDL_AtomicInt recordingCommandBufferCount;
+ 
+     VulkanMemoryAllocation **allocationsToDefrag;
+     Uint32 allocationsToDefragCount;
+@@ -9945,6 +9949,8 @@ static SDL_GPUCommandBuffer *VULKAN_AcquireCommandBuffer(
+         return NULL;
+     }
+ 
++    SDL_AddAtomicInt(&renderer->recordingCommandBufferCount, 1);
++
+     DescriptorSetCache *descriptorSetCache =
+         VULKAN_INTERNAL_AcquireDescriptorSetCache(renderer);
+ 
+@@ -11084,6 +11090,10 @@ static bool VULKAN_Submit(
+     bool performCleanups =
+         (renderer->claimedWindowCount > 0 && vulkanCommandBuffer->swapchainRequested) ||
+         renderer->claimedWindowCount == 0;
++    /* Another command buffer still being recorded (another thread's, or one this
++     * thread acquired before this one): no defrag now, the next submit does it. */
++    const bool othersRecording =
++        SDL_AddAtomicInt(&renderer->recordingCommandBufferCount, -1) > 1;
+ 
+     SDL_LockMutex(renderer->submitLock);
+ 
+@@ -11107,6 +11117,7 @@ static bool VULKAN_Submit(
+     }
+ 
+     if (performCleanups &&
++        !othersRecording &&
+         renderer->allocationsToDefragCount > 0 &&
+         !renderer->defragInProgress) {
+         if (!VULKAN_INTERNAL_DefragmentMemory(renderer, vulkanCommandBuffer))
+@@ -11256,6 +11267,7 @@ static bool VULKAN_Cancel(
+ 
+     vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
+     renderer = vulkanCommandBuffer->renderer;
++    SDL_AddAtomicInt(&renderer->recordingCommandBufferCount, -1);
+ 
+     result = renderer->vkResetCommandBuffer(
+         vulkanCommandBuffer->commandBuffer,
