@@ -183,17 +183,27 @@ TEST(PhMediaStreamTest, AJoiningDecoderWaitsForAKeyframe) {
   config.lowLatency = true;
   ASSERT_TRUE(decoder.openVideo(config)) << decoder.lastError();
   double first = -1.0;
-  for (size_t i = 1; i < encoded.packets.size(); ++i) {
-    ASSERT_EQ(decoder.send(encoded.packets[i]), PhMediaStreamResult::Ok)
-        << decoder.lastError();
+  int frames = 0;
+  auto take = [&] {
     std::shared_ptr<PhImage> image;
     double pts = 0.0;
     while (decoder.receiveVideo(image, &pts) == PhMediaStreamResult::Ok) {
       EXPECT_EQ(image->format(), PhPixelFormat::NV12);
       if (first < 0.0)
         first = pts;
+      ++frames;
     }
+  };
+  for (size_t i = 1; i < encoded.packets.size(); ++i) {
+    ASSERT_EQ(decoder.send(encoded.packets[i]), PhMediaStreamResult::Ok)
+        << decoder.lastError();
+    take();
   }
+  // A decoder's pictures can come after the packets that made them.
+  ASSERT_EQ(decoder.drain(), PhMediaStreamResult::Ok);
+  take();
+  // From the keyframe at frame 10 on.
+  EXPECT_EQ(frames, kFrames - 10);
   EXPECT_GE(first, 10.0 / kFps - 1e-3) << "decoding began before a keyframe";
 }
 
