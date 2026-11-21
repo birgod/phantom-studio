@@ -111,6 +111,8 @@
 !PhantomRust/**
 !PhantomSpout/
 !PhantomSpout/**
+!PhantomStreaming/
+!PhantomStreaming/**
 !PhantomSyphon/
 !PhantomSyphon/**
 !PhantomTorch/

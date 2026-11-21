@@ -5,6 +5,10 @@
 #include "network/PhTcpSocket.hpp"
 #include "network/PhUdpSocket.hpp"
 
+#include <atomic>
+#include <chrono>
+#include <thread>
+
 #include <gtest/gtest.h>
 
 TEST(PhIpAddress, ParseIPv4) {
@@ -44,6 +48,34 @@ TEST(PhTcpSocket, LoopbackSendReceive) {
   const long n = server->receive(buf, sizeof(buf));
   ASSERT_EQ(n, static_cast<long>(sizeof(msg)));
   EXPECT_STREQ(buf, "hello");
+}
+
+// shutdown() is how blocking readers are stopped: it must wake a receive on
+// another thread even while the peer keeps its end open (Winsock does not by
+// itself).
+TEST(PhTcpSocket, ShutdownWakesBlockedReceive) {
+  PhTcpListener listener;
+  ASSERT_TRUE(listener.listen(PhEndpoint(PhIpAddress::loopback(), 0)));
+  PhTcpSocket client;
+  ASSERT_TRUE(client.connect(PhEndpoint(PhIpAddress::loopback(), listener.localEndpoint().port())));
+  auto server = listener.accept();
+  ASSERT_NE(server, nullptr);
+
+  std::atomic<bool> returned{false};
+  std::thread reader([&] {
+    char buf[16];
+    client.receive(buf, sizeof(buf));
+    returned = true;
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  client.shutdown();
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (!returned && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  EXPECT_TRUE(returned);
+  if (!returned)
+    server->close(); // let the reader go so the test can end
+  reader.join();
 }
 
 TEST(PhUdpSocket, LoopbackSendReceive) {

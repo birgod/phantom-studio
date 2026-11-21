@@ -112,6 +112,9 @@ void PhSocket::shutdown() {
   }
 #ifdef PH_PLATFORM_WINDOWS
   ::shutdown(phnet::toNative(_handle), SD_BOTH);
+  // Winsock's shutdown does not wake a recv() blocked on another thread (it
+  // waits for the peer to close); cancelling the socket's pending I/O does.
+  ::CancelIoEx(reinterpret_cast<HANDLE>(phnet::toNative(_handle)), nullptr);
 #else
   ::shutdown(phnet::toNative(_handle), SHUT_RDWR);
 #endif
