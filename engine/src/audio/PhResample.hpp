@@ -43,3 +43,25 @@ private:
   long long _whole = 0;
   int _phase = 0;
 };
+
+// A stream of interleaved sound in any channel count and rate as interleaved
+// stereo at one rate -- what an encoder of a stream wants (AAC, Opus). Stereo
+// is the first two channels, or a single channel on both sides. The rate may
+// change between blocks; the filter then starts over.
+class PH_API PhStereoResampler {
+public:
+  explicit PhStereoResampler(int toRate);
+
+  int toRate() const { return _to; }
+  // Replaces `out` with what these frames make; returns its frame count.
+  size_t push(const float *interleaved, int frames, int channels, int sampleRate,
+              std::vector<float> &out);
+  void reset();
+
+private:
+  int _to;
+  int _from = 0;
+  std::vector<PhStreamResampler> _resamplers; // one a side; none at the same rate
+  std::vector<float> _planar[2];
+  std::vector<float> _resampled[2];
+};

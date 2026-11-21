@@ -87,3 +87,30 @@ TEST(PhStreamResampler, AgreesAcrossARatioOfManyPhases) {
       ASSERT_NEAR(streamed[i], whole[i], 1e-4) << from << " " << i;
   }
 }
+
+// What a stream encoder is handed: stereo at its rate, whatever the bus has.
+// A mono bus goes to both sides; a wider one gives its first two channels.
+TEST(PhStereoResampler, MakesStereoAtItsRateFromAnyBus) {
+  PhStereoResampler stereo(48000);
+  std::vector<float> out;
+  // 48 kHz, three channels: no filtering, channels 0 and 1 straight through.
+  const std::vector<float> wide = {0.1f, 0.2f, 0.9f, 0.3f, 0.4f, 0.9f};
+  EXPECT_EQ(stereo.push(wide.data(), 2, 3, 48000, out), 2u);
+  EXPECT_EQ(out, (std::vector<float>{0.1f, 0.2f, 0.3f, 0.4f}));
+  // Mono at 44.1 kHz: the same sound on both sides, at 48 kHz, keeping its level.
+  const auto mono = tone(1000, 44100, 0.5);
+  std::vector<float> left, right;
+  for (size_t at = 0; at < mono.size(); at += 441) {
+    stereo.push(mono.data() + at, static_cast<int>(std::min<size_t>(441, mono.size() - at)), 1,
+                44100, out);
+    for (size_t f = 0; f < out.size() / 2; ++f) {
+      left.push_back(out[f * 2]);
+      right.push_back(out[f * 2 + 1]);
+    }
+  }
+  EXPECT_EQ(left, right);
+  EXPECT_NEAR(static_cast<double>(left.size()), 24000.0, 20.0);
+  EXPECT_NEAR(rms(left), 0.5 / std::sqrt(2.0), 0.01);
+  EXPECT_EQ(stereo.push(nullptr, 0, 2, 48000, out), 0u);
+  EXPECT_TRUE(out.empty());
+}

@@ -43,10 +43,7 @@ struct PhWebRtcBroadcast::Media {
   int bitrate = 0;
 
   PhWebRtcOpusEncoder opus;
-  int inputRate = 0;
-  std::vector<PhStreamResampler> resamplers;
-  std::vector<float> planar[2];
-  std::vector<float> resampled[2];
+  PhStereoResampler toStereo{PhWebRtcOpusEncoder::kSampleRate};
   std::vector<float> stereo;
   // Audio is timed by counting samples from when it (re)started; a pause in
   // listening starts a new count, so timestamps never run behind the clock.
@@ -321,31 +318,7 @@ void PhWebRtcBroadcast::sendAudio(const float *interleaved, int frames,
     m.audioStart = clock();
     m.audioRunning = true;
   }
-  if (m.inputRate != sampleRate) {
-    m.inputRate = sampleRate;
-    m.resamplers.clear();
-    if (sampleRate != PhWebRtcOpusEncoder::kSampleRate)
-      for (int c = 0; c < 2; ++c)
-        m.resamplers.emplace_back(sampleRate, PhWebRtcOpusEncoder::kSampleRate);
-  }
-  // Stereo: the first two channels, or the one channel twice.
-  for (int c = 0; c < 2; ++c) {
-    const int source = std::min(c, channels - 1);
-    m.planar[c].resize(static_cast<size_t>(frames));
-    for (int f = 0; f < frames; ++f)
-      m.planar[c][f] = interleaved[static_cast<size_t>(f) * channels + source];
-    m.resampled[c].clear();
-    if (m.resamplers.empty())
-      m.resampled[c] = m.planar[c];
-    else
-      m.resamplers[c].push(m.planar[c].data(), m.planar[c].size(), m.resampled[c]);
-  }
-  const size_t out = std::min(m.resampled[0].size(), m.resampled[1].size());
-  m.stereo.resize(out * 2);
-  for (size_t f = 0; f < out; ++f) {
-    m.stereo[f * 2] = m.resampled[0][f];
-    m.stereo[f * 2 + 1] = m.resampled[1][f];
-  }
+  const size_t out = m.toStereo.push(interleaved, frames, channels, sampleRate, m.stereo);
   const double start = m.audioStart;
   m.opus.push(m.stereo.data(), static_cast<int>(out),
               [&](const uint8_t *data, size_t size, int64_t sample) {

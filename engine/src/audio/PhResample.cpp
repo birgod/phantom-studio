@@ -188,3 +188,42 @@ void PhStreamResampler::reset() {
   _whole = 0;
   _phase = 0;
 }
+
+PhStereoResampler::PhStereoResampler(int toRate) : _to(std::max(1, toRate)) {}
+
+size_t PhStereoResampler::push(const float *interleaved, int frames, int channels,
+                               int sampleRate, std::vector<float> &out) {
+  out.clear();
+  if (!interleaved || frames <= 0 || channels <= 0 || sampleRate <= 0)
+    return 0;
+  if (_from != sampleRate) {
+    _from = sampleRate;
+    _resamplers.clear();
+    if (sampleRate != _to)
+      for (int c = 0; c < 2; ++c)
+        _resamplers.emplace_back(sampleRate, _to);
+  }
+  for (int c = 0; c < 2; ++c) {
+    const int source = std::min(c, channels - 1);
+    _planar[c].resize(static_cast<size_t>(frames));
+    for (int f = 0; f < frames; ++f)
+      _planar[c][f] = interleaved[static_cast<size_t>(f) * channels + source];
+    _resampled[c].clear();
+    if (_resamplers.empty())
+      _resampled[c].swap(_planar[c]);
+    else
+      _resamplers[c].push(_planar[c].data(), _planar[c].size(), _resampled[c]);
+  }
+  const size_t count = std::min(_resampled[0].size(), _resampled[1].size());
+  out.resize(count * 2);
+  for (size_t f = 0; f < count; ++f) {
+    out[f * 2] = _resampled[0][f];
+    out[f * 2 + 1] = _resampled[1][f];
+  }
+  return count;
+}
+
+void PhStereoResampler::reset() {
+  for (auto &r : _resamplers)
+    r.reset();
+}

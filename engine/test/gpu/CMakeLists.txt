@@ -222,6 +222,18 @@ set_target_properties(PhOutputCompositorTest PROPERTIES
 # Holds its own GPU device, like the projector render tests.
 ph_gtest_discover_tests(PhOutputCompositorTest PROPERTIES RUN_SERIAL TRUE)
 
+add_executable(PhReadbackOutputTargetTest ${CMAKE_CURRENT_SOURCE_DIR}/PhReadbackOutputTargetTest.cpp)
+
+target_link_libraries(PhReadbackOutputTargetTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhReadbackOutputTargetTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhReadbackOutputTargetTest PROPERTIES RUN_SERIAL TRUE)
+
 add_executable(PhGpuTextureUploadTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGpuTextureUploadTest.cpp)
 
 target_link_libraries(PhGpuTextureUploadTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

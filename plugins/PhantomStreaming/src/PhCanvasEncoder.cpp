@@ -73,33 +73,9 @@ bool PhCanvasEncoder::sendVideo(const uint8_t *rgba, int stride, double ptsSec) 
 
 void PhCanvasEncoder::sendAudio(const float *interleaved, int frames, int channels,
                                 int sampleRate) {
-  if (!_open || _finished || !interleaved || frames <= 0 || channels <= 0 ||
-      sampleRate <= 0)
+  if (!_open || _finished)
     return;
-  if (_inputRate != sampleRate) {
-    _inputRate = sampleRate;
-    _resamplers.clear();
-    if (sampleRate != kRate)
-      for (int c = 0; c < 2; ++c)
-        _resamplers.emplace_back(sampleRate, kRate);
-  }
-  for (int c = 0; c < 2; ++c) {
-    const int source = std::min(c, channels - 1);
-    _planar[c].resize(static_cast<size_t>(frames));
-    for (int f = 0; f < frames; ++f)
-      _planar[c][f] = interleaved[static_cast<size_t>(f) * channels + source];
-    _resampled[c].clear();
-    if (_resamplers.empty())
-      _resampled[c] = _planar[c];
-    else
-      _resamplers[c].push(_planar[c].data(), _planar[c].size(), _resampled[c]);
-  }
-  const size_t out = std::min(_resampled[0].size(), _resampled[1].size());
-  _stereo.resize(out * 2);
-  for (size_t f = 0; f < out; ++f) {
-    _stereo[f * 2] = _resampled[0][f];
-    _stereo[f * 2 + 1] = _resampled[1][f];
-  }
+  const size_t out = _toStereo.push(interleaved, frames, channels, sampleRate, _stereo);
   pushAudio48k(_stereo.data(), static_cast<int>(out));
   drain();
 }

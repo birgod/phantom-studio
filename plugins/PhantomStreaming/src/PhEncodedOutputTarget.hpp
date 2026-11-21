@@ -2,31 +2,23 @@
 
 #include "PhCanvasEncoder.hpp"
 
-#include <output/PhOutputTarget.hpp>
+#include <output/PhReadbackOutputTarget.hpp>
 
 #include <atomic>
 #include <memory>
 #include <string>
 
-// What every output of this plugin shares: the picture composited into an
-// offscreen texture and read back, one audio bus, both encoded by a
-// PhCanvasEncoder on a sender thread, and the packets handed to a protocol's
-// sink. A protocol supplies the sink and says when it wants pictures.
+// What every output of this plugin shares beyond the engine's readback: the
+// picture and the sound encoded by a PhCanvasEncoder on the sender thread,
+// and the packets handed to a protocol's sink. A protocol supplies the sink
+// and says when it wants pictures (wanted()).
 //
 // Subclasses call close() in their own destructor: closing reaches back into
 // their sink.
-class PhEncodedOutputTarget : public PhOutputTarget {
+class PhEncodedOutputTarget : public PhReadbackOutputTarget {
 public:
   explicit PhEncodedOutputTarget(PhCanvasEncoder::Settings settings);
   ~PhEncodedOutputTarget() override;
-
-  PhOutputTargetCaps caps() const override;
-  bool open() final;
-  void close() final;
-  void present(PhOutputCompositor &compositor,
-               const std::vector<PhOutputFeed> &layers) final;
-  void setFrameRate(PhFrameRatio ratio) final;
-  void setAudioTap(PhAudioTap *tap) final;
 
 protected:
   // Main thread, at open: false with `error` keeps the output closed.
@@ -35,9 +27,6 @@ protected:
   virtual PhCanvasEncoder::Sink &sink() = 0;
   // After the sender thread stopped and the encoder flushed into the sink.
   virtual void closeSink() = 0;
-  // Whether anyone takes pictures now (a client is connected). Nothing is
-  // composited or encoded while this is false.
-  virtual bool wanted() const { return true; }
 
   // The next frame becomes a keyframe: a client that just started needs one.
   // Any thread.
@@ -45,8 +34,13 @@ protected:
   const PhCanvasEncoder::Settings &settings() const { return _settings; }
 
 private:
-  struct Impl;
-  std::unique_ptr<Impl> _impl;
+  bool openOutput() final;
+  void closeOutput() final;
+  void sendVideo(const uint8_t *rgba, int width, int height) final;
+  void sendAudio(const float *interleaved, int frames, int channels,
+                 int sampleRate) final;
+
   PhCanvasEncoder::Settings _settings;
+  std::unique_ptr<PhCanvasEncoder> _encoder; // sender thread, made at the first frame
   std::atomic<bool> _keyframe{false};
 };

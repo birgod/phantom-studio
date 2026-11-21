@@ -84,9 +84,6 @@ private:
 
   double _audioStart = 0.0;
   int64_t _audioSamples = 0;
-  int _inputRate = 0;
-  std::vector<PhStreamResampler> _resamplers;
-  std::vector<float> _planar[2];
-  std::vector<float> _resampled[2];
+  PhStereoResampler _toStereo{48000};
   std::vector<float> _stereo;
 };
