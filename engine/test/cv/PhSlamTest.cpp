@@ -2,17 +2,22 @@
 #include <codec/PhCodecs.hpp>
 #include <core/PhFrameStamp.hpp>
 #include <cv/PhOccupancyGrid.hpp>
+#include <cv/PhSegmentation.hpp>
 #include <cv/PhSlam.hpp>
 #include <cv/PhSlamMap.hpp>
 #include <device/depthcamera/PhDepthCamera.hpp>
 #include <device/range/PhRange.hpp>
+#include <device/sensor/PhTrackedObjects.hpp>
+#include <ml/PhMlBackend.hpp>
 #include <resource/cv/PhSlamResource.hpp>
+#include <resource/ml/PhModelResource.hpp>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <functional>
 #include <map>
 #include <numbers>
@@ -588,4 +593,222 @@ TEST(PhSlamResource, TheRoomAsASurface) {
     facingIn += vertex.normal.dot(in) > 0.0f;
   }
   EXPECT_GT(facingIn, static_cast<int>(vertices.size() * 0.98));
+}
+
+// ── What is in the map ───────────────────────────────────────────────────
+
+namespace {
+
+// A red chair-sized box standing on the room's floor.
+constexpr float kChairLow[3] = {0.7f, 0.0f, 0.7f};
+constexpr float kChairHigh[3] = {1.3f, 0.9f, 1.3f};
+
+// A finer camera than the other tests': a chair's top, seen at a slant, is
+// a few rows of it.
+PhCameraIntrinsics chairLens() {
+  return PhCameraIntrinsics::fromFovY(256, 192, 1.0f);
+}
+
+// The room with the chair in it, as a camera at `pose` sees it: depth along
+// its optical axis, and colour -- the chair red, the rest grey.
+void roomWithChair(const PhMatrix4f &pose, std::shared_ptr<PhImage> &depth,
+                   std::shared_ptr<PhImage> &colour) {
+  const PhCameraIntrinsics k = chairLens();
+  depth = std::make_shared<PhImage>(k.width, k.height, PhPixelFormat::R32F);
+  colour = std::make_shared<PhImage>(k.width, k.height, PhPixelFormat::RGB8);
+  auto *values = reinterpret_cast<float *>(depth->data());
+  const float roomLow[3] = {-kHalf, 0.0f, -kHalf};
+  const float roomHigh[3] = {kHalf, kCeiling, kHalf};
+  for (int v = 0; v < k.height; ++v)
+    for (int u = 0; u < k.width; ++u) {
+      const float d[3] = {(u + 0.5f - k.cx) / k.fx, -(v + 0.5f - k.cy) / k.fy,
+                          1.0f};
+      float dir[3], from[3];
+      for (int r = 0; r < 3; ++r) {
+        dir[r] = pose(r, 0) * d[0] + pose(r, 1) * d[1] + pose(r, 2) * d[2];
+        from[r] = pose(r, 3);
+      }
+      float z = 1e9f;
+      for (int a = 0; a < 3; ++a)
+        if (std::abs(dir[a]) > 1e-6f)
+          z = std::min(z, ((dir[a] > 0 ? roomHigh[a] : roomLow[a]) - from[a]) /
+                              dir[a]);
+      float t0 = 0.0f, t1 = 1e9f;
+      for (int a = 0; a < 3; ++a) {
+        if (std::abs(dir[a]) < 1e-9f) {
+          if (from[a] < kChairLow[a] || from[a] > kChairHigh[a])
+            t0 = 1e9f;
+          continue;
+        }
+        const float ta = (kChairLow[a] - from[a]) / dir[a];
+        const float tb = (kChairHigh[a] - from[a]) / dir[a];
+        t0 = std::max(t0, std::min(ta, tb));
+        t1 = std::min(t1, std::max(ta, tb));
+      }
+      const bool chair = t0 <= t1 && t0 < z;
+      values[v * k.width + u] = chair ? t0 : z;
+      uint8_t *p = colour->data() + (v * k.width + u) * 3;
+      p[0] = chair ? 230 : 120;
+      p[1] = p[2] = 120;
+    }
+}
+
+// What is red in a picture, as class 1 of two.
+PhSegmentation redOf(const PhImage &colour) {
+  PhSegmentation s;
+  s.width = colour.width();
+  s.height = colour.height();
+  s.at.assign(static_cast<size_t>(s.width) * s.height, 0);
+  PhSegment chair{1, 0.9f, 0, 0, 0, 0, 0};
+  for (size_t i = 0; i < s.at.size(); ++i)
+    if (colour.data()[i * 3] > 200) {
+      s.at[i] = 1;
+      ++chair.pixels;
+    }
+  if (chair.pixels)
+    s.segments.push_back(chair);
+  return s;
+}
+
+// A semantic model that says what is red is class 1.
+class RedSegmenter final : public PhMlSession {
+public:
+  bool isValid() const override { return true; }
+  std::vector<PhTensorSpec> inputSpecs() const override {
+    return {{"input", {1, 3, -1, -1}, PhTensorDType::Float32}};
+  }
+  std::vector<PhTensorSpec> outputSpecs() const override {
+    return {{"out", {1, 2, -1, -1}, PhTensorDType::Float32}};
+  }
+  PhTensorMap run(const PhTensorMap &inputs) override {
+    const auto &picture = inputs.at("input");
+    const int64_t h = picture->dim(2), w = picture->dim(3);
+    const float *r = picture->floatData();
+    const float *g = r + h * w;
+    auto scores = PhTensor::zeros({1, 2, h, w});
+    for (int64_t i = 0; i < h * w; ++i)
+      scores->floatData()[(r[i] > g[i] + 0.5f ? h * w : 0) + i] = 4.0f;
+    return {{"out", scores}};
+  }
+};
+
+class RedSegmenterBackend final : public PhMlBackend {
+public:
+  std::string name() const override { return "fakered"; }
+  std::vector<std::string> supportedExtensions() const override {
+    return {".fakered"};
+  }
+  std::unique_ptr<PhMlSession> createSession(const PhModelDesc &) override {
+    return std::make_unique<RedSegmenter>();
+  }
+};
+
+} // namespace
+
+// Keyframes all round the room, each labelled by what its picture showed:
+// the chair's voxels are the chair, and it is one thing where it stands.
+TEST(PhSlamMap, TheMapKnowsWhereTheChairIs) {
+  PhSlamMapOptions options;
+  options.stride = 1;
+  options.maxDepth = 10.0f;
+  PhSlamMap built(options);
+  for (int i = 0; i < 12; ++i) {
+    const PhMatrix4f pose = poseAt(-0.5f, 1.2f, -0.5f, i * 30.0f);
+    PhSlamFrame frame;
+    frame.timeNs = (i + 1) * 1'000'000;
+    std::shared_ptr<PhImage> colour, depth;
+    roomWithChair(pose, depth, colour);
+    frame.depth = depth;
+    frame.color = colour;
+    frame.intrinsics = chairLens();
+    built.addKeyframe(i, frame, pose);
+    EXPECT_FALSE(built.isLabelled(i));
+    built.labelKeyframe(i, redOf(*colour), chairLens());
+    EXPECT_TRUE(built.isLabelled(i));
+  }
+  const auto things = built.things();
+  ASSERT_EQ(things.size(), 1u);
+  const PhObject3d &chair = things.front();
+  EXPECT_EQ(chair.label, 1);
+  EXPECT_NEAR(chair.centre.x(), 1.0f, 0.1f);
+  EXPECT_NEAR(chair.centre.z(), 1.0f, 0.1f);
+  EXPECT_NEAR(chair.centre.y() + 0.5f * chair.size.y(), 0.9f, 0.08f);
+  EXPECT_NEAR(chair.size.x(), 0.6f, 0.15f);
+  EXPECT_NEAR(chair.size.z(), 0.6f, 0.15f);
+  // Its points coloured as a class, the rest as none.
+  const PhPointCloud named = built.classPoints();
+  int chairPoints = 0;
+  for (uint32_t i = 0; i < named.getPointCount(); ++i) {
+    float label = -1.0f;
+    named.readIntensity(i, label);
+    chairPoints += label == 1.0f;
+  }
+  EXPECT_EQ(chairPoints, static_cast<int>(chair.points.size()));
+  // Made again (a loop closed), the votes are kept.
+  built.updatePoses({{0, 0, poseAt(-0.5f, 1.21f, -0.5f, 0.0f)}});
+  ASSERT_EQ(built.things().size(), 1u);
+}
+
+// The SLAM asset with a class model: each keyframe's picture goes through
+// the model on a thread of its own, and the chair comes out as an object.
+TEST(PhSlamResource, TheChairIsAnObjectInTheMap) {
+  PhTestProviders providers;
+  auto provider = std::make_shared<TruthSlamProvider>();
+  for (int i = 0; i < 12; ++i)
+    // The keyframes (every third) face 45, 135, 225 and 315 degrees: the
+    // first looks at the chair.
+    provider->path.push_back(poseAt(-0.5f, 1.2f, -0.5f, 45.0f + i * 30.0f));
+  providers.add<PhSlamProvider>(provider);
+  providers.add(std::make_shared<RedSegmenterBackend>());
+
+  auto camera = std::make_shared<FakeDepthCamera>();
+  auto model = std::make_shared<PhModelResource>();
+  model->loadSource("red.fakered");
+  model->setClassNames("background, chair");
+  PhSlamResource slam;
+  slam.setCamera(camera);
+  slam.setMaxDepth(10.0f);
+  slam.setStride(1);
+  slam.setClassModel(model);
+  slam.enable();
+  auto objects = slam.find<PhObjectSensor>("Objects");
+  auto classes = slam.find<PhPointCloudSensor>("Classes");
+  auto pose = slam.find<PhPoseSensor>();
+  ASSERT_TRUE(objects && classes && pose);
+  for (int i = 0; i < 12; ++i) {
+    PhDepthFrame frame;
+    frame.stamp.hostTimeNs = int64_t{i + 1} * 1'000'000;
+    std::shared_ptr<PhImage> colour, depth;
+    roomWithChair(provider->path[i], depth, colour);
+    frame.depth = depth;
+    frame.color = colour;
+    frame.intrinsics = chairLens();
+    const uint64_t before = pose->frameCount();
+    camera->depth->publish(std::move(frame));
+    ASSERT_TRUE(waitFor([&] { return pose->frameCount() > before; }));
+  }
+  // The keyframes labelled after the frames that made them: the camera's
+  // last frame again lets the map go out.
+  std::shared_ptr<const PhObjectFrame> latest;
+  ASSERT_TRUE(waitFor([&] {
+    latest = objects->latest();
+    return latest && latest->objects.size() == 1 && classes->latest() &&
+           classes->latest()->points;
+  })) << slam.getStatus().message
+      << ", " << (latest ? latest->objects.size() : 0) << " objects: " << [&] {
+           std::string said;
+           if (latest)
+             for (const auto &o : latest->objects)
+               said += std::format("[{} at {:.2f} {:.2f} {:.2f}, {:.2f} x "
+                                   "{:.2f} x {:.2f}] ",
+                                   o.label, o.position.x(), o.position.y(),
+                                   o.position.z(), o.width, o.height, o.depth);
+           return said;
+         }();
+  const PhTrackedObject &chair = latest->objects.front();
+  EXPECT_EQ(chair.label, "chair");
+  EXPECT_NEAR(chair.position.x(), 1.0f, 0.1f);
+  EXPECT_NEAR(chair.position.z(), 1.0f, 0.1f);
+  EXPECT_NEAR(chair.height, 0.9f, 0.15f);
+  slam.disable();
 }

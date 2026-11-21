@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/PhColor.hpp"
 #include "core/PhPointCloud.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "math/PhVector.hpp"
@@ -8,8 +9,11 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
+
+class PhMesh3d;
 
 // Things being followed across a plane, each keeping its id for as long as it
 // is followed: people on a floor, hands on a wall, things on a table. Positions
@@ -44,6 +48,12 @@ struct PhTrackedObject {
   PhVector2f spot = PhVector2f(0.0f, 0.0f);
   float dwell = 0.0f;
   bool dwelling = false;
+  // What it is, when something says (a segmentation model's class): its
+  // name, "" for a thing no one named, and how sure. Its box's turn about y
+  // (radians, as a node's yaw), 0 when only its extent is known.
+  std::string label;
+  float score = 0.0f;
+  float yaw = 0.0f;
 };
 
 struct PhObjectFrame {
@@ -56,9 +66,16 @@ struct PhObjectFrame {
 PH_API std::shared_ptr<PhPointCloud>
 phSensorPoints(const PhObjectFrame &frame, const PhSensorViewParams &params);
 
+// The objects' boxes as thin bars along their edges, each in its label's
+// colour: what a 3D view draws of them. One of no height is a flat frame.
+PH_API std::shared_ptr<const PhMesh3d> phSensorMesh(const PhObjectFrame &frame);
+
+// A colour of its own for each label, the same every time; grey for "".
+PH_API PhColor phObjectLabelColour(std::string_view label);
+
 // One of an object's values by the name a format gives it: id x y z vx vz
 // width depth height radius (half the larger of width and depth) motion seen
-// age zone u v dwell dwelling. Nothing for another name.
+// age zone u v dwell dwelling score yaw. Nothing for another name.
 PH_API std::optional<double> phTrackedObjectValue(const PhTrackedObject &object,
                                                   std::string_view name);
 

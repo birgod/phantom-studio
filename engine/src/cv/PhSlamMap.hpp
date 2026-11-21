@@ -4,13 +4,17 @@
 #include "core/PhPointCloud.hpp"
 #include "core/PhTsdfVolume.hpp"
 #include "core/PhVoxelGrid.hpp"
+#include "cv/PhObjects3d.hpp"
 #include "cv/PhSlam.hpp"
 #include "math/PhMatrix.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <cstdint>
 #include <map>
+#include <string>
 #include <vector>
+
+struct PhSegmentation;
 
 // How a SLAM's map is made (PhSlamMap).
 struct PhSlamMapOptions {
@@ -52,6 +56,14 @@ public:
   void updatePoses(const std::vector<PhSlamKeyframe> &keyframes);
   void clear();
 
+  // What a keyframe's picture showed (a segmentation of its colour, through
+  // `intrinsics`): each of its points takes the class of the pixel it falls
+  // on, and votes so in the map's voxels (PhVoxelGrid::vote). A keyframe is
+  // labelled once; one not added (or gone) is ignored.
+  void labelKeyframe(int64_t id, const PhSegmentation &segmentation,
+                     const PhCameraIntrinsics &intrinsics);
+  bool isLabelled(int64_t id) const;
+
   size_t keyframeCount() const { return _keyframes.size(); }
   bool hasKeyframe(int64_t id) const { return _keyframes.contains(id); }
   // Rises with every change to the map.
@@ -65,6 +77,15 @@ public:
   // options().surface. Made now from what is in the volume: a fraction of a
   // second for a room.
   PhMesh3d surface() const;
+  // The map's voxels coloured by what they are (phObjectLabelColour of the
+  // class's name in `names`, PhClassNames; dark grey for nothing named);
+  // intensity is the class, -1 for none.
+  PhPointCloud classPoints(const std::vector<std::string> &names = {}) const;
+  // The things in the map: the voxels of one class that touch, each a thing
+  // of at least `minVoxels` and `smallest` metres across one way at least,
+  // in an upright box (the map's y is up). Biggest first.
+  std::vector<PhObject3d> things(uint32_t minVoxels = 8,
+                                 float smallest = 0.1f) const;
 
 private:
   struct Keyframe {
@@ -72,6 +93,9 @@ private:
     PhPointCloud points;
     PhMatrix4f pose;
     int64_t timeNs = 0;
+    // Each point's class (-1 none, -2 no vote: on a segment's edge) once
+    // labelled; empty before.
+    std::vector<int16_t> labels;
   };
   // Kept for making the map again; ordered by id, which is taken order. Only
   // the thinned points: a keyframe's pictures would be megabytes each.

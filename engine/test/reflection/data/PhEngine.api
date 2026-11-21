@@ -1826,6 +1826,27 @@ type Resource.ScriptResource : TextResource
   method runWithContext(context: ScriptContext) -> ScriptResult
   property language: string
   property sourcePath: string
+type Resource.SegmentationResource : ProcessorResource
+  constructor()
+  method getSensorListStr() -> string
+  property classes: string
+  property farthest: float
+  property inputSize: int
+  property joinDistance: float
+  property jumpAngle: float [deg]
+  property largest: float
+  property minPixels: int
+  property minPoints: int
+  property minScore: float
+  property model: Ref<ModelResource>
+  property rate: float [readonly]
+  property sensor: string
+  property smallest: float
+  property source: Ref<SensorSourceResource>
+  property stride: int
+  property tilt: float [deg]
+  property unnamed: bool
+  property useImu: bool
 type Resource.SensorPlaybackResource : ProcessorResource
   constructor()
   method reload() -> void
@@ -1886,6 +1907,8 @@ type Resource.SlamResource : ProcessorResource
   property camera: Ref<SensorSourceResource>
   property cameraOnRobot: Vector3f
   property cameraOnRobotRotation: Vector3f
+  property classModel: Ref<ModelResource>
+  property classes: string
   property depthSensor: string
   property floorHeight: float
   property imuSensor: string
@@ -3974,6 +3997,13 @@ type SceneGraph.RfidNdefWriteNode : RfidAccessNode
   property language: string
 type SceneGraph.RfidReadNode : SensorNode
   constructor()
+type SceneGraph.SegmentNode : AsyncGraphNode
+  constructor()
+  property classes: string
+  property inputSize: int
+  property minPixels: int
+  property minScore: float
+  property model: Ref<ModelResource>
 type SceneGraph.SelectNode : GraphNode
   constructor()
 type SceneGraph.SensorNode : GraphNode
@@ -5229,6 +5259,17 @@ node RfidReadNode
   output present: bool
   output removed: exec
   output uid: string
+node SegmentNode
+  input image: image
+  output count: number
+  output done: exec
+  output error: string
+  output image: image
+  output labels: image
+  output mask: image
+  output milliseconds: number
+  output names: string
+  output segments: tensor
 node SelectNode
   input a: any
   input b: any

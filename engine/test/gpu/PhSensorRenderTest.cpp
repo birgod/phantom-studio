@@ -2,6 +2,7 @@
 #include <core/PhImage.hpp>
 #include <core/PhTsdfVolume.hpp>
 #include <device/depthcamera/PhDepthCamera.hpp>
+#include <device/sensor/PhTrackedObjects.hpp>
 #include <resource/device/PhSensorSourceResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
@@ -234,5 +235,84 @@ TEST_F(PhSensorRender, ASurfaceFacesWhereItWasSeenFrom) {
   const uint8_t *back = at(*result.image, cx, cy);
   EXPECT_LT(back[0] + back[1] + back[2], front[0] + front[1] + front[2])
       << int(back[0]) << " vs " << int(front[0]);
+  sensor->unload();
+}
+
+namespace {
+
+// One thing, a metre wide and tall and half a metre deep, standing on y =
+// -0.5 two metres ahead.
+class ObjectsSource final : public PhSensorSourceResource {
+public:
+  ObjectsSource() {
+    objects->setToDevice(phSensorOpticalToScene());
+    setSensors({objects});
+    PhObjectFrame frame;
+    PhTrackedObject thing;
+    thing.id = 1;
+    thing.label = "chair";
+    thing.position = PhVector3f(0.0f, -0.5f, 2.0f);
+    thing.width = 1.0f;
+    thing.height = 1.0f;
+    thing.depth = 0.5f;
+    frame.objects.push_back(thing);
+    objects->publish(std::move(frame));
+  }
+  std::shared_ptr<PhObjectSensor> objects =
+      std::make_shared<PhObjectSensor>("Objects");
+};
+
+} // namespace
+
+// An object is drawn as its box's edges: the bars show, its middle is what
+// is behind it.
+TEST_F(PhSensorRender, AnObjectIsTheEdgesOfItsBox) {
+  PhScene3d scene;
+  auto source = std::make_shared<ObjectsSource>();
+  auto *node =
+      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Things"));
+  auto sensor = std::make_shared<PhSensorComponent3d>();
+  sensor->setDevice(std::shared_ptr<PhSensorSourceResource>(source));
+  node->addComponent(sensor);
+  sensor->load();
+  sensor->updateContent();
+
+  PhSceneCaptureRequest request;
+  request.position = PhVector3f(0.0f, 0.0f, -0.5f);
+  request.target = PhVector3f(0.0f, 0.0f, 2.0f);
+  request.fieldOfView = 60.0f;
+  request.size = 160;
+  auto result = PhSceneCapture::capture(scene, request, {});
+  ASSERT_TRUE(result.image) << result.error;
+  if (const char *dir = std::getenv("PH_SENSOR_SNAPSHOT_DIR"))
+    result.image->save(
+        (std::filesystem::path(dir) / "object_box.png").string().c_str());
+  const PhImage &seen = *result.image;
+  const auto at = [&](int x, int y) {
+    return seen.data() + (y * seen.width() + x) * 4;
+  };
+  const auto same = [](const uint8_t *a, const uint8_t *b) {
+    return std::abs(a[0] - b[0]) + std::abs(a[1] - b[1]) +
+               std::abs(a[2] - b[2]) <
+           12;
+  };
+  const int cx = seen.width() / 2, cy = seen.height() / 2;
+  const uint8_t *corner = at(2, 2);
+  // Hollow: the middle is the background.
+  EXPECT_TRUE(same(at(cx, cy), corner));
+  // Its upright edges half a metre either side of the middle, 2.25 and 2.75
+  // m away: 60 degrees across the picture's height makes them 14 to 18
+  // pixels out. The bars are bright; the background and its grid dark.
+  const auto bright = [&](int x) {
+    const uint8_t *p = at(x, cy);
+    return p[0] + p[1] + p[2] > 200;
+  };
+  int barsLeft = 0, barsRight = 0;
+  for (int x = cx - 24; x < cx - 8; ++x)
+    barsLeft += bright(x);
+  for (int x = cx + 8; x < cx + 24; ++x)
+    barsRight += bright(x);
+  EXPECT_GT(barsLeft, 0);
+  EXPECT_GT(barsRight, 0);
   sensor->unload();
 }

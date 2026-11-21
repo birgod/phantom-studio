@@ -8,6 +8,8 @@
 #include <memory>
 #include <string>
 
+class PhModelResource;
+
 // A moving depth camera mapping where it goes while finding where it is in
 // that map (PhSlam.hpp): the way of doing it comes from a provider (RTAB-Map),
 // the map is built here (PhSlamMap).
@@ -16,7 +18,9 @@
 // voxel, coloured as seen), "Path" (where the keyframes were taken) and
 // "Occupancy" (where on the floor a robot can go, PhOccupancyGrid.hpp), and
 // with `surface` on, "Surface" (the map as triangles, PhTsdfVolume), with
-// `roomPlanes` on, "Room" (its floor, walls and ceiling, PhRoomPlanes). All
+// `roomPlanes` on, "Room" (its floor, walls and ceiling, PhRoomPlanes), and
+// with a `classModel`, "Classes" (the map coloured by what each voxel is) and
+// "Objects" (the things in the map, each with its class and box). All
 // are in the map's frame, which starts where the camera started (its
 // up turned to gravity when there is an IMU). Shown under a node, that node
 // is the map's origin.
@@ -96,6 +100,15 @@ public:
   // Also the room's flat parts: the "Room" sensor (phFindRoomPlanes).
   bool getRoomPlanes() const;
   void setRoomPlanes(bool on);
+  // A segmentation model (.onnx, PhSegmentation) for what is in the map:
+  // each keyframe's colour picture is segmented on a thread of its own, and
+  // its classes voted into the voxels it saw. Keyframes taken while there is
+  // none stay unnamed.
+  PhRef<PhModelResource> getClassModel() const;
+  void setClassModel(PhRef<PhModelResource> model);
+  // Class names to keep, comma-separated; empty keeps all.
+  const std::string &getClasses() const;
+  void setClasses(const std::string &classes);
   int getMinKeyframes() const;
   void setMinKeyframes(int keyframes);
 

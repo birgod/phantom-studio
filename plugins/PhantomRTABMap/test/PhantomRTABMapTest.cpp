@@ -1,10 +1,14 @@
+#include <PhEngine.hpp>
 #include <codec/3d/PhGltfWriter.hpp>
 #include <core/PhImage.hpp>
+#include <cv/PhClassNames.hpp>
 #include <cv/PhOccupancyGrid.hpp>
 #include <cv/PhRoomPlanes.hpp>
+#include <cv/PhSegmentation.hpp>
 #include <cv/PhSlamMap.hpp>
 #include <device/depthcamera/PhDepthCamera.hpp>
 #include <device/sensor/PhSensorRecording.hpp>
+#include <ml/PhMlBackend.hpp>
 #include "PhRtabmapSlam.hpp"
 
 #include <algorithm>
@@ -16,6 +20,7 @@
 #include <cstring>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <map>
 #include <numbers>
 #include <thread>
@@ -115,10 +120,16 @@ float offTheRoom(const PhVector3f &p) {
 // What the SLAM asset does with a result: a keyframe handed over goes in at
 // once; when the graph changes, the keyframes not yet seen are fetched and
 // every pose is taken again.
-void follow(PhSlamSession &session, const PhSlamResult &result,
-            const PhSlamFrame &frame, PhSlamMap &map, uint64_t &graph) {
-  if (result.keyframe)
+// `added`, when given, hears of each keyframe the map takes.
+void follow(
+    PhSlamSession &session, const PhSlamResult &result,
+    const PhSlamFrame &frame, PhSlamMap &map, uint64_t &graph,
+    const std::function<void(int64_t, const PhSlamFrame &)> &added = {}) {
+  if (result.keyframe) {
     map.addKeyframe(*result.keyframe, frame, result.pose);
+    if (added)
+      added(*result.keyframe, frame);
+  }
   if (result.graphVersion == graph)
     return;
   graph = result.graphVersion;
@@ -126,19 +137,24 @@ void follow(PhSlamSession &session, const PhSlamResult &result,
   for (const PhSlamKeyframe &keyframe : keyframes) {
     PhSlamFrame seen;
     if (!map.hasKeyframe(keyframe.id) &&
-        session.keyframeFrame(keyframe.id, seen))
+        session.keyframeFrame(keyframe.id, seen)) {
       map.addKeyframe(keyframe.id, seen, keyframe.pose);
+      if (added)
+        added(keyframe.id, seen);
+    }
   }
   map.updatePoses(keyframes);
 }
 
 // The mapping runs on a thread of its own: what the last frames made is
 // fetched once it has caught up.
-void catchUp(PhSlamSession &session, PhSlamMap &map, uint64_t &graph) {
+void catchUp(
+    PhSlamSession &session, PhSlamMap &map, uint64_t &graph,
+    const std::function<void(int64_t, const PhSlamFrame &)> &added = {}) {
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
   PhSlamResult result;
   result.graphVersion = graph + 1;
-  follow(session, result, PhSlamFrame{}, map, graph);
+  follow(session, result, PhSlamFrame{}, map, graph, added);
 }
 
 } // namespace
@@ -260,6 +276,8 @@ TEST(PhantomRTABMap, SaysItNeedsColour) {
 // PHANTOM_SLAM_IMU=0 to leave the IMU out, PHANTOM_SLAM_CLOCK=host to put the
 // frames on the host's arrival times instead of the device's, and
 // PHANTOM_SLAM_OUT=<folder> for the map seen from above and from the side.
+// PHANTOM_SLAM_CLASSES=<a segmentation model's .onnx> to label each keyframe
+// and say what things the map holds.
 
 namespace {
 
@@ -367,6 +385,30 @@ TEST(PhantomRTABMapTake, RunsOverARecordedWalk) {
   ASSERT_TRUE(session) << error;
   PhSlamMap map({.resolution = 0.03f, .maxDepth = 4.0f});
   uint64_t graph = 0;
+  std::unique_ptr<PhSegmenter> segmenter;
+  double segmentSeconds = 0.0;
+  int segmented = 0;
+  if (const char *classes = std::getenv("PHANTOM_SLAM_CLASSES")) {
+    // The ML backends are the engine's.
+    ASSERT_TRUE(PhEngine::getInstance().initialize());
+    PhModelDesc desc;
+    desc.path = classes;
+    auto made = phCreateMlSession(desc);
+    ASSERT_TRUE(made) << "no ML backend reads " << classes;
+    segmenter = std::make_unique<PhSegmenter>(std::move(made));
+    ASSERT_TRUE(segmenter->isValid()) << segmenter->problem();
+  }
+  // Each keyframe the map takes, through the segmenter.
+  const auto label = [&](int64_t id, const PhSlamFrame &taken) {
+    if (!segmenter || !taken.color)
+      return;
+    const auto began = std::chrono::steady_clock::now();
+    map.labelKeyframe(id, segmenter->segment(*taken.color), taken.intrinsics);
+    segmentSeconds +=
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - began)
+            .count();
+    ++segmented;
+  };
   // As live: a frame that comes while the one before is still being worked
   // on is never seen.
   int64_t busyUntilNs = 0;
@@ -458,11 +500,11 @@ TEST(PhantomRTABMapTake, RunsOverARecordedWalk) {
              lostSpans.back().second < 0)
       lostSpans.back().second = now;
     loops += result.note == "loop closed";
-    follow(*session, result, frame, map, graph);
+    follow(*session, result, frame, map, graph, label);
     route.emplace_back(result.pose(0, 3), result.pose(1, 3), result.pose(2, 3));
     return true;
   }));
-  catchUp(*session, map, graph);
+  catchUp(*session, map, graph, label);
 
   float travelled = 0;
   for (size_t i = 1; i < route.size(); ++i)
@@ -538,8 +580,25 @@ TEST(PhantomRTABMapTake, RunsOverARecordedWalk) {
     EXPECT_TRUE(phWriteGlb(phRoomPlanesMesh(planes),
                            (folder / "room.glb").string(), written))
         << written;
+    if (segmenter) {
+      std::printf("classes: %d keyframes segmented, %.0f ms each\n", segmented,
+                  segmented ? segmentSeconds * 1000.0 / segmented : 0.0);
+      for (const PhObject3d &thing : map.things())
+        std::printf("thing: %s, %zu voxels, at %.2f %.2f %.2f, %.2f x %.2f x "
+                    "%.2f m\n",
+                    phClassName(segmenter->classNames(), thing.label).c_str(),
+                    thing.points.size(), thing.centre.x(), thing.centre.y(),
+                    thing.centre.z(), thing.size.x(), thing.size.y(),
+                    thing.size.z());
+      const PhPointCloud named = map.classPoints();
+      drawMap(named, map.path(), true, folder / "classes_above.png");
+    }
   }
   EXPECT_GT(frames, 0);
+  if (segmenter) {
+    segmenter.reset();
+    PhEngine::getInstance().finalize();
+  }
 }
 
 // Lost while it turns: a second of nothing to see (a lens against a wall)

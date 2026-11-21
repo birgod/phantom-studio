@@ -27,6 +27,8 @@ public:
     uint32_t count = 0;
     PhVector3f centroid = PhVector3f::Zero();
     PhColor color = PhColor::White;
+    // What it is, by the votes it was given (vote()); -1 for nothing named.
+    int label = -1;
   };
 
   explicit PhVoxelGrid(float voxelSize = 0.05f);
@@ -43,6 +45,18 @@ public:
   // Every point of `cloud`, carried into the grid's space by `cloudToGrid`.
   void insert(const PhPointCloud &cloud,
               const PhMatrix4f &cloudToGrid = PhMatrix4f::Identity());
+
+  // A vote for what the voxel holding `point` is: a class's index, or -1 for
+  // nothing anyone named; less than -1 is no vote. A voxel no point fell in
+  // takes none. Its label is
+  // the one a majority of its votes say, while one does (Boyer-Moore: a
+  // running count, no tally of every class): a chair seen as a chair from
+  // most places stays one where a few looks missed it.
+  void vote(const PhVector3f &point, int label);
+  // Each point of `cloud` voting `labels` (one each), carried as insert().
+  void vote(const PhPointCloud &cloud, const std::vector<int16_t> &labels,
+            const PhMatrix4f &cloudToGrid = PhMatrix4f::Identity());
+  int labelAt(const PhVector3i &index) const;
 
   PhVector3i indexOf(const PhVector3f &point) const;
   PhVector3f centreOf(const PhVector3i &index) const;
@@ -64,6 +78,8 @@ private:
     uint32_t count = 0;
     double x = 0, y = 0, z = 0;
     uint64_t r = 0, g = 0, b = 0, a = 0;
+    int16_t label = -1;
+    uint16_t votes = 0;
   };
   float _size;
   std::unordered_map<uint64_t, Sum> _voxels;

@@ -77,6 +77,50 @@ void PhVoxelGrid::insert(const PhVector3f &point, const PhColor &color) {
   sum.a += PhColor::floatToByte(color.a);
 }
 
+void PhVoxelGrid::vote(const PhVector3f &point, int label) {
+  if (label < -1 || !std::isfinite(point.x()) || !std::isfinite(point.y()) ||
+      !std::isfinite(point.z()))
+    return;
+  const PhVector3i index = indexOf(point);
+  if (!inRange(index))
+    return;
+  const auto found = _voxels.find(keyOf(index));
+  if (found == _voxels.end())
+    return;
+  Sum &sum = found->second;
+  if (sum.votes == 0) {
+    sum.label = static_cast<int16_t>(label);
+    sum.votes = 1;
+  } else if (sum.label == label) {
+    sum.votes = static_cast<uint16_t>(std::min(sum.votes + 1, 65535));
+  } else {
+    --sum.votes;
+  }
+}
+
+void PhVoxelGrid::vote(const PhPointCloud &cloud,
+                       const std::vector<int16_t> &labels,
+                       const PhMatrix4f &cloudToGrid) {
+  const Eigen::Matrix4f m = cloudToGrid.toEigen();
+  const uint32_t n = std::min<uint32_t>(cloud.getPointCount(),
+                                        static_cast<uint32_t>(labels.size()));
+  for (uint32_t i = 0; i < n; ++i) {
+    PhVector3f p;
+    if (!cloud.readPosition(i, p))
+      continue;
+    const Eigen::Vector4f at = m * Eigen::Vector4f(p.x(), p.y(), p.z(), 1.0f);
+    vote(PhVector3f(at.x(), at.y(), at.z()), labels[i]);
+  }
+}
+
+int PhVoxelGrid::labelAt(const PhVector3i &index) const {
+  if (!inRange(index))
+    return -1;
+  const auto found = _voxels.find(keyOf(index));
+  return found == _voxels.end() || !found->second.votes ? -1
+                                                        : found->second.label;
+}
+
 void PhVoxelGrid::insert(const PhPointCloud &cloud,
                          const PhMatrix4f &cloudToGrid) {
   const uint32_t count = cloud.getPointCount();
@@ -133,6 +177,7 @@ std::vector<PhVoxelGrid::Voxel> PhVoxelGrid::voxels(uint32_t minPoints) const {
                           static_cast<uint8_t>(std::lround(sum.g / n)),
                           static_cast<uint8_t>(std::lround(sum.b / n)),
                           static_cast<uint8_t>(std::lround(sum.a / n)));
+    voxel.label = sum.votes ? sum.label : -1;
     out.push_back(voxel);
   }
   return out;

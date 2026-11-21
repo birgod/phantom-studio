@@ -201,5 +201,5 @@ PH_REGISTRATION {
             "a row. Each type takes {name}, a number or \"text\". Names: "
             "count sequence time a b c d text, and in [ ] index and an "
             "object's id x y z vx vz width depth height radius motion seen "
-            "age zone u v dwell dwelling, or a table's 0 1 2 ...");
+            "age zone u v dwell dwelling score yaw, or a table's 0 1 2 ...");
 }

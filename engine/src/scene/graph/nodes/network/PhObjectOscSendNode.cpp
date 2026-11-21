@@ -149,6 +149,12 @@ void PhObjectOscSendNode::process() {
         message.arguments.emplace_back(object.dwell);
       else if (word == "{dwelling}")
         message.arguments.emplace_back(object.dwelling);
+      else if (word == "{label}")
+        message.arguments.emplace_back(object.label);
+      else if (word == "{score}")
+        message.arguments.emplace_back(object.score);
+      else if (word == "{yaw}")
+        message.arguments.emplace_back(object.yaw);
       else
         for (PhVariant &value : phOscParseArguments(word))
           message.arguments.push_back(std::move(value));
@@ -207,7 +213,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "What is in a message, as words: {id} {x} {z} {vx} {vz} {width} "
             "{depth} {height} {motion} {seen} {age}, and of its zone {zone} "
-            "{u} {v} {dwell} {dwelling}. Anything else goes as it is.")
+            "{u} {v} {dwell} {dwelling}, and of what it is {label} {score} "
+            "{yaw}. Anything else goes as it is.")
       .property("normalized", &PhObjectOscSendNode::getNormalized,
                 &PhObjectOscSendNode::setNormalized)
       .meta(PhMeta::Description,

@@ -4,24 +4,34 @@
 #include "core/PhDateTime.hpp"
 #include "core/PhFrameStamp.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhString.hpp"
+#include "cv/PhClassNames.hpp"
 #include "cv/PhOccupancyGrid.hpp"
 #include "cv/PhRoomPlanes.hpp"
+#include "cv/PhSegmentation.hpp"
 #include "cv/PhSlam.hpp"
 #include "cv/PhSlamMap.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "device/range/PhRange.hpp"
+#include "device/sensor/PhTrackedObjects.hpp"
+#include "ml/PhMlBackend.hpp"
 #include "os/PhFilePath.hpp"
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/cv/PhDepthFilterResource.hpp"
+#include "resource/ml/PhModelResource.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <deque>
 #include <filesystem>
 #include <format>
+#include <limits>
 #include <mutex>
 #include <optional>
+#include <thread>
 
 namespace {
 
@@ -47,6 +57,17 @@ std::shared_ptr<PhPointCloud> pathCloud(const std::vector<PhVector3f> &path) {
   return cloud;
 }
 
+// Keyframes waiting for the segmenter at most: a slow model drops the oldest.
+constexpr size_t kMostWaiting = 8;
+
+std::vector<std::string> classList(const std::string &classes) {
+  std::vector<std::string> names;
+  for (const auto part : PhString::split(classes, ','))
+    if (const auto name = PhString::trim(part); !name.empty())
+      names.push_back(PhString::toLower(name));
+  return names;
+}
+
 } // namespace
 
 struct PhSlamResource::Impl {
@@ -61,7 +82,13 @@ struct PhSlamResource::Impl {
   std::shared_ptr<PhMeshSensor> surface =
       std::make_shared<PhMeshSensor>("Surface");
   std::shared_ptr<PhMeshSensor> room = std::make_shared<PhMeshSensor>("Room");
+  std::shared_ptr<PhPointCloudSensor> classPoints =
+      std::make_shared<PhPointCloudSensor>("Classes");
+  std::shared_ptr<PhObjectSensor> objects =
+      std::make_shared<PhObjectSensor>("Objects");
   bool roomPlanes = false;
+  PhRef<PhModelResource> classModel;
+  std::string classes;
 
   mutable std::mutex mutex;
   PhRef<PhSensorSourceResource> camera;
@@ -170,6 +197,122 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
   std::optional<float> floorSeen;
   std::shared_ptr<PhImuSensor> imuFrom;
 
+  // Keyframes' pictures to the segmenter's thread, their segmentations back.
+  struct Picture {
+    int64_t id = 0;
+    std::shared_ptr<const PhImage> color;
+    PhCameraIntrinsics intrinsics;
+  };
+  struct Segmented {
+    int64_t id = 0;
+    PhSegmentation segmentation;
+    PhCameraIntrinsics intrinsics;
+  };
+  std::mutex labelMutex;
+  std::condition_variable_any labelWake;
+  std::deque<Picture> toLabel;
+  std::vector<Segmented> segmented;
+  std::shared_ptr<PhModelResource> labelModel;
+  std::vector<std::string> keepClasses, classNames;
+  std::string labelProblem;
+  bool labelled = false;
+  std::vector<PhTrackedObject> things;
+  int nextThing = 1;
+  // Declared after what it uses: it is stopped and joined first.
+  std::jthread labeler([&](std::stop_token done) {
+    std::unique_ptr<PhSegmenter> segmenter;
+    std::string loaded;
+    while (!done.stop_requested()) {
+      Picture picture;
+      std::shared_ptr<PhModelResource> model;
+      std::vector<std::string> keep;
+      {
+        std::unique_lock lock(labelMutex);
+        if (!labelWake.wait(lock, done, [&] { return !toLabel.empty(); }))
+          break;
+        picture = std::move(toLabel.front());
+        toLabel.pop_front();
+        model = labelModel;
+        keep = keepClasses;
+      }
+      const std::string path = model ? model->path() : std::string();
+      if (path != loaded) {
+        loaded = path;
+        segmenter.reset();
+        if (!path.empty())
+          if (auto session = model->openWorkerSession())
+            segmenter = std::make_unique<PhSegmenter>(std::move(session));
+      }
+      if (!segmenter || !segmenter->isValid()) {
+        std::lock_guard lock(labelMutex);
+        labelProblem =
+            segmenter ? segmenter->problem() : "The class model does not load.";
+        continue;
+      }
+      segmenter->setClassNames(model->classNameList());
+      PhSegmentation segmentation = segmenter->segment(*picture.color);
+      phKeepClasses(segmentation, keep, segmenter->classNames());
+      std::lock_guard lock(labelMutex);
+      labelProblem.clear();
+      classNames = segmenter->classNames();
+      segmented.push_back(
+          {picture.id, std::move(segmentation), picture.intrinsics});
+    }
+  });
+  const auto toBeLabelled = [&](int64_t id, const PhSlamFrame &frame) {
+    std::lock_guard lock(labelMutex);
+    if (!labelModel || !frame.color)
+      return;
+    toLabel.push_back({id, frame.color, frame.intrinsics});
+    if (toLabel.size() > kMostWaiting)
+      toLabel.pop_front();
+    labelWake.notify_one();
+  };
+  // The things in the map, each keeping its id while it stays where it was.
+  const auto namedThings = [&](const PhSensorStamp &stamp) {
+    std::vector<std::string> names;
+    {
+      std::lock_guard lock(labelMutex);
+      names = classNames;
+    }
+    PhObjectFrame frame;
+    frame.stamp = stamp;
+    std::vector<PhTrackedObject> before = std::move(things);
+    things.clear();
+    for (const PhObject3d &thing : built.things()) {
+      PhTrackedObject object;
+      object.label = phClassName(names, thing.label);
+      object.score = thing.score;
+      object.yaw = thing.yaw;
+      object.width = thing.size.x();
+      object.height = thing.size.y();
+      object.depth = thing.size.z();
+      object.position =
+          PhVector3f(thing.centre.x(), thing.centre.y() - 0.5f * thing.size.y(),
+                     thing.centre.z());
+      const auto same =
+          std::ranges::min_element(before, {}, [&](const PhTrackedObject &old) {
+            return old.label != object.label || old.id == 0
+                       ? std::numeric_limits<float>::max()
+                       : (old.position.toEigen() - object.position.toEigen())
+                             .norm();
+          });
+      if (same != before.end() && same->label == object.label &&
+          same->id != 0 &&
+          (same->position.toEigen() - object.position.toEigen()).norm() <
+              std::max(0.5f, 0.5f * std::max(object.width, object.depth))) {
+        object.id = same->id;
+        object.age = same->age;
+        same->id = 0;
+      } else {
+        object.id = nextThing++;
+      }
+      things.push_back(object);
+    }
+    frame.objects = things;
+    objects->publish(std::move(frame));
+  };
+
   PhOccupancyOptions occupying;
   // The map, the path and the occupancy grid, when the map changed and the
   // last went out long enough ago: each is the whole map.
@@ -200,6 +343,18 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
     floorSeen =
         grid.cells.empty() ? std::nullopt : std::optional<float>(grid.floorY);
     occupancy->publish(std::move(grid));
+    if (labelled) {
+      PhPointCloudFrame named;
+      named.stamp = stamp;
+      std::vector<std::string> names;
+      {
+        std::lock_guard lock(labelMutex);
+        names = classNames;
+      }
+      named.points = std::make_shared<PhPointCloud>(built.classPoints(names));
+      classPoints->publish(std::move(named));
+      namedThings(stamp);
+    }
     if (built.options().surface) {
       PhMeshFrame skin;
       skin.stamp = stamp;
@@ -245,7 +400,14 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
     occupancy->publish({});
     surface->publish({});
     room->publish({});
+    classPoints->publish({});
+    objects->publish({});
     roomSent = 0;
+    things.clear();
+    labelled = false;
+    std::lock_guard lock(labelMutex);
+    toLabel.clear();
+    segmented.clear();
   };
 
   while (!stop.stop_requested()) {
@@ -275,6 +437,21 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
       mount = cameraMount();
       settings = this->settings;
       options = mapOptions;
+      std::lock_guard labelLock(labelMutex);
+      labelModel = classModel.shared();
+      keepClasses = classList(classes);
+    }
+    // What the segmenter made of keyframes' pictures, into the map.
+    {
+      std::vector<Segmented> done;
+      {
+        std::lock_guard lock(labelMutex);
+        done.swap(segmented);
+      }
+      for (const Segmented &result : done) {
+        built.labelKeyframe(result.id, result.segmentation, result.intrinsics);
+        labelled = true;
+      }
     }
     built.setOptions(options);
     if (restartAsked.exchange(false) || settings.method != running.method ||
@@ -390,8 +567,10 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
       owner->setStreaming(false);
       continue;
     }
-    if (result.keyframe)
+    if (result.keyframe) {
       built.addKeyframe(*result.keyframe, frame, result.pose);
+      toBeLabelled(*result.keyframe, frame);
+    }
     if (result.graphVersion != graph) {
       graph = result.graphVersion;
       const auto believed = session->keyframes();
@@ -399,8 +578,10 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
       for (const PhSlamKeyframe &keyframe : believed) {
         PhSlamFrame seen;
         if (!built.hasKeyframe(keyframe.id) &&
-            session->keyframeFrame(keyframe.id, seen))
+            session->keyframeFrame(keyframe.id, seen)) {
           built.addKeyframe(keyframe.id, seen, keyframe.pose);
+          toBeLabelled(keyframe.id, seen);
+        }
       }
       built.updatePoses(believed);
     }
@@ -425,10 +606,19 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
                     floorSeen ? std::format(", floor at {:.2f} m", *floorSeen)
                               : std::string(", no floor seen yet"),
                     result.note.empty() ? "" : ", ", result.note);
-    owner->status().report(
-        result.tracking ? PhDiagnostic::ok("Tracking: " + said)
-                        : PhDiagnostic::warning(
-                              "Lost: move back to somewhere seen. " + said));
+    std::string classProblem;
+    {
+      std::lock_guard lock(labelMutex);
+      classProblem = labelProblem;
+    }
+    if (!classProblem.empty())
+      owner->status().report(PhDiagnostic::warning(
+          "Tracking without classes: " + classProblem + " " + said));
+    else
+      owner->status().report(
+          result.tracking ? PhDiagnostic::ok("Tracking: " + said)
+                          : PhDiagnostic::warning(
+                                "Lost: move back to somewhere seen. " + said));
   }
   owner->setStreaming(false);
 }
@@ -441,8 +631,10 @@ PhSlamResource::PhSlamResource() : _impl(std::make_shared<Impl>()) {
   _impl->occupancy->setToDevice(phSensorOpticalToScene());
   _impl->surface->setToDevice(phSensorOpticalToScene());
   _impl->room->setToDevice(phSensorOpticalToScene());
+  _impl->classPoints->setToDevice(phSensorOpticalToScene());
+  _impl->objects->setToDevice(phSensorOpticalToScene());
   setSensors({_impl->pose, _impl->map, _impl->path, _impl->occupancy,
-              _impl->surface, _impl->room});
+              _impl->surface, _impl->room, _impl->classPoints, _impl->objects});
 }
 
 PhSlamResource::~PhSlamResource() { stopWorker(); }
@@ -502,6 +694,8 @@ PH_SLAM_VALUE(bool, getSurface, setSurface, mapOptions.surface, "surface",
               given)
 PH_SLAM_VALUE(bool, getRoomPlanes, setRoomPlanes, roomPlanes, "roomPlanes",
               given)
+PH_SLAM_VALUE(PhRef<PhModelResource>, getClassModel, setClassModel, classModel,
+              "classModel", given.shared())
 PH_SLAM_VALUE(float, getObstacleLow, setObstacleLow,
               occupancyOptions.obstacleLow, "obstacleLow",
               std::max(given, 0.0f))
@@ -530,6 +724,7 @@ PH_SLAM_TEXT(getOdometrySensor, setOdometrySensor, odometrySensor,
              "odometrySensor")
 PH_SLAM_TEXT(getMethod, setMethod, settings.method, "method")
 PH_SLAM_TEXT(getMapFile, setMapFile, settings.mapFile, "mapFile")
+PH_SLAM_TEXT(getClasses, setClasses, classes, "classes")
 #undef PH_SLAM_TEXT
 
 std::map<std::string, std::string> PhSlamResource::getOptions() const {
@@ -740,6 +935,19 @@ PH_REGISTRATION {
             "Also the room's flat parts as a simple model (the Room sensor): "
             "the floor, the walls, the ceiling and tables, found in the map "
             "every few seconds.")
+      .PH_SLAM_PROPERTY("classModel", getClassModel, setClassModel)
+      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::Description,
+            "A segmentation model (.onnx: Mask R-CNN, LRASPP, DeepLabV3, "
+            "SegFormer) for what is in the map: each keyframe's picture is "
+            "segmented and its classes voted into the voxels it saw (the "
+            "Classes and Objects sensors). Empty: no classes.")
+      .property(
+          "classes", [](const PhSlamResource &r) { return r.getClasses(); },
+          [](PhSlamResource &r, const std::string &v) { r.setClasses(v); })
+      .meta(PhMeta::Description,
+            "Class names to keep, comma-separated (\"person, chair\"); "
+            "empty keeps all.")
       .PH_SLAM_PROPERTY("minKeyframes", getMinKeyframes, setMinKeyframes)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
