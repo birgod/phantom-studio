@@ -1,5 +1,6 @@
 #include <PhEngine.hpp>
 #include <core/PhImage.hpp>
+#include <core/PhTsdfVolume.hpp>
 #include <device/depthcamera/PhDepthCamera.hpp>
 #include <resource/device/PhSensorSourceResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
@@ -153,5 +154,85 @@ TEST_F(PhSensorRender, PointsLandInFrontOfTheNodeTheRightWayUp) {
   EXPECT_EQ(dominantAround(back, w * 3 / 8, h * 3 / 8, r), 'G');
   EXPECT_EQ(dominantAround(back, w * 5 / 8, h * 3 / 8, r), 'R');
 
+  sensor->unload();
+}
+
+namespace {
+
+// A surface as a SLAM gives it: a wall 2 m ahead, made from what a camera at
+// the origin saw of it, red.
+class SurfaceSource : public PhSensorSourceResource {
+public:
+  std::shared_ptr<PhMeshSensor> surface =
+      std::make_shared<PhMeshSensor>("Surface");
+
+  SurfaceSource() {
+    // In the scene's axes, as a SLAM's map is.
+    surface->setToDevice(phSensorOpticalToScene());
+    setSensors({surface});
+    std::vector<PhPointCloud::Point> points;
+    for (int i = -40; i <= 40; ++i)
+      for (int j = -40; j <= 40; ++j)
+        points.push_back({PhVector3f(i * 0.04f, j * 0.04f, 2.0f),
+                          PhColor(0.9f, 0.1f, 0.1f), 0.0f});
+    PhPointCloud cloud;
+    cloud.setPoints(points);
+    PhTsdfVolume volume(0.05f);
+    volume.integrate(cloud, PhMatrix4f::Identity());
+    PhMeshFrame frame;
+    frame.mesh = std::make_shared<const PhMesh3d>(volume.mesh());
+    surface->publish(std::move(frame));
+  }
+};
+
+} // namespace
+
+// The surface is drawn where it was measured, whole, in its colour, lit on the
+// face towards the camera that measured it; from behind it is in shadow.
+TEST_F(PhSensorRender, ASurfaceFacesWhereItWasSeenFrom) {
+  PhScene3d scene;
+  auto source = std::make_shared<SurfaceSource>();
+  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Map"));
+  auto sensor = std::make_shared<PhSensorComponent3d>();
+  sensor->setDevice(std::shared_ptr<PhSensorSourceResource>(source));
+  node->addComponent(sensor);
+  sensor->load();
+  sensor->updateContent();
+
+  PhSceneCaptureRequest request;
+  request.position = PhVector3f(0.0f, 0.0f, -0.5f);
+  request.target = PhVector3f(0.0f, 0.0f, 2.0f);
+  request.fieldOfView = 60.0f;
+  request.size = 160;
+  auto result = PhSceneCapture::capture(scene, request, {});
+  ASSERT_TRUE(result.image) << result.error;
+  if (const char *dir = std::getenv("PH_SENSOR_SNAPSHOT_DIR"))
+    result.image->save(
+        (std::filesystem::path(dir) / "surface_front.png").string().c_str());
+  const PhImage &seen = *result.image;
+  const auto at = [](const PhImage &image, int x, int y) {
+    return image.data() + (y * image.width() + x) * 4;
+  };
+  // Every pixel of the middle, where the wall is, is the wall: no holes.
+  const int cx = seen.width() / 2, cy = seen.height() / 2;
+  int reddish = 0, middle = 0;
+  for (int y = cy - 20; y < cy + 20; ++y)
+    for (int x = cx - 20; x < cx + 20; ++x, ++middle) {
+      const uint8_t *p = at(seen, x, y);
+      reddish += p[0] > 60 && p[0] > p[1] + 30 && p[0] > p[2] + 30;
+    }
+  EXPECT_EQ(reddish, middle);
+  const uint8_t *front = at(seen, cx, cy);
+
+  request.position = PhVector3f(0.0f, 0.0f, 4.5f);
+  request.target = PhVector3f(0.0f, 0.0f, 0.0f);
+  result = PhSceneCapture::capture(scene, request, {});
+  ASSERT_TRUE(result.image) << result.error;
+  if (const char *dir = std::getenv("PH_SENSOR_SNAPSHOT_DIR"))
+    result.image->save(
+        (std::filesystem::path(dir) / "surface_back.png").string().c_str());
+  const uint8_t *back = at(*result.image, cx, cy);
+  EXPECT_LT(back[0] + back[1] + back[2], front[0] + front[1] + front[2])
+      << int(back[0]) << " vs " << int(front[0]);
   sensor->unload();
 }

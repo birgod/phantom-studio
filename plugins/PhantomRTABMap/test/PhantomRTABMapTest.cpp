@@ -1,5 +1,7 @@
+#include <codec/3d/PhGltfWriter.hpp>
 #include <core/PhImage.hpp>
 #include <cv/PhOccupancyGrid.hpp>
+#include <cv/PhRoomPlanes.hpp>
 #include <cv/PhSlamMap.hpp>
 #include <device/depthcamera/PhDepthCamera.hpp>
 #include <device/sensor/PhSensorRecording.hpp>
@@ -507,6 +509,35 @@ TEST(PhantomRTABMapTake, RunsOverARecordedWalk) {
       shown.save((folder / "occupancy.png").string().c_str());
       std::printf("floor at %.2f m\n", occupancy.floorY);
     }
+    // The surface, made from the same keyframes.
+    PhSlamMapOptions surfaced = map.options();
+    surfaced.surface = true;
+    const auto started = std::chrono::steady_clock::now();
+    map.setOptions(surfaced);
+    const PhMesh3d surface = map.surface();
+    std::printf("surface: %u vertices, %u triangles in %.0f ms\n",
+                surface.getVertexCount(), surface.getIndexCount() / 3,
+                std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - started)
+                    .count());
+    std::string written;
+    EXPECT_TRUE(phWriteGlb(surface, (folder / "surface.glb").string(), written))
+        << written;
+    // And its flat parts.
+    PhVector3f inside = PhVector3f::Zero();
+    for (const PhVector3f &at : map.path())
+      inside = PhVector3f(inside.toEigen() +
+                          at.toEigen() / static_cast<float>(map.path().size()));
+    const auto planes = phFindRoomPlanes(points, inside);
+    const char *kinds[] = {"floor", "ceiling", "wall", "other"};
+    for (const PhRoomPlane &plane : planes)
+      std::printf("plane: %s, %zu points, normal %.2f %.2f %.2f at %.2f\n",
+                  kinds[static_cast<int>(plane.kind)], plane.points,
+                  plane.plane.normal.x(), plane.plane.normal.y(),
+                  plane.plane.normal.z(), plane.plane.distance);
+    EXPECT_TRUE(phWriteGlb(phRoomPlanesMesh(planes),
+                           (folder / "room.glb").string(), written))
+        << written;
   }
   EXPECT_GT(frames, 0);
 }

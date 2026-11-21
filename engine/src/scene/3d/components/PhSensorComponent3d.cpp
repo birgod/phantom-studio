@@ -1,8 +1,11 @@
 #include "scene/3d/components/PhSensorComponent3d.hpp"
 
+#include "core/PhMesh3d.hpp"
 #include "device/actuator/PhActuatorGlyph.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhPrimitiveBatch.hpp"
+#include "resource/3d/PhLitMaterial3dResource.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhPointCloudResource.hpp"
 #include "resource/device/PhSensorSourceResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
@@ -49,6 +52,8 @@ struct Visual {
   uint64_t frameCount = 0;
   // In the sensor's own frame; null for a kind without points.
   std::shared_ptr<PhPointCloudResource> cloud;
+  // Likewise, for a kind with a surface.
+  std::shared_ptr<PhMesh3dResource> mesh;
   PhCameraIntrinsics intrinsics; // a kind with a camera model: the frustum
   float range = 0.0f;            // a kind with a beam: its length
 };
@@ -75,6 +80,8 @@ struct PhSensorComponent3d::Impl {
   bool dirty = true; // a setting changed: redo the points
 
   PhPointCloudDraw3d draw;
+  // What every surface is drawn with: lit, in the colours it was measured in.
+  std::shared_ptr<PhLitMaterial3dResource> surfaceMaterial;
 
   // Device frame -> node: the optical convention mirrored into the node's
   // axes, then the sensor's pose on the device.
@@ -98,6 +105,8 @@ struct PhSensorComponent3d::Impl {
         visual.cloud = std::make_shared<PhPointCloudResource>();
         visual.cloud->setDynamic(true);
       }
+      if (each->hasMesh())
+        visual.mesh = std::make_shared<PhMesh3dResource>();
       visuals.push_back(std::move(visual));
     }
   }
@@ -121,6 +130,11 @@ struct PhSensorComponent3d::Impl {
       if (visual.cloud && showPoints)
         if (auto points = visual.sensor->latestPoints(params))
           visual.cloud->setPointCloud(std::move(*points));
+      if (visual.mesh && showPoints) {
+        const auto surface = visual.sensor->latestMesh();
+        visual.mesh->setMesh(surface ? std::make_shared<PhMesh3d>(*surface)
+                                     : std::make_shared<PhMesh3d>());
+      }
     }
     dirty = false;
   }
@@ -316,10 +330,48 @@ void PhSensorComponent3d::render3d(const PhRender3dContext &context) {
   if (!_impl->showPoints || !getNode())
     return;
   const PhMatrix4f world = getNode()->getWorldMatrix();
-  for (const auto &visual : _impl->visuals)
+  for (const auto &visual : _impl->visuals) {
     if (visual.cloud)
       _impl->draw.draw(context, *visual.cloud,
                        world * Impl::sensorToNode(visual), _impl->style);
+    if (visual.mesh && context.pass == PhRender3dPass::Opaque)
+      renderSurface(context, *visual.mesh, world * Impl::sensorToNode(visual));
+  }
+}
+
+void PhSensorComponent3d::renderSurface(const PhRender3dContext &context,
+                                        const PhMesh3dResource &mesh,
+                                        const PhMatrix4f &model) {
+  // Held for the whole draw (see PhMesh3dResource::View).
+  const PhMesh3dResource::View view = mesh.view();
+  if (!view || view.mesh().getIndexCount() == 0)
+    return;
+  auto *vertices = view.vertexBuffer();
+  auto *indices = view.indexBuffer();
+  if (!vertices || !indices)
+    return;
+  if (!_impl->surfaceMaterial) {
+    _impl->surfaceMaterial = std::make_shared<PhLitMaterial3dResource>();
+    // Matte: a highlight would wash out the colours it was measured in.
+    _impl->surfaceMaterial->setSpecular(0.0f);
+  }
+
+  PhMaterialRenderContext ctx;
+  ctx.mvp = context.viewProjection * model;
+  ctx.modelMatrix = model;
+  ctx.viewProjection = context.viewProjection;
+  ctx.cameraPosition = context.cameraPosition;
+  ctx.lighting = context.lighting;
+  ctx.shadingMode = context.shadingMode;
+  ctx.topology = PhMesh3d::Topology::Triangles;
+  ctx.sampleCount = context.sampleCount;
+  ctx.mirrored = model.determinant() < 0.0f;
+
+  PhGpuCommandBuffer &commandBuffer = context.commandBuffer;
+  commandBuffer.bindVertexBuffer(0, *vertices, 0);
+  commandBuffer.bindIndexBuffer(*indices, 0, false);
+  if (_impl->surfaceMaterial->bind(commandBuffer, ctx))
+    commandBuffer.drawIndexed(view.mesh().getIndexCount(), 1, 0, 0, 0);
 }
 
 void PhSensorComponent3d::renderGizmo(const PhEditorDrawContext &context) {

@@ -1,7 +1,11 @@
 #include "resource/cv/PhSlamResource.hpp"
 
+#include "codec/3d/PhGltfWriter.hpp"
+#include "core/PhDateTime.hpp"
 #include "core/PhFrameStamp.hpp"
+#include "core/PhLog.hpp"
 #include "cv/PhOccupancyGrid.hpp"
+#include "cv/PhRoomPlanes.hpp"
 #include "cv/PhSlam.hpp"
 #include "cv/PhSlamMap.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
@@ -14,6 +18,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <filesystem>
 #include <format>
 #include <mutex>
 #include <optional>
@@ -22,6 +27,8 @@ namespace {
 
 // How often the map goes out at most: it is the whole map each time.
 constexpr int64_t kMapEveryNs = 500'000'000;
+// And the room's planes, a search through every point of it.
+constexpr int64_t kRoomEveryNs = 3'000'000'000;
 
 std::string joined(const std::vector<std::string> &names) {
   std::string out;
@@ -51,6 +58,10 @@ struct PhSlamResource::Impl {
       std::make_shared<PhPointCloudSensor>("Path");
   std::shared_ptr<PhOccupancyGridSensor> occupancy =
       std::make_shared<PhOccupancyGridSensor>("Occupancy");
+  std::shared_ptr<PhMeshSensor> surface =
+      std::make_shared<PhMeshSensor>("Surface");
+  std::shared_ptr<PhMeshSensor> room = std::make_shared<PhMeshSensor>("Room");
+  bool roomPlanes = false;
 
   mutable std::mutex mutex;
   PhRef<PhSensorSourceResource> camera;
@@ -85,6 +96,9 @@ struct PhSlamResource::Impl {
 
   std::atomic<bool> restartAsked{false};
   std::atomic<bool> saveAsked{false};
+  std::atomic<bool> surfaceAsked{false};
+  std::string surfaceFile;
+  std::string lastSurface;
   std::atomic<int> keyframes{0};
   std::atomic<bool> tracking{false};
 
@@ -106,6 +120,43 @@ struct PhSlamResource::Impl {
   }
 
   void run(std::stop_token stop);
+
+  // Said in the log and in getLastSurface(): the status line is the
+  // tracking's, rewritten every frame.
+  void writeSurface(const PhSlamMap &built) {
+    if (!built.options().surface) {
+      PH_LOG_WARN("{}: turn on Surface to save one.", owner->getName());
+      return;
+    }
+    std::string path;
+    {
+      std::lock_guard lock(mutex);
+      path = surfaceFile;
+    }
+    if (path.empty()) {
+      // PhDateTime, not std::chrono's time zones: Apple's libc++ has none.
+      const PhDateTime now = PhDateTime::now();
+      path = std::format(
+          "project://scans/{} {:04}-{:02}-{:02} {:02}-{:02}-{:02}.glb",
+          owner->getName().empty() ? std::string("Surface") : owner->getName(),
+          now.year(), now.month(), now.day(), now.hour(), now.minute(),
+          now.second());
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(PhFilePath::resolve(path).parent_path(),
+                                        ec);
+    std::string error;
+    if (!phWriteGlb(built.surface(), path, error)) {
+      PH_LOG_ERROR("{}: {}", owner->getName(), error);
+      return;
+    }
+    {
+      std::lock_guard lock(mutex);
+      lastSurface = path;
+    }
+    PH_LOG_INFO("{}: wrote the surface to {}", owner->getName(), path);
+    owner->notifyPropertyChanged("lastSurface");
+  }
 };
 
 void PhSlamResource::Impl::run(std::stop_token stop) {
@@ -114,6 +165,8 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
   PhSlamSettings running;
   uint64_t seen = 0, imuSeen = 0, graph = 0, mapSent = 0;
   int64_t lastMapNs = 0;
+  int64_t lastRoomNs = 0;
+  uint64_t roomSent = 0;
   std::optional<float> floorSeen;
   std::shared_ptr<PhImuSensor> imuFrom;
 
@@ -147,6 +200,38 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
     floorSeen =
         grid.cells.empty() ? std::nullopt : std::optional<float>(grid.floorY);
     occupancy->publish(std::move(grid));
+    if (built.options().surface) {
+      PhMeshFrame skin;
+      skin.stamp = stamp;
+      skin.mesh = std::make_shared<const PhMesh3d>(built.surface());
+      surface->publish(std::move(skin));
+    }
+  };
+  // The room's planes, on a slower clock of their own: the map's last change
+  // may have gone out before they were due.
+  const auto sendRoom = [&](const PhSensorStamp &stamp) {
+    const int64_t now = PhFrameStamp::now();
+    bool planes = false;
+    {
+      std::lock_guard lock(mutex);
+      planes = roomPlanes;
+    }
+    if (planes && built.version() != roomSent && !built.path().empty() &&
+        now - lastRoomNs >= kRoomEveryNs) {
+      roomSent = built.version();
+      lastRoomNs = now;
+      // Facing where the camera went.
+      PhVector3f inside = PhVector3f::Zero();
+      for (const PhVector3f &at : built.path())
+        inside = PhVector3f(inside.toEigen() + at.toEigen());
+      inside = PhVector3f(inside.toEigen() /
+                          static_cast<float>(built.path().size()));
+      PhMeshFrame shape;
+      shape.stamp = stamp;
+      shape.mesh = std::make_shared<const PhMesh3d>(
+          phRoomPlanesMesh(phFindRoomPlanes(built.points(), inside)));
+      room->publish(std::move(shape));
+    }
   };
 
   const auto startOver = [&] {
@@ -158,6 +243,9 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
     map->publish({});
     path->publish({});
     occupancy->publish({});
+    surface->publish({});
+    room->publish({});
+    roomSent = 0;
   };
 
   while (!stop.stop_requested()) {
@@ -230,14 +318,18 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
                               error))
         owner->status().report(PhDiagnostic::error(error));
     }
+    if (surfaceAsked.exchange(false))
+      writeSurface(built);
 
     const uint64_t count = depth->frameCount();
     const auto sample = depth->latest();
     if (count == seen || !sample || !sample->depth) {
       // What changed since the last frame still goes out: the map's last
       // keyframes come after the frame that made them.
-      if (sample)
+      if (sample) {
         sendMap(sample->stamp);
+        sendRoom(sample->stamp);
+      }
       owner->waitWorker(stop, std::chrono::milliseconds(2));
       continue;
     }
@@ -325,6 +417,7 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
     pose->publish(where);
 
     sendMap(sample->stamp);
+    sendRoom(sample->stamp);
 
     owner->setStreaming(true);
     const std::string said =
@@ -346,7 +439,10 @@ PhSlamResource::PhSlamResource() : _impl(std::make_shared<Impl>()) {
   _impl->map->setToDevice(phSensorOpticalToScene());
   _impl->path->setToDevice(phSensorOpticalToScene());
   _impl->occupancy->setToDevice(phSensorOpticalToScene());
-  setSensors({_impl->pose, _impl->map, _impl->path, _impl->occupancy});
+  _impl->surface->setToDevice(phSensorOpticalToScene());
+  _impl->room->setToDevice(phSensorOpticalToScene());
+  setSensors({_impl->pose, _impl->map, _impl->path, _impl->occupancy,
+              _impl->surface, _impl->room});
 }
 
 PhSlamResource::~PhSlamResource() { stopWorker(); }
@@ -402,6 +498,10 @@ PH_SLAM_VALUE(float, getResolution, setResolution, mapOptions.resolution,
               "resolution", std::max(given, 0.005f))
 PH_SLAM_VALUE(int, getStride, setStride, mapOptions.stride, "stride",
               std::clamp(given, 1, 16))
+PH_SLAM_VALUE(bool, getSurface, setSurface, mapOptions.surface, "surface",
+              given)
+PH_SLAM_VALUE(bool, getRoomPlanes, setRoomPlanes, roomPlanes, "roomPlanes",
+              given)
 PH_SLAM_VALUE(float, getObstacleLow, setObstacleLow,
               occupancyOptions.obstacleLow, "obstacleLow",
               std::max(given, 0.0f))
@@ -489,6 +589,28 @@ bool PhSlamResource::isTracking() const { return _impl->tracking; }
 void PhSlamResource::reset() {
   _impl->restartAsked = true;
   wakeWorker();
+}
+
+void PhSlamResource::saveSurface() {
+  _impl->surfaceAsked = true;
+  wakeWorker();
+}
+
+const std::string &PhSlamResource::getSurfaceFile() const {
+  return _impl->surfaceFile;
+}
+
+void PhSlamResource::setSurfaceFile(const std::string &path) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->surfaceFile = path;
+  }
+  notifyPropertyChanged("surfaceFile");
+}
+
+std::string PhSlamResource::getLastSurface() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->lastSurface;
 }
 
 void PhSlamResource::saveMap() {
@@ -608,6 +730,16 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, 16)
       .meta(PhMeta::Description,
             "Every how many depth pixels, each way, go into the map.")
+      .PH_SLAM_PROPERTY("surface", getSurface, setSurface)
+      .meta(PhMeta::Description,
+            "Also the map's surface as triangles (the Surface sensor): the "
+            "keyframes' depth averaged into a distance field, its zero "
+            "crossing meshed. Several times the work of the points alone.")
+      .PH_SLAM_PROPERTY("roomPlanes", getRoomPlanes, setRoomPlanes)
+      .meta(PhMeta::Description,
+            "Also the room's flat parts as a simple model (the Room sensor): "
+            "the floor, the walls, the ceiling and tables, found in the map "
+            "every few seconds.")
       .PH_SLAM_PROPERTY("minKeyframes", getMinKeyframes, setMinKeyframes)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
@@ -646,5 +778,24 @@ PH_REGISTRATION {
             "Start again from nothing, or from the map file.")
       .method("saveMap", &PhSlamResource::saveMap)
       .meta(PhMeta::AssetAction, "Save Map")
-      .meta(PhMeta::Description, "Write the map to the map file.");
+      .meta(PhMeta::Description, "Write the map to the map file.")
+      .property(
+          "surfaceFile",
+          [](const PhSlamResource &r) { return r.getSurfaceFile(); },
+          [](PhSlamResource &r, const std::string &v) { r.setSurfaceFile(v); })
+      .meta(PhMeta::Widget, "path")
+      .meta(PhMeta::PathMode, "save")
+      .meta(PhMeta::PathFilter, "glTF binary (*.glb)")
+      .meta(PhMeta::Description,
+            "Where Save Surface writes the surface (project:// works); it is "
+            "overwritten. Empty names a new one in the project's scans "
+            "folder each time.")
+      .method("saveSurface", &PhSlamResource::saveSurface)
+      .meta(PhMeta::AssetAction, "Save Surface")
+      .meta(PhMeta::Description,
+            "Write the surface as it is now to a .glb (with Surface on): a "
+            "model to drop into a scene, or to open in Blender.")
+      .readonly_property("lastSurface", &PhSlamResource::getLastSurface)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Description, "The surface file last written.");
 }

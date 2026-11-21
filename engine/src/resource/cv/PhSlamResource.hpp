@@ -14,7 +14,9 @@
 //
 // Sensors: "Pose" (the camera in the map, scene axes), "Map" (one point per
 // voxel, coloured as seen), "Path" (where the keyframes were taken) and
-// "Occupancy" (where on the floor a robot can go, PhOccupancyGrid.hpp). All
+// "Occupancy" (where on the floor a robot can go, PhOccupancyGrid.hpp), and
+// with `surface` on, "Surface" (the map as triangles, PhTsdfVolume), with
+// `roomPlanes` on, "Room" (its floor, walls and ceiling, PhRoomPlanes). All
 // are in the map's frame, which starts where the camera started (its
 // up turned to gravity when there is an IMU). Shown under a node, that node
 // is the map's origin.
@@ -88,6 +90,12 @@ public:
   void setResolution(float metres);
   int getStride() const;
   void setStride(int stride);
+  // Also a surface: the "Surface" sensor (PhSlamMap::surface).
+  bool getSurface() const;
+  void setSurface(bool on);
+  // Also the room's flat parts: the "Room" sensor (phFindRoomPlanes).
+  bool getRoomPlanes() const;
+  void setRoomPlanes(bool on);
   int getMinKeyframes() const;
   void setMinKeyframes(int keyframes);
 
@@ -112,6 +120,15 @@ public:
   // Writes the map to the map file (asked of the running SLAM; done between
   // two frames).
   void saveMap();
+
+  // Where Save Surface writes the surface (.glb); empty names a new file in
+  // the project's scans folder after the asset and the time.
+  const std::string &getSurfaceFile() const;
+  void setSurfaceFile(const std::string &path);
+  // Writes the surface as it is now (needs `surface` on); done between two
+  // frames, the file written then in getLastSurface().
+  void saveSurface();
+  std::string getLastSurface() const;
 
 protected:
   void onEnable() override;

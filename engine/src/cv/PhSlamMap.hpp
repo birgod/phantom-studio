@@ -1,6 +1,8 @@
 #pragma once
 
+#include "core/PhMesh3d.hpp"
 #include "core/PhPointCloud.hpp"
+#include "core/PhTsdfVolume.hpp"
 #include "core/PhVoxelGrid.hpp"
 #include "cv/PhSlam.hpp"
 #include "math/PhMatrix.hpp"
@@ -23,6 +25,9 @@ struct PhSlamMapOptions {
   // each keyframe counts once in a voxel, so 2 drops what one glance alone
   // made up.
   uint32_t minPoints = 1;
+  // Also a surface (surface()): each keyframe's points along their rays into
+  // a TSDF of the map's voxels. Several times the work of the points alone.
+  bool surface = false;
 };
 
 // The map a SLAM builds, made by the engine from the provider's keyframes:
@@ -56,6 +61,10 @@ public:
   PhPointCloud points(PhVoxelPoint point = PhVoxelPoint::Centroid) const;
   // Where the keyframes were taken, oldest first.
   std::vector<PhVector3f> path() const;
+  // The map's surface, facing where the camera went; empty without
+  // options().surface. Made now from what is in the volume: a fraction of a
+  // second for a room.
+  PhMesh3d surface() const;
 
 private:
   struct Keyframe {
@@ -69,6 +78,7 @@ private:
   std::map<int64_t, Keyframe> _keyframes;
   PhSlamMapOptions _options;
   PhVoxelGrid _grid;
+  PhTsdfVolume _tsdf;
   uint64_t _version = 0;
 
   PhPointCloud pointsOf(const PhSlamFrame &frame) const;

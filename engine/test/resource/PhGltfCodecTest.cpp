@@ -1,8 +1,10 @@
 #include <codec/3d/Ph3dCodec.hpp>
+#include <codec/3d/PhGltfWriter.hpp>
 #include <codec/PhCodecs.hpp>
 #include <core/PhBase64.hpp>
 #include <core/PhColor.hpp>
 #include <core/PhImage.hpp>
+#include <core/PhTsdfVolume.hpp>
 #include <os/PhFilePath.hpp>
 
 #include <chrono>
@@ -373,4 +375,46 @@ TEST(PhGltfCodec, StripsAreUnrolledAndLinesStayLines) {
   EXPECT_EQ(line.topology, Ph3dDecodeTopology::Lines);
   EXPECT_EQ(line.indices.size(), 6u)
       << "four strip vertices are three segments";
+}
+
+// A mesh the engine made goes out as a GLB and comes back as it was: its
+// points, normals and colours, each triangle still facing out.
+TEST(PhGltfWriter, AMeshComesBackAsItWent) {
+  Fixture fixture;
+  std::vector<PhPointCloud::Point> points;
+  for (int i = -20; i <= 20; ++i)
+    for (int j = -20; j <= 20; ++j)
+      points.push_back(
+          {PhVector3f(i * 0.02f, j * 0.02f, 1.0f + 0.1f * i * 0.02f),
+           PhColor(0.2f, 0.6f, 0.9f), 0.0f});
+  PhPointCloud cloud;
+  cloud.setPoints(points);
+  PhTsdfVolume volume(0.03f);
+  volume.integrate(cloud, PhMatrix4f::Identity());
+  const PhMesh3d mesh = volume.mesh();
+  ASSERT_TRUE(mesh.isValid());
+
+  const std::string path = fixture.write("scan.glb", "");
+  std::string error;
+  ASSERT_TRUE(phWriteGlb(mesh, path, error)) << error;
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, result));
+  ASSERT_EQ(result.primitives.size(), 1u);
+  const Ph3dDecodeMesh &back = result.primitives[0].mesh;
+  ASSERT_EQ(back.vertices.size(), mesh.getVertexCount());
+  ASSERT_EQ(back.indices.size(), mesh.getIndexCount());
+
+  std::vector<PhMesh3d::Vertex> sent(mesh.getVertexCount());
+  std::memcpy(sent.data(), mesh.getVertexData().data(),
+              sent.size() * sizeof(PhMesh3d::Vertex));
+  std::vector<uint32_t> sentIndices(mesh.getIndexCount());
+  std::memcpy(sentIndices.data(), mesh.getIndexData().data(),
+              sentIndices.size() * sizeof(uint32_t));
+  for (size_t i = 0; i < sent.size(); ++i) {
+    EXPECT_TRUE(back.vertices[i].position.isApprox(sent[i].position, 1e-6f));
+    EXPECT_TRUE(back.vertices[i].normal.isApprox(sent[i].normal, 1e-6f));
+    EXPECT_NEAR(back.vertices[i].color.b, 0.9f, 0.01f);
+  }
+  // Wound as it was: (b - a) x (c - a) along the normals, towards the sensor.
+  EXPECT_EQ(back.indices, sentIndices);
 }

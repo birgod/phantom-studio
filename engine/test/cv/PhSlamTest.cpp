@@ -1,3 +1,5 @@
+#include <codec/3d/Ph3dCodec.hpp>
+#include <codec/PhCodecs.hpp>
 #include <core/PhFrameStamp.hpp>
 #include <cv/PhOccupancyGrid.hpp>
 #include <cv/PhSlam.hpp>
@@ -9,6 +11,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <numbers>
@@ -495,4 +499,93 @@ TEST(PhSlamResource, TheRoomAsWhereARobotCanGo) {
   EXPECT_TRUE(floorNear) << "the floor";
   EXPECT_NE(slam.getStatus().message.find("floor at"), std::string::npos);
   slam.disable();
+}
+
+// With a surface asked for: the room's walls, floor and ceiling as triangles
+// on them, facing in, where the camera stood.
+TEST(PhSlamResource, TheRoomAsASurface) {
+  PhTestProviders providers;
+  auto provider = std::make_shared<TruthSlamProvider>();
+  for (int i = 0; i < 12; ++i)
+    provider->path.push_back(poseAt(0.0f, 1.2f, 0.0f, i * 30.0f));
+  providers.add<PhSlamProvider>(provider);
+
+  auto camera = std::make_shared<FakeDepthCamera>();
+  PhSlamResource slam;
+  slam.setCamera(camera);
+  slam.setMaxDepth(10.0f);
+  slam.setStride(1);
+  slam.setSurface(true);
+  slam.setRoomPlanes(true);
+  slam.enable();
+  auto surface = slam.find<PhMeshSensor>("Surface");
+  ASSERT_TRUE(surface);
+  auto room = slam.find<PhMeshSensor>("Room");
+  ASSERT_TRUE(room);
+  auto pose = slam.find<PhPoseSensor>();
+  for (int i = 0; i < 12; ++i) {
+    PhDepthFrame frame;
+    frame.stamp.hostTimeNs = int64_t{i + 1} * 1'000'000;
+    frame.depth = depthFrom(provider->path[i]);
+    frame.intrinsics = intrinsics();
+    const uint64_t before = pose->frameCount();
+    camera->depth->publish(std::move(frame));
+    ASSERT_TRUE(waitFor([&] { return pose->frameCount() > before; }));
+  }
+  // Every keyframe in: the last ones go out after the last frame.
+  std::shared_ptr<const PhMeshFrame> latest;
+  ASSERT_TRUE(waitFor([&] {
+    latest = surface->latest();
+    return latest && latest->mesh && slam.getKeyframeCount() == 4 &&
+           latest->mesh->getVertexCount() > 500;
+  }));
+
+  // The room's planes: their corners on its walls, floor and ceiling.
+  std::shared_ptr<const PhMeshFrame> shape;
+  ASSERT_TRUE(waitFor([&] {
+    shape = room->latest();
+    return shape && shape->mesh && shape->mesh->getVertexCount() >= 12;
+  })) << (shape && shape->mesh ? shape->mesh->getVertexCount() : 0)
+      << " corners, map of "
+      << (slam.find<PhPointCloudSensor>("Map")->latest()
+              ? slam.find<PhPointCloudSensor>("Map")
+                    ->latest()
+                    ->points->getPointCount()
+              : 0);
+  std::vector<PhMesh3d::Vertex> corners(shape->mesh->getVertexCount());
+  std::memcpy(corners.data(), shape->mesh->getVertexData().data(),
+              corners.size() * sizeof(PhMesh3d::Vertex));
+  for (const PhMesh3d::Vertex &corner : corners)
+    EXPECT_LT(offTheRoom(corner.position), 0.05f)
+        << corner.position.transpose();
+
+  // Saved, it opens as a model with the same surface.
+  const std::filesystem::path file =
+      std::filesystem::temp_directory_path() /
+      ("ph-slam-surface-" +
+       std::to_string(::testing::UnitTest::GetInstance()->random_seed()) +
+       ".glb");
+  slam.setSurfaceFile(file.string());
+  slam.saveSurface();
+  ASSERT_TRUE(waitFor([&] { return !slam.getLastSurface().empty(); }));
+  slam.disable();
+  Ph3dDecodeResult model;
+  auto *codec = Ph3dCodecForExtension("glb");
+  ASSERT_TRUE(codec && codec->decode(file.string(), model));
+  std::filesystem::remove(file);
+  ASSERT_EQ(model.primitives.size(), 1u);
+  EXPECT_GT(model.primitives[0].mesh.vertices.size(), 500u);
+
+  const PhMesh3d &mesh = *latest->mesh;
+  std::vector<PhMesh3d::Vertex> vertices(mesh.getVertexCount());
+  std::memcpy(vertices.data(), mesh.getVertexData().data(),
+              vertices.size() * sizeof(PhMesh3d::Vertex));
+  int facingIn = 0;
+  for (const PhMesh3d::Vertex &vertex : vertices) {
+    EXPECT_LT(offTheRoom(vertex.position), 0.05f)
+        << vertex.position.transpose();
+    const PhVector3f in = PhVector3f(0.0f, 1.2f, 0.0f) - vertex.position;
+    facingIn += vertex.normal.dot(in) > 0.0f;
+  }
+  EXPECT_GT(facingIn, static_cast<int>(vertices.size() * 0.98));
 }

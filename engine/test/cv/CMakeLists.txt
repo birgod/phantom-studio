@@ -177,3 +177,12 @@ set_target_properties(PhSlamTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhSlamTest)
+
+add_executable(PhRoomPlanesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhRoomPlanesTest.cpp)
+target_link_libraries(PhRoomPlanesTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhRoomPlanesTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhRoomPlanesTest)

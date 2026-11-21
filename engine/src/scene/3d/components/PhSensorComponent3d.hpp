@@ -9,6 +9,7 @@
 #include <memory>
 #include <string>
 
+class PhMesh3dResource;
 class PhSensorSourceResource;
 
 // Places a device in a 3D scene and shows what it measures, and where its
@@ -27,6 +28,7 @@ class PhSensorSourceResource;
 //                 PointCloud returns, the point a Range beam hit
 //   camera model  the field of view, as a frustum (Camera, Depth; editor only)
 //   beam          a line along it (Range; editor only)
+//   surface       triangles, lit in their measured colours (a SLAM's Surface)
 //   Actuators     each one's travel, its command and what it measured
 //                 (PhActuatorGlyph; editor only)
 //
@@ -38,6 +40,8 @@ private:
 
   void renderActuators(const PhEditorDrawContext &context,
                        const PhMatrix4f &world);
+  void renderSurface(const PhRender3dContext &context,
+                     const PhMesh3dResource &mesh, const PhMatrix4f &model);
 
 public:
   PhSensorComponent3d();

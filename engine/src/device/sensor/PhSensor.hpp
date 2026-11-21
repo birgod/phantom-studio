@@ -17,6 +17,7 @@
 #include <vector>
 
 class PhImage;
+class PhMesh3d;
 class PhPointCloud;
 
 // What the engine knows about sensors: the common kinds and what one sample of
@@ -172,6 +173,14 @@ struct PhExpressionFrame {
   std::map<std::string, float> weights;
 };
 
+// A surface: a map's, a scanned thing's. Triangles in the sensor's own frame;
+// a new sample is the whole surface again.
+struct PhMeshFrame {
+  static constexpr const char *kKind = "Mesh";
+  PhSensorStamp stamp;
+  std::shared_ptr<const PhMesh3d> mesh;
+};
+
 // Where a tracked thing is, in the tracker's own space, in a scene's axes: x
 // right, y up, z forward, left handed, metres. At no rotation it looks down +z,
 // as a camera node does -- so a node under one standing for the tracker's
@@ -222,6 +231,7 @@ struct PhTimecodeFrame {
 //   phSensorPoints      points in the sensor's own frame (the 3D view)
 //   phSensorIntrinsics  the pinhole the sample was taken through (frustums)
 //   phSensorBeam        the length of a single beam along +z (range gizmos)
+//   phSensorMesh        a surface in the sensor's own frame (the 3D view)
 
 // How a view is drawn, where the kind leaves a choice. Ignored by views it
 // does not concern.
@@ -241,6 +251,10 @@ phSensorPicture(const PhCameraFrame &frame, const PhSensorViewParams &params);
 // The joints, as points in the sensor frame.
 PH_API std::shared_ptr<PhPointCloud>
 phSensorPoints(const PhSkeletonFrame &frame, const PhSensorViewParams &params);
+
+inline std::shared_ptr<const PhMesh3d> phSensorMesh(const PhMeshFrame &frame) {
+  return frame.mesh;
+}
 
 inline PhCameraIntrinsics phSensorIntrinsics(const PhCameraFrame &frame) {
   return frame.intrinsics;

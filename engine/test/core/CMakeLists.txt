@@ -238,3 +238,12 @@ set_target_properties(PhVoxelGridTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhVoxelGridTest)
+
+add_executable(PhTsdfVolumeTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTsdfVolumeTest.cpp)
+target_link_libraries(PhTsdfVolumeTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhTsdfVolumeTest PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhTsdfVolumeTest)

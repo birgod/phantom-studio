@@ -1881,6 +1881,7 @@ type Resource.SlamResource : ProcessorResource
   method getOdometrySensorListStr() -> string [reads]
   method reset() -> void
   method saveMap() -> void
+  method saveSurface() -> void
   property autoFloor: bool
   property camera: Ref<SensorSourceResource>
   property cameraOnRobot: Vector3f
@@ -1890,6 +1891,7 @@ type Resource.SlamResource : ProcessorResource
   property imuSensor: string
   property imuSource: Ref<SensorSourceResource>
   property keyframeCount: int [readonly] [transient]
+  property lastSurface: string [readonly] [transient]
   property localizeOnly: bool
   property mapFile: string
   property maxDepth: float
@@ -1901,7 +1903,10 @@ type Resource.SlamResource : ProcessorResource
   property odometrySource: Ref<SensorSourceResource>
   property options: Map<string, string>
   property resolution: float
+  property roomPlanes: bool
   property stride: int
+  property surface: bool
+  property surfaceFile: string
   property tracking: bool [readonly] [transient]
   property useImu: bool
 type Resource.SphereMesh3dResource : PrimitiveMesh3dResource

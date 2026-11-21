@@ -75,6 +75,8 @@ public:
     return std::nullopt;
   }
   virtual std::optional<float> latestBeam() const { return std::nullopt; }
+  virtual bool hasMesh() const { return false; }
+  virtual std::shared_ptr<const PhMesh3d> latestMesh() const { return nullptr; }
   // When the newest sample was taken, on PhFrameStamp::now()'s clock; 0 before
   // the first.
   virtual int64_t latestTimeNs() const { return 0; }
@@ -146,6 +148,8 @@ public:
       const Frame &f, const PhSensorViewParams &p) { phSensorPoints(f, p); };
   static constexpr bool kHasIntrinsics =
       requires(const Frame &f) { phSensorIntrinsics(f); };
+  static constexpr bool kHasMesh =
+      requires(const Frame &f) { phSensorMesh(f); };
   static constexpr bool kHasBeam =
       requires(const Frame &f) { phSensorBeam(f); };
 
@@ -179,6 +183,15 @@ public:
     return std::nullopt;
   }
 
+  bool hasMesh() const override { return kHasMesh; }
+  std::shared_ptr<const PhMesh3d> latestMesh() const override {
+    if constexpr (kHasMesh) {
+      if (FramePtr frame = latest())
+        return phSensorMesh(*frame);
+    }
+    return nullptr;
+  }
+
   std::optional<float> latestBeam() const override {
     if constexpr (kHasBeam) {
       if (FramePtr frame = latest())
@@ -203,6 +216,7 @@ using PhTagSensor = PhSensorOf<PhTagFrame>;
 using PhSkeletonSensor = PhSensorOf<PhSkeletonFrame>;
 using PhExpressionSensor = PhSensorOf<PhExpressionFrame>;
 using PhPoseSensor = PhSensorOf<PhPoseFrame>;
+using PhMeshSensor = PhSensorOf<PhMeshFrame>;
 using PhLensEncoderSensor = PhSensorOf<PhLensEncoderFrame>;
 using PhTimecodeSensor = PhSensorOf<PhTimecodeFrame>;
 
