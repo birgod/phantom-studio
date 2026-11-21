@@ -204,3 +204,12 @@ set_target_properties(PhMapChangesTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhMapChangesTest)
+
+add_executable(PhMonoDepthTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMonoDepthTest.cpp)
+target_link_libraries(PhMonoDepthTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhMonoDepthTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhMonoDepthTest)

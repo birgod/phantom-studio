@@ -1513,6 +1513,19 @@ type Resource.ModelResource : Resource
   property device: MlDevice
   property inputs: string [readonly]
   property outputs: string [readonly]
+type Resource.MonoDepthResource : ProcessorResource
+  constructor()
+  method getSensorListStr() -> string
+  property far: float
+  property fieldOfView: float [deg]
+  property inputSize: int
+  property model: Ref<ModelResource>
+  property near: float
+  property rate: float [readonly]
+  property sensor: string
+  property source: Ref<SensorSourceResource>
+  property trainedFieldOfView: float [deg]
+  property values: MonoDepthValues
 type Resource.MovieResource : MediaResource
   constructor()
   property duration: double [readonly]
@@ -3595,6 +3608,15 @@ type SceneGraph.EpipolarLinesNode : GraphNode
   constructor()
   property mostLines: int
   property side: EpipolarSide
+type SceneGraph.EstimateDepthNode : AsyncGraphNode
+  constructor()
+  property far: float
+  property fieldOfView: float [deg]
+  property inputSize: int
+  property model: Ref<ModelResource>
+  property near: float
+  property trainedFieldOfView: float [deg]
+  property values: MonoDepthValues
 type SceneGraph.FaceSensorNode : SensorNode
   constructor()
 type SceneGraph.FlipFlopNode : GraphNode
@@ -4556,6 +4578,7 @@ enum MattingValues: Auto=0 Unit=1 Centered=2 ImageNet=3
 enum MeshProjectionShading: Shaded=0 Depth=1 Normal=2
 enum MeshTopology: Triangles=0 Lines=1
 enum MlDevice: Auto=0 Cpu=1 Cuda=2 Metal=3 DirectML=4
+enum MonoDepthValues: Relative=0 Metres=1
 enum MouseButton: Left=0 Right=1 Middle=2 Back=3 Forward=4
 enum MsaaMode: Auto=0 Off=1 X2=2 X4=3 X8=4
 enum NodeFlag [flags]: EditorOnly=1 HiddenInHierarchy=2 NotSerializable=4 NotSelectable=8
@@ -4865,6 +4888,13 @@ node EpipolarLinesNode
   input matches: tensor
   output distance: number
   output image: image
+node EstimateDepthNode
+  input image: image
+  output depth: image
+  output done: exec
+  output error: string
+  output image: image
+  output milliseconds: number
 node FaceSensorNode
   output appeared: exec
   output count: number
