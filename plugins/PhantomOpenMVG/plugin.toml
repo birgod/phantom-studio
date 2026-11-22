@@ -1,0 +1,10 @@
+[plugin]
+id = "OpenMVG"
+name = "OpenMVG"
+version = "0.1.0"
+module = "OpenMVG"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "OpenMVG structure from motion for the Photo Reconstruction asset: where photos were taken, their lenses, and the points they share."
+category = "Data"
+default_enabled = false

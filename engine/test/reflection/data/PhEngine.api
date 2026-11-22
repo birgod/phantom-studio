@@ -1649,6 +1649,32 @@ type Resource.PbrMaterial3dResource : SurfaceMaterial3dResource
   property specularRoughness: float
   property specularWeight: float
   property uvScale: Vector2f
+type Resource.PhotoReconstructionResource : WorkflowResource
+  constructor()
+  method cancel() -> void
+  method exportForSplats() -> bool
+  method getMethodListStr() -> string [reads]
+  method getPlacedNames() -> List<string> [reads]
+  method getPose(arg0: string) -> Matrix4f [reads]
+  method reconstructAndWait() -> bool
+  method startReconstruct() -> void
+  property busy: bool [readonly] [transient]
+  property density: SfmDensity
+  property exportFolder: string
+  property fieldOfView: float [deg]
+  property lensModel: SfmLensModel
+  property matching: SfmMatching
+  property maxSize: int [px]
+  property meanError: float [readonly] [transient]
+  property method: string
+  property model: string
+  property neighbours: int
+  property oneLens: bool
+  property options: Map<string, string>
+  property photoCount: int [readonly] [transient]
+  property photos: string
+  property placedCount: int [readonly] [transient]
+  property pointCount: int [readonly] [transient]
 type Resource.PhysicsMaterialResource : Resource
   constructor()
   property contactDimensions: int
@@ -4656,6 +4682,9 @@ enum SerialStopBits: One=0 Two=1
 enum SettingsDomain: Runtime=0 Editor=1
 enum SettingsScope: Project=0 User=1
 enum Severity: Ok=0 Info=1 Warning=2 Error=3
+enum SfmDensity: Normal=0 High=1 Ultra=2
+enum SfmLensModel: Pinhole=0 Radial1=1 Radial3=2 Brown=3 Fisheye=4
+enum SfmMatching: Exhaustive=0 Sequential=1
 enum Shape2dType: Circle=0 Box=1 Capsule=2 Polygon=3
 enum SignalFilterType: LowPass=0 HighPass=1 BandPass=2 Notch=3
 enum SignalWaveform: Sine=0 Triangle=1 Sawtooth=2 Square=3
@@ -4689,6 +4718,7 @@ module CV
   function boxMethodNames() -> List<string>
   function faceMethodNames(stage: FaceStage) -> List<string>
   function flowMethodNames() -> List<string>
+  function sfmMethodNames() -> List<string>
   function slamMethodNames() -> List<string>
 module ML
   function backendNames() -> List<string>

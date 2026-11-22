@@ -1,0 +1,8 @@
+sources:
+  "2.1":
+    openmvg:
+      url: "https://github.com/openMVG/openMVG/archive/refs/tags/v2.1.tar.gz"
+      sha256: "5538c1c8453385e5595047198fc9d0e3d8cdaa85a53b3a27c70cb05ae3f5fc2c"
+    osi_clp:
+      url: "https://github.com/openMVG-thirdparty/osi_clp/archive/a25a980c1af50cbd8962fe9d21035afa03653270.tar.gz"
+      sha256: "1c2ebc4fb388c401b8d4079fb3d8e8eaf774b4deccf546155b9fef9f8e784e25"

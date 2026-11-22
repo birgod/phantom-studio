@@ -1,0 +1,141 @@
+import os
+import re
+
+from conan import ConanFile
+from conan.tools.build import check_min_cppstd
+from conan.tools.cmake import CMake, CMakeDeps, CMakeToolchain, cmake_layout
+from conan.tools.files import copy, get, load, replace_in_file, rmdir, save
+
+required_conan_version = ">=2.0"
+
+
+# OpenMVG's libraries, static, for PhantomOpenMVG's structure from motion.
+# conan-center's recipe stops at 2.0 and pins Eigen 3.4. Eigen is the
+# consumer's (one Eigen in a module) and Ceres is the plugin's recipe; the rest
+# is what OpenMVG carries (FLANN, LEMON, Osi/Clp, its image codecs), so nothing
+# is looked for on the machine. No programs, no OpenCV, no OpenMP, and none of
+# the flags OptimizeForArchitecture picks for the machine that builds it.
+
+class OpenMvgConan(ConanFile):
+    name = "openmvg"
+    description = "Open Multiple View Geometry: structure from motion from pictures."
+    license = "MPL-2.0"
+    url = "https://github.com/openMVG/openMVG"
+    homepage = "https://github.com/openMVG/openMVG"
+    topics = ("structure-from-motion", "sfm", "photogrammetry", "multi-view-geometry")
+    package_type = "static-library"
+    settings = "os", "arch", "compiler", "build_type"
+    options = {"fPIC": [True, False]}
+    default_options = {"fPIC": True}
+
+    def config_options(self):
+        if self.settings.os == "Windows":
+            del self.options.fPIC
+
+    def layout(self):
+        cmake_layout(self, src_folder="src")
+
+    def requirements(self):
+        self.requires("eigen/[>=3.4 <6]", transitive_headers=True)
+        self.requires("ceres-solver/2.2.0", transitive_headers=True, transitive_libs=True)
+        self.requires("cereal/1.3.2", transitive_headers=True)
+
+    def validate(self):
+        check_min_cppstd(self, "17")
+
+    def source(self):
+        data = self.conan_data["sources"][self.version]
+        get(self, **data["openmvg"], strip_root=True)
+        # A git submodule, not in GitHub's archive of the tag.
+        get(self, **data["osi_clp"], strip_root=True,
+            destination=os.path.join(self.source_folder, "src", "dependencies", "osi_clp"))
+        cmake = os.path.join(self.source_folder, "src", "CMakeLists.txt")
+        # -march=native by another name: a build for the machine it ran on.
+        replace_in_file(self, cmake, "OptimizeForArchitecture()", "")
+        # The standard is the profile's: OpenMVG pins C++11, and Eigen 5 needs 14.
+        replace_in_file(self, cmake, "set(CMAKE_CXX_STANDARD 11)", "")
+        # cereal is conan's, not the submodule this checks for.
+        replace_in_file(self, cmake,
+                        "if (NOT EXISTS ${PROJECT_SOURCE_DIR}/dependencies/cereal/include)",
+                        "if (FALSE)")
+        # CMakeDeps names Eigen's include folders this way, not the way
+        # Eigen's own config does.
+        replace_in_file(self, cmake, "set(EIGEN_INCLUDE_DIRS ${EIGEN3_INCLUDE_DIR})",
+                        "set(EIGEN_INCLUDE_DIRS ${Eigen3_INCLUDE_DIRS})")
+        # zlib's command line tool, with its main(), is in OpenMVG's zlib
+        # library: linked into a program, it is the program.
+        replace_in_file(self, os.path.join(self.source_folder, "src", "third_party",
+                                           "zlib", "CMakeLists.txt"),
+                        "minigzip.c", "")
+        # The image libraries OpenMVG carries, never the machine's.
+        for package in ("JPEG", "PNG", "TIFF"):
+            replace_in_file(self, cmake, f"find_package({package} QUIET)", "")
+
+    def generate(self):
+        tc = CMakeToolchain(self)
+        tc.cache_variables["OpenMVG_BUILD_SHARED"] = False
+        tc.cache_variables["OpenMVG_BUILD_TESTS"] = False
+        tc.cache_variables["OpenMVG_BUILD_DOC"] = False
+        tc.cache_variables["OpenMVG_BUILD_EXAMPLES"] = False
+        tc.cache_variables["OpenMVG_BUILD_OPENGL_EXAMPLES"] = False
+        tc.cache_variables["OpenMVG_BUILD_SOFTWARES"] = False
+        tc.cache_variables["OpenMVG_BUILD_GUI_SOFTWARES"] = False
+        tc.cache_variables["OpenMVG_BUILD_COVERAGE"] = False
+        tc.cache_variables["OpenMVG_USE_OPENMP"] = False
+        tc.cache_variables["OpenMVG_USE_OPENCV"] = False
+        tc.cache_variables["OpenMVG_USE_OCVSIFT"] = False
+        tc.cache_variables["OpenMVG_USE_LIGT"] = True
+        is_x86 = str(self.settings.arch) in ("x86", "x86_64")
+        tc.cache_variables["USE_SSE2"] = is_x86
+        tc.cache_variables["USE_AVX"] = False
+        tc.cache_variables["USE_AVX2"] = False
+        tc.cache_variables["CMAKE_DISABLE_FIND_PACKAGE_OpenMP"] = True
+        tc.cache_variables["CMAKE_DISABLE_FIND_PACKAGE_OpenCV"] = True
+        # The Osi/Clp it carries asks for a CMake older than 3.5, which CMake 4
+        # no longer pretends to be.
+        tc.cache_variables["CMAKE_POLICY_VERSION_MINIMUM"] = "3.5"
+        # Warnings stay warnings: GCC 16 finds plenty in code this old.
+        tc.cache_variables["CMAKE_COMPILE_WARNING_AS_ERROR"] = False
+        tc.generate()
+        deps = CMakeDeps(self)
+        deps.set_property("eigen", "cmake_config_version_compat", "AnyNewerVersion")
+        deps.generate()
+
+    def build(self):
+        cmake = CMake(self)
+        cmake.configure(build_script_folder=os.path.join(self.source_folder, "src"))
+        cmake.build()
+
+    def package(self):
+        copy(self, "LICENSE", src=self.source_folder,
+             dst=os.path.join(self.package_folder, "licenses"))
+        copy(self, "LICENSE*", src=os.path.join(self.source_folder, "src", "dependencies", "osi_clp"),
+             dst=os.path.join(self.package_folder, "licenses", "osi_clp"))
+        cmake = CMake(self)
+        cmake.install()
+        rmdir(self, os.path.join(self.package_folder, "lib", "pkgconfig"))
+        # The export names where things were on the machine that built it:
+        # this package's own folder, the Eigen it was built with (the
+        # consumer brings its own), and the C library's maths by full path.
+        targets = os.path.join(self.package_folder, "lib", "openMVG", "cmake",
+                               "OpenMVGTargets.cmake")
+        replace_in_file(self, targets, self.package_folder.replace("\\", "/"),
+                        "${_IMPORT_PREFIX}", strict=False)
+        text = load(self, targets)
+        text = re.sub(r';[^;"]*/eigen3(?=[;"])', "", text)
+        save(self, targets, text)
+        replace_in_file(self, targets, "/usr/lib/libm.so", "m", strict=False)
+        replace_in_file(self, targets, "/usr/lib64/libm.so", "m", strict=False)
+
+    def package_info(self):
+        # OpenMVG's own export defines the libraries and the order they link
+        # in (OpenMVG::openMVG_sfm ...); the config CMakeDeps writes includes
+        # it. The consumer finds Ceres, cereal and Threads first: the export
+        # names their targets.
+        self.cpp_info.set_property("cmake_file_name", "OpenMVG")
+        self.cpp_info.set_property("cmake_target_name", "OpenMVG::OpenMVG")
+        self.cpp_info.set_property(
+            "cmake_build_modules",
+            [os.path.join("lib", "openMVG", "cmake", "OpenMVGTargets.cmake")])
+        self.cpp_info.libs = []
+        self.cpp_info.includedirs = ["include", os.path.join("include", "openMVG")]

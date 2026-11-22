@@ -77,6 +77,8 @@
 !PhantomOpenCV/**
 !PhantomOpenXR/
 !PhantomOpenXR/**
+!PhantomOpenMVG/
+!PhantomOpenMVG/**
 !PhantomOrbbec/
 !PhantomOrbbec/**
 !PhantomOuster/
