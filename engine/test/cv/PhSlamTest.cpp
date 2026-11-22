@@ -2,6 +2,7 @@
 #include <codec/PhCodecs.hpp>
 #include <core/PhFrameStamp.hpp>
 #include <cv/PhOccupancyGrid.hpp>
+#include <cv/PhPointCloudSurface.hpp>
 #include <cv/PhSegmentation.hpp>
 #include <cv/PhSlam.hpp>
 #include <cv/PhSlamMap.hpp>
@@ -20,6 +21,7 @@
 #include <format>
 #include <functional>
 #include <map>
+#include <mutex>
 #include <numbers>
 #include <thread>
 
@@ -593,6 +595,116 @@ TEST(PhSlamResource, TheRoomAsASurface) {
     facingIn += vertex.normal.dot(in) > 0.0f;
   }
   EXPECT_GT(facingIn, static_cast<int>(vertices.size() * 0.98));
+}
+
+namespace {
+
+// A surface as told: a triangle through the first three points. Says what it
+// was asked.
+class TriangleSurface final : public PhSurfaceProvider {
+public:
+  std::mutex mutex;
+  PhSurfaceSettings asked;
+  uint32_t pointsAsked = 0;
+  int builds = 0;
+
+  std::string name() const override { return "Triangle Surface"; }
+  std::vector<PhSurfaceMethod> methods() const override {
+    return {{"Triangle", "The first three points."}};
+  }
+  bool build(const PhPointCloud &points, const PhSurfaceSettings &settings,
+             std::stop_token, PhMesh3d &out, std::string &) override {
+    {
+      std::lock_guard lock(mutex);
+      asked = settings;
+      pointsAsked = points.getPointCount();
+      ++builds;
+    }
+    std::vector<PhMesh3d::Vertex> vertices(3);
+    for (uint32_t i = 0; i < 3; ++i) {
+      points.readPosition(i, vertices[i].position);
+      vertices[i].normal = PhVector3f(0.0f, 1.0f, 0.0f);
+      vertices[i].color = PhColor::White;
+    }
+    const uint32_t indices[3] = {0, 1, 2};
+    PhByteArray vertexData(sizeof(PhMesh3d::Vertex) * 3);
+    std::memcpy(vertexData.data(), vertices.data(), vertexData.size());
+    PhByteArray indexData(sizeof(indices));
+    std::memcpy(indexData.data(), indices, sizeof(indices));
+    out.setVertexData(std::move(vertexData), 3);
+    out.setIndexData(std::move(indexData), 3);
+    out.addSubMesh({0, 3, 0, 0});
+    return true;
+  }
+};
+
+} // namespace
+
+// Made by a provider (Poisson, with Open3D): from the map's points, turned
+// towards where the camera went, coarse enough for the map's voxels; shown
+// as the Surface and saved by Save Surface like the map's own.
+TEST(PhSlamResource, AProvidersSurfaceFromTheMapsPoints) {
+  PhTestProviders providers;
+  auto provider = std::make_shared<TruthSlamProvider>();
+  for (int i = 0; i < 12; ++i)
+    provider->path.push_back(poseAt(0.0f, 1.2f, 0.0f, i * 30.0f));
+  providers.add<PhSlamProvider>(provider);
+  auto triangle = std::make_shared<TriangleSurface>();
+  providers.add<PhSurfaceProvider>(triangle);
+
+  auto camera = std::make_shared<FakeDepthCamera>();
+  PhSlamResource slam;
+  slam.setCamera(camera);
+  slam.setMaxDepth(10.0f);
+  slam.setSurface(true);
+  slam.setSurfaceMethod("Triangle");
+  EXPECT_EQ(slam.getSurfaceMethodListStr(), "Triangle");
+  slam.enable();
+  auto surface = slam.find<PhMeshSensor>("Surface");
+  auto pose = slam.find<PhPoseSensor>();
+  for (int i = 0; i < 12; ++i) {
+    PhDepthFrame frame;
+    frame.stamp.hostTimeNs = int64_t{i + 1} * 1'000'000;
+    frame.depth = depthFrom(provider->path[i]);
+    frame.intrinsics = intrinsics();
+    const uint64_t before = pose->frameCount();
+    camera->depth->publish(std::move(frame));
+    ASSERT_TRUE(waitFor([&] { return pose->frameCount() > before; }));
+  }
+  std::shared_ptr<const PhMeshFrame> latest;
+  ASSERT_TRUE(waitFor([&] {
+    latest = surface->latest();
+    return latest && latest->mesh && latest->mesh->getVertexCount() == 3;
+  }));
+  {
+    std::lock_guard lock(triangle->mutex);
+    // The first is made from the first keyframes' map; another follows
+    // five seconds on.
+    EXPECT_GT(triangle->pointsAsked, 100u);
+    // A viewpoint per keyframe there was when it was made.
+    EXPECT_GE(triangle->asked.viewpoints.size(), 1u);
+    EXPECT_LE(triangle->asked.viewpoints.size(), 4u);
+    // Cells about the voxels across the map: 4 m or less at 5 cm.
+    EXPECT_GE(triangle->asked.depth, 6);
+    EXPECT_LE(triangle->asked.depth, 7);
+    EXPECT_FLOAT_EQ(triangle->asked.trim, 0.1f);
+  }
+
+  const std::filesystem::path file =
+      std::filesystem::temp_directory_path() /
+      ("ph-slam-provided-" +
+       std::to_string(::testing::UnitTest::GetInstance()->random_seed()) +
+       ".glb");
+  slam.setSurfaceFile(file.string());
+  slam.saveSurface();
+  ASSERT_TRUE(waitFor([&] { return !slam.getLastSurface().empty(); }));
+  slam.disable();
+  Ph3dDecodeResult model;
+  auto *codec = Ph3dCodecForExtension("glb");
+  ASSERT_TRUE(codec && codec->decode(file.string(), model));
+  std::filesystem::remove(file);
+  ASSERT_EQ(model.primitives.size(), 1u);
+  EXPECT_EQ(model.primitives[0].mesh.vertices.size(), 3u);
 }
 
 // ── What is in the map ───────────────────────────────────────────────────

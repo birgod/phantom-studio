@@ -1,3 +1,4 @@
+#include <codec/3d/PhGltfWriter.hpp>
 #include <codec/PhCodecs.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhMesh3d.hpp>
@@ -824,4 +825,62 @@ TEST(PhOpen3DRegistration, FollowsARecordedWalk) {
         std::chrono::duration<double>(std::chrono::steady_clock::now() - began)
             .count());
   }
+}
+
+// PHANTOM_SURFACE="<a SLAM's map .ply>,<its looks folder>,<out .glb>"
+// (PhantomRTABMapTest's PHANTOM_SLAM_SAVE and PHANTOM_SLAM_LOOKS) makes the
+// map's surface as a SLAM asset with surfaceMethod "Open3D Poisson" does --
+// the looks' places as viewpoints -- and says how long it took.
+TEST(PhOpen3DSurface, MakesARecordedMapsSurface) {
+  const char *given = std::getenv("PHANTOM_SURFACE");
+  if (!given)
+    GTEST_SKIP() << "PHANTOM_SURFACE is not set";
+  std::vector<std::string> parts;
+  for (std::string rest(given);;) {
+    const size_t comma = rest.find(',');
+    parts.push_back(rest.substr(0, comma));
+    if (comma == std::string::npos)
+      break;
+    rest = rest.substr(comma + 1);
+  }
+  ASSERT_EQ(parts.size(), 3u);
+  PhPointCloud map;
+  std::string error;
+  ASSERT_TRUE(PhReadPointCloud(parts[0], map, &error)) << error;
+  PhSurfaceSettings settings;
+  settings.method = "Open3D Poisson";
+  {
+    FILE *index = std::fopen(
+        (std::filesystem::path(parts[1]) / "looks.txt").string().c_str(), "r");
+    ASSERT_TRUE(index);
+    float v[23];
+    size_t n;
+    while (std::fscanf(index, "%zu", &n) == 1) {
+      for (float &f : v)
+        if (std::fscanf(index, "%f", &f) != 1)
+          break;
+      // w h fx fy cx cy, then the pose row by row: x, y, z in 9, 13, 17.
+      settings.viewpoints.emplace_back(v[9], v[13], v[17]);
+    }
+    std::fclose(index);
+  }
+  const PhAABB box = map.getBounds();
+  const float across = (box.max - box.min).maxCoeff();
+  settings.depth = std::clamp(
+      static_cast<int>(std::ceil(std::log2(std::max(across, 0.1f) / 0.05f))), 6,
+      10);
+  settings.trim = 0.1f;
+  PhMesh3d mesh;
+  const auto began = std::chrono::steady_clock::now();
+  ASSERT_TRUE(PhOpen3DSurfaceProvider().build(map, settings, {}, mesh, error))
+      << error;
+  std::printf("%u points, %zu viewpoints, %.1f m across, depth %d: %u "
+              "vertices, %u triangles in %.0f ms\n",
+              map.getPointCount(), settings.viewpoints.size(), across,
+              settings.depth, mesh.getVertexCount(), mesh.getIndexCount() / 3,
+              std::chrono::duration<double, std::milli>(
+                  std::chrono::steady_clock::now() - began)
+                  .count());
+  std::string written;
+  EXPECT_TRUE(phWriteGlb(mesh, parts[2], written)) << written;
 }

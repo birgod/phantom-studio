@@ -7,6 +7,7 @@
 #include "core/PhString.hpp"
 #include "cv/PhClassNames.hpp"
 #include "cv/PhOccupancyGrid.hpp"
+#include "cv/PhPointCloudSurface.hpp"
 #include "cv/PhRoomPlanes.hpp"
 #include "cv/PhSegmentation.hpp"
 #include "cv/PhSlam.hpp"
@@ -37,6 +38,10 @@ namespace {
 
 // How often the map goes out at most: it is the whole map each time.
 constexpr int64_t kMapEveryNs = 500'000'000;
+// A provider's surface (Poisson) takes seconds for a room (5 s for a map of
+// 120 000 points): made again no sooner than this after the last was done,
+// from the map as it was then, so it does not take a core for good.
+constexpr int64_t kProvidedSurfaceEveryNs = 5'000'000'000;
 // And the room's planes, a search through every point of it.
 constexpr int64_t kRoomEveryNs = 3'000'000'000;
 
@@ -126,6 +131,8 @@ struct PhSlamResource::Impl {
   std::atomic<bool> surfaceAsked{false};
   std::string surfaceFile;
   std::string lastSurface;
+  // Empty: the map's own (TSDF, Surface Nets). Else a surface provider's way.
+  std::string surfaceMethod;
   std::atomic<int> keyframes{0};
   std::atomic<bool> tracking{false};
 
@@ -150,9 +157,15 @@ struct PhSlamResource::Impl {
 
   // Said in the log and in getLastSurface(): the status line is the
   // tracking's, rewritten every frame.
-  void writeSurface(const PhSlamMap &built) {
-    if (!built.options().surface) {
+  // `provided`: a provider's surface, the last made; null for the map's own.
+  void writeSurface(const PhSlamMap &built, bool fromProvider,
+                    const std::shared_ptr<const PhMesh3d> &provided) {
+    if (!fromProvider && !built.options().surface) {
       PH_LOG_WARN("{}: turn on Surface to save one.", owner->getName());
+      return;
+    }
+    if (fromProvider && !provided) {
+      PH_LOG_WARN("{}: the surface is still being made.", owner->getName());
       return;
     }
     std::string path;
@@ -173,7 +186,7 @@ struct PhSlamResource::Impl {
     std::filesystem::create_directories(PhFilePath::resolve(path).parent_path(),
                                         ec);
     std::string error;
-    if (!phWriteGlb(built.surface(), path, error)) {
+    if (!phWriteGlb(fromProvider ? *provided : built.surface(), path, error)) {
       PH_LOG_ERROR("{}: {}", owner->getName(), error);
       return;
     }
@@ -196,6 +209,22 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
   uint64_t roomSent = 0;
   std::optional<float> floorSeen;
   std::shared_ptr<PhImuSensor> imuFrom;
+
+  // A provider's surface, made on a thread of its own from a copy of the map.
+  struct Skin {
+    std::mutex mutex;
+    bool done = false;
+    std::shared_ptr<const PhMesh3d> mesh;
+    std::string error;
+  };
+  std::shared_ptr<Skin> skin;
+  std::jthread skinning;
+  std::shared_ptr<const PhMesh3d> provided;
+  uint64_t skinnedVersion = 0;
+  int64_t lastSkinNs = 0;
+  std::string skinProblem;
+  bool fromProvider = false;
+  std::string surfaceWay, skinnedWay;
 
   // Keyframes' pictures to the segmenter's thread, their segmentations back.
   struct Picture {
@@ -329,6 +358,74 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
       surface->publish(std::move(skin));
     }
   };
+  // A provider's surface: published when one is made, and another started
+  // when the map has changed since and the last began long enough ago.
+  const auto sendProvidedSurface = [&](const PhSensorStamp &stamp) {
+    if (skin) {
+      std::lock_guard lock(skin->mutex);
+      if (skin->done) {
+        skinning = {};
+        lastSkinNs = PhFrameStamp::now();
+        if (skin->mesh) {
+          provided = skin->mesh;
+          PhMeshFrame shown;
+          shown.stamp = stamp;
+          shown.mesh = provided;
+          surface->publish(std::move(shown));
+        }
+        // Said once: the status line is the tracking's.
+        if (skin->error != skinProblem && !skin->error.empty())
+          PH_LOG_WARN("{}: {}", owner->getName(), skin->error);
+        skinProblem = skin->error;
+        skin.reset();
+      }
+    }
+    // Another way is another surface.
+    if (surfaceWay != skinnedWay) {
+      skinnedWay = surfaceWay;
+      skinnedVersion = 0;
+      lastSkinNs = 0;
+      provided.reset();
+    }
+    const int64_t now = PhFrameStamp::now();
+    if (!fromProvider || skin || built.keyframeCount() == 0 ||
+        built.version() == skinnedVersion ||
+        now - lastSkinNs < kProvidedSurfaceEveryNs)
+      return;
+    skinnedVersion = built.version();
+    lastSkinNs = now;
+    auto points = std::make_shared<PhPointCloud>(built.points());
+    PhSurfaceSettings asked;
+    asked.method = surfaceWay;
+    // Cells about the map's voxels across it: finer invents detail the
+    // points do not have, and costs eight times a level.
+    const PhAABB box = points->getBounds();
+    const float across = (box.max - box.min).maxCoeff();
+    asked.depth = std::clamp(
+        static_cast<int>(
+            std::ceil(std::log2(std::max(across, 0.1f) /
+                                std::max(built.options().resolution, 0.005f)))),
+        6, 10);
+    // A room's map is open where nothing was seen (a doorway, the far side
+    // of a sofa); Poisson closes it, and a tenth of what it made there goes.
+    asked.trim = 0.1f;
+    // Each point is turned towards where the camera went.
+    asked.viewpoints = built.path();
+    skin = std::make_shared<Skin>();
+    skinning = std::jthread([skin = skin, points, asked](std::stop_token halt) {
+      PhThread::setCurrentThreadName("SLAM Surface");
+      PhThread::setCurrentThreadPriority(PhThread::Priority::Low);
+      PhMesh3d mesh;
+      std::string error;
+      const bool ok = phBuildSurface(*points, asked, halt, mesh, error);
+      std::lock_guard lock(skin->mutex);
+      if (ok)
+        skin->mesh = std::make_shared<const PhMesh3d>(std::move(mesh));
+      skin->error = std::move(error);
+      skin->done = true;
+    });
+  };
+
   // The room's planes, on a slower clock of their own: the map's last change
   // may have gone out before they were due.
   const auto sendRoom = [&](const PhSensorStamp &stamp) {
@@ -366,6 +463,11 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
     path->publish({});
     occupancy->publish({});
     surface->publish({});
+    skinning = {};
+    skin.reset();
+    provided.reset();
+    skinnedVersion = 0;
+    lastSkinNs = 0;
     room->publish({});
     classPoints->publish({});
     objects->publish({});
@@ -404,6 +506,12 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
       mount = cameraMount();
       settings = this->settings;
       options = mapOptions;
+      // A provider's surface is made from the points: the map's own distance
+      // field is not needed.
+      surfaceWay = surfaceMethod;
+      fromProvider = options.surface && !surfaceWay.empty();
+      if (fromProvider)
+        options.surface = false;
       std::lock_guard labelLock(labelMutex);
       labelModel = classModel.shared();
       keepClasses = classList(classes);
@@ -463,7 +571,7 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
         owner->status().report(PhDiagnostic::error(error));
     }
     if (surfaceAsked.exchange(false))
-      writeSurface(built);
+      writeSurface(built, fromProvider, provided);
 
     const uint64_t count = depth->frameCount();
     const auto sample = depth->latest();
@@ -472,6 +580,7 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
       // keyframes come after the frame that made them.
       if (sample) {
         sendMap(sample->stamp);
+        sendProvidedSurface(sample->stamp);
         sendRoom(sample->stamp);
       }
       owner->waitWorker(stop, std::chrono::milliseconds(2));
@@ -565,6 +674,7 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
     pose->publish(where);
 
     sendMap(sample->stamp);
+    sendProvidedSurface(sample->stamp);
     sendRoom(sample->stamp);
 
     owner->setStreaming(true);
@@ -692,6 +802,7 @@ PH_SLAM_TEXT(getOdometrySensor, setOdometrySensor, odometrySensor,
 PH_SLAM_TEXT(getMethod, setMethod, settings.method, "method")
 PH_SLAM_TEXT(getMapFile, setMapFile, settings.mapFile, "mapFile")
 PH_SLAM_TEXT(getClasses, setClasses, classes, "classes")
+PH_SLAM_TEXT(getSurfaceMethod, setSurfaceMethod, surfaceMethod, "surfaceMethod")
 #undef PH_SLAM_TEXT
 
 std::map<std::string, std::string> PhSlamResource::getOptions() const {
@@ -742,6 +853,10 @@ std::string PhSlamResource::getOdometrySensorListStr() const {
 
 std::string PhSlamResource::getMethodListStr() const {
   return joined(phSlamMethodNames());
+}
+
+std::string PhSlamResource::getSurfaceMethodListStr() const {
+  return joined(phSurfaceMethodNames());
 }
 
 int PhSlamResource::getKeyframeCount() const { return _impl->keyframes; }
@@ -894,9 +1009,26 @@ PH_REGISTRATION {
             "Every how many depth pixels, each way, go into the map.")
       .PH_SLAM_PROPERTY("surface", getSurface, setSurface)
       .meta(PhMeta::Description,
-            "Also the map's surface as triangles (the Surface sensor): the "
-            "keyframes' depth averaged into a distance field, its zero "
-            "crossing meshed. Several times the work of the points alone.")
+            "Also the map's surface as triangles (the Surface sensor), made "
+            "as surfaceMethod says. Its own way (the keyframes' depth "
+            "averaged into a distance field, its zero crossing meshed) is "
+            "several times the work of the points alone.")
+      .property(
+          "surfaceMethod",
+          [](const PhSlamResource &r) { return r.getSurfaceMethod(); },
+          [](PhSlamResource &r, const std::string &v) {
+            r.setSurfaceMethod(v);
+          })
+      .meta(PhMeta::ProviderKind, "surface")
+      .meta("options_method", "getSurfaceMethodListStr")
+      .meta(PhMeta::Description,
+            "How the surface is made. Empty: the map's own -- a distance "
+            "field meshed, quick, kept up as the map grows, open where "
+            "nothing was seen. A plugin's (Open3D Poisson): closed and "
+            "smooth, made from the map's points every few seconds.")
+      .method("getSurfaceMethodListStr",
+              &PhSlamResource::getSurfaceMethodListStr)
+      .meta(PhMeta::ReadOnly, true)
       .PH_SLAM_PROPERTY("roomPlanes", getRoomPlanes, setRoomPlanes)
       .meta(PhMeta::Description,
             "Also the room's flat parts as a simple model (the Room sensor): "

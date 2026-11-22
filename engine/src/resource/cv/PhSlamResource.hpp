@@ -97,6 +97,12 @@ public:
   // Also a surface: the "Surface" sensor (PhSlamMap::surface).
   bool getSurface() const;
   void setSurface(bool on);
+  // How: empty is the map's own (a distance field, Surface Nets: quick, kept
+  // up as the map grows); a surface provider's way (PhPointCloudSurface.hpp,
+  // "Open3D Poisson": closed and smooth, made again every few seconds).
+  const std::string &getSurfaceMethod() const;
+  void setSurfaceMethod(const std::string &name);
+  std::string getSurfaceMethodListStr() const;
   // Also the room's flat parts: the "Room" sensor (phFindRoomPlanes).
   bool getRoomPlanes() const;
   void setRoomPlanes(bool on);
