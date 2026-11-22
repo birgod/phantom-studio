@@ -286,7 +286,9 @@ TEST(PhantomRTABMap, SaysItNeedsColour) {
 // to hold another walk up to: PHANTOM_SLAM_AGAINST=<that .ply> with
 // PHANTOM_SLAM_MOVE="<16 numbers, row by row>" (this walk's map -> that one,
 // as PhantomOpen3DTest's PHANTOM_ALIGN finds it) holds every tenth frame up
-// to it instead.
+// to it instead. PHANTOM_SLAM_LOOKS=<folder> writes those held frames there
+// (depth at half size, the lens, the pose: looks.txt and depth_<n>.bin) for
+// PhantomOpen3DTest's PHANTOM_FOLLOW.
 
 namespace {
 
@@ -438,7 +440,8 @@ TEST(PhantomRTABMapTake, RunsOverARecordedWalk) {
   };
   std::vector<Held> held;
   const bool changes = std::getenv("PHANTOM_SLAM_CHANGES") != nullptr ||
-                       std::getenv("PHANTOM_SLAM_AGAINST") != nullptr;
+                       std::getenv("PHANTOM_SLAM_AGAINST") != nullptr ||
+                       std::getenv("PHANTOM_SLAM_LOOKS") != nullptr;
   std::vector<std::pair<double, double>> lostSpans;
   ASSERT_TRUE(reader.read(0, [&](size_t which, int64_t hostNs, uint64_t,
                                  std::span<const std::byte> data) {
@@ -623,6 +626,35 @@ TEST(PhantomRTABMapTake, RunsOverARecordedWalk) {
     EXPECT_TRUE(PhWritePointCloud(save, cloud, &error)) << error;
     std::printf("saved %zu points to %s\n", points.size(), save);
   }
+  if (const char *looks = std::getenv("PHANTOM_SLAM_LOOKS")) {
+    const std::filesystem::path folder(looks);
+    std::filesystem::create_directories(folder);
+    FILE *index = std::fopen((folder / "looks.txt").string().c_str(), "w");
+    ASSERT_TRUE(index);
+    for (size_t n = 0; n < held.size(); ++n) {
+      const PhImage &depth = *held[n].depth;
+      const int w = depth.width() / 2, h = depth.height() / 2;
+      std::vector<float> half(static_cast<size_t>(w) * h);
+      const auto *full = reinterpret_cast<const float *>(depth.data());
+      for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+          half[static_cast<size_t>(y) * w + x] =
+              full[static_cast<size_t>(2 * y) * depth.width() + 2 * x];
+      FILE *out = std::fopen(
+          (folder / std::format("depth_{}.bin", n)).string().c_str(), "wb");
+      std::fwrite(half.data(), sizeof(float), half.size(), out);
+      std::fclose(out);
+      const PhCameraIntrinsics lens = held[n].intrinsics.resized(
+          held[n].intrinsics.width / 2, held[n].intrinsics.height / 2);
+      std::fprintf(index, "%zu %d %d %.6f %.6f %.6f %.6f", n, w, h, lens.fx,
+                   lens.fy, lens.cx, lens.cy);
+      for (int i = 0; i < 16; ++i)
+        std::fprintf(index, " %.6f", held[n].pose(i / 4, i % 4));
+      std::fprintf(index, "\n");
+    }
+    std::fclose(index);
+    std::printf("wrote %zu looks to %s\n", held.size(), looks);
+  }
   if (changes) {
     PhMapChangeDetector detector;
     detector.options.voxelSize = map.options().resolution;
@@ -644,8 +676,9 @@ TEST(PhantomRTABMapTake, RunsOverARecordedWalk) {
       }
     } else {
       // PHANTOM_SLAM_CHANGES=<n>: the map's voxels n keyframes saw.
-      const auto seenBy = static_cast<uint32_t>(
-          std::max(1, std::atoi(std::getenv("PHANTOM_SLAM_CHANGES"))));
+      const char *seen = std::getenv("PHANTOM_SLAM_CHANGES");
+      const auto seenBy =
+          static_cast<uint32_t>(std::max(1, seen ? std::atoi(seen) : 1));
       for (const auto &voxel : map.grid().voxels(seenBy))
         reference.push_back(voxel.centroid);
     }

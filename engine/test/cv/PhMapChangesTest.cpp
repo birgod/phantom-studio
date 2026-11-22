@@ -3,6 +3,7 @@
 #include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhPointCloud.hpp"
+#include "cv/PhMapAlignment.hpp"
 #include "cv/PhPointCloudRegistration.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "device/range/PhRange.hpp"
@@ -569,4 +570,122 @@ TEST(PhChangeDetectorResource, AMissingReferenceFileIsAnError) {
   })) << changes.getStatus().message;
   EXPECT_EQ(changes.getReferencePoints(), 0);
   changes.disable();
+}
+
+// ── Keeping a bent map aligned ───────────────────────────────────────────
+
+namespace {
+
+// Answers as told: a search from nothing gives `found` (or, at the coarser
+// voxel, `coarse`); one drawn along from a start gives the start moved by
+// `drift`, or nothing when `followFails`.
+class Scripted final : public PhRegistrationProvider {
+public:
+  PhMatrix4f found = PhMatrix4f::Identity();
+  std::optional<PhMatrix4f> coarse;
+  PhMatrix4f drift = PhMatrix4f::Identity();
+  bool followFails = false;
+  float fitness = 0.8f;
+  std::vector<PhRegistrationSettings> asked;
+  std::vector<uint32_t> sourcePoints;
+
+  std::string name() const override { return "Scripted"; }
+  std::vector<PhRegistrationMethod> methods() const override {
+    return {{"Scripted", "As told."}};
+  }
+  bool align(const PhPointCloud &source, const PhPointCloud &,
+             const PhRegistrationSettings &settings, std::stop_token,
+             PhRegistration &out, std::string &) override {
+    asked.push_back(settings);
+    sourcePoints.push_back(source.getPointCount());
+    out.fitness = fitness;
+    if (settings.start) {
+      out.found = !followFails;
+      out.transform = PhMatrix4f(
+          Eigen::Matrix4f(drift.toEigen() * settings.start->toEigen()));
+      return true;
+    }
+    out.found = true;
+    out.transform = coarse && settings.voxel > 0.2f ? *coarse : found;
+    return true;
+  }
+};
+
+// A floor of points, 10 m by 10 m, one every 10 cm.
+std::vector<PhVector3f> floorPoints() {
+  std::vector<PhVector3f> points;
+  for (float x = -5.0f; x < 5.0f; x += 0.1f)
+    for (float z = -5.0f; z < 5.0f; z += 0.1f)
+      points.emplace_back(x, 0.0f, z);
+  return points;
+}
+
+} // namespace
+
+TEST(PhMapAligner, FindsWhenBothScalesAgreeThenFollowsAroundTheCamera) {
+  PhTestProviders providers;
+  auto scripted = std::make_shared<Scripted>();
+  providers.add<PhRegistrationProvider>(scripted);
+  const PhMatrix4f there = poseAt(1.0f, 0.0f, 2.0f, 30.0f);
+  scripted->found = there;
+  scripted->coarse = poseAt(-2.0f, 0.0f, 0.0f, 120.0f); // a symmetry
+  PhMapAligner aligner;
+  aligner.options.radius = 2.0f;
+  aligner.setReference(floorPoints());
+  std::string error;
+  const PhVector3f camera(1.0f, 1.0f, 1.0f);
+
+  // The scales disagree: not found.
+  ASSERT_TRUE(aligner.step(floorPoints(), camera, {}, error)) << error;
+  EXPECT_FALSE(aligner.alignment());
+  ASSERT_EQ(scripted->asked.size(), 2u);
+  EXPECT_FLOAT_EQ(scripted->asked[0].voxel, 0.15f);
+  EXPECT_FLOAT_EQ(scripted->asked[1].voxel, 0.25f);
+  EXPECT_TRUE(scripted->asked[0].upright);
+  // Only today's map around the camera, against the whole saved one.
+  EXPECT_LT(scripted->sourcePoints[0], 1300u);
+  EXPECT_GT(scripted->sourcePoints[0], 1200u); // pi 2^2 m^2 at 100 a m^2
+
+  // They agree: found.
+  scripted->coarse.reset();
+  ASSERT_TRUE(aligner.step(floorPoints(), camera, {}, error));
+  ASSERT_TRUE(aligner.alignment());
+  EXPECT_TRUE(
+      aligner.alignment()->transform.toEigen().isApprox(there.toEigen()));
+  EXPECT_FALSE(aligner.searching());
+
+  // Then drawn along from where it was, a little each time.
+  scripted->drift = poseAt(0.02f, 0.0f, 0.0f, 0.5f);
+  scripted->asked.clear();
+  ASSERT_TRUE(aligner.step(floorPoints(), camera, {}, error));
+  ASSERT_EQ(scripted->asked.size(), 1u);
+  ASSERT_TRUE(scripted->asked[0].start);
+  EXPECT_TRUE(scripted->asked[0].start->toEigen().isApprox(there.toEigen()));
+  EXPECT_FLOAT_EQ(scripted->asked[0].voxel, 0.15f);
+  EXPECT_TRUE(aligner.alignment()->transform.toEigen().isApprox(
+      scripted->drift.toEigen() * there.toEigen()));
+  EXPECT_EQ(aligner.follows(), 1);
+
+  // Following fails over and over (somewhere the saved map never was): kept
+  // as it was, then searched for again.
+  scripted->followFails = true;
+  for (int i = 0; i < PhMapAligner::kLostAfter; ++i) {
+    EXPECT_FALSE(aligner.searching());
+    ASSERT_TRUE(aligner.step(floorPoints(), camera, {}, error));
+  }
+  EXPECT_TRUE(aligner.searching());
+  EXPECT_TRUE(aligner.alignment());
+  // Found somewhere else, no surer: not believed.
+  const PhMatrix4f elsewhere = poseAt(3.0f, 0.0f, -2.0f, 100.0f);
+  scripted->found = elsewhere;
+  scripted->asked.clear();
+  ASSERT_TRUE(aligner.step(floorPoints(), camera, {}, error));
+  EXPECT_FALSE(scripted->asked[0].start);
+  EXPECT_TRUE(aligner.searching());
+  // Surer: believed.
+  scripted->fitness = 0.95f;
+  ASSERT_TRUE(aligner.step(floorPoints(), camera, {}, error));
+  EXPECT_FALSE(aligner.searching());
+  EXPECT_TRUE(
+      aligner.alignment()->transform.toEigen().isApprox(elsewhere.toEigen()));
 }

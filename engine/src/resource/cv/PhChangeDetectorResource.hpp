@@ -24,8 +24,9 @@
 // A source's reference is in the pose's map. A file's was made in another:
 // before anything is compared it is found in today's map (the pose source's
 // point cloud, or learnt from the camera) by its shapes, with nothing to start
-// from (PhPointCloudRegistration.hpp) -- so the camera may be carried at
-// another height, or start somewhere else, than the day it was mapped.
+// from, and then kept up around the camera as it moves (PhMapAlignment.hpp)
+// -- so the camera may be carried at another height, or start somewhere
+// else, than the day it was mapped, and either map may be a little bent.
 // Changes are told in today's map either way.
 class PH_API PhChangeDetectorResource : public PhProcessorResource {
 public:
@@ -68,6 +69,10 @@ public:
   const std::string &getAlignMethod() const;
   void setAlignMethod(const std::string &name);
   std::string getAlignMethodListStr() const;
+  // Metres around the camera of today's map held to a reference file's,
+  // drawn along as the camera moves; 0 aligns the whole of both.
+  float getAlignRadius() const;
+  void setAlignRadius(float metres);
   // Today's map (the pose source's) and the file's both have y up: only a
   // turn about y is looked for.
   bool getUpright() const;

@@ -1210,6 +1210,7 @@ type Resource.ChangeDetectorResource : ProcessorResource
   method takeReference() -> void
   property alignFitness: float [readonly]
   property alignMethod: string
+  property alignRadius: float [m]
   property aligned: bool [readonly]
   property confirm: int
   property farthest: float

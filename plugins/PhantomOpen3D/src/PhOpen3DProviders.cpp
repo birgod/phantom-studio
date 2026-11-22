@@ -240,44 +240,58 @@ bool PhOpen3DRegistrationProvider::align(const PhPointCloud &source,
     error = "Too few points to align.";
     return false;
   }
-  // Seen at the voxel: normals over twice it, features over five times it.
-  auto described = [&](const o3d::PointCloud &full) {
-    auto thin = full.VoxelDownSample(voxel);
-    thin->EstimateNormals(o3d::KDTreeSearchParamHybrid(2.0 * voxel, 30));
-    auto features = reg::ComputeFPFHFeature(
-        *thin, o3d::KDTreeSearchParamHybrid(5.0 * voxel, 100));
-    return std::make_pair(thin, features);
-  };
-  auto [thinSource, sourceFeatures] = described(fullSource);
-  if (stop.stop_requested())
-    return false;
-  auto [thinTarget, targetFeatures] = described(fullTarget);
-  if (stop.stop_requested())
-    return false;
-
-  // Random, but the same answer for the same clouds.
-  open3d::utility::random::Seed(int(option(settings.options, "seed", 42)));
-  reg::RegistrationResult found;
-  if (settings.method == kFastGlobal) {
-    found = reg::FastGlobalRegistrationBasedOnFeatureMatching(
-        *thinSource, *thinTarget, *sourceFeatures, *targetFeatures,
-        reg::FastGlobalRegistrationOption(1.4, true, true, 0.5 * voxel));
+  Eigen::Matrix4d transform;
+  if (settings.start) {
+    // Already about there: drawn in from it at the voxel, within one and a
+    // half of it, point to plane. No features, so it is quick.
+    transform = settings.start->toEigen().cast<double>();
+    auto coarseSource = fullSource.VoxelDownSample(voxel);
+    auto coarseTarget = fullTarget.VoxelDownSample(voxel);
+    coarseTarget->EstimateNormals(
+        o3d::KDTreeSearchParamHybrid(2.0 * voxel, 30));
+    transform = reg::RegistrationICP(
+                    *coarseSource, *coarseTarget, 1.5 * voxel, transform,
+                    reg::TransformationEstimationPointToPlane())
+                    .transformation_;
   } else {
-    const double distance = 1.5 * voxel;
-    const reg::CorrespondenceCheckerBasedOnEdgeLength lengths(0.9);
-    const reg::CorrespondenceCheckerBasedOnDistance near(distance);
-    found = reg::RegistrationRANSACBasedOnFeatureMatching(
-        *thinSource, *thinTarget, *sourceFeatures, *targetFeatures, true,
-        distance, reg::TransformationEstimationPointToPoint(false), 3,
-        {std::cref<reg::CorrespondenceChecker>(lengths),
-         std::cref<reg::CorrespondenceChecker>(near)},
-        reg::RANSACConvergenceCriteria(
-            int(option(settings.options, "iterations", 100000)), 0.999));
-  }
-  if (stop.stop_requested())
-    return false;
+    // Seen at the voxel: normals over twice it, features over five times it.
+    auto described = [&](const o3d::PointCloud &full) {
+      auto thin = full.VoxelDownSample(voxel);
+      thin->EstimateNormals(o3d::KDTreeSearchParamHybrid(2.0 * voxel, 30));
+      auto features = reg::ComputeFPFHFeature(
+          *thin, o3d::KDTreeSearchParamHybrid(5.0 * voxel, 100));
+      return std::make_pair(thin, features);
+    };
+    auto [thinSource, sourceFeatures] = described(fullSource);
+    if (stop.stop_requested())
+      return false;
+    auto [thinTarget, targetFeatures] = described(fullTarget);
+    if (stop.stop_requested())
+      return false;
 
-  Eigen::Matrix4d transform = found.transformation_;
+    // Random, but the same answer for the same clouds.
+    open3d::utility::random::Seed(int(option(settings.options, "seed", 42)));
+    reg::RegistrationResult found;
+    if (settings.method == kFastGlobal) {
+      found = reg::FastGlobalRegistrationBasedOnFeatureMatching(
+          *thinSource, *thinTarget, *sourceFeatures, *targetFeatures,
+          reg::FastGlobalRegistrationOption(1.4, true, true, 0.5 * voxel));
+    } else {
+      const double distance = 1.5 * voxel;
+      const reg::CorrespondenceCheckerBasedOnEdgeLength lengths(0.9);
+      const reg::CorrespondenceCheckerBasedOnDistance near(distance);
+      found = reg::RegistrationRANSACBasedOnFeatureMatching(
+          *thinSource, *thinTarget, *sourceFeatures, *targetFeatures, true,
+          distance, reg::TransformationEstimationPointToPoint(false), 3,
+          {std::cref<reg::CorrespondenceChecker>(lengths),
+           std::cref<reg::CorrespondenceChecker>(near)},
+          reg::RANSACConvergenceCriteria(
+              int(option(settings.options, "iterations", 100000)), 0.999));
+    }
+    if (stop.stop_requested())
+      return false;
+    transform = found.transformation_;
+  }
   if (settings.refine) {
     // Finer than the voxel: on the clouds at half of it, point to plane.
     auto fineSource = fullSource.VoxelDownSample(0.5 * voxel);

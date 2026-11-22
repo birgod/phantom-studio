@@ -6,6 +6,7 @@
 #include "reflection/PhApi.hpp"
 
 #include <map>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -32,6 +33,11 @@ struct PhRegistrationSettings {
   float voxel = 0.05f;
   // Finishes with ICP (point to plane) on the clouds as they are.
   bool refine = true;
+  // Where the source is believed to be already (the last answer): it is
+  // only drawn in from there (ICP), not searched for -- quick, and it keeps
+  // up with a map that bends slowly, but it does not find a place a voxel or
+  // two from where it starts.
+  std::optional<PhMatrix4f> start;
   // Both clouds have y up (each made with gravity: a SLAM with an IMU). The
   // turn is kept about y only, and one that would tilt y by more than
   // `maxTilt` degrees is not found: in a room, a wrong match often lays a

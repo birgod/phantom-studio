@@ -3,6 +3,7 @@
 #include "codec/PhCodecs.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhPointCloud.hpp"
+#include "cv/PhMapAlignment.hpp"
 #include "cv/PhMapChanges.hpp"
 #include "cv/PhObjects3d.hpp"
 #include "cv/PhPointCloudRegistration.hpp"
@@ -26,12 +27,12 @@ namespace {
 
 // How long a depth frame waits for the pose of when it was taken.
 constexpr int64_t kPoseWaitNs = 500'000'000;
-// Until a reference read from a file is found in today's map, it is looked
-// for again as often as this; once found, this often while the map grows.
+// A reference read from a file is looked for in today's map this often until
+// it is found, and then drawn along this often -- each time only when today's
+// map has changed or the camera has moved this far.
 constexpr int64_t kSeekNs = 2'000'000'000;
-constexpr int64_t kRefindNs = 10'000'000'000;
-// Fewer points of today's map than this cannot be told apart from anywhere.
-constexpr uint32_t kFewestToAlign = 200;
+constexpr int64_t kFollowNs = 1'000'000'000;
+constexpr float kMovedFar = 0.25f;
 
 const std::vector<std::string> kNames = {"added", "removed"};
 
@@ -63,21 +64,11 @@ std::vector<PhVector3f> pointsOf(const PhPointCloud &cloud) {
   return points;
 }
 
-// Whether two alignments put things within a few centimetres and degrees of
-// each other: the same answer, a little better or worse.
-bool near(const PhMatrix4f &a, const PhMatrix4f &b) {
-  const Eigen::Matrix4f d = a.toEigen().inverse() * b.toEigen();
-  const float turn =
-      Eigen::AngleAxisf(Eigen::Matrix3f(d.block<3, 3>(0, 0))).angle();
-  return d.block<3, 1>(0, 3).norm() < 0.3f && turn < 0.1f;
-}
-
-// One search for the reference in today's map, on its own thread.
-struct Search {
+// One step of the aligner, on its own thread.
+struct Step {
   std::mutex mutex;
   bool done = false;
   bool ok = false;
-  PhRegistration found;
   std::string error;
 };
 
@@ -95,6 +86,7 @@ struct PhChangeDetectorResource::Impl {
   std::string sensor, poseSensor, referenceSensor, mapSensor;
   std::string referenceFile, alignMethod;
   bool upright = true;
+  float alignRadius = 4.0f;
   float learnTime = 2.0f;
   PhMapChangeOptions options;
   std::atomic<bool> retake{false};
@@ -122,16 +114,20 @@ void PhChangeDetectorResource::Impl::run(std::stop_token stop) {
   // from the camera as a reference is) and the reference's shapes.
   bool fromFile = false;
   std::string fileError;
-  std::shared_ptr<const PhPointCloud> referenceCloud;
   PhMapChangeDetector today;
   uint32_t todayLooks = 0;
   int64_t todayStartNs = 0;
   std::shared_ptr<const PhPointCloud> todayCloud;
-  uint64_t todayVersion = 0, searchedVersion = 0;
-  std::shared_ptr<Search> search;
-  std::jthread searching;
-  int64_t searchedAtNs = 0;
+  uint64_t todayVersion = 0, steppedVersion = 0;
+  // Touched by the worker only while no step runs.
+  auto aligner = std::make_shared<PhMapAligner>();
+  std::shared_ptr<Step> step;
+  std::jthread stepping;
+  int64_t steppedAtNs = 0;
+  std::optional<PhVector3f> cameraAt, steppedFrom;
+  // The aligner's answer, as of its last step.
   std::optional<PhRegistration> kept;
+  bool lost = true;
   std::string searchError;
 
   const auto setAlignment = [&](const std::optional<PhRegistration> &found) {
@@ -179,16 +175,19 @@ void PhChangeDetectorResource::Impl::run(std::stop_token stop) {
     published = 0;
     fromFile = false;
     fileError.clear();
-    referenceCloud.reset();
     today.clear();
     todayLooks = 0;
     todayStartNs = 0;
     todayCloud.reset();
-    todayVersion = searchedVersion = 0;
-    searching = {};
-    search.reset();
-    searchedAtNs = 0;
+    todayVersion = steppedVersion = 0;
+    stepping = {};
+    step.reset();
+    aligner->clear();
+    steppedAtNs = 0;
+    cameraAt.reset();
+    steppedFrom.reset();
     kept.reset();
+    lost = true;
     searchError.clear();
     setAlignment(std::nullopt);
   };
@@ -200,7 +199,7 @@ void PhChangeDetectorResource::Impl::run(std::stop_token stop) {
     bool learnOwn = false, posed = false;
     float learnSeconds;
     std::string file, saveTo;
-    PhRegistrationSettings seek;
+    PhMapAlignOptions seek;
     {
       std::lock_guard lock(mutex);
       if (auto *device = source.get())
@@ -223,7 +222,8 @@ void PhChangeDetectorResource::Impl::run(std::stop_token stop) {
       if (voxel != options.voxelSize && detector.hasReference())
         retake = true;
       seek.method = alignMethod;
-      seek.voxel = options.voxelSize;
+      seek.voxelSize = options.voxelSize;
+      seek.radius = alignRadius;
       // A map learnt from the camera is in its axes, as tilted as it is.
       seek.upright = upright && map;
     }
@@ -269,7 +269,7 @@ void PhChangeDetectorResource::Impl::run(std::stop_token stop) {
           read.getPointCount() > 0) {
         detector.setReference(pointsOf(read));
         referencePoints = static_cast<int>(detector.reference().size());
-        referenceCloud = cloudOf(detector.reference());
+        aligner->setReference(detector.reference());
         fromFile = true;
       } else if (fileError.empty()) {
         fileError = "The reference file has no points.";
@@ -282,22 +282,23 @@ void PhChangeDetectorResource::Impl::run(std::stop_token stop) {
       continue;
     }
 
-    // A search that has finished: kept when it found the reference, and,
-    // with one kept, when it says the same or is surer.
-    if (search) {
-      std::lock_guard lock(search->mutex);
-      if (search->done) {
-        searchError = search->ok ? std::string() : search->error;
-        if (search->ok && search->found.found &&
-            (!kept || near(kept->transform, search->found.transform) ||
-             search->found.fitness > kept->fitness + 0.05f)) {
-          kept = search->found;
+    // A step that has finished.
+    if (step) {
+      std::lock_guard lock(step->mutex);
+      if (step->done) {
+        stepping = {};
+        searchError = step->ok ? std::string() : step->error;
+        const bool wasLost = lost;
+        kept = aligner->alignment();
+        lost = aligner->searching();
+        if (kept && !lost) {
           setAlignment(kept);
-          PH_LOG_INFO("{}: found the reference in today's map (fitness "
-                      "{:.2f}, {:.1f} cm apart).",
-                      owner->getName(), kept->fitness, kept->rmse * 100.0f);
+          if (wasLost)
+            PH_LOG_INFO("{}: found the reference in today's map (fitness "
+                        "{:.2f}, {:.1f} cm apart).",
+                        owner->getName(), kept->fitness, kept->rmse * 100.0f);
         }
-        search.reset();
+        step.reset();
       }
     }
     if (fromFile) {
@@ -311,38 +312,26 @@ void PhChangeDetectorResource::Impl::run(std::stop_token stop) {
         }
       const int64_t now =
           std::chrono::steady_clock::now().time_since_epoch().count();
-      if (!search && todayCloud &&
-          todayCloud->getPointCount() >= kFewestToAlign &&
-          todayVersion != searchedVersion &&
-          now - searchedAtNs >= (kept ? kRefindNs : kSeekNs)) {
-        searchedVersion = todayVersion;
-        searchedAtNs = now;
-        search = std::make_shared<Search>();
-        searching = std::jthread([found = search, source = todayCloud,
-                                  target = referenceCloud,
-                                  seek](std::stop_token halt) {
-          // Maps thinned to a voxel are compared at three and five
-          // times it (at one, each point's neighbourhood is too thin to
-          // tell a place by), and the two must agree: one alone is
-          // often the room's symmetry -- a quarter turn off -- with a
-          // fitness that passes.
-          PhRegistration registration, coarser;
+      const bool moved =
+          cameraAt &&
+          (!steppedFrom ||
+           (cameraAt->toEigen() - steppedFrom->toEigen()).norm() >= kMovedFar);
+      if (!step && todayCloud && (todayVersion != steppedVersion || moved) &&
+          now - steppedAtNs >= (lost ? kSeekNs : kFollowNs)) {
+        steppedVersion = todayVersion;
+        steppedAtNs = now;
+        steppedFrom = cameraAt;
+        aligner->options = seek;
+        step = std::make_shared<Step>();
+        stepping = std::jthread([step = step, aligner = aligner,
+                                 today = pointsOf(*todayCloud),
+                                 at = cameraAt](std::stop_token halt) {
           std::string error;
-          PhRegistrationSettings at = seek;
-          at.voxel = 3.0f * seek.voxel;
-          bool ok = phAlignPointClouds(*source, *target, at, halt, registration,
-                                       error);
-          if (ok && registration.found) {
-            at.voxel = 5.0f * seek.voxel;
-            ok = phAlignPointClouds(*source, *target, at, halt, coarser, error);
-            registration.found = coarser.found && near(registration.transform,
-                                                       coarser.transform);
-          }
-          std::lock_guard lock(found->mutex);
-          found->ok = ok;
-          found->found = registration;
-          found->error = std::move(error);
-          found->done = true;
+          const bool ok = aligner->step(today, at, halt, error);
+          std::lock_guard lock(step->mutex);
+          step->ok = ok;
+          step->error = std::move(error);
+          step->done = true;
         });
       }
     }
@@ -376,6 +365,8 @@ void PhChangeDetectorResource::Impl::run(std::stop_token stop) {
         }
       }
       cameraToMap = matrixOf(*phPoseAt(*pose, frame->stamp.hostTimeNs));
+      cameraAt =
+          PhVector3f(cameraToMap(0, 3), cameraToMap(1, 3), cameraToMap(2, 3));
     }
     waitingSinceNs = 0;
     seen = count;
@@ -404,7 +395,7 @@ void PhChangeDetectorResource::Impl::run(std::stop_token stop) {
       continue;
     }
 
-    if (fromFile && !kept) {
+    if (fromFile && (!kept || lost)) {
       // With no map from the pose source, today's is learnt from the camera
       // as a reference would be, once.
       if (!map && !todayCloud) {
@@ -424,7 +415,8 @@ void PhChangeDetectorResource::Impl::run(std::stop_token stop) {
         owner->status().report(PhDiagnostic::error(searchError));
       else
         owner->status().report(PhDiagnostic::info(
-            std::format("Looking for the reference in today's map ({} points).",
+            std::format("{} the reference in today's map ({} points).",
+                        kept ? "Lost: looking again for" : "Looking for",
                         todayCloud ? todayCloud->getPointCount() : 0u)));
       continue;
     }
@@ -522,6 +514,19 @@ std::string PhChangeDetectorResource::getAlignMethodListStr() const {
   for (const std::string &name : phRegistrationMethodNames())
     out += (out.empty() ? "" : "\n") + name;
   return out;
+}
+
+float PhChangeDetectorResource::getAlignRadius() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->alignRadius;
+}
+
+void PhChangeDetectorResource::setAlignRadius(float metres) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->alignRadius = std::max(metres, 0.0f);
+  }
+  notifyPropertyChanged("alignRadius");
 }
 
 bool PhChangeDetectorResource::getUpright() const {
@@ -697,6 +702,16 @@ PH_REGISTRATION {
       .method("getAlignMethodListStr",
               &PhChangeDetectorResource::getAlignMethodListStr)
       .meta(PhMeta::ReadOnly, true)
+      .PH_CHANGE_PROPERTY("alignRadius", AlignRadius)
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Step, 0.5f)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description,
+            "How much of today's map around the camera is held to the "
+            "reference file, kept up as the camera moves: a SLAM's map bends "
+            "a little (drift), so two maps of one place lie on each other "
+            "near the camera but not everywhere at once. 0 aligns the whole "
+            "of both.")
       .PH_CHANGE_PROPERTY("upright", Upright)
       .meta(PhMeta::Description,
             "Both maps have y up (a SLAM with an IMU makes one so): only a "

@@ -2,6 +2,7 @@
 #include <core/PhImage.hpp>
 #include <core/PhMesh3d.hpp>
 #include <core/PhPointCloud.hpp>
+#include <cv/PhMapAlignment.hpp>
 #include <cv/PhMapChanges.hpp>
 #include <math/PhCameraIntrinsics.hpp>
 #include "PhOpen3DProviders.hpp"
@@ -13,6 +14,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <optional>
 #include <random>
 #include <vector>
 
@@ -476,6 +479,185 @@ TEST(PhOpen3DRegistration, FindsYesterdaysMapInTodaysAndWhatChanged) {
   EXPECT_LT(stray, 10u);
 }
 
+// ── A map that bends ─────────────────────────────────────────────────────
+
+namespace {
+
+// A hall 12 m along x, 4 m across, 2.5 m high, things standing along it.
+constexpr float kHallX = 6.0f, kHallZ = 2.0f;
+const std::vector<Box> kHallThings = {
+    {{-5.5f, 0.0f, 1.2f}, {-4.7f, 1.6f, 1.9f}},    // shelf
+    {{-2.6f, 0.0f, -1.9f}, {-1.4f, 0.75f, -1.1f}}, // table
+    {{-0.4f, 0.0f, 1.0f}, {0.6f, 0.9f, 1.8f}},     // sofa
+    {{2.2f, 0.0f, -1.9f}, {2.8f, 1.2f, -1.4f}},    // cabinet
+    {{4.8f, 0.0f, 0.9f}, {5.6f, 0.5f, 1.8f}},      // bench
+};
+const Box kHallChair{{3.6f, 0.0f, 0.6f}, {4.1f, 0.9f, 1.1f}};
+const Box kHallCrate{{-3.8f, 0.0f, 0.3f}, {-3.3f, 0.5f, 0.8f}};
+
+PhImage hallDepth(const Eigen::Matrix4f &pose, const std::vector<Box> &boxes) {
+  const PhCameraIntrinsics k = lens();
+  PhImage depth(k.width, k.height, PhPixelFormat::R32F);
+  auto *values = reinterpret_cast<float *>(depth.data());
+  const Eigen::Vector3f from = pose.topRightCorner<3, 1>();
+  const float lo[3] = {-kHallX, 0.0f, -kHallZ}, hi[3] = {kHallX, 2.5f, kHallZ};
+  for (int v = 0; v < k.height; ++v)
+    for (int u = 0; u < k.width; ++u) {
+      const PhVector3f o = k.deproject(float(u), float(v), 1.0f);
+      const Eigen::Vector3f dir =
+          pose.topLeftCorner<3, 3>() * Eigen::Vector3f(o.x(), -o.y(), 1.0f);
+      float nearest = 1e9f;
+      for (int a = 0; a < 3; ++a)
+        if (std::abs(dir[a]) > 1e-6f)
+          nearest = std::min(nearest,
+                             ((dir[a] > 0 ? hi[a] : lo[a]) - from[a]) / dir[a]);
+      for (const Box &box : boxes) {
+        float t0 = 0.0f, t1 = 1e9f;
+        for (int a = 0; a < 3; ++a) {
+          if (std::abs(dir[a]) < 1e-9f) {
+            if (from[a] < box.low[a] || from[a] > box.high[a])
+              t0 = 1e9f;
+            continue;
+          }
+          const float ta = (box.low[a] - from[a]) / dir[a];
+          const float tb = (box.high[a] - from[a]) / dir[a];
+          t0 = std::max(t0, std::min(ta, tb));
+          t1 = std::min(t1, std::max(ta, tb));
+        }
+        if (t0 <= t1 && t0 > 0.0f)
+          nearest = std::min(nearest, t0);
+      }
+      // A depth camera sees 4 m.
+      values[v * k.width + u] = nearest < 4.0f ? nearest : 0.0f;
+    }
+  return depth;
+}
+
+// Stops along the hall, looking four ways at each, `height` up.
+std::vector<Eigen::Matrix4f> alongTheHall(float height, float pitch) {
+  std::vector<Eigen::Matrix4f> poses;
+  for (float x = -5.0f; x <= 5.01f; x += 1.0f)
+    for (int i = 0; i < 4; ++i)
+      poses.push_back(poseAt({x, height, 0.0f}, i * 90.0f + 45.0f, pitch));
+  return poses;
+}
+
+// Today's SLAM drifted: what it says of a place (and of the camera there)
+// turns a degree more for each metre along x, and the whole is turned and
+// moved from the first day's. Each look is rigid, as a keyframe's is.
+Eigen::Matrix4f drifted(const Eigen::Matrix4f &truePose) {
+  const Eigen::Matrix4f start = poseAt({0.8f, 0.0f, -0.5f}, 30.0f, 0.0f);
+  const Eigen::Matrix4f bend =
+      poseAt({0.0f, 0.0f, 0.0f}, 1.0f * truePose(0, 3), 0.0f);
+  return start * bend * truePose;
+}
+
+} // namespace
+
+// Mapped by hand along a hall one day; the next, a robot drives it again,
+// its SLAM drifting a degree a metre. No one turn and shift lays one map on
+// the other -- aligned once as a whole, the ends are half a metre apart and
+// thousands of voxels look changed. Kept aligned around the camera as it
+// goes, only the chair taken and the crate brought are (and a few dozen
+// voxels).
+TEST(PhOpen3DRegistration, FollowsAMapThatBends) {
+  const std::vector<Box> before = [] {
+    auto boxes = kHallThings;
+    boxes.push_back(kHallChair);
+    return boxes;
+  }();
+  const std::vector<Box> after = [] {
+    auto boxes = kHallThings;
+    boxes.push_back(kHallCrate);
+    return boxes;
+  }();
+  PhMapChangeDetector saved;
+  for (const Eigen::Matrix4f &pose : alongTheHall(1.4f, 20.0f))
+    saved.learn(hallDepth(pose, before), lens(), PhMatrix4f(pose));
+  saved.finishLearning(1);
+  const auto robot = alongTheHall(0.4f, 0.0f);
+  PhMapChangeDetector today;
+  for (const Eigen::Matrix4f &pose : robot)
+    today.learn(hallDepth(pose, after), lens(),
+                PhMatrix4f(Eigen::Matrix4f(drifted(pose))));
+  today.finishLearning(1);
+
+  PhTestProviders providers;
+  providers.add<PhRegistrationProvider>(
+      std::make_shared<PhOpen3DRegistrationProvider>());
+
+  struct Outcome {
+    float worstOff = 0.0f; // metres, the camera's place
+    size_t strayVoxels = 0;
+    bool chair = false, crate = false;
+  };
+  // A radius below 0: no aligner, but the one turn and shift that is right
+  // at the hall's middle, everywhere -- the best that aligning the whole can
+  // do. (Searching the whole instead finds different answers run to run.)
+  const auto walk = [&](float radius) {
+    PhMapAligner aligner;
+    aligner.options.radius = radius;
+    aligner.setReference(saved.reference());
+    PhMapChangeDetector changes;
+    changes.setReference(saved.reference());
+    Outcome outcome;
+    std::string error;
+    for (size_t i = 0; i < robot.size(); i += 4) {
+      // At each stop: a step of the aligner, then the four looks.
+      const Eigen::Matrix4f where = drifted(robot[i]);
+      const PhVector3f cameraAt(where(0, 3), where(1, 3), where(2, 3));
+      Eigen::Matrix4f toSaved = drifted(Eigen::Matrix4f::Identity()).inverse();
+      if (radius >= 0.0f) {
+        EXPECT_TRUE(aligner.step(today.reference(), cameraAt, {}, error))
+            << error;
+        if (!aligner.alignment())
+          continue;
+        toSaved = aligner.alignment()->transform.toEigen();
+      }
+      const Eigen::Vector3f placed = (toSaved * where).topRightCorner<3, 1>() -
+                                     robot[i].topRightCorner<3, 1>();
+      outcome.worstOff = std::max(outcome.worstOff, placed.norm());
+      for (int look = 0; look < 4; ++look)
+        for (int times = 0; times < 2; ++times)
+          changes.observe(
+              hallDepth(robot[i + look], after), lens(),
+              PhMatrix4f(Eigen::Matrix4f(toSaved * drifted(robot[i + look]))));
+    }
+    const auto within = [](const PhObject3d &thing, const Box &box) {
+      const Eigen::Vector3f c = thing.centre.toEigen();
+      return (c.array() > box.low.array() - 0.2f).all() &&
+             (c.array() < box.high.array() + 0.2f).all();
+    };
+    for (const PhObject3d &thing : changes.things()) {
+      if (thing.label == PhMapChangeDetector::kRemoved &&
+          within(thing, kHallChair))
+        outcome.chair = true;
+      else if (thing.label == PhMapChangeDetector::kAdded &&
+               within(thing, kHallCrate))
+        outcome.crate = true;
+      else
+        outcome.strayVoxels += thing.points.size();
+    }
+    std::printf("radius %.0f m: %d finds, %d follows, camera at most %.2f m "
+                "off, chair %d, crate %d, %zu stray voxels\n",
+                radius, aligner.finds(), aligner.follows(), outcome.worstOff,
+                outcome.chair, outcome.crate, outcome.strayVoxels);
+    return outcome;
+  };
+
+  const Outcome whole = walk(-1.0f);
+  // Around 4 m (the asset's default; 2 m of a hall this narrow is too
+  // little to hold it: 1400 stray voxels). At the hall's end the camera is
+  // still 0.2 m off: what is around it lies all to one side.
+  const Outcome around = walk(4.0f);
+  EXPECT_GT(whole.worstOff, 0.4f); // the bend is there to be followed
+  EXPECT_LT(around.worstOff, 0.25f);
+  EXPECT_TRUE(around.chair);
+  EXPECT_TRUE(around.crate);
+  EXPECT_LT(around.strayVoxels, 100u);
+  EXPECT_LT(around.strayVoxels * 10, whole.strayVoxels);
+}
+
 // PHANTOM_ALIGN="<today's map .ply>,<a saved one .ply>" (maps a SLAM made,
 // y up, 5 cm voxels: PhantomRTABMapTest's PHANTOM_SLAM_SAVE) finds the saved
 // one in today's as a Change Detector does -- at three and five times the
@@ -527,4 +709,119 @@ TEST(PhOpen3DRegistration, AlignsTwoSavedMaps) {
   for (int i = 0; i < 16; ++i)
     std::printf("%s%.6f", i ? " " : "", m(i / 4, i % 4));
   std::printf("\"\n");
+}
+
+// PHANTOM_FOLLOW="<looks folder>,<today's map .ply>,<a saved map .ply>"
+// (PhantomRTABMapTest's PHANTOM_SLAM_LOOKS and PHANTOM_SLAM_SAVE) holds the
+// looks up to the saved map: not aligned, aligned once as a whole, and kept
+// aligned around the camera; and says what each finds. Two runs of one walk
+// (PHANTOM_SLAM_IMU=0 for the second) are two maps of an unchanged place
+// that begin together and bend apart: whatever is found is false.
+TEST(PhOpen3DRegistration, FollowsARecordedWalk) {
+  const char *given = std::getenv("PHANTOM_FOLLOW");
+  if (!given)
+    GTEST_SKIP() << "PHANTOM_FOLLOW is not set";
+  std::vector<std::string> parts;
+  for (std::string rest(given);;) {
+    const size_t comma = rest.find(',');
+    parts.push_back(rest.substr(0, comma));
+    if (comma == std::string::npos)
+      break;
+    rest = rest.substr(comma + 1);
+  }
+  ASSERT_EQ(parts.size(), 3u);
+  const std::filesystem::path folder(parts[0]);
+  struct Look {
+    PhImage depth;
+    PhCameraIntrinsics lens;
+    Eigen::Matrix4f pose;
+  };
+  std::vector<Look> looks;
+  {
+    FILE *index = std::fopen((folder / "looks.txt").string().c_str(), "r");
+    ASSERT_TRUE(index);
+    size_t n;
+    int w, h;
+    float fx, fy, cx, cy;
+    while (std::fscanf(index, "%zu %d %d %f %f %f %f", &n, &w, &h, &fx, &fy,
+                       &cx, &cy) == 7) {
+      Look look{PhImage(w, h, PhPixelFormat::R32F), {}, {}};
+      look.lens.width = w;
+      look.lens.height = h;
+      look.lens.fx = fx;
+      look.lens.fy = fy;
+      look.lens.cx = cx;
+      look.lens.cy = cy;
+      for (int i = 0; i < 16; ++i)
+        ASSERT_EQ(std::fscanf(index, "%f", &look.pose(i / 4, i % 4)), 1);
+      FILE *depth = std::fopen(
+          (folder / ("depth_" + std::to_string(n) + ".bin")).string().c_str(),
+          "rb");
+      ASSERT_TRUE(depth);
+      ASSERT_EQ(
+          std::fread(look.depth.data(), sizeof(float), size_t(w) * h, depth),
+          size_t(w) * h);
+      std::fclose(depth);
+      looks.push_back(std::move(look));
+    }
+    std::fclose(index);
+  }
+  const auto points = [](const std::string &file) {
+    PhPointCloud cloud;
+    std::string error;
+    EXPECT_TRUE(PhReadPointCloud(file, cloud, &error)) << error;
+    std::vector<PhVector3f> out(cloud.getPointCount());
+    for (uint32_t i = 0; i < out.size(); ++i)
+      cloud.readPosition(i, out[i]);
+    return out;
+  };
+  const std::vector<PhVector3f> today = points(parts[1]);
+  const std::vector<PhVector3f> saved = points(parts[2]);
+  PhTestProviders providers;
+  providers.add<PhRegistrationProvider>(
+      std::make_shared<PhOpen3DRegistrationProvider>());
+
+  // -1: not aligned at all.
+  for (const float radius : {-1.0f, 0.0f, 4.0f}) {
+    PhMapAligner aligner;
+    aligner.options.radius = radius;
+    aligner.setReference(saved);
+    PhMapChangeDetector changes;
+    changes.setReference(saved);
+    std::optional<Eigen::Vector3f> steppedAt;
+    size_t compared = 0;
+    std::string error;
+    const auto began = std::chrono::steady_clock::now();
+    for (const Look &look : looks) {
+      const Eigen::Vector3f at = look.pose.topRightCorner<3, 1>();
+      Eigen::Matrix4f toSaved = Eigen::Matrix4f::Identity();
+      if (radius >= 0.0f) {
+        // As the asset steps: once the camera has gone a quarter metre.
+        if (!steppedAt || (at - *steppedAt).norm() >= 0.25f ||
+            aligner.searching()) {
+          steppedAt = at;
+          ASSERT_TRUE(aligner.step(today, PhVector3f(at), {}, error)) << error;
+        }
+        if (!aligner.alignment() || aligner.searching())
+          continue;
+        toSaved = aligner.alignment()->transform.toEigen();
+      }
+      changes.observe(look.depth, look.lens,
+                      PhMatrix4f(Eigen::Matrix4f(toSaved * look.pose)));
+      ++compared;
+    }
+    size_t things = 0;
+    for (const PhObject3d &thing : changes.things())
+      things += thing.points.size() >= 6;
+    std::printf(
+        "%s: %zu of %zu looks compared, %zu added and %zu removed "
+        "voxels, %zu things (%d finds, %d follows, %.1f s)\n",
+        radius < 0.0f    ? "not aligned"
+        : radius == 0.0f ? "aligned as a whole"
+                         : "aligned around the camera",
+        compared, looks.size(), changes.added().size(),
+        changes.removed().size(), things, aligner.finds(), aligner.follows(),
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - began)
+            .count());
+  }
 }
