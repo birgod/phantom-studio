@@ -8,7 +8,9 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <shared_mutex>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -156,4 +158,26 @@ private:
 
   struct Impl;
   std::unique_ptr<Impl> _impl;
+};
+
+// The stop for a long call into a provider (minutes of work: a
+// reconstruction, a surface): asked when the caller's token asks, and when
+// that provider goes. Removing one waits for the calls under way, so a long
+// one has to be told to end or its plugin waits on it.
+class PH_API PhProviderCallStop {
+public:
+  PhProviderCallStop(PhProviderServer &server, std::string_view kind,
+                     std::string name, std::stop_token caller);
+  ~PhProviderCallStop();
+  PhProviderCallStop(const PhProviderCallStop &) = delete;
+  PhProviderCallStop &operator=(const PhProviderCallStop &) = delete;
+
+  std::stop_token token() const { return _halt.get_token(); }
+  bool stopRequested() const { return _halt.stop_requested(); }
+
+private:
+  std::stop_source _halt;
+  std::optional<std::stop_callback<std::function<void()>>> _asked;
+  PhProviderServer &_server;
+  PhSignal<PhProviderRemovedEvent>::ConnectionId _listening = 0;
 };

@@ -1,10 +1,12 @@
 #include "resource/cv/PhPhotoReconstructionResource.hpp"
 
+#include "codec/3d/PhGltfWriter.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhPointCloud.hpp"
 #include "core/PhString.hpp"
 #include "cv/PhColmapModel.hpp"
+#include "cv/PhPointCloudSurface.hpp"
 #include "device/range/PhRange.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "os/PhFilePath.hpp"
@@ -139,6 +141,8 @@ struct PhPhotoReconstructionResource::Impl {
       std::make_shared<PhPointCloudSensor>("Cameras");
   std::shared_ptr<PhCameraSensor> picture =
       std::make_shared<PhCameraSensor>("Picture");
+  std::shared_ptr<PhMeshSensor> surface =
+      std::make_shared<PhMeshSensor>("Surface");
 
   mutable std::mutex mutex;
   std::string photos;
@@ -148,6 +152,9 @@ struct PhPhotoReconstructionResource::Impl {
   int maxSize = 2000;
   std::string model;
   std::string exportFolder;
+  PhSurfaceSettings surfaceSettings;
+  std::string surfaceFile;
+  bool surfaceMade = false;
   // What was reconstructed, and the photo each of its indices is.
   std::shared_ptr<const PhSfmReconstruction> result;
   std::vector<std::string> resultNames;
@@ -273,6 +280,76 @@ struct PhPhotoReconstructionResource::Impl {
     owner->notifyPropertyChanged("model");
   }
 
+  bool makeSurface(std::stop_token stop) {
+    std::shared_ptr<const PhSfmReconstruction> made;
+    PhSurfaceSettings asked;
+    std::string file, kept;
+    {
+      std::lock_guard lock(mutex);
+      made = result;
+      asked = surfaceSettings;
+      file = surfaceFile;
+      kept = model;
+    }
+    if (!made || made->points.empty()) {
+      say(PhDiagnostic::info("Reconstruct first."));
+      return false;
+    }
+    std::vector<PhPointCloud::Point> list;
+    list.reserve(made->points.size());
+    for (const PhSfmPoint &point : made->points)
+      list.push_back({point.position, point.color, 0.0f});
+    PhPointCloud cloud;
+    cloud.setPoints(list);
+    for (const PhSfmView &view : made->views)
+      if (view.placed)
+        asked.viewpoints.push_back(
+            PhVector3f(view.pose.toEigen().topRightCorner<3, 1>()));
+
+    say(PhDiagnostic::info("Building the surface."));
+    PhMesh3d mesh;
+    std::string error;
+    if (!phBuildSurface(cloud, asked, stop, mesh, error)) {
+      if (error.empty())
+        say(PhDiagnostic::info("Cancelled."));
+      else
+        say(PhDiagnostic::error(error));
+      return false;
+    }
+    if (file.empty()) {
+      // Beside the model: scans/<name>/surface.glb for scans/<name>/sparse/0.
+      // By the string: std::filesystem folds the "//" of "project://".
+      std::string folder =
+          kept.empty() ? "project://scans/Photos/sparse/0" : kept;
+      while (!folder.empty() && (folder.back() == '/' || folder.back() == '\\'))
+        folder.pop_back();
+      for (int up = 0; up < 2; ++up)
+        if (const auto cut = folder.find_last_of("/\\");
+            cut != std::string::npos && cut > 0 && folder[cut - 1] != '/')
+          folder.resize(cut);
+      file = folder + "/surface.glb";
+    }
+    std::error_code ec;
+    fs::create_directories(PhFilePath::resolve(file).parent_path(), ec);
+    if (!phWriteGlb(mesh, file, error)) {
+      say(PhDiagnostic::error("Could not write the surface: " + error));
+      return false;
+    }
+    PhMeshFrame frame;
+    frame.mesh = std::make_shared<const PhMesh3d>(std::move(mesh));
+    const size_t triangles = frame.mesh->getIndexCount() / 3;
+    surface->publish(std::move(frame));
+    {
+      std::lock_guard lock(mutex);
+      surfaceFile = file;
+      surfaceMade = true;
+    }
+    owner->notifyPropertyChanged("surfaceFile");
+    say(PhDiagnostic::ok(std::format("Surface of {} triangles, written to {}.",
+                                     triangles, file)));
+    return true;
+  }
+
   bool run(std::stop_token stop) {
     std::string folder;
     std::vector<std::string> names;
@@ -351,7 +428,7 @@ struct PhPhotoReconstructionResource::Impl {
 PhPhotoReconstructionResource::PhPhotoReconstructionResource()
     : _impl(std::make_shared<Impl>()) {
   _impl->owner = this;
-  setSensors({_impl->picture, _impl->points, _impl->cameras});
+  setSensors({_impl->picture, _impl->points, _impl->cameras, _impl->surface});
   status().info("Not reconstructed.");
 }
 
@@ -539,6 +616,88 @@ PhPhotoReconstructionResource::getPose(const std::string &photo) const {
   return PhMatrix4f::Identity();
 }
 
+const std::string &PhPhotoReconstructionResource::getSurfaceMethod() const {
+  return _impl->surfaceSettings.method;
+}
+
+void PhPhotoReconstructionResource::setSurfaceMethod(
+    const std::string &method) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->surfaceSettings.method = method;
+  }
+  notifyPropertyChanged("surfaceMethod");
+}
+
+std::string PhPhotoReconstructionResource::getSurfaceMethodListStr() const {
+  return joined(phSurfaceMethodNames());
+}
+
+int PhPhotoReconstructionResource::getSurfaceDepth() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->surfaceSettings.depth;
+}
+
+void PhPhotoReconstructionResource::setSurfaceDepth(int depth) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->surfaceSettings.depth = std::clamp(depth, 4, 13);
+  }
+  notifyPropertyChanged("surfaceDepth");
+}
+
+float PhPhotoReconstructionResource::getSurfaceTrim() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->surfaceSettings.trim;
+}
+
+void PhPhotoReconstructionResource::setSurfaceTrim(float fraction) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->surfaceSettings.trim = std::clamp(fraction, 0.0f, 0.9f);
+  }
+  notifyPropertyChanged("surfaceTrim");
+}
+
+const std::string &PhPhotoReconstructionResource::getSurfaceFile() const {
+  return _impl->surfaceFile;
+}
+
+void PhPhotoReconstructionResource::setSurfaceFile(const std::string &path) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->surfaceFile = path;
+  }
+  notifyPropertyChanged("surfaceFile");
+}
+
+bool PhPhotoReconstructionResource::buildSurface() {
+  if (_impl->busy.exchange(true))
+    return false;
+  if (_impl->job.joinable())
+    _impl->job.join();
+  _impl->job = std::jthread([impl = _impl.get()](std::stop_token stop) {
+    PhThread::setCurrentThreadName("Building surface");
+    impl->makeSurface(stop);
+    impl->busy = false;
+    impl->owner->notifyPropertyChanged("busy");
+  });
+  notifyPropertyChanged("busy");
+  return true;
+}
+
+bool PhPhotoReconstructionResource::buildSurfaceAndWait() {
+  if (!buildSurface())
+    return false;
+  _impl->job.join();
+  return hasSurface();
+}
+
+bool PhPhotoReconstructionResource::hasSurface() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->surfaceMade;
+}
+
 const std::string &PhPhotoReconstructionResource::getExportFolder() const {
   return _impl->exportFolder;
 }
@@ -619,6 +778,14 @@ std::vector<PhWorkflowStep> PhPhotoReconstructionResource::getSteps() const {
        phWorkflowState(photos >= 2, made),
        {},
        {}},
+      {"surface",
+       "Surface",
+       "A surface through the points, turned out towards the photos, as a "
+       ".glb beside the model. Poisson closes it over what no photo saw; "
+       "Trim cuts the least certain of that away.",
+       phWorkflowState(made, hasSurface()),
+       {},
+       {}},
       {"export",
        "Export for Splats",
        "The photos straightened and the model beside them, as a Gaussian "
@@ -665,7 +832,7 @@ PH_REGISTRATION {
 
   using R = PhPhotoReconstructionResource;
   PhType<R>("PhotoReconstructionResource")
-      .type_meta(PhMeta::UsesProviders, "sfm")
+      .type_meta(PhMeta::UsesProviders, "sfm surface")
       .module("Resource")
       .constructor<>()
       .base_class<PhWorkflowResource>()
@@ -786,6 +953,48 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
             "A placed photo's camera (scene axes) -> the reconstruction.")
+      .property(
+          "surfaceMethod", [](const R &r) { return r.getSurfaceMethod(); },
+          [](R &r, const std::string &v) { r.setSurfaceMethod(v); })
+      .meta(PhMeta::ProviderKind, "surface")
+      .meta("options_method", "getSurfaceMethodListStr")
+      .meta(PhMeta::Description,
+            "The way of making the surface. Empty is the first there is.")
+      .meta(PhMeta::WorkflowStep, "surface")
+      .method("getSurfaceMethodListStr", &R::getSurfaceMethodListStr)
+      .meta(PhMeta::ReadOnly, true)
+      .property("surfaceDepth", &R::getSurfaceDepth, &R::setSurfaceDepth)
+      .meta(PhMeta::Min, 4)
+      .meta(PhMeta::Max, 13)
+      .meta(PhMeta::Description,
+            "How finely: 2^depth cells across the points. 8 is coarse and "
+            "quick, 10 fine; each step more is about four times the work.")
+      .meta(PhMeta::WorkflowStep, "surface")
+      .property("surfaceTrim", &R::getSurfaceTrim, &R::setSurfaceTrim)
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Max, 0.9f)
+      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Description,
+            "The share of the surface, made from the fewest points, that is "
+            "cut away: what was closed over and never seen.")
+      .meta(PhMeta::WorkflowStep, "surface")
+      .property(
+          "surfaceFile", [](const R &r) { return r.getSurfaceFile(); },
+          [](R &r, const std::string &v) { r.setSurfaceFile(v); })
+      .meta(PhMeta::Widget, "path")
+      .meta(PhMeta::PathMode, "save")
+      .meta(PhMeta::Description,
+            "Where Build Surface writes (.glb, replaced). Empty names "
+            "surface.glb beside the model.")
+      .meta(PhMeta::WorkflowStep, "surface")
+      .method("startBuildSurface", &R::startBuildSurface)
+      .meta(PhMeta::AssetAction, "Build Surface")
+      .meta(PhMeta::Description,
+            "Makes a surface through the points and writes it as a .glb.")
+      .meta(PhMeta::WorkflowStep, "surface")
+      .method("buildSurfaceAndWait", &R::buildSurfaceAndWait)
+      .meta(PhMeta::Description,
+            "Builds the surface and waits for it; false when it did not.")
       .property(
           "exportFolder", [](const R &r) { return r.getExportFolder(); },
           [](R &r, const std::string &v) { r.setExportFolder(v); })

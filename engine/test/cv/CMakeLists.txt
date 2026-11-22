@@ -222,3 +222,12 @@ set_target_properties(PhStructureFromMotionTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhStructureFromMotionTest)
+
+add_executable(PhPointCloudSurfaceTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPointCloudSurfaceTest.cpp)
+target_link_libraries(PhPointCloudSurfaceTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhPointCloudSurfaceTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhPointCloudSurfaceTest)

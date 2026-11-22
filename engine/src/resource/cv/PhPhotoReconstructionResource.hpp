@@ -82,6 +82,25 @@ public:
   std::vector<std::string> getPlacedNames() const;
   PhMatrix4f getPose(const std::string &photo) const;
 
+  // A surface through the points (PhPointCloudSurface), its normals turned
+  // towards the photos that saw them, written as a .glb.
+  const std::string &getSurfaceMethod() const;
+  void setSurfaceMethod(const std::string &method);
+  std::string getSurfaceMethodListStr() const;
+  int getSurfaceDepth() const;
+  void setSurfaceDepth(int depth);
+  float getSurfaceTrim() const;
+  void setSurfaceTrim(float fraction);
+  // Where Build Surface writes (.glb); empty names one in the project's scans
+  // folder beside the model. Set to what it wrote.
+  const std::string &getSurfaceFile() const;
+  void setSurfaceFile(const std::string &path);
+  // On the same thread as Reconstruct; the status says how it goes.
+  bool buildSurface();
+  void startBuildSurface() { buildSurface(); }
+  bool buildSurfaceAndWait();
+  bool hasSurface() const;
+
   // Where Export for Splats writes (an images folder and sparse/0).
   const std::string &getExportFolder() const;
   void setExportFolder(const std::string &folder);

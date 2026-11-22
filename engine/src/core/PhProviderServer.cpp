@@ -304,3 +304,21 @@ PH_REGISTRATION {
             "The provider an empty name picks: the default when one is set, "
             "the first otherwise.");
 }
+
+PhProviderCallStop::PhProviderCallStop(PhProviderServer &server,
+                                       std::string_view kind, std::string name,
+                                       std::stop_token caller)
+    : _server(server) {
+  _asked.emplace(std::move(caller),
+                 std::function<void()>([this] { _halt.request_stop(); }));
+  _listening = _server.removed().connect(
+      [this, kind = std::string(kind),
+       name = std::move(name)](const PhProviderRemovedEvent &event) {
+        if (event.kind == kind && event.name == name)
+          _halt.request_stop();
+      });
+}
+
+PhProviderCallStop::~PhProviderCallStop() {
+  _server.removed().disconnect(_listening);
+}

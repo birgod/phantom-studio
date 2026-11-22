@@ -1651,12 +1651,15 @@ type Resource.PbrMaterial3dResource : SurfaceMaterial3dResource
   property uvScale: Vector2f
 type Resource.PhotoReconstructionResource : WorkflowResource
   constructor()
+  method buildSurfaceAndWait() -> bool
   method cancel() -> void
   method exportForSplats() -> bool
   method getMethodListStr() -> string [reads]
   method getPlacedNames() -> List<string> [reads]
   method getPose(arg0: string) -> Matrix4f [reads]
+  method getSurfaceMethodListStr() -> string [reads]
   method reconstructAndWait() -> bool
+  method startBuildSurface() -> void
   method startReconstruct() -> void
   property busy: bool [readonly] [transient]
   property density: SfmDensity
@@ -1675,6 +1678,10 @@ type Resource.PhotoReconstructionResource : WorkflowResource
   property photos: string
   property placedCount: int [readonly] [transient]
   property pointCount: int [readonly] [transient]
+  property surfaceDepth: int
+  property surfaceFile: string
+  property surfaceMethod: string
+  property surfaceTrim: float
 type Resource.PhysicsMaterialResource : Resource
   constructor()
   property contactDimensions: int
@@ -4064,6 +4071,12 @@ type SceneGraph.RandomNode : GraphNode
   property pulseCount: unsigned long [readonly]
 type SceneGraph.RangeSensorNode : SensorNode
   constructor()
+type SceneGraph.RegisterPointCloudsNode : AsyncGraphNode
+  constructor()
+  method getMethodListStr() -> string [reads]
+  property method: string
+  property refine: bool
+  property voxel: float [m]
 type SceneGraph.RetrieveNode : AsyncGraphNode
   constructor()
   property documents: string
@@ -4718,8 +4731,10 @@ module CV
   function boxMethodNames() -> List<string>
   function faceMethodNames(stage: FaceStage) -> List<string>
   function flowMethodNames() -> List<string>
+  function registrationMethodNames() -> List<string>
   function sfmMethodNames() -> List<string>
   function slamMethodNames() -> List<string>
+  function surfaceMethodNames() -> List<string>
 module ML
   function backendNames() -> List<string>
 module Math
@@ -5317,6 +5332,19 @@ node RangeSensorNode
   output received: exec
   output timestamp: number
   output valid: bool
+node RegisterPointCloudsNode
+  input source: pointCloud
+  input target: pointCloud
+  output done: exec
+  output error: string
+  output fitness: number
+  output found: bool
+  output milliseconds: number
+  output pointCloud: pointCloud
+  output position: vec3
+  output rmse: number
+  output rotation: vec3
+  output transform: tensor
 node RetrieveNode
   input embedder: embedder
   input query: string

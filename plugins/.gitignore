@@ -71,6 +71,8 @@
 !PhantomNDI/**
 !PhantomONNXRuntime/
 !PhantomONNXRuntime/**
+!PhantomOpen3D/
+!PhantomOpen3D/**
 !PhantomOpenAI/
 !PhantomOpenAI/**
 !PhantomOpenCV/

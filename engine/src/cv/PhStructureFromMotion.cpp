@@ -58,22 +58,14 @@ bool phReconstruct(const std::vector<PhSfmPhoto> &photos,
         continue;
       PhSfmSettings chosen = settings;
       chosen.method = offered.name;
-      // Unloading its plugin waits for this call to end: make it end.
-      std::stop_source halt;
-      std::stop_callback asked(stop, [&halt] { halt.request_stop(); });
-      auto &server = PhEngine::getInstance().getSubsystem<PhProviderServer>();
-      const std::string name = provider->name();
-      const auto listening = server.removed().connect(
-          [&halt, name](const PhProviderRemovedEvent &event) {
-            if (event.kind == PhSfmProvider::kKind && event.name == name)
-              halt.request_stop();
-          });
+      PhProviderCallStop halt(
+          PhEngine::getInstance().getSubsystem<PhProviderServer>(),
+          PhSfmProvider::kKind, provider->name(), stop);
       out = {};
       const bool made = provider->reconstruct(photos, chosen, progress,
-                                              halt.get_token(), out, error);
-      server.removed().disconnect(listening);
+                                              halt.token(), out, error);
       if (!made) {
-        if (error.empty() && !halt.stop_requested())
+        if (error.empty() && !halt.stopRequested())
           error = "'" + offered.name + "' placed none of the photos.";
         return false;
       }

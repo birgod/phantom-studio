@@ -1,0 +1,4 @@
+sources:
+  "0.20.0":
+    url: "https://github.com/isl-org/Open3D/archive/refs/tags/v0.20.0.tar.gz"
+    sha256: "66a8ff94cf3f641d77a2b885ef7bdc8e7a4e6c0fa689458d559d3f6d771feef4"
