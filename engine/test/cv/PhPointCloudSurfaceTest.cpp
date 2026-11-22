@@ -240,6 +240,52 @@ TEST(PhRegisterPointCloudsNode, PublishesTheMoveFound) {
   EXPECT_FALSE(node.prepareJob());
 }
 
+// Kept upright: a small tilt is levelled about the source's middle, which
+// stays where the move put it; a large one is not believed.
+TEST(PhPointCloudRegistration, UprightKeepsOnlyTheTurnAboutY) {
+  PhTestProviders providers;
+  auto known = std::make_shared<KnownMove>();
+  providers.add<PhRegistrationProvider>(known);
+  const auto source =
+      cloudOf({{1, 0, 0}, {3, 0, 0}, {2, 2, 0}}); // middle 2,2/3,0
+  const auto target = cloudOf({{0, 0, 0}});
+  const auto tilted = [&](float tiltDegrees) {
+    Eigen::Matrix4f move = Eigen::Matrix4f::Identity();
+    move.topLeftCorner<3, 3>() =
+        (Eigen::AngleAxisf(0.7f, Eigen::Vector3f::UnitY()) *
+         Eigen::AngleAxisf(tiltDegrees * 3.14159265f / 180.0f,
+                           Eigen::Vector3f::UnitX()))
+            .toRotationMatrix();
+    move.topRightCorner<3, 1>() = Eigen::Vector3f(0.5f, 0.2f, -1.0f);
+    return move;
+  };
+
+  PhRegistrationSettings settings;
+  settings.upright = true;
+  known->move = PhMatrix4f(tilted(4.0f));
+  PhRegistration out;
+  std::string error;
+  ASSERT_TRUE(phAlignPointClouds(*source, *target, settings, {}, out, error));
+  EXPECT_TRUE(out.found);
+  const Eigen::Matrix4f levelled = out.transform.toEigen();
+  const Eigen::Matrix3f turn = levelled.topLeftCorner<3, 3>();
+  EXPECT_TRUE(turn.isApprox(
+      Eigen::AngleAxisf(0.7f, Eigen::Vector3f::UnitY()).toRotationMatrix(),
+      1e-5f));
+  const Eigen::Vector4f middle(2.0f, 2.0f / 3.0f, 0.0f, 1.0f);
+  EXPECT_TRUE((levelled * middle).isApprox(tilted(4.0f) * middle, 1e-5f));
+
+  known->move = PhMatrix4f(tilted(25.0f));
+  ASSERT_TRUE(phAlignPointClouds(*source, *target, settings, {}, out, error));
+  EXPECT_FALSE(out.found);
+
+  // Not asked: the move as it was.
+  settings.upright = false;
+  ASSERT_TRUE(phAlignPointClouds(*source, *target, settings, {}, out, error));
+  EXPECT_TRUE(out.found);
+  EXPECT_TRUE(out.transform.toEigen().isApprox(tilted(25.0f), 1e-6f));
+}
+
 // The Photo Reconstruction's surface: the points with the cameras as
 // viewpoints, written as a .glb beside the model and shown as "Surface".
 TEST(PhPhotoReconstruction, BuildsASurfaceBesideTheModel) {

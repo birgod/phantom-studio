@@ -11,6 +11,7 @@
 #include <vector>
 
 class PhPointCloud;
+struct PhObjectFrame;
 struct PhPoseFrame;
 
 // Samples as ROS 2 messages, serialized (CDR) the way rmw writes them, for a
@@ -47,5 +48,18 @@ std::vector<std::byte> transform(const PhPoseFrame &pose,
 // sensor_msgs/msg/PointCloud2, with colour when the cloud has it.
 std::vector<std::byte> pointCloud(const PhPointCloud &cloud,
                                   const PhRosHeader &header, bool sceneAxes);
+
+// Objects (each standing on a floor, y up, in a scene's axes: always
+// turned) as vision_msgs/msg/Detection3DArray: per object its box (centre
+// and size along its own ROS x, y, z), one hypothesis -- the label as the
+// class, its score -- and its id.
+std::vector<std::byte> detections(const PhObjectFrame &objects,
+                                  const PhRosHeader &header);
+
+// The same as visualization_msgs/msg/MarkerArray, for RViz: what was shown
+// before is cleared, then per object a box in its label's colour and its
+// label and id above it.
+std::vector<std::byte> markers(const PhObjectFrame &objects,
+                               const PhRosHeader &header);
 
 } // namespace PhRosEncode

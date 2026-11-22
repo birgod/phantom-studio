@@ -30,6 +30,12 @@ class PhImage;
 // so a pose a few centimetres off does not make every edge a change; and a
 // change counts once it is seen in `confirm` looks, and stops counting once
 // it is seen not to be.
+//
+// A map has holes where it was never seen -- the floor at the feet of a
+// camera carried at chest height, a wall low behind a sofa -- and seen from
+// elsewhere (a robot's height) such a part is nearer than the reference
+// behind it, as a thing brought in would be. So what is found nearer but lies
+// on the reference's floor, walls or ceiling (PhRoomPlanes.hpp) is not added.
 
 struct PhMapChangeOptions {
   // The reference's voxel side, metres: how big each of its points is drawn.
@@ -105,7 +111,17 @@ public:
   uint64_t version() const { return _version; }
 
 private:
+  bool onRoomSurface(const Eigen::Vector3f &p, float margin) const;
+
   std::vector<PhVector3f> _reference;
+  // The reference's floor, walls and ceiling: a plane (normal . p =
+  // distance) and around what lies on it.
+  struct Surface {
+    Eigen::Vector3f normal;
+    float distance = 0.0f;
+    std::vector<Eigen::Vector3f> outline;
+  };
+  std::vector<Surface> _surfaces;
   // Per reference point: looks it was seen through, less looks it was seen.
   std::vector<int16_t> _through;
   // Added voxels by key: looks something was there, less looks it was not.

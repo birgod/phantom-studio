@@ -10,28 +10,10 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cctype>
 #include <cstring>
-#include <filesystem>
 #include <mutex>
 
 static_assert(sizeof(PhPointCloudResource::GpuPoint) == 20);
-
-namespace {
-
-std::string extensionOf(const std::string &path) {
-  std::filesystem::path fsPath(path);
-  std::string ext = fsPath.extension().string();
-  if (!ext.empty() && ext.front() == '.') {
-    ext.erase(ext.begin());
-  }
-  std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
-    return static_cast<char>(std::tolower(c));
-  });
-  return ext;
-}
-
-} // namespace
 
 // Repacked once into the vertex layout: a cloud decoded from a file comes in
 // its own. A packed one (every live sensor) goes up as its own bytes.
@@ -152,14 +134,7 @@ bool PhPointCloudResource::loadSource(const std::string &path) {
 }
 
 bool PhPointCloudResource::saveSource(const std::string &path) const {
-  const std::string ext = extensionOf(path);
-  const char *extArg = ext.empty() ? nullptr : ext.c_str();
-  auto *codec = PhPointCloudCodecs().findIf(
-      [&](const PhPointCloudCodecInterface &c) { return c.canEncode(extArg); });
-  if (!codec) {
-    return false;
-  }
-  return codec->encode(PhFilePath::resolveString(path), *getPointCloud());
+  return PhWritePointCloud(path, *getPointCloud());
 }
 
 uint32_t PhPointCloudResource::getPointCount() const {
@@ -242,16 +217,8 @@ void PhPointCloudResource::onLoad() {
     return;
   }
   _impl->readPath = _impl->sourcePath;
-  const std::string ext = extensionOf(_impl->sourcePath);
-  const char *extArg = ext.empty() ? nullptr : ext.c_str();
-  auto *codec = PhPointCloudCodecs().findIf(
-      [&](const PhPointCloudCodecInterface &c) { return c.canDecode(extArg); });
-  if (!codec) {
-    return;
-  }
-
   PhPointCloud pointCloud;
-  if (codec->decode(PhFilePath::resolveString(_impl->sourcePath), pointCloud)) {
+  if (PhReadPointCloud(_impl->sourcePath, pointCloud)) {
     setPointCloud(std::move(pointCloud));
     _impl->cloudFromSource = true;
   }

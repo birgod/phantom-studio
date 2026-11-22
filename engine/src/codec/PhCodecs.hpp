@@ -45,6 +45,14 @@ PH_API bool PhDecodeAudio(const uint8_t *data, size_t size,
 PH_API bool PhEncodeAudio(const PhAudioEncodeInput &in,
                           std::string_view extension, PhByteArray &out);
 
+// Reads or writes a point cloud with the codec its extension names (.ply,
+// .pcd); project:// paths work. False with the reason in `error`.
+PH_API bool PhReadPointCloud(const std::string &path, PhPointCloud &out,
+                             std::string *error = nullptr);
+PH_API bool PhWritePointCloud(const std::string &path,
+                              const PhPointCloud &cloud,
+                              std::string *error = nullptr);
+
 // Every extension some codec of a domain opens, sorted and unique. The domain
 // is named by its interface's reflected name ("Ph3dCodecInterface"), which is
 // how a resource type's PhMeta::CodecExtensions points at it. Empty for a

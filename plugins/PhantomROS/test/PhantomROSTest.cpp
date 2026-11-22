@@ -1,6 +1,7 @@
 #include <core/PhImage.hpp>
 #include <cv/PhOccupancyGrid.hpp>
 #include <device/range/PhRange.hpp>
+#include <device/sensor/PhTrackedObjects.hpp>
 #include <math/PhQuaternion.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/graph/PhGraphPort.hpp>
@@ -881,6 +882,103 @@ TEST_F(RosRuntimeTest, PublisherSendsAMapAndAPoseToRos) {
   EXPECT_NEAR((*camera)(0, 3), 3.0f, 1e-4f);
   EXPECT_NEAR((*camera)(1, 3), -1.0f, 1e-4f);
   EXPECT_NEAR((*camera)(2, 3), 2.0f, 1e-4f);
+}
+
+namespace {
+
+// What a change detector offers.
+class FakeChanges : public PhSensorSourceResource {
+public:
+  std::shared_ptr<PhObjectSensor> objects =
+      std::make_shared<PhObjectSensor>("Objects");
+  FakeChanges() { setSensors({objects}); }
+};
+
+} // namespace
+
+// Objects reach ROS twice: as detections a robot's code reads, and as markers
+// RViz draws. Read back by ROS itself, so a field out of place fails here.
+TEST_F(RosRuntimeTest, PublisherSendsObjectsAsDetectionsAndMarkers) {
+  auto changes = std::make_shared<FakeChanges>();
+  PhRosPublisherResource publisher;
+  publisher.setTopicNamespace("/ph_ros_objects_test");
+  publisher.setSource(PhRef<PhSensorSourceResource>(changes));
+  publisher.setPublishing(true);
+
+  std::mutex mutex;
+  std::optional<PhRosValue> detections, markers;
+  std::string error;
+  auto onDetections = backend->subscribeMessage(
+      "/ph_ros_objects_test/objects", "vision_msgs/msg/Detection3DArray",
+      [&](PhRosValue message) {
+        std::lock_guard lock(mutex);
+        detections = std::move(message);
+      },
+      error);
+  ASSERT_TRUE(onDetections) << error;
+  auto onMarkers = backend->subscribeMessage(
+      "/ph_ros_objects_test/objects_markers",
+      "visualization_msgs/msg/MarkerArray",
+      [&](PhRosValue message) {
+        std::lock_guard lock(mutex);
+        markers = std::move(message);
+      },
+      error);
+  ASSERT_TRUE(onMarkers) << error;
+
+  PhObjectFrame frame;
+  PhTrackedObject crate;
+  crate.id = 3;
+  crate.label = "added";
+  crate.score = 1.0f;
+  crate.position = PhVector3f(1.0f, 0.0f, 2.0f);
+  crate.width = 0.4f;
+  crate.depth = 0.6f;
+  crate.height = 0.5f;
+  frame.objects = {crate};
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(20);
+  while (std::chrono::steady_clock::now() < deadline) {
+    changes->objects->publish(frame);
+    {
+      std::lock_guard lock(mutex);
+      if (detections && markers)
+        break;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+  const std::string status = publisher.getStatus().message;
+  publisher.setPublishing(false);
+
+  std::lock_guard lock(mutex);
+  ASSERT_TRUE(detections) << status;
+  const PhRosValue *list = detections->field("detections");
+  ASSERT_TRUE(list);
+  ASSERT_EQ(list->items.size(), 1u);
+  const PhRosValue &one = list->items[0];
+  EXPECT_EQ(one.field("id")->text, "3");
+  const PhRosValue *results = one.field("results");
+  ASSERT_TRUE(results);
+  ASSERT_EQ(results->items.size(), 1u);
+  EXPECT_EQ(results->items[0].field("hypothesis")->field("class_id")->text,
+            "added");
+  const PhRosValue *bbox = one.field("bbox");
+  ASSERT_TRUE(bbox);
+  const PhRosValue *centre = bbox->field("center")->field("position");
+  EXPECT_NEAR(centre->field("x")->asDouble(), 2.0, 1e-6);
+  EXPECT_NEAR(centre->field("y")->asDouble(), -1.0, 1e-6);
+  EXPECT_NEAR(centre->field("z")->asDouble(), 0.25, 1e-6);
+  EXPECT_NEAR(bbox->field("size")->field("x")->asDouble(), 0.6, 1e-6);
+
+  ASSERT_TRUE(markers) << status;
+  const PhRosValue *drawn = markers->field("markers");
+  ASSERT_TRUE(drawn);
+  ASSERT_EQ(drawn->items.size(), 3u);
+  EXPECT_EQ(drawn->items[0].field("action")->asDouble(), 3.0);
+  EXPECT_EQ(drawn->items[1].field("type")->asDouble(), 1.0);
+  EXPECT_NEAR(drawn->items[1].field("scale")->field("z")->asDouble(), 0.5,
+              1e-6);
+  EXPECT_EQ(drawn->items[2].field("text")->text, "added 3");
 }
 
 // A robot's odometry topic becomes the device's Odometry sensor, in a scene's

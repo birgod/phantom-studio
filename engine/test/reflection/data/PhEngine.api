@@ -1201,24 +1201,34 @@ type Resource.CapsuleMesh3dResource : PrimitiveMesh3dResource
   property segments: int
 type Resource.ChangeDetectorResource : ProcessorResource
   constructor()
+  method getAlignMethodListStr() -> string [reads]
+  method getMapSensorListStr() -> string
   method getPoseSensorListStr() -> string
   method getReferenceSensorListStr() -> string
   method getSensorListStr() -> string
+  method saveReference() -> void
   method takeReference() -> void
+  property alignFitness: float [readonly]
+  property alignMethod: string
+  property aligned: bool [readonly]
   property confirm: int
   property farthest: float
   property learnTime: float [s]
+  property mapSensor: string
+  property mapToReference: Matrix4f [readonly]
   property margin: float
   property marginPerMetre: float
   property minVoxels: int
   property poseSensor: string
   property poseSource: Ref<SensorSourceResource>
+  property referenceFile: string
   property referencePoints: int [readonly]
   property referenceSensor: string
   property referenceSource: Ref<SensorSourceResource>
   property sensor: string
   property source: Ref<SensorSourceResource>
   property stride: int
+  property upright: bool
   property voxelSize: float
 type Resource.CollisionShapeResource : Resource
   constructor()
@@ -4076,6 +4086,7 @@ type SceneGraph.RegisterPointCloudsNode : AsyncGraphNode
   method getMethodListStr() -> string [reads]
   property method: string
   property refine: bool
+  property upright: bool
   property voxel: float [m]
 type SceneGraph.RetrieveNode : AsyncGraphNode
   constructor()

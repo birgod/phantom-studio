@@ -26,10 +26,18 @@ struct PhRegistrationSettings {
   std::string method;
   // Metres the clouds are thinned to before they are described. Both are
   // seen at it, so it says how small a thing tells one place from another:
-  // 5 cm for a room, 5 mm for a part on a table.
+  // 5 cm for a room, 5 mm for a part on a table. Clouds already thinned (a
+  // map at 5 cm) need about three times their spacing: at it, a room is
+  // found a quarter turn off.
   float voxel = 0.05f;
   // Finishes with ICP (point to plane) on the clouds as they are.
   bool refine = true;
+  // Both clouds have y up (each made with gravity: a SLAM with an IMU). The
+  // turn is kept about y only, and one that would tilt y by more than
+  // `maxTilt` degrees is not found: in a room, a wrong match often lays a
+  // wall on the floor.
+  bool upright = false;
+  float maxTilt = 10.0f;
   // The provider's own settings, by its names.
   std::map<std::string, std::string> options;
 };

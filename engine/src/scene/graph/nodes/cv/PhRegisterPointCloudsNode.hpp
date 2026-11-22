@@ -31,6 +31,8 @@ public:
   void setVoxel(float metres);
   bool getRefine() const;
   void setRefine(bool refine);
+  bool getUpright() const;
+  void setUpright(bool upright);
 
   bool prepareJob() override;
   void runJob() override;

@@ -1,5 +1,6 @@
 #include <PhEngine.hpp>
 #include <codec/3d/PhGltfWriter.hpp>
+#include <codec/PhCodecs.hpp>
 #include <core/PhImage.hpp>
 #include <cv/PhClassNames.hpp>
 #include <cv/PhMapChanges.hpp>
@@ -24,6 +25,7 @@
 #include <functional>
 #include <map>
 #include <numbers>
+#include <sstream>
 #include <thread>
 
 #include <gtest/gtest.h>
@@ -280,6 +282,11 @@ TEST(PhantomRTABMap, SaysItNeedsColour) {
 // PHANTOM_SLAM_CLASSES=<a segmentation model's .onnx> to label each keyframe
 // and say what things the map holds. PHANTOM_SLAM_CHANGES=1 holds every tenth
 // frame up to the map it made: nothing changed, so what is found is false.
+// PHANTOM_SLAM_SAVE=<.ply> writes the map's points (voxels two keyframes saw)
+// to hold another walk up to: PHANTOM_SLAM_AGAINST=<that .ply> with
+// PHANTOM_SLAM_MOVE="<16 numbers, row by row>" (this walk's map -> that one,
+// as PhantomOpen3DTest's PHANTOM_ALIGN finds it) holds every tenth frame up
+// to it instead.
 
 namespace {
 
@@ -430,7 +437,8 @@ TEST(PhantomRTABMapTake, RunsOverARecordedWalk) {
     PhMatrix4f pose;
   };
   std::vector<Held> held;
-  const bool changes = std::getenv("PHANTOM_SLAM_CHANGES") != nullptr;
+  const bool changes = std::getenv("PHANTOM_SLAM_CHANGES") != nullptr ||
+                       std::getenv("PHANTOM_SLAM_AGAINST") != nullptr;
   std::vector<std::pair<double, double>> lostSpans;
   ASSERT_TRUE(reader.read(0, [&](size_t which, int64_t hostNs, uint64_t,
                                  std::span<const std::byte> data) {
@@ -605,19 +613,47 @@ TEST(PhantomRTABMapTake, RunsOverARecordedWalk) {
       drawMap(named, map.path(), true, folder / "classes_above.png");
     }
   }
+  if (const char *save = std::getenv("PHANTOM_SLAM_SAVE")) {
+    std::vector<PhPointCloud::Point> points;
+    for (const auto &voxel : map.grid().voxels(2))
+      points.push_back({voxel.centroid, PhColor::White, 0.0f});
+    PhPointCloud cloud;
+    cloud.setPoints(points);
+    std::string error;
+    EXPECT_TRUE(PhWritePointCloud(save, cloud, &error)) << error;
+    std::printf("saved %zu points to %s\n", points.size(), save);
+  }
   if (changes) {
     PhMapChangeDetector detector;
     detector.options.voxelSize = map.options().resolution;
-    // PHANTOM_SLAM_CHANGES=<n>: the map's voxels n keyframes saw.
-    const auto seenBy = static_cast<uint32_t>(
-        std::max(1, std::atoi(std::getenv("PHANTOM_SLAM_CHANGES"))));
     std::vector<PhVector3f> reference;
-    for (const auto &voxel : map.grid().voxels(seenBy))
-      reference.push_back(voxel.centroid);
+    Eigen::Matrix4f move = Eigen::Matrix4f::Identity();
+    if (const char *against = std::getenv("PHANTOM_SLAM_AGAINST")) {
+      PhPointCloud saved;
+      std::string error;
+      ASSERT_TRUE(PhReadPointCloud(against, saved, &error)) << error;
+      for (uint32_t i = 0; i < saved.getPointCount(); ++i) {
+        PhVector3f p;
+        saved.readPosition(i, p);
+        reference.push_back(p);
+      }
+      if (const char *moved = std::getenv("PHANTOM_SLAM_MOVE")) {
+        std::istringstream numbers(moved);
+        for (int i = 0; i < 16; ++i)
+          numbers >> move(i / 4, i % 4);
+      }
+    } else {
+      // PHANTOM_SLAM_CHANGES=<n>: the map's voxels n keyframes saw.
+      const auto seenBy = static_cast<uint32_t>(
+          std::max(1, std::atoi(std::getenv("PHANTOM_SLAM_CHANGES"))));
+      for (const auto &voxel : map.grid().voxels(seenBy))
+        reference.push_back(voxel.centroid);
+    }
     detector.setReference(std::move(reference));
     const auto began = std::chrono::steady_clock::now();
     for (const Held &look : held)
-      detector.observe(*look.depth, look.intrinsics, look.pose);
+      detector.observe(*look.depth, look.intrinsics,
+                       PhMatrix4f(Eigen::Matrix4f(move * look.pose.toEigen())));
     const double ms = std::chrono::duration<double, std::milli>(
                           std::chrono::steady_clock::now() - began)
                           .count();

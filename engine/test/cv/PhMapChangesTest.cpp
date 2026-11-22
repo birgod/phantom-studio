@@ -1,20 +1,25 @@
 #include "cv/PhMapChanges.hpp"
 
+#include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhPointCloud.hpp"
+#include "cv/PhPointCloudRegistration.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "device/range/PhRange.hpp"
 #include "device/sensor/PhTrackedObjects.hpp"
 #include "resource/cv/PhChangeDetectorResource.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <filesystem>
 #include <functional>
 #include <numbers>
 #include <thread>
 #include <vector>
 
+#include "../PhTestProviders.hpp"
 #include <gtest/gtest.h>
 
 namespace {
@@ -206,6 +211,25 @@ TEST(PhMapChanges, AChangeCountsOnceItIsSeenAgain) {
   EXPECT_FALSE(detector.removed().empty());
 }
 
+// Mapped from 1 m up looking down a little, the floor at the camera's feet
+// was never seen. From 0.3 m up it is in front of the floor beyond, as a
+// thing brought in would be -- but it lies on the floor: no change.
+TEST(PhMapChanges, AFloorNeverSeenIsNoChange) {
+  PhMapChangeDetector detector = learnt({kChair});
+  std::vector<PhMatrix4f> low;
+  for (int i = 0; i < 12; ++i)
+    low.push_back(poseAt(0.1f, 0.3f, -0.1f, i * 30.0f + 15.0f));
+  for (int t = 0; t < 3; ++t)
+    for (const PhMatrix4f &pose : low)
+      detector.observe(depthOf(pose, {kChair}), lens(), pose);
+  EXPECT_TRUE(detector.added().empty()) << detector.added().size();
+  // And a crate on it still is.
+  for (int t = 0; t < 3; ++t)
+    for (const PhMatrix4f &pose : low)
+      detector.observe(depthOf(pose, {kChair, kCrate}), lens(), pose);
+  EXPECT_FALSE(detector.added().empty());
+}
+
 // ── The asset ────────────────────────────────────────────────────────────
 
 namespace {
@@ -338,5 +362,211 @@ TEST(PhChangeDetectorResource, AMovingCameraIsHeldUpToASlamsMap) {
   EXPECT_NEAR(crate->position.y(), 0.1f, 0.05f);
   EXPECT_NEAR(crate->position.y() + crate->height, 0.5f, 0.06f);
   EXPECT_FALSE(has(*objects, "removed"));
+  changes.disable();
+}
+
+// ── A reference from another day ─────────────────────────────────────────
+
+namespace {
+
+// Answers a known move, and says what it was asked.
+class KnownMove final : public PhRegistrationProvider {
+public:
+  explicit KnownMove(PhMatrix4f move) : move(move) {}
+  PhMatrix4f move;
+  std::atomic<int> calls{0};
+  std::atomic<uint32_t> sourcePoints{0}, targetPoints{0};
+  std::atomic<bool> upright{false};
+
+  std::string name() const override { return "Known Move"; }
+  std::vector<PhRegistrationMethod> methods() const override {
+    return {{"Known", "The move it was given."}};
+  }
+  bool align(const PhPointCloud &source, const PhPointCloud &target,
+             const PhRegistrationSettings &settings, std::stop_token,
+             PhRegistration &out, std::string &) override {
+    ++calls;
+    sourcePoints = source.getPointCount();
+    targetPoints = target.getPointCount();
+    upright = settings.upright;
+    out.found = true;
+    out.transform = move;
+    out.fitness = 0.8f;
+    out.rmse = 0.01f;
+    return true;
+  }
+};
+
+std::filesystem::path scratchFile(const std::string &name) {
+  const auto folder =
+      std::filesystem::temp_directory_path() /
+      ("ph-changes-" +
+       std::to_string(::testing::UnitTest::GetInstance()->random_seed()));
+  std::filesystem::create_directories(folder);
+  return folder / name;
+}
+
+PhVector3f moved(const PhMatrix4f &m, const PhVector3f &p) {
+  const Eigen::Vector4f q =
+      m.toEigen() * Eigen::Vector4f(p.x(), p.y(), p.z(), 1.0f);
+  return PhVector3f(q.x(), q.y(), q.z());
+}
+
+} // namespace
+
+// Mapped one day and saved; the next, today's SLAM starts somewhere else, so
+// its map is turned and shifted from the saved one. The saved reference is
+// found in today's map, and the crate brought in since is told where it is
+// in today's.
+TEST(PhChangeDetectorResource, AReferenceFileIsFoundInTodaysMap) {
+  const auto file = scratchFile("found.ply");
+  std::filesystem::remove(file);
+  PhMapChangeDetector learnt = ::learnt({kChair});
+
+  // The first day: the SLAM's map is the reference, saved.
+  {
+    auto camera = std::make_shared<FakeDepthCamera>();
+    auto slam = std::make_shared<FakeSlam>();
+    std::vector<PhPointCloud::Point> map;
+    for (const PhVector3f &p : learnt.reference())
+      map.push_back({p, PhColor::White, 0.0f});
+    auto cloud = std::make_shared<PhPointCloud>();
+    cloud->setPoints(map);
+    slam->map->publish(PhPointCloudFrame{{}, std::move(cloud), 0.0f, 0.0f});
+    PhChangeDetectorResource changes;
+    changes.setSource(PhRef<PhSensorSourceResource>(camera));
+    changes.setPoseSource(PhRef<PhSensorSourceResource>(slam));
+    changes.setReferenceSource(PhRef<PhSensorSourceResource>(slam));
+    changes.setReferenceFile(file.string());
+    changes.enable();
+    ASSERT_TRUE(waitFor([&] {
+      camera->show(round()[0], {kChair}, camera->next());
+      return changes.getReferencePoints() > 0;
+    })) << changes.getStatus().message;
+    changes.saveReference();
+    ASSERT_TRUE(waitFor([&] {
+      camera->show(round()[0], {kChair}, camera->next());
+      return std::filesystem::exists(file);
+    })) << changes.getStatus().message;
+    changes.disable();
+  }
+
+  // Today: today's map -> the first day's is a turn of 40 degrees and a step.
+  const PhMatrix4f todayToSaved = poseAt(0.7f, 0.0f, -0.4f, 40.0f);
+  const PhMatrix4f savedToToday(todayToSaved.toEigen().inverse());
+  PhTestProviders providers;
+  auto known = std::make_shared<KnownMove>(todayToSaved);
+  providers.add(known);
+
+  auto camera = std::make_shared<FakeDepthCamera>();
+  auto slam = std::make_shared<FakeSlam>();
+  PhMapChangeDetector seenToday = ::learnt({kChair, kCrate});
+  std::vector<PhPointCloud::Point> map;
+  for (const PhVector3f &p : seenToday.reference())
+    map.push_back({moved(savedToToday, p), PhColor::White, 0.0f});
+  auto cloud = std::make_shared<PhPointCloud>();
+  cloud->setPoints(map);
+  slam->map->publish(PhPointCloudFrame{{}, std::move(cloud), 0.0f, 0.0f});
+
+  PhChangeDetectorResource changes;
+  changes.setSource(PhRef<PhSensorSourceResource>(camera));
+  changes.setPoseSource(PhRef<PhSensorSourceResource>(slam));
+  changes.setReferenceFile(file.string());
+  EXPECT_FALSE(changes.isAligned());
+  changes.enable();
+  const auto objects = changes.find<PhObjectSensor>("Objects");
+  const auto poses = round();
+  size_t i = 0;
+  ASSERT_TRUE(waitFor([&] {
+    const PhMatrix4f pose(savedToToday.toEigen() *
+                          poses[i++ % poses.size()].toEigen());
+    const int64_t at = camera->next();
+    slam->at(pose, at);
+    camera->show(poses[(i - 1) % poses.size()], {kChair, kCrate}, at);
+    return has(*objects, "added");
+  })) << changes.getStatus().message;
+
+  EXPECT_EQ(changes.getReferencePoints(),
+            static_cast<int>(learnt.reference().size()));
+  EXPECT_TRUE(changes.isAligned());
+  EXPECT_FLOAT_EQ(changes.getAlignFitness(), 0.8f);
+  EXPECT_TRUE(changes.getMapToReference().toEigen().isApprox(
+      todayToSaved.toEigen(), 1e-5f));
+  // Today's map searched for the saved one, both whole, kept upright.
+  EXPECT_GE(known->calls.load(), 1);
+  EXPECT_EQ(known->sourcePoints.load(), map.size());
+  EXPECT_EQ(known->targetPoints.load(), learnt.reference().size());
+  EXPECT_TRUE(known->upright.load());
+
+  // Told in today's map: taken back to the saved one's, where the crate is
+  // (as the same check against a map of today's finds it).
+  const auto frame = objects->latest();
+  const auto crate = std::ranges::find(frame->objects, std::string("added"),
+                                       &PhTrackedObject::label);
+  const PhVector3f there = moved(todayToSaved, crate->position);
+  EXPECT_NEAR(there.x(), -1.05f, 0.15f);
+  EXPECT_NEAR(there.z(), 0.85f, 0.3f);
+  EXPECT_NEAR(there.y(), 0.1f, 0.05f);
+  // Square to the saved room's walls, so turned as today's map is from it:
+  // 40 degrees less, give or take a quarter turn.
+  const float off = std::remainder(
+      crate->yaw * 180.0f / std::numbers::pi_v<float> + 40.0f, 90.0f);
+  EXPECT_NEAR(off, 0.0f, 8.0f);
+  EXPECT_FALSE(has(*objects, "removed"));
+  changes.disable();
+  std::filesystem::remove(file);
+}
+
+// A camera on a stand, put somewhere else than the day the place was mapped:
+// with no SLAM, today's map is learnt from it first, and the saved reference
+// found in that.
+TEST(PhChangeDetectorResource, AStillCameraFindsTheSavedPlace) {
+  const auto file = scratchFile("still.ply");
+  PhMapChangeDetector learnt = ::learnt({kChair});
+  std::vector<PhPointCloud::Point> points;
+  for (const PhVector3f &p : learnt.reference())
+    points.push_back({p, PhColor::White, 0.0f});
+  PhPointCloud saved;
+  saved.setPoints(points);
+  ASSERT_TRUE(PhWritePointCloud(file.string(), saved));
+
+  // The camera's scene axes are today's map; it stands where round()[1] is.
+  const PhMatrix4f stand = round()[1];
+  PhTestProviders providers;
+  auto known = std::make_shared<KnownMove>(stand);
+  providers.add(known);
+  auto camera = std::make_shared<FakeDepthCamera>();
+  PhChangeDetectorResource changes;
+  changes.setSource(PhRef<PhSensorSourceResource>(camera));
+  changes.setReferenceFile(file.string());
+  changes.setLearnTime(0.3f);
+  changes.enable();
+  const auto objects = changes.find<PhObjectSensor>("Objects");
+  ASSERT_TRUE(waitFor([&] {
+    camera->show(stand, {kChair}, camera->next());
+    return changes.isAligned();
+  })) << changes.getStatus().message;
+  EXPECT_GT(known->sourcePoints.load(), 100u);
+  ASSERT_TRUE(waitFor([&] {
+    camera->show(stand, {}, camera->next());
+    return has(*objects, "removed");
+  })) << changes.getStatus().message;
+  EXPECT_FALSE(has(*objects, "added"));
+  changes.disable();
+  std::filesystem::remove(file);
+}
+
+// A file that is not there says so.
+TEST(PhChangeDetectorResource, AMissingReferenceFileIsAnError) {
+  auto camera = std::make_shared<FakeDepthCamera>();
+  PhChangeDetectorResource changes;
+  changes.setSource(PhRef<PhSensorSourceResource>(camera));
+  changes.setReferenceFile(scratchFile("nothing.ply").string());
+  changes.enable();
+  ASSERT_TRUE(waitFor([&] {
+    camera->show(round()[0], {}, camera->next());
+    return changes.getStatus().severity == PhSeverity::Error;
+  })) << changes.getStatus().message;
+  EXPECT_EQ(changes.getReferencePoints(), 0);
   changes.disable();
 }

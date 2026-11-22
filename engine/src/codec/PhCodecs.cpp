@@ -134,6 +134,61 @@ bool PhEncodeAudio(const PhAudioEncodeInput &in, std::string_view extension,
   return codec && codec->encode(in, out);
 }
 
+namespace {
+std::string pathExtension(const std::string &path) {
+  const auto dot = path.find_last_of('.');
+  const auto slash = path.find_last_of("/\\");
+  if (dot == std::string::npos || (slash != std::string::npos && dot < slash))
+    return {};
+  return extensionKey(std::string_view(path).substr(dot));
+}
+} // namespace
+
+bool PhReadPointCloud(const std::string &path, PhPointCloud &out,
+                      std::string *error) {
+  const std::string ext = pathExtension(path);
+  auto *codec =
+      PhPointCloudCodecs().findIf([&](const PhPointCloudCodecInterface &c) {
+        return c.canDecode(ext.empty() ? nullptr : ext.c_str());
+      });
+  if (!codec) {
+    if (error)
+      *error = "no point cloud codec reads '" + ext + "'";
+    return false;
+  }
+  if (!codec->decode(PhFilePath::resolveString(path), out)) {
+    if (error)
+      *error = "could not read " + path;
+    return false;
+  }
+  return true;
+}
+
+bool PhWritePointCloud(const std::string &path, const PhPointCloud &cloud,
+                       std::string *error) {
+  const std::string ext = pathExtension(path);
+  auto *codec =
+      PhPointCloudCodecs().findIf([&](const PhPointCloudCodecInterface &c) {
+        return c.canEncode(ext.empty() ? nullptr : ext.c_str());
+      });
+  if (!codec) {
+    if (error)
+      *error = "no point cloud codec writes '" + ext + "'";
+    return false;
+  }
+  const std::filesystem::path file = PhFilePath::resolve(path);
+  if (file.has_parent_path()) {
+    std::error_code ignored;
+    std::filesystem::create_directories(file.parent_path(), ignored);
+  }
+  if (!codec->encode(file.string(), cloud)) {
+    if (error)
+      *error = "could not write " + path;
+    return false;
+  }
+  return true;
+}
+
 std::vector<std::string> PhCodecExtensions(std::string_view interfaceName) {
   std::vector<std::string> extensions;
   if (interfaceName == "Ph3dCodecInterface")

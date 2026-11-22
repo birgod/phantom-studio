@@ -110,6 +110,17 @@ void PhRegisterPointCloudsNode::setRefine(bool refine) {
   notifyPropertyChanged("refine");
 }
 
+bool PhRegisterPointCloudsNode::getUpright() const {
+  return _impl->settings.upright;
+}
+
+void PhRegisterPointCloudsNode::setUpright(bool upright) {
+  if (_impl->settings.upright == upright)
+    return;
+  _impl->settings.upright = upright;
+  notifyPropertyChanged("upright");
+}
+
 bool PhRegisterPointCloudsNode::prepareJob() {
   auto source = findInput("source")->value().getAs<PhPointCloud>();
   auto target = findInput("target")->value().getAs<PhPointCloud>();
@@ -205,5 +216,10 @@ PH_REGISTRATION {
       .property("refine", &N::getRefine, &N::setRefine)
       .meta(PhMeta::Description,
             "Finishes with ICP on the clouds as they are, for an answer "
-            "finer than the voxel.");
+            "finer than the voxel.")
+      .property("upright", &N::getUpright, &N::setUpright)
+      .meta(PhMeta::Description,
+            "Both clouds have y up (made with gravity, as a SLAM with an IMU "
+            "makes its map): only a turn about y is looked for, and a match "
+            "that tilts is not found.");
 }

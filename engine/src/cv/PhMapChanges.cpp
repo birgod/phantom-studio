@@ -2,6 +2,7 @@
 
 #include "core/PhImage.hpp"
 #include "core/PhPointCloud.hpp"
+#include "cv/PhRoomPlanes.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -88,11 +89,63 @@ void PhMapChangeDetector::setReference(std::vector<PhVector3f> points) {
   _reference = std::move(points);
   _through.assign(_reference.size(), 0);
   _added.clear();
+  _surfaces.clear();
+  if (!_reference.empty()) {
+    std::vector<PhPointCloud::Point> cloud;
+    cloud.reserve(_reference.size());
+    Eigen::Vector3f middle = Eigen::Vector3f::Zero();
+    for (const PhVector3f &p : _reference) {
+      cloud.push_back({p, PhColor::White, 0.0f});
+      middle += p.toEigen();
+    }
+    middle /= static_cast<float>(_reference.size());
+    PhPointCloud reference;
+    reference.setPoints(cloud);
+    PhRoomPlaneOptions find;
+    find.tolerance = 0.8f * options.voxelSize;
+    // As many points as half a square metre of the map.
+    find.minPoints = static_cast<size_t>(
+        std::max(0.5f / (options.voxelSize * options.voxelSize), 20.0f));
+    for (const PhRoomPlane &plane :
+         phFindRoomPlanes(reference, PhVector3f(middle), find)) {
+      if (plane.kind == PhRoomPlane::Kind::Other || plane.outline.size() < 3)
+        continue;
+      Surface surface;
+      surface.normal = plane.plane.normal.toEigen();
+      surface.distance = plane.plane.distance;
+      for (const PhVector3f &corner : plane.outline)
+        surface.outline.push_back(corner.toEigen());
+      _surfaces.push_back(std::move(surface));
+    }
+  }
   ++_version;
+}
+
+bool PhMapChangeDetector::onRoomSurface(const Eigen::Vector3f &p,
+                                        float margin) const {
+  for (const Surface &surface : _surfaces) {
+    if (std::abs(surface.normal.dot(p) - surface.distance) > margin)
+      continue;
+    // Inside the outline (convex, wound about the normal), give or take the
+    // margin.
+    bool inside = true;
+    const size_t n = surface.outline.size();
+    for (size_t i = 0; i < n && inside; ++i) {
+      const Eigen::Vector3f &a = surface.outline[i];
+      const Eigen::Vector3f edge = surface.outline[(i + 1) % n] - a;
+      const float length = edge.norm();
+      if (length > 1e-6f)
+        inside = edge.cross(p - a).dot(surface.normal) / length >= -margin;
+    }
+    if (inside)
+      return true;
+  }
+  return false;
 }
 
 void PhMapChangeDetector::clear() {
   _reference.clear();
+  _surfaces.clear();
   _through.clear();
   _added.clear();
   _learning.clear();
@@ -188,6 +241,8 @@ void PhMapChangeDetector::observe(const PhImage &depth,
             k.deproject(static_cast<float>(x), static_cast<float>(y), z);
         const Eigen::Vector3f p =
             transform(toMap, Eigen::Vector3f(o.x(), -o.y(), o.z()));
+        if (onRoomSurface(p, margin))
+          continue;
         const uint64_t key = keyOf(p, size);
         if (hits.insert(key).second && !_added.contains(key))
           _added[key].centre = PhVector3f(centreOf(p, size));

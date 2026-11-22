@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PhRef.hpp"
+#include "math/PhMatrix.hpp"
 #include "reflection/PhApi.hpp"
 #include "resource/device/PhProcessorResource.hpp"
 
@@ -16,8 +17,16 @@
 // SLAM's "Pose", in its map -- or, with none, it stands still and the map is
 // its own scene axes. The reference is a point cloud sensor's (a SLAM's
 // "Map": a map loaded to find the way in, or the one being made, taken as it
-// is with Take Reference), or, with none, learnt from what the camera sees
-// for the first seconds. Map and reference are of one frame.
+// is with Take Reference), a file of one saved on another day (Save
+// Reference), or, with neither, learnt from what the camera sees for the
+// first seconds.
+//
+// A source's reference is in the pose's map. A file's was made in another:
+// before anything is compared it is found in today's map (the pose source's
+// point cloud, or learnt from the camera) by its shapes, with nothing to start
+// from (PhPointCloudRegistration.hpp) -- so the camera may be carried at
+// another height, or start somewhere else, than the day it was mapped.
+// Changes are told in today's map either way.
 class PH_API PhChangeDetectorResource : public PhProcessorResource {
 public:
   struct Impl;
@@ -46,6 +55,23 @@ public:
   const std::string &getReferenceSensor() const;
   void setReferenceSensor(const std::string &name);
   std::string getReferenceSensorListStr() const;
+  // A reference saved before (.ply / .pcd), read when there is no reference
+  // source; where Save Reference writes.
+  const std::string &getReferenceFile() const;
+  void setReferenceFile(const std::string &path);
+  // Which of the pose source's point cloud sensors is today's map, in which
+  // a file's reference is looked for.
+  const std::string &getMapSensor() const;
+  void setMapSensor(const std::string &name);
+  std::string getMapSensorListStr() const;
+  // The way of finding it (a registration provider's); empty is the first.
+  const std::string &getAlignMethod() const;
+  void setAlignMethod(const std::string &name);
+  std::string getAlignMethodListStr() const;
+  // Today's map (the pose source's) and the file's both have y up: only a
+  // turn about y is looked for.
+  bool getUpright() const;
+  void setUpright(bool upright);
   // Seconds of the camera's own frames a reference is learnt from, when
   // there is no reference source.
   float getLearnTime() const;
@@ -71,6 +97,14 @@ public:
   void takeReference();
   // Points in the reference; 0 while there is none (or it is being learnt).
   int getReferencePoints() const;
+  // Writes the reference to the reference file.
+  void saveReference();
+  // Whether a file's reference has been found in today's map (always, for
+  // one of today's), how well -- the share of today's map on it -- and where:
+  // today's map -> the file's.
+  bool isAligned() const;
+  float getAlignFitness() const;
+  PhMatrix4f getMapToReference() const;
 
 protected:
   void onEnable() override;

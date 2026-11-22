@@ -1,5 +1,6 @@
 #include "core/PhPointCloud.hpp"
 #include "device/sensor/PhSensor.hpp"
+#include "device/sensor/PhTrackedObjects.hpp"
 #include "PhRosAxes.hpp"
 #include "PhRosEncode.hpp"
 #include "PhRosPublisherResource.hpp"
@@ -181,6 +182,115 @@ TEST(RosEncode, PointCloudPositionsTurnWithTheAxes) {
     EXPECT_FLOAT_EQ(xyz[1], expected.y()) << sceneAxes;
     EXPECT_FLOAT_EQ(xyz[2], expected.z()) << sceneAxes;
   }
+}
+
+namespace {
+
+// A box 0.4 m across x, 0.6 m along z and 0.5 m high, standing 1 m right and
+// 2 m ahead, its own z turned a quarter towards the scene's x.
+PhObjectFrame oneBox() {
+  PhObjectFrame frame;
+  PhTrackedObject box;
+  box.id = 7;
+  box.label = "added";
+  box.score = 0.9f;
+  box.position = PhVector3f(1.0f, 0.0f, 2.0f);
+  box.width = 0.4f;
+  box.depth = 0.6f;
+  box.height = 0.5f;
+  box.yaw = std::numbers::pi_v<float> / 2.0f;
+  frame.objects = {box};
+  return frame;
+}
+
+} // namespace
+
+TEST(RosEncode, ObjectsAreDetectionsInRosAxes) {
+  const auto bytes = PhRosEncode::detections(oneBox(), {42, "map"});
+  PhCdrReader cdr(bytes);
+  EXPECT_EQ(phReadRosHeader(cdr).frameId, "map");
+  ASSERT_EQ(cdr.read<uint32_t>(), 1u); // detections
+  EXPECT_EQ(phReadRosHeader(cdr).frameId, "map");
+  ASSERT_EQ(cdr.read<uint32_t>(), 1u); // results
+  EXPECT_EQ(cdr.readString(), "added");
+  EXPECT_NEAR(cdr.read<double>(), 0.9, 1e-6);
+  const Pose hypothesis = readPose(cdr);
+  for (int i = 0; i < 36; ++i)
+    EXPECT_EQ(cdr.read<double>(), 0.0);
+  const Pose centre = readPose(cdr);
+  const double size[3] = {cdr.read<double>(), cdr.read<double>(),
+                          cdr.read<double>()};
+  EXPECT_EQ(cdr.readString(), "7");
+  ASSERT_TRUE(cdr.ok());
+  // Its middle: 2 m forward, 1 m to the right (ROS -y), half its height up.
+  EXPECT_TRUE(centre.position.isApprox(PhVector3f(2.0f, -1.0f, 0.25f)));
+  EXPECT_TRUE(hypothesis.position.isApprox(centre.position));
+  // Along its own x: its depth; y: its width; z: its height.
+  EXPECT_NEAR(size[0], 0.6, 1e-6);
+  EXPECT_NEAR(size[1], 0.4, 1e-6);
+  EXPECT_NEAR(size[2], 0.5, 1e-6);
+  // Its own x (the scene's z turned towards the scene's x) is ROS -y.
+  const auto along = rotationOf(centre.rotation) * PhVector3f(1, 0, 0);
+  EXPECT_TRUE(along.isApprox(PhVector3f(0.0f, -1.0f, 0.0f), 1e-5f))
+      << along.transpose();
+}
+
+TEST(RosEncode, ObjectsAreMarkersAfterAClear) {
+  const auto bytes = PhRosEncode::markers(oneBox(), {42, "map"});
+  PhCdrReader cdr(bytes);
+  ASSERT_EQ(cdr.read<uint32_t>(), 3u); // clear, box, label
+  struct Read {
+    std::string ns, text;
+    int32_t id, type, action;
+    Pose pose;
+    double scale[3];
+    float colour[4];
+  };
+  const auto marker = [&] {
+    Read m;
+    EXPECT_EQ(phReadRosHeader(cdr).frameId, "map");
+    m.ns = cdr.readString();
+    m.id = cdr.read<int32_t>();
+    m.type = cdr.read<int32_t>();
+    m.action = cdr.read<int32_t>();
+    m.pose = readPose(cdr);
+    for (double &v : m.scale)
+      v = cdr.read<double>();
+    for (float &v : m.colour)
+      v = cdr.read<float>();
+    cdr.read<int32_t>(); // lifetime
+    cdr.read<uint32_t>();
+    cdr.read<uint8_t>();                 // frame_locked
+    EXPECT_EQ(cdr.read<uint32_t>(), 0u); // points
+    EXPECT_EQ(cdr.read<uint32_t>(), 0u); // colors
+    cdr.readString();                    // texture_resource
+    phReadRosHeader(cdr);                // texture
+    cdr.readString();
+    EXPECT_EQ(cdr.read<uint32_t>(), 0u);
+    EXPECT_EQ(cdr.read<uint32_t>(), 0u); // uv_coordinates
+    m.text = cdr.readString();
+    cdr.readString(); // mesh_resource
+    cdr.readString(); // mesh_file
+    EXPECT_EQ(cdr.read<uint32_t>(), 0u);
+    cdr.read<uint8_t>(); // mesh_use_embedded_materials
+    return m;
+  };
+  const Read clear = marker();
+  EXPECT_EQ(clear.action, 3); // DELETEALL
+  const Read box = marker();
+  EXPECT_EQ(box.ns, "objects");
+  EXPECT_EQ(box.id, 7);
+  EXPECT_EQ(box.type, 1); // CUBE
+  EXPECT_EQ(box.action, 0);
+  EXPECT_TRUE(box.pose.position.isApprox(PhVector3f(2.0f, -1.0f, 0.25f)));
+  EXPECT_NEAR(box.scale[0], 0.6, 1e-6);
+  const PhColor colour = phObjectLabelColour("added");
+  EXPECT_FLOAT_EQ(box.colour[0], colour.r);
+  const Read label = marker();
+  EXPECT_EQ(label.type, 9); // TEXT_VIEW_FACING
+  EXPECT_EQ(label.text, "added 7");
+  EXPECT_GT(label.pose.position.z(), 0.5f);
+  ASSERT_TRUE(cdr.ok());
 }
 
 TEST(RosPublisher, NamesATopicPerSensor) {

@@ -1,11 +1,17 @@
+#include <codec/PhCodecs.hpp>
+#include <core/PhImage.hpp>
 #include <core/PhMesh3d.hpp>
 #include <core/PhPointCloud.hpp>
+#include <cv/PhMapChanges.hpp>
+#include <math/PhCameraIntrinsics.hpp>
 #include "PhOpen3DProviders.hpp"
+#include "PhTestProviders.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <random>
 #include <vector>
@@ -284,4 +290,241 @@ TEST(PhOpen3D, StopsWhenAsked) {
   EXPECT_FALSE(PhOpen3DSurfaceProvider().build(
       cloudOf(sphere(5000, 1.0f, 1)), {}, stop.get_token(), mesh, error));
   EXPECT_TRUE(error.empty()) << error;
+}
+
+// ── Another day ──────────────────────────────────────────────────────────
+
+namespace {
+
+// A room 5 m by 4 m, 2.5 m high, floor at y = 0, and what stands in it.
+struct Box {
+  Eigen::Vector3f low, high;
+};
+const Box kTable{{1.0f, 0.0f, 0.5f}, {2.2f, 0.75f, 1.3f}};
+const Box kShelf{{-2.3f, 0.0f, -1.8f}, {-1.5f, 1.8f, -1.4f}};
+const Box kSofa{{-2.2f, 0.0f, 0.6f}, {-1.4f, 0.8f, 1.8f}};
+const Box kChair{{0.8f, 0.0f, -1.2f}, {1.3f, 0.9f, -0.7f}};
+const Box kCrate{{-0.6f, 0.0f, -0.3f}, {-0.1f, 0.5f, 0.2f}};
+
+PhCameraIntrinsics lens() {
+  return PhCameraIntrinsics::fromFovY(200, 150, 1.0f);
+}
+
+Eigen::Matrix4f poseAt(Eigen::Vector3f at, float yaw, float pitch) {
+  Eigen::Matrix4f m = Eigen::Matrix4f::Identity();
+  m.topLeftCorner<3, 3>() =
+      (Eigen::AngleAxisf(yaw * kDegrees, Eigen::Vector3f::UnitY()) *
+       Eigen::AngleAxisf(pitch * kDegrees, Eigen::Vector3f::UnitX()))
+          .toRotationMatrix();
+  m.topRightCorner<3, 1>() = at;
+  return m;
+}
+
+// What a depth camera at `pose` (its scene axes -> the room) measures.
+PhImage depthOf(const Eigen::Matrix4f &pose, const std::vector<Box> &boxes) {
+  const PhCameraIntrinsics k = lens();
+  PhImage depth(k.width, k.height, PhPixelFormat::R32F);
+  auto *values = reinterpret_cast<float *>(depth.data());
+  const Eigen::Vector3f from = pose.topRightCorner<3, 1>();
+  const float lo[3] = {-2.5f, 0.0f, -2.0f}, hi[3] = {2.5f, 2.5f, 2.0f};
+  for (int v = 0; v < k.height; ++v)
+    for (int u = 0; u < k.width; ++u) {
+      const PhVector3f o = k.deproject(float(u), float(v), 1.0f);
+      const Eigen::Vector3f dir =
+          pose.topLeftCorner<3, 3>() * Eigen::Vector3f(o.x(), -o.y(), 1.0f);
+      float nearest = 1e9f;
+      for (int a = 0; a < 3; ++a)
+        if (std::abs(dir[a]) > 1e-6f)
+          nearest = std::min(nearest,
+                             ((dir[a] > 0 ? hi[a] : lo[a]) - from[a]) / dir[a]);
+      for (const Box &box : boxes) {
+        float t0 = 0.0f, t1 = 1e9f;
+        for (int a = 0; a < 3; ++a) {
+          if (std::abs(dir[a]) < 1e-9f) {
+            if (from[a] < box.low[a] || from[a] > box.high[a])
+              t0 = 1e9f;
+            continue;
+          }
+          const float ta = (box.low[a] - from[a]) / dir[a];
+          const float tb = (box.high[a] - from[a]) / dir[a];
+          t0 = std::max(t0, std::min(ta, tb));
+          t1 = std::min(t1, std::max(ta, tb));
+        }
+        if (t0 <= t1 && t0 > 0.0f)
+          nearest = std::min(nearest, t0);
+      }
+      values[v * k.width + u] = nearest;
+    }
+  return depth;
+}
+
+// Walked round with the camera in hand, 1.4 m up and looking down a little.
+std::vector<Eigen::Matrix4f> byHand() {
+  std::vector<Eigen::Matrix4f> poses;
+  for (int i = 0; i < 12; ++i)
+    poses.push_back(poseAt({0.3f, 1.4f, 0.2f}, i * 30.0f, 20.0f));
+  return poses;
+}
+
+// Driven round on a robot, 0.4 m up and looking ahead, from two places.
+std::vector<Eigen::Matrix4f> byRobot() {
+  std::vector<Eigen::Matrix4f> poses;
+  for (const Eigen::Vector3f at :
+       {Eigen::Vector3f(-0.5f, 0.4f, -0.6f), Eigen::Vector3f(0.6f, 0.4f, 0.0f)})
+    for (int i = 0; i < 12; ++i)
+      poses.push_back(poseAt(at, i * 30.0f + 15.0f, 0.0f));
+  return poses;
+}
+
+} // namespace
+
+// Mapped by hand one day; the next, a robot -- a metre lower, starting
+// somewhere else, its map turned and moved from the first -- maps it again
+// with the chair gone and a crate brought in. The first day's map is found in
+// the robot's from nothing, kept upright, and the two changes are told.
+TEST(PhOpen3DRegistration, FindsYesterdaysMapInTodaysAndWhatChanged) {
+  const std::vector<Box> before = {kTable, kShelf, kSofa, kChair};
+  const std::vector<Box> after = {kTable, kShelf, kSofa, kCrate};
+
+  PhMapChangeDetector saved;
+  for (const Eigen::Matrix4f &pose : byHand())
+    saved.learn(depthOf(pose, before), lens(), PhMatrix4f(pose));
+  saved.finishLearning(1);
+
+  // Today's map -> the room (the saved map's frame).
+  const Eigen::Matrix4f todayToSaved = poseAt({1.3f, 0.0f, -0.7f}, 65.0f, 0.0f);
+  const Eigen::Matrix4f savedToToday = todayToSaved.inverse();
+  PhMapChangeDetector today;
+  for (const Eigen::Matrix4f &pose : byRobot())
+    today.learn(depthOf(pose, after), lens(),
+                PhMatrix4f(Eigen::Matrix4f(savedToToday * pose)));
+  today.finishLearning(1);
+
+  auto cloud = [](const std::vector<PhVector3f> &points) {
+    std::vector<Eigen::Vector3f> at;
+    for (const PhVector3f &p : points)
+      at.emplace_back(p.x(), p.y(), p.z());
+    return cloudOf(at);
+  };
+  PhTestProviders providers;
+  providers.add<PhRegistrationProvider>(
+      std::make_shared<PhOpen3DRegistrationProvider>());
+  // Three times the maps' own 5 cm: at it, each point's neighbourhood is
+  // too thin to tell a place by (found 90 degrees off).
+  PhRegistrationSettings settings;
+  settings.voxel = 0.15f;
+  settings.upright = true;
+  PhRegistration found;
+  std::string error;
+  const auto began = std::chrono::steady_clock::now();
+  ASSERT_TRUE(phAlignPointClouds(cloud(today.reference()),
+                                 cloud(saved.reference()), settings, {}, found,
+                                 error))
+      << error;
+  std::printf("today %zu points, saved %zu: fitness %.3f, rmse %.4f m, "
+              "%.0f ms\n",
+              today.reference().size(), saved.reference().size(), found.fitness,
+              found.rmse,
+              std::chrono::duration<double, std::milli>(
+                  std::chrono::steady_clock::now() - began)
+                  .count());
+  const Eigen::Matrix4f off =
+      todayToSaved.inverse() * found.transform.toEigen();
+  ASSERT_TRUE(found.found);
+  const float angle =
+      std::acos(std::clamp((off.topLeftCorner<3, 3>().trace() - 1.0f) * 0.5f,
+                           -1.0f, 1.0f)) /
+      kDegrees;
+  EXPECT_LT(angle, 1.0f);
+  EXPECT_LT((off.topRightCorner<3, 1>().norm()), 0.03f);
+
+  // Held up to the saved map where it was found: the chair is removed and the
+  // crate added. The floor the hand-held camera never saw (at its feet) is no
+  // change; what is left is a sliver of the table's front, low down, that it
+  // did not see either -- a map of points cannot tell that from a thing.
+  PhMapChangeDetector changes;
+  changes.setReference(saved.reference());
+  for (int times = 0; times < 3; ++times)
+    for (const Eigen::Matrix4f &pose : byRobot())
+      changes.observe(depthOf(pose, after), lens(),
+                      PhMatrix4f(Eigen::Matrix4f(found.transform.toEigen() *
+                                                 savedToToday * pose)));
+  const auto within = [](const PhObject3d &thing, const Box &box) {
+    const Eigen::Vector3f c = thing.centre.toEigen();
+    return (c.array() > box.low.array() - 0.15f).all() &&
+           (c.array() < box.high.array() + 0.15f).all();
+  };
+  size_t inCrate = 0, stray = 0;
+  int removed = 0;
+  for (const PhObject3d &thing : changes.things()) {
+    std::printf("%s at %.2f %.2f %.2f, %zu voxels\n",
+                thing.label == PhMapChangeDetector::kAdded ? "added"
+                                                           : "removed",
+                thing.centre.x(), thing.centre.y(), thing.centre.z(),
+                thing.points.size());
+    if (thing.label == PhMapChangeDetector::kRemoved) {
+      EXPECT_TRUE(within(thing, kChair));
+      ++removed;
+    } else if (within(thing, kCrate)) {
+      inCrate += thing.points.size();
+    } else {
+      stray = std::max(stray, thing.points.size());
+    }
+  }
+  EXPECT_EQ(removed, 1);
+  EXPECT_GT(inCrate, 60u);
+  EXPECT_LT(stray, 10u);
+}
+
+// PHANTOM_ALIGN="<today's map .ply>,<a saved one .ply>" (maps a SLAM made,
+// y up, 5 cm voxels: PhantomRTABMapTest's PHANTOM_SLAM_SAVE) finds the saved
+// one in today's as a Change Detector does -- at three and five times the
+// voxel, which must agree -- and prints the move for PHANTOM_SLAM_MOVE.
+TEST(PhOpen3DRegistration, AlignsTwoSavedMaps) {
+  const char *given = std::getenv("PHANTOM_ALIGN");
+  if (!given)
+    GTEST_SKIP() << "PHANTOM_ALIGN is not set";
+  const std::string both(given);
+  const size_t comma = both.find(',');
+  ASSERT_NE(comma, std::string::npos);
+  PhPointCloud today, saved;
+  std::string error;
+  ASSERT_TRUE(PhReadPointCloud(both.substr(0, comma), today, &error)) << error;
+  ASSERT_TRUE(PhReadPointCloud(both.substr(comma + 1), saved, &error)) << error;
+  PhTestProviders providers;
+  providers.add<PhRegistrationProvider>(
+      std::make_shared<PhOpen3DRegistrationProvider>());
+  std::vector<PhRegistration> found;
+  for (const float times : {3.0f, 5.0f}) {
+    PhRegistrationSettings settings;
+    settings.voxel = 0.05f * times;
+    settings.upright = true;
+    PhRegistration registration;
+    const auto began = std::chrono::steady_clock::now();
+    ASSERT_TRUE(
+        phAlignPointClouds(today, saved, settings, {}, registration, error))
+        << error;
+    const Eigen::Matrix4f m = registration.transform.toEigen();
+    std::printf("%u vs %u points, voxel %.2f: found %d, fitness %.3f, rmse "
+                "%.3f m, turn %.1f deg, at %.2f %.2f %.2f, %.0f ms\n",
+                today.getPointCount(), saved.getPointCount(), settings.voxel,
+                registration.found, registration.fitness, registration.rmse,
+                std::atan2(m(0, 2), m(2, 2)) / kDegrees, m(0, 3), m(1, 3),
+                m(2, 3),
+                std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - began)
+                    .count());
+    found.push_back(registration);
+  }
+  const Eigen::Matrix4f d =
+      found[0].transform.toEigen().inverse() * found[1].transform.toEigen();
+  const bool agree =
+      d.topRightCorner<3, 1>().norm() < 0.3f &&
+      Eigen::AngleAxisf(Eigen::Matrix3f(d.topLeftCorner<3, 3>())).angle() <
+          0.1f;
+  std::printf("agree: %d\nPHANTOM_SLAM_MOVE=\"", agree);
+  const Eigen::Matrix4f m = found[0].transform.toEigen();
+  for (int i = 0; i < 16; ++i)
+    std::printf("%s%.6f", i ? " " : "", m(i / 4, i % 4));
+  std::printf("\"\n");
 }

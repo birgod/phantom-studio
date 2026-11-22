@@ -3,6 +3,7 @@
 #include "core/PhFrameStamp.hpp"
 #include "cv/PhOccupancyGrid.hpp"
 #include "device/range/PhRange.hpp"
+#include "device/sensor/PhTrackedObjects.hpp"
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/PhResourceClaim.hpp"
@@ -32,6 +33,8 @@ constexpr const char *kOccupancyType = "nav_msgs/msg/OccupancyGrid";
 constexpr const char *kPointsType = "sensor_msgs/msg/PointCloud2";
 constexpr const char *kPoseType = "geometry_msgs/msg/PoseStamped";
 constexpr const char *kTfType = "tf2_msgs/msg/TFMessage";
+constexpr const char *kDetectionsType = "vision_msgs/msg/Detection3DArray";
+constexpr const char *kMarkersType = "visualization_msgs/msg/MarkerArray";
 
 // What the thread publishes by. A change makes every topic again.
 struct Config {
@@ -49,6 +52,10 @@ struct Channel {
   std::string topic;
   std::unique_ptr<PhRosPublisher> publisher;
   std::unique_ptr<PhRosPublisher> tf;
+  // Objects also go to RViz, on <topic>_markers: vision_msgs is not on every
+  // robot, visualization_msgs is, and either works without the other.
+  std::unique_ptr<PhRosPublisher> markers;
+  std::string markersProblem;
   uint64_t seen = 0;
   std::string problem; // why it is not published; set once
 };
@@ -145,11 +152,19 @@ struct PhRosPublisherResource::Impl {
       type = kPointsType;
     } else if (channel.kind == PhPoseFrame::kKind) {
       type = kPoseType;
+    } else if (channel.kind == PhObjectFrame::kKind) {
+      type = kDetectionsType;
     } else {
       channel.problem = "no ROS message for " + channel.kind;
       return channel;
     }
     std::string error;
+    if (channel.kind == PhObjectFrame::kKind) {
+      channel.markers = ros.advertise(channel.topic + "_markers", kMarkersType,
+                                      PhRosQos::Default, error);
+      if (!channel.markers)
+        channel.markersProblem = error;
+    }
     channel.publisher = ros.advertise(channel.topic, type, qos, error);
     if (!channel.publisher) {
       channel.problem = error;
@@ -165,7 +180,7 @@ struct PhRosPublisherResource::Impl {
 
   static void publishNew(const Config &config, const PhSensor &sensor,
                          Channel &channel, int64_t epochOffset) {
-    if (!channel.publisher)
+    if (!channel.publisher && !channel.markers)
       return;
     // Read before the sample: one published between the two is sent next time
     // rather than counted as sent.
@@ -181,7 +196,8 @@ struct PhRosPublisherResource::Impl {
     const auto send = [&](PhRosPublisher &to,
                           const std::vector<std::byte> &message) {
       if (!to.publishSerialized(message, error))
-        channel.problem = error;
+        (&to == channel.markers.get() ? channel.markersProblem
+                                      : channel.problem) = error;
     };
     if (channel.kind == PhOccupancyGridFrame::kKind) {
       const auto &grid = static_cast<const PhOccupancyGridSensor &>(sensor);
@@ -205,12 +221,25 @@ struct PhRosPublisherResource::Impl {
                PhRosEncode::transform(*frame, header, config.tfChildFrame,
                                       sceneAxes));
       }
+    } else if (channel.kind == PhObjectFrame::kKind) {
+      const auto &objects = static_cast<const PhObjectSensor &>(sensor);
+      if (auto frame = objects.latest()) {
+        const PhRosHeader header = headerOf(frame->stamp);
+        if (channel.publisher)
+          send(*channel.publisher, PhRosEncode::detections(*frame, header));
+        if (channel.markers)
+          send(*channel.markers, PhRosEncode::markers(*frame, header));
+      }
     }
   }
 
   static PhDiagnostic report(const std::map<std::string, Channel> &channels) {
     std::vector<std::string> sent, left, failed;
     for (const auto &[name, channel] : channels) {
+      if (channel.markers && channel.markersProblem.empty())
+        sent.push_back(channel.topic + "_markers");
+      else if (!channel.markersProblem.empty())
+        failed.push_back(channel.topic + "_markers: " + channel.markersProblem);
       if (channel.publisher && channel.problem.empty())
         sent.push_back(channel.topic);
       else if (channel.publisher)
@@ -404,8 +433,10 @@ PH_REGISTRATION {
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The asset whose sensors go to ROS: a SLAM, a depth camera, a "
-            "tracker. It runs while publishing, whether or not anything else "
-            "uses it.")
+            "tracker, a change detector. Occupancy grids, point clouds, poses "
+            "and objects (vision_msgs Detection3DArray, and a MarkerArray on "
+            "<topic>_markers for RViz) are sent. It runs while publishing, "
+            "whether or not anything else uses it.")
       .property("publishing", &R::isPublishing, &R::setPublishing)
       .meta(PhMeta::Description,
             "On sends the sensors as topics. Kept with the asset: a project "
