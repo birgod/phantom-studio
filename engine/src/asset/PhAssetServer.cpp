@@ -911,6 +911,38 @@ std::string PhAssetServer::makeAssetSourcePath(const std::string &path) {
   return pathString(absolutePath);
 }
 
+std::string PhAssetServer::makeReferenceSourcePath(const std::string &path) {
+  const fs::path absolutePath = fs::absolute(PhFilePath::resolve(path));
+  const fs::path project = PhFilePath::projectRoot();
+  if (project.empty())
+    return pathString(absolutePath);
+  // Compared as the file system has them: a short name (C:\Users\NAME~1) and
+  // its long form are one folder.
+  std::error_code error;
+  fs::path file = fs::weakly_canonical(absolutePath, error);
+  if (error)
+    file = absolutePath.lexically_normal();
+  fs::path root = fs::weakly_canonical(project, error);
+  if (error)
+    root = fs::absolute(project).lexically_normal();
+  // The working tree: .git is a folder, or a file in a worktree or submodule.
+  for (fs::path tree = root;; tree = tree.parent_path()) {
+    if (fs::exists(tree / ".git", error)) {
+      fs::path inside;
+      if (!isPathInside(file, tree, inside))
+        break;
+      const fs::path relative = file.lexically_relative(root);
+      if (relative.empty())
+        break;
+      return std::string(PhFilePath::ProjectPrefix) +
+             genericPathString(relative);
+    }
+    if (!tree.has_relative_path())
+      break; // the drive's root
+  }
+  return pathString(absolutePath);
+}
+
 std::vector<std::string> PhAssetServer::availableAssetTypes() const {
   std::vector<std::string> result;
   for (const char *baseName : {"Resource", "Scene"}) {

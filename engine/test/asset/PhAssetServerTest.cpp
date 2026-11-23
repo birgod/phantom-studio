@@ -246,6 +246,50 @@ TEST(PhAssetServerTest, DeleteAssetKeepsExternalReferenceSource) {
   EXPECT_TRUE(fs::exists(p.externalXml)); // external source is left alone
 }
 
+// A project kept in a repository beside the data it uses (a server's movies):
+// a reference to a file in that repository is recorded from the project, so a
+// clone anywhere else finds it. One outside the repository keeps its absolute
+// path.
+TEST(PhAssetServerTest, AReferenceInTheProjectsRepositoryIsRelative) {
+  const fs::path repo = fs::temp_directory_path() /
+                        ("ph_asset_repo_" + std::to_string(::getpid()));
+  fs::remove_all(repo);
+  fs::create_directories(repo / ".git");
+  fs::create_directories(repo / "server" / "movies");
+  fs::create_directories(repo / "phantom" / "assets");
+  {
+    std::FILE *f =
+        std::fopen((repo / "server" / "movies" / "gate.xml").string().c_str(),
+                   "w");
+    std::fputs("<mujoco/>", f);
+    std::fclose(f);
+  }
+  TempProject outside; // a file in no repository
+  PhFilePath::setProjectRoot(repo / "phantom");
+
+  PhAssetServer as;
+  as.initialize();
+  const fs::path assets = repo / "phantom" / "assets";
+  ASSERT_TRUE(as.importAsset((repo / "server" / "movies" / "gate.xml").string(),
+                             assets.string(), PhAssetMode::Reference)
+                  .succeeded);
+  const PhAsset *asset = as.getByPath((assets / "gate.asset").string());
+  ASSERT_NE(asset, nullptr);
+  EXPECT_EQ(asset->source, "project://../server/movies/gate.xml");
+  EXPECT_TRUE(fs::exists(PhAssetServer::resolveSource(*asset)));
+
+  ASSERT_TRUE(as.importAsset(outside.externalXml.string(), assets.string(),
+                             PhAssetMode::Reference)
+                  .succeeded);
+  const PhAsset *far = as.getByPath((assets / "balloons.asset").string());
+  ASSERT_NE(far, nullptr);
+  EXPECT_EQ(far->source, fs::absolute(outside.externalXml).string());
+
+  PhFilePath::setProjectRoot(outside.root);
+  std::error_code error;
+  fs::remove_all(repo, error);
+}
+
 // Renaming a reference asset renames the display name only; the external file
 // it points at keeps its own name and location.
 TEST(PhAssetServerTest, RenameReferenceAssetLeavesExternalFileAlone) {

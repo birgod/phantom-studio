@@ -29,10 +29,11 @@ PhImportedAsset makeAssetFor(const fs::path &dataPath,
   imported.asset.typeName = PhAssetTypes::typeForFile(pathString(dataPath));
   imported.asset.mode = mode;
   // A project-owned file is addressed through assets://; an external reference
-  // keeps its absolute path.
+  // by where it is from the project when they share a repository (a clone
+  // finds it), by its absolute path otherwise.
   imported.asset.source =
       mode == PhAssetMode::Reference
-          ? pathString(fs::absolute(dataPath))
+          ? PhAssetServer::makeReferenceSourcePath(pathString(dataPath))
           : PhAssetServer::makeAssetSourcePath(pathString(dataPath));
   imported.asset.originalName = originalName.empty()
                                     ? pathString(dataPath.stem())

@@ -269,6 +269,11 @@ public:
 
   // Store project-local files under assets:// when possible.
   static std::string makeAssetSourcePath(const std::string &path);
+  // What a reference asset (a file left where it is) records: relative to the
+  // project ("project://../data/clip.mp4") when the file is in the working
+  // tree the project is in -- the nearest folder above it holding .git -- so
+  // a clone elsewhere still finds it; the absolute path otherwise.
+  static std::string makeReferenceSourcePath(const std::string &path);
 
   // List instantiable PhResource-derived type names via reflection.
   std::vector<std::string> availableAssetTypes() const;

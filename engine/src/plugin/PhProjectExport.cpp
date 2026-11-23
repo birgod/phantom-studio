@@ -519,7 +519,8 @@ fs::path freeName(const fs::path &dir, const fs::path &name) {
 // Brings files the project only points at into the copy, and makes their
 // assets say so: on the machine that runs the show they are not where they
 // were.
-void bringReferencesIn(const fs::path &assets, PhExportReport &report) {
+void bringReferencesIn(const fs::path &assets, const fs::path &projectRoot,
+                       PhExportReport &report) {
   std::error_code error;
   std::vector<fs::path> assetFiles;
   for (auto it = fs::recursive_directory_iterator(assets, error);
@@ -539,7 +540,14 @@ void bringReferencesIn(const fs::path &assets, PhExportReport &report) {
 
     // Copied out: writing the asset below replaces the node it is read from.
     const std::string original = src->asString();
-    const fs::path source = PhFilePath::fromUtf8(original);
+    // A file in the project's repository is named from the project
+    // ("project://../data/clip.mp4"): from the project exported, whichever
+    // project the engine has open.
+    const fs::path source =
+        original.starts_with(PhFilePath::ProjectPrefix)
+            ? projectRoot / PhFilePath::fromUtf8(
+                                original.substr(PhFilePath::ProjectPrefix.size()))
+            : PhFilePath::fromUtf8(original);
     if (!fs::is_regular_file(source, error)) {
       report.warnings.push_back(
           std::format("{} points at {}, which is not on this machine",
@@ -600,7 +608,7 @@ void copyProject(const fs::path &folder, PhExportReport &report) {
         std::format("Could not copy the project: {}", error.message()));
     return;
   }
-  bringReferencesIn(out / rel, report);
+  bringReferencesIn(out / rel, root, report);
 }
 
 void writeReport(const fs::path &folder, const PhExportReport &report) {
