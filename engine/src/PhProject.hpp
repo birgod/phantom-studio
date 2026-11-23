@@ -19,8 +19,9 @@ public:
   // phantom.toml and the project's settings, written.
   bool save() const;
 
-  // A new project in `folder`, made if it is not there: phantom.toml and an
-  // assets folder. False when it cannot be written.
+  // A new project in `folder`, made if it is not there: phantom.toml, an
+  // assets folder, and a .gitignore for what is this machine's (unless the
+  // folder has one). False when it cannot be written.
   static bool create(const std::string &folder, const std::string &name);
 
 private:

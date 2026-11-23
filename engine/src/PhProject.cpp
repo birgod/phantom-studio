@@ -16,6 +16,42 @@ namespace {
 
 constexpr const char *kFileName = "phantom.toml";
 
+// What a new project keeps out of version control: what only this machine
+// has, and what the engine writes again by itself. The rest -- phantom.toml,
+// the assets, the project's settings (settings.toml, editor.toml), the script
+// tooling's configuration (pyrightconfig.json, .vscode/settings.json, written
+// with relative paths) -- is the project and is shared.
+constexpr const char *kGitIgnore =
+    "# Phantom Studio project. Written once, when the project was made: yours\n"
+    "# to edit.\n"
+    "\n"
+    "# This machine's: the editor's session and layout, the generated type\n"
+    "# stubs, AI agent sessions, script build output.\n"
+    "/.phantom/\n"
+    "\n"
+    "# Written again by the script plugins at each build, with this machine's\n"
+    "# paths in them.\n"
+    "/PhantomScripts.csproj\n"
+    "/Cargo.toml\n"
+    "/Cargo.lock\n"
+    "\n"
+    "# The operating system's.\n"
+    ".DS_Store\n"
+    "Thumbs.db\n"
+    "desktop.ini\n";
+
+// The .gitignore beside phantom.toml, unless the folder has one already (a
+// project made inside a repository keeps the repository's).
+bool writeGitIgnore(const fs::path &root) {
+  const fs::path file = root / ".gitignore";
+  std::error_code error;
+  if (fs::exists(file, error))
+    return true;
+  PhFile out(PhFilePath::toUtf8(file));
+  return out.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text) &&
+         out.write(std::string(kGitIgnore));
+}
+
 bool write(const std::string &name, const std::string &assets,
            const fs::path &file) {
   PhArchive project = PhArchive::object();
@@ -65,6 +101,8 @@ bool PhProject::create(const std::string &folder, const std::string &name) {
   std::error_code error;
   fs::create_directories(root / "assets", error);
   if (error)
+    return false;
+  if (!writeGitIgnore(root))
     return false;
   return write(name.empty() ? std::string("MyProject") : name, "assets",
                root / kFileName);
