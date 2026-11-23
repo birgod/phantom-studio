@@ -9,7 +9,64 @@
 
 #include <onnxruntime_cxx_api.h>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+
+#include <string>
+#endif
+
 namespace {
+
+#ifdef _WIN32
+// The engine puts the process on the safe DLL search order (PhPluginServer:
+// SetDefaultDllDirectories), which leaves PATH out. The GPU providers open
+// CUDA, cuDNN and TensorRT by name, and their installers put them on PATH
+// (CUDA's bin\x64, cuDNN's bin\<CUDA version>\x64): left as it is, the CUDA
+// provider fails to load with them installed. Each PATH directory holding one
+// of them is added to the search once, ahead of the first session.
+void addGpuLibraryDirectories() {
+  static const bool added = [] {
+    const DWORD size = GetEnvironmentVariableW(L"PATH", nullptr, 0);
+    if (size == 0)
+      return false;
+    std::wstring path(size, L'\0');
+    path.resize(GetEnvironmentVariableW(L"PATH", path.data(), size));
+    const wchar_t *const libraries[] = {L"cudart64_*.dll", L"cudnn64_*.dll",
+                                        L"nvinfer_*.dll"};
+    size_t begin = 0;
+    while (begin <= path.size()) {
+      size_t end = path.find(L';', begin);
+      if (end == std::wstring::npos)
+        end = path.size();
+      std::wstring directory = path.substr(begin, end - begin);
+      begin = end + 1;
+      while (!directory.empty() &&
+             (directory.back() == L'\\' || directory.back() == L'/'))
+        directory.pop_back();
+      if (directory.empty())
+        continue;
+      for (const wchar_t *library : libraries) {
+        WIN32_FIND_DATAW found;
+        const HANDLE search =
+            FindFirstFileW((directory + L'\\' + library).c_str(), &found);
+        if (search == INVALID_HANDLE_VALUE)
+          continue;
+        FindClose(search);
+        AddDllDirectory(directory.c_str());
+        break;
+      }
+    }
+    return true;
+  }();
+  (void)added;
+}
+#endif
 
 // One process-wide Ort::Env shared by all sessions (thread-safe).
 Ort::Env &ortEnv() {
@@ -92,6 +149,10 @@ bool addProvider(Ort::SessionOptions &options, PhMlDevice device,
   const char *provider = providerOf(device);
   if (!provider)
     return true;
+#ifdef _WIN32
+  if (device == PhMlDevice::Cuda)
+    addGpuLibraryDirectories();
+#endif
   if (!providerBuiltIn(provider)) {
     if (automatic)
       return true;
