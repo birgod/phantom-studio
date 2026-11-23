@@ -41,23 +41,30 @@ PhImagePainter::Colour colourOf(int label) {
 // One model and the detector open on it.
 struct Slot {
   std::string loadedPath;
+  // The model's version the session was opened at: an edit (its device, its
+  // backend) or a reload bumps it, and the session is opened again. Only
+  // then -- a model that does not load is tried once, not for every picture.
+  uint64_t loadedVersion = 0;
   std::unique_ptr<PhObjectDetector> detector;
 
   // Empty when it is ready, or when there is no model and none is needed.
   std::string load(const std::shared_ptr<PhModelResource> &model) {
     const std::string path = model ? model->path() : std::string();
-    if (path != loadedPath || (!path.empty() && !detector)) {
+    const uint64_t version = model ? model->getVersion() : 0;
+    if (path != loadedPath || version != loadedVersion) {
       loadedPath = path;
+      loadedVersion = version;
       detector.reset();
-      if (path.empty())
-        return {};
-      auto session = model->openWorkerSession();
-      if (!session)
-        return "The model does not load (an ML backend such as ONNX Runtime "
-               "may be off).";
-      detector = std::make_unique<PhObjectDetector>(std::move(session));
+      if (!path.empty())
+        if (auto session = model->openWorkerSession())
+          detector = std::make_unique<PhObjectDetector>(std::move(session));
     }
-    if (detector && !detector->isValid())
+    if (path.empty())
+      return {};
+    if (!detector)
+      return "The model does not load (an ML backend such as ONNX Runtime "
+             "may be off).";
+    if (!detector->isValid())
       return detector->problem();
     return {};
   }

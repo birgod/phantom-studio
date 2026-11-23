@@ -41,6 +41,10 @@ struct PhSegmentNode::Impl {
   std::vector<std::string> jobClasses;
   int jobInputSize = 0;
   std::string loadedPath;
+  // The model's version the segmenter was opened at: an edit (its device, its
+  // backend) or a reload opens it again. Only then -- a model that does not
+  // load is tried once, not for every picture.
+  uint64_t loadedVersion = 0;
   std::unique_ptr<PhSegmenter> segmenter;
   std::shared_ptr<PhImage> picture;
   const PhImage *lastPicture = nullptr;
@@ -140,8 +144,10 @@ void PhSegmentNode::runJob() {
               "DeepLabV3, SegFormer).";
     return;
   }
-  if (path != d.loadedPath || !d.segmenter) {
+  if (const uint64_t version = d.jobModel->getVersion();
+      path != d.loadedPath || version != d.loadedVersion) {
     d.loadedPath = path;
+    d.loadedVersion = version;
     auto session = d.jobModel->openWorkerSession();
     d.segmenter =
         session ? std::make_unique<PhSegmenter>(std::move(session)) : nullptr;

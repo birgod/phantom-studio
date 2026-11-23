@@ -31,6 +31,10 @@ struct PhDetectPeopleNode::Impl {
   float jobThreshold = 0.5f;
   int jobMaxPeople = 0;
   std::string loadedPath;
+  // The model's version the session was opened at: an edit (its device, its
+  // backend) or a reload opens it again. Only then -- a model that does not
+  // load is tried once, not for every picture.
+  uint64_t loadedVersion = 0;
   std::unique_ptr<PhMlSession> session;
   int inputSize = kDefaultInput;
   std::shared_ptr<PhImage> picture;
@@ -107,25 +111,31 @@ void PhDetectPeopleNode::runJob() {
   _impl->error.clear();
   const std::string path =
       _impl->jobModel ? _impl->jobModel->path() : std::string();
-  if (path != _impl->loadedPath || !_impl->session) {
+  const uint64_t version =
+      _impl->jobModel ? _impl->jobModel->getVersion() : 0;
+  if (path != _impl->loadedPath || version != _impl->loadedVersion) {
     _impl->loadedPath = path;
+    _impl->loadedVersion = version;
     _impl->session.reset();
-    if (path.empty()) {
-      _impl->error = "Choose the person detector (YOLOX, as the Body Tracker "
-                     "uses).";
-      return;
+    if (!path.empty())
+      _impl->session = _impl->jobModel->openWorkerSession();
+    if (_impl->session) {
+      const auto inputs = _impl->session->inputSpecs();
+      const auto [w, h] = inputs.empty()
+                              ? std::pair<int, int>{0, 0}
+                              : phPictureInputSize(inputs.front().shape);
+      _impl->inputSize = w > 0 ? w : kDefaultInput;
     }
-    _impl->session = _impl->jobModel->openWorkerSession();
-    if (!_impl->session) {
-      _impl->error = "The model does not load (an ML backend such as ONNX "
-                     "Runtime may be off).";
-      return;
-    }
-    const auto inputs = _impl->session->inputSpecs();
-    const auto [w, h] = inputs.empty()
-                            ? std::pair<int, int>{0, 0}
-                            : phPictureInputSize(inputs.front().shape);
-    _impl->inputSize = w > 0 ? w : kDefaultInput;
+  }
+  if (path.empty()) {
+    _impl->error = "Choose the person detector (YOLOX, as the Body Tracker "
+                   "uses).";
+    return;
+  }
+  if (!_impl->session) {
+    _impl->error = "The model does not load (an ML backend such as ONNX "
+                   "Runtime may be off).";
+    return;
   }
   const auto rgb =
       _impl->picture->format() == PhPixelFormat::RGB8

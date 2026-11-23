@@ -17,6 +17,12 @@ struct PhMattingNode::Impl {
   // session) is made and run on the job's side.
   std::shared_ptr<PhModelResource> jobModel;
   std::string loadedPath;
+  // The model's version the matting was opened at: an edit (its device, its
+  // backend) or a reload opens it again. Only then -- a model that does not
+  // load is tried once, not for every picture. None yet: the first job opens
+  // it, or says why it cannot.
+  uint64_t loadedVersion = ~uint64_t(0);
+  std::string loadError;
   std::unique_ptr<PhMatting> matting;
   PhMattingSettings jobSettings;
   std::shared_ptr<PhImage> picture;
@@ -91,15 +97,21 @@ void PhMattingNode::runJob() {
   _impl->error.clear();
   const std::string path =
       _impl->jobModel ? _impl->jobModel->path() : std::string();
-  if (path != _impl->loadedPath || !_impl->matting) {
+  const uint64_t version =
+      _impl->jobModel ? _impl->jobModel->getVersion() : 0;
+  if (path != _impl->loadedPath || version != _impl->loadedVersion) {
     _impl->loadedPath = path;
+    _impl->loadedVersion = version;
     _impl->matting.reset();
-    if (auto session =
-            PhMattingResource::openSession(_impl->jobModel.get(), _impl->error))
+    _impl->loadError.clear();
+    if (auto session = PhMattingResource::openSession(_impl->jobModel.get(),
+                                                      _impl->loadError))
       _impl->matting = std::make_unique<PhMatting>(std::move(session));
   }
-  if (!_impl->matting)
+  if (!_impl->matting) {
+    _impl->error = _impl->loadError;
     return;
+  }
   PhMatte result;
   if (!_impl->matting->run(*_impl->picture, _impl->jobSettings, result,
                            _impl->error))
