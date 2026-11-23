@@ -66,6 +66,33 @@ TEST_F(PhProjectFileTest, CreatesAReadableProject) {
   ASSERT_NE(PhEngine::getInstance().openProject(_dir.string()), nullptr);
 }
 
+// What is this machine's stays out of version control from the start: the
+// editor's session, generated stubs and script builds under .phantom.
+TEST_F(PhProjectFileTest, ANewProjectIgnoresWhatIsThisMachines) {
+  ASSERT_TRUE(PhProject::create(_dir.string(), "Rehearsal"));
+  std::ifstream in(_dir / ".gitignore");
+  ASSERT_TRUE(in.is_open());
+  std::ostringstream text;
+  text << in.rdbuf();
+  EXPECT_NE(text.str().find("/.phantom/"), std::string::npos);
+  // The project itself is shared.
+  EXPECT_EQ(text.str().find("phantom.toml"), std::string::npos);
+  EXPECT_EQ(text.str().find("settings.toml"), std::string::npos);
+}
+
+// A project made inside a repository keeps the repository's .gitignore.
+TEST_F(PhProjectFileTest, AnExistingGitIgnoreIsKept) {
+  {
+    std::ofstream out(_dir / ".gitignore");
+    out << "build/\n";
+  }
+  ASSERT_TRUE(PhProject::create(_dir.string(), "Rehearsal"));
+  std::ifstream in(_dir / ".gitignore");
+  std::ostringstream text;
+  text << in.rdbuf();
+  EXPECT_EQ(text.str(), "build/\n");
+}
+
 TEST_F(PhProjectFileTest, LoadingFailsWithoutAProjectFile) {
   EXPECT_EQ(
       PhEngine::getInstance().openProject((_dir / "absent.toml").string()),

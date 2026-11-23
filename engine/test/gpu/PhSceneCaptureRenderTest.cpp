@@ -4,6 +4,11 @@
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhUnlitMaterial3dResource.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
+#include <scene/2d/PhNode2d.hpp>
+#include <scene/2d/PhScene2d.hpp>
+#include <scene/2d/components/PhCameraComponent2d.hpp>
+#include <scene/2d/components/PhSpriteComponent2d.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
@@ -242,4 +247,93 @@ TEST_F(PhSceneCaptureRender, TwoDShowsARegionOrOneCanvas) {
             << bottom << " px\n";
   EXPECT_GT(top + bottom, 1000);
   EXPECT_TRUE(top == 0 || bottom == 0); // wholly on one side of the origin
+}
+
+// A free 2D scene (a camera's picture with a detector on it, say) is seen the
+// same three ways: a world region, one of its cameras, or the editor's view --
+// which is read, never moved.
+TEST_F(PhSceneCaptureRender, AFreeTwoDSceneShowsARegionACameraOrTheEditorsView) {
+  PhScene2d scene;
+  // A red unit square at x 0.5..1.5, y -0.5..0.5: right of the origin.
+  PhImage square(50, 50, PhPixelFormat::RGBA8);
+  for (int y = 0; y < 50; ++y)
+    for (int x = 0; x < 50; ++x)
+      square.setPixel(x, y, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  auto red = std::make_shared<PhImageTextureResource>();
+  red->pushImage(std::make_shared<PhImage>(std::move(square)));
+  red->update();
+  auto *spriteNode = scene.createNode("Red");
+  spriteNode->setPosition({1.0f, 0.0f});
+  auto sprite = std::make_shared<PhSpriteComponent2d>();
+  sprite->setPixelsPerUnit(50.0f);
+  sprite->setTexture(PhRef<PhTextureResource>(red));
+  spriteNode->addComponent(std::move(sprite));
+  // Sees x -2..2, y -1..1.
+  auto *cameraNode = scene.createNode("Camera");
+  auto camera = std::make_shared<PhCameraComponent2d>();
+  camera->setSize(1.0f);
+  camera->setResolution({200, 100});
+  cameraNode->addComponent(std::move(camera));
+
+  const auto expectRightOnly = [](const PhSceneCaptureResult &result) {
+    ASSERT_TRUE(result.image) << result.error;
+    const auto [left, right] = redByHalf(*result.image);
+    EXPECT_GT(right, 1000);
+    EXPECT_EQ(left, 0);
+  };
+
+  // A region: the same rectangle the camera sees.
+  PhSceneCaptureRequest request;
+  request.region = PhRectf(-2.0f, -1.0f, 4.0f, 2.0f);
+  request.size = 400;
+  auto result = PhSceneCapture::capture(scene, request, {});
+  expectRightOnly(result);
+  EXPECT_EQ(result.image->width(), 400);
+  EXPECT_EQ(result.image->height(), 200);
+  EXPECT_EQ(result.source, "region");
+
+  // With the editor's overlays drawn over it: the grid, whose x axis (red)
+  // crosses the left half too.
+  request.overlays = true;
+  result = PhSceneCapture::capture(scene, request, {});
+  ASSERT_TRUE(result.image) << result.error;
+  {
+    const auto [left, right] = redByHalf(*result.image);
+    EXPECT_GT(right, 1000);
+    EXPECT_GT(left, 0);
+  }
+
+  // The camera, by its node: its shape, and what it sees as a world rectangle.
+  request = {};
+  request.viewId = cameraNode->getId();
+  request.size = 400;
+  result = PhSceneCapture::capture(scene, request, {});
+  expectRightOnly(result);
+  EXPECT_EQ(result.image->height(), 200);
+  EXPECT_EQ(result.source, cameraNode->getId());
+  EXPECT_NEAR(result.region.x(), -2.0f, 1e-3f);
+  EXPECT_NEAR(result.region.width(), 4.0f, 1e-3f);
+  EXPECT_NEAR(result.region.height(), 2.0f, 1e-3f);
+
+  // The editor's view, as the scene holds it: centred on the origin, 100
+  // pixels a unit over 400x200. Capturing at another size leaves it as it was.
+  scene.setViewportSize(400, 200);
+  scene.setViewScale(100.0f);
+  scene.setViewCenter({0.0f, 0.0f});
+  request = {};
+  request.size = 256;
+  result = PhSceneCapture::capture(scene, request, {});
+  expectRightOnly(result);
+  EXPECT_EQ(result.source, "editor");
+  EXPECT_NEAR(result.region.width(), 4.0f, 1e-3f);
+  EXPECT_EQ(scene.getViewportWidth(), 400);
+  EXPECT_EQ(scene.getViewportHeight(), 200);
+  EXPECT_EQ(scene.getViewScale(), 100.0f);
+
+  // Something that is not a camera is said to be not one.
+  request = {};
+  request.viewId = spriteNode->getId();
+  result = PhSceneCapture::capture(scene, request, {});
+  EXPECT_FALSE(result.image);
+  EXPECT_FALSE(result.error.empty());
 }

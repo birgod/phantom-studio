@@ -17,7 +17,8 @@ struct PhSceneCaptureRequest {
   // The scene. SceneServer.capture finds it from viewId when this is empty.
   std::string sceneId;
   // 3D: a camera, panoramic camera or projector (or the node holding one).
-  // 2D: a canvas node, captured at its own resolution.
+  // 2D: a canvas node, captured at its own resolution; in a free 2D scene
+  // (PhScene2d), a camera (or the node holding one), at its shape.
   // Empty: what the editor is showing.
   std::string viewId;
   // 3D free view, instead of an id: a perspective eye at `position` looking at

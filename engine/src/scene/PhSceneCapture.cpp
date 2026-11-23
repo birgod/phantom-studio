@@ -9,6 +9,10 @@
 #include "reflection/PhReflection.hpp"
 #include "render/PhEnvironmentMap.hpp"
 #include "render/PhPostProcessChain.hpp"
+#include "scene/2d/PhNode2d.hpp"
+#include "scene/2d/PhScene2d.hpp"
+#include "scene/2d/PhScene2dRenderer.hpp"
+#include "scene/2d/components/PhCameraComponent2d.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/PhScene3dRenderer.hpp"
@@ -288,6 +292,85 @@ PhSceneCaptureResult capture2d(PhSceneComposite &scene,
   return result;
 }
 
+// A free 2D scene (PhScene2d): what a camera of it sees, or a world rectangle
+// -- the one asked for, or the editor's view -- drawn without a camera. The
+// editor's view is read, not moved.
+PhSceneCaptureResult captureScene2d(PhScene2d &scene,
+                                    const PhSceneCaptureRequest &request) {
+  PhSceneCaptureResult result;
+  PhScene2dRenderer renderer;
+  renderer.setPipelinedReadback(false);
+
+  if (!request.viewId.empty()) {
+    PhObject *object = PhObjectRegistry::resolve(request.viewId);
+    auto *camera = dynamic_cast<PhCameraComponent2d *>(object);
+    if (auto *node = dynamic_cast<PhNode2d *>(object))
+      camera = node->getComponent<PhCameraComponent2d>();
+    if (!camera) {
+      result.error =
+          request.viewId + " is not a 2D camera, nor a node holding one";
+      return result;
+    }
+    const auto [width, height] = sizeFor(camera->aspect(), request.size);
+    renderer.setSize(width, height);
+    {
+      std::lock_guard lock(PhSceneRuntime::gpuRenderMutex());
+      if (renderer.render(scene, *camera))
+        result.image = copyOf(renderer.image());
+    }
+    if (!result.image) {
+      result.error = "the scene did not render";
+      return result;
+    }
+    // What it sees, as a world rectangle: its picture's corners (around them,
+    // for a camera turned on its node).
+    const PhVector2i resolution = camera->getResolution();
+    const PhVector2f a = camera->pixelToWorld({0.0f, 0.0f});
+    const PhVector2f b = camera->pixelToWorld(
+        {static_cast<float>(resolution.x()), static_cast<float>(resolution.y())});
+    const PhVector2f c =
+        camera->pixelToWorld({static_cast<float>(resolution.x()), 0.0f});
+    const PhVector2f d =
+        camera->pixelToWorld({0.0f, static_cast<float>(resolution.y())});
+    const PhVector2f lo(std::min({a.x(), b.x(), c.x(), d.x()}),
+                        std::min({a.y(), b.y(), c.y(), d.y()}));
+    const PhVector2f hi(std::max({a.x(), b.x(), c.x(), d.x()}),
+                        std::max({a.y(), b.y(), c.y(), d.y()}));
+    result.region = PhRectf(lo, hi - lo);
+    result.source = request.viewId;
+    return result;
+  }
+
+  const bool regionAsked = !request.region.isEmpty();
+  PhRectf region = request.region;
+  if (!regionAsked) {
+    const float width = static_cast<float>(scene.getViewportWidth());
+    const float height = static_cast<float>(scene.getViewportHeight());
+    const PhVector2f lo = scene.viewportToWorld(0.0f, height);
+    const PhVector2f hi = scene.viewportToWorld(width, 0.0f);
+    region = PhRectf(lo, hi - lo);
+  }
+  if (region.isEmpty()) {
+    result.error = "the region shows nothing";
+    return result;
+  }
+  const auto [width, height] =
+      sizeFor(region.width() / region.height(), request.size);
+  renderer.setSize(width, height);
+  {
+    std::lock_guard lock(PhSceneRuntime::gpuRenderMutex());
+    if (renderer.renderRegion(scene, region, request.overlays))
+      result.image = copyOf(renderer.image());
+  }
+  if (!result.image) {
+    result.error = "the scene did not render";
+    return result;
+  }
+  result.source = regionAsked ? "region" : "editor";
+  result.region = region;
+  return result;
+}
+
 } // namespace
 
 PhSceneCaptureResult
@@ -297,6 +380,8 @@ PhSceneCapture::capture(PhScene &scene, const PhSceneCaptureRequest &request,
     return capture3d(*scene3d, request, editorViews);
   if (auto *sceneComposite = dynamic_cast<PhSceneComposite *>(&scene))
     return capture2d(*sceneComposite, request);
+  if (auto *scene2d = dynamic_cast<PhScene2d *>(&scene))
+    return captureScene2d(*scene2d, request);
   PhSceneCaptureResult result;
   result.error = "only 3D and 2D scenes have a picture; a graph's state is in "
                  "SceneServer.getObjectDirectory, and what flows through a "

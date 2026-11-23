@@ -51,16 +51,14 @@ float gridStrength(float spacingPx) {
   return std::sqrt(t);
 }
 
-// Lines every power of ten of world units across the view, and the two axes
-// through the origin, in world space (the editor's view, y up).
-void addGrid(PhPrimitiveBatch &batch, const PhScene2d &scene, int width,
-             int height) {
-  const float scale = scene.getViewScale();
-  if (!(scale > 0.0f) || width <= 0 || height <= 0)
+// Lines every power of ten of world units across the view -- the world
+// rectangle `view` (y up), `scale` pixels to a unit -- and the two axes
+// through the origin, in world space.
+void addGrid(PhPrimitiveBatch &batch, const PhRectf &view, float scale) {
+  if (!(scale > 0.0f) || view.isEmpty())
     return;
-  const PhVector2f min =
-      scene.viewportToWorld(0.0f, static_cast<float>(height));
-  const PhVector2f max = scene.viewportToWorld(static_cast<float>(width), 0.0f);
+  const PhVector2f min = view.min();
+  const PhVector2f max = view.max();
   const double step = std::pow(
       10.0,
       std::ceil(std::log10(kGridMinSpacingPx / static_cast<double>(scale))));
@@ -130,11 +128,19 @@ struct PhScene2dRenderer::Impl {
   // Its own batch: a batch's buffers hold one flush per pass.
   PhPrimitiveBatch grid;
 
-  // One pass: clear, the scene, then (for the editor) its gizmos; then the
+  // What the editor's overlays are drawn for: the world rectangle in view and
+  // how many of the picture's pixels make a unit there.
+  struct Overlays {
+    PhRectf view;
+    float pixelsPerUnit = 0.0f;
+  };
+
+  // One pass: clear, the scene, then (with overlays) its gizmos; then the
   // picture leaves by the shared texture or a read-back.
   bool render(PhScene2d &scene, const PhMatrix4f &viewProjection,
-              const PhColor &clear, bool editor,
+              const PhColor &clear, const Overlays *overlays,
               std::span<PhNode2d *const> selected) {
+    const bool editor = overlays != nullptr;
     if (!renderTarget || !renderTarget->isValid() || !cpuImage.isValid())
       return false;
     auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
@@ -165,7 +171,7 @@ struct PhScene2dRenderer::Impl {
       grid.setDepthFormat(PhGpuTextureFormat::Unknown);
       grid.setSampleCount(samples);
       grid.clear();
-      addGrid(grid, scene, width, height);
+      addGrid(grid, overlays->view, overlays->pixelsPerUnit);
       grid.flush(*cb, viewProjection, static_cast<float>(width),
                  static_cast<float>(height));
     }
@@ -176,7 +182,7 @@ struct PhScene2dRenderer::Impl {
       gizmos.setDepthFormat(PhGpuTextureFormat::Unknown);
       gizmos.setSampleCount(samples);
       gizmos.clear();
-      scene.drawGizmos(gizmos, viewProjection, 1.0f / scene.getViewScale(),
+      scene.drawGizmos(gizmos, viewProjection, 1.0f / overlays->pixelsPerUnit,
                        selected);
       gizmos.flush(*cb, viewProjection, static_cast<float>(width),
                    static_cast<float>(height));
@@ -262,14 +268,38 @@ void PhScene2dRenderer::setSharedTarget(PhGpuTexture *target) {
 
 bool PhScene2dRenderer::render(PhScene2d &scene, PhCameraComponent2d &camera) {
   return _impl->render(scene, camera.getViewProjectionMatrix(),
-                       camera.getBackgroundColor(), false, {});
+                       camera.getBackgroundColor(), nullptr, {});
 }
 
 bool PhScene2dRenderer::renderEditor(PhScene2d &scene,
                                      std::span<PhNode2d *const> selected) {
   scene.setViewportSize(_impl->width, _impl->height);
+  const PhVector2f min =
+      scene.viewportToWorld(0.0f, static_cast<float>(_impl->height));
+  const PhVector2f max =
+      scene.viewportToWorld(static_cast<float>(_impl->width), 0.0f);
+  const Impl::Overlays overlays{PhRectf(min, max - min), scene.getViewScale()};
   return _impl->render(scene, scene.editorViewProjection(), _impl->clearColor,
-                       true, selected);
+                       &overlays, selected);
+}
+
+bool PhScene2dRenderer::renderRegion(PhScene2d &scene, const PhRectf &region,
+                                     bool overlays) {
+  if (region.isEmpty() || _impl->width <= 0)
+    return false;
+  // The same projection as the editor's view (editorViewProjection), of this
+  // rectangle rather than of the view.
+  const PhVector2f center = region.center();
+  PhMatrix4f viewProjection = PhMatrix4f::Identity();
+  viewProjection(0, 0) = 2.0f / region.width();
+  viewProjection(1, 1) = 2.0f / region.height();
+  viewProjection(2, 2) = 0.0f;
+  viewProjection(0, 3) = -2.0f * center.x() / region.width();
+  viewProjection(1, 3) = -2.0f * center.y() / region.height();
+  const Impl::Overlays drawn{region,
+                             static_cast<float>(_impl->width) / region.width()};
+  return _impl->render(scene, viewProjection, _impl->clearColor,
+                       overlays ? &drawn : nullptr, {});
 }
 
 const PhImage *PhScene2dRenderer::image() const {

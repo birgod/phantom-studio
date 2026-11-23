@@ -2,6 +2,7 @@
 
 #include "core/PhColor.hpp"
 #include "core/PhImage.hpp"
+#include "math/PhRect.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <memory>
@@ -47,6 +48,11 @@ public:
   // The editor's view (PhScene2d::editorViewProjection), with the gizmos and
   // the outline of what is selected.
   bool renderEditor(PhScene2d &scene, std::span<PhNode2d *const> selected = {});
+  // The world rectangle `region` (y up) over the whole picture, cleared to the
+  // clear colour: a part of the scene seen without a camera, and without
+  // touching the editor's view (a capture). The picture's shape should be the
+  // region's. With `overlays`, the editor's grid and gizmos as well.
+  bool renderRegion(PhScene2d &scene, const PhRectf &region, bool overlays);
 
   const PhImage *image() const;
 
