@@ -17,9 +17,12 @@ sources:
         armv8:
           url: "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-win-arm64-1.32.0.zip"
           sha256: "5eacf4eb3bee0cc99e280ddef563c90c561de61b1e08809fe648922326e3ce50"
+        # From nuget.org: the GitHub repository and its release archives
+        # went away (404) in November 2026. Hand-edited, not by update.py.
         x86_64:
-          url: "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-win-x64-1.32.0.zip"
-          sha256: "aaa1d04fcf86bd31e84b90bc0cbde80e632bd0720dcc5d8ba05c4fe45c09d127"
+          url: "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.32.0/microsoft.ml.onnxruntime.1.32.0.nupkg"
+          sha256: "a9150bc2992cbbb6722070da9910e1ffa989a8bfc67bdd5bb8e745ca755641db"
+          rid: "win-x64"
     "cuda12":
       Linux:
         x86_64:
@@ -35,6 +38,9 @@ sources:
           url: "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-linux-x64-gpu_cuda13-1.32.0.tgz"
           sha256: "f7f4bdaa2db5edd0652e9c205f2cba18317f74af3bf2fdeefa34b5af160f10f0"
       Windows:
+        # From nuget.org (Microsoft.ML.OnnxRuntime.Gpu.Windows, the CUDA 13
+        # build since 1.27), as the CPU entry above. Hand-edited.
         x86_64:
-          url: "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-win-x64-gpu_cuda13-1.32.0.zip"
-          sha256: "caa79b622b24861cfd8f0ad91d3e17eedad7dfc1bb9b23f6bdff70fa5a0f2351"
+          url: "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.gpu.windows/1.32.0/microsoft.ml.onnxruntime.gpu.windows.1.32.0.nupkg"
+          sha256: "485c1af4e5719d7336c2f1cdf6d3342a3fcec88d3bad9621e33a283fff77c4c7"
+          rid: "win-x64"

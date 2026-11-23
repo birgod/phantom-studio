@@ -62,16 +62,37 @@ class OnnxRuntimeConan(ConanFile):
         del self.info.settings.build_type
 
     def build(self):
-        get(self, **self._source(), strip_root=True)
+        source = dict(self._source())
+        # An entry with "rid" is a NuGet package (nuget.org, signed by
+        # Microsoft): a zip laid out as runtimes/<rid>/native and
+        # build[Transitive]/native/include rather than the release archive's
+        # include/ and lib/. Named .zip here, which is what tells get() to
+        # extract it.
+        rid = source.pop("rid", None)
+        if rid:
+            get(self, **source, filename="onnxruntime.zip")
+        else:
+            get(self, **source, strip_root=True)
 
     def package(self):
         src = self.build_folder
         dst = self.package_folder
+        rid = self._source().get("rid")
         licenses = os.path.join(dst, "licenses")
         copy(self, "LICENSE", src, licenses)
         copy(self, "ThirdPartyNotices.txt", src, licenses)
-        copy(self, "*", os.path.join(src, "include"), os.path.join(dst, "include"))
-        lib = os.path.join(src, "lib")
+        if rid:
+            # The CPU package keeps its headers in build/, the GPU ones in
+            # buildTransitive/.
+            for include in ("build", "buildTransitive"):
+                copy(self, "*.h", os.path.join(src, include, "native", "include"),
+                     os.path.join(dst, "include"))
+                copy(self, "*.inc", os.path.join(src, include, "native", "include"),
+                     os.path.join(dst, "include"))
+            lib = os.path.join(src, "runtimes", rid, "native")
+        else:
+            copy(self, "*", os.path.join(src, "include"), os.path.join(dst, "include"))
+            lib = os.path.join(src, "lib")
         # The library and the execution providers it opens by name at run
         # time (onnxruntime_providers_shared, _cuda, _tensorrt). Not the
         # archive's own CMake and pkg-config files: the package says it.
