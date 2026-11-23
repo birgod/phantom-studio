@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/PhRef.hpp"
 #include "cv/PhStructureFromMotion.hpp"
 #include "reflection/PhApi.hpp"
 #include "resource/workflow/PhWorkflowResource.hpp"
@@ -19,6 +20,8 @@
 // again when the project is: hundreds of thousands of points do not belong in
 // the asset's own file. The photos are read at most `maxSize` pixels on their
 // long side, and the lenses are in that size.
+class PhCalibrationBoardResource;
+
 class PH_API PhPhotoReconstructionResource : public PhWorkflowResource {
 public:
   struct Impl;
@@ -75,12 +78,27 @@ public:
 
   bool hasResult() const;
   PhSfmReconstruction getResult() const;
+  // The photo each of the result's indices (PhSfmView::photo) is, by name.
+  std::vector<std::string> getResultNames() const;
   int getPlacedCount() const;
   int getPointCount() const;
   float getMeanError() const;
   // Each placed photo's camera (scene axes) -> the reconstruction, by name.
   std::vector<std::string> getPlacedNames() const;
   PhMatrix4f getPose(const std::string &photo) const;
+
+  // To metres, by a calibration board in the photos (phSfmScaleFromBoard).
+  // On the same thread as Reconstruct; the model in the project is
+  // rewritten scaled.
+  PhRef<PhCalibrationBoardResource> getScaleBoard() const;
+  void setScaleBoard(PhRef<PhCalibrationBoardResource> board);
+  bool scaleToBoard();
+  void startScaleToBoard() { scaleToBoard(); }
+  bool scaleToBoardAndWait();
+  // By a factor known some other way.
+  bool scaleModel(float factor);
+  bool isScaled() const;
+  float getScaledBy() const;
 
   // A surface through the points (PhPointCloudSurface), its normals turned
   // towards the photos that saw them, written as a .glb.

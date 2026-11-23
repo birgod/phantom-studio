@@ -1,9 +1,16 @@
+#include <calibration/PhCalibrationProvider.hpp>
+#include <command/cv/PhPlacePhotoCamerasCommand.hpp>
 #include <core/PhImage.hpp>
 #include <cv/PhColmapModel.hpp>
 #include <cv/PhStructureFromMotion.hpp>
 #include <device/range/PhRange.hpp>
 #include <device/sensor/PhSensors.hpp>
+#include <resource/PhResourceServer.hpp>
+#include <resource/calibration/PhCalibrationBoardResource.hpp>
 #include <resource/cv/PhPhotoReconstructionResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhSensorComponent3d.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -354,5 +361,254 @@ TEST(PhPhotoReconstruction, WithoutAWaySaysWhichPluginHasOne) {
   EXPECT_FALSE(tool.reconstructAndWait());
   EXPECT_EQ(tool.getStatus().severity, PhSeverity::Error);
   EXPECT_NE(tool.getStatus().message.find("OpenMVG"), std::string::npos);
+  fs::remove_all(folder);
+}
+
+// ── Its size, from a board ───────────────────────────────────────────────
+
+namespace {
+
+// A ChArUco board standing 2 m ahead, turned a little, and three cameras
+// looking at it from a step apart.
+PhCalibrationBoard aBoard() {
+  PhCalibrationBoard board;
+  board.columns = 8;
+  board.rows = 6;
+  board.spacing = 0.05f;
+  return board;
+}
+
+Eigen::Vector3f boardPoint(const PhCalibrationBoard &board, int id) {
+  // The board's frame is optical (y down): into the scene's axes, then
+  // where it stands.
+  const Eigen::Vector3f p = board.pointPosition(id).toEigen();
+  return Eigen::AngleAxisf(20.0f * kDegrees, Eigen::Vector3f::UnitY()) *
+             Eigen::Vector3f(p.x(), -p.y(), p.z()) +
+         Eigen::Vector3f(0.1f, 1.2f, 2.0f);
+}
+
+// The reconstruction a provider would make: the photos where they were,
+// but `units` of its own to a metre. And what each photo sees of the board.
+PhSfmReconstruction boardScene(float units,
+                               std::vector<PhBoardDetection> &detections) {
+  const PhCalibrationBoard board = aBoard();
+  PhSfmReconstruction made;
+  made.lenses = {lens(PhLensDistortion::BrownConrady)};
+  detections.clear();
+  for (int v = 0; v < 3; ++v) {
+    const PhMatrix4f pose =
+        poseAt(-0.6f + 0.6f * v, 1.3f, 0.0f, 8.0f - 8.0f * v);
+    PhBoardDetection seen;
+    seen.width = 640;
+    seen.height = 480;
+    const Eigen::Matrix4f toCamera = pose.toEigen().inverse();
+    for (int id = 0; id < board.pointCount(); ++id) {
+      const Eigen::Vector3f local =
+          toCamera.topLeftCorner<3, 3>() * boardPoint(board, id) +
+          toCamera.topRightCorner<3, 1>();
+      seen.ids.push_back(id);
+      seen.pixels.push_back(
+          made.lenses[0].project(PhVector3f(local.x(), -local.y(), local.z())));
+    }
+    detections.push_back(seen);
+    Eigen::Matrix4f inUnits = pose.toEigen();
+    inUnits.topRightCorner<3, 1>() *= units;
+    made.views.push_back({v, 0, true, PhMatrix4f(inUnits)});
+  }
+  for (int id = 0; id < board.pointCount(); ++id) {
+    PhSfmPoint point;
+    point.position = PhVector3f(Eigen::Vector3f(boardPoint(board, id) * units));
+    made.points.push_back(point);
+  }
+  return made;
+}
+
+} // namespace
+
+// Three photos of a board 5 cm a square, reconstructed 2.5 times too small:
+// the board's points put back where the photos' rays meet say so, through
+// the lens's bending; one point found badly in one photo does not.
+TEST(PhStructureFromMotion, ABoardInThePhotosSaysHowBigItIs) {
+  std::vector<PhBoardDetection> found;
+  PhSfmReconstruction made = boardScene(0.4f, found);
+  found[1].pixels[5] =
+      PhVector2f(found[1].pixels[5].toEigen() + Eigen::Vector2f(40.0f, -25.0f));
+  const PhSfmScale scale = phSfmScaleFromBoard(made, found, aBoard());
+  ASSERT_TRUE(scale.found);
+  EXPECT_NEAR(scale.scale, 2.5f, 2.5f * 0.005f);
+  EXPECT_EQ(scale.points, aBoard().pointCount());
+  EXPECT_EQ(scale.photos, 3);
+  EXPECT_LT(scale.spread, 0.02f);
+
+  // Scaled, it is in metres: the cameras a step of 0.6 m apart.
+  phScaleReconstruction(made, scale.scale);
+  const Eigen::Vector3f step =
+      made.views[1].pose.toEigen().topRightCorner<3, 1>() -
+      made.views[0].pose.toEigen().topRightCorner<3, 1>();
+  EXPECT_NEAR(step.norm(), 0.6f, 0.005f);
+  EXPECT_NEAR(made.points[0].position.toEigen().norm(),
+              boardPoint(aBoard(), 0).norm(), 0.01f);
+
+  // In one photo only: nothing to put the points back by.
+  for (size_t i = 1; i < found.size(); ++i)
+    found[i] = {};
+  EXPECT_FALSE(phSfmScaleFromBoard(made, found, aBoard()).found);
+}
+
+namespace {
+
+// Finds the board where boardScene() says each photo sees it: which photo it
+// is is the red of its first pixel, from 1.
+class BoardFinder final : public PhCalibrationProvider {
+public:
+  std::vector<PhBoardDetection> found;
+  std::string name() const override { return "Board Finder"; }
+  std::shared_ptr<PhImage> drawBoard(const PhCalibrationBoard &, int) override {
+    return nullptr;
+  }
+  PhBoardDetection detectBoard(const PhImage &image,
+                               const PhCalibrationBoard &) override {
+    const size_t which = image.data()[0];
+    return which >= 1 && which <= found.size() ? found[which - 1]
+                                               : PhBoardDetection{};
+  }
+  PhIntrinsicsSolution solveIntrinsics(const std::vector<PhCalibrationView> &,
+                                       int, int,
+                                       const PhIntrinsicsOptions &) override {
+    return {};
+  }
+  PhPoseSolution solvePose(const PhCameraIntrinsics &,
+                           const PhCalibrationView &) override {
+    return {};
+  }
+};
+
+} // namespace
+
+// The tool: Scale to Board finds the board in each placed photo, scales the
+// reconstruction to metres and keeps it so in the project.
+TEST(PhPhotoReconstruction, ScalesToTheBoardInThePhotos) {
+  PhTestProviders providers;
+  auto known = std::make_shared<KnownSfm>();
+  auto finder = std::make_shared<BoardFinder>();
+  known->answer = boardScene(0.4f, finder->found);
+  providers.add<PhSfmProvider>(known);
+  providers.add<PhCalibrationProvider>(finder);
+
+  const fs::path folder = scratch("scale");
+  fs::create_directories(folder / "photos");
+  for (int i = 0; i < 3; ++i) {
+    PhImage photo(640, 480, PhPixelFormat::RGB8);
+    std::fill_n(photo.data(), size_t(640) * 480 * 3, uint8_t(120));
+    photo.data()[0] = uint8_t(i + 1);
+    ASSERT_TRUE(photo.save(
+        (folder / "photos" / (std::string(1, char('a' + i)) + ".png"))
+            .string()
+            .c_str()));
+  }
+  auto board = std::make_shared<PhCalibrationBoardResource>();
+  board->setBoard(aBoard());
+
+  PhPhotoReconstructionResource tool;
+  tool.setPhotos((folder / "photos").string());
+  tool.setModel((folder / "model").string());
+  tool.enable();
+  ASSERT_TRUE(tool.reconstructAndWait()) << tool.getStatus().message;
+  EXPECT_FALSE(tool.scaleToBoardAndWait()); // no board chosen
+  tool.setScaleBoard(PhRef<PhCalibrationBoardResource>(board));
+  ASSERT_TRUE(tool.scaleToBoardAndWait()) << tool.getStatus().message;
+  EXPECT_NEAR(tool.getScaledBy(), 2.5f, 0.02f);
+  // Normalized to the first photo: the steps between them are in metres.
+  const auto apart = [&](const char *a, const char *b) {
+    return (tool.getPose(a).toEigen().topRightCorner<3, 1>() -
+            tool.getPose(b).toEigen().topRightCorner<3, 1>())
+        .norm();
+  };
+  EXPECT_NEAR(apart("a.png", "b.png"), 0.6f, 0.005f);
+  EXPECT_NEAR(apart("a.png", "c.png"), 1.2f, 0.01f);
+
+  // And by hand: twice as big again, kept.
+  ASSERT_TRUE(tool.scaleModel(2.0f));
+  EXPECT_NEAR(tool.getScaledBy(), 5.0f, 0.04f);
+  PhSfmReconstruction kept;
+  std::vector<std::string> names;
+  std::string error;
+  ASSERT_TRUE(
+      phReadColmapModel((folder / "model").string(), kept, names, error));
+  EXPECT_NEAR((kept.views[2].pose.toEigen().topRightCorner<3, 1>() -
+               kept.views[0].pose.toEigen().topRightCorner<3, 1>())
+                  .norm(),
+              2.4f, 0.02f);
+  tool.disable();
+  fs::remove_all(folder);
+}
+
+// In a scene: under the node chosen, the points and a camera for each placed
+// photo; looking through one, each point lands where that photo saw it.
+TEST(PhPhotoReconstruction, PlacesItsCamerasInAScene) {
+  PhTestProviders providers;
+  auto known = std::make_shared<KnownSfm>();
+  known->answer = someReconstruction();
+  providers.add<PhSfmProvider>(known);
+  const fs::path folder = scratch("place");
+  fs::create_directories(folder / "photos");
+  for (const char *name : {"a.png", "b.png", "c.png"}) {
+    PhImage photo(640, 480, PhPixelFormat::RGB8);
+    std::fill_n(photo.data(), size_t(640) * 480 * 3, uint8_t(120));
+    ASSERT_TRUE(photo.save((folder / "photos" / name).string().c_str()));
+  }
+  // An asset as a project has one: from the resource server.
+  auto &engine = PhEngine::getInstance();
+  if (!engine.findSubsystem<PhResourceServer>()) {
+    engine.registerSubsystem(std::make_unique<PhResourceServer>());
+    engine.getSubsystem<PhResourceServer>().initialize();
+  }
+  auto tool = engine.getSubsystem<PhResourceServer>()
+                  .create<PhPhotoReconstructionResource>("photos-placed");
+  tool->setName("Room");
+  tool->setPhotos((folder / "photos").string());
+  tool->setModel((folder / "model").string());
+  tool->enable();
+  ASSERT_TRUE(tool->reconstructAndWait()) << tool->getStatus().message;
+  const PhSfmReconstruction made = tool->getResult();
+
+  PhNode3d root("Root");
+  root.transform().setPosition(PhVector3f(5.0f, 0.0f, -2.0f));
+  PhPlacePhotoCamerasCommand place(tool.get(), &root);
+  place.execute();
+  PhNode3d *placed = root.findChild("Room");
+  ASSERT_TRUE(placed);
+  auto *points = placed->getComponent<PhSensorComponent3d>();
+  ASSERT_TRUE(points);
+  EXPECT_EQ(points->getDevice().get(), tool.get());
+  EXPECT_EQ(points->getSensor(), "Points");
+  ASSERT_EQ(placed->getChildren().size(), 2u); // c was not placed
+  for (int v = 0; v < 2; ++v) {
+    PhNode3d *node = placed->findChild(v == 0 ? "a" : "b");
+    ASSERT_TRUE(node);
+    auto *camera = node->getComponent<PhCameraComponent3d>();
+    ASSERT_TRUE(camera);
+    const PhCameraIntrinsics lens = camera->getIntrinsics();
+    EXPECT_NEAR(lens.fx, made.lenses[made.views[v].lens].fx, 1e-2f);
+    // The points are under the same node, as the Sensor shows them.
+    const Eigen::Matrix4f toCamera =
+        node->getWorldMatrix().toEigen().inverse() *
+        placed->getWorldMatrix().toEigen();
+    for (const PhSfmPoint &point : made.points) {
+      const Eigen::Vector4f local =
+          toCamera * Eigen::Vector4f(point.position.x(), point.position.y(),
+                                     point.position.z(), 1.0f);
+      const PhVector2f pixel =
+          lens.project(PhVector3f(local.x(), -local.y(), local.z()));
+      EXPECT_NEAR(pixel.x(), point.seenIn[v].pixel.x(), 0.05f);
+      EXPECT_NEAR(pixel.y(), point.seenIn[v].pixel.y(), 0.05f);
+    }
+  }
+  // One step back, and forward again.
+  place.undo();
+  EXPECT_FALSE(root.findChild("Room"));
+  place.execute();
+  EXPECT_EQ(root.findChild("Room"), placed);
+  tool->disable();
   fs::remove_all(folder);
 }

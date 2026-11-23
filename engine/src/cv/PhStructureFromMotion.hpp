@@ -1,5 +1,6 @@
 #pragma once
 
+#include "calibration/PhCalibration.hpp"
 #include "core/PhColor.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhProvider.hpp"
@@ -167,3 +168,34 @@ PH_API bool phReconstruct(
 // Moves and turns it so the first photo placed is at the origin looking along
 // +z, scene up its up. Its size is left as it is.
 PH_API void phNormalizeReconstruction(PhSfmReconstruction &reconstruction);
+
+// How big a reconstruction is, from a calibration board of known size seen in
+// its photos. Each board point found in two placed photos or more is put
+// where their rays meet; the distances between those points, held up to the
+// board's own, give metres per unit of the reconstruction: their median, so a
+// point placed badly does not count for much.
+struct PhSfmScale {
+  bool found = false;
+  // Multiply the reconstruction by this to have it in metres.
+  float scale = 1.0f;
+  // Board points placed, and in how many photos the board was found.
+  int points = 0;
+  int photos = 0;
+  // How much the distances disagree: the middle half of their ratios, as a
+  // share of the median. A few percent for a board seen well.
+  float spread = 0.0f;
+};
+
+// `detections`: what was found of `board` in each photo, by the photo's index
+// (PhSfmView::photo); empty for none. Pixels are those of the picture the
+// lens is for, or scaled to it from the detection's own size. Found with four
+// points at least and a spread under a tenth.
+PH_API PhSfmScale
+phSfmScaleFromBoard(const PhSfmReconstruction &reconstruction,
+                    const std::vector<PhBoardDetection> &detections,
+                    const PhCalibrationBoard &board);
+
+// Everything `scale` times as big, about the origin: the cameras' places and
+// the points. The lenses and the pixels stay.
+PH_API void phScaleReconstruction(PhSfmReconstruction &reconstruction,
+                                  float scale);

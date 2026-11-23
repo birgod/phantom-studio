@@ -7,6 +7,7 @@
 #include <csetjmp>
 #include <cstdio> // jpeglib.h uses FILE and does not include it
 #include <cstdlib>
+#include <cstring>
 #include <string>
 
 #include <jpeglib.h>
@@ -34,6 +35,95 @@ jpeg_error_mgr *setUp(ErrorManager &errors) {
   return base;
 }
 
+// EXIF's Orientation (tag 0x0112 of IFD0): how the stored picture is to be
+// turned to be seen as it was taken. 1 (as stored) when it does not say.
+int exifOrientation(const jpeg_decompress_struct &info) {
+  for (jpeg_saved_marker_ptr marker = info.marker_list; marker;
+       marker = marker->next) {
+    const uint8_t *d = marker->data;
+    const size_t n = marker->data_length;
+    if (marker->marker != JPEG_APP0 + 1 || n < 14 ||
+        std::memcmp(d, "Exif\0\0", 6) != 0)
+      continue;
+    const uint8_t *tiff = d + 6;
+    const size_t size = n - 6;
+    const bool little = tiff[0] == 'I' && tiff[1] == 'I';
+    if (!little && !(tiff[0] == 'M' && tiff[1] == 'M'))
+      return 1;
+    const auto u16 = [&](size_t at) -> uint32_t {
+      return little ? tiff[at] | tiff[at + 1] << 8
+                    : tiff[at] << 8 | tiff[at + 1];
+    };
+    const auto u32 = [&](size_t at) -> uint32_t {
+      return little ? u16(at) | u16(at + 2) << 16 : u16(at) << 16 | u16(at + 2);
+    };
+    const size_t ifd = u32(4);
+    if (ifd + 2 > size)
+      return 1;
+    const uint32_t entries = u16(ifd);
+    for (uint32_t i = 0; i < entries; ++i) {
+      const size_t at = ifd + 2 + size_t(i) * 12;
+      if (at + 12 > size)
+        return 1;
+      if (u16(at) == 0x0112) {
+        const uint32_t value = u16(at + 8);
+        return value >= 1 && value <= 8 ? int(value) : 1;
+      }
+    }
+    return 1;
+  }
+  return 1;
+}
+
+// The stored picture turned and mirrored as EXIF's orientation says.
+void orient(PhImageDecodeResult &image, int orientation) {
+  if (orientation <= 1)
+    return;
+  const int w = image.width, h = image.height, c = image.channels;
+  const bool swaps = orientation >= 5;
+  const int outW = swaps ? h : w, outH = swaps ? w : h;
+  PhByteArray turned(image.data.size());
+  for (int y = 0; y < outH; ++y)
+    for (int x = 0; x < outW; ++x) {
+      int sx = x, sy = y;
+      switch (orientation) {
+      case 2:
+        sx = w - 1 - x;
+        break; // mirrored
+      case 3:
+        sx = w - 1 - x;
+        sy = h - 1 - y;
+        break; // half a turn
+      case 4:
+        sy = h - 1 - y;
+        break; // mirrored upside down
+      case 5:
+        sx = y;
+        sy = x;
+        break; // transposed
+      case 6:
+        sx = y;
+        sy = h - 1 - x;
+        break; // a quarter clockwise
+      case 7:
+        sx = w - 1 - y;
+        sy = h - 1 - x;
+        break; // transversed
+      case 8:
+        sx = w - 1 - y;
+        sy = x;
+        break; // a quarter anticlockwise
+      default:
+        break;
+      }
+      std::memcpy(turned.data() + (size_t(y) * outW + x) * c,
+                  image.data.data() + (size_t(sy) * w + sx) * c, size_t(c));
+    }
+  image.data = std::move(turned);
+  image.width = outW;
+  image.height = outH;
+}
+
 } // namespace
 
 bool PhJpegCodec::canDecode(const uint8_t *header, size_t headerSize,
@@ -55,7 +145,7 @@ bool PhJpegCodec::canDecode(const uint8_t *header, size_t headerSize,
 
 bool PhJpegCodec::decode(const uint8_t *data, size_t size,
                          PhImageDecodeResult &out,
-                         const PhImageDecodeParams & /*params*/) const {
+                         const PhImageDecodeParams &params) const {
   struct jpeg_decompress_struct cinfo;
   ErrorManager errors;
 
@@ -67,6 +157,13 @@ bool PhJpegCodec::decode(const uint8_t *data, size_t size,
   jpeg_create_decompress(&cinfo);
   jpeg_mem_src(&cinfo, const_cast<unsigned char *>(data),
                static_cast<unsigned long>(size));
+  // A phone stores a picture as its sensor saw it and says in EXIF how to
+  // turn it: read as stored, a photo taken upright lies on its side.
+  // "exifOrientation" false keeps it as stored.
+  const auto asked = params.find("exifOrientation");
+  const bool turn = asked == params.end() || asked->second.toBool();
+  if (turn)
+    jpeg_save_markers(&cinfo, JPEG_APP0 + 1, 0xFFFF);
 
   if (jpeg_read_header(&cinfo, TRUE) != JPEG_HEADER_OK) {
     jpeg_destroy_decompress(&cinfo);
@@ -87,8 +184,10 @@ bool PhJpegCodec::decode(const uint8_t *data, size_t size,
     jpeg_read_scanlines(&cinfo, &rowPtr, 1);
   }
 
+  const int orientation = turn ? exifOrientation(cinfo) : 1;
   jpeg_finish_decompress(&cinfo);
   jpeg_destroy_decompress(&cinfo);
+  orient(out, orientation);
   return true;
 }
 

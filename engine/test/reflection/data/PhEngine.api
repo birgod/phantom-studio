@@ -382,6 +382,8 @@ type Command.PlaceCameraOnCarrierCommand : PlaceFromCalibratorCommand
 type Command.PlaceFromCalibratorCommand : Command [abstract]
 type Command.PlaceFromPointsCommand : Command
   constructor(workflow: Object, target: Object)
+type Command.PlacePhotoCamerasCommand : Command
+  constructor(workflow: Object, target: Object)
 type Command.PlaceProjectorFromScanCommand : PlaceFromCalibratorCommand
   constructor(workflow: Object, target: Object)
 type Command.PlaceScannerFromCalibratorCommand : PlaceFromCalibratorCommand
@@ -1670,8 +1672,11 @@ type Resource.PhotoReconstructionResource : WorkflowResource
   method getPose(arg0: string) -> Matrix4f [reads]
   method getSurfaceMethodListStr() -> string [reads]
   method reconstructAndWait() -> bool
+  method scaleModel(factor: float) -> bool
+  method scaleToBoardAndWait() -> bool
   method startBuildSurface() -> void
   method startReconstruct() -> void
+  method startScaleToBoard() -> void
   property busy: bool [readonly] [transient]
   property density: SfmDensity
   property exportFolder: string
@@ -1689,6 +1694,8 @@ type Resource.PhotoReconstructionResource : WorkflowResource
   property photos: string
   property placedCount: int [readonly] [transient]
   property pointCount: int [readonly] [transient]
+  property scaleBoard: Ref<CalibrationBoardResource>
+  property scaledBy: float [readonly] [transient]
   property surfaceDepth: int
   property surfaceFile: string
   property surfaceMethod: string

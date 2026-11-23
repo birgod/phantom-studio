@@ -3,6 +3,9 @@
 #include "codec/image/PhImageCodec.hpp"
 #include "reflection/PhApi.hpp"
 
+// Decodes as the picture is to be seen: turned as its EXIF Orientation says,
+// as a photo viewer shows a phone's photo. The decode parameter
+// "exifOrientation" false keeps it as stored.
 class PH_API PhJpegCodec : public PhImageCodecInterface {
 public:
   const char *name() const override { return "jpeg"; }

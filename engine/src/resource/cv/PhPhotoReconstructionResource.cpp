@@ -1,5 +1,6 @@
 #include "resource/cv/PhPhotoReconstructionResource.hpp"
 
+#include "calibration/PhCalibrationProvider.hpp"
 #include "codec/3d/PhGltfWriter.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhLog.hpp"
@@ -12,6 +13,7 @@
 #include "os/PhFilePath.hpp"
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/calibration/PhCalibrationBoardResource.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -155,6 +157,10 @@ struct PhPhotoReconstructionResource::Impl {
   PhSurfaceSettings surfaceSettings;
   std::string surfaceFile;
   bool surfaceMade = false;
+  PhRef<PhCalibrationBoardResource> scaleBoard;
+  // What the model has been scaled by since it was reconstructed (or read):
+  // 0 while it has not been.
+  float scaledBy = 0.0f;
   // What was reconstructed, and the photo each of its indices is.
   std::shared_ptr<const PhSfmReconstruction> result;
   std::vector<std::string> resultNames;
@@ -350,6 +356,111 @@ struct PhPhotoReconstructionResource::Impl {
     return true;
   }
 
+  // The model `factor` times as big, kept in the project as it is.
+  bool rescale(float factor) {
+    std::shared_ptr<const PhSfmReconstruction> made;
+    std::vector<std::string> names;
+    std::string kept;
+    {
+      std::lock_guard lock(mutex);
+      made = result;
+      names = resultNames;
+      kept = model;
+    }
+    if (!made) {
+      say(PhDiagnostic::info("Reconstruct first."));
+      return false;
+    }
+    if (!(factor > 0.0f) || !std::isfinite(factor)) {
+      say(PhDiagnostic::warning("A scale must be more than 0."));
+      return false;
+    }
+    auto scaled = std::make_shared<PhSfmReconstruction>(*made);
+    phScaleReconstruction(*scaled, factor);
+    std::string error;
+    if (!kept.empty() && !phWriteColmapModel(PhFilePath::resolve(kept).string(),
+                                             *scaled, names, error)) {
+      say(PhDiagnostic::error("Could not keep the scaled model: " + error));
+      return false;
+    }
+    {
+      std::lock_guard lock(mutex);
+      result = std::move(scaled);
+      scaledBy = (scaledBy > 0.0f ? scaledBy : 1.0f) * factor;
+      // A surface made before is the old size.
+      surfaceMade = false;
+    }
+    publish();
+    return true;
+  }
+
+  // Scaled to metres by the board found in the placed photos.
+  bool scaleToBoard(std::stop_token stop) {
+    std::shared_ptr<const PhSfmReconstruction> made;
+    std::vector<std::string> names;
+    std::string folder;
+    int largest;
+    std::shared_ptr<PhCalibrationBoardResource> asset;
+    {
+      std::lock_guard lock(mutex);
+      made = result;
+      names = resultNames;
+      folder = photos;
+      largest = maxSize;
+      asset = scaleBoard.shared();
+    }
+    if (!made) {
+      say(PhDiagnostic::info("Reconstruct first."));
+      return false;
+    }
+    if (!asset) {
+      say(PhDiagnostic::info(
+          "Choose the calibration board that is in the photos."));
+      return false;
+    }
+    if (!phCalibrationAvailable()) {
+      say(PhDiagnostic::error("Nothing can find a board in a picture: enable "
+                              "the plugin that can (OpenCV)."));
+      return false;
+    }
+    const PhCalibrationBoard board = asset->getBoard();
+    const fs::path root = PhFilePath::resolve(folder);
+    std::vector<PhBoardDetection> found(names.size());
+    int looked = 0;
+    for (const PhSfmView &view : made->views) {
+      if (stop.stop_requested()) {
+        say(PhDiagnostic::info("Cancelled."));
+        return false;
+      }
+      if (!view.placed || size_t(view.photo) >= names.size())
+        continue;
+      say(PhDiagnostic::info(
+          std::format("Looking for the board: {} of {} photos.", ++looked,
+                      made->placedCount())));
+      if (auto picture = readPhoto(root / names[size_t(view.photo)], largest))
+        found[size_t(view.photo)] = phDetectBoard(*picture, board);
+    }
+    const PhSfmScale scale = phSfmScaleFromBoard(*made, found, board);
+    if (!scale.found) {
+      say(PhDiagnostic::warning(
+          scale.points < 4
+              ? std::format("The board was found in {} photos, {} of its "
+                            "points in two or more: too few to measure by.",
+                            scale.photos, scale.points)
+              : std::format("The board's points disagree on the size by "
+                            "{:.0f}%: not believed.",
+                            scale.spread * 100.0f)));
+      return false;
+    }
+    if (!rescale(scale.scale))
+      return false;
+    say(PhDiagnostic::ok(std::format(
+        "Scaled by {:.4g} to metres: {} board points in {} photos, agreeing "
+        "within {:.1f}%.",
+        scale.scale, scale.points, scale.photos, scale.spread * 100.0f)));
+    return true;
+  }
+
   bool run(std::stop_token stop) {
     std::string folder;
     std::vector<std::string> names;
@@ -416,6 +527,7 @@ struct PhPhotoReconstructionResource::Impl {
       resultNames = names;
       model = kept;
       modelRead = true;
+      scaledBy = 0.0f;
     }
     publish();
     drawPicture();
@@ -538,6 +650,7 @@ void PhPhotoReconstructionResource::setModel(const std::string &folder) {
     _impl->result.reset();
     _impl->resultNames.clear();
     _impl->modelRead = false;
+    _impl->scaledBy = 0.0f;
   }
   notifyPropertyChanged("model");
   if (isEnabled())
@@ -578,6 +691,11 @@ bool PhPhotoReconstructionResource::hasResult() const {
 PhSfmReconstruction PhPhotoReconstructionResource::getResult() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->result ? *_impl->result : PhSfmReconstruction{};
+}
+
+std::vector<std::string> PhPhotoReconstructionResource::getResultNames() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->resultNames;
 }
 
 int PhPhotoReconstructionResource::getPlacedCount() const {
@@ -686,6 +804,65 @@ bool PhPhotoReconstructionResource::buildSurface() {
   return true;
 }
 
+bool PhPhotoReconstructionResource::scaleToBoard() {
+  if (_impl->busy.exchange(true))
+    return false;
+  if (_impl->job.joinable())
+    _impl->job.join();
+  _impl->job = std::jthread([impl = _impl.get()](std::stop_token stop) {
+    PhThread::setCurrentThreadName("Scaling");
+    impl->scaleToBoard(stop);
+    impl->busy = false;
+    impl->owner->notifyPropertyChanged("busy");
+  });
+  notifyPropertyChanged("busy");
+  return true;
+}
+
+bool PhPhotoReconstructionResource::scaleToBoardAndWait() {
+  if (!scaleToBoard())
+    return false;
+  _impl->job.join();
+  return isScaled();
+}
+
+bool PhPhotoReconstructionResource::scaleModel(float factor) {
+  if (_impl->busy.exchange(true))
+    return false;
+  if (_impl->job.joinable())
+    _impl->job.join();
+  const bool done = _impl->rescale(factor);
+  if (done)
+    _impl->say(PhDiagnostic::ok(std::format("Scaled by {:.4g}.", factor)));
+  _impl->busy = false;
+  return done;
+}
+
+bool PhPhotoReconstructionResource::isScaled() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->scaledBy > 0.0f;
+}
+
+float PhPhotoReconstructionResource::getScaledBy() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->scaledBy > 0.0f ? _impl->scaledBy : 1.0f;
+}
+
+PhRef<PhCalibrationBoardResource>
+PhPhotoReconstructionResource::getScaleBoard() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->scaleBoard.shared();
+}
+
+void PhPhotoReconstructionResource::setScaleBoard(
+    PhRef<PhCalibrationBoardResource> board) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->scaleBoard = board.shared();
+  }
+  notifyPropertyChanged("scaleBoard");
+}
+
 bool PhPhotoReconstructionResource::buildSurfaceAndWait() {
   if (!buildSurface())
     return false;
@@ -778,6 +955,23 @@ std::vector<PhWorkflowStep> PhPhotoReconstructionResource::getSteps() const {
        phWorkflowState(photos >= 2, made),
        {},
        {}},
+      {"scale",
+       "Scale",
+       "Photos alone cannot tell how big a place is. With a calibration "
+       "board (printed, of known size) in some of the photos, the "
+       "reconstruction is scaled to metres by it; or scale it by a known "
+       "factor (scaleModel).",
+       phWorkflowState(made, isScaled()),
+       {},
+       {}},
+      {"scene",
+       "Cameras in a Scene",
+       "Under the node chosen: the points, and a camera for each placed "
+       "photo where it was taken, with its lens. Looking through one, the "
+       "points lie on what the photo shows.",
+       phWorkflowState(made, false),
+       "Node3d",
+       {"PlacePhotoCamerasCommand"}},
       {"surface",
        "Surface",
        "A surface through the points, turned out towards the photos, as a "
@@ -832,7 +1026,7 @@ PH_REGISTRATION {
 
   using R = PhPhotoReconstructionResource;
   PhType<R>("PhotoReconstructionResource")
-      .type_meta(PhMeta::UsesProviders, "sfm surface")
+      .type_meta(PhMeta::UsesProviders, "sfm surface calibration")
       .module("Resource")
       .constructor<>()
       .base_class<PhWorkflowResource>()
@@ -987,6 +1181,33 @@ PH_REGISTRATION {
             "Where Build Surface writes (.glb, replaced). Empty names "
             "surface.glb beside the model.")
       .meta(PhMeta::WorkflowStep, "surface")
+      .property("scaleBoard", &R::getScaleBoard, &R::setScaleBoard)
+      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::Description,
+            "The calibration board in the photos, as printed: its size is "
+            "what the reconstruction is scaled to. A ChArUco board can be "
+            "seen in part.")
+      .meta(PhMeta::WorkflowStep, "scale")
+      .method("startScaleToBoard", &R::startScaleToBoard)
+      .meta(PhMeta::AssetAction, "Scale to Board")
+      .meta(PhMeta::Description,
+            "Finds the board in the placed photos, measures it in the "
+            "reconstruction and scales the reconstruction to metres.")
+      .meta(PhMeta::WorkflowStep, "scale")
+      .method("scaleToBoardAndWait", &R::scaleToBoardAndWait)
+      .meta(PhMeta::Description,
+            "Scales to the board and waits; false when it did not.")
+      .method("scaleModel", &R::scaleModel)
+      .params({"factor"})
+      .meta(PhMeta::Description,
+            "Makes the reconstruction this many times as big, and keeps it "
+            "so: for a size known some other way.")
+      .readonly_property("scaledBy", &R::getScaledBy)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Description,
+            "What the reconstruction has been scaled by since it was made or "
+            "read: 1 when it has not been.")
+      .meta(PhMeta::WorkflowStep, "scale")
       .method("startBuildSurface", &R::startBuildSurface)
       .meta(PhMeta::AssetAction, "Build Surface")
       .meta(PhMeta::Description,

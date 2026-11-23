@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <functional>
 #include <numbers>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -477,6 +478,18 @@ TEST(PhChangeDetectorResource, AReferenceFileIsFoundInTodaysMap) {
   changes.enable();
   const auto objects = changes.find<PhObjectSensor>("Objects");
   const auto poses = round();
+  // The crate, taken back to the saved map's frame. Seen from one side
+  // only, it is a box short of where it stands; seen round, where it is.
+  const auto crateThere = [&]() -> std::optional<PhVector3f> {
+    const auto frame = objects->latest();
+    if (!frame)
+      return std::nullopt;
+    const auto crate = std::ranges::find(frame->objects, std::string("added"),
+                                         &PhTrackedObject::label);
+    if (crate == frame->objects.end())
+      return std::nullopt;
+    return moved(todayToSaved, crate->position);
+  };
   size_t i = 0;
   ASSERT_TRUE(waitFor([&] {
     const PhMatrix4f pose(savedToToday.toEigen() *
@@ -484,7 +497,8 @@ TEST(PhChangeDetectorResource, AReferenceFileIsFoundInTodaysMap) {
     const int64_t at = camera->next();
     slam->at(pose, at);
     camera->show(poses[(i - 1) % poses.size()], {kChair, kCrate}, at);
-    return has(*objects, "added");
+    const auto there = crateThere();
+    return there && std::abs(there->x() + 1.05f) < 0.15f;
   })) << changes.getStatus().message;
 
   EXPECT_EQ(changes.getReferencePoints(),
