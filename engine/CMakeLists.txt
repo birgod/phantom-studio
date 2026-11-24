@@ -93,14 +93,6 @@ else()
     if(TARGET shadercross)
         set(PH_SHADERCROSS_COMMAND "$<TARGET_FILE:shadercross>")
         set(PH_SHADERCROSS_DEPENDS shadercross)
-        # The CLI links the static SDL3; on Linux/Wayland that also needs libdecor
-        # (same as PhEngine below), otherwise the link fails on libdecor_* symbols.
-        if(UNIX AND NOT APPLE)
-            find_library(PH_LIBDECOR_LIBRARY NAMES decor-0)
-            if(PH_LIBDECOR_LIBRARY)
-                target_link_libraries(shadercross PRIVATE ${PH_LIBDECOR_LIBRARY})
-            endif()
-        endif()
     endif()
 
     if(NOT PH_SHADERCROSS_COMMAND)
@@ -336,9 +328,6 @@ file(GENERATE
 # zstd and lz4 (sensor recordings) are the same case: GStreamer and others load
 # the system's copies. Highway (the SIMD kernels, simd/) too: other libraries
 # bring their own.
-#
-# Only these: excluding every archive would also hide the symbols SDL reaches
-# libdecor through, which breaks linking against this library.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_options(PhEngine PRIVATE
         "LINKER:--exclude-libs,libxkbcommon.a"
@@ -365,11 +354,6 @@ if(TARGET libjpeg-turbo::jpeg)
     set(JPEG_TARGET libjpeg-turbo::jpeg)
 else()
     set(JPEG_TARGET libjpeg-turbo::jpeg-static)
-endif()
-
-# On Linux/Wayland, SDL3 requires libdecor for window decorations
-if(UNIX AND NOT APPLE)
-    find_library(PH_LIBDECOR_LIBRARY NAMES decor-0)
 endif()
 
 # Link external dependencies
@@ -402,7 +386,6 @@ target_link_libraries(PhEngine
         MbedTLS::mbedtls
         MbedTLS::mbedx509
         MbedTLS::tfpsacrypto
-        $<$<BOOL:${PH_LIBDECOR_LIBRARY}>:${PH_LIBDECOR_LIBRARY}>
         $<$<PLATFORM_ID:Windows>:ws2_32>
         $<$<PLATFORM_ID:Windows>:dxgi>
 )
