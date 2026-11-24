@@ -4,9 +4,9 @@ project(PhantomONNXRuntime)
 
 ph_plugin_begin(ONNXRuntime)
 
-# Which ONNX Runtime the recipe fetches: "cpu" or a GPU line the release
-# publishes ("cuda12", "cuda13" for 1.32; CUDA and cuDNN are not included).
-set(PH_ONNXRUNTIME_DEVICE "cpu" CACHE STRING "ONNX Runtime build: cpu, cuda12 or cuda13")
+# Which ONNX Runtime the recipe fetches: "cpu" or the GPU line NuGet
+# publishes ("cuda13" for 1.32; CUDA and cuDNN are not included).
+set(PH_ONNXRUNTIME_DEVICE "cpu" CACHE STRING "ONNX Runtime build: cpu or cuda13")
 
 if(PH_USE_CONAN)
     ph_conan_install(OPTIONS "onnxruntime/*:device=${PH_ONNXRUNTIME_DEVICE}")

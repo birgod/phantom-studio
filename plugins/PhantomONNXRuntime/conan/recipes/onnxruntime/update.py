@@ -1,70 +1,114 @@
 #!/usr/bin/env python3
 """Writes the conandata.yml of the prebuilt ONNX Runtime recipe for one version.
 
-    python3 update.py 1.32.0
+    python3 update.py 1.32.0 > all/conandata.yml
 
-Every archive a GitHub release of microsoft/onnxruntime has for a platform
-the recipe knows, with the sha256 GitHub publishes for it -- nothing is
-downloaded. The device is the archive's suffix: "cpu" for none, "cuda12" for
-"-gpu_cuda12", ...
+Every platform the recipe knows in Microsoft's NuGet packages of that version,
+with the sha256 of each package. NuGet publishes only a SHA512, so each package
+is downloaded once (about 600 MB in all, through $TMPDIR) and checked against it.
+The device of a GPU package is the CUDA major its CUDA provider links against
+("cuda13" for 1.32); the packages do not say it anywhere else.
 """
 
+import base64
+import hashlib
 import json
 import re
 import sys
+import tempfile
 import urllib.request
+import zipfile
 
-API = "https://api.github.com/repos/microsoft/onnxruntime/releases/tags/v{version}"
+REGISTRATION = "https://api.nuget.org/v3/registration5-semver1/{id}/{version}.json"
 
-# Archive platform -> Conan os / arch. Windows' arm64x (a hybrid of the arm64
-# and x64 libraries for emulated callers) is left out.
-PLATFORMS = {
+# NuGet package -> True when it is a GPU build. The GitHub releases also had
+# CUDA 12 builds; NuGet has one CUDA line, and the repository is gone (404).
+PACKAGES = {
+    "microsoft.ml.onnxruntime": False,
+    "microsoft.ml.onnxruntime.gpu.linux": True,
+    "microsoft.ml.onnxruntime.gpu.windows": True,
+}
+
+# Runtime identifier -> Conan os / arch.
+RIDS = {
     "linux-x64": ("Linux", "x86_64"),
-    "linux-aarch64": ("Linux", "armv8"),
+    "linux-arm64": ("Linux", "armv8"),
     "win-x64": ("Windows", "x86_64"),
     "win-arm64": ("Windows", "armv8"),
     "osx-arm64": ("Macos", "armv8"),
 }
 
-ARCHIVE = re.compile(r"^onnxruntime-(?P<platform>[a-z0-9-]+?)(?:-gpu_(?P<device>[a-z0-9]+))?"
-                     r"-(?P<version>[0-9.]+)\.(?:tgz|zip)$")
+LIBRARY = re.compile(r"^runtimes/(?P<rid>[a-z0-9-]+)/native/"
+                     r"(?:libonnxruntime\.so|onnxruntime\.dll|libonnxruntime\.dylib)$")
+CUBLAS = re.compile(rb"(?:libcublas\.so\.|cublas64_)(\d+)")
+
+
+def download(id, version):
+    with urllib.request.urlopen(REGISTRATION.format(id=id, version=version)) as response:
+        registration = json.load(response)
+    with urllib.request.urlopen(registration["catalogEntry"]) as response:
+        catalog = json.load(response)
+    if catalog["packageHashAlgorithm"] != "SHA512":
+        sys.exit(f"{id}: NuGet gives a {catalog['packageHashAlgorithm']} hash")
+
+    url = registration["packageContent"]
+    package = tempfile.TemporaryFile()
+    sha256 = hashlib.sha256()
+    sha512 = hashlib.sha512()
+    with urllib.request.urlopen(url) as response:
+        while chunk := response.read(1 << 20):
+            package.write(chunk)
+            sha256.update(chunk)
+            sha512.update(chunk)
+    if base64.b64encode(sha512.digest()).decode() != catalog["packageHash"]:
+        sys.exit(f"{id}: the download does not match NuGet's SHA512")
+    package.seek(0)
+    return url, sha256.hexdigest(), zipfile.ZipFile(package)
+
+
+def cuda_major(package, rid):
+    for name in package.namelist():
+        if name.startswith(f"runtimes/{rid}/native/") and "onnxruntime_providers_cuda" in name:
+            majors = set(CUBLAS.findall(package.read(name)))
+            if len(majors) != 1:
+                sys.exit(f"{name}: links CUDA {sorted(majors)}, expected one")
+            return majors.pop().decode()
+    sys.exit(f"{rid}: a GPU package with no CUDA provider")
 
 
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     version = sys.argv[1]
-    with urllib.request.urlopen(API.format(version=version)) as response:
-        release = json.load(response)
 
     found = {}
-    for asset in release["assets"]:
-        match = ARCHIVE.match(asset["name"])
-        if not match or match["version"] != version or match["platform"] not in PLATFORMS:
-            continue
-        digest = asset.get("digest") or ""
-        if not digest.startswith("sha256:"):
-            sys.exit(f"{asset['name']}: GitHub gives no sha256")
-        os_name, arch = PLATFORMS[match["platform"]]
-        device = match["device"] or "cpu"
-        found.setdefault(device, {}).setdefault(os_name, {})[arch] = {
-            "url": asset["browser_download_url"],
-            "sha256": digest.removeprefix("sha256:"),
-        }
+    for id, gpu in PACKAGES.items():
+        url, sha256, package = download(id, version)
+        for name in package.namelist():
+            match = LIBRARY.match(name)
+            if not match or match["rid"] not in RIDS:
+                continue
+            rid = match["rid"]
+            device = f"cuda{cuda_major(package, rid)}" if gpu else "cpu"
+            os_name, arch = RIDS[rid]
+            found.setdefault(device, {}).setdefault(os_name, {})[arch] = {
+                "url": url, "sha256": sha256, "rid": rid,
+            }
     if "cpu" not in found:
-        sys.exit(f"Release v{version} has no CPU archives")
+        sys.exit(f"Version {version} has no CPU package")
 
-    print("# Generated by update.py: ONNX Runtime's prebuilt release archives.")
+    print("# Generated by update.py: ONNX Runtime's NuGet packages.")
     print("sources:")
     print(f'  "{version}":')
     for device in sorted(found, key=lambda d: (d != "cpu", d)):
         print(f'    "{device}":')
-        for os_name, arches in found[device].items():
+        for os_name, arches in sorted(found[device].items()):
             print(f"      {os_name}:")
-            for arch, entry in arches.items():
+            for arch, entry in sorted(arches.items()):
                 print(f"        {arch}:")
                 print(f'          url: "{entry["url"]}"')
                 print(f'          sha256: "{entry["sha256"]}"')
+                print(f'          rid: "{entry["rid"]}"')
 
 
 if __name__ == "__main__":
