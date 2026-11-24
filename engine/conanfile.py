@@ -30,7 +30,8 @@ class PhantomEngineConan(ConanFile):
         self.requires("libtess2/cci.20251015")
         self.requires("meshoptimizer/1.3")
         self.requires("mcap/2.2.0")
-        self.requires("zstd/1.5.7")
+        # Forced: conancenter's mcap asks for [>=1.5 <1.6]; it uses only the stable API.
+        self.requires("zstd/1.6.0", force=True)
         self.requires("lz4/1.11.1")
         self.requires("highway/1.4.0")
         if not self.options.use_system_sdl:
