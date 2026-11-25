@@ -914,6 +914,45 @@ TEST(PhCameraControllerComponent3dTest, DragZoomScalesAnOrthographicView) {
   EXPECT_GT(cam->getProjectionMatrix()(1, 1), before);
 }
 
+// A pinch or a two-finger scroll moves the view wherever in it the pointer is:
+// over the axis gizmo and the buttons too, where the view itself is not
+// hovered.
+TEST(PhCameraControllerComponent3dTest, GesturesNeedNoHover) {
+  std::shared_ptr<PhCameraControllerComponent3d> ctrl;
+  auto node = makeControlledCamera(ctrl);
+
+  PhMouseScrollEvent pinch;
+  pinch.gesture = PhMouseScrollEvent::Gesture::Zoom;
+  pinch.dy = 0.1f;
+  EXPECT_TRUE(ctrl->onEvent(pinch));
+  EXPECT_LT((node->transform().position() - ctrl->getTarget()).norm(), 5.0f);
+
+  // The pointer leaving the view takes nothing from the gestures after it.
+  ctrl->resetDrag();
+  const PhQuaternionf before = node->transform().rotation();
+  PhMouseScrollEvent scroll;
+  scroll.source = PhMouseScrollEvent::Source::Touchpad;
+  scroll.dx = 40.0f;
+  EXPECT_TRUE(ctrl->onEvent(scroll));
+  EXPECT_FALSE(node->transform().rotation().isApprox(before, 1e-3f));
+}
+
+TEST(PhCameraControllerComponent3dTest, AResetDragIsOverWithoutARelease) {
+  std::shared_ptr<PhCameraControllerComponent3d> ctrl;
+  auto node = makeControlledCamera(ctrl);
+
+  ctrl->onEvent(PhMouseButtonEvent{.button = PhMouseButtonEvent::Button::Middle,
+                                   .action = PhMouseButtonEvent::Action::Press,
+                                   .x = 100.0f,
+                                   .y = 100.0f});
+  EXPECT_TRUE(ctrl->onEvent(PhMouseMoveEvent{140.0f, 100.0f, 0.0f, 0.0f}));
+
+  ctrl->resetDrag();
+  const PhQuaternionf left = node->transform().rotation();
+  EXPECT_FALSE(ctrl->onEvent(PhMouseMoveEvent{300.0f, 100.0f, 0.0f, 0.0f}));
+  EXPECT_TRUE(node->transform().rotation().isApprox(left, 1e-6f));
+}
+
 TEST(PhProjectorComponent3dTest, DerivesAspectRatioFromResolution) {
   PhProjectorComponent3d projector;
 

@@ -29,8 +29,6 @@ static constexpr float kDragZoomRatio = 5.0f;
 enum class DragMode { None, Orbit, Pan };
 
 struct PhCameraControllerComponent3d::Impl {
-  bool inputActive = false;
-
   PhVector3f target;
   bool targetInitialized = false;
 
@@ -131,12 +129,6 @@ void PhCameraControllerComponent3d::setZoomSensitivity(float perScrollUnit) {
 
 void PhCameraControllerComponent3d::setInvertZoom(bool invert) {
   _impl->invertZoom = invert;
-}
-
-void PhCameraControllerComponent3d::setInputActive(bool active) {
-  _impl->inputActive = active;
-  if (!active)
-    resetDrag();
 }
 
 void PhCameraControllerComponent3d::setViewPreset(ViewPreset preset) {
@@ -253,10 +245,6 @@ void PhCameraControllerComponent3d::toggleProjectionType() {
                         : PhCameraComponent3d::ProjectionType::Perspective);
 }
 
-bool PhCameraControllerComponent3d::isInputActive() const {
-  return _impl->inputActive;
-}
-
 void PhCameraControllerComponent3d::onStart() {
   initTarget();
   updateAspectRatio();
@@ -287,7 +275,7 @@ bool PhCameraControllerComponent3d::onEvent(const PhEvent &event) {
 // decided whether to consume it.
 // ---------------------------------------------------------------------------
 bool PhCameraControllerComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
-  if (!_impl->inputActive || !getNode())
+  if (!getNode())
     return false;
 
   // The middle (wheel) button drives the camera: orbit, or pan with Shift.
@@ -311,7 +299,7 @@ bool PhCameraControllerComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
 // Mouse move: consume while dragging so nothing else interferes.
 // ---------------------------------------------------------------------------
 bool PhCameraControllerComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
-  if (!_impl->inputActive || !getNode())
+  if (!getNode())
     return false;
   if (_impl->dragMode == DragMode::None)
     return false;
@@ -320,7 +308,7 @@ bool PhCameraControllerComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
 }
 
 bool PhCameraControllerComponent3d::onMouseScroll(const PhMouseScrollEvent &e) {
-  if (!_impl->inputActive || !getNode())
+  if (!getNode())
     return false;
 
   using Source = PhMouseScrollEvent::Source;

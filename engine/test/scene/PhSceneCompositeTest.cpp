@@ -162,6 +162,30 @@ TEST(PhCanvasControllerLayerComponentTest, MouseWheelStillZooms) {
   EXPECT_FLOAT_EQ(scene.getViewZoom(), 1.05f);
 }
 
+// The pointer leaves the view for a button drawn over it; what it does there
+// still moves the canvas.
+TEST(PhCanvasControllerLayerComponentTest, ScrollStillWorksAfterADragReset) {
+  PhSceneComposite scene;
+  scene.setViewZoom(1.0f);
+  scene.setViewOffset(0.0f, 0.0f);
+  auto controller = std::make_shared<PhCanvasControllerLayerComponent>();
+  scene.getRootLayer()->addComponent(controller);
+
+  controller->onEvent(
+      PhMouseButtonEvent{.button = PhMouseButtonEvent::Button::Middle,
+                         .action = PhMouseButtonEvent::Action::Press,
+                         .x = 10.0f,
+                         .y = 10.0f});
+  controller->resetDrag();
+  EXPECT_FALSE(controller->onEvent(PhMouseMoveEvent{90.0f, 10.0f, 0.0f, 0.0f}));
+  EXPECT_FLOAT_EQ(scene.getViewOffsetX(), 0.0f);
+
+  PhMouseScrollEvent wheel;
+  wheel.dy = 120.0f;
+  EXPECT_TRUE(controller->onEvent(wheel));
+  EXPECT_FLOAT_EQ(scene.getViewZoom(), 1.05f);
+}
+
 TEST(PhCanvasControllerLayerComponentTest, PanGestureFollowsTheCursor) {
   PhSceneComposite scene;
   scene.setViewZoom(2.0f);

@@ -28,8 +28,9 @@ public:
   PhCanvasControllerLayerComponent &
   operator=(const PhCanvasControllerLayerComponent &) = delete;
 
-  void setInputActive(bool active);
-  bool isInputActive() const;
+  // Drop the mouse drag in progress, as its release would. For a release that
+  // never comes: the moves after it would go on dragging the canvas.
+  void resetDrag();
 
   // Gestures driven from outside the event stream (the editor's hand and zoom
   // buttons). beginGesture snapshots the view; each *By call then applies the

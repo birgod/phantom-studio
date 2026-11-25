@@ -29,6 +29,9 @@ Item {
     function refresh() {
         axes = view ? view.navGizmoAxes() : []
         lines.requestPaint()
+        // A gesture turns the view under a cursor that stays where it is.
+        if (mouse.containsMouse && !mouse.pressed)
+            hoveredIndex = hitTest(mouse.mouseX, mouse.mouseY)
     }
 
     // Screen position of an axis entry.

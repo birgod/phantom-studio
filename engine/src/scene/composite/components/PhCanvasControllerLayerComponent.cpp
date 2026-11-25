@@ -22,7 +22,6 @@ static void zoomAboutCentre(PhSceneComposite &scene, float zoom, float offsetX,
 }
 
 struct PhCanvasControllerLayerComponent::Impl {
-  bool inputActive = true;
   bool panning = false;
   float pressX = 0, pressY = 0;
   // The view beginGesture saved.
@@ -34,16 +33,9 @@ PhCanvasControllerLayerComponent::PhCanvasControllerLayerComponent()
     : _impl(std::make_unique<Impl>()) {}
 PhCanvasControllerLayerComponent::~PhCanvasControllerLayerComponent() = default;
 
-void PhCanvasControllerLayerComponent::setInputActive(bool active) {
-  _impl->inputActive = active;
-  if (!active)
-    _impl->panning = false;
-}
-bool PhCanvasControllerLayerComponent::isInputActive() const {
-  return _impl->inputActive;
-}
+void PhCanvasControllerLayerComponent::resetDrag() { _impl->panning = false; }
 
-void PhCanvasControllerLayerComponent::onStop() { _impl->panning = false; }
+void PhCanvasControllerLayerComponent::onStop() { resetDrag(); }
 
 void PhCanvasControllerLayerComponent::beginGesture() {
   auto *s = sceneComposite();
@@ -88,9 +80,6 @@ bool PhCanvasControllerLayerComponent::onEvent(const PhEvent &event) {
 
 bool PhCanvasControllerLayerComponent::onMouseButton(
     const PhMouseButtonEvent &e) {
-  if (!_impl->inputActive)
-    return false;
-
   bool isPan = (e.button == PhMouseButtonEvent::Button::Middle) ||
                (e.button == PhMouseButtonEvent::Button::Left &&
                 (e.modifiers & (PhModAlt | PhModShift)));
@@ -114,7 +103,7 @@ bool PhCanvasControllerLayerComponent::onMouseButton(
 }
 
 bool PhCanvasControllerLayerComponent::onMouseMove(const PhMouseMoveEvent &e) {
-  if (!_impl->inputActive || !_impl->panning || !sceneComposite())
+  if (!_impl->panning || !sceneComposite())
     return false;
   panBy(e.x - _impl->pressX, e.y - _impl->pressY);
   return true;
@@ -122,8 +111,6 @@ bool PhCanvasControllerLayerComponent::onMouseMove(const PhMouseMoveEvent &e) {
 
 bool PhCanvasControllerLayerComponent::onMouseScroll(
     const PhMouseScrollEvent &e) {
-  if (!_impl->inputActive)
-    return false;
   auto *s = sceneComposite();
   if (!s)
     return false;

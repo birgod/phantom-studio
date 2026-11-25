@@ -944,19 +944,11 @@ void PhScene3dView::onViewportResized(uint32_t w, uint32_t h) {
   updateRuntimeRenderRequest();
 }
 
-void PhScene3dView::onHoverEntered() {
-  auto controller = _cameraComponent;
-  postSceneTask([controller](PhScene &) {
-    if (controller)
-      controller->setInputActive(true);
-  });
-}
-
 void PhScene3dView::onHoverLeft() {
   auto controller = _cameraComponent;
   postSceneTask([controller](PhScene &) {
     if (controller)
-      controller->setInputActive(false);
+      controller->resetDrag(); // its release may have gone elsewhere
   });
 }
 

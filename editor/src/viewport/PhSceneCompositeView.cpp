@@ -478,19 +478,11 @@ void PhSceneCompositeView::onViewportResized(uint32_t w, uint32_t h) {
   updateRuntimeRenderRequest();
 }
 
-void PhSceneCompositeView::onHoverEntered() {
-  auto controller = _canvasController;
-  postSceneTask([controller](PhScene &) {
-    if (controller)
-      controller->setInputActive(true);
-  });
-}
-
 void PhSceneCompositeView::onHoverLeft() {
   auto controller = _canvasController;
   postSceneTask([controller](PhScene &scene) {
     if (controller)
-      controller->setInputActive(false);
+      controller->resetDrag(); // its release may have gone elsewhere
     if (scene.getSceneType() != PhScene::SceneType::SceneComposite)
       return;
     static_cast<PhSceneComposite &>(scene).setHoverLayer(nullptr);

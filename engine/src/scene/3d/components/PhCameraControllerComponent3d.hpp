@@ -61,8 +61,10 @@ public:
   // position/forward if it has not been set yet, so a freshly attached
   // controller still reports a sensible pivot (used to persist editor views).
   PhVector3f getTarget();
-  void setInputActive(bool active);
-  bool isInputActive() const;
+
+  // Drop the mouse drag in progress, as its release would. For a release that
+  // never comes: the moves after it would go on dragging the view.
+  void resetDrag();
 
   // How far the view moves per pixel of drag / notch of scroll. Exposed so the
   // editor can drive them from a user preference; the defaults are what the
@@ -98,7 +100,6 @@ private:
 
   void beginDrag(PhMouseButtonEvent::Button button, uint32_t modifiers, float x,
                  float y);
-  void resetDrag();
   void applyDragDelta(float x, float y);
   // Put the pose back to what beginGesture saved.
   void restoreGesture();

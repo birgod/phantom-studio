@@ -93,7 +93,6 @@ protected:
   // done, the way a slide editor has it.
   void mouseDoubleClickEvent(QMouseEvent *e) override;
   void onViewportResized(uint32_t w, uint32_t h) override;
-  void onHoverEntered() override;
   void onHoverLeft() override;
   void onHoverMoved(float x, float y) override;
   void onAfterMousePress(const PhMouseButtonEvent &event,

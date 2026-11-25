@@ -672,8 +672,6 @@ void PhSceneView::showContextMenu(const QPointF &at,
   menu->popup(QCursor::pos());
 }
 
-void PhSceneView::hoverEnterEvent(QHoverEvent *) { onHoverEntered(); }
-
 void PhSceneView::hoverLeaveEvent(QHoverEvent *) {
   resetPointerMoveCoalescing();
   onHoverLeft();

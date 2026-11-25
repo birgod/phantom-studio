@@ -116,7 +116,6 @@ protected:
   void mousePressEvent(QMouseEvent *e) override;
   void mouseMoveEvent(QMouseEvent *e) override;
   void mouseReleaseEvent(QMouseEvent *e) override;
-  void hoverEnterEvent(QHoverEvent *e) override;
   void hoverMoveEvent(QHoverEvent *e) override;
   void hoverLeaveEvent(QHoverEvent *e) override;
   void wheelEvent(QWheelEvent *e) override;
@@ -128,7 +127,6 @@ protected:
   bool event(QEvent *e) override;
 
   virtual void onViewportResized(uint32_t w, uint32_t h) = 0;
-  virtual void onHoverEntered() {}
   virtual void onHoverLeft() {}
   virtual void onHoverMoved(float x, float y) {}
   virtual void onAfterMousePress(const PhMouseButtonEvent &event,
