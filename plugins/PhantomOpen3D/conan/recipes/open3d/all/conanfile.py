@@ -90,6 +90,13 @@ class Open3DConan(ConanFile):
         save(self, warnings, text.replace("-Wall -Wextra -Werror ", "-Wall -Wextra ")
                                  .replace("/W4 /WX ", "/W4 "))
 
+        # The export would hold its consumers to a CMake policy's OLD behavior,
+        # which CMake warns about and is to drop.
+        replace_in_file(self, os.path.join(here, "cpp", "open3d", "Open3DConfig.cmake.in"),
+                        "if(POLICY CMP0072)\n"
+                        "    cmake_policy(SET CMP0072 @CMP0072_VALUE@)\n"
+                        "endif()\n", "")
+
         # The library only: no command line tools, no apps.
         replace_in_file(self, os.path.join(here, "cpp", "CMakeLists.txt"),
                         "    add_subdirectory(tools)\n    add_subdirectory(apps)\n", "")
