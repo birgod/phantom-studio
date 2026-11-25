@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prints the conandata.yml of the prebuilt Qt recipe for one Qt version.
 
-    python3 conan/recipes/qt/update.py 6.12.0 > conan/recipes/qt/all/conandata.yml
+    python3 conan/recipes/qt/update.py 6.12.1 > conan/recipes/qt/all/conandata.yml
 
 Qt's online repository lists each kit's archives in an Updates.xml, with the
 directory each is extracted to. Qt publishes a sha1 for every archive; the
@@ -11,6 +11,7 @@ against Qt's sha1 on the way) to compute it. About 1 GB for all platforms.
 
 import hashlib
 import sys
+import time
 import urllib.request
 import xml.etree.ElementTree as ET
 
@@ -29,22 +30,52 @@ KITS = [
 # The archives of a kit the editor needs, by the name each starts with. Left
 # out: the documentation, the translations, the tools (Designer, Linguist),
 # and Windows' software OpenGL.
-WANTED = ("qtbase-", "qtsvg-", "qtdeclarative-", "qtwayland-", "icu-",
-          "d3dcompiler_47-")
+WANTED = ("qtbase-", "qtsvg-", "qtdeclarative-", "qtwayland-", "icu-")
+
+
+# A mirror can go silent without closing the connection.
+TIMEOUT_SECONDS = 30
+ATTEMPTS = 10
 
 
 def fetch(url):
-    with urllib.request.urlopen(url) as response:
+    with urllib.request.urlopen(url, timeout=TIMEOUT_SECONDS) as response:
         return response.read()
+
+
+def read_chunks(url):
+    """Yields the archive, resuming where a broken connection left off."""
+    done = 0
+    total = None
+    for attempt in range(ATTEMPTS):
+        request = urllib.request.Request(url, headers={"Range": f"bytes={done}-"})
+        try:
+            with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+                if response.status == 206:
+                    total = int(response.headers["Content-Range"].split("/")[1])
+                elif done:
+                    sys.exit(f"{url}: the server cannot resume a download")
+                else:
+                    total = int(response.headers["Content-Length"])
+                while chunk := response.read(1 << 20):
+                    done += len(chunk)
+                    yield chunk
+        except OSError as error:
+            print(f"    {error}", file=sys.stderr)
+        # http.client reports a connection closed early as the end of the data.
+        if done == total:
+            return
+        print(f"    resuming at {done} (attempt {attempt + 2})", file=sys.stderr)
+        time.sleep(1)
+    sys.exit(f"{url}: gave up after {ATTEMPTS} attempts")
 
 
 def hash_archive(url, sha1):
     sha256 = hashlib.sha256()
     check = hashlib.sha1()
-    with urllib.request.urlopen(url) as response:
-        while chunk := response.read(1 << 20):
-            sha256.update(chunk)
-            check.update(chunk)
+    for chunk in read_chunks(url):
+        sha256.update(chunk)
+        check.update(chunk)
     if check.hexdigest() != sha1:
         sys.exit(f"{url}: sha1 {check.hexdigest()}, Qt says {sha1}")
     return sha256.hexdigest()
@@ -64,7 +95,7 @@ def kit_archives(version, path, kit):
         target, archive = (a.text for a in operation)
         if not archive.startswith(WANTED):
             continue
-        # "@TargetDir@/6.12.0/gcc_64/lib" -> "lib"
+        # "@TargetDir@/6.12.1/gcc_64/lib" -> "lib"
         destination = "/".join(target.split("/")[3:])
         url = f"{base}/{package}/{stamp}{archive}"
         sha1 = fetch(f"{url}.sha1").decode().split()[0]

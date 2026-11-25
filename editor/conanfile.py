@@ -15,7 +15,7 @@ class PhantomEditorConan(ConanFile):
 
     def requirements(self):
         if not self.options.use_system_qt:
-            self.requires("qt/6.12.0")
+            self.requires("qt/6.12.1")
 
     def generate(self):
         deps = CMakeDeps(self)
