@@ -1,18 +1,12 @@
 if(PH_USE_CONAN)
-    ph_conan_bool(PH_CONAN_USE_SYSTEM_SDL ${PH_USE_SYSTEM_SDL})
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
         ph_conan_install(
             CONFIGS
                 tools.system.package_manager:mode=install
                 tools.system.package_manager:sudo=True
-            OPTIONS
-                &:use_system_sdl=${PH_CONAN_USE_SYSTEM_SDL}
         )
     else()
-        ph_conan_install(
-            OPTIONS
-                &:use_system_sdl=${PH_CONAN_USE_SYSTEM_SDL}
-        )
+        ph_conan_install()
     endif()
 endif()
 

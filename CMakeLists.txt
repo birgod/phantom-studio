@@ -43,8 +43,7 @@ project(PhantomStudio VERSION 0.1.0 LANGUAGES C CXX)
 # Who makes it. The About dialog, the package vendor and the copyright the
 # macOS / Windows file properties show all read these; NOTICE says the same.
 set(PH_APP_VENDOR "birgod.com")
-set(PH_APP_COPYRIGHT
-    "Copyright © 2025-2026 birgod.com and Phantom Studio contributors")
+set(PH_APP_COPYRIGHT "Copyright © 2025-2026 birgod.com and Phantom Studio contributors")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -52,7 +51,6 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(PH_USE_CONAN "Enable this to run 'conan install' automatically." ON)
 option(PH_USE_SYSTEM_QT "Use system-installed Qt instead of conan's Qt" OFF)
-option(PH_USE_SYSTEM_SDL "Use system-installed SDL3 instead of conan's SDL3" OFF)
 option(PH_ENABLE_TESTING "Build and enable tests" ON)
 
 # The faster tools where this machine has them. Nothing depends on them: a
