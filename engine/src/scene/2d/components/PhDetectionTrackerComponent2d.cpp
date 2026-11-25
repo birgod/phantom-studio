@@ -4,6 +4,7 @@
 #include "core/PhImageOps.hpp"
 #include "core/PhImagePainter.hpp"
 #include "cv/PhClassNames.hpp"
+#include "cv/PhLineCounting.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhPrimitiveBatch.hpp"
 #include "render/PhStrokeText.hpp"
@@ -80,6 +81,24 @@ void linesUnder(PhNode2d *node, const PhDetectionTrackerComponent2d *tracker,
     lines.push_back(line);
   for (auto *child : node->getChildren())
     linesUnder(child, tracker, lines);
+}
+
+// Where down its box a track is counted from by `lines` (their anchors, each
+// once), so its mark is where crossing the line is judged; the counter's own
+// (its bottom) with no line.
+std::vector<float>
+anchorsOf(const std::vector<PhCountingLineComponent2d *> &lines) {
+  std::vector<float> anchors;
+  for (const auto *line : lines) {
+    const float anchor = line->getAnchor();
+    if (std::ranges::none_of(anchors, [&](float a) {
+          return std::fabs(a - anchor) < 1e-3f;
+        }))
+      anchors.push_back(anchor);
+  }
+  if (anchors.empty())
+    anchors.push_back(PhLineCounterOptions{}.anchor);
+  return anchors;
 }
 
 } // namespace
@@ -248,6 +267,7 @@ std::shared_ptr<PhImage> PhDetectionTrackerComponent2d::getPicture() const {
   }
 
   const auto &names = namesOf(found);
+  const std::vector<float> anchors = anchorsOf(lines);
   for (const PhTrackedDetection &t : tracks()) {
     const auto colour = bytesOf(idColor(t.id));
     const float x0 = std::clamp(t.x, 0.0f, static_cast<float>(w - 1));
@@ -269,7 +289,12 @@ std::shared_ptr<PhImage> PhDetectionTrackerComponent2d::getPicture() const {
         paint.line(cx, cy, cx, cy + sy * ch, thick, colour);
       }
     }
-    paint.cross(0.5f * (x0 + x1), y1, 2 + thick * 2, colour);
+    // Where it is counted from.
+    for (const float anchor : anchors)
+      paint.cross(0.5f * (x0 + x1),
+                  std::clamp(t.y + anchor * t.height, 0.0f,
+                             static_cast<float>(h - 1)),
+                  2 + thick * 2, colour);
     phPaintStrokeLabel(paint, x0, y1 + thick,
                        std::format("#{} {}", t.id, phClassName(names, t.label)),
                        text, colour);
@@ -364,6 +389,9 @@ void PhDetectionTrackerComponent2d::drawGizmo(const PhGizmo2dContext &context) {
     const PhVector2f w = found->pixelToWorld({x, y});
     return PhVector3f(w.x(), w.y(), 0.0f);
   };
+  std::vector<PhCountingLineComponent2d *> lines;
+  linesUnder(getNode(), this, lines);
+  const std::vector<float> anchors = anchorsOf(lines);
   for (const PhTrackedDetection &t : tracks()) {
     const PhColor color = idColor(t.id);
     const float x0 = t.x, y0 = t.y, x1 = t.x + t.width, y1 = t.y + t.height;
@@ -381,11 +409,15 @@ void PhDetectionTrackerComponent2d::drawGizmo(const PhGizmo2dContext &context) {
         context.batch.addLine(at(cx, cy), at(cx, cy + sy * ch), 1.0f, color);
       }
     }
-    // Where it is counted from: the middle of its bottom.
+    // Where it is counted from: across its middle, as far down as the lines'
+    // anchor.
     const float mx = 0.5f * (x0 + x1);
     const float arm = std::max(3.0f, 0.05f * t.width);
-    context.batch.addLine(at(mx - arm, y1), at(mx + arm, y1), 2.0f, color);
-    context.batch.addLine(at(mx, y1 - arm), at(mx, y1 + arm), 2.0f, color);
+    for (const float anchor : anchors) {
+      const float my = y0 + anchor * t.height;
+      context.batch.addLine(at(mx - arm, my), at(mx + arm, my), 2.0f, color);
+      context.batch.addLine(at(mx, my - arm), at(mx, my + arm), 2.0f, color);
+    }
     if (_impl->showLabels) {
       const PhVector3f corner = at(x0, y1);
       // Dimmer while it is only expected.
