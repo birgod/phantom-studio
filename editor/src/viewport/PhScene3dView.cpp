@@ -310,6 +310,12 @@ void PhScene3dView::setCameraNodeId(std::string objectId) {
                 return;
               view->_cameraComponentId = cameraComponentId;
               view->updateRuntimeRenderRequest();
+              // The axis gizmo draws the camera as last read back, so it is
+              // read once before anything moves it. Not any earlier than this:
+              // a view being restored sets its vantage and projection right
+              // after the camera, and reading between the two would take the
+              // projection back to the new camera's perspective.
+              view->captureCameraState();
             },
             Qt::QueuedConnection);
     });

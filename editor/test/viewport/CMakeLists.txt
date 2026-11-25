@@ -21,3 +21,11 @@ set_target_properties(PhSceneCompositeViewTest PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}")
 ph_test_use_offscreen_platform(PhSceneCompositeViewTest)
 ph_gtest_discover_tests(PhSceneCompositeViewTest)
+
+add_executable(PhScene3dViewTest PhScene3dViewTest.cpp)
+target_link_libraries(PhScene3dViewTest PRIVATE
+    PhEditor PhEngine Qt6::Quick GTest::gtest)
+set_target_properties(PhScene3dViewTest PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}")
+ph_test_use_offscreen_platform(PhScene3dViewTest)
+ph_gtest_discover_tests(PhScene3dViewTest)
