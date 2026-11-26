@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <chat.h>
+#include <common.h>
 #include <llama.h>
 
 namespace {
@@ -22,6 +23,13 @@ namespace {
 std::once_flag g_backendOnce;
 void ensureBackend() {
   std::call_once(g_backendOnce, [] { llama_backend_init(); });
+}
+
+// Positions continue from the context's memory; only the last token's logits
+// come out (an embedding context outputs every token regardless).
+int32_t decode(llama_context *ctx, const llama_token *tokens, int32_t count) {
+  common_batch batch = common_batch_get_one(ctx, tokens, count);
+  return llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get());
 }
 
 // One piece of text into tokens. Special tokens are read only in the
@@ -287,14 +295,13 @@ PhAiResponse PhLlamaProvider::complete(const PhAiRequest &request,
   }
   response.promptTokens = (int)tokens.size();
 
-  // Decode the prompt in n_batch-sized chunks (positions auto-tracked).
+  // Decode the prompt in n_batch-sized chunks.
   const int32_t nBatch = (int32_t)llama_n_batch(ctx);
   for (size_t off = 0; off < tokens.size(); off += nBatch) {
     const int32_t count =
         (int32_t)std::min<size_t>(nBatch, tokens.size() - off);
-    llama_batch batch = llama_batch_get_one(tokens.data() + off, count);
-    if (llama_decode(ctx, batch) != 0) {
-      response.errorMessage = "llama_decode failed on prompt";
+    if (decode(ctx, tokens.data() + off, count) != 0) {
+      response.errorMessage = "llama_process failed on prompt";
       return response;
     }
   }
@@ -346,8 +353,7 @@ PhAiResponse PhLlamaProvider::complete(const PhAiRequest &request,
       }
     }
 
-    llama_batch batch = llama_batch_get_one(&id, 1);
-    if (llama_decode(ctx, batch) != 0)
+    if (decode(ctx, &id, 1) != 0)
       break;
   }
   llama_sampler_free(smpl);
@@ -416,9 +422,7 @@ std::vector<float> PhLlamaProvider::embed(const std::string &text) {
                  (int32_t)tokens.size(), true, true);
 
   llama_memory_clear(llama_get_memory(ctx), true);
-  llama_batch batch =
-      llama_batch_get_one(tokens.data(), (int32_t)tokens.size());
-  if (llama_decode(ctx, batch) != 0) {
+  if (decode(ctx, tokens.data(), (int32_t)tokens.size()) != 0) {
     PH_LOG_ERROR("Llama: embedding decode failed");
     return {};
   }

@@ -16,7 +16,7 @@ class PhantomLlamaConan(ConanFile):
     }
 
     def requirements(self):
-        self.requires("llama-cpp/1.0.0")
+        self.requires("llama-cpp/1.1.0")
 
     def generate(self):
         CMakeDeps(self).generate()

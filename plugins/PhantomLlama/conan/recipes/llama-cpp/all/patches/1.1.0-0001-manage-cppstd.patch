@@ -2,7 +2,7 @@ Let Conan manage the C++ standard via settings.compiler.cppstd
 
 --- a/ggml/CMakeLists.txt
 +++ b/ggml/CMakeLists.txt
-@@ -290,8 +290,6 @@
+@@ -293,8 +293,6 @@
  set(CMAKE_C_STANDARD 11)
  set(CMAKE_C_STANDARD_REQUIRED true)
  
