@@ -11,9 +11,9 @@ import os
 required_conan_version = ">=2.1"
 
 
-# conancenter's recipe; conancenter stops at 2.17. 2.18 asks for meson 1.11
-# (the tree's own meson recipe) and picks its XML parser by what it finds, so
-# expat is named rather than letting a system libxml2 answer.
+# conancenter's recipe; conancenter stops at 2.17. 2.18 picks its XML parser
+# by what it finds, so expat is named rather than letting a system libxml2
+# answer.
 class FontconfigConan(ConanFile):
     name = "fontconfig"
     license = "MIT"
