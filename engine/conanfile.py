@@ -9,7 +9,7 @@ class PhantomEngineConan(ConanFile):
         self.requires("libjpeg-turbo/3.2.1")
         self.requires("libpng/1.6.59")
         self.requires("libyuv/1985")
-        self.requires("tinygltf/3.0.1")
+        self.requires("tinygltf/3.1.0")
         self.requires("nlohmann_json/3.12.0")
         self.requires("tomlplusplus/3.4.0")
         self.requires("yaml-cpp/0.9.0")
