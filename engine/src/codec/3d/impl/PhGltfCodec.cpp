@@ -361,9 +361,9 @@ struct Decoding {
   // indexes its textures, so the same index always yields the same entry --
   // the map is what turns "used by five materials" into one copy.
   int texture(int index) {
-    // tinygltf checks the indices it knows to be indices, and a material's
-    // texture references are not among them.
-    if (index < 0 || index >= static_cast<int>(model.textures_count))
+    // tinygltf has range-checked the core material textures, the only ones
+    // read here; an extension's texture would need its own check.
+    if (index < 0)
       return -1;
     if (auto it = textures.find(index); it != textures.end())
       return it->second;

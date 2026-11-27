@@ -281,9 +281,8 @@ TEST(PhGltfCodec, AMissingBufferFailsTheDecode) {
 }
 
 // Images are found by the codec: one in a textures folder beside the model's
-// own (tinygltf refuses ".." for what it reads itself), and a texture index
-// the file has no texture for, which tinygltf does not check.
-TEST(PhGltfCodec, ImagesAreFoundBesideTheModelAndBrokenIndicesAreIgnored) {
+// own (tinygltf refuses ".." for what it reads itself).
+TEST(PhGltfCodec, ImagesAreFoundBesideTheModel) {
   Fixture fixture;
   if (!fixture.writePng("textures/albedo.png", PhColor(0.0f, 1.0f, 0.0f, 1.0f)))
     GTEST_SKIP() << "no PNG encoder available";
@@ -292,8 +291,7 @@ TEST(PhGltfCodec, ImagesAreFoundBesideTheModelAndBrokenIndicesAreIgnored) {
   const std::string path = fixture.write(
       "models/textured.gltf", std::string("{") + kOneTriangleScene + R"(
   "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0}]}],
-  "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}},
-                 "normalTexture": {"index": 7}}],
+  "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}],
   "textures": [{"source": 0}],
   "images": [{"uri": "../textures/albedo.png"}],
   "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3,
@@ -307,11 +305,30 @@ TEST(PhGltfCodec, ImagesAreFoundBesideTheModelAndBrokenIndicesAreIgnored) {
   ASSERT_TRUE(decode(path, result));
   ASSERT_EQ(result.materials.size(), 1u);
   ASSERT_EQ(result.materials[0].baseColorMap, 0);
-  EXPECT_EQ(result.materials[0].normalMap, -1);
   const auto &texture = result.textures.at(0);
   EXPECT_EQ(texture.width, 2);
   ASSERT_GE(texture.data.size(), 2u);
   EXPECT_EQ(texture.data.data()[1], 255) << "the image is green";
+}
+
+// The codec reads a material's texture index without a range check of its
+// own: this fails if tinygltf stops rejecting one the file has no texture for.
+TEST(PhGltfCodec, AMaterialTextureIndexOutOfRangeRejectsTheFile) {
+  Fixture fixture;
+  std::string bytes;
+  append<float>(bytes, {0, 0, 0, 1, 0, 0, 0, 1, 0});
+  const std::string path =
+      fixture.write("broken.gltf", std::string("{") + kOneTriangleScene + R"(
+  "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0}]}],
+  "materials": [{"normalTexture": {"index": 7}}],
+  "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3,
+                 "type": "VEC3", "min": [0,0,0], "max": [1,1,0]}],
+  "bufferViews": [{"buffer": 0, "byteLength": 36}],
+  "buffers": [{"byteLength": 36, "uri": ")" +
+                                       dataUri(bytes) + R"("}]
+})");
+  Ph3dDecodeResult result;
+  EXPECT_FALSE(decode(path, result));
 }
 
 // A GLB keeps its picture in a buffer view of the binary chunk.
