@@ -10,7 +10,9 @@
 
 // Servos that are not there, answering as STS3215s would: a control table
 // each, instructions parsed off the wire, status packets back. A servo
-// holding (torque on) is wherever it was last told to be, at once.
+// holding (torque on) is wherever it was last told to be, at once. A fault set
+// on one is in its every answer until it is sent a goal, which clears it -- as
+// a real one's overload and overcurrent flags are.
 //
 // Shared between the test and the driver thread (through a transport made on
 // it), so everything is behind one lock.
@@ -27,6 +29,20 @@ public:
     regs[PhStsRegister::ReturnDelay] = 250;
     regs[PhStsRegister::Lock] = 1;
     put16(regs, PhStsRegister::PresentPosition, position);
+    put16(regs, PhStsRegister::TorqueLimit, 1000);
+    regs[PhStsRegister::PresentVoltage] = 120; // 12.0 V
+    regs[PhStsRegister::PresentTemperature] = 30;
+  }
+
+  // The error byte its answers carry until its next goal.
+  void setFault(uint8_t id, uint8_t error) {
+    std::lock_guard<std::mutex> lock(_mutex);
+    _faults[id] = error;
+  }
+  uint8_t fault(uint8_t id) const {
+    std::lock_guard<std::mutex> lock(_mutex);
+    const auto it = _faults.find(id);
+    return it == _faults.end() ? 0 : it->second;
   }
 
   uint8_t reg(uint8_t id, uint8_t address) const {
@@ -124,9 +140,11 @@ private:
   void answer(uint8_t id, std::vector<uint8_t> parameters = {}) {
     if (_silent.contains(id))
       return;
-    // A status packet is an instruction packet with the error byte (0) in the
+    // A status packet is an instruction packet with the error byte in the
     // instruction's place.
-    _line += phStsPacket(id, static_cast<PhStsInstruction>(0), parameters);
+    const auto fault = _faults.find(id);
+    const uint8_t error = fault == _faults.end() ? 0 : fault->second;
+    _line += phStsPacket(id, static_cast<PhStsInstruction>(error), parameters);
   }
 
   // Store, as a servo would: EEPROM only while unlocked; a goal is where a
@@ -141,6 +159,9 @@ private:
     if (address >= PhStsRegister::TorqueEnable &&
         address <= PhStsRegister::GoalVelocity + 1)
       settle(regs);
+    if (address <= PhStsRegister::GoalPosition + 1 &&
+        address + data.size() > PhStsRegister::GoalPosition)
+      _faults.erase(regs[PhStsRegister::Id]);
   }
 
   static void settle(Table &regs) {
@@ -219,6 +240,7 @@ private:
   bool _unplugged = false;
   std::set<uint8_t> _silent;
   std::map<uint8_t, int> _syncWrites;
+  std::map<uint8_t, uint8_t> _faults;
 };
 
 // A transport onto virtual servos; many can be made on one set, as a port is

@@ -16,10 +16,18 @@ struct PhFeetechServo;
 // its simulation (PhRobotComponent3d).
 //
 // While in use it owns the port and one thread, which at `rate`:
-//   - sends every commanded servo its goal, all in one packet;
-//   - reads where every servo is, all in one exchange, as the actuators'
-//     feedback (a position servo's angle, a wheel's speed) and position (a
-//     wheel's angle too, counted on past a turn).
+//   - sends every commanded servo its goal, all in one packet (with its torque
+//     on and its acceleration, so a servo told to hold goes where it is told);
+//   - reads where every servo is and how it is doing (load, voltage,
+//     temperature, current), all in one exchange, as the actuators' feedback
+//     (a position servo's angle, a wheel's speed) and position (a wheel's
+//     angle too, counted on past a turn), and as a "Joints" sensor
+//     (PhJointStateFrame) that a supervisor watches and a recorder logs.
+//
+// A servo that reports a fault (overload, overcurrent, overheated, voltage,
+// angle sensor) is no longer sent goals: its own protection would be undone
+// by the next goal, which clears the fault, a cycle later. It stays so -- also
+// across the bus opening again -- until resetFaults().
 // A servo is limp until it is first commanded, so loading a project does not
 // throw an arm to some default; when the last user lets go the wheels stop
 // and every servo goes limp. One that was holding when the bus opened (left on
@@ -70,6 +78,24 @@ public:
   // stopped. 0 lets it run on its last one.
   float getCommandTimeout() const;
   void setCommandTimeout(float seconds);
+
+  // How fast a position servo speeds up towards its goal, in its units (100
+  // steps/s^2 each); 0 is as fast as it can.
+  int getAcceleration() const;
+  void setAcceleration(int acceleration);
+
+  // The most torque a servo may use, 0..1 of what it can: set on each servo
+  // when the bus opens.
+  float getTorqueLimit() const;
+  void setTorqueLimit(float limit);
+
+  // The servos that faulted and are not sent goals, one a line; empty when
+  // none.
+  std::string getFaults() const;
+  // Send the faulted servos goals again (which clears their fault). For the
+  // person or the supervisor that dealt with the cause. False when the bus is
+  // not running.
+  bool resetFaults();
 
   // Calibrate: where each position servo is now becomes its zero, written into
   // the list. Pose the robot as its model is at zero -- limp, by hand -- and

@@ -2,6 +2,7 @@
 
 #include "core/PhFrameStamp.hpp"
 #include "core/PhImage.hpp"
+#include "device/actuator/PhJointStates.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "device/range/PhRange.hpp"
 #include "device/sensor/PhTrackedObjects.hpp"
@@ -226,6 +227,76 @@ TEST(PhSensorRecording, ATakeReadsBackAsItWasRecorded) {
                 return true;
               });
   EXPECT_EQ(fromHalfway, 25);
+}
+
+// A servo bus's cycles, for fitting an actuator model offline: every joint's
+// values back as they were, the ones not reported still NaN, the faults kept.
+TEST(PhSensorRecording, JointStatesReadBack) {
+  const auto file = testFile("joints.mcap");
+  std::string error;
+  PhJointStateSensor joints("Joints", 64);
+  const auto frameAt = [](int i) {
+    PhJointStateFrame frame;
+    frame.stamp.hostTimeNs = 1'000'000'000 + int64_t{i} * 10'000'000;
+    for (const char *name : {"FL_hip_joint", "FL_thigh_joint"}) {
+      PhJointState joint;
+      joint.name = name;
+      joint.position = 0.01f * i;
+      joint.velocity = -0.5f;
+      joint.goal = 0.02f * i;
+      joint.load = 0.25f;
+      joint.temperature = 31.0f;
+      joint.voltage = 11.8f;
+      joint.current = 0.4f;
+      joint.fault = i == 7 ? 0x20u : 0u;
+      frame.joints.push_back(joint);
+    }
+    return frame;
+  };
+  {
+    PhSensorRecordingWriter writer;
+    ASSERT_TRUE(writer.open(file, "Rig", "Rig", error)) << error;
+    writer.record(joints); // the take starts here
+    for (int i = 0; i < 20; ++i) {
+      joints.publish(frameAt(i));
+      EXPECT_TRUE(writer.record(joints));
+    }
+    EXPECT_EQ(writer.counts().messages, 20u);
+    writer.close();
+  }
+  // To read with other tools (the mcap Python library, Foxglove).
+  if (const char *dump = std::getenv("PHANTOM_SENSOR_RECORDING_DUMP"))
+    std::filesystem::copy_file(
+        file, std::filesystem::path(dump) / "joints.mcap",
+        std::filesystem::copy_options::overwrite_existing);
+  PhSensorRecordingReader reader;
+  ASSERT_TRUE(reader.open(file, error)) << error;
+  ASSERT_EQ(reader.sensors().size(), 1u);
+  EXPECT_EQ(reader.sensors()[0].kind, "JointStates");
+  const auto codec = phSensorRecordingCodec("JointStates");
+  ASSERT_TRUE(codec);
+  const auto played = codec->makeSensor("Joints");
+  auto &typed = static_cast<PhJointStateSensor &>(*played);
+  int index = 0;
+  ASSERT_TRUE(reader.read(
+      0, [&](size_t, int64_t, uint64_t, std::span<const std::byte> data) {
+        EXPECT_TRUE(codec->play(*played, data, 0));
+        const auto frame = typed.latest();
+        const PhJointStateFrame wanted = frameAt(index++);
+        EXPECT_EQ(frame->joints.size(), 2u);
+        for (size_t j = 0; j < frame->joints.size(); ++j) {
+          const PhJointState &got = frame->joints[j];
+          const PhJointState &want = wanted.joints[j];
+          EXPECT_EQ(got.name, want.name);
+          EXPECT_FLOAT_EQ(got.position, want.position);
+          EXPECT_FLOAT_EQ(got.goal, want.goal);
+          EXPECT_FLOAT_EQ(got.current, want.current);
+          EXPECT_TRUE(std::isnan(got.effort)) << "not reported stays unknown";
+          EXPECT_EQ(got.fault, want.fault);
+        }
+        return true;
+      }));
+  EXPECT_EQ(index, 20);
 }
 
 // A depth camera's take, for running what reads it (a SLAM) again on the same

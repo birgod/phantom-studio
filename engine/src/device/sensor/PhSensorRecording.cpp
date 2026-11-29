@@ -3,6 +3,7 @@
 #include "core/PhFrameStamp.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
+#include "device/actuator/PhJointStates.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "device/range/PhRange.hpp"
 #include "os/PhFilePath.hpp"
@@ -324,6 +325,91 @@ protected:
   }
 };
 
+// A robot's joints and how their actuators are doing: sensor_msgs/JointState's
+// arrays and the servo's own readings beside them, one array per field, one
+// entry per joint. NaN where the device does not report a value.
+class PhJointStatesRecordingCodec final
+    : public PhSensorRecordingCodecOf<PhJointStateFrame> {
+public:
+  const char *schemaName() const override {
+    return "phantom_msgs/msg/JointStates";
+  }
+  const char *schemaText() const override {
+    static const std::string text = std::string("std_msgs/Header header\n"
+                                                "string[] name\n"
+                                                "float32[] position\n"
+                                                "float32[] velocity\n"
+                                                "float32[] effort\n"
+                                                "float32[] goal\n"
+                                                "float32[] load\n"
+                                                "float32[] temperature\n"
+                                                "float32[] voltage\n"
+                                                "float32[] current\n"
+                                                "uint32[] fault\n") +
+                                    phRosHeaderSchema();
+    return text.c_str();
+  }
+  // A bus cycles faster than whoever records it looks: keep the gap.
+  std::shared_ptr<PhSensor> makeSensor(const std::string &name) const override {
+    return std::make_shared<PhJointStateSensor>(name, 64);
+  }
+
+protected:
+  std::vector<std::byte> encode(const PhJointStateFrame &frame,
+                                const PhRosHeader &header) const override {
+    PhCdrWriter cdr;
+    phWriteRosHeader(cdr, header);
+    cdr.write(static_cast<uint32_t>(frame.joints.size()));
+    for (const PhJointState &joint : frame.joints)
+      cdr.writeString(joint.name);
+    for (float PhJointState::*field : kFields) {
+      std::vector<float> values;
+      values.reserve(frame.joints.size());
+      for (const PhJointState &joint : frame.joints)
+        values.push_back(joint.*field);
+      cdr.writeSequence(std::span<const float>(values));
+    }
+    std::vector<uint32_t> faults;
+    for (const PhJointState &joint : frame.joints)
+      faults.push_back(joint.fault);
+    cdr.writeSequence(std::span<const uint32_t>(faults));
+    return cdr.take();
+  }
+
+  bool decode(std::span<const std::byte> data,
+              PhJointStateFrame &frame) const override {
+    PhCdrReader cdr(data);
+    frame.stamp.deviceTimeNs = phReadRosHeader(cdr).timeNs;
+    const auto count = cdr.read<uint32_t>();
+    if (!cdr.ok() || count > 4096)
+      return false;
+    frame.joints.assign(count, PhJointState{});
+    for (PhJointState &joint : frame.joints)
+      joint.name = cdr.readString();
+    for (float PhJointState::*field : kFields) {
+      const std::vector<float> values = cdr.readSequence<float>();
+      if (values.size() != count)
+        return false;
+      for (uint32_t i = 0; i < count; ++i)
+        frame.joints[i].*field = values[i];
+    }
+    const std::vector<uint32_t> faults = cdr.readSequence<uint32_t>();
+    if (!cdr.ok() || faults.size() != count)
+      return false;
+    for (uint32_t i = 0; i < count; ++i)
+      frame.joints[i].fault = faults[i];
+    return true;
+  }
+
+private:
+  // In the schema's order.
+  static constexpr float PhJointState::*kFields[] = {
+      &PhJointState::position, &PhJointState::velocity,
+      &PhJointState::effort,   &PhJointState::goal,
+      &PhJointState::load,     &PhJointState::temperature,
+      &PhJointState::voltage,  &PhJointState::current};
+};
+
 struct Registry {
   std::mutex mutex;
   std::map<std::string, std::shared_ptr<const PhSensorRecordingCodec>> codecs;
@@ -335,7 +421,9 @@ struct Registry {
           std::shared_ptr<const PhSensorRecordingCodec>(
               std::make_shared<PhImuRecordingCodec>()),
           std::shared_ptr<const PhSensorRecordingCodec>(
-              std::make_shared<PhDepthRecordingCodec>())})
+              std::make_shared<PhDepthRecordingCodec>()),
+          std::shared_ptr<const PhSensorRecordingCodec>(
+              std::make_shared<PhJointStatesRecordingCodec>())})
       codecs[codec->kind()] = codec;
   }
 };

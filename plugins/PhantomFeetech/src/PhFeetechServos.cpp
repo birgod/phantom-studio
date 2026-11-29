@@ -33,28 +33,30 @@ template <typename T> bool parse(const std::string &text, T &value) {
 } // namespace
 
 float PhFeetechServo::angleOf(int steps) const {
-  const float angle = (steps - zero) / kStepsPerRadian;
+  const float angle = (steps - zero) / (kStepsPerRadian * ratio);
   return reversed ? -angle : angle;
 }
 
 int PhFeetechServo::stepsFor(float angle) const {
-  const float steps = zero + (reversed ? -angle : angle) * kStepsPerRadian;
+  const float steps =
+      zero + (reversed ? -angle : angle) * kStepsPerRadian * ratio;
   return std::clamp(static_cast<int>(std::lround(steps)), 0, kLastStep);
 }
 
 float PhFeetechServo::speedOf(int stepsPerSecond) const {
-  const float speed = stepsPerSecond / kStepsPerRadian;
+  const float speed = stepsPerSecond / (kStepsPerRadian * ratio);
   return reversed ? -speed : speed;
 }
 
 int PhFeetechServo::stepsPerSecondFor(float speed) const {
-  const float steps = (reversed ? -speed : speed) * kStepsPerRadian;
+  const float steps = (reversed ? -speed : speed) * kStepsPerRadian * ratio;
   return std::clamp(static_cast<int>(std::lround(steps)), -kPhFeetechMaxSpeed,
                     kPhFeetechMaxSpeed);
 }
 
 float PhFeetechServo::turnOf(long long steps) const {
-  const float turn = static_cast<float>(steps / double(kStepsPerRadian));
+  const float turn =
+      static_cast<float>(steps / (double(kStepsPerRadian) * ratio));
   return reversed ? -turn : turn;
 }
 
@@ -105,6 +107,13 @@ phFeetechParseServos(const std::string &text,
       const std::string value =
           equals == std::string::npos ? "" : word.substr(equals + 1);
       float angle = 0.0f;
+      int gain = 0;
+      const auto setGain = [&](std::optional<uint8_t> &to) {
+        if (!parse(value, gain) || gain < 0 || gain > 255)
+          return false;
+        to = static_cast<uint8_t>(gain);
+        return true;
+      };
       if (word == "velocity") {
         servo.velocity = true;
       } else if (word == "reverse") {
@@ -115,9 +124,14 @@ phFeetechParseServos(const std::string &text,
         servo.min = angle;
       } else if (key == "max" && parse(value, angle)) {
         servo.max = angle;
+      } else if (key == "ratio" && parse(value, servo.ratio) &&
+                 servo.ratio > 0.0f) {
+      } else if ((key == "p" && setGain(servo.p)) ||
+                 (key == "d" && setGain(servo.d)) ||
+                 (key == "i" && setGain(servo.i))) {
       } else {
         fail(std::format("'{}' is not velocity, reverse, zero=<0-4095>, "
-                         "min=<rad> or max=<rad>",
+                         "min=<rad>, max=<rad>, ratio=<r>, p=, d= or i=<0-255>",
                          word));
         ok = false;
       }

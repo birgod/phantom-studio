@@ -1,3 +1,4 @@
+#include <device/actuator/PhJointStates.hpp>
 #include <os/PhProcess.hpp>
 #include "PhFeetechBusResource.hpp"
 #include "PhFeetechServos.hpp"
@@ -135,6 +136,33 @@ TEST(PhFeetechServos, AnglesAreRadiansFromZeroTheServosWayRound) {
   EXPECT_NEAR(servo.lowest(), -3095 * 2 * kPi / 4096, 1e-4f);
   servo.max = 0.5f;
   EXPECT_FLOAT_EQ(servo.highest(), 0.5f);
+}
+
+// A belt between the servo and its joint: the joint's radians, the servo
+// turning `ratio` times as far.
+TEST(PhFeetechServos, ARatioTurnsTheServoThatManyTimesTheJoint) {
+  std::vector<std::string> errors;
+  const auto servos = phFeetechParseServos(
+      "3 FL_calf_joint ratio=1.25 p=32 d=8 zero=3900 min=-2.6 max=-0.6\n"
+      "4 bad ratio=0\n5 worse p=300\n",
+      &errors);
+  ASSERT_EQ(servos.size(), 1u);
+  EXPECT_EQ(errors.size(), 2u);
+  const PhFeetechServo &calf = servos[0];
+  EXPECT_FLOAT_EQ(calf.ratio, 1.25f);
+  EXPECT_EQ(calf.p, 32);
+  EXPECT_EQ(calf.d, 8);
+  EXPECT_FALSE(calf.i);
+  // A quarter turn of the joint is 1.25 quarter turns of the servo.
+  EXPECT_EQ(calf.stepsFor(-kPi / 2), 3900 - 1280);
+  EXPECT_NEAR(calf.angleOf(3900 - 1280), -kPi / 2, 1e-4f);
+  EXPECT_NEAR(calf.speedOf(1280), kPi / 2, 1e-4f);
+  EXPECT_FLOAT_EQ(calf.lowest(), -2.6f);
+  EXPECT_FLOAT_EQ(calf.highest(), -0.6f);
+  // A turn of the servo is only 2pi / 1.25 of the joint: with its zero in the
+  // middle of the turn, a knee could not fold to -2.6.
+  const auto middle = phFeetechParseServos("3 calf ratio=1.25 min=-2.6\n");
+  EXPECT_NEAR(middle[0].lowest(), -kPi / 1.25f, 2e-3f);
 }
 
 TEST(PhFeetechServos, ZerosAreWrittenIntoTheListAsItWas) {
@@ -456,6 +484,125 @@ TEST(PhFeetechBusResource, SaysWhatIsMissingAndComesBackAfterAnUnplug) {
   device.servos->setUnplugged(false);
   ASSERT_TRUE(eventually([&] { return device.isStreaming(); }))
       << device.getStatus().message;
+  device.disable();
+}
+
+// What a supervisor watches and a test rig logs: every servo's state each
+// cycle, in the joint's units and sense.
+TEST(PhFeetechBusResource, PublishesEachServosStateAsJoints) {
+  VirtualBusResource device;
+  device.servos->add(1, 2048 + 512);
+  device.servos->add(2, 2048);
+  device.servos->setReg16(1, PhStsRegister::PresentLoad,
+                          phStsEncodeSigned(250, 10));
+  device.servos->setReg16(1, PhStsRegister::PresentCurrent, 100);
+  device.servos->setReg(1, PhStsRegister::PresentTemperature, 41);
+  device.servos->setReg(1, PhStsRegister::PresentVoltage, 118);
+  device.setPort("virtual");
+  device.setServos("1 knee reverse ratio=2\n2 hip\n");
+  device.enable();
+  auto sensor = device.find<PhJointStateSensor>("Joints");
+  ASSERT_TRUE(sensor);
+  ASSERT_TRUE(eventually([&] {
+    const auto frame = sensor->latest();
+    return frame && frame->joints.size() == 2;
+  }));
+  const PhJointState knee = sensor->latest()->joints[0];
+  EXPECT_EQ(knee.name, "knee");
+  EXPECT_NEAR(knee.position, -kPi / 4 / 2, 1e-4f) << "reversed, through 2:1";
+  EXPECT_NEAR(knee.load, -0.25f, 1e-6f) << "the joint's sense";
+  EXPECT_NEAR(knee.current, -0.65f, 1e-5f);
+  EXPECT_FLOAT_EQ(knee.temperature, 41.0f);
+  EXPECT_NEAR(knee.voltage, 11.8f, 1e-5f);
+  EXPECT_TRUE(std::isnan(knee.goal)) << "never commanded";
+  EXPECT_TRUE(std::isnan(knee.effort));
+  EXPECT_EQ(knee.fault, 0u);
+
+  device.findActuator("hip")->command(0.5f);
+  ASSERT_TRUE(eventually([&] {
+    return std::abs(sensor->latest()->joints[1].goal - 0.5f) < 1e-6f;
+  }));
+  device.disable();
+}
+
+// The servo's protection is undone by its next goal, which clears its fault:
+// a faulted servo is sent none until someone resets it, bus reopened or not.
+TEST(PhFeetechBusResource, AFaultedServoIsNotCommandedUntilReset) {
+  VirtualBusResource device;
+  device.servos->add(1);
+  device.servos->add(2);
+  device.setPort("virtual");
+  device.setServos("1 knee\n2 hip\n");
+  device.enable();
+  ASSERT_TRUE(eventually([&] { return device.isStreaming(); }));
+  auto knee = device.findActuator("knee");
+  auto hip = device.findActuator("hip");
+  const auto goal = [&](uint8_t id) {
+    return device.servos->reg16(id, PhStsRegister::GoalPosition);
+  };
+
+  knee->command(0.0f);
+  ASSERT_TRUE(eventually([&] { return goal(1) == 2048; }));
+  device.servos->setFault(1, PhStsError::Load);
+  ASSERT_TRUE(eventually([&] {
+    return device.getStatus().severity == PhSeverity::Error;
+  })) << device.getStatus().message;
+  EXPECT_EQ(device.getStatus().actions,
+            std::vector<std::string>{"resetFaults"});
+  EXPECT_NE(device.getFaults().find("1 knee: overload"), std::string::npos);
+
+  // Commanded on, it is not sent the goal, and its fault stays.
+  knee->command(kPi / 2);
+  hip->command(kPi / 2);
+  ASSERT_TRUE(eventually([&] { return goal(2) == 3072; }));
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  EXPECT_EQ(goal(1), 2048);
+  EXPECT_EQ(device.servos->fault(1), PhStsError::Load);
+  auto sensor = device.find<PhJointStateSensor>("Joints");
+  EXPECT_EQ(sensor->latest()->joints[0].fault, PhStsError::Load);
+
+  // Still so after the bus is opened again.
+  device.servos->setUnplugged(true);
+  ASSERT_TRUE(eventually([&] { return !device.isStreaming(); }));
+  device.servos->setUnplugged(false);
+  ASSERT_TRUE(eventually([&] { return device.isStreaming(); }));
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  EXPECT_EQ(goal(1), 2048);
+
+  // Reset, and commanded again (opening the bus forgot every target).
+  EXPECT_TRUE(device.resetFaults());
+  knee->command(kPi / 2);
+  ASSERT_TRUE(eventually([&] { return goal(1) == 3072; }));
+  EXPECT_TRUE(eventually([&] { return device.getFaults().empty(); }));
+  EXPECT_EQ(device.servos->fault(1), 0) << "the goal cleared it";
+  device.disable();
+}
+
+// One packet carries a position servo's torque, acceleration and goal; the
+// torque limit and the list's gains are set as the bus opens.
+TEST(PhFeetechBusResource, GoalsGoInOnePacketAndTheServosAreSetUp) {
+  VirtualBusResource device;
+  device.servos->add(3);
+  device.setPort("virtual");
+  device.setServos("3 calf p=40 i=2\n");
+  device.setTorqueLimit(0.5f);
+  device.setAcceleration(20);
+  device.enable();
+  ASSERT_TRUE(eventually([&] { return device.isStreaming(); }));
+  EXPECT_EQ(device.servos->reg16(3, PhStsRegister::TorqueLimit), 500);
+  EXPECT_EQ(device.servos->reg(3, PhStsRegister::PGain), 40);
+  EXPECT_EQ(device.servos->reg(3, PhStsRegister::IGain), 2);
+  EXPECT_EQ(device.servos->reg(3, PhStsRegister::DGain), 0) << "not listed";
+  EXPECT_EQ(device.servos->reg(3, PhStsRegister::Lock), 1);
+
+  device.findActuator("calf")->command(-kPi / 2);
+  ASSERT_TRUE(eventually([&] {
+    return device.servos->reg16(3, PhStsRegister::PresentPosition) == 1024;
+  }));
+  EXPECT_EQ(device.servos->reg(3, PhStsRegister::TorqueEnable), 1);
+  EXPECT_EQ(device.servos->reg(3, PhStsRegister::Acceleration), 20);
+  EXPECT_GT(device.servos->syncWrites(PhStsRegister::TorqueEnable), 0);
+  EXPECT_EQ(device.servos->syncWrites(PhStsRegister::GoalPosition), 0);
   device.disable();
 }
 

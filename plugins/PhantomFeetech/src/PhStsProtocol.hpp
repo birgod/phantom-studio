@@ -41,18 +41,34 @@ inline constexpr uint8_t ReturnDelay = 7;   // 2 us units before answering
 inline constexpr uint8_t MinPosition = 9;   // 2 bytes
 inline constexpr uint8_t MaxPosition = 11;  // 2 bytes
 inline constexpr uint8_t HomingOffset = 31; // 2 bytes, sign bit 11
+inline constexpr uint8_t PGain = 21;        // the position loop's gains
+inline constexpr uint8_t DGain = 22;
+inline constexpr uint8_t IGain = 23;
 inline constexpr uint8_t OperatingMode = 33;
 inline constexpr uint8_t TorqueEnable = 40;
 inline constexpr uint8_t Acceleration = 41;
 inline constexpr uint8_t GoalPosition = 42; // 2 bytes, sign bit 15
 inline constexpr uint8_t GoalVelocity = 46; // 2 bytes, sign bit 15
+inline constexpr uint8_t TorqueLimit = 48;  // 2 bytes, 0..1000 of the most
 inline constexpr uint8_t Lock = 55;
 inline constexpr uint8_t PresentPosition = 56;    // 2 bytes, sign bit 15
 inline constexpr uint8_t PresentVelocity = 58;    // 2 bytes, sign bit 15
 inline constexpr uint8_t PresentLoad = 60;        // 2 bytes, sign bit 10
 inline constexpr uint8_t PresentVoltage = 62;     // 0.1 V
 inline constexpr uint8_t PresentTemperature = 63; // degrees C
+inline constexpr uint8_t PresentCurrent = 69;     // 2 bytes, sign bit 15
 } // namespace PhStsRegister
+
+// Where a servo is and how it is doing, read in one span each cycle: position
+// through current.
+inline constexpr uint8_t kPhStsStateLength =
+    PhStsRegister::PresentCurrent + 2 - PhStsRegister::PresentPosition;
+
+// What the state registers count in. Load is thousandths of the most the servo
+// pushes (sign bit 10); current is the memory table's 6.5 mA a unit, which a
+// test rig checks against a meter.
+inline constexpr float kPhStsVoltsPerUnit = 0.1f;
+inline constexpr float kPhStsAmpsPerUnit = 0.0065f;
 
 // Operating modes (PhStsRegister::OperatingMode).
 enum class PhStsMode : uint8_t {
@@ -67,6 +83,8 @@ inline constexpr uint8_t Sensor = 0x02;
 inline constexpr uint8_t Temperature = 0x04;
 inline constexpr uint8_t Current = 0x08;
 inline constexpr uint8_t Load = 0x20;
+// Every bit a servo reports: each means it has stopped doing as told.
+inline constexpr uint8_t Any = Voltage | Sensor | Temperature | Current | Load;
 } // namespace PhStsError
 
 // What an error byte says, in words ("overload, overheated"); empty for 0.
