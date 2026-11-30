@@ -1,5 +1,6 @@
 #include "PhJoltWorld.hpp"
 
+#include <core/PhHash.hpp>
 #include <core/PhMesh3d.hpp>
 #include <physics/PhPhysicsMuscle.hpp>
 
@@ -50,13 +51,10 @@
 #include <Jolt/RegisterTypes.h>
 // clang-format on
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <limits>
 #include <mutex>
-#include <string_view>
 #include <thread>
-#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -224,59 +222,9 @@ bool isIdentityLike(const PhTransformf &transform) {
          (scale - PhVector3f::Ones()).norm() < eps;
 }
 
-// What a rebuild depends on, folded into a hash as it is read. Formatted as
-// text it cost a scene of a few hundred bodies milliseconds every sync.
-class TopologyHash {
-public:
-  TopologyHash &operator<<(std::string_view text) {
-    mix(std::hash<std::string_view>{}(text));
-    return *this;
-  }
-  TopologyHash &operator<<(const char *text) {
-    return *this << std::string_view(text);
-  }
-  TopologyHash &operator<<(const std::string &text) {
-    return *this << std::string_view(text);
-  }
-  template <typename T>
-    requires std::is_integral_v<T>
-  TopologyHash &operator<<(T value) {
-    mix(static_cast<uint64_t>(value));
-    return *this;
-  }
-  TopologyHash &operator<<(float value) {
-    mix(std::bit_cast<uint32_t>(value));
-    return *this;
-  }
-  TopologyHash &operator<<(double value) {
-    mix(std::bit_cast<uint64_t>(value));
-    return *this;
-  }
-  TopologyHash &operator<<(const void *pointer) {
-    mix(reinterpret_cast<uintptr_t>(pointer));
-    return *this;
-  }
-  template <typename Scalar, int Rows, int Cols>
-  TopologyHash &operator<<(const PhMatrix<Scalar, Rows, Cols> &values) {
-    return *this << values.toEigen();
-  }
-  template <typename Derived>
-  TopologyHash &operator<<(const Eigen::DenseBase<Derived> &values) {
-    for (Eigen::Index i = 0; i < values.size(); ++i)
-      *this << static_cast<float>(values(i));
-    return *this;
-  }
-  uint64_t value() const { return _seed; }
-
-private:
-  void mix(uint64_t value) {
-    _seed ^= value + 0x9e3779b97f4a7c15ull + (_seed << 6) + (_seed >> 2);
-  }
-  uint64_t _seed = 0;
-};
-
+// What a rebuild depends on.
 uint64_t topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
-  TopologyHash stream;
+  PhHash::Stream stream;
   stream << "filter:" << static_cast<int>(snapshot.world.collisionFilterMode)
          << ';';
   for (const auto &shape : snapshot.shapes)

@@ -1,6 +1,6 @@
 #include <os/PhFilePath.hpp>
 #include <scene/3d/PhNode3d.hpp>
-#include "PhJoltProvider.hpp"
+#include PH_VRM_PROVIDER_HEADER
 #include "PhTestProviders.hpp"
 #include "PhVrmContainer3dResource.hpp"
 #include "PhVrmSpringBoneComponent3d.hpp"
@@ -19,9 +19,10 @@
 #include <Eigen/Dense>
 #include <gtest/gtest.h>
 
-// The springs swayed by Jolt instead of VRM's verlet: the same avatar's hair,
-// out behind its head, falls under its gravity as Jolt's bodies and joints
-// carry it.
+// The springs swayed by a physics backend instead of VRM's verlet -- built
+// once per backend (PH_VRM_BACKEND, its provider PH_VRM_PROVIDER): the same
+// avatar's hair, out behind its head, falls under its gravity as the
+// backend's bodies carry it.
 namespace {
 
 using namespace phVrmTest;
@@ -37,9 +38,9 @@ void step(PhVrmSpringBoneComponent3d &springs, double dt) {
 
 } // namespace
 
-TEST(PhVrmSpringPhysics, JoltSwaysTheHairOnItsBonesAndOffTheCollider) {
+TEST(PhVrmSpringPhysics, SwaysTheHairOnItsBonesAndOffTheCollider) {
   PhTestProviders providers;
-  providers.add(std::make_shared<PhJoltProvider>());
+  providers.add(std::make_shared<PH_VRM_PROVIDER>());
   const fs::path path = writeGlb("PhantomVRMJoltTest.vrm", legacySkeleton());
   PhVrmContainer3dResource container;
   ASSERT_TRUE(container.loadFromFile(PhFilePath::toUtf8(path)));
@@ -48,7 +49,7 @@ TEST(PhVrmSpringPhysics, JoltSwaysTheHairOnItsBonesAndOffTheCollider) {
   ASSERT_NE(avatar, nullptr);
   auto *springs = avatar->getComponent<PhVrmSpringBoneComponent3d>();
   ASSERT_NE(springs, nullptr);
-  springs->setSolver("jolt");
+  springs->setSolver(PH_VRM_BACKEND);
   world.load();
 
   const std::string head = "Root/J_Bip_C_Hips/J_Bip_C_Spine/J_Bip_C_Head";
@@ -61,7 +62,9 @@ TEST(PhVrmSpringPhysics, JoltSwaysTheHairOnItsBonesAndOffTheCollider) {
       worldAt(*avatar->findByPath(head)) + Eigen::Vector3f(0, -0.15f, -0.3f);
 
   step(*springs, 0.0);
-  EXPECT_NE(springs->getStatus().message.find("by jolt"), std::string::npos)
+  EXPECT_NE(
+      springs->getStatus().message.find(std::string("by ") + PH_VRM_BACKEND),
+      std::string::npos)
       << springs->getStatus().message;
   EXPECT_LT((worldAt(*tip) - tipAtRest).norm(), 1e-4f) << "built at rest";
   float deepest = 0.0f;
@@ -85,8 +88,8 @@ TEST(PhVrmSpringPhysics, JoltSwaysTheHairOnItsBonesAndOffTheCollider) {
 }
 
 // Avatars from the user's own assets (PHANTOM_VRM, a .vrm or a folder of
-// them), swayed by Jolt as their body moves: nowhere flying apart.
-TEST(PhVrmSpringPhysics, JoltSwaysRealAvatars) {
+// them), swayed by the backend as their body moves: nowhere flying apart.
+TEST(PhVrmSpringPhysics, SwaysRealAvatars) {
   const char *where = std::getenv("PHANTOM_VRM");
   if (!where || !*where)
     GTEST_SKIP() << "set PHANTOM_VRM to a .vrm or a folder of them";
@@ -99,7 +102,7 @@ TEST(PhVrmSpringPhysics, JoltSwaysRealAvatars) {
     files.emplace_back(where);
   }
   PhTestProviders providers;
-  providers.add(std::make_shared<PhJoltProvider>());
+  providers.add(std::make_shared<PH_VRM_PROVIDER>());
   for (const fs::path &file : files) {
     SCOPED_TRACE(file.string());
     PhVrmContainer3dResource container;
@@ -108,7 +111,7 @@ TEST(PhVrmSpringPhysics, JoltSwaysRealAvatars) {
     PhNode3d *avatar = world.addChild(build(container));
     auto *springs = avatar->getComponent<PhVrmSpringBoneComponent3d>();
     ASSERT_NE(springs, nullptr);
-    springs->setSolver("jolt");
+    springs->setSolver(PH_VRM_BACKEND);
     world.load();
     step(*springs, 0.0);
     const auto started = std::chrono::steady_clock::now();

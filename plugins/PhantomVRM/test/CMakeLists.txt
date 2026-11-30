@@ -28,10 +28,14 @@ add_dependencies(PhantomVRMTest PhantomVRM)
 
 ph_gtest_discover_tests(PhantomVRMTest)
 
-# The springs swayed by Jolt, where Jolt is built.
-if(TARGET PhantomJolt)
-    add_executable(PhantomVRMJoltTest
-        ${CMAKE_CURRENT_SOURCE_DIR}/PhantomVRMJoltTest.cpp
+# The springs swayed by each physics backend that is built.
+function(ph_vrm_physics_test BACKEND PLUGIN PROVIDER)
+    if(NOT TARGET ${PLUGIN})
+        return()
+    endif()
+    set(NAME ${PLUGIN}VRMTest)
+    add_executable(${NAME}
+        ${CMAKE_CURRENT_SOURCE_DIR}/PhantomVRMPhysicsTest.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhVrmComponent3d.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhVrmContainer3dResource.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhVrmExpressionsComponent3d.cpp
@@ -43,20 +47,27 @@ if(TARGET PhantomJolt)
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhVrmSpringBoneComponent3d.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhVrmSpringPhysics.cpp
     )
-    target_include_directories(PhantomVRMJoltTest PRIVATE
+    target_compile_definitions(${NAME} PRIVATE
+        PH_VRM_BACKEND="${BACKEND}"
+        PH_VRM_PROVIDER=${PROVIDER}
+        PH_VRM_PROVIDER_HEADER="${PROVIDER}.hpp")
+    target_include_directories(${NAME} PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../src
-        ${CMAKE_SOURCE_DIR}/plugins/PhantomJolt/src
+        ${CMAKE_SOURCE_DIR}/plugins/${PLUGIN}/src
         ${CMAKE_SOURCE_DIR}/engine/test)
-    # PhantomJolt's alignment define does not match the shared precompiled
-    # header.
-    set_target_properties(PhantomVRMJoltTest PROPERTIES PH_NO_SHARED_PCH ON)
-    target_link_libraries(PhantomVRMJoltTest PRIVATE
-        PhantomJolt PhEngine GTest::gtest GTest::gtest_main)
-    set_target_properties(PhantomVRMJoltTest PROPERTIES
+    # A backend's flags (Jolt's alignment define) may not match the shared
+    # precompiled header.
+    set_target_properties(${NAME} PROPERTIES PH_NO_SHARED_PCH ON)
+    target_link_libraries(${NAME} PRIVATE
+        ${PLUGIN} PhEngine GTest::gtest GTest::gtest_main)
+    set_target_properties(${NAME} PROPERTIES
         LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
         RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
         PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     )
-    add_dependencies(PhantomVRMJoltTest PhantomVRM)
-    ph_gtest_discover_tests(PhantomVRMJoltTest)
-endif()
+    add_dependencies(${NAME} PhantomVRM)
+    ph_gtest_discover_tests(${NAME})
+endfunction()
+
+ph_vrm_physics_test(jolt PhantomJolt PhJoltProvider)
+ph_vrm_physics_test(bullet PhantomBullet PhBulletProvider)

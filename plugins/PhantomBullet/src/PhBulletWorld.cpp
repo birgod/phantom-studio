@@ -1,5 +1,6 @@
 #include "PhBulletWorld.hpp"
 
+#include <core/PhHash.hpp>
 #include <core/PhMesh3d.hpp>
 #include <physics/PhPhysicsMuscle.hpp>
 
@@ -10,7 +11,6 @@
 #include <memory>
 #include <mutex>
 #include <numbers>
-#include <sstream>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
@@ -280,8 +280,9 @@ btTransform hingeFrame(const btVector3 &origin, const btVector3 &axis) {
   return frame;
 }
 
-std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
-  std::ostringstream stream;
+// What a rebuild depends on.
+uint64_t topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
+  PhHash::Stream stream;
   stream << "filter:" << static_cast<int>(snapshot.world.collisionFilterMode)
          << ';';
   for (const auto &shape : snapshot.shapes) {
@@ -405,7 +406,7 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
       stream << index << ',';
     stream << ';';
   }
-  return stream.str();
+  return stream.value();
 }
 } // namespace
 
@@ -637,6 +638,7 @@ struct PhBulletWorld::Impl {
     jointConstraintsById.clear();
     jointDamping.clear();
     jointActuators.clear();
+    bodyWrenches.clear();
     jointCouplings.clear();
     adhesionForceByBody.clear();
     shapes.clear();
@@ -3450,6 +3452,7 @@ struct PhBulletWorld::Impl {
 
   void configureJointActuators(const PhPhysicsSceneSnapshot &snapshot) {
     jointActuators.clear();
+    bodyWrenches.clear();
     deformableContactActuatedBodies.clear();
     deformableContactDrivenBodies.clear();
     for (const auto &actuator : snapshot.actuators) {
@@ -3457,6 +3460,19 @@ struct PhBulletWorld::Impl {
           actuator.type, actuator.control, actuator.ctrlMin, actuator.ctrlMax,
           actuator.gain, actuator.bias);
       const btScalar target = btScalar(actuator.gear * control);
+
+      if (actuator.target == PhPhysicsActuatorTarget::Wrench) {
+        auto body = bodiesById.find(actuator.targetId);
+        if (body == bodiesById.end() || control == 0.0f)
+          continue;
+        // One unit of control exerts the gears, stated in the wrench frame.
+        const btQuaternion frame = toBullet(actuator.wrenchFrame.rotation());
+        bodyWrenches.push_back(
+            {&body->second, toBullet(actuator.wrenchFrame.position()),
+             quatRotate(frame, toBullet(actuator.forceGear)) * control,
+             quatRotate(frame, toBullet(actuator.torqueGear)) * control});
+        continue;
+      }
 
       if (actuator.target == PhPhysicsActuatorTarget::Tendon) {
         auto tendon =
@@ -3712,6 +3728,18 @@ struct PhBulletWorld::Impl {
   }
 
   void applyJointActuators(btScalar timestep) {
+    // Forces are cleared after every substep, so each is pushed anew, turned
+    // as its body is now.
+    for (const auto &wrench : bodyWrenches) {
+      auto &body = *wrench.body->body;
+      const btTransform frame =
+          body.getWorldTransform() * wrench.body->bodyToPhysics.inverse();
+      const btVector3 force = quatRotate(frame.getRotation(), wrench.force);
+      body.applyForce(force,
+                      frame * wrench.point - body.getCenterOfMassPosition());
+      body.applyTorque(quatRotate(frame.getRotation(), wrench.torque));
+      body.activate(true);
+    }
     for (const auto &actuator : jointActuators) {
       if (!actuator.joint || !actuator.joint->constraint ||
           !actuator.joint->child)
@@ -4268,6 +4296,15 @@ struct PhBulletWorld::Impl {
   std::unordered_map<std::string, JointConstraintRecord> jointConstraintsById;
   std::vector<JointDampingRecord> jointDamping;
   std::vector<JointActuatorRecord> jointActuators;
+  // A Wrench actuator's push, in its body's frame (rebuilt each sync, applied
+  // each substep).
+  struct BodyWrench {
+    BodyRecord *body = nullptr;
+    btVector3 point;
+    btVector3 force;
+    btVector3 torque;
+  };
+  std::vector<BodyWrench> bodyWrenches;
   std::vector<JointCouplingRecord> jointCouplings;
   std::unordered_map<std::string, btScalar> adhesionForceByBody;
   std::vector<std::unique_ptr<btCollisionShape>> shapes;
@@ -4282,7 +4319,7 @@ struct PhBulletWorld::Impl {
   std::vector<PhPhysicsContactEvent> contactEvents;
   std::vector<PhPhysicsContactEvent> tactileContacts;
   std::vector<PhPhysicsTactileSensorDesc> tactileSensors;
-  std::string topology;
+  uint64_t topology = 0;
   bool denseVolumetricDeformable = false;
 };
 
