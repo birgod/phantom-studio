@@ -137,6 +137,7 @@ include(PhConanInstall)
 include(PhWindowsQt)
 include(PhPlugin)
 include(PhPrecompiledHeaders)
+include(PhShaders)
 
 if(PH_USE_SYSTEM_QT)
     ph_detect_windows_qt(MIN_VERSION 6.9)

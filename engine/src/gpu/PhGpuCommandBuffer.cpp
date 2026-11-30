@@ -361,6 +361,16 @@ void PhGpuCommandBuffer::bindFragmentSampler(uint32_t slot,
   SDL_BindGPUFragmentSamplers(_impl->renderPass, slot, &binding, 1);
 }
 
+void PhGpuCommandBuffer::bindVertexSampler(uint32_t slot, PhGpuTexture &texture,
+                                           PhGpuSampler &sampler) {
+  if (!_impl->renderPass || !texture.isValid() || !sampler.isValid())
+    return;
+  SDL_GPUTextureSamplerBinding binding{};
+  binding.texture = static_cast<SDL_GPUTexture *>(texture.nativeTexture());
+  binding.sampler = static_cast<SDL_GPUSampler *>(sampler.nativeSampler());
+  SDL_BindGPUVertexSamplers(_impl->renderPass, slot, &binding, 1);
+}
+
 void PhGpuCommandBuffer::pushVertexUniformData(uint32_t slot,
                                                const PhByteArray &data) {
   if (!_impl->commandBuffer)

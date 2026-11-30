@@ -52,10 +52,20 @@ struct SurfacePipelineEntry {
 };
 
 // Key: (fragment shader, doubleSided, transparent, sampleCount, instanced,
-// wireframe, topology, mirrored). The shading mode is folded in as the shader
-// name plus the fill mode, which is all of it that reaches the pipeline.
-using SurfacePipelineKey = std::tuple<std::string, bool, bool, PhGpuSampleCount,
-                                      bool, bool, PhMesh3d::Topology, bool>;
+// wireframe, topology, mirrored, vertex shader, front faces culled). The
+// shading mode is folded in as the shader name plus the fill mode, which is
+// all of it that reaches the pipeline.
+using SurfacePipelineKey =
+    std::tuple<std::string, bool, bool, PhGpuSampleCount, bool, bool,
+               PhMesh3d::Topology, bool, std::string, bool>;
+
+// A shader by name: the engine's, or one at a path of its own.
+std::string shaderPath(std::string_view name, std::string_view stage) {
+  std::string path = name.find("://") == std::string_view::npos
+                         ? "exe://shader/" + std::string(name)
+                         : std::string(name);
+  return path + "." + std::string(stage) + ".spv";
+}
 
 struct SurfacePipelineCache {
   std::map<SurfacePipelineKey, SurfacePipelineEntry> pipelines;
@@ -97,6 +107,7 @@ struct PhSurfaceMaterial3dResource::Impl {
   // Set on the engine's thread, read by a draw on a scene's.
   std::atomic<bool> doubleSided{true};
   std::atomic<bool> transparent{false};
+  std::atomic<float> alphaCutoff{0.0f};
   // What the cached pipeline pointers were built for. A draw's alone: draws
   // are made one at a time, under the GPU lock.
   bool pipelineDoubleSided = true;
@@ -112,9 +123,10 @@ struct PhSurfaceMaterial3dResource::Impl {
 struct SurfaceUnlitBlock {
   float baseColor[4];
   int32_t flags[4];
+  float unlitParams[4];
 };
-static_assert(sizeof(SurfaceUnlitBlock) == 32,
-              "SurfaceUnlitBlock must be 32 bytes");
+static_assert(sizeof(SurfaceUnlitBlock) == 48,
+              "SurfaceUnlitBlock must be 48 bytes");
 
 PhSurfaceMaterial3dResource::PhSurfaceMaterial3dResource()
     : _impl(std::make_unique<Impl>()) {}
@@ -138,6 +150,30 @@ void PhSurfaceMaterial3dResource::setTransparent(bool v) {
     return;
   _impl->transparent = v;
   notifyPropertyChanged("transparent");
+}
+
+float PhSurfaceMaterial3dResource::getAlphaCutoff() const {
+  return _impl->alphaCutoff;
+}
+void PhSurfaceMaterial3dResource::setAlphaCutoff(float cutoff) {
+  cutoff = std::clamp(cutoff, 0.0f, 1.0f);
+  if (_impl->alphaCutoff == cutoff)
+    return;
+  _impl->alphaCutoff = cutoff;
+  notifyPropertyChanged("alphaCutoff");
+}
+
+void PhSurfaceMaterial3dResource::bindVertexTexture(
+    PhGpuCommandBuffer &cb, uint32_t slot,
+    const std::shared_ptr<PhTextureResource> &texture) const {
+  const PhTextureResource *t =
+      (texture && texture->isGpuReady()) ? texture.get() : _impl->fallbackTex;
+  if (!t || !t->isGpuReady())
+    return;
+  auto *gpuTexture = t->getGpuTexture();
+  auto *sampler = t->getGpuSampler();
+  if (gpuTexture && sampler)
+    cb.bindVertexSampler(slot, *gpuTexture, *sampler);
 }
 
 void PhSurfaceMaterial3dResource::bindTexture(
@@ -180,7 +216,8 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   // back to.
   const PhShadingMode mode = ctx.shadingMode;
   const bool doubleSided = _impl->doubleSided;
-  const bool transparent = _impl->transparent;
+  // A material drawn as another's pass (an outline) is as transparent as it.
+  const bool transparent = isTransparent();
   const bool sameState = _impl->pipelineDoubleSided == doubleSided &&
                          _impl->pipelineTransparent == transparent &&
                          _impl->pipelineMode == mode &&
@@ -222,16 +259,16 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   _impl->fallbackTex = cache.fallbackTex.get();
 
   const bool wireframe = mode == PhShadingMode::Wireframe;
-  const SurfacePipelineKey key{shaderNameFor(ctx), doubleSided, transparent,
-                               ctx.sampleCount,    instanced,   wireframe,
-                               ctx.topology,       ctx.mirrored};
+  const SurfacePipelineKey key{
+      shaderNameFor(ctx), doubleSided,      transparent,  ctx.sampleCount,
+      instanced,          wireframe,        ctx.topology, ctx.mirrored,
+      vertexShaderName(), cullsFrontFaces()};
   auto &entry = cache.pipelines[key];
   if (!entry.pipeline || !entry.pipeline->isValid()) {
-    const std::string vertPath = instanced
-                                     ? "exe://shader/surface_instanced.vert.spv"
-                                     : "exe://shader/surface.vert.spv";
-    const std::string fragPath =
-        std::string("exe://shader/") + std::get<0>(key) + ".frag.spv";
+    const std::string vertPath = shaderPath(std::string(std::get<8>(key)) +
+                                                (instanced ? "_instanced" : ""),
+                                            "vert");
+    const std::string fragPath = shaderPath(std::get<0>(key), "frag");
 
     auto gpuShader = device->newShader();
     if (!gpuShader->loadVertexBytecodeFromFile(vertPath) ||
@@ -244,7 +281,8 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
                          : usesLighting();
     const uint32_t samplers =
         substituted ? (lit ? 5u : 1u) : fragmentSamplerCount();
-    gpuShader->setVertexUniformBufferCount(1);
+    gpuShader->setVertexUniformBufferCount(vertexUniformBufferCount());
+    gpuShader->setVertexSamplerCount(vertexSamplerCount());
     gpuShader->setFragmentSamplerCount(samplers);
     // 0: per-draw material parameters, 1: per-frame scene lighting.
     gpuShader->setFragmentUniformBufferCount(lit ? 2 : 1);
@@ -287,9 +325,11 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
     desc.sampleCount = std::get<3>(key);
     desc.fillMode =
         std::get<5>(key) ? PhGpuFillMode::Line : PhGpuFillMode::Fill;
-    desc.cullMode = std::get<1>(key)   ? PhGpuCullMode::None
-                    : std::get<7>(key) ? PhGpuCullMode::Front
-                                       : PhGpuCullMode::Back;
+    // A mirroring model turns its faces over, and so which side is culled.
+    desc.cullMode = std::get<1>(key) ? PhGpuCullMode::None
+                    : std::get<7>(key) != std::get<9>(key)
+                        ? PhGpuCullMode::Front
+                        : PhGpuCullMode::Back;
     desc.depthTestEnable = true;
     // Transparent surfaces test depth (so they hide behind opaque geometry) but
     // do not write it, so overlapping alpha layers all composite instead of one
@@ -373,6 +413,7 @@ bool PhSurfaceMaterial3dResource::bind(PhGpuCommandBuffer &cb,
   PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
   cb.pushVertexUniformData(0, tbData);
 
+  bindVertexParameters(cb, ctx);
   bindParametersForMode(cb, ctx);
   bindSceneLighting(cb, ctx);
   return true;
@@ -394,6 +435,7 @@ bool PhSurfaceMaterial3dResource::bindInstanced(
   PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
   cb.pushVertexUniformData(0, tbData);
 
+  bindVertexParameters(cb, ctx);
   bindParametersForMode(cb, ctx);
   bindSceneLighting(cb, ctx);
   return true;
@@ -473,5 +515,12 @@ PH_REGISTRATION {
       .property("doubleSided", &PhSurfaceMaterial3dResource::getDoubleSided,
                 &PhSurfaceMaterial3dResource::setDoubleSided)
       .property("transparent", &PhSurfaceMaterial3dResource::getTransparent,
-                &PhSurfaceMaterial3dResource::setTransparent);
+                &PhSurfaceMaterial3dResource::setTransparent)
+      .property("alphaCutoff", &PhSurfaceMaterial3dResource::getAlphaCutoff,
+                &PhSurfaceMaterial3dResource::setAlphaCutoff)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Description,
+            "Below this opacity nothing is drawn: a cutout, drawn opaque and "
+            "writing depth. 0 cuts nothing.");
 }

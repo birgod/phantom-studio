@@ -6,12 +6,16 @@
 #include <reflection/PhReflection.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/components/PhHumanoidComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include "PhVrmComponent3d.hpp"
 #include "PhVrmExpressionsComponent3d.hpp"
 #include "PhVrmLookAtComponent3d.hpp"
+#include "PhVrmMToonMaterial3dResource.hpp"
 #include "PhVrmSpringBoneComponent3d.hpp"
 
+#include <functional>
 #include <map>
+#include <unordered_map>
 
 std::shared_ptr<const PhVrmModel> PhVrmContainer3dResource::getVrm() const {
   const std::string path = getSourcePath();
@@ -69,6 +73,48 @@ void PhVrmContainer3dResource::finishInstance(PhNode3d &root) const {
     componentOn<PhVrmExpressionsComponent3d>(root);
   if (!vrm->springs.empty())
     componentOn<PhVrmSpringBoneComponent3d>(root);
+
+  // Each MToon surface drawn again as its outline, by a second material.
+  std::unordered_map<const PhMaterial3dResource *,
+                     std::shared_ptr<PhMaterial3dResource>>
+      outlineOf;
+  for (const auto &entry : getMaterials())
+    if (auto *outline = dynamic_cast<PhVrmMToonOutlineMaterial3dResource *>(
+            entry.material.get()))
+      outlineOf.emplace(outline->getSurface().get(), entry.material);
+  const std::function<void(PhNode3d &)> outline = [&](PhNode3d &node) {
+    for (auto *renderer : node.getComponents<PhMeshRendererComponent3d>()) {
+      auto materials = renderer->getMaterials();
+      if (materials.size() != 1)
+        continue;
+      if (const auto it = outlineOf.find(materials.front().get());
+          it != outlineOf.end()) {
+        materials.push_back(it->second);
+        renderer->setMaterials(std::move(materials));
+      }
+    }
+    for (auto *child : node.getChildren())
+      outline(*child);
+  };
+  outline(root);
+}
+
+std::shared_ptr<PhMaterial3dResource>
+PhVrmContainer3dResource::createMaterial(size_t index,
+                                         const Ph3dDecodeMaterial &decoded,
+                                         const TextureOf &textureOf) {
+  const auto vrm = getVrm();
+  if (!vrm || index >= vrm->materials.size() || !vrm->materials[index])
+    return nullptr;
+  auto material =
+      PhVrmMToonMaterial3dResource::fromVrm(*vrm->materials[index], textureOf);
+  auto outline = std::make_shared<PhVrmMToonOutlineMaterial3dResource>();
+  outline->setSurface(PhRef<PhVrmMToonMaterial3dResource>(material));
+  const std::string name =
+      decoded.name.empty() ? "Material " + std::to_string(index) : decoded.name;
+  addMaterial("materials/" + std::to_string(index) + "/outline",
+              name + " Outline", std::move(outline));
+  return material;
 }
 
 Ph3dCodecInterface *

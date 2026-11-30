@@ -331,6 +331,67 @@ TEST(PhGltfCodec, AMaterialTextureIndexOutOfRangeRejectsTheFile) {
   EXPECT_FALSE(decode(path, result));
 }
 
+// MASK is a cutout, drawn opaque: blended, the hair over a face was drawn
+// over or under it by object rather than by depth.
+TEST(PhGltfCodec, MaskIsACutoutAndBlendIsTransparent) {
+  Fixture fixture;
+  std::string bytes;
+  append<float>(bytes, {0, 0, 0, 1, 0, 0, 0, 1, 0});
+  const std::string path =
+      fixture.write("alpha.gltf", std::string("{") + kOneTriangleScene + R"(
+  "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0}]}],
+  "materials": [{"alphaMode": "MASK", "alphaCutoff": 0.3},
+                {"alphaMode": "MASK"},
+                {"alphaMode": "BLEND"},
+                {}],
+  "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3,
+                 "type": "VEC3", "min": [0,0,0], "max": [1,1,0]}],
+  "bufferViews": [{"buffer": 0, "byteLength": 36}],
+  "buffers": [{"byteLength": 36, "uri": ")" +
+                                      dataUri(bytes) + R"("}]
+})");
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, result));
+  ASSERT_EQ(result.materials.size(), 4u);
+  EXPECT_FALSE(result.materials[0].transparent);
+  EXPECT_FLOAT_EQ(result.materials[0].alphaCutoff, 0.3f);
+  EXPECT_FLOAT_EQ(result.materials[1].alphaCutoff, 0.5f) << "glTF's default";
+  EXPECT_TRUE(result.materials[2].transparent);
+  EXPECT_EQ(result.materials[2].alphaCutoff, 0.0f);
+  EXPECT_FALSE(result.materials[3].transparent);
+  EXPECT_EQ(result.materials[3].alphaCutoff, 0.0f);
+}
+
+// Every texture comes, in the file's order and knowing its index there: an
+// extension's material (a VRM's shade map) names one no core slot does.
+TEST(PhGltfCodec, EveryTextureComesWithItsIndexInTheFile) {
+  Fixture fixture;
+  if (!fixture.writePng("red.png", PhColor(1.0f, 0.0f, 0.0f, 1.0f)) ||
+      !fixture.writePng("blue.png", PhColor(0.0f, 0.0f, 1.0f, 1.0f)))
+    GTEST_SKIP() << "no PNG encoder available";
+  std::string bytes;
+  append<float>(bytes, {0, 0, 0, 1, 0, 0, 0, 1, 0});
+  const std::string path =
+      fixture.write("extension.gltf", std::string("{") + kOneTriangleScene + R"(
+  "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0}]}],
+  "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 1}}}],
+  "textures": [{"source": 0}, {"source": 1}],
+  "images": [{"uri": "red.png"}, {"uri": "blue.png"}],
+  "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3,
+                 "type": "VEC3", "min": [0,0,0], "max": [1,1,0]}],
+  "bufferViews": [{"buffer": 0, "byteLength": 36}],
+  "buffers": [{"byteLength": 36, "uri": ")" +
+                                          dataUri(bytes) + R"("}]
+})");
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, result));
+  ASSERT_EQ(result.textures.size(), 2u) << "the one no material uses too";
+  EXPECT_EQ(result.textures[0].source, 0);
+  EXPECT_EQ(result.textures[1].source, 1);
+  EXPECT_EQ(result.textures[0].data.data()[0], 255) << "red first";
+  EXPECT_EQ(result.materials[0].baseColorMap, 1);
+}
+
 // A GLB keeps its picture in a buffer view of the binary chunk.
 TEST(PhGltfCodec, AGlbsEmbeddedImageIsDecoded) {
   Fixture fixture;

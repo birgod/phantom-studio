@@ -361,8 +361,8 @@ struct Decoding {
   // indexes its textures, so the same index always yields the same entry --
   // the map is what turns "used by five materials" into one copy.
   int texture(int index) {
-    // tinygltf has range-checked the core material textures, the only ones
-    // read here; an extension's texture would need its own check.
+    // In range: tinygltf checks the core material textures, and the rest are
+    // walked in order.
     if (index < 0)
       return -1;
     if (auto it = textures.find(index); it != textures.end())
@@ -376,6 +376,7 @@ struct Decoding {
       return -1;
 
     Ph3dDecodeTexture entry;
+    entry.source = index;
     const auto &source = model.images[texture.source];
     entry.name = std::string(source.name.len > 0 ? view(source.name)
                                                  : view(texture.name));
@@ -462,10 +463,12 @@ Ph3dDecodeMaterial translateMaterial(const tg3_material &material,
       material, "KHR_materials_clearcoat", "clearcoatRoughnessFactor", 0.1));
 
   result.doubleSided = material.double_sided != 0;
-  // MASK is a cutout, which the engine also draws in the transparent pass:
-  // both need the alpha to survive as far as the blend.
+  // MASK is a cutout, drawn opaque: blended, a cutout's layers (hair over a
+  // face) would be ordered by object rather than by depth.
   const std::string_view alphaMode = view(material.alpha_mode);
-  result.transparent = alphaMode == "BLEND" || alphaMode == "MASK";
+  result.transparent = alphaMode == "BLEND";
+  if (alphaMode == "MASK")
+    result.alphaCutoff = static_cast<float>(material.alpha_cutoff);
 
   result.baseColorMap = decoding.texture(pbr.base_color_texture.index);
   result.metalnessRoughnessMap =
@@ -826,6 +829,10 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   // so following that keeps one material one asset however many primitives
   // point at it.
   Decoding decoding{model, dir, out, {}, {}};
+  // Every texture first, in the file's order, so one an extension names (a
+  // VRM's shade map) is there too, found by the file's index.
+  for (uint32_t i = 0; i < model.textures_count; ++i)
+    decoding.texture(static_cast<int>(i));
   out.materials.reserve(model.materials_count);
   for (uint32_t i = 0; i < model.materials_count; ++i)
     out.materials.push_back(translateMaterial(model.materials[i], decoding));

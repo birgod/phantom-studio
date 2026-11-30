@@ -44,8 +44,6 @@ if(NOT APPLE)
     find_program(PH_DXC_EXECUTABLE NAMES dxc)
 endif()
 
-set(PH_SHADERCROSS_COMMAND)
-set(PH_SHADERCROSS_DEPENDS)
 if(PH_DXC_EXECUTABLE)
     message(STATUS "Shader compiler: dxc (${PH_DXC_EXECUTABLE})")
 else()
@@ -84,160 +82,34 @@ else()
         )
     endif()
 
-    if(TARGET shadercross)
-        set(PH_SHADERCROSS_COMMAND "$<TARGET_FILE:shadercross>")
-        set(PH_SHADERCROSS_DEPENDS shadercross)
-    endif()
-
-    if(NOT PH_SHADERCROSS_COMMAND)
+    if(NOT TARGET shadercross)
         message(FATAL_ERROR "No shader compiler: install `dxc` (PATH) or initialize 3rdparty/SDL_shadercross with submodules.")
     endif()
 
     message(STATUS "Shader compiler: shadercross (3rdparty/SDL_shadercross)")
 endif()
 
-set(SHADER_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/shader)
-set(SHADER_BINARY_DIR ${PH_SHADER_DIR})
-
-file(GLOB SHADER_SOURCES CONFIGURE_DEPENDS ${SHADER_SOURCE_DIR}/*.hlsl)
-
-# Shared shader headers (lighting, BRDF, ...). Not compiled on their own, but
-# every shader is rebuilt when one changes: neither compiler reports what it
-# pulled in, so the whole set is the dependency.
-file(GLOB SHADER_INCLUDES CONFIGURE_DEPENDS ${SHADER_SOURCE_DIR}/*.hlsli)
-
 # Sources compiled more than once, each time with different defines. One source
 # per material family beats one file per variant: the lighting loop and the
 # surface inputs are written once, and a new variant is a line here rather than
 # another copy that drifts.
-#
-# Format: "<output name>|<source file>|<space-separated defines>". A source
-# listed here is never compiled on its own -- only the variants named below.
-set(SHADER_VARIANTS
-    "surface.vert|surface.vert.hlsl|"
-    "surface_instanced.vert|surface.vert.hlsl|PH_INSTANCED"
-    "surface_pbr.frag|surface.frag.hlsl|PH_SURFACE_PBR"
-    "surface_lit.frag|surface.frag.hlsl|PH_SURFACE_LIT"
-    "surface_unlit.frag|surface.frag.hlsl|PH_SURFACE_UNLIT"
-    "sprite.frag|sprite.frag.hlsl|"
-    "sprite_grade.frag|sprite.frag.hlsl|PH_SPRITE_GRADE"
-    "sprite_grade_lut.frag|sprite.frag.hlsl|PH_SPRITE_GRADE PH_SPRITE_LUT"
-    "tonemap.frag|tonemap.frag.hlsl|"
-    "tonemap_edl.frag|tonemap.frag.hlsl|PH_TONEMAP_EDL"
-    "ycocg_resolve.frag|ycocg_resolve.frag.hlsl|"
-    "ycocg_resolve_alpha.frag|ycocg_resolve.frag.hlsl|PH_YCOCG_ALPHA"
+ph_compile_shaders(PhEngineShaders
+    SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/shader
+    OUTPUT_DIR ${PH_SHADER_DIR}
+    VARIANTS
+        "surface.vert|surface.vert.hlsl|"
+        "surface_instanced.vert|surface.vert.hlsl|PH_INSTANCED"
+        "surface_pbr.frag|surface.frag.hlsl|PH_SURFACE_PBR"
+        "surface_lit.frag|surface.frag.hlsl|PH_SURFACE_LIT"
+        "surface_unlit.frag|surface.frag.hlsl|PH_SURFACE_UNLIT"
+        "sprite.frag|sprite.frag.hlsl|"
+        "sprite_grade.frag|sprite.frag.hlsl|PH_SPRITE_GRADE"
+        "sprite_grade_lut.frag|sprite.frag.hlsl|PH_SPRITE_GRADE PH_SPRITE_LUT"
+        "tonemap.frag|tonemap.frag.hlsl|"
+        "tonemap_edl.frag|tonemap.frag.hlsl|PH_TONEMAP_EDL"
+        "ycocg_resolve.frag|ycocg_resolve.frag.hlsl|"
+        "ycocg_resolve_alpha.frag|ycocg_resolve.frag.hlsl|PH_YCOCG_ALPHA"
 )
-
-set(SHADER_JOBS ${SHADER_VARIANTS})
-set(SHADER_VARIANT_SOURCES)
-foreach(variant IN LISTS SHADER_VARIANTS)
-    string(REPLACE "|" ";" variant_parts "${variant}")
-    list(GET variant_parts 1 variant_source)
-    list(APPEND SHADER_VARIANT_SOURCES ${variant_source})
-endforeach()
-
-foreach(SHADER_SOURCE ${SHADER_SOURCES})
-    get_filename_component(SHADER_FILE ${SHADER_SOURCE} NAME)
-    if(SHADER_FILE IN_LIST SHADER_VARIANT_SOURCES)
-        continue()
-    endif()
-    # gizmo.vert.hlsl -> gizmo.vert -> gizmo.vert.spv
-    string(REGEX REPLACE "\\.hlsl$" "" SHADER_NAME ${SHADER_FILE})
-    list(APPEND SHADER_JOBS "${SHADER_NAME}|${SHADER_FILE}|")
-endforeach()
-
-set(SHADER_BINARIES)
-foreach(SHADER_JOB IN LISTS SHADER_JOBS)
-    string(REPLACE "|" ";" SHADER_JOB_PARTS "${SHADER_JOB}")
-    list(GET SHADER_JOB_PARTS 0 SHADER_NAME)
-    list(GET SHADER_JOB_PARTS 1 SHADER_FILE)
-    # A trailing empty field is dropped from a CMake list, so a variant with no
-    # defines leaves only two parts.
-    list(LENGTH SHADER_JOB_PARTS SHADER_JOB_PART_COUNT)
-    if(SHADER_JOB_PART_COUNT GREATER 2)
-        list(GET SHADER_JOB_PARTS 2 SHADER_DEFINE_NAMES)
-        string(REPLACE " " ";" SHADER_DEFINE_NAMES "${SHADER_DEFINE_NAMES}")
-    else()
-        set(SHADER_DEFINE_NAMES "")
-    endif()
-
-    set(SHADER_SOURCE ${SHADER_SOURCE_DIR}/${SHADER_FILE})
-    # -D<name> with no space: dxc and shadercross both accept that spelling,
-    # and shadercross accepts only that one.
-    set(SHADER_DEFINE_FLAGS)
-    foreach(define IN LISTS SHADER_DEFINE_NAMES)
-        list(APPEND SHADER_DEFINE_FLAGS "-D${define}")
-    endforeach()
-
-    if(SHADER_NAME MATCHES "\\.vert$")
-        set(SHADER_STAGE vertex)
-        set(SHADER_PROFILE vs_6_0)
-    elseif(SHADER_NAME MATCHES "\\.frag$")
-        set(SHADER_STAGE fragment)
-        set(SHADER_PROFILE ps_6_0)
-    elseif(SHADER_NAME MATCHES "\\.comp$")
-        set(SHADER_STAGE compute)
-        set(SHADER_PROFILE cs_6_0)
-    else()
-        message(FATAL_ERROR "Unsupported shader name for ${SHADER_FILE}")
-    endif()
-
-    if(WIN32)
-        set(SHADER_DEST DXIL)
-        set(SHADER_BINARY ${SHADER_BINARY_DIR}/${SHADER_NAME}.dxil)
-        set(SHADER_COMMENT_BACKEND "Direct3D 12")
-    elseif(APPLE)
-        set(SHADER_DEST MSL)
-        set(SHADER_BINARY ${SHADER_BINARY_DIR}/${SHADER_NAME}.msl)
-        set(SHADER_COMMENT_BACKEND "Metal")
-    else()
-        set(SHADER_DEST SPIRV)
-        set(SHADER_BINARY ${SHADER_BINARY_DIR}/${SHADER_NAME}.spv)
-        set(SHADER_COMMENT_BACKEND "SPIR-V")
-    endif()
-
-    if(PH_DXC_EXECUTABLE)
-        # Direct dxc invocation, mirroring shadercross's own DXC arguments.
-        set(SHADER_COMPILE_COMMAND ${PH_DXC_EXECUTABLE} -E main -T ${SHADER_PROFILE})
-        if(NOT WIN32)
-            # SPIR-V (Vulkan): HLSL register spaces map straight to descriptor sets,
-            # matching SDL GPU's expected layout (no binding shift).
-            list(APPEND SHADER_COMPILE_COMMAND
-                -spirv
-                -fspv-flatten-resource-arrays
-                -fspv-preserve-bindings
-                -fspv-preserve-interface
-            )
-        endif()
-        list(APPEND SHADER_COMPILE_COMMAND
-            -I ${SHADER_SOURCE_DIR}
-            ${SHADER_DEFINE_FLAGS}
-            -Fo ${SHADER_BINARY} ${SHADER_SOURCE})
-    else()
-        set(SHADER_COMPILE_COMMAND ${PH_SHADERCROSS_COMMAND}
-            ${SHADER_SOURCE}
-            --source HLSL
-            --dest ${SHADER_DEST}
-            --stage ${SHADER_STAGE}
-            --entrypoint main
-            --include ${SHADER_SOURCE_DIR}
-            ${SHADER_DEFINE_FLAGS}
-            --output ${SHADER_BINARY}
-        )
-    endif()
-
-    add_custom_command(
-        OUTPUT ${SHADER_BINARY}
-        COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_BINARY_DIR}
-        COMMAND ${SHADER_COMPILE_COMMAND}
-        DEPENDS ${SHADER_SOURCE} ${SHADER_INCLUDES} ${PH_SHADERCROSS_DEPENDS}
-        COMMENT "Compiling ${SHADER_COMMENT_BACKEND} shader: ${SHADER_NAME}"
-    )
-
-    list(APPEND SHADER_BINARIES ${SHADER_BINARY})
-endforeach()
-
-add_custom_target(PhEngineShaders ALL DEPENDS ${SHADER_BINARIES})
 
 # Collect all source files recursively
 file(GLOB_RECURSE ENGINE_SOURCES
@@ -447,6 +319,7 @@ set_target_properties(PhEngine PROPERTIES
 # one by one rather than taken as a directory: bin/shader keeps whatever an
 # earlier build compiled, and only this build's set should ship.
 ph_install_target(PhEngine)
+get_target_property(SHADER_BINARIES PhEngineShaders PH_SHADER_BINARIES)
 install(FILES ${SHADER_BINARIES}
     DESTINATION "${PH_INSTALL_DIR}/shader"
     COMPONENT ${PH_INSTALL_COMPONENT}

@@ -10,13 +10,14 @@
 #include <cstring>
 
 // Fragment uniform block — must match surface.frag.hlsl MaterialBlock under
-// PH_SURFACE_UNLIT (std140, 32 bytes).
+// PH_SURFACE_UNLIT (std140, 48 bytes).
 struct UnlitMaterialBlock {
   float baseColor[4];
-  int32_t flags[4]; // x=useBaseColorMap
+  int32_t flags[4];     // x=useBaseColorMap
+  float unlitParams[4]; // x=alphaCutoff
 };
-static_assert(sizeof(UnlitMaterialBlock) == 32,
-              "UnlitMaterialBlock must be 32 bytes");
+static_assert(sizeof(UnlitMaterialBlock) == 48,
+              "UnlitMaterialBlock must be 48 bytes");
 
 // What a draw reads, written by the setters on the engine's thread. ⚠️ A
 // setter that writes here calls publish(), or the change is never drawn.
@@ -75,6 +76,7 @@ void PhUnlitMaterial3dResource::bindParameters(
   mb.baseColor[2] = p->baseColor.b;
   mb.baseColor[3] = p->baseColor.a;
   mb.flags[0] = p->baseColorMap ? 1 : 0;
+  mb.unlitParams[0] = getAlphaCutoff();
 
   PhByteArray mbData(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
   cb.pushFragmentUniformData(0, mbData);

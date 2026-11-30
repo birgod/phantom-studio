@@ -167,6 +167,7 @@ void PhLitMaterial3dResource::bindParameters(
   mb.litParams[0] = p->specular;
   mb.litParams[1] = p->shininess;
   mb.litParams[2] = p->emissionLuminance;
+  mb.litParams[3] = getAlphaCutoff();
 
   mb.cameraPos[0] = ctx.cameraPosition.x();
   mb.cameraPos[1] = ctx.cameraPosition.y();

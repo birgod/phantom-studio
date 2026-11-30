@@ -3,6 +3,7 @@
 #include <os/PhFilePath.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <fstream>
 #include <functional>
@@ -452,6 +453,203 @@ void readVrm0(const Json &vrm, const Json &nodes, PhVrmModel &out) {
     readSecondary0(*secondary, nodes, out);
 }
 
+// MToon, as glTF's core material and VRM's own parameters say it.
+
+float linearOf(float srgb) {
+  return srgb <= 0.04045f ? srgb / 12.92f
+                          : std::pow((srgb + 0.055f) / 1.055f, 2.4f);
+}
+
+// A glTF colour factor, linear already: rgb or rgba.
+PhColor colorOf(const Json &object, const char *key, PhColor fallback) {
+  const Json &v = list(object, key);
+  if (v.size() < 3 || !v[0].is_number() || !v[1].is_number() ||
+      !v[2].is_number())
+    return fallback;
+  return PhColor(v[0].get<float>(), v[1].get<float>(), v[2].get<float>(),
+                 v.size() > 3 && v[3].is_number() ? v[3].get<float>() : 1.0f);
+}
+
+// A texture info's texture ({"index": n}).
+int textureOf(const Json &object, const char *key) {
+  const Json *info = member(object, key);
+  return info ? index(*info, "index") : -1;
+}
+
+void readCoreMaterial(const Json &material, PhVrmMToon &out) {
+  if (const Json *pbr = member(material, "pbrMetallicRoughness")) {
+    out.baseColor = colorOf(*pbr, "baseColorFactor", out.baseColor);
+    out.baseColorTexture = textureOf(*pbr, "baseColorTexture");
+    if (const Json *texture = member(*pbr, "baseColorTexture"))
+      if (const Json *extensions = member(*texture, "extensions"))
+        if (const Json *transform =
+                member(*extensions, "KHR_texture_transform")) {
+          const Json &offset = list(*transform, "offset");
+          const Json &scale = list(*transform, "scale");
+          if (offset.size() == 2 && offset[0].is_number())
+            out.uvOffset =
+                PhVector2f(offset[0].get<float>(), offset[1].get<float>());
+          if (scale.size() == 2 && scale[0].is_number())
+            out.uvScale =
+                PhVector2f(scale[0].get<float>(), scale[1].get<float>());
+        }
+  }
+  const std::string alpha = text(material, "alphaMode");
+  out.alpha = alpha == "MASK"    ? PhVrmMToon::Alpha::Mask
+              : alpha == "BLEND" ? PhVrmMToon::Alpha::Blend
+                                 : PhVrmMToon::Alpha::Opaque;
+  out.alphaCutoff = number(material, "alphaCutoff", 0.5f);
+  out.doubleSided = flag(material, "doubleSided");
+  out.normalTexture = textureOf(material, "normalTexture");
+  if (const Json *normal = member(material, "normalTexture"))
+    out.normalScale = number(*normal, "scale", 1.0f);
+  out.emissive = colorOf(material, "emissiveFactor", out.emissive);
+  if (const Json *extensions = member(material, "extensions"))
+    if (const Json *strength =
+            member(*extensions, "KHR_materials_emissive_strength")) {
+      const float k = number(*strength, "emissiveStrength", 1.0f);
+      out.emissive = PhColor(out.emissive.r * k, out.emissive.g * k,
+                             out.emissive.b * k, 1.0f);
+    }
+  out.emissiveTexture = textureOf(material, "emissiveTexture");
+}
+
+void readMToon1(const Json &mtoon, PhVrmMToon &out) {
+  out.transparentWithZWrite = flag(mtoon, "transparentWithZWrite");
+  out.shadeColor = colorOf(mtoon, "shadeColorFactor", out.shadeColor);
+  out.shadeMultiplyTexture = textureOf(mtoon, "shadeMultiplyTexture");
+  out.shadingShift = number(mtoon, "shadingShiftFactor", out.shadingShift);
+  out.shadingShiftTexture = textureOf(mtoon, "shadingShiftTexture");
+  if (const Json *shift = member(mtoon, "shadingShiftTexture"))
+    out.shadingShiftTextureScale = number(*shift, "scale", 1.0f);
+  out.shadingToony = number(mtoon, "shadingToonyFactor", out.shadingToony);
+  out.giEqualization =
+      number(mtoon, "giEqualizationFactor", out.giEqualization);
+  out.matcapColor = colorOf(mtoon, "matcapFactor", out.matcapColor);
+  out.matcapTexture = textureOf(mtoon, "matcapTexture");
+  out.rimColor = colorOf(mtoon, "parametricRimColorFactor", out.rimColor);
+  out.rimMultiplyTexture = textureOf(mtoon, "rimMultiplyTexture");
+  out.rimLightingMix =
+      number(mtoon, "rimLightingMixFactor", out.rimLightingMix);
+  out.rimFresnelPower =
+      number(mtoon, "parametricRimFresnelPowerFactor", out.rimFresnelPower);
+  out.rimLift = number(mtoon, "parametricRimLiftFactor", out.rimLift);
+  const std::string width = text(mtoon, "outlineWidthMode");
+  out.outlineWidthMode =
+      width == "worldCoordinates"    ? PhVrmMToon::OutlineWidth::World
+      : width == "screenCoordinates" ? PhVrmMToon::OutlineWidth::Screen
+                                     : PhVrmMToon::OutlineWidth::None;
+  out.outlineWidth = number(mtoon, "outlineWidthFactor", 0.0f);
+  out.outlineWidthMultiplyTexture =
+      textureOf(mtoon, "outlineWidthMultiplyTexture");
+  out.outlineColor = colorOf(mtoon, "outlineColorFactor", out.outlineColor);
+  out.outlineLightingMix =
+      number(mtoon, "outlineLightingMixFactor", out.outlineLightingMix);
+  out.uvAnimationMaskTexture = textureOf(mtoon, "uvAnimationMaskTexture");
+  out.uvAnimationScrollX = number(mtoon, "uvAnimationScrollXSpeedFactor", 0);
+  out.uvAnimationScrollY = number(mtoon, "uvAnimationScrollYSpeedFactor", 0);
+  out.uvAnimationRotation = number(mtoon, "uvAnimationRotationSpeedFactor", 0);
+}
+
+// 0.x's MToon, as UniVRM migrates it to 1.0.
+void readMToon0(const Json &properties, PhVrmMToon &out) {
+  const Json *floats = member(properties, "floatProperties");
+  const Json *vectors = member(properties, "vectorProperties");
+  const Json *textures = member(properties, "textureProperties");
+  const auto f = [&](const char *key, float fallback) {
+    return floats ? number(*floats, key, fallback) : fallback;
+  };
+  static const Json kNone = Json::object();
+  const auto v = [&](const char *key) -> const Json & {
+    return list(vectors ? *vectors : kNone, key);
+  };
+  const auto t = [&](const char *key) {
+    const Json *index = textures ? member(*textures, key) : nullptr;
+    return index && index->is_number_integer() ? index->get<int>() : -1;
+  };
+  // Unity's colours, display-encoded.
+  const auto c = [&](const char *key, PhColor fallback) {
+    const Json &rgba = v(key);
+    if (rgba.size() < 3 || !rgba[0].is_number())
+      return fallback;
+    return PhColor(linearOf(rgba[0].get<float>()),
+                   linearOf(rgba[1].get<float>()),
+                   linearOf(rgba[2].get<float>()), 1.0f);
+  };
+  out.shadeColor = c("_ShadeColor", out.shadeColor);
+  out.shadeMultiplyTexture = t("_ShadeTexture");
+  if (out.normalTexture < 0)
+    out.normalTexture = t("_BumpMap");
+  out.normalScale = f("_BumpScale", out.normalScale);
+  // 0.x steps smoothly from shift to shift + (1 - toony) of a lambert
+  // stretched to -1..1; 1.0 linearly from -1 + toony to 1 - toony of the
+  // lambert plus its shift. The same width, from the same start.
+  const float toony = f("_ShadeToony", 0.9f);
+  out.shadingToony = (1.0f + toony) * 0.5f;
+  out.shadingShift = -1.0f + out.shadingToony - f("_ShadeShift", 0.0f);
+  out.giEqualization = 1.0f - f("_IndirectLightIntensity", 0.1f);
+  out.matcapTexture = t("_SphereAdd");
+  out.rimColor = c("_RimColor", out.rimColor);
+  out.rimMultiplyTexture = t("_RimTexture");
+  out.rimLightingMix = f("_RimLightingMix", 0.0f);
+  out.rimFresnelPower = f("_RimFresnelPower", 1.0f);
+  out.rimLift = f("_RimLift", 0.0f);
+  // Its widths are in centimetres, or hundredths of the screen.
+  const int width = static_cast<int>(f("_OutlineWidthMode", 0));
+  out.outlineWidthMode = width == 1   ? PhVrmMToon::OutlineWidth::World
+                         : width == 2 ? PhVrmMToon::OutlineWidth::Screen
+                                      : PhVrmMToon::OutlineWidth::None;
+  out.outlineWidth = f("_OutlineWidth", 0.0f) * 0.01f;
+  out.outlineWidthMultiplyTexture = t("_OutlineWidthTexture");
+  out.outlineColor = c("_OutlineColor", out.outlineColor);
+  // A fixed colour (mode 0) does not take the light.
+  out.outlineLightingMix =
+      f("_OutlineColorMode", 0) == 1 ? f("_OutlineLightingMix", 1.0f) : 0.0f;
+  out.uvAnimationMaskTexture = t("_UvAnimMaskTexture");
+  out.uvAnimationScrollX = f("_UvAnimScrollX", 0.0f);
+  out.uvAnimationScrollY = f("_UvAnimScrollY", 0.0f);
+  out.uvAnimationRotation = f("_UvAnimRotation", 0.0f);
+  out.transparentWithZWrite = f("_BlendMode", 0) == 3;
+  // Unity's tiling: offset, then scale.
+  if (out.uvScale == PhVector2f(1.0f, 1.0f) &&
+      out.uvOffset == PhVector2f::Zero())
+    if (const Json &st = v("_MainTex"); st.size() == 4 && st[0].is_number()) {
+      out.uvOffset = PhVector2f(st[0].get<float>(), st[1].get<float>());
+      out.uvScale = PhVector2f(st[2].get<float>(), st[3].get<float>());
+    }
+}
+
+void readMaterials(const Json &root, const Json *legacy, PhVrmModel &out) {
+  const Json &materials = list(root, "materials");
+  out.materials.resize(materials.size());
+  for (size_t i = 0; i < materials.size(); ++i) {
+    const Json &material = materials[i];
+    const Json *properties = nullptr;
+    if (legacy) {
+      // 0.x names its MToon by the material's name.
+      const std::string name = text(material, "name");
+      for (const Json &candidate : list(*legacy, "materialProperties"))
+        if (text(candidate, "name") == name &&
+            text(candidate, "shader") == "VRM/MToon")
+          properties = &candidate;
+      if (!properties)
+        continue;
+    }
+    const Json *extensions = member(material, "extensions");
+    const Json *mtoon =
+        extensions ? member(*extensions, "VRMC_materials_mtoon") : nullptr;
+    if (!legacy && !mtoon)
+      continue;
+    PhVrmMToon m;
+    readCoreMaterial(material, m);
+    if (mtoon)
+      readMToon1(*mtoon, m);
+    else
+      readMToon0(*properties, m);
+    out.materials[i] = m;
+  }
+}
+
 } // namespace
 
 PhVector3f PhVrmModel::forward() const {
@@ -484,10 +682,12 @@ std::optional<PhVrmModel> phParseVrm(std::string_view json) {
     readVrm1(*vrm, nodes.size(), out);
     if (const Json *springBone = member(*extensions, "VRMC_springBone"))
       readSpringBone1(*springBone, nodes.size(), out);
+    readMaterials(root, nullptr, out);
   } else if (const Json *legacy = member(*extensions, "VRM")) {
     out.specVersion = text(*legacy, "specVersion");
     out.legacy = true;
     readVrm0(*legacy, nodes, out);
+    readMaterials(root, legacy, out);
   } else {
     return std::nullopt;
   }

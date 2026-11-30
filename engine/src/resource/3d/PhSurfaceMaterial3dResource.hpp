@@ -50,6 +50,12 @@ public:
   void setTransparent(bool v);
   bool isTransparent() const override { return getTransparent(); }
 
+  // Below this opacity a fragment is not drawn at all: a cutout (glTF's
+  // MASK), drawn in the opaque pass and writing depth, so the hair behind a
+  // face stays behind it. 0 cuts nothing.
+  float getAlphaCutoff() const;
+  void setAlphaCutoff(float cutoff);
+
   bool bind(PhGpuCommandBuffer &cb,
             const PhMaterialRenderContext &ctx) override;
   bool bindInstanced(PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx,
@@ -57,11 +63,35 @@ public:
 
   static constexpr size_t MaxInstancesPerDraw = 32;
 
+  // Bind `texture` at fragment sampler `slot`, falling back to the shared white
+  // texture when it is absent or not resident yet. Public for a material
+  // drawn with another's parameters (an outline pass binding its surface's).
+  void bindTexture(PhGpuCommandBuffer &cb, uint32_t slot,
+                   const std::shared_ptr<PhTextureResource> &texture) const;
+  // The same, for the vertex stage.
+  void
+  bindVertexTexture(PhGpuCommandBuffer &cb, uint32_t slot,
+                    const std::shared_ptr<PhTextureResource> &texture) const;
+
 protected:
-  // Fragment shader this material draws with, without path or extension:
-  // "surface_pbr" loads exe://shader/surface_pbr.frag.spv. The vertex stage is
-  // shared, so only the fragment name varies.
+  // Fragment shader this material draws with, without its stage and
+  // extension: "surface_pbr" loads exe://shader/surface_pbr.frag.spv; a name
+  // with a scheme is a path of its own ("plugin://VRM/shaders/mtoon" loads
+  // its mtoon.frag.spv).
   virtual const char *fragmentShaderName() const = 0;
+  // The vertex shader, named the same way: the engine's "surface" unless a
+  // material moves its vertices itself (an inverted-hull outline). Its
+  // instanced twin is the same name with "_instanced".
+  virtual const char *vertexShaderName() const { return "surface"; }
+  // What the vertex shader declares beyond the transform block at slot 0.
+  virtual uint32_t vertexUniformBufferCount() const { return 1; }
+  virtual uint32_t vertexSamplerCount() const { return 0; }
+  // Push the vertex parameters (slot 1 on) and bind the vertex textures.
+  virtual void bindVertexParameters(PhGpuCommandBuffer & /*cb*/,
+                                    const PhMaterialRenderContext & /*ctx*/) {}
+  // Culls the faces towards the camera instead of those away: an outline
+  // drawn as the mesh pushed out, inside out.
+  virtual bool cullsFrontFaces() const { return false; }
 
   // What this material draws with in PhShadingMode::Simple, when that is not
   // its own shader. A material already as cheap as the simple view asks for
@@ -97,11 +127,6 @@ protected:
   // environment when this material reads one.
   void bindSceneLighting(PhGpuCommandBuffer &cb,
                          const PhMaterialRenderContext &ctx);
-
-  // Bind `texture` at fragment sampler `slot`, falling back to the shared white
-  // texture when it is absent or not resident yet.
-  void bindTexture(PhGpuCommandBuffer &cb, uint32_t slot,
-                   const std::shared_ptr<PhTextureResource> &texture) const;
 
 private:
   const char *shaderNameFor(const PhMaterialRenderContext &ctx) const;

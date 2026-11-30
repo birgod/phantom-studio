@@ -2122,6 +2122,7 @@ type Resource.StructuredLightResource : WorkflowResource
   property warpRegion: Vector4f
   property window: int
 type Resource.SurfaceMaterial3dResource : Material3dResource [abstract]
+  property alphaCutoff: float
   property doubleSided: bool
   property transparent: bool
 type Resource.SystemFontResource : FontResource

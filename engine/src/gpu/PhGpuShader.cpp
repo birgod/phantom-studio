@@ -23,6 +23,7 @@ struct PhGpuShader::Impl {
   uint32_t numVertexUniformBuffers = 0;
   uint32_t numFragmentUniformBuffers = 0;
   uint32_t numFragmentSamplers = 0;
+  uint32_t numVertexSamplers = 0;
   uint32_t numVertexStorageBuffers = 0;
 };
 
@@ -146,6 +147,10 @@ void PhGpuShader::setFragmentSamplerCount(uint32_t count) {
   _impl->numFragmentSamplers = count;
 }
 
+void PhGpuShader::setVertexSamplerCount(uint32_t count) {
+  _impl->numVertexSamplers = count;
+}
+
 void PhGpuShader::setVertexStorageBufferCount(uint32_t count) {
   _impl->numVertexStorageBuffers = count;
 }
@@ -178,7 +183,7 @@ bool PhGpuShader::create() {
   vertexCreateInfo.entrypoint = _impl->vertexEntryPoint.c_str();
   vertexCreateInfo.format = shaderFormat;
   vertexCreateInfo.stage = SDL_GPU_SHADERSTAGE_VERTEX;
-  vertexCreateInfo.num_samplers = 0;
+  vertexCreateInfo.num_samplers = _impl->numVertexSamplers;
   vertexCreateInfo.num_storage_textures = 0;
   vertexCreateInfo.num_storage_buffers = _impl->numVertexStorageBuffers;
   vertexCreateInfo.num_uniform_buffers = _impl->numVertexUniformBuffers;

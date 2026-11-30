@@ -75,8 +75,9 @@ SamplerState envReflectionSmp : register(s6, space2);
 #ifdef PH_SURFACE_UNLIT
 cbuffer MaterialBlock : register(b0, space3)
 {
-    float4 baseColor; // rgb=colour, a=opacity
-    int4 flags;       // x=useBaseColorMap
+    float4 baseColor;   // rgb=colour, a=opacity
+    int4 flags;         // x=useBaseColorMap
+    float4 unlitParams; // x=alphaCutoff (0: none)
 };
 #endif
 
@@ -84,7 +85,8 @@ cbuffer MaterialBlock : register(b0, space3)
 cbuffer MaterialBlock : register(b0, space3)
 {
     float4 baseColor;     // rgb=colour, a=opacity
-    float4 litParams;     // x=specular, y=shininess, z=emissionLuminance
+    float4 litParams;     // x=specular, y=shininess, z=emissionLuminance,
+                          // w=alphaCutoff (0: none)
     float4 cameraPos;     // xyz=camera world position
     float4 emissionColor; // rgb=emission
     int4 flags;           // x=useBaseColorMap, y=useNormalMap,
@@ -107,7 +109,7 @@ cbuffer MaterialBlock : register(b0, space3)
     int4 flags2;           // x=useEmissionColorMap
     float4 uvScaleOffset;  // xy=scale, zw=offset
     float4 specularParams; // x=specularWeight, y=specularIor,
-                           // z=baseDiffuseRoughness
+                           // z=baseDiffuseRoughness, w=alphaCutoff (0: none)
     float4 specularColor;  // rgb=specular tint
     float4 coatParams;     // x=coatWeight, y=coatRoughness, z=coatIor
 };
@@ -169,6 +171,9 @@ float4 main(Input input) : SV_Target
         ? baseColorMap.Sample(baseColorSmp, uv)
         : (float4)1.0;
     float4 authored = texColor * baseColor * input.vertexColor;
+    // A cutout: what is not there is not drawn, depth included.
+    if (unlitParams.x > 0.0 && authored.a < unlitParams.x)
+        discard;
     // Unlit colours are authored in display space, but this target is linear
     // HDR. Decode with the same 2.2 the post chain re-encodes with, so an
     // unlit surface arrives on screen exactly as authored -- provided tone
@@ -183,6 +188,14 @@ float4 main(Input input) : SV_Target
     float3 albedo = pow(baseSample.rgb, (float3)2.2) * baseColor.rgb *
                     input.vertexColor.rgb;
     float alpha = baseColor.a * baseSample.a * input.vertexColor.a;
+#ifdef PH_SURFACE_PBR
+    float alphaCutoff = specularParams.w;
+#else
+    float alphaCutoff = litParams.w;
+#endif
+    // A cutout: what is not there is not drawn, depth included.
+    if (alphaCutoff > 0.0 && alpha < alphaCutoff)
+        discard;
 
     float3 N = surfaceNormal(input, uv);
     float3 V = normalize(cameraPos.xyz - input.worldPos);

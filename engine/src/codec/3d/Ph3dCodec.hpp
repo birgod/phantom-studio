@@ -69,6 +69,9 @@ struct Ph3dDecodeTexture {
   PhTextureWrap wrapV = PhTextureWrap::Repeat;
   PhTextureFilter minFilter = PhTextureFilter::Linear;
   PhTextureFilter magFilter = PhTextureFilter::Linear;
+  // The texture's index in the file, for a format layered on it that names
+  // textures so; -1 when the format has none.
+  int source = -1;
 };
 
 // A material as the file describes it, in the vocabulary the engine shades
@@ -102,6 +105,8 @@ struct Ph3dDecodeMaterial {
 
   bool doubleSided = false;
   bool transparent = false;
+  // Below this opacity nothing is drawn (a cutout); 0 cuts nothing.
+  float alphaCutoff = 0.0f;
 
   // Indices into Ph3dDecodeResult::textures, or -1 for "no map". Indices rather
   // than the pixels themselves so a texture used by several materials is

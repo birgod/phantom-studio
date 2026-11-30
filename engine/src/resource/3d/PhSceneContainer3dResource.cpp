@@ -282,10 +282,12 @@ bool PhSceneContainer3dResource::loadFromFile(const std::string &filepath) {
   }
 
   const std::lock_guard lock(_impl->refillMutex);
-  if (!applyDecodeResult(std::move(result)))
-    return false;
+  // Before the contents are made: a format's own materials read the file.
   _impl->sourcePath = filepath;
-  return true;
+  if (applyDecodeResult(std::move(result)))
+    return true;
+  _impl->sourcePath.clear();
+  return false;
 }
 
 bool PhSceneContainer3dResource::canRefillContent() const {
@@ -444,6 +446,13 @@ const std::string &PhSceneContainer3dResource::getSourcePath() const {
 
 void PhSceneContainer3dResource::finishInstance(PhNode3d & /*root*/) const {}
 
+std::shared_ptr<PhMaterial3dResource>
+PhSceneContainer3dResource::createMaterial(
+    size_t /*index*/, const Ph3dDecodeMaterial & /*decoded*/,
+    const TextureOf & /*textureOf*/) {
+  return nullptr;
+}
+
 Ph3dCodecInterface *
 PhSceneContainer3dResource::codecFor(const std::string &path) const {
   return Ph3dCodecForExtension(
@@ -570,6 +579,13 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     textures[i] = texture;
   }
 
+  const TextureOf textureOf = [&](int source) {
+    for (size_t i = 0; i < textures.size(); ++i)
+      if (textures[i] && result.textures[i].source == source)
+        return textures[i];
+    return std::shared_ptr<PhTextureResource>();
+  };
+
   auto mapAt = [&textures](int index) -> PhRef<PhTextureResource> {
     if (index < 0 || index >= static_cast<int>(textures.size()) ||
         !textures[index])
@@ -580,6 +596,13 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
   std::vector<std::string> materialIds(result.materials.size());
   for (size_t i = 0; i < result.materials.size(); ++i) {
     const auto &src = result.materials[i];
+    const std::string index = std::to_string(i);
+    materialIds[i] = "materials/" + index;
+    const std::string name = src.name.empty() ? "Material " + index : src.name;
+    if (auto own = createMaterial(i, src, textureOf)) {
+      addMaterial(materialIds[i], name, std::move(own));
+      continue;
+    }
     auto material = std::make_shared<PhPbrMaterial3dResource>();
     material->setBaseColor(src.baseColor);
     material->setBaseMetalness(src.baseMetalness);
@@ -596,16 +619,13 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     material->setGeometryOcclusion(src.geometryOcclusion);
     material->setDoubleSided(src.doubleSided);
     material->setTransparent(src.transparent);
+    material->setAlphaCutoff(src.alphaCutoff);
     material->setBaseColorMap(mapAt(src.baseColorMap));
     material->setMetalnessRoughnessMap(mapAt(src.metalnessRoughnessMap));
     material->setNormalMap(mapAt(src.normalMap));
     material->setGeometryOcclusionMap(mapAt(src.geometryOcclusionMap));
     material->setEmissionColorMap(mapAt(src.emissionColorMap));
-
-    const std::string index = std::to_string(i);
-    materialIds[i] = "materials/" + index;
-    addMaterial(materialIds[i],
-                src.name.empty() ? "Material " + index : src.name, material);
+    addMaterial(materialIds[i], name, material);
   }
 
   for (size_t i = 0; i < result.primitives.size(); ++i) {
@@ -639,6 +659,7 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
         material->setBaseColor(src.baseColor);
         material->setBaseColorMap(mapAt(src.baseColorMap));
         material->setTransparent(src.transparent);
+        material->setAlphaCutoff(src.alphaCutoff);
       }
       materialId = "materials/lines/" + index;
       addMaterial(materialId, "Lines " + index, std::move(material));

@@ -36,6 +36,9 @@ public:
   void setVertexUniformBufferCount(uint32_t count);
   void setFragmentUniformBufferCount(uint32_t count);
   void setFragmentSamplerCount(uint32_t count);
+  // Textures the vertex stage samples (t../s.. in space0, before its storage
+  // buffers), bound with PhGpuCommandBuffer::bindVertexSampler.
+  void setVertexSamplerCount(uint32_t count);
   // Read-only storage buffers the vertex stage reads (t.. in space0),
   // bound with PhGpuCommandBuffer::bindVertexStorageBuffers.
   void setVertexStorageBufferCount(uint32_t count);

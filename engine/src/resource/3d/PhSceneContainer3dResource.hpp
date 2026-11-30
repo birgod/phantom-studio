@@ -4,6 +4,7 @@
 #include "math/PhTransform.hpp"
 #include "resource/PhResourceContainer.hpp"
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -188,6 +189,15 @@ protected:
   // one its extension names. A format stored as another (a VRM is a glTF
   // binary) answers with that one.
   virtual Ph3dCodecInterface *codecFor(const std::string &path) const;
+  // The material made of the file's material `index`, for a format with its
+  // own (a VRM's MToon); null for the engine's PBR one. `textureOf` finds a
+  // texture by its index in the file (Ph3dDecodeTexture::source). The file's
+  // path is getSourcePath() by then.
+  using TextureOf =
+      std::function<std::shared_ptr<PhTextureResource>(int source)>;
+  virtual std::shared_ptr<PhMaterial3dResource>
+  createMaterial(size_t index, const Ph3dDecodeMaterial &decoded,
+                 const TextureOf &textureOf);
 
   void onEnable() override;
   void onDisable() override;

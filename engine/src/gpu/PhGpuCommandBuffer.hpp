@@ -120,6 +120,8 @@ public:
   // Texture binding
   void bindFragmentSampler(uint32_t slot, PhGpuTexture &texture,
                            PhGpuSampler &sampler);
+  void bindVertexSampler(uint32_t slot, PhGpuTexture &texture,
+                         PhGpuSampler &sampler);
 
   // Uniform data (push constants)
   void pushVertexUniformData(uint32_t slot, const PhByteArray &data);

@@ -10,6 +10,7 @@
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3dArchive.hpp>
 #include <scene/3d/components/PhHumanoidComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/3d/components/PhMorphTargetsComponent3d.hpp>
 #include <scene/3d/components/PhRetargetComponent3d.hpp>
 #include "PhVrmComponent3d.hpp"
@@ -17,6 +18,7 @@
 #include "PhVrmExpressionsComponent3d.hpp"
 #include "PhVrmFace.hpp"
 #include "PhVrmLookAtComponent3d.hpp"
+#include "PhVrmMToonMaterial3dResource.hpp"
 #include "PhVrmModel.hpp"
 #include "PhVrmSpring.hpp"
 #include "PhVrmSpringBoneComponent3d.hpp"
@@ -60,7 +62,7 @@ fs::path writeGlb(const std::string &name, const Json &json) {
 // A VRM 0.x skeleton whose nodes are listed out of the order the hierarchy
 // gives them (the upper arm before the hips), whose thumb is named as Unity
 // names it, and with an accessory named "Chest" the VRM does not call a bone.
-// It draws a triangle whose one blend shape lifts a corner, which the
+// It draws a triangle in MToon, whose one blend shape lifts a corner, which the
 // expressions "a" (all of it) and "Half" move, looks with its eyes, and has
 // hair straight out behind its head -- a chain with a branch -- that sways
 // under gravity, kept off a collider below it.
@@ -119,7 +121,13 @@ Json legacySkeleton() {
       {"meshes",
        {{{"primitives",
           {{{"attributes", {{"POSITION", 0}}},
+            {"material", 0},
             {"targets", {{{"POSITION", 1}}}}}}}}}},
+      {"materials",
+       {{{"name", "Skin"},
+         {"alphaMode", "MASK"},
+         {"alphaCutoff", 0.4},
+         {"doubleSided", true}}}},
       {"accessors", {accessor(0, {1, 1, 0}), accessor(1, {0, 1, 0})}},
       {"bufferViews",
        {{{"buffer", 0}, {"byteLength", 36}},
@@ -143,6 +151,21 @@ Json legacySkeleton() {
               {{"name", "Half"},
                {"presetName", "unknown"},
                {"binds", {{{"mesh", 0}, {"index", 0}, {"weight", 50}}}}}}}}},
+          {"materialProperties",
+           {{{"name", "Skin"},
+             {"shader", "VRM/MToon"},
+             {"floatProperties",
+              {{"_ShadeToony", 0.9},
+               {"_ShadeShift", -0.8},
+               {"_OutlineWidthMode", 1},
+               {"_OutlineWidth", 0.08},
+               {"_OutlineColorMode", 0},
+               {"_IndirectLightIntensity", 0.1}}},
+             {"vectorProperties",
+              {{"_ShadeColor", {0.5, 0.5, 0.5, 1}},
+               {"_OutlineColor", {1, 0, 0, 1}},
+               {"_MainTex", {0.1, 0.2, 2, 3}}}},
+             {"textureProperties", Json::object()}}}},
           {"secondaryAnimation",
            {{"boneGroups",
              {{{"comment", "Hair"},
@@ -767,6 +790,103 @@ TEST(PhVrmSpringBoneComponent3d, StiffHairTrailsAndComesBack) {
   EXPECT_LT((onAvatar() - rest).norm(), 1e-3f);
   EXPECT_FALSE(springs->hasLiveContent()) << "at rest: nothing to draw";
   world.unload();
+  fs::remove(path);
+}
+
+// 0.x's MToon comes as 1.0's: its step from shade to light the same width
+// from the same start, its colours linear, its outline in metres, its tiling
+// as the base colour texture's transform.
+TEST(PhVrmModel, ReadsVrm0sMToonAsVrm1s) {
+  const auto vrm = phParseVrm(legacySkeleton().dump());
+  ASSERT_TRUE(vrm);
+  ASSERT_EQ(vrm->materials.size(), 1u);
+  ASSERT_TRUE(vrm->materials[0]);
+  const PhVrmMToon &m = *vrm->materials[0];
+  EXPECT_EQ(m.alpha, PhVrmMToon::Alpha::Mask);
+  EXPECT_FLOAT_EQ(m.alphaCutoff, 0.4f);
+  EXPECT_TRUE(m.doubleSided);
+  // 0.x: smoothstep(-0.8, -0.7); 1.0: linear from -1 + 0.95 to 1 - 0.95 of
+  // the lambert plus 0.75 -- from -0.8 to -0.7 of it.
+  EXPECT_FLOAT_EQ(m.shadingToony, 0.95f);
+  EXPECT_FLOAT_EQ(m.shadingShift, 0.75f);
+  EXPECT_NEAR(m.shadeColor.r, 0.2140f, 1e-4f) << "0.5 decoded";
+  EXPECT_FLOAT_EQ(m.giEqualization, 0.9f);
+  EXPECT_EQ(m.outlineWidthMode, PhVrmMToon::OutlineWidth::World);
+  EXPECT_FLOAT_EQ(m.outlineWidth, 0.0008f) << "0.08 cm";
+  EXPECT_FLOAT_EQ(m.outlineColor.r, 1.0f);
+  EXPECT_EQ(m.outlineLightingMix, 0.0f) << "a fixed colour";
+  EXPECT_FLOAT_EQ(m.uvOffset.x(), 0.1f);
+  EXPECT_FLOAT_EQ(m.uvScale.y(), 3.0f);
+}
+
+TEST(PhVrmModel, ReadsVrm1sMToon) {
+  const Json json = Json::parse(R"({
+    "materials": [
+      {"name": "Toon", "alphaMode": "BLEND",
+       "pbrMetallicRoughness": {
+         "baseColorFactor": [0.5, 0.5, 0.5, 1],
+         "baseColorTexture": {"index": 0, "extensions": {
+           "KHR_texture_transform": {"offset": [0.25, 0], "scale": [2, 2]}}}},
+       "extensions": {"VRMC_materials_mtoon": {
+         "specVersion": "1.0",
+         "shadeColorFactor": [0.1, 0.2, 0.3],
+         "shadingToonyFactor": 0.5,
+         "matcapTexture": {"index": 2},
+         "outlineWidthMode": "screenCoordinates",
+         "outlineWidthFactor": 0.01,
+         "uvAnimationScrollXSpeedFactor": 0.5}}},
+      {"name": "Plain"}
+    ],
+    "extensions": {"VRMC_vrm": {"specVersion": "1.0"}}
+  })");
+  const auto vrm = phParseVrm(json.dump());
+  ASSERT_TRUE(vrm);
+  ASSERT_EQ(vrm->materials.size(), 2u);
+  ASSERT_TRUE(vrm->materials[0]);
+  EXPECT_FALSE(vrm->materials[1]) << "no MToon: the engine's own";
+  const PhVrmMToon &m = *vrm->materials[0];
+  EXPECT_EQ(m.alpha, PhVrmMToon::Alpha::Blend);
+  EXPECT_FLOAT_EQ(m.baseColor.r, 0.5f) << "linear already";
+  EXPECT_EQ(m.baseColorTexture, 0);
+  EXPECT_FLOAT_EQ(m.uvOffset.x(), 0.25f);
+  EXPECT_FLOAT_EQ(m.uvScale.x(), 2.0f);
+  EXPECT_FLOAT_EQ(m.shadeColor.b, 0.3f);
+  EXPECT_FLOAT_EQ(m.shadingToony, 0.5f);
+  EXPECT_EQ(m.matcapTexture, 2);
+  EXPECT_EQ(m.outlineWidthMode, PhVrmMToon::OutlineWidth::Screen);
+  EXPECT_FLOAT_EQ(m.outlineWidth, 0.01f);
+  EXPECT_FLOAT_EQ(m.uvAnimationScrollX, 0.5f);
+}
+
+// The avatar draws with MToon and, by a second material on the same mesh, its
+// outline -- a cutout, not blended.
+TEST(PhVrmContainer3dResource, DrawsWithMToonAndItsOutline) {
+  const fs::path path = writeGlb("PhantomVRMTest-mtoon.vrm", legacySkeleton());
+  PhVrmContainer3dResource container;
+  ASSERT_TRUE(container.loadFromFile(PhFilePath::toUtf8(path)));
+  auto root = build(container);
+  ASSERT_NE(root, nullptr);
+  auto *renderer =
+      root->findByPath("Root/Body")->getComponent<PhMeshRendererComponent3d>();
+  ASSERT_NE(renderer, nullptr);
+  const auto materials = renderer->getMaterials();
+  ASSERT_EQ(materials.size(), 2u);
+  auto *mtoon =
+      dynamic_cast<PhVrmMToonMaterial3dResource *>(materials[0].get());
+  auto *outline =
+      dynamic_cast<PhVrmMToonOutlineMaterial3dResource *>(materials[1].get());
+  ASSERT_NE(mtoon, nullptr);
+  ASSERT_NE(outline, nullptr);
+  EXPECT_EQ(outline->getSurface().get(), mtoon);
+  EXPECT_FLOAT_EQ(mtoon->getAlphaCutoff(), 0.4f);
+  EXPECT_FALSE(mtoon->isTransparent());
+  EXPECT_FALSE(outline->isTransparent());
+  EXPECT_TRUE(mtoon->getDoubleSided());
+  EXPECT_TRUE(mtoon->hasOutline());
+  EXPECT_FLOAT_EQ(mtoon->getParameters().shadingToony, 0.95f);
+  // Published, so a saved scene finds both again.
+  EXPECT_EQ(container.getMaterial("materials/0").get(), mtoon);
+  EXPECT_EQ(container.getMaterial("materials/0/outline").get(), outline);
   fs::remove(path);
 }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <core/PhColor.hpp>
 #include <kinematics/PhHumanoid.hpp>
 #include <math/PhVector.hpp>
 
@@ -102,6 +103,56 @@ struct PhVrmSpring {
   int center = -1;
 };
 
+// A material drawn as VRM's toon shader, MToon, in VRM 1.0's terms: lit
+// towards the base colour, shaded towards the shade colour, the step between
+// as sharp as `shadingToony`; a rim, a matcap, and an outline. Colours are
+// linear. Textures are glTF texture indices, -1 for none.
+struct PhVrmMToon {
+  enum class Alpha : uint8_t { Opaque, Mask, Blend };
+  enum class OutlineWidth : uint8_t { None, World, Screen };
+
+  PhColor baseColor{1.0f, 1.0f, 1.0f, 1.0f};
+  int baseColorTexture = -1;
+  Alpha alpha = Alpha::Opaque;
+  float alphaCutoff = 0.5f;
+  bool doubleSided = false;
+  bool transparentWithZWrite = false;
+  int normalTexture = -1;
+  float normalScale = 1.0f;
+  PhColor emissive{0.0f, 0.0f, 0.0f, 1.0f};
+  int emissiveTexture = -1;
+
+  PhColor shadeColor{0.0f, 0.0f, 0.0f, 1.0f};
+  int shadeMultiplyTexture = -1;
+  float shadingShift = 0.0f;
+  int shadingShiftTexture = -1;
+  float shadingShiftTextureScale = 1.0f;
+  float shadingToony = 0.9f;
+  float giEqualization = 0.9f;
+
+  PhColor matcapColor{1.0f, 1.0f, 1.0f, 1.0f};
+  int matcapTexture = -1;
+  PhColor rimColor{0.0f, 0.0f, 0.0f, 1.0f};
+  float rimFresnelPower = 5.0f;
+  float rimLift = 0.0f;
+  int rimMultiplyTexture = -1;
+  float rimLightingMix = 1.0f;
+
+  OutlineWidth outlineWidthMode = OutlineWidth::None;
+  float outlineWidth = 0.0f; // metres, or of the screen's height
+  int outlineWidthMultiplyTexture = -1;
+  PhColor outlineColor{0.0f, 0.0f, 0.0f, 1.0f};
+  float outlineLightingMix = 1.0f;
+
+  int uvAnimationMaskTexture = -1;
+  float uvAnimationScrollX = 0.0f; // UVs a second
+  float uvAnimationScrollY = 0.0f;
+  float uvAnimationRotation = 0.0f; // turns a second
+  // Where every texture is read: the base colour texture's transform.
+  PhVector2f uvOffset = PhVector2f::Zero();
+  PhVector2f uvScale = PhVector2f(1.0f, 1.0f);
+};
+
 // What a VRM says beyond its glTF, in VRM 1.0's terms whichever version wrote
 // it: a 0.x file is read into the same form, so nothing past the reading needs
 // to know which it was.
@@ -118,6 +169,8 @@ struct PhVrmModel {
   // In the order they move: a chain hanging from another's joint comes after
   // it.
   std::vector<PhVrmSpring> springs;
+  // By glTF material index; none for a material MToon does not draw.
+  std::vector<std::optional<PhVrmMToon>> materials;
 
   PhVrmModel() { bones.fill(-1); }
 

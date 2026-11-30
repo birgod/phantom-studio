@@ -345,6 +345,7 @@ void PhPbrMaterial3dResource::bindParameters(
   mb.specularParams[0] = p->specularWeight;
   mb.specularParams[1] = p->specularIor;
   mb.specularParams[2] = p->baseDiffuseRoughness;
+  mb.specularParams[3] = getAlphaCutoff();
 
   mb.specularColor[0] = p->specularColor.r;
   mb.specularColor[1] = p->specularColor.g;
@@ -393,6 +394,7 @@ void PhPbrMaterial3dResource::bindSimpleParameters(
   mb.litParams[1] =
       2.0f / std::max(p->specularRoughness * p->specularRoughness, 1e-3f);
   mb.litParams[2] = p->emissionLuminance;
+  mb.litParams[3] = getAlphaCutoff();
 
   mb.cameraPos[0] = ctx.cameraPosition.x();
   mb.cameraPos[1] = ctx.cameraPosition.y();
