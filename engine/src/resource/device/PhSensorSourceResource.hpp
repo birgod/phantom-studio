@@ -96,6 +96,9 @@ public:
   // Let go of the actuator called `name` (PhActuator::release): a servo goes
   // limp. False when there is none.
   bool releaseActuator(const std::string &name);
+  // What the actuator called `name` measured (PhActuator::feedback): a servo's
+  // angle, a wheel's speed. NaN when there is none or it has not measured yet.
+  float actuatorFeedback(const std::string &name) const;
 
   // ── Services ───────────────────────────────────────────────────────────
   std::vector<std::shared_ptr<PhDeviceService>> getServices() const;

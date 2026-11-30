@@ -1993,6 +1993,7 @@ type Resource.SensorRecorderResource : Resource
   property recording: bool [transient]
   property status: Diagnostic [readonly] [transient]
 type Resource.SensorSourceResource : Resource
+  method actuatorFeedback(name: string) -> float [reads]
   method commandActuator(name: string, value: float) -> bool
   method releaseActuator(name: string) -> bool
   property actuatorNames: List<string> [readonly] [transient]

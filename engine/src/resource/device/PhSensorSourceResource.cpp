@@ -9,6 +9,7 @@
 #include <cctype>
 #include <condition_variable>
 #include <format>
+#include <limits>
 #include <mutex>
 #include <thread>
 
@@ -209,6 +210,13 @@ bool PhSensorSourceResource::commandActuator(const std::string &name,
     return false;
   actuator->command(value);
   return true;
+}
+
+float PhSensorSourceResource::actuatorFeedback(const std::string &name) const {
+  const auto actuator = name.empty() ? nullptr : findActuator(name);
+  return actuator && actuator->hasFeedback()
+             ? actuator->feedback()
+             : std::numeric_limits<float>::quiet_NaN();
 }
 
 bool PhSensorSourceResource::releaseActuator(const std::string &name) {
@@ -514,6 +522,9 @@ PH_REGISTRATION {
       .params({"name", "value"})
       .method("releaseActuator", &PhSensorSourceResource::releaseActuator)
       .params({"name"})
+      .method("actuatorFeedback", &PhSensorSourceResource::actuatorFeedback)
+      .params({"name"})
+      .meta(PhMeta::ReadOnly, true)
       .readonly_property("serviceNames",
                          &PhSensorSourceResource::getServiceNames)
       .meta(PhMeta::EditorVisible, false)
