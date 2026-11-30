@@ -671,6 +671,11 @@ bool PhAssetServer::createAsset(const std::string &typeName,
   if (refuseReadOnly(assetPath, "create an asset in"))
     return false;
   const std::string canonicalType = canonicalAssetTypeName(typeName);
+  // A name no type answers to would make an asset nothing can open.
+  if (!PhTypeRegistry::getTypeByName(canonicalType)) {
+    PH_LOG_WARN("PhAssetServer: no type called '{}' to create", typeName);
+    return false;
+  }
   PhAsset asset;
   asset.id = PhAsset::generateId();
   asset.typeName = canonicalType;

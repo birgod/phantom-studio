@@ -136,6 +136,18 @@ TEST(PhAssetServerTest, EveryChangeTellsWhoListens) {
   as.changed().disconnect(id);
 }
 
+// A type name nothing answers to (a typo, two words) makes no asset: one
+// would be written that nothing can open.
+TEST(PhAssetServerTest, CreatingAnUnknownTypeIsRefused) {
+  TempProject p;
+  PhAssetServer as;
+  as.initialize();
+  const fs::path made = p.assets / "Bus.asset";
+  EXPECT_FALSE(as.createAsset("FeetechBusResource Bus", made.string(), "", ""));
+  EXPECT_FALSE(fs::exists(made));
+  EXPECT_TRUE(as.createAsset("TextResource", made.string(), "", ""));
+}
+
 // The registry can be out of sync with what the browser shows (a scan/path
 // mismatch leaves the asset unregistered). Deleting must still trash the copied
 // source read straight from the .asset on disk, not orphan it.
@@ -258,9 +270,8 @@ TEST(PhAssetServerTest, AReferenceInTheProjectsRepositoryIsRelative) {
   fs::create_directories(repo / "server" / "movies");
   fs::create_directories(repo / "phantom" / "assets");
   {
-    std::FILE *f =
-        std::fopen((repo / "server" / "movies" / "gate.xml").string().c_str(),
-                   "w");
+    std::FILE *f = std::fopen(
+        (repo / "server" / "movies" / "gate.xml").string().c_str(), "w");
     std::fputs("<mujoco/>", f);
     std::fclose(f);
   }
