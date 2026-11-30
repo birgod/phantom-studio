@@ -49,9 +49,18 @@ public:
   void setMaterialAt(uint32_t slotIndex,
                      std::shared_ptr<PhMaterial3dResource> material);
   std::shared_ptr<PhMaterial3dResource> getMaterialAt(uint32_t slotIndex) const;
+  // Draws `material` in slot `slotIndex`'s place until it is set back to
+  // null: a material changed for this renderer alone (an expression tinting
+  // a face) while the one saved, often shared, stays as it is. Never saved.
+  void setLiveMaterialAt(uint32_t slotIndex,
+                         std::shared_ptr<PhMaterial3dResource> material);
+  std::shared_ptr<PhMaterial3dResource>
+  getLiveMaterialAt(uint32_t slotIndex) const;
 
   void render3d(const PhRender3dContext &context) override;
   bool drawsInPass(PhRender3dPass pass) const override;
+  // Its transparent materials' lowest renderOrder.
+  int transparentOrder() const override;
   // A material showing a live texture (a video, a canvas's render texture)
   // changes with no change to this scene, so the scene has to keep redrawing.
   bool hasLiveContent() const override;

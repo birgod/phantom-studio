@@ -274,6 +274,7 @@ TEST(PhVrmFace, GazeAndEyesAreTheAvatars) {
 TEST(PhVrmModel, ReadsVrm1sFace) {
   const Json json = {
       {"nodes", Json::array({Json::object(), Json::object()})},
+      {"materials", Json::array({Json::object()})},
       {"extensions",
        {{"VRMC_vrm",
          {{"specVersion", "1.0"},
@@ -283,7 +284,14 @@ TEST(PhVrmModel, ReadsVrm1sFace) {
                {{"morphTargetBinds",
                  {{{"node", 1}, {"index", 3}, {"weight", 0.5}},
                   {{"node", 9}, {"index", 0}, {"weight", 1}}}},
-                {"materialColorBinds", {Json::object()}},
+                {"materialColorBinds",
+                 {{{"material", 0},
+                   {"type", "rimColor"},
+                   {"targetValue", {1, 0, 0, 1}}},
+                  {{"material", 1}, {"type", "color"}},
+                  {{"material", 0}, {"type", "hairColor"}}}},
+                {"textureTransformBinds",
+                 {{{"material", 0}, {"offset", {0.5, 0}}}}},
                 {"overrideBlink", "block"},
                 {"overrideMouth", "blend"}}}}},
             {"custom", {{"smirk", {{"isBinary", true}}}}}}},
@@ -301,7 +309,12 @@ TEST(PhVrmModel, ReadsVrm1sFace) {
   EXPECT_EQ(happy->morphs[0].node, 1);
   EXPECT_EQ(happy->morphs[0].index, 3);
   EXPECT_FLOAT_EQ(happy->morphs[0].weight, 0.5f);
-  EXPECT_EQ(happy->materialBinds, 1u);
+  ASSERT_EQ(happy->colors.size(), 1u) << "no such material, no such colour";
+  EXPECT_EQ(happy->colors[0].target, PhVrmExpression::ColorTarget::RimColor);
+  EXPECT_FLOAT_EQ(happy->colors[0].value.r, 1.0f) << "linear already";
+  ASSERT_EQ(happy->textureTransforms.size(), 1u);
+  EXPECT_FLOAT_EQ(happy->textureTransforms[0].offset.x(), 0.5f);
+  EXPECT_FLOAT_EQ(happy->textureTransforms[0].scale.y(), 1.0f);
   EXPECT_EQ(happy->overrideBlink, PhVrmOverride::Block);
   EXPECT_EQ(happy->overrideMouth, PhVrmOverride::Blend);
   EXPECT_EQ(happy->overrideLookAt, PhVrmOverride::None);
@@ -336,6 +349,20 @@ TEST(PhVrmModel, ReadsVrm0sFaceAsVrm1s) {
   EXPECT_EQ(vrm->lookAt.type, PhVrmLookAt::Type::Bone);
   EXPECT_FLOAT_EQ(vrm->lookAt.offset.y(), 0.06f);
   EXPECT_FLOAT_EQ(vrm->lookAt.horizontalInner.outputScale, 8.0f);
+
+  const auto *blush = vrm->findExpression("Blush");
+  ASSERT_NE(blush, nullptr);
+  ASSERT_EQ(blush->colors.size(), 1u) << "a material the file does not have";
+  EXPECT_EQ(blush->colors[0].material, 0);
+  EXPECT_EQ(blush->colors[0].target, PhVrmExpression::ColorTarget::Color);
+  EXPECT_NEAR(blush->colors[0].value.g, 0.2140f, 1e-4f) << "0.5 decoded";
+  EXPECT_FLOAT_EQ(blush->colors[0].value.a, 1.0f);
+  ASSERT_EQ(blush->textureTransforms.size(), 1u);
+  const auto &tiling = blush->textureTransforms[0];
+  EXPECT_FLOAT_EQ(tiling.scale.x(), 4.0f);
+  EXPECT_FLOAT_EQ(tiling.offset.x(), 0.5f);
+  EXPECT_TRUE(tiling.u);
+  EXPECT_FALSE(tiling.v) << "_S: across only";
 }
 
 // VMC's "A" is the avatar's aa; the weights set show without a device; and
@@ -351,7 +378,7 @@ TEST(PhVrmExpressionsComponent3d, ShowsTheDevicesFaceAndTheOneSet) {
   auto *morphs =
       root->findByPath("Root/Body")->getComponent<PhMorphTargetsComponent3d>();
   ASSERT_NE(morphs, nullptr);
-  EXPECT_EQ(expressions->getWeights().size(), 2u) << "every expression listed";
+  EXPECT_EQ(expressions->getWeights().size(), 3u) << "every expression listed";
   root->load();
 
   auto device = std::make_shared<FakeFace>();
@@ -376,6 +403,72 @@ TEST(PhVrmExpressionsComponent3d, ShowsTheDevicesFaceAndTheOneSet) {
   expressions->setEnabled(false);
   EXPECT_FLOAT_EQ(liftedCorner(*morphs), 1.0f);
   root->unload();
+  fs::remove(path);
+}
+
+// An expression tints a copy of the material for its avatar alone: another
+// avatar made from the same file, and the file's own material, stay as they
+// are; with the expression gone, the saved one draws again.
+TEST(PhVrmExpressionsComponent3d, TintsItsAvatarsOwnMaterial) {
+  const fs::path path = writeGlb("PhantomVRMTest-tint.vrm", legacySkeleton());
+  PhVrmContainer3dResource container;
+  ASSERT_TRUE(container.loadFromFile(PhFilePath::toUtf8(path)));
+  auto blushing = build(container);
+  auto other = build(container);
+  ASSERT_NE(blushing, nullptr);
+  ASSERT_NE(other, nullptr);
+  blushing->load();
+  other->load();
+  const auto rendererOf = [](PhNode3d &root) {
+    return root.findByPath("Root/Body")
+        ->getComponent<PhMeshRendererComponent3d>();
+  };
+  auto *renderer = rendererOf(*blushing);
+  auto *shared = dynamic_cast<PhVrmMToonMaterial3dResource *>(
+      renderer->getMaterialAt(0).get());
+  ASSERT_NE(shared, nullptr);
+  const PhColor before = shared->getParameters().baseColor;
+
+  auto *expressions = blushing->getComponent<PhVrmExpressionsComponent3d>();
+  expressions->setExpressionWeight("Blush", 0.5);
+  expressions->lateUpdateContent();
+  other->getComponent<PhVrmExpressionsComponent3d>()->lateUpdateContent();
+
+  auto *own = dynamic_cast<PhVrmMToonMaterial3dResource *>(
+      renderer->getLiveMaterialAt(0).get());
+  ASSERT_NE(own, nullptr) << expressions->getStatus().message;
+  EXPECT_NE(own, shared);
+  const auto &tinted = own->getParameters();
+  EXPECT_FLOAT_EQ(tinted.baseColor.r, before.r + (1.0f - before.r) * 0.5f);
+  EXPECT_NEAR(tinted.baseColor.g, before.g + (0.2140f - before.g) * 0.5f,
+              1e-4f);
+  const auto &base = shared->getParameters();
+  EXPECT_FLOAT_EQ(tinted.uvScale.x(),
+                  base.uvScale.x() + (4.0f - base.uvScale.x()) * 0.5f);
+  EXPECT_FLOAT_EQ(tinted.uvScale.y(), base.uvScale.y()) << "across only";
+  auto *outline = dynamic_cast<PhVrmMToonOutlineMaterial3dResource *>(
+      renderer->getLiveMaterialAt(1).get());
+  ASSERT_NE(outline, nullptr) << "the outline, of the tinted surface";
+  EXPECT_EQ(outline->getSurface().get(), own);
+  EXPECT_EQ(own->getRenderOrder(), shared->getRenderOrder());
+
+  EXPECT_EQ(shared->getParameters().baseColor.r, before.r)
+      << "the file's material, shared by every avatar made from it";
+  EXPECT_EQ(rendererOf(*other)->getLiveMaterialAt(0), nullptr);
+  EXPECT_EQ(renderer->getMaterialAt(0).get(), shared) << "nothing saved";
+
+  expressions->setExpressionWeight("Blush", 0.0);
+  expressions->lateUpdateContent();
+  EXPECT_EQ(renderer->getLiveMaterialAt(0), nullptr);
+  EXPECT_EQ(renderer->getLiveMaterialAt(1), nullptr);
+
+  expressions->setExpressionWeight("Blush", 1.0);
+  expressions->lateUpdateContent();
+  ASSERT_NE(renderer->getLiveMaterialAt(0), nullptr);
+  expressions->setEnabled(false);
+  EXPECT_EQ(renderer->getLiveMaterialAt(0), nullptr) << "let go when off";
+  blushing->unload();
+  other->unload();
   fs::remove(path);
 }
 
@@ -665,6 +758,25 @@ TEST(PhVrmModel, ReadsVrm0sMToonAsVrm1s) {
   EXPECT_EQ(m.outlineLightingMix, 0.0f) << "a fixed colour";
   EXPECT_FLOAT_EQ(m.uvOffset.x(), 0.1f);
   EXPECT_FLOAT_EQ(m.uvScale.y(), 3.0f);
+  EXPECT_FLOAT_EQ(m.uvOffset.y(), -2.2f) << "Unity's V runs up";
+  EXPECT_EQ(m.renderQueueOffset, 500);
+  EXPECT_EQ(m.shadingShiftTexture, -1) << "no grade map, no shift map";
+
+  // A grade map darkens by its rate where it is black: a shift map, down by
+  // the rate where it is black, as it was where it is white.
+  Json graded = legacySkeleton();
+  Json &skin = graded["extensions"]["VRM"]["materialProperties"][0];
+  skin["textureProperties"]["_ShadingGradeTexture"] = 0;
+  skin["floatProperties"]["_ShadingGradeRate"] = 0.6;
+  const auto gradedVrm = phParseVrm(graded.dump());
+  ASSERT_TRUE(gradedVrm);
+  const PhVrmMToon &g = *gradedVrm->materials[0];
+  EXPECT_EQ(g.shadingShiftTexture, 0);
+  EXPECT_FLOAT_EQ(g.shadingShiftTextureScale, 0.6f);
+  EXPECT_FLOAT_EQ(g.shadingShift + 0.0f * g.shadingShiftTextureScale,
+                  m.shadingShift - 0.6f);
+  EXPECT_FLOAT_EQ(g.shadingShift + 1.0f * g.shadingShiftTextureScale,
+                  m.shadingShift);
 }
 
 TEST(PhVrmModel, ReadsVrm1sMToon) {
@@ -732,6 +844,8 @@ TEST(PhVrmContainer3dResource, DrawsWithMToonAndItsOutline) {
   EXPECT_TRUE(mtoon->getDoubleSided());
   EXPECT_TRUE(mtoon->hasOutline());
   EXPECT_FLOAT_EQ(mtoon->getParameters().shadingToony, 0.95f);
+  EXPECT_EQ(mtoon->getRenderOrder(), 500);
+  EXPECT_EQ(outline->getRenderOrder(), 500) << "with what it outlines";
   // Published, so a saved scene finds both again.
   EXPECT_EQ(container.getMaterial("materials/0").get(), mtoon);
   EXPECT_EQ(container.getMaterial("materials/0/outline").get(), outline);

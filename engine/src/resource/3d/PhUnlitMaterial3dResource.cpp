@@ -98,6 +98,14 @@ void PhUnlitMaterial3dResource::updateTextures() {
     p->baseColorMap->update();
 }
 
+std::optional<PhMaterial3dResource::ShadowCutout>
+PhUnlitMaterial3dResource::alphaSource() const {
+  ShadowCutout out;
+  out.texture = getBaseColorMap().shared();
+  out.alpha = getBaseColor().a;
+  return out;
+}
+
 PH_REGISTRATION {
   PhType<PhUnlitMaterial3dResource>("UnlitMaterial3dResource")
       .module("Resource")

@@ -1486,6 +1486,7 @@ type Resource.Material3dResource : Resource [abstract]
   property cullMode: CullMode
   property depthTest: bool
   property depthWrite: bool
+  property renderOrder: int
   property transparent: bool [readonly]
 type Resource.MattingResource : ProcessorResource
   constructor()

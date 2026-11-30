@@ -59,6 +59,7 @@ public:
   void updateTextures() override;
 
 protected:
+  std::optional<ShadowCutout> alphaSource() const override;
   const char *fragmentShaderName() const override { return "surface_lit"; }
   // Three material maps, then the shadow atlas last.
   // 3 material maps, the shadow atlas and the cookie atlas.

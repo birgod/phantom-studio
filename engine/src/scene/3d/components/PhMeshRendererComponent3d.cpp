@@ -15,6 +15,7 @@
 #include "resource/3d/PhMaterial3dResource.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhSurfaceMaterial3dResource.hpp"
+#include "resource/texture/PhTextureResource.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
@@ -22,6 +23,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <vector>
@@ -84,8 +86,9 @@ struct ProjectorPipelineCache {
   // meets what is already on the surface is blend state, which belongs to the
   // pipeline. And one per sample count of the pass it draws in.
   std::shared_ptr<PhGpuPipeline> pipeline[SAMPLE_COUNT_COUNT][BLEND_MODE_COUNT];
-  std::unique_ptr<PhGpuShader> depthShader;
-  std::shared_ptr<PhGpuPipeline> depthPipeline;
+  // Solid, and cut out by a texture's alpha.
+  std::unique_ptr<PhGpuShader> depthShader[2];
+  std::shared_ptr<PhGpuPipeline> depthPipeline[2];
   // The server whose teardown this cache is hooked into. Null once that server
   // has torn down, so a later one re-registers.
   PhGpuServer *teardownServer = nullptr;
@@ -110,8 +113,10 @@ void ensureTeardownRegistered(PhGpuServer &server) {
       for (auto &pipeline : perCount)
         pipeline.reset();
     cache.shader.reset();
-    cache.depthPipeline.reset();
-    cache.depthShader.reset();
+    for (auto &pipeline : cache.depthPipeline)
+      pipeline.reset();
+    for (auto &shader : cache.depthShader)
+      shader.reset();
     cache.teardownServer = nullptr;
   });
 }
@@ -215,9 +220,9 @@ bool ensureProjectorPipeline(PhGpuSampleCount sampleCount) {
   return true;
 }
 
-bool ensureProjectorDepthPipeline() {
+bool ensureProjectorDepthPipeline(bool cutout) {
   auto &cache = projectorPipelineCache();
-  if (cache.depthPipeline && cache.depthPipeline->isValid())
+  if (cache.depthPipeline[cutout] && cache.depthPipeline[cutout]->isValid())
     return true;
 
   auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
@@ -227,15 +232,17 @@ bool ensureProjectorDepthPipeline() {
   ensureTeardownRegistered(*gs);
 
   auto shader = device->newShader();
-  if (!shader->loadVertexBytecodeFromFile(
-          "exe://shader/projector_depth.vert.spv") ||
-      !shader->loadFragmentBytecodeFromFile(
-          "exe://shader/projector_depth.frag.spv"))
+  const std::string name =
+      cutout ? "projector_depth_cutout" : "projector_depth";
+  if (!shader->loadVertexBytecodeFromFile("exe://shader/" + name +
+                                          ".vert.spv") ||
+      !shader->loadFragmentBytecodeFromFile("exe://shader/" + name +
+                                            ".frag.spv"))
     return false;
 
   shader->setVertexUniformBufferCount(1);
-  shader->setFragmentSamplerCount(0);
-  shader->setFragmentUniformBufferCount(0);
+  shader->setFragmentSamplerCount(cutout ? 1 : 0);
+  shader->setFragmentUniformBufferCount(cutout ? 1 : 0);
   if (!shader->create() || !shader->isValid())
     return false;
 
@@ -263,13 +270,21 @@ bool ensureProjectorDepthPipeline() {
   position.format = PhGpuVertexFormat::Float3;
   position.offset = offsetof(PhMesh3dResource::Vertex, position);
   desc.vertexAttributes.push_back(position);
+  if (cutout) {
+    PhGpuVertexAttribute uv;
+    uv.location = 1;
+    uv.binding = 0;
+    uv.format = PhGpuVertexFormat::Float2;
+    uv.offset = offsetof(PhMesh3dResource::Vertex, texCoord);
+    desc.vertexAttributes.push_back(uv);
+  }
 
   pipeline->setDescriptor(desc);
   if (!pipeline->create())
     return false;
 
-  cache.depthShader = std::move(shader);
-  cache.depthPipeline = std::move(pipeline);
+  cache.depthShader[cutout] = std::move(shader);
+  cache.depthPipeline[cutout] = std::move(pipeline);
   return true;
 }
 
@@ -357,6 +372,14 @@ void bindProjectorBatch(PhGpuCommandBuffer &commandBuffer,
 
 struct PhMeshRendererComponent3d::Impl {
   std::vector<std::shared_ptr<PhMaterial3dResource>> materials;
+  // By slot; null where the saved one draws.
+  std::vector<std::shared_ptr<PhMaterial3dResource>> live;
+
+  PhMaterial3dResource *drawnAt(size_t slot) const {
+    if (slot < live.size() && live[slot])
+      return live[slot].get();
+    return slot < materials.size() ? materials[slot].get() : nullptr;
+  }
 
   bool castShadows = true;
   bool receiveShadows = true;
@@ -413,8 +436,8 @@ bool PhMeshRenderBatch3d::add(PhMeshRendererComponent3d &renderer,
     return false;
 
   auto *mesh = renderer._impl->resolveMesh(renderer);
-  auto *material = dynamic_cast<PhSurfaceMaterial3dResource *>(
-      renderer._impl->materials.front().get());
+  auto *material =
+      dynamic_cast<PhSurfaceMaterial3dResource *>(renderer._impl->drawnAt(0));
   if (!mesh || !material || material->isTransparent())
     return false;
   const PhMesh3dResource::View view = mesh->view();
@@ -532,6 +555,23 @@ PhMeshRendererComponent3d::getMaterialAt(uint32_t slotIndex) const {
   return _impl->materials[slotIndex];
 }
 
+void PhMeshRendererComponent3d::setLiveMaterialAt(
+    uint32_t slotIndex, std::shared_ptr<PhMaterial3dResource> material) {
+  if (slotIndex >= _impl->live.size()) {
+    if (!material)
+      return;
+    _impl->live.resize(slotIndex + 1);
+  }
+  _impl->live[slotIndex] = std::move(material);
+  while (!_impl->live.empty() && !_impl->live.back())
+    _impl->live.pop_back();
+}
+
+std::shared_ptr<PhMaterial3dResource>
+PhMeshRendererComponent3d::getLiveMaterialAt(uint32_t slotIndex) const {
+  return slotIndex < _impl->live.size() ? _impl->live[slotIndex] : nullptr;
+}
+
 void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   if (context.meshBatch && context.meshBatch->add(*this, context))
     return;
@@ -577,37 +617,38 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
     return mat && mat->isTransparent() == wantTransparent;
   };
 
+  // What this pass draws: each slot over the whole mesh when it has no
+  // submeshes (Unity-style layers, e.g. base + outline), else each submesh
+  // with its slot's material.
+  struct Draw {
+    PhMaterial3dResource *material = nullptr;
+    uint32_t indexCount = 0;
+    uint32_t firstIndex = 0;
+    int32_t vertexOffset = 0;
+  };
+  std::vector<Draw> draws;
   const auto &subMeshes = geometry.getSubMeshes();
   if (subMeshes.empty()) {
-    // One submesh-less mesh: each material slot is a render layer drawn over
-    // the whole mesh (Unity-style). With a single material this is one draw;
-    // extra slots add overlay passes (e.g. base + outline) in slot order.
-    for (auto &slot : _impl->materials) {
-      auto *mat = slot.get();
-      if (!matchesPass(mat))
-        continue;
-      // Skip the draw when the pipeline is not ready, else SDL_GPU asserts on
-      // an indexed draw with no pipeline bound.
-      if (!mat->bind(commandBuffer, ctx)) {
-        continue;
-      }
-      commandBuffer.drawIndexed(geometry.getIndexCount(), 1, 0, 0, 0);
-    }
+    for (size_t slot = 0; slot < _impl->materials.size(); ++slot)
+      if (auto *mat = _impl->drawnAt(slot); matchesPass(mat))
+        draws.push_back({mat, geometry.getIndexCount(), 0, 0});
   } else {
-    for (const auto &sub : subMeshes) {
-      uint32_t slotIdx = sub.materialSlotIndex;
-      auto *mat = (slotIdx < _impl->materials.size())
-                      ? _impl->materials[slotIdx].get()
-                      : nullptr;
-      if (!matchesPass(mat)) {
-        continue;
-      }
-      if (!mat->bind(commandBuffer, ctx)) {
-        continue;
-      }
-      commandBuffer.drawIndexed(sub.indexCount, 1, sub.firstIndex,
-                                sub.vertexOffset, 0);
-    }
+    for (const auto &sub : subMeshes)
+      if (auto *mat = _impl->drawnAt(sub.materialSlotIndex); matchesPass(mat))
+        draws.push_back(
+            {mat, sub.indexCount, sub.firstIndex, sub.vertexOffset});
+  }
+  if (wantTransparent)
+    std::ranges::stable_sort(draws, {}, [](const Draw &draw) {
+      return draw.material->getRenderOrder();
+    });
+  for (const Draw &draw : draws) {
+    // Skip the draw when the pipeline is not ready, else SDL_GPU asserts on
+    // an indexed draw with no pipeline bound.
+    if (!draw.material->bind(commandBuffer, ctx))
+      continue;
+    commandBuffer.drawIndexed(draw.indexCount, 1, draw.firstIndex,
+                              draw.vertexOffset, 0);
   }
 
   // Projector overlays composite onto the opaque surfaces only; a translucent
@@ -656,15 +697,15 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
 }
 
 bool PhMeshRendererComponent3d::hasLiveContent() const {
-  for (const auto &slot : _impl->materials)
-    if (auto *mat = slot.get(); mat && mat->hasLiveTexture())
+  for (size_t slot = 0; slot < _impl->materials.size(); ++slot)
+    if (auto *mat = _impl->drawnAt(slot); mat && mat->hasLiveTexture())
       return true;
   return false;
 }
 
 void PhMeshRendererComponent3d::onUpdateContent() {
-  for (const auto &slot : _impl->materials)
-    if (auto *mat = slot.get())
+  for (size_t slot = 0; slot < _impl->materials.size(); ++slot)
+    if (auto *mat = _impl->drawnAt(slot))
       mat->updateTextures();
 }
 
@@ -676,8 +717,8 @@ bool PhMeshRendererComponent3d::drawsInPass(PhRender3dPass pass) const {
 
   bool anyOpaque = false;
   bool anyTransparent = false;
-  for (const auto &slot : _impl->materials)
-    if (auto *mat = slot.get()) {
+  for (size_t slot = 0; slot < _impl->materials.size(); ++slot)
+    if (auto *mat = _impl->drawnAt(slot)) {
       if (mat->isTransparent())
         anyTransparent = true;
       else
@@ -688,6 +729,15 @@ bool PhMeshRendererComponent3d::drawsInPass(PhRender3dPass pass) const {
   // Opaque pass draws every opaque material; a renderer with no material at all
   // keeps its default (harmless) opaque traversal.
   return anyOpaque || !anyTransparent;
+}
+
+int PhMeshRendererComponent3d::transparentOrder() const {
+  std::optional<int> lowest;
+  for (size_t slot = 0; slot < _impl->materials.size(); ++slot)
+    if (auto *mat = _impl->drawnAt(slot); mat && mat->isTransparent())
+      lowest = std::min(lowest.value_or(mat->getRenderOrder()),
+                        mat->getRenderOrder());
+  return lowest.value_or(0);
 }
 
 uint64_t PhMeshRendererComponent3d::depthSignature() const {
@@ -706,6 +756,19 @@ uint64_t PhMeshRendererComponent3d::depthSignature() const {
   const PhMatrix4f model =
       getNode() ? getNode()->getWorldMatrix() : PhMatrix4f::Identity();
   PhHash::combineFloats(signature, model.data(), 16);
+  // And what cuts it out: a texture that comes up, a cutoff that moves.
+  for (size_t slot = 0; slot < _impl->materials.size(); ++slot)
+    if (auto *material = _impl->drawnAt(slot))
+      if (const auto cutout = material->shadowCutout()) {
+        PhHash::combine(signature,
+                        reinterpret_cast<uintptr_t>(cutout->texture.get()));
+        PhHash::combine(signature,
+                        cutout->texture && cutout->texture->isGpuReady());
+        const float values[6] = {cutout->cutoff,     cutout->alpha,
+                                 cutout->scale.x(),  cutout->scale.y(),
+                                 cutout->offset.x(), cutout->offset.y()};
+        PhHash::combineFloats(signature, values, 6);
+      }
   return signature;
 }
 
@@ -717,7 +780,7 @@ void PhMeshRendererComponent3d::renderDepth3d(
   // Lines occlude nothing: a depth map is surfaces seen from the light.
   if (!mesh ||
       mesh->view().mesh().getTopology() != PhMesh3d::Topology::Triangles ||
-      !ensureProjectorDepthPipeline()) {
+      !ensureProjectorDepthPipeline(false)) {
     return;
   }
 
@@ -738,18 +801,53 @@ void PhMeshRendererComponent3d::renderDepth3d(
 
   auto &cache = projectorPipelineCache();
   auto &commandBuffer = context.commandBuffer;
-  commandBuffer.bindGraphicsPipeline(*cache.depthPipeline);
-  commandBuffer.pushVertexUniformData(0, tbData);
   commandBuffer.bindVertexBuffer(0, *vb, 0);
   commandBuffer.bindIndexBuffer(*ib, 0, false);
+  int bound = -1;
+  const auto draw = [&](size_t slot, uint32_t indexCount, uint32_t firstIndex,
+                        int32_t vertexOffset) {
+    // Cut out by the slot's material where it says so and its texture is up;
+    // else solid, as before it is.
+    const auto *material = _impl->drawnAt(slot);
+    const auto cutout = material ? material->shadowCutout() : std::nullopt;
+    const bool cut = cutout && cutout->texture &&
+                     cutout->texture->isGpuReady() &&
+                     ensureProjectorDepthPipeline(true);
+    if (bound != static_cast<int>(cut)) {
+      commandBuffer.bindGraphicsPipeline(*cache.depthPipeline[cut]);
+      commandBuffer.pushVertexUniformData(0, tbData);
+      bound = cut;
+    }
+    if (cut) {
+      auto *texture = cutout->texture->getGpuTexture();
+      auto *sampler = cutout->texture->getGpuSampler();
+      if (!texture || !sampler)
+        return;
+      commandBuffer.bindFragmentSampler(0, *texture, *sampler);
+      const float block[8] = {cutout->scale.x(),
+                              cutout->scale.y(),
+                              cutout->offset.x(),
+                              cutout->offset.y(),
+                              cutout->cutoff,
+                              cutout->alpha,
+                              0.0f,
+                              0.0f};
+      commandBuffer.pushFragmentUniformData(
+          0,
+          PhByteArray(reinterpret_cast<const uint8_t *>(block), sizeof(block)));
+    }
+    commandBuffer.drawIndexed(indexCount, 1, firstIndex, vertexOffset, 0);
+  };
 
   const auto &subMeshes = geometry.getSubMeshes();
   if (subMeshes.empty()) {
-    commandBuffer.drawIndexed(geometry.getIndexCount(), 1, 0, 0, 0);
+    // Every slot draws the whole mesh: a hole only where all of them have one
+    // would need them together, so the first slot's material says.
+    draw(0, geometry.getIndexCount(), 0, 0);
   } else {
     for (const auto &sub : subMeshes)
-      commandBuffer.drawIndexed(sub.indexCount, 1, sub.firstIndex,
-                                sub.vertexOffset, 0);
+      draw(sub.materialSlotIndex, sub.indexCount, sub.firstIndex,
+           sub.vertexOffset);
   }
 }
 

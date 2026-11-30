@@ -6,15 +6,18 @@
 #include <resource/device/PhSensorSourceResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/3d/components/PhMorphTargetsComponent3d.hpp>
 #include "PhVrmComponent3d.hpp"
 #include "PhVrmContainer3dResource.hpp"
 #include "PhVrmFace.hpp"
 #include "PhVrmLookAtComponent3d.hpp"
+#include "PhVrmMToonMaterial3dResource.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <format>
+#include <functional>
 #include <unordered_map>
 #include <vector>
 
@@ -48,6 +51,56 @@ std::vector<PhNode3d *> drawnAt(PhNode3d &node) {
   return out;
 }
 
+// A renderer's slot, drawing a material an expression changes.
+struct Slot {
+  PhRef<PhNode3d> node;
+  uint32_t slot = 0;
+  bool outline = false;
+};
+
+// A material expressions change. The container's is shared by every avatar
+// made from it, so the changes go on a copy of this avatar's own, drawn in
+// its place only while one shows.
+struct Tinted {
+  int material = -1; // glTF's index
+  std::shared_ptr<PhVrmMToonMaterial3dResource> shared;
+  std::shared_ptr<PhMaterial3dResource> sharedOutline;
+  std::shared_ptr<PhVrmMToonMaterial3dResource> own;
+  std::shared_ptr<PhVrmMToonOutlineMaterial3dResource> ownOutline;
+  std::vector<Slot> slots;
+  bool shows = false;
+};
+
+void eachRenderer(
+    PhNode3d &node,
+    const std::function<void(PhNode3d &, PhMeshRendererComponent3d &)> &visit) {
+  for (auto *renderer : node.getComponents<PhMeshRendererComponent3d>())
+    visit(node, *renderer);
+  for (auto *child : node.getChildren())
+    eachRenderer(*child, visit);
+}
+
+using Parameters = PhVrmMToonMaterial3dResource::Parameters;
+
+PhColor Parameters::*colorOf(PhVrmExpression::ColorTarget target) {
+  using Target = PhVrmExpression::ColorTarget;
+  switch (target) {
+  case Target::Color:
+    return &Parameters::baseColor;
+  case Target::EmissionColor:
+    return &Parameters::emissionColor;
+  case Target::ShadeColor:
+    return &Parameters::shadeColor;
+  case Target::MatcapColor:
+    return &Parameters::matcapColor;
+  case Target::RimColor:
+    return &Parameters::rimColor;
+  case Target::OutlineColor:
+    break;
+  }
+  return &Parameters::outlineColor;
+}
+
 std::string targetName(PhNode3d &node, int index) {
   auto *mesh = node.getComponent<PhMeshComponent3d>();
   auto *resource = mesh ? mesh->getMesh().get() : nullptr;
@@ -72,25 +125,145 @@ struct PhVrmExpressionsComponent3d::Impl {
   std::shared_ptr<const PhVrmModel> foundFor;
   std::vector<std::vector<Bind>> binds; // per expression
   std::vector<PhRef<PhNode3d>> driven;  // whose live weights are laid here
+  std::vector<Tinted> tinted;
+  // Binds on materials MToon does not draw, which are not shown.
+  size_t untinted = 0;
   std::vector<float> shown;
   PhStatus status;
+
+  static void draw(Tinted &material, bool own) {
+    for (const Slot &slot : material.slots)
+      if (auto *node = slot.node.get())
+        for (auto *renderer : node->getComponents<PhMeshRendererComponent3d>())
+          if (renderer->getMaterialAt(slot.slot) ==
+              (slot.outline ? material.sharedOutline : material.shared))
+            renderer->setLiveMaterialAt(
+                slot.slot,
+                !own ? nullptr
+                : slot.outline
+                    ? std::shared_ptr<PhMaterial3dResource>(material.ownOutline)
+                    : material.own);
+    material.shows = own;
+  }
 
   void letGo() {
     for (auto &node : driven)
       if (auto *n = node.get())
         if (auto *morphs = n->getComponent<PhMorphTargetsComponent3d>())
           morphs->setLiveWeights({});
+    for (Tinted &material : tinted)
+      draw(material, false);
     driven.clear();
+    tinted.clear();
+    untinted = 0;
     binds.clear();
     foundFor.reset();
     shown.clear();
   }
 
   bool stillThere() const {
-    return std::ranges::all_of(
-        driven, [](const PhRef<PhNode3d> &node) { return node.isValid(); });
+    const auto there = [](const PhRef<PhNode3d> &node) {
+      return node.isValid();
+    };
+    return std::ranges::all_of(driven, there) &&
+           std::ranges::all_of(tinted, [&](const Tinted &material) {
+             return std::ranges::all_of(material.slots, [&](const Slot &slot) {
+               return there(slot.node);
+             });
+           });
   }
 
+  void findMaterials(PhNode3d &root, const PhVrmContainer3dResource &container,
+                     const PhVrmModel &vrm) {
+    const auto tint = [&](int index) {
+      if (std::ranges::any_of(tinted, [&](const Tinted &material) {
+            return material.material == index;
+          }))
+        return;
+      const std::string id = "materials/" + std::to_string(index);
+      auto shared = std::dynamic_pointer_cast<PhVrmMToonMaterial3dResource>(
+          container.getMaterial(id));
+      if (!shared) {
+        ++untinted;
+        return;
+      }
+      Tinted material;
+      material.material = index;
+      material.shared = shared;
+      material.sharedOutline = container.getMaterial(id + "/outline");
+      eachRenderer(
+          root, [&](PhNode3d &node, PhMeshRendererComponent3d &renderer) {
+            const auto materials = renderer.getMaterials();
+            for (uint32_t slot = 0; slot < materials.size(); ++slot) {
+              const auto &at = materials[slot];
+              if (at && (at == material.shared || at == material.sharedOutline))
+                material.slots.push_back({PhRef<PhNode3d>(&node), slot,
+                                          at == material.sharedOutline});
+            }
+          });
+      tinted.push_back(std::move(material));
+    };
+    for (const auto &expression : vrm.expressions) {
+      for (const auto &bind : expression.colors)
+        tint(bind.material);
+      for (const auto &bind : expression.textureTransforms)
+        tint(bind.material);
+    }
+  }
+
+  // Each changed material as the expressions showing say: each moves it
+  // from the container's (as it is now, edited perhaps) towards its target,
+  // as far as it shows, and the moves add up.
+  void tint(const PhVrmModel &vrm) {
+    for (Tinted &material : tinted) {
+      const Parameters &base = material.shared->getParameters();
+      Parameters p = base;
+      bool any = false;
+      for (size_t e = 0; e < vrm.expressions.size() && e < shown.size(); ++e) {
+        const float w = shown[e];
+        if (w <= 0.0f)
+          continue;
+        for (const auto &bind : vrm.expressions[e].colors) {
+          if (bind.material != material.material)
+            continue;
+          const auto member = colorOf(bind.target);
+          const PhColor &from = base.*member;
+          PhColor &to = p.*member;
+          to = PhColor(to.r + (bind.value.r - from.r) * w,
+                       to.g + (bind.value.g - from.g) * w,
+                       to.b + (bind.value.b - from.b) * w,
+                       to.a + (bind.value.a - from.a) * w);
+          any = true;
+        }
+        for (const auto &bind : vrm.expressions[e].textureTransforms) {
+          if (bind.material != material.material)
+            continue;
+          const PhVector2f scale = (bind.scale - base.uvScale) * w;
+          const PhVector2f offset = (bind.offset - base.uvOffset) * w;
+          p.uvScale = p.uvScale + PhVector2f(bind.u ? scale.x() : 0.0f,
+                                             bind.v ? scale.y() : 0.0f);
+          p.uvOffset = p.uvOffset + PhVector2f(bind.u ? offset.x() : 0.0f,
+                                               bind.v ? offset.y() : 0.0f);
+          any = true;
+        }
+      }
+      if (!any) {
+        if (material.shows)
+          draw(material, false);
+        continue;
+      }
+      if (!material.own) {
+        material.own = material.shared->copy();
+        material.ownOutline =
+            std::make_shared<PhVrmMToonOutlineMaterial3dResource>();
+        material.ownOutline->setSurface(
+            PhRef<PhVrmMToonMaterial3dResource>(material.own));
+      }
+      material.own->edit([&](Parameters &own) { own = p; }, nullptr);
+      if (!material.shows)
+        draw(material, true);
+    }
+  }
   void find(PhNode3d &root, const PhVrmContainer3dResource &container,
             const std::shared_ptr<const PhVrmModel> &vrm) {
     letGo();
@@ -114,6 +287,7 @@ struct PhVrmExpressionsComponent3d::Impl {
             driven.emplace_back(drawn);
         }
       }
+    findMaterials(root, container, *vrm);
   }
 };
 
@@ -326,16 +500,15 @@ void PhVrmExpressionsComponent3d::show() {
   for (auto &[node, weights] : live)
     if (auto *morphs = node->getComponent<PhMorphTargetsComponent3d>())
       morphs->setLiveWeights(std::move(weights));
+  impl.tint(*vrm);
 
-  size_t unshown = 0;
-  for (const auto &expression : expressions)
-    unshown += expression.materialBinds;
   const std::string message =
       std::format("{} expressions, {}.", expressions.size(), from);
-  if (unshown > 0)
+  if (impl.untinted > 0)
     impl.status.warning(
-        message +
-        std::format(" {} material binds are not shown yet.", unshown));
+        message + std::format(" {} materials an expression changes are not "
+                              "MToon, and are left as they are.",
+                              impl.untinted));
   else
     impl.status.ok(message);
 }

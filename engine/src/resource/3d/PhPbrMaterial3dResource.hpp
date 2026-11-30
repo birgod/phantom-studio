@@ -106,6 +106,7 @@ public:
   void updateTextures() override;
 
 protected:
+  std::optional<ShadowCutout> alphaSource() const override;
   const char *fragmentShaderName() const override { return "surface_pbr"; }
   // Five material maps, the environment's irradiance and reflection, then the
   // shadow atlas last.

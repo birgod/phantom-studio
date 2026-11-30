@@ -1069,7 +1069,10 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
   return true;
 }
 
-void PhScene3d::renderNode(PhNode3d *node, const PhRender3dContext &context) {
+namespace {
+
+void collectDrawn(PhNode3d *node, const PhRender3dContext &context,
+                  std::vector<PhComponent3d *> &out) {
   if (!node || !node->isActiveInHierarchy())
     return;
   const bool editor = context.mode == PhRender3dMode::Editor;
@@ -1080,10 +1083,23 @@ void PhScene3d::renderNode(PhNode3d *node, const PhRender3dContext &context) {
     if (c && c->isEnabled() &&
         (editor || !c->hasFlag(PhComponentFlag::EditorOnly)) &&
         c->drawsInPass(context.pass))
-      c->render3d(context);
+      out.push_back(c);
 
   for (size_t i = 0; i < node->getChildCount(); ++i)
-    renderNode(node->getChild(i), context);
+    collectDrawn(node->getChild(i), context, out);
+}
+
+} // namespace
+
+void PhScene3d::renderNode(PhNode3d *node, const PhRender3dContext &context) {
+  std::vector<PhComponent3d *> drawn;
+  collectDrawn(node, context, drawn);
+  if (context.pass == PhRender3dPass::Transparent)
+    std::ranges::stable_sort(drawn, {}, [](const PhComponent3d *c) {
+      return c->transparentOrder();
+    });
+  for (auto *c : drawn)
+    c->render3d(context);
 }
 
 namespace {

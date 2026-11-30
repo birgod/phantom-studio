@@ -48,8 +48,32 @@ struct PhVrmExpression {
   PhVrmOverride overrideBlink = PhVrmOverride::None;
   PhVrmOverride overrideLookAt = PhVrmOverride::None;
   PhVrmOverride overrideMouth = PhVrmOverride::None;
-  // Material colour and texture transform binds, which nothing applies yet.
-  size_t materialBinds = 0;
+  // A colour of a material it changes: of the glTF material at `material`,
+  // towards `value` (linear) when the expression is at 1.
+  enum class ColorTarget : uint8_t {
+    Color,
+    EmissionColor,
+    ShadeColor,
+    MatcapColor,
+    RimColor,
+    OutlineColor
+  };
+  struct ColorBind {
+    int material = -1;
+    ColorTarget target = ColorTarget::Color;
+    PhColor value;
+  };
+  std::vector<ColorBind> colors;
+  // Where a material reads its textures, towards this scale and offset (glTF's
+  // UVs) when the expression is at 1. VRM 0.x may move one axis alone.
+  struct TextureTransformBind {
+    int material = -1;
+    PhVector2f scale = PhVector2f(1.0f, 1.0f);
+    PhVector2f offset = PhVector2f::Zero();
+    bool u = true;
+    bool v = true;
+  };
+  std::vector<TextureTransformBind> textureTransforms;
 };
 
 // How far the eyes, or the look expressions, follow a gaze: up to `inputMax`
@@ -117,6 +141,9 @@ struct PhVrmMToon {
   float alphaCutoff = 0.5f;
   bool doubleSided = false;
   bool transparentWithZWrite = false;
+  // Where a blended one draws among the others (1.0's renderQueueOffsetNumber,
+  // 0.x's render queue past Unity's transparent one): lower first.
+  int renderQueueOffset = 0;
   int normalTexture = -1;
   float normalScale = 1.0f;
   PhColor emissive{0.0f, 0.0f, 0.0f, 1.0f};

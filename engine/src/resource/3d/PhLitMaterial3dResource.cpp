@@ -211,6 +211,14 @@ void PhLitMaterial3dResource::updateTextures() {
       (*map)->update();
 }
 
+std::optional<PhMaterial3dResource::ShadowCutout>
+PhLitMaterial3dResource::alphaSource() const {
+  ShadowCutout out;
+  out.texture = getBaseColorMap().shared();
+  out.alpha = getBaseColor().a;
+  return out;
+}
+
 PH_REGISTRATION {
   PhType<PhLitMaterial3dResource>("LitMaterial3dResource")
       .module("Resource")

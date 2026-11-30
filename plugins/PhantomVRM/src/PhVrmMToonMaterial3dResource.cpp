@@ -84,6 +84,8 @@ PhVrmMToonMaterial3dResource::fromVrm(
   material->setTransparent(m.alpha == PhVrmMToon::Alpha::Blend);
   material->setAlphaCutoff(m.alpha == PhVrmMToon::Alpha::Mask ? m.alphaCutoff
                                                               : 0.0f);
+  material->setRenderOrder(m.renderQueueOffset);
+  material->setTransparentWithZWrite(m.transparentWithZWrite);
   material->edit(
       [&](Parameters &p) {
         p.baseColor = m.baseColor;
@@ -125,6 +127,37 @@ PhVrmMToonMaterial3dResource::fromVrm(
       },
       nullptr);
   return material;
+}
+
+std::shared_ptr<PhVrmMToonMaterial3dResource>
+PhVrmMToonMaterial3dResource::copy() const {
+  auto out = std::make_shared<PhVrmMToonMaterial3dResource>();
+  out->setName(getName());
+  out->setDoubleSided(getDoubleSided());
+  out->setTransparent(getTransparent());
+  out->setAlphaCutoff(getAlphaCutoff());
+  out->setRenderOrder(getRenderOrder());
+  out->setTransparentWithZWrite(_transparentWithZWrite);
+  out->edit([&](Parameters &p) { p = _parameters; }, nullptr);
+  return out;
+}
+
+std::optional<PhMaterial3dResource::ShadowCutout>
+PhVrmMToonMaterial3dResource::alphaSource() const {
+  const auto p = _drawn.get();
+  ShadowCutout out;
+  out.texture = p->baseColorMap.shared();
+  out.alpha = p->baseColor.a;
+  out.scale = p->uvScale;
+  out.offset = p->uvOffset;
+  return out;
+}
+
+void PhVrmMToonMaterial3dResource::setTransparentWithZWrite(bool write) {
+  if (_transparentWithZWrite == write)
+    return;
+  _transparentWithZWrite = write;
+  notifyPropertyChanged("transparentWithZWrite");
 }
 
 void PhVrmMToonMaterial3dResource::edit(
@@ -224,6 +257,12 @@ bool PhVrmMToonOutlineMaterial3dResource::isTransparent() const {
   return surface && surface->isTransparent();
 }
 
+int PhVrmMToonOutlineMaterial3dResource::getRenderOrder() const {
+  const auto *surface = _surface.get();
+  return surface ? surface->getRenderOrder()
+                 : PhSurfaceMaterial3dResource::getRenderOrder();
+}
+
 bool PhVrmMToonOutlineMaterial3dResource::bind(
     PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx) {
   const auto *surface = _surface.get();
@@ -279,6 +318,11 @@ PH_REGISTRATION {
                  "VRM's toon shading (MToon): lit towards the base colour, "
                  "shaded towards the shade colour, with a rim, a matcap and an "
                  "outline.")
+      .property("transparentWithZWrite", &Material::getTransparentWithZWrite,
+                &Material::setTransparentWithZWrite)
+      .meta(PhMeta::Description,
+            "Blended, yet writes depth, so its own far side stays hidden "
+            "behind its near.")
       .property("baseColor", get<&Parameters::baseColor>(),
                 set<&Parameters::baseColor, "baseColor">())
       .meta(PhMeta::Description, "The colour where light falls (linear).")

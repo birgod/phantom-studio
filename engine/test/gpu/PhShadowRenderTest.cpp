@@ -16,6 +16,7 @@
 #include <scene/3d/components/PhProjectorComponent3d.hpp>
 
 #include <cmath>
+#include <cstring>
 #include <memory>
 #include <numbers>
 
@@ -203,6 +204,40 @@ TEST_F(PhShadowRender, DirectionalLightCastsAShadow) {
     GTEST_SKIP() << "offscreen render unavailable";
 
   ASSERT_GT(lit.r, 0.2f) << "the unshadowed floor is not lit at all";
+  EXPECT_LT(shadowed.r, lit.r * 0.5f);
+}
+
+// A cutout whose texture is clear all over (a hair card's gaps, say) casts
+// no shadow through its holes; drawn solid, it would.
+TEST_F(PhShadowRender, ACutoutsHolesLetTheLightThrough) {
+  ShadowSceneFixture fixture;
+  auto image = std::make_shared<PhImage>(2, 2, PhImage::Format::RGBA8);
+  std::memset(image->data(), 0, 2 * 2 * 4);
+  auto texture = std::make_shared<PhImageTextureResource>();
+  texture->setImage(image);
+  texture->prepareGpuResources();
+  auto material = std::make_shared<PhPbrMaterial3dResource>();
+  material->setBaseColorMap(PhRef<PhTextureResource>(texture));
+  material->setAlphaCutoff(0.5f);
+  fixture.blockerNode->getComponent<PhMeshRendererComponent3d>()->setMaterialAt(
+      0, material);
+
+  PhColor shadowed;
+  PhColor lit;
+  if (!sampleFloor(fixture.scene, shadowed, lit))
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_GT(lit.r, 0.2f) << "the unshadowed floor is not lit at all";
+  EXPECT_GT(shadowed.r, lit.r * 0.8f) << "the holes cast a shadow";
+
+  // The same texture, opaque now: the cutout casts again, and the cached
+  // maps see the change.
+  image = std::make_shared<PhImage>(2, 2, PhImage::Format::RGBA8);
+  std::memset(image->data(), 255, 2 * 2 * 4);
+  auto opaque = std::make_shared<PhImageTextureResource>();
+  opaque->setImage(image);
+  opaque->prepareGpuResources();
+  material->setBaseColorMap(PhRef<PhTextureResource>(opaque));
+  ASSERT_TRUE(sampleFloor(fixture.scene, shadowed, lit));
   EXPECT_LT(shadowed.r, lit.r * 0.5f);
 }
 

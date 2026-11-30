@@ -218,6 +218,10 @@ public:
   virtual bool drawsInPass(PhRender3dPass pass) const {
     return pass == PhRender3dPass::Opaque;
   }
+  // Where it draws in the transparent pass, which no depth sorts (a face's
+  // iris, highlight and lashes, each its own mesh, lie on one another): lower
+  // first, ties in the tree's order.
+  virtual int transparentOrder() const { return 0; }
 
   // Whether this component's content changes on its own -- a video, a webcam,
   // a camera feed. A stopped scene renders on demand, so anything that streams

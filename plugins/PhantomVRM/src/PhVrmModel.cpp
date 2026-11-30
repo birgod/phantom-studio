@@ -58,6 +58,27 @@ const Json &list(const Json &object, const char *key) {
   return value && value->is_array() ? *value : none;
 }
 
+float linearOf(float srgb) {
+  return srgb <= 0.04045f ? srgb / 12.92f
+                          : std::pow((srgb + 0.055f) / 1.055f, 2.4f);
+}
+
+// A glTF colour factor, linear already: rgb or rgba.
+PhColor colorOf(const Json &object, const char *key, PhColor fallback) {
+  const Json &v = list(object, key);
+  if (v.size() < 3 || !v[0].is_number() || !v[1].is_number() ||
+      !v[2].is_number())
+    return fallback;
+  return PhColor(v[0].get<float>(), v[1].get<float>(), v[2].get<float>(),
+                 v.size() > 3 && v[3].is_number() ? v[3].get<float>() : 1.0f);
+}
+
+// Unity's UVs run up the texture, glTF's down: a tiling's offset, moved
+// over to glTF's.
+float gltfOffsetV(float scaleV, float offsetV) {
+  return 1.0f - scaleV - offsetV;
+}
+
 // Only those the file gives, strings and flags alike.
 void readTerms(const Json &meta, std::initializer_list<const char *> keys,
                PhVrmMeta &out) {
@@ -89,7 +110,8 @@ PhVrmOverride overrideOf(const Json &expression, const char *key) {
 }
 
 PhVrmExpression readExpression1(const std::string &name, bool preset,
-                                const Json &source, size_t nodeCount) {
+                                const Json &source, size_t nodeCount,
+                                size_t materialCount) {
   PhVrmExpression out;
   out.name = name;
   out.preset = preset;
@@ -99,8 +121,39 @@ PhVrmExpression readExpression1(const std::string &name, bool preset,
     if (node >= 0 && static_cast<size_t>(node) < nodeCount && target >= 0)
       out.morphs.push_back({node, target, number(bind, "weight", 1.0f)});
   }
-  out.materialBinds = list(source, "materialColorBinds").size() +
-                      list(source, "textureTransformBinds").size();
+  for (const Json &bind : list(source, "materialColorBinds")) {
+    const std::string type = text(bind, "type");
+    using Target = PhVrmExpression::ColorTarget;
+    const std::optional<Target> target =
+        type == "color"           ? Target::Color
+        : type == "emissionColor" ? Target::EmissionColor
+        : type == "shadeColor"    ? Target::ShadeColor
+        : type == "matcapColor"   ? Target::MatcapColor
+        : type == "rimColor"      ? Target::RimColor
+        : type == "outlineColor"  ? Target::OutlineColor
+                                  : std::optional<Target>();
+    const int material = index(bind, "material");
+    if (target && material >= 0 &&
+        static_cast<size_t>(material) < materialCount)
+      out.colors.push_back(
+          {material, *target, colorOf(bind, "targetValue", PhColor())});
+  }
+  for (const Json &bind : list(source, "textureTransformBinds")) {
+    const int material = index(bind, "material");
+    if (material < 0 || static_cast<size_t>(material) >= materialCount)
+      continue;
+    PhVrmExpression::TextureTransformBind transform;
+    transform.material = material;
+    if (const Json &scale = list(bind, "scale");
+        scale.size() == 2 && scale[0].is_number() && scale[1].is_number())
+      transform.scale =
+          PhVector2f(scale[0].get<float>(), scale[1].get<float>());
+    if (const Json &offset = list(bind, "offset");
+        offset.size() == 2 && offset[0].is_number() && offset[1].is_number())
+      transform.offset =
+          PhVector2f(offset[0].get<float>(), offset[1].get<float>());
+    out.textureTransforms.push_back(transform);
+  }
   out.binary = flag(source, "isBinary");
   out.overrideBlink = overrideOf(source, "overrideBlink");
   out.overrideLookAt = overrideOf(source, "overrideLookAt");
@@ -118,7 +171,8 @@ PhVrmRangeMap rangeOf(const Json *source, float outputScale) {
   return out;
 }
 
-void readVrm1(const Json &vrm, size_t nodeCount, PhVrmModel &out) {
+void readVrm1(const Json &vrm, size_t nodeCount, size_t materialCount,
+              PhVrmModel &out) {
   if (const Json *meta = member(vrm, "meta")) {
     out.meta.name = text(*meta, "name");
     out.meta.version = text(*meta, "version");
@@ -148,8 +202,8 @@ void readVrm1(const Json &vrm, size_t nodeCount, PhVrmModel &out) {
           named && named->is_object())
         for (const auto &[name, expression] : named->items())
           if (!out.findExpression(name))
-            out.expressions.push_back(
-                readExpression1(name, preset, expression, nodeCount));
+            out.expressions.push_back(readExpression1(
+                name, preset, expression, nodeCount, materialCount));
 
   if (const Json *lookAt = member(vrm, "lookAt")) {
     PhVrmLookAt &look = out.lookAt;
@@ -363,7 +417,47 @@ void readSecondary0(const Json &secondary, const Json &nodes, PhVrmModel &out) {
   }
 }
 
-void readVrm0(const Json &vrm, const Json &nodes, PhVrmModel &out) {
+// A 0.x material value as 1.0's bind, as UniVRM migrates it: Unity's
+// properties by name, its colours display-encoded, its tilings ("_MainTex_ST":
+// scale, then offset) with V running up.
+void readMaterialValue0(const Json &value, const Json &materials,
+                        PhVrmExpression &out) {
+  const std::string name = text(value, "materialName");
+  const std::string property = text(value, "propertyName");
+  const Json &target = list(value, "targetValue");
+  if (target.size() < 4 ||
+      !std::ranges::all_of(target, [](const Json &v) { return v.is_number(); }))
+    return;
+  const auto at = [&](size_t i) { return target[i].get<float>(); };
+  using Target = PhVrmExpression::ColorTarget;
+  const std::optional<Target> color =
+      property == "_Color"           ? Target::Color
+      : property == "_EmissionColor" ? Target::EmissionColor
+      : property == "_ShadeColor"    ? Target::ShadeColor
+      : property == "_RimColor"      ? Target::RimColor
+      : property == "_OutlineColor"  ? Target::OutlineColor
+                                     : std::optional<Target>();
+  const bool tiling = property == "_MainTex_ST" ||
+                      property == "_MainTex_ST_S" ||
+                      property == "_MainTex_ST_T";
+  for (size_t m = 0; m < materials.size(); ++m) {
+    if (text(materials[m], "name") != name)
+      continue;
+    const int material = static_cast<int>(m);
+    if (color)
+      out.colors.push_back(
+          {material, *color,
+           PhColor(linearOf(at(0)), linearOf(at(1)), linearOf(at(2)), at(3))});
+    else if (tiling)
+      out.textureTransforms.push_back(
+          {material, PhVector2f(at(0), at(1)),
+           PhVector2f(at(2), gltfOffsetV(at(1), at(3))),
+           property != "_MainTex_ST_T", property != "_MainTex_ST_S"});
+  }
+}
+
+void readVrm0(const Json &vrm, const Json &nodes, const Json &materials,
+              PhVrmModel &out) {
   const size_t nodeCount = nodes.size();
   if (const Json *meta = member(vrm, "meta")) {
     out.meta.name = text(*meta, "title");
@@ -416,7 +510,8 @@ void readVrm0(const Json &vrm, const Json &nodes, PhVrmModel &out) {
         for (int node : drawnBy[static_cast<size_t>(mesh)])
           expression.morphs.push_back({node, target, weight});
       }
-      expression.materialBinds = list(group, "materialValues").size();
+      for (const Json &value : list(group, "materialValues"))
+        readMaterialValue0(value, materials, expression);
       expression.binary = flag(group, "isBinary");
       out.expressions.push_back(std::move(expression));
     }
@@ -454,21 +549,6 @@ void readVrm0(const Json &vrm, const Json &nodes, PhVrmModel &out) {
 }
 
 // MToon, as glTF's core material and VRM's own parameters say it.
-
-float linearOf(float srgb) {
-  return srgb <= 0.04045f ? srgb / 12.92f
-                          : std::pow((srgb + 0.055f) / 1.055f, 2.4f);
-}
-
-// A glTF colour factor, linear already: rgb or rgba.
-PhColor colorOf(const Json &object, const char *key, PhColor fallback) {
-  const Json &v = list(object, key);
-  if (v.size() < 3 || !v[0].is_number() || !v[1].is_number() ||
-      !v[2].is_number())
-    return fallback;
-  return PhColor(v[0].get<float>(), v[1].get<float>(), v[2].get<float>(),
-                 v.size() > 3 && v[3].is_number() ? v[3].get<float>() : 1.0f);
-}
 
 // A texture info's texture ({"index": n}).
 int textureOf(const Json &object, const char *key) {
@@ -516,6 +596,8 @@ void readCoreMaterial(const Json &material, PhVrmMToon &out) {
 
 void readMToon1(const Json &mtoon, PhVrmMToon &out) {
   out.transparentWithZWrite = flag(mtoon, "transparentWithZWrite");
+  out.renderQueueOffset =
+      static_cast<int>(number(mtoon, "renderQueueOffsetNumber", 0.0f));
   out.shadeColor = colorOf(mtoon, "shadeColorFactor", out.shadeColor);
   out.shadeMultiplyTexture = textureOf(mtoon, "shadeMultiplyTexture");
   out.shadingShift = number(mtoon, "shadingShiftFactor", out.shadingShift);
@@ -587,6 +669,15 @@ void readMToon0(const Json &properties, PhVrmMToon &out) {
   const float toony = f("_ShadeToony", 0.9f);
   out.shadingToony = (1.0f + toony) * 0.5f;
   out.shadingShift = -1.0f + out.shadingToony - f("_ShadeShift", 0.0f);
+  // 0.x darkens the lambert where its grade map is dark: (N.L/2 + 1/2) times
+  // 1 - rate (1 - map). As 1.0's shift map that is a shift of
+  // -rate + rate map (the push is the same; how steep N.L is, is not).
+  if (const int grade = t("_ShadingGradeTexture"); grade >= 0) {
+    const float rate = f("_ShadingGradeRate", 1.0f);
+    out.shadingShiftTexture = grade;
+    out.shadingShiftTextureScale = rate;
+    out.shadingShift -= rate;
+  }
   out.giEqualization = 1.0f - f("_IndirectLightIntensity", 0.1f);
   out.matcapTexture = t("_SphereAdd");
   out.rimColor = c("_RimColor", out.rimColor);
@@ -610,12 +701,18 @@ void readMToon0(const Json &properties, PhVrmMToon &out) {
   out.uvAnimationScrollY = f("_UvAnimScrollY", 0.0f);
   out.uvAnimationRotation = f("_UvAnimRotation", 0.0f);
   out.transparentWithZWrite = f("_BlendMode", 0) == 3;
-  // Unity's tiling: offset, then scale.
+  // Unity's queue, of which the blended start at 3000 (VRoid's eyes and
+  // lashes run 3000 to 4500).
+  if (const Json *queue = member(properties, "renderQueue");
+      queue && queue->is_number_integer())
+    out.renderQueueOffset = queue->get<int>() - 3000;
+  // Unity's tiling: offset, then scale, with V running up.
   if (out.uvScale == PhVector2f(1.0f, 1.0f) &&
       out.uvOffset == PhVector2f::Zero())
     if (const Json &st = v("_MainTex"); st.size() == 4 && st[0].is_number()) {
-      out.uvOffset = PhVector2f(st[0].get<float>(), st[1].get<float>());
       out.uvScale = PhVector2f(st[2].get<float>(), st[3].get<float>());
+      out.uvOffset = PhVector2f(
+          st[0].get<float>(), gltfOffsetV(out.uvScale.y(), st[1].get<float>()));
     }
 }
 
@@ -675,18 +772,19 @@ std::optional<PhVrmModel> phParseVrm(std::string_view json) {
   if (!extensions)
     return std::nullopt;
   const Json &nodes = list(root, "nodes");
+  const Json &materials = list(root, "materials");
 
   PhVrmModel out;
   if (const Json *vrm = member(*extensions, "VRMC_vrm")) {
     out.specVersion = text(*vrm, "specVersion");
-    readVrm1(*vrm, nodes.size(), out);
+    readVrm1(*vrm, nodes.size(), materials.size(), out);
     if (const Json *springBone = member(*extensions, "VRMC_springBone"))
       readSpringBone1(*springBone, nodes.size(), out);
     readMaterials(root, nullptr, out);
   } else if (const Json *legacy = member(*extensions, "VRM")) {
     out.specVersion = text(*legacy, "specVersion");
     out.legacy = true;
-    readVrm0(*legacy, nodes, out);
+    readVrm0(*legacy, nodes, materials, out);
     readMaterials(root, legacy, out);
   } else {
     return std::nullopt;

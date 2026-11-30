@@ -55,6 +55,8 @@ public:
   // face stays behind it. 0 cuts nothing.
   float getAlphaCutoff() const;
   void setAlphaCutoff(float cutoff);
+  // The cutoff, over what alphaSource says.
+  std::optional<ShadowCutout> shadowCutout() const override;
 
   bool bind(PhGpuCommandBuffer &cb,
             const PhMaterialRenderContext &ctx) override;
@@ -92,6 +94,15 @@ protected:
   // Culls the faces towards the camera instead of those away: an outline
   // drawn as the mesh pushed out, inside out.
   virtual bool cullsFrontFaces() const { return false; }
+  // Writes depth though it blends, so its own far side does not show
+  // through its near (hair drawn see-through); others behind it in the same
+  // pass are then hidden too.
+  virtual bool writesDepthWhenTransparent() const { return false; }
+  // Where its opacity comes from (ShadowCutout less the cutoff): its base
+  // colour's alpha and map. None: no shadow has holes.
+  virtual std::optional<ShadowCutout> alphaSource() const {
+    return std::nullopt;
+  }
 
   // What this material draws with in PhShadingMode::Simple, when that is not
   // its own shader. A material already as cheap as the simple view asks for

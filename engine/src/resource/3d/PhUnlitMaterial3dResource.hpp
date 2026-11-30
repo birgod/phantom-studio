@@ -38,6 +38,7 @@ public:
   void updateTextures() override;
 
 protected:
+  std::optional<ShadowCutout> alphaSource() const override;
   const char *fragmentShaderName() const override { return "surface_unlit"; }
   uint32_t fragmentSamplerCount() const override { return 1; }
   void bindParameters(PhGpuCommandBuffer &cb,

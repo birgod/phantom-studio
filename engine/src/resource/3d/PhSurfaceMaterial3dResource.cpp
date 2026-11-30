@@ -52,12 +52,13 @@ struct SurfacePipelineEntry {
 };
 
 // Key: (fragment shader, doubleSided, transparent, sampleCount, instanced,
-// wireframe, topology, mirrored, vertex shader, front faces culled). The
+// wireframe, topology, mirrored, vertex shader, front faces culled, depth
+// written though transparent). The
 // shading mode is folded in as the shader name plus the fill mode, which is
 // all of it that reaches the pipeline.
 using SurfacePipelineKey =
     std::tuple<std::string, bool, bool, PhGpuSampleCount, bool, bool,
-               PhMesh3d::Topology, bool, std::string, bool>;
+               PhMesh3d::Topology, bool, std::string, bool, bool>;
 
 // A shader by name: the engine's, or one at a path of its own.
 std::string shaderPath(std::string_view name, std::string_view stage) {
@@ -112,6 +113,7 @@ struct PhSurfaceMaterial3dResource::Impl {
   // are made one at a time, under the GPU lock.
   bool pipelineDoubleSided = true;
   bool pipelineTransparent = false;
+  bool pipelineTransparentDepth = false;
   PhShadingMode pipelineMode = PhShadingMode::Full;
   PhMesh3d::Topology pipelineTopology = PhMesh3d::Topology::Triangles;
   PhGpuSampleCount pipelineSampleCount = PhGpuSampleCount::Count1;
@@ -207,6 +209,18 @@ const char *PhSurfaceMaterial3dResource::shaderNameFor(
   return fragmentShaderName();
 }
 
+std::optional<PhMaterial3dResource::ShadowCutout>
+PhSurfaceMaterial3dResource::shadowCutout() const {
+  // A blended surface casts as before: solid.
+  const float cutoff = getAlphaCutoff();
+  if (cutoff <= 0.0f || isTransparent())
+    return std::nullopt;
+  auto source = alphaSource();
+  if (source)
+    source->cutoff = cutoff;
+  return source;
+}
+
 bool PhSurfaceMaterial3dResource::ensurePipeline(
     bool instanced, const PhMaterialRenderContext &ctx) {
   // The cached pointer is only good for the mode, topology and sample count it
@@ -218,8 +232,10 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   const bool doubleSided = _impl->doubleSided;
   // A material drawn as another's pass (an outline) is as transparent as it.
   const bool transparent = isTransparent();
+  const bool transparentDepth = transparent && writesDepthWhenTransparent();
   const bool sameState = _impl->pipelineDoubleSided == doubleSided &&
                          _impl->pipelineTransparent == transparent &&
+                         _impl->pipelineTransparentDepth == transparentDepth &&
                          _impl->pipelineMode == mode &&
                          _impl->pipelineTopology == ctx.topology &&
                          _impl->pipelineSampleCount == ctx.sampleCount &&
@@ -234,6 +250,7 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   }
   _impl->pipelineDoubleSided = doubleSided;
   _impl->pipelineTransparent = transparent;
+  _impl->pipelineTransparentDepth = transparentDepth;
   _impl->pipelineMode = mode;
   _impl->pipelineTopology = ctx.topology;
   _impl->pipelineSampleCount = ctx.sampleCount;
@@ -260,9 +277,9 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
 
   const bool wireframe = mode == PhShadingMode::Wireframe;
   const SurfacePipelineKey key{
-      shaderNameFor(ctx), doubleSided,      transparent,  ctx.sampleCount,
-      instanced,          wireframe,        ctx.topology, ctx.mirrored,
-      vertexShaderName(), cullsFrontFaces()};
+      shaderNameFor(ctx), doubleSided,       transparent,     ctx.sampleCount,
+      instanced,          wireframe,         ctx.topology,    ctx.mirrored,
+      vertexShaderName(), cullsFrontFaces(), transparentDepth};
   auto &entry = cache.pipelines[key];
   if (!entry.pipeline || !entry.pipeline->isValid()) {
     const std::string vertPath = shaderPath(std::string(std::get<8>(key)) +
@@ -335,7 +352,7 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
     // do not write it, so overlapping alpha layers all composite instead of one
     // occluding the rest.
     const bool transparent = std::get<2>(key);
-    desc.depthWriteEnable = !transparent;
+    desc.depthWriteEnable = !transparent || std::get<10>(key);
     if (transparent) {
       desc.blendEnable = true;
       desc.srcColorBlendFactor = PhGpuBlendFactor::SrcAlpha;

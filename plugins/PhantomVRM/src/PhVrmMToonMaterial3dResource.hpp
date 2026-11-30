@@ -82,12 +82,18 @@ public:
       const PhVrmMToon &mtoon,
       const std::function<std::shared_ptr<PhTextureResource>(int)> &textureOf);
 
+  // Another of the same, for one avatar alone (an expression tinting it).
+  std::shared_ptr<PhVrmMToonMaterial3dResource> copy() const;
+
   const Parameters &getParameters() const { return _parameters; }
   // Changes the parameters (`property` is the one reported changed), on the
   // engine's thread; the draws after see them.
   void edit(const std::function<void(Parameters &)> &change,
             const char *property);
   bool hasOutline() const;
+  // Blended, yet writes depth: its own far side stays hidden behind its near.
+  bool getTransparentWithZWrite() const { return _transparentWithZWrite; }
+  void setTransparentWithZWrite(bool write);
 
   PhVrmOutlineWidthMode getOutlineWidthMode() const {
     return _parameters.outlineWidthMode;
@@ -128,6 +134,10 @@ protected:
   bool usesLighting() const override { return true; }
   bool usesEnvironment() const override { return true; }
   uint32_t environmentSamplerSlot() const override { return kEnvironmentSlot; }
+  bool writesDepthWhenTransparent() const override {
+    return _transparentWithZWrite;
+  }
+  std::optional<ShadowCutout> alphaSource() const override;
   void bindParameters(PhGpuCommandBuffer &cb,
                       const PhMaterialRenderContext &ctx) override {
     bindFor(*this, cb, ctx);
@@ -136,6 +146,7 @@ protected:
 private:
   Parameters _parameters;
   PhSnapshot<Parameters> _drawn;
+  bool _transparentWithZWrite = false;
 };
 
 // The outline of a PhVrmMToonMaterial3dResource (`surface`): its mesh pushed
@@ -150,6 +161,8 @@ public:
   void setSurface(PhRef<PhVrmMToonMaterial3dResource> surface);
 
   bool isTransparent() const override;
+  // Its surface's: an outline draws with what it outlines.
+  int getRenderOrder() const override;
   bool bind(PhGpuCommandBuffer &cb,
             const PhMaterialRenderContext &ctx) override;
 

@@ -10,7 +10,11 @@
 #include "render/PhShadingMode.hpp"
 #include "resource/PhResource.hpp"
 
+#include <memory>
+#include <optional>
+
 class PhGpuCommandBuffer;
+class PhTextureResource;
 
 // Per-draw render context passed to PhMaterial3dResource::bind()
 struct PhMaterialRenderContext {
@@ -61,6 +65,12 @@ public:
   bool getDepthTest() const;
   void setDepthTest(bool v);
 
+  // Where it draws among a renderer's transparent surfaces, which no depth
+  // sorts (a face's iris, highlight and lashes lie on one another): lower
+  // first, ties in slot order.
+  virtual int getRenderOrder() const;
+  void setRenderOrder(int order);
+
   // Called once per draw: bind pipeline, push transforms, bind textures/params.
   // Returns false when the pipeline is not ready (e.g. still loading); the
   // caller must skip the draw to avoid issuing it with no pipeline bound.
@@ -74,6 +84,20 @@ public:
   // Whether this material blends with what is behind it, so the scene draws it
   // in the transparent pass. Opaque by default.
   virtual bool isTransparent() const { return false; }
+
+  // Where its shadow has holes: where `texture`'s alpha (read at
+  // uv * scale + offset) times `alpha` falls below `cutoff` -- hair cards,
+  // leaves. None casts a solid shadow.
+  struct ShadowCutout {
+    std::shared_ptr<PhTextureResource> texture;
+    float cutoff = 0.0f;
+    float alpha = 1.0f;
+    PhVector2f scale = PhVector2f(1.0f, 1.0f);
+    PhVector2f offset = PhVector2f::Zero();
+  };
+  virtual std::optional<ShadowCutout> shadowCutout() const {
+    return std::nullopt;
+  }
 
   // Whether a texture it samples changes on its own clock (PhTextureResource::
   // isLive: a video, a render texture another scene draws), so a scene showing

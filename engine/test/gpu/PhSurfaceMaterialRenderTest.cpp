@@ -333,6 +333,97 @@ TEST_F(PhSurfaceMaterialRender, TransparentUnlitBlendsWithTheBackground) {
   EXPECT_NEAR(blended.r, 0.53f, 0.04f);
 }
 
+namespace {
+
+std::shared_ptr<PhUnlitMaterial3dResource> layer(PhColor color, int order) {
+  auto material = std::make_shared<PhUnlitMaterial3dResource>();
+  material->setBaseColor(color);
+  material->setTransparent(true);
+  material->setRenderOrder(order);
+  return material;
+}
+
+class DepthWritingUnlit : public PhUnlitMaterial3dResource {
+protected:
+  bool writesDepthWhenTransparent() const override { return true; }
+};
+
+} // namespace
+
+// Two layers over one mesh (a face's iris and lashes), with no depth between
+// them: the order says which is on top, not the slots.
+TEST_F(PhSurfaceMaterialRender, TransparentLayersDrawInTheirRenderOrder) {
+  SurfaceSceneFixture fixture;
+  fixture.renderer->setMaterials({layer(PhColor(1.0f, 0.0f, 0.0f, 1.0f), 1),
+                                  layer(PhColor(0.0f, 1.0f, 0.0f, 1.0f), 0)});
+  PhColor center;
+  if (!renderCenter(fixture.scene, center, PhToneMapping::None))
+    GTEST_SKIP() << "offscreen render unavailable";
+  EXPECT_GT(center.r, 0.9f);
+  EXPECT_LT(center.g, 0.1f);
+}
+
+// The same across meshes: a face's iris and lashes are each a node of their
+// own, and the tree's order is not the one they draw in.
+TEST_F(PhSurfaceMaterialRender, TransparentMeshesDrawInTheirRenderOrder) {
+  SurfaceSceneFixture fixture;
+  fixture.use(layer(PhColor(1.0f, 0.0f, 0.0f, 1.0f), 1));
+  auto *over =
+      fixture.scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Over"));
+  auto mesh = std::make_shared<PhMeshComponent3d>();
+  mesh->setMesh(PhRef<PhMesh3dResource>(fixture.plane));
+  over->addComponent(std::move(mesh));
+  auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+  renderer->setMaterialAt(0, layer(PhColor(0.0f, 1.0f, 0.0f, 1.0f), 0));
+  over->addComponent(std::move(renderer));
+
+  PhColor center;
+  if (!renderCenter(fixture.scene, center, PhToneMapping::None))
+    GTEST_SKIP() << "offscreen render unavailable";
+  EXPECT_GT(center.r, 0.9f);
+  EXPECT_LT(center.g, 0.1f);
+}
+
+// Blended, yet writing depth: what comes after at the same depth is hidden.
+TEST_F(PhSurfaceMaterialRender, ATransparentSurfaceMayWriteDepth) {
+  SurfaceSceneFixture fixture;
+  auto first = std::make_shared<DepthWritingUnlit>();
+  first->setBaseColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  first->setTransparent(true);
+  fixture.renderer->setMaterials(
+      std::vector<std::shared_ptr<PhMaterial3dResource>>{
+          first, layer(PhColor(0.0f, 1.0f, 0.0f, 1.0f), 0)});
+  PhColor center;
+  if (!renderCenter(fixture.scene, center, PhToneMapping::None))
+    GTEST_SKIP() << "offscreen render unavailable";
+  EXPECT_GT(center.r, 0.9f);
+  EXPECT_LT(center.g, 0.1f);
+}
+
+// A live material draws in its slot's place, the saved one untouched, and
+// set back to none the saved one draws again.
+TEST_F(PhSurfaceMaterialRender, ALiveMaterialDrawsInTheSlotsPlace) {
+  SurfaceSceneFixture fixture;
+  auto saved = std::make_shared<PhUnlitMaterial3dResource>();
+  saved->setBaseColor(PhColor(0.0f, 0.0f, 1.0f, 1.0f));
+  fixture.use(saved);
+  auto live = std::make_shared<PhUnlitMaterial3dResource>();
+  live->setBaseColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  fixture.renderer->setLiveMaterialAt(0, live);
+
+  PhColor center;
+  if (!renderCenter(fixture.scene, center, PhToneMapping::None))
+    GTEST_SKIP() << "offscreen render unavailable";
+  EXPECT_GT(center.r, 0.9f);
+  EXPECT_LT(center.b, 0.1f);
+  EXPECT_EQ(fixture.renderer->getMaterialAt(0), saved);
+
+  fixture.renderer->setLiveMaterialAt(0, nullptr);
+  EXPECT_EQ(fixture.renderer->getLiveMaterialAt(0), nullptr);
+  ASSERT_TRUE(renderCenter(fixture.scene, center, PhToneMapping::None));
+  EXPECT_GT(center.b, 0.9f);
+}
+
 TEST_F(PhSurfaceMaterialRender, EveryVariantSharesOnePipelineCache) {
   SurfaceSceneFixture fixture;
 
