@@ -67,6 +67,7 @@ float PhActuator::command(float value) {
       return _target;
     _target = clamp(value);
     _hasTarget = true;
+    _released = false;
     ++_commandCount;
     value = _target;
     handler = _handler;
@@ -74,6 +75,19 @@ float PhActuator::command(float value) {
   if (handler)
     handler(value);
   return value;
+}
+
+void PhActuator::release() {
+  std::lock_guard<std::mutex> apply(_applyMutex);
+  std::lock_guard<std::mutex> lock(_mutex);
+  _hasTarget = false;
+  _released = true;
+  ++_commandCount;
+}
+
+bool PhActuator::released() const {
+  std::lock_guard<std::mutex> lock(_mutex);
+  return _released;
 }
 
 bool PhActuator::hasTarget() const {
@@ -132,6 +146,7 @@ void PhActuator::setPosition(float value) {
 void PhActuator::reset() {
   std::lock_guard<std::mutex> lock(_mutex);
   _hasTarget = false;
+  _released = false;
   _target = 0.0f;
   _hasFeedback = false;
   _feedback = 0.0f;

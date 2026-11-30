@@ -54,6 +54,9 @@ struct PhRobotComponent3d::Impl {
     float gain = 0.0f;
     float damping = 0.0f;
     float control = 0.0f;
+    // Let go by its device (PhActuator::release): the simulated actuator
+    // pushes nothing, as a limp servo, until commanded again.
+    bool limp = false;
   };
   std::vector<Joint> joints;
   // Bodies posed from outside to follow.
@@ -102,6 +105,12 @@ struct PhRobotComponent3d::Impl {
     if (drive.getActuatorType() == kind)
       return;
     drive.setActuatorType(kind);
+    feel(entry, drive, kind);
+  }
+
+  // The gains the scene gave it, as `kind` uses them.
+  static void feel(const Joint &entry, PhActuatorComponent3d &drive,
+                   PhPhysicsActuatorType kind) {
     if (kind == PhPhysicsActuatorType::Velocity) {
       drive.setGain(entry.damping > 0.0f ? entry.damping : entry.gain);
       drive.setDamping(0.0f);
@@ -306,9 +315,21 @@ void PhRobotComponent3d::onUpdate(double deltaTime) {
     // Drive: the device's command becomes the simulated actuator's control,
     // in the actuator's own kind, and the joint's coordinate goes back.
     if (auto *drive = entry.actuator.get()) {
-      Impl::becomeKind(entry, *drive, physicsTypeFor(actuator->type()));
-      if (actuator->hasTarget() && drive->getControl() != actuator->target())
-        drive->setControl(actuator->target());
+      const bool limp = actuator->released();
+      if (limp != entry.limp) {
+        entry.limp = limp;
+        if (limp) {
+          drive->setGain(0.0f);
+          drive->setDamping(0.0f);
+        } else {
+          Impl::feel(entry, *drive, drive->getActuatorType());
+        }
+      }
+      if (!limp) {
+        Impl::becomeKind(entry, *drive, physicsTypeFor(actuator->type()));
+        if (actuator->hasTarget() && drive->getControl() != actuator->target())
+          drive->setControl(actuator->target());
+      }
     }
     const float previous = entry.position;
     const bool hadMeasure = entry.measured;

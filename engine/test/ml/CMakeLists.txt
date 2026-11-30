@@ -27,3 +27,13 @@ set_target_properties(PhTrainNodeTest PROPERTIES
 ph_gtest_discover_tests(PhMlBackendTest)
 ph_gtest_discover_tests(PhModelInferTest)
 ph_gtest_discover_tests(PhTrainNodeTest)
+
+add_executable(PhLocomotionPolicyTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLocomotionPolicyTest.cpp)
+target_include_directories(PhLocomotionPolicyTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_link_libraries(PhLocomotionPolicyTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhLocomotionPolicyTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhLocomotionPolicyTest)

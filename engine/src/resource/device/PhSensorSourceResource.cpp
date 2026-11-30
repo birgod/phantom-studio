@@ -211,6 +211,14 @@ bool PhSensorSourceResource::commandActuator(const std::string &name,
   return true;
 }
 
+bool PhSensorSourceResource::releaseActuator(const std::string &name) {
+  const auto actuator = findActuator(name);
+  if (!actuator || name.empty())
+    return false;
+  actuator->release();
+  return true;
+}
+
 std::vector<std::shared_ptr<PhDeviceService>>
 PhSensorSourceResource::getServices() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
@@ -504,6 +512,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Transient, true)
       .method("commandActuator", &PhSensorSourceResource::commandActuator)
       .params({"name", "value"})
+      .method("releaseActuator", &PhSensorSourceResource::releaseActuator)
+      .params({"name"})
       .readonly_property("serviceNames",
                          &PhSensorSourceResource::getServiceNames)
       .meta(PhMeta::EditorVisible, false)

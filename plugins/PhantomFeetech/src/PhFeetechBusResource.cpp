@@ -372,13 +372,24 @@ struct PhFeetechBusResource::Impl {
       frame.joints.push_back(std::move(joint));
     }
     std::vector<std::pair<uint8_t, std::vector<uint8_t>>> positions, velocities,
-        holding;
+        holding, limp;
     std::vector<uint8_t> stopped;
     for (Live &servo : live) {
       if (!servo.present)
         continue;
       const PhFeetechServo &s = servo.entry.servo;
       const PhActuator &actuator = *servo.entry.actuator;
+      // Let go of (a supervisor damping the robot): limp, a wheel stopped
+      // first.
+      if (actuator.released()) {
+        if (servo.torque) {
+          if (s.velocity)
+            velocities.push_back({s.id, word(0)});
+          limp.push_back({s.id, {0}});
+          servo.torque = false;
+        }
+        continue;
+      }
       // A faulted servo's protection is undone by its next goal: none.
       if (!actuator.hasTarget() || faulted.contains(s.id))
         continue;
@@ -405,7 +416,8 @@ struct PhFeetechBusResource::Impl {
     }
     if (!bus.syncWrite(PhStsRegister::TorqueEnable, 4, positions) ||
         !bus.syncWrite(PhStsRegister::GoalVelocity, 2, velocities) ||
-        !bus.syncWrite(PhStsRegister::TorqueEnable, 1, holding))
+        !bus.syncWrite(PhStsRegister::TorqueEnable, 1, holding) ||
+        !bus.syncWrite(PhStsRegister::TorqueEnable, 1, limp))
       return false;
 
     joints->publish(std::move(frame));
@@ -814,8 +826,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Send the faulted servos goals again, which clears their fault. "
             "For after the cause (a stall, heat, the supply) is dealt with.")
-      .method("getFaults", &PhFeetechBusResource::getFaults)
-      .meta(PhMeta::ReadOnly, true)
+      .readonly_property("faults", &PhFeetechBusResource::getFaults)
+      .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "The servos that faulted and are not sent goals, one a line.")
       .property("port", &PhFeetechBusResource::getPort,

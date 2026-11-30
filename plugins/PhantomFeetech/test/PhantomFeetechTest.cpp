@@ -606,6 +606,28 @@ TEST(PhFeetechBusResource, GoalsGoInOnePacketAndTheServosAreSetUp) {
   device.disable();
 }
 
+// A supervisor damping the robot lets go: the servo goes limp, and the next
+// command takes it again.
+TEST(PhFeetechBusResource, AReleasedServoGoesLimp) {
+  VirtualBusResource device;
+  device.servos->add(1);
+  device.setPort("virtual");
+  device.setServos("1 knee\n");
+  device.enable();
+  ASSERT_TRUE(eventually([&] { return device.isStreaming(); }));
+  auto knee = device.findActuator("knee");
+  const auto torque = [&] {
+    return device.servos->reg(1, PhStsRegister::TorqueEnable);
+  };
+  knee->command(0.5f);
+  ASSERT_TRUE(eventually([&] { return torque() == 1; }));
+  EXPECT_TRUE(device.releaseActuator("knee"));
+  ASSERT_TRUE(eventually([&] { return torque() == 0; }));
+  knee->command(0.5f);
+  EXPECT_TRUE(eventually([&] { return torque() == 1; }));
+  device.disable();
+}
+
 // ── Hardware ─────────────────────────────────────────────────────────────
 
 // LeKiwi's three wheel servos (ids 7-9) on a real bus, when PH_FEETECH_PORT

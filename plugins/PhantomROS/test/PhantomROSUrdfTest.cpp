@@ -688,6 +688,35 @@ TEST(RobotComponent, DrivesTheServosAndReportsWhereTheJointsAre) {
   EXPECT_FLOAT_EQ(servo->getGain(), 50.0f);
 }
 
+// Let go by its device (a supervisor damping the robot), the simulated servo
+// pushes nothing, as a limp one; a command takes it again with its gains.
+TEST(RobotComponent, AReleasedServoGoesLimpInTheSimulationToo) {
+  TempTree tree;
+  tree.write("axes.obj", kAxesObj);
+  const fs::path urdf = tree.write("arm.urdf", kArmUrdf);
+  std::unique_ptr<PhNode3d> root(importUrdfScene(urdf.string()));
+  ASSERT_TRUE(root);
+  auto device = std::make_shared<PhUrdfDeviceResource>();
+  device->setRobot(urdf.string());
+  auto *robot = root->getComponent<PhRobotComponent3d>();
+  robot->setDevice(PhRef<PhSensorSourceResource>(device));
+  auto *servo = findDescendant(root.get(), "upper")
+                    ->getComponent<PhActuatorComponent3d>();
+
+  robot->start();
+  device->findActuator("shoulder")->command(0.5f);
+  robot->update(0.1);
+  EXPECT_FLOAT_EQ(servo->getGain(), 50.0f);
+  device->releaseActuator("shoulder");
+  robot->update(0.1);
+  EXPECT_FLOAT_EQ(servo->getGain(), 0.0f);
+  device->findActuator("shoulder")->command(0.25f);
+  robot->update(0.1);
+  EXPECT_FLOAT_EQ(servo->getGain(), 50.0f);
+  EXPECT_FLOAT_EQ(servo->getControl(), 0.25f);
+  robot->stop();
+}
+
 // Watching a real robot: its servos' readings pose the model, whose bodies
 // stop falling meanwhile.
 TEST(RobotComponent, FollowsWhereTheDeviceMeasuredTheJoints) {

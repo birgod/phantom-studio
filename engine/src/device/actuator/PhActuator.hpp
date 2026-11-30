@@ -92,7 +92,15 @@ public:
   // room.
   float command(float value);
 
-  // The last command, after clamping. False before the first.
+  // Stop driving it: a servo goes limp, a motor coasts. The target is
+  // forgotten and the next command takes over again. A driver that can let go
+  // reads released() each time it applies commands (no handler call: there is
+  // no target to hand over); one that cannot keeps its last.
+  void release();
+  bool released() const;
+
+  // The last command, after clamping. False before the first, and after a
+  // release.
   bool hasTarget() const;
   float target() const;
   // Rises once per command.
@@ -138,6 +146,7 @@ private:
   PhMatrix4f _toDevice = PhMatrix4f::Identity();
   Handler _handler;
   bool _hasTarget = false;
+  bool _released = false;
   float _target = 0.0f;
   uint64_t _commandCount = 0;
   bool _hasFeedback = false;

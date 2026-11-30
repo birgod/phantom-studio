@@ -1463,6 +1463,15 @@ type Resource.LitMaterial3dResource : SurfaceMaterial3dResource
   property shininess: float
   property specular: float
   property uvScale: Vector2f
+type Resource.LocomotionPolicyResource : ProcessorResource
+  constructor()
+  property active: bool [transient]
+  property commandX: float [m/s] [transient]
+  property commandY: float [m/s] [transient]
+  property commandYaw: float [rad/s] [transient]
+  property device: Ref<SensorSourceResource>
+  property imu: Ref<SensorSourceResource>
+  property model: Ref<ModelResource>
 type Resource.LtcReaderResource : ProcessorResource
   constructor()
   property detectRate: bool
@@ -1889,6 +1898,26 @@ type Resource.ResourceSettings : Settings
   constructor()
   property memoryBudgetMb: int
 type Resource.RfidReaderResource : DeviceResource [abstract]
+type Resource.RobotSupervisorResource : ProcessorResource
+  constructor()
+  method clearTrip() -> bool
+  method estop() -> void
+  property cells: int
+  property commandTimeout: float
+  property coupledLimits: string
+  property devices: List<Ref<SensorSourceResource>>
+  property holdPose: string
+  property holdSpeed: float
+  property imu: Ref<SensorSourceResource>
+  property maxTemperature: float
+  property maxTilt: float [deg]
+  property maxVoltage: float
+  property minCellVoltage: float
+  property mode: RobotSupervisorMode [transient]
+  property staleTimeout: float
+  property trip: string [readonly] [transient]
+  property warnCellVoltage: float
+  property warnTemperature: float
 type Resource.ScanSurfaceResource : PrimitiveMesh3dResource
   constructor()
   method build() -> bool
@@ -1965,6 +1994,7 @@ type Resource.SensorRecorderResource : Resource
   property status: Diagnostic [readonly] [transient]
 type Resource.SensorSourceResource : Resource
   method commandActuator(name: string, value: float) -> bool
+  method releaseActuator(name: string) -> bool
   property actuatorNames: List<string> [readonly] [transient]
   property isSimulated: bool [readonly]
   property isStreaming: bool [readonly]
@@ -4704,6 +4734,7 @@ enum RetargetWhenLost: Return=0 Hold=1
 enum RfidKeyKind: None=0 MifareA=1 MifareB=2 NtagPassword=3 DesFireAes=4
 enum RfidTechnology: Unknown=0 Iso14443A=1 Iso14443B=2 Iso15693=3 Felica=4 LowFrequency=5
 enum RobotMode: Drive=0 Follow=1
+enum RobotSupervisorMode: Damp=0 Active=1 Hold=2
 enum SceneDependencyKind: CameraFeed=0 RenderTexture=1
 enum SceneState: Stopped=0 Running=1 Paused=2
 enum SceneSyncPolicy: Wait=0 Latest=1

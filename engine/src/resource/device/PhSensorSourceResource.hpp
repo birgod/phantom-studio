@@ -93,6 +93,9 @@ public:
   // Command the actuator called `name` (PhActuator::command), for scripts and
   // the MCP tools, which hold no actuator. False when there is none.
   bool commandActuator(const std::string &name, float value);
+  // Let go of the actuator called `name` (PhActuator::release): a servo goes
+  // limp. False when there is none.
+  bool releaseActuator(const std::string &name);
 
   // ── Services ───────────────────────────────────────────────────────────
   std::vector<std::shared_ptr<PhDeviceService>> getServices() const;

@@ -217,6 +217,20 @@ TEST(PhActuator, ClampsWhatItIsToldByItsKindAndRange) {
 }
 
 // A policy that diverged must not throw an arm across the room.
+// Let go: no target, a driver sees released() until the next command.
+TEST(PhActuator, AReleaseForgetsTheTargetUntilTheNextCommand) {
+  PhActuator servo(PhActuatorType::Position, "Servo");
+  servo.command(0.5f);
+  const uint64_t before = servo.commandCount();
+  servo.release();
+  EXPECT_FALSE(servo.hasTarget());
+  EXPECT_TRUE(servo.released());
+  EXPECT_GT(servo.commandCount(), before);
+  servo.command(0.25f);
+  EXPECT_FALSE(servo.released());
+  EXPECT_FLOAT_EQ(servo.target(), 0.25f);
+}
+
 TEST(PhActuator, RefusesNaN) {
   PhActuator joint(PhActuatorType::Position, "Joint");
   int applied = 0;
