@@ -217,6 +217,78 @@ TEST(PhantomMujocoWorldTest, SimulatesDynamicRigidBody) {
   EXPECT_LT(writeBack.bodies[0].linearVelocity.y(), 0.0f);
 }
 
+namespace {
+
+PhPhysicsSceneSnapshot makeWrenchedBoxSnapshot() {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.gravity = {0.0f, 0.0f, 0.0f};
+  snapshot.bodies[0].worldTransform.setRotation(
+      PhQuaternionf(Eigen::Quaternionf(Eigen::AngleAxisf(
+          std::numbers::pi_v<float> / 2.0f, Eigen::Vector3f::UnitY()))));
+  PhPhysicsActuatorDesc wrench;
+  wrench.actuatorId = "push";
+  wrench.target = PhPhysicsActuatorTarget::Wrench;
+  wrench.targetId = "body";
+  wrench.type = PhPhysicsActuatorType::Motor;
+  wrench.control = 2.0f;
+  wrench.forceGear = {0.0f, 0.0f, 1.0f};
+  snapshot.actuators.push_back(wrench);
+  return snapshot;
+}
+
+} // namespace
+
+TEST(PhantomMujocoWorldTest, AWrenchPushesTheBodyInItsOwnFrame) {
+  auto snapshot = makeWrenchedBoxSnapshot();
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  world->syncFromScene(snapshot);
+  for (int i = 0; i < 60; ++i)
+    world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *body = findBody(writeBack, "body");
+  ASSERT_NE(body, nullptr);
+  // 2 N on 1 kg for a second.
+  EXPECT_NEAR(body->linearVelocity.x(), 2.0f, 0.05f);
+  EXPECT_NEAR(body->linearVelocity.z(), 0.0f, 0.05f);
+}
+
+// A push that changes every frame (VRM's springs) takes effect at once, and
+// does not compile the model again each time.
+TEST(PhantomMujocoWorldTest, AWrenchsGearChangesWithoutACompile) {
+  auto snapshot = makeWrenchedBoxSnapshot();
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  world->syncFromScene(snapshot);
+  for (int i = 0; i < 30; ++i)
+    world->step(1.0 / 60.0);
+
+  snapshot.actuators[0].forceGear = {0.0f, 0.0f, -1.0f};
+  world->syncFromScene(snapshot);
+  for (int i = 0; i < 30; ++i)
+    world->step(1.0 / 60.0);
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *body = findBody(writeBack, "body");
+  ASSERT_NE(body, nullptr);
+  // Half a second each way: stopped, but not back where it began.
+  EXPECT_NEAR(body->linearVelocity.x(), 0.0f, 0.05f);
+  EXPECT_GT(body->worldTransform.position().x(), 0.2f);
+
+  const auto start = std::chrono::steady_clock::now();
+  for (int i = 0; i < 1000; ++i) {
+    snapshot.actuators[0].forceGear = {0.0f, 0.0f, static_cast<float>(i % 7)};
+    world->syncFromScene(snapshot);
+  }
+  const std::chrono::duration<double> spent =
+      std::chrono::steady_clock::now() - start;
+  EXPECT_LT(spent.count(), 0.5) << "1000 compiles would take far longer";
+}
+
 TEST(PhantomMujocoWorldTest, CommonBuoyancyCanBalanceGravity) {
   auto snapshot = makeFallingBoxSnapshot();
   snapshot.world.fluidDensity = 1.0f;

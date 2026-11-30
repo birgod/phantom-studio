@@ -475,10 +475,11 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     if (actuator.target == PhPhysicsActuatorTarget::DeformableTwist)
       appendTopologyValue(out, actuator.twistEdge);
     if (actuator.target == PhPhysicsActuatorTarget::Wrench) {
+      // Its gears are not: they are written into the model in place
+      // (applyControls), so a push that changes every frame does not
+      // recompile the model every frame.
       appendTopologyVector(out, actuator.wrenchFrame.position());
       appendTopologyRotation(out, actuator.wrenchFrame.rotation());
-      appendTopologyVector(out, actuator.forceGear);
-      appendTopologyVector(out, actuator.torqueGear);
     }
     if (actuator.target == PhPhysicsActuatorTarget::SliderCrank) {
       appendTopologyString(out, actuator.sliderCrank.crankBodyId);
@@ -2805,6 +2806,17 @@ struct PhMujocoWorld::Impl {
       if (act.ctrlMin != act.ctrlMax)
         value = std::clamp(value, act.ctrlMin, act.ctrlMax);
       data->ctrl[it->second] = value;
+      if (act.target == PhPhysicsActuatorTarget::Wrench) {
+        mjtNum *gear = model->actuator_gear + 6 * it->second;
+        const PhVector3f force = toMujoco(act.forceGear);
+        const PhVector3f torque = toMujocoAxial(act.torqueGear);
+        gear[0] = force.x();
+        gear[1] = force.y();
+        gear[2] = force.z();
+        gear[3] = torque.x();
+        gear[4] = torque.y();
+        gear[5] = torque.z();
+      }
     }
   }
 };

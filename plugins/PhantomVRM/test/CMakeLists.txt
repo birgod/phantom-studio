@@ -71,3 +71,4 @@ endfunction()
 
 ph_vrm_physics_test(jolt PhantomJolt PhJoltProvider)
 ph_vrm_physics_test(bullet PhantomBullet PhBulletProvider)
+ph_vrm_physics_test(mujoco PhantomMujoco PhMujocoProvider)
