@@ -32,6 +32,9 @@
 #include <utility>
 
 #include <Python.h>
+#if defined(__linux__)
+#include <dlfcn.h>
+#endif
 #include <pybind11/embed.h>
 #include <pybind11/functional.h>
 #include <pybind11/pybind11.h>
@@ -2165,6 +2168,17 @@ bool PhPythonBindings::initialize(const PhPythonRuntime &runtime) {
     PyConfig_Clear(&config);
     return false;
   }
+#if defined(__linux__)
+  // The plugin is opened RTLD_LOCAL, which takes a system libpython it links
+  // to in locally too; an extension module Python opens later (math, _socket)
+  // then cannot find the interpreter's symbols ("undefined symbol:
+  // PyLong_..."). Made global, they resolve. A statically linked interpreter
+  // has none to promote and this does nothing.
+  if (Dl_info info{};
+      dladdr(reinterpret_cast<void *>(&Py_InitializeFromConfig), &info) &&
+      info.dli_fname)
+    dlopen(info.dli_fname, RTLD_NOW | RTLD_NOLOAD | RTLD_GLOBAL);
+#endif
   const PyStatus status = Py_InitializeFromConfig(&config);
   PyConfig_Clear(&config);
   if (PyStatus_Exception(status)) {
