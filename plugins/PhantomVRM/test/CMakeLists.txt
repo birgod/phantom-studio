@@ -6,6 +6,8 @@ add_executable(PhantomVRMTest
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhVrmFace.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhVrmLookAtComponent3d.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhVrmModel.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhVrmSpring.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhVrmSpringBoneComponent3d.cpp
 )
 
 target_include_directories(PhantomVRMTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)

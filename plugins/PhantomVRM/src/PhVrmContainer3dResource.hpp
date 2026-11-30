@@ -10,8 +10,9 @@
 // A VRM avatar as an asset: its glTF's meshes, materials, skins and nodes like
 // any model's, and what VRM adds (PhVrmModel). A model built from it carries
 // its humanoid (PhHumanoidComponent3d, every bone the file names and no
-// guessed one), a PhVrmComponent3d that points back here, and its face
-// (PhVrmExpressionsComponent3d, PhVrmLookAtComponent3d).
+// guessed one), a PhVrmComponent3d that points back here, its face
+// (PhVrmExpressionsComponent3d, PhVrmLookAtComponent3d) and its spring bones
+// (PhVrmSpringBoneComponent3d).
 class PhVrmContainer3dResource : public PhSceneContainer3dResource {
 public:
   // What VRM adds, read from the file the contents came from (once per file);

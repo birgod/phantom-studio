@@ -9,6 +9,7 @@
 #include "PhVrmComponent3d.hpp"
 #include "PhVrmExpressionsComponent3d.hpp"
 #include "PhVrmLookAtComponent3d.hpp"
+#include "PhVrmSpringBoneComponent3d.hpp"
 
 #include <map>
 
@@ -66,6 +67,8 @@ void PhVrmContainer3dResource::finishInstance(PhNode3d &root) const {
   componentOn<PhVrmLookAtComponent3d>(root);
   if (!vrm->expressions.empty())
     componentOn<PhVrmExpressionsComponent3d>(root);
+  if (!vrm->springs.empty())
+    componentOn<PhVrmSpringBoneComponent3d>(root);
 }
 
 Ph3dCodecInterface *

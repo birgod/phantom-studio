@@ -5,6 +5,6 @@ version = "0.1.0"
 module = "VRM"
 api = "1"
 author = "Phantom Studio contributors"
-description = "VRM avatars (0.x and 1.0): the model with its humanoid bones and terms of use, following a motion capture through a retarget, its expressions driven by a face tracker or a VMC performer app, and its eyes on what it looks at."
+description = "VRM avatars (0.x and 1.0): the model with its humanoid bones and terms of use, following a motion capture through a retarget, its expressions driven by a face tracker or a VMC performer app, its eyes on what it looks at, and its hair and skirt swaying as VRM sways them."
 category = "Character"
 default_enabled = true

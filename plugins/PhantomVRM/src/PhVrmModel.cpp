@@ -2,8 +2,10 @@
 
 #include <os/PhFilePath.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <fstream>
+#include <functional>
 
 #include <nlohmann/json.hpp>
 
@@ -168,6 +170,80 @@ void readVrm1(const Json &vrm, size_t nodeCount, PhVrmModel &out) {
   }
 }
 
+// glTF's right-handed axes, mirrored through depth as the model is.
+PhVector3f mirrored(const Json &object, const char *key, PhVector3f fallback) {
+  const Json &v = list(object, key);
+  if (v.size() != 3 || !v[0].is_number() || !v[1].is_number() ||
+      !v[2].is_number())
+    return fallback;
+  return PhVector3f(v[0].get<float>(), v[1].get<float>(), -v[2].get<float>());
+}
+
+bool validNode(int node, size_t nodeCount) {
+  return node >= 0 && static_cast<size_t>(node) < nodeCount;
+}
+
+void readSpringBone1(const Json &springBone, size_t nodeCount,
+                     PhVrmModel &out) {
+  // Indices of the file's colliders among those kept.
+  std::vector<int> kept;
+  for (const Json &source : list(springBone, "colliders")) {
+    PhVrmCollider collider;
+    collider.node = index(source, "node");
+    const Json *shape = member(source, "shape");
+    const Json *sphere = shape ? member(*shape, "sphere") : nullptr;
+    const Json *capsule = shape ? member(*shape, "capsule") : nullptr;
+    if (!validNode(collider.node, nodeCount) || !(sphere || capsule)) {
+      kept.push_back(-1);
+      continue;
+    }
+    const Json &body = sphere ? *sphere : *capsule;
+    collider.shape =
+        sphere ? PhVrmCollider::Shape::Sphere : PhVrmCollider::Shape::Capsule;
+    collider.offset = mirrored(body, "offset", PhVector3f::Zero());
+    collider.radius = number(body, "radius", 0.0f);
+    collider.tail = mirrored(body, "tail", PhVector3f::Zero());
+    kept.push_back(static_cast<int>(out.colliders.size()));
+    out.colliders.push_back(collider);
+  }
+  std::vector<std::vector<int>> groups;
+  for (const Json &group : list(springBone, "colliderGroups")) {
+    std::vector<int> members;
+    for (const Json &c : list(group, "colliders"))
+      if (c.is_number_integer() && c.get<size_t>() < kept.size() &&
+          kept[c.get<size_t>()] >= 0)
+        members.push_back(kept[c.get<size_t>()]);
+    groups.push_back(std::move(members));
+  }
+  for (const Json &source : list(springBone, "springs")) {
+    PhVrmSpring spring;
+    spring.name = text(source, "name");
+    spring.center = index(source, "center");
+    if (!validNode(spring.center, nodeCount))
+      spring.center = -1;
+    for (const Json &joint : list(source, "joints")) {
+      PhVrmSpringJoint j;
+      j.node = index(joint, "node");
+      if (!validNode(j.node, nodeCount))
+        continue;
+      j.hitRadius = number(joint, "hitRadius", 0.0f);
+      j.stiffness = number(joint, "stiffness", 1.0f);
+      j.gravityPower = number(joint, "gravityPower", 0.0f);
+      j.gravityDir = mirrored(joint, "gravityDir", PhVector3f(0, -1, 0));
+      j.dragForce = number(joint, "dragForce", 0.5f);
+      spring.joints.push_back(j);
+    }
+    for (const Json &g : list(source, "colliderGroups"))
+      if (g.is_number_integer() && g.get<size_t>() < groups.size())
+        for (int c : groups[g.get<size_t>()])
+          if (std::ranges::find(spring.colliders, c) == spring.colliders.end())
+            spring.colliders.push_back(c);
+    // A chain of one joint has nothing to turn towards.
+    if (spring.joints.size() >= 2)
+      out.springs.push_back(std::move(spring));
+  }
+}
+
 } // namespace
 
 std::string phVrmPresetOf0(std::string_view preset) {
@@ -196,6 +272,95 @@ std::string phVrmPresetOf0(std::string_view preset) {
 }
 
 namespace {
+
+// Unity's axes, which are the engine's (three-vrm turns z over for glTF's).
+PhVector3f unityVector(const Json *v, PhVector3f fallback) {
+  if (!v)
+    return fallback;
+  return PhVector3f(number(*v, "x", fallback.x()),
+                    number(*v, "y", fallback.y()),
+                    number(*v, "z", fallback.z()));
+}
+
+// 0.x sways every bone under a group's roots, each towards its first child --
+// a leaf towards a point 7 cm on -- and with the group's settings. As 1.0's
+// chains: down the first children, each further child starting a chain of
+// its own after the one it hangs from.
+void readSecondary0(const Json &secondary, const Json &nodes, PhVrmModel &out) {
+  const size_t nodeCount = nodes.size();
+  std::vector<std::vector<int>> groups;
+  for (const Json &group : list(secondary, "colliderGroups")) {
+    std::vector<int> members;
+    const int node = index(group, "node");
+    for (const Json &sphere : list(group, "colliders")) {
+      if (!validNode(node, nodeCount))
+        break;
+      PhVrmCollider collider;
+      collider.node = node;
+      collider.offset =
+          unityVector(member(sphere, "offset"), PhVector3f::Zero());
+      collider.radius = number(sphere, "radius", 0.0f);
+      members.push_back(static_cast<int>(out.colliders.size()));
+      out.colliders.push_back(collider);
+    }
+    groups.push_back(std::move(members));
+  }
+  const auto childrenOf = [&](int node) {
+    std::vector<int> children;
+    for (const Json &c : list(nodes[static_cast<size_t>(node)], "children"))
+      if (c.is_number_integer() && validNode(c.get<int>(), nodeCount))
+        children.push_back(c.get<int>());
+    return children;
+  };
+  // A bone sways in one chain only, the first that reaches it: groups may
+  // name a root under another's.
+  std::vector<bool> taken(nodeCount, false);
+  for (const Json &group : list(secondary, "boneGroups")) {
+    PhVrmSpringJoint settings;
+    settings.hitRadius = number(group, "hitRadius", 0.02f);
+    settings.stiffness = number(group, "stiffiness", 1.0f); // sic
+    settings.gravityPower = number(group, "gravityPower", 0.0f);
+    settings.gravityDir =
+        unityVector(member(group, "gravityDir"), PhVector3f(0, -1, 0));
+    settings.dragForce = number(group, "dragForce", 0.4f);
+    PhVrmSpring base;
+    base.name = text(group, "comment");
+    base.center = index(group, "center");
+    if (!validNode(base.center, nodeCount))
+      base.center = -1;
+    for (const Json &g : list(group, "colliderGroups"))
+      if (g.is_number_integer() && g.get<size_t>() < groups.size())
+        for (int c : groups[g.get<size_t>()])
+          if (std::ranges::find(base.colliders, c) == base.colliders.end())
+            base.colliders.push_back(c);
+    const std::function<void(int)> chainFrom = [&](int start) {
+      PhVrmSpring spring = base;
+      std::vector<int> branches;
+      for (int node = start; node >= 0 && !taken[static_cast<size_t>(node)];) {
+        taken[static_cast<size_t>(node)] = true;
+        PhVrmSpringJoint joint = settings;
+        joint.node = node;
+        spring.joints.push_back(joint);
+        const std::vector<int> children = childrenOf(node);
+        branches.insert(branches.end(),
+                        children.begin() + (children.empty() ? 0 : 1),
+                        children.end());
+        node = children.empty() ? -1 : children.front();
+      }
+      if (spring.joints.empty())
+        return;
+      PhVrmSpringJoint end = settings;
+      end.node = -1;
+      spring.joints.push_back(end);
+      out.springs.push_back(std::move(spring));
+      for (int branch : branches)
+        chainFrom(branch);
+    };
+    for (const Json &bone : list(group, "bones"))
+      if (bone.is_number_integer() && validNode(bone.get<int>(), nodeCount))
+        chainFrom(bone.get<int>());
+  }
+}
 
 void readVrm0(const Json &vrm, const Json &nodes, PhVrmModel &out) {
   const size_t nodeCount = nodes.size();
@@ -282,6 +447,9 @@ void readVrm0(const Json &vrm, const Json &nodes, PhVrmModel &out) {
     look.verticalDown = range("lookAtVerticalDown");
     look.verticalUp = range("lookAtVerticalUp");
   }
+
+  if (const Json *secondary = member(vrm, "secondaryAnimation"))
+    readSecondary0(*secondary, nodes, out);
 }
 
 } // namespace
@@ -314,6 +482,8 @@ std::optional<PhVrmModel> phParseVrm(std::string_view json) {
   if (const Json *vrm = member(*extensions, "VRMC_vrm")) {
     out.specVersion = text(*vrm, "specVersion");
     readVrm1(*vrm, nodes.size(), out);
+    if (const Json *springBone = member(*extensions, "VRMC_springBone"))
+      readSpringBone1(*springBone, nodes.size(), out);
   } else if (const Json *legacy = member(*extensions, "VRM")) {
     out.specVersion = text(*legacy, "specVersion");
     out.legacy = true;

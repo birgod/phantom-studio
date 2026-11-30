@@ -70,6 +70,38 @@ struct PhVrmLookAt {
   PhVrmRangeMap verticalUp;
 };
 
+// A shape spring bones keep out of, on a glTF node, in its frame (the
+// engine's axes).
+struct PhVrmCollider {
+  enum class Shape : uint8_t { Sphere, Capsule };
+  int node = -1;
+  Shape shape = Shape::Sphere;
+  PhVector3f offset = PhVector3f::Zero();
+  float radius = 0.0f;
+  PhVector3f tail = PhVector3f::Zero(); // a capsule's other end
+};
+
+// A bone of a spring chain. Each joint turns towards the next one, as its
+// own settings say; the last only marks where the one before ends.
+struct PhVrmSpringJoint {
+  int node = -1; // -1: VRM 0.x's end, 7 cm on from the joint before
+  float hitRadius = 0.0f;
+  float stiffness = 1.0f;
+  float gravityPower = 0.0f;
+  PhVector3f gravityDir = PhVector3f(0, -1, 0);
+  float dragForce = 0.5f;
+};
+
+// A chain that sways (hair, a skirt, a tail), from its root down, kept out of
+// `colliders` (indices into PhVrmModel::colliders). Its inertia is felt as
+// `center` moves (a glTF node), or the world when -1.
+struct PhVrmSpring {
+  std::string name;
+  std::vector<PhVrmSpringJoint> joints;
+  std::vector<int> colliders;
+  int center = -1;
+};
+
 // What a VRM says beyond its glTF, in VRM 1.0's terms whichever version wrote
 // it: a 0.x file is read into the same form, so nothing past the reading needs
 // to know which it was.
@@ -82,6 +114,10 @@ struct PhVrmModel {
   std::array<int, kPhHumanoidBoneCount> bones;
   std::vector<PhVrmExpression> expressions;
   PhVrmLookAt lookAt;
+  std::vector<PhVrmCollider> colliders;
+  // In the order they move: a chain hanging from another's joint comes after
+  // it.
+  std::vector<PhVrmSpring> springs;
 
   PhVrmModel() { bones.fill(-1); }
 

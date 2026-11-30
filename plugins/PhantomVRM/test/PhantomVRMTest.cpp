@@ -18,13 +18,17 @@
 #include "PhVrmFace.hpp"
 #include "PhVrmLookAtComponent3d.hpp"
 #include "PhVrmModel.hpp"
+#include "PhVrmSpring.hpp"
+#include "PhVrmSpringBoneComponent3d.hpp"
 
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iostream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -57,7 +61,9 @@ fs::path writeGlb(const std::string &name, const Json &json) {
 // gives them (the upper arm before the hips), whose thumb is named as Unity
 // names it, and with an accessory named "Chest" the VRM does not call a bone.
 // It draws a triangle whose one blend shape lifts a corner, which the
-// expressions "a" (all of it) and "Half" move, and looks with its eyes.
+// expressions "a" (all of it) and "Half" move, looks with its eyes, and has
+// hair straight out behind its head -- a chain with a branch -- that sways
+// under gravity, kept off a collider below it.
 // Something has to be drawn: a glTF that draws nothing comes without its
 // hierarchy.
 Json legacySkeleton() {
@@ -74,11 +80,16 @@ Json legacySkeleton() {
   node("J_Bip_L_Thumb1", {-0.3f, 0, 0}, {});            // 2
   node("J_Bip_C_Hips", {0, 1, 0}, {4});                 // 3
   node("J_Bip_C_Spine", {0, 0.1f, 0}, {5, 1});          // 4
-  node("J_Bip_C_Head", {0, 0.4f, 0}, {6, 8, 9});        // 5
+  node("J_Bip_C_Head", {0, 0.4f, 0}, {6, 8, 9, 10});    // 5
   node("Chest", {0, 0.1f, 0.1f}, {});                   // 6
   node("Body", {0, 0, 0}, {});                          // 7
   node("J_Adj_L_FaceEye", {-0.03f, 0.06f, -0.05f}, {}); // 8
   node("J_Adj_R_FaceEye", {0.03f, 0.06f, -0.05f}, {});  // 9
+  // glTF's +z is behind a 0.x avatar.
+  node("J_Sec_Hair1", {0, 0.1f, 0.05f}, {11, 13}); // 10
+  node("J_Sec_Hair2", {0, 0, 0.15f}, {12});        // 11
+  node("J_Sec_Hair3", {0, 0, 0.15f}, {});          // 12
+  node("J_Sec_Hair2b", {0.05f, 0, 0.1f}, {});      // 13
   nodes[7]["mesh"] = 0;
   // The triangle, then its blend shape: the third corner up by 1.
   const float buffer[18] = {0, 0, 0, 1, 0, 0, 0, 1, 0,
@@ -132,6 +143,23 @@ Json legacySkeleton() {
               {{"name", "Half"},
                {"presetName", "unknown"},
                {"binds", {{{"mesh", 0}, {"index", 0}, {"weight", 50}}}}}}}}},
+          {"secondaryAnimation",
+           {{"boneGroups",
+             {{{"comment", "Hair"},
+               {"stiffiness", 0.0},
+               {"gravityPower", 1.0},
+               {"gravityDir", {{"x", 0}, {"y", -1}, {"z", 0}}},
+               {"dragForce", 0.4},
+               {"center", -1},
+               {"hitRadius", 0.02},
+               {"bones", {10}},
+               {"colliderGroups", {0}}}}},
+            {"colliderGroups",
+             // Unity's axes: -z is behind.
+             {{{"node", 5},
+               {"colliders",
+                {{{"offset", {{"x", 0}, {"y", -0.15}, {"z", -0.3}}},
+                  {"radius", 0.1}}}}}}}}},
           {"firstPerson",
            {{"firstPersonBone", 5},
             {"firstPersonBoneOffset", {{"x", 0}, {"y", 0.06}, {"z", 0}}},
@@ -527,6 +555,221 @@ TEST(PhVrmLookAtComponent3d, TheEyesTurnTowardsTheTarget) {
   fs::remove(path);
 }
 
+// VRM's verlet: on as far as the drag lets it, back towards rest by the
+// stiffness, down the gravity, at the bone's length, out of the colliders.
+TEST(PhVrmSpring, StepsAsVrmSays) {
+  using V = Eigen::Vector3d;
+  PhVrmSpringJoint joint;
+  joint.stiffness = 0.0;
+  joint.gravityPower = 1.0;
+  joint.dragForce = 0.0;
+  const V head(0, 0, 0);
+  // Out sideways, still: gravity takes it down, at its length.
+  V previous(1, 0, 0), current(1, 0, 0);
+  for (int i = 0; i < 30; ++i) {
+    const V next = phVrmSpringStep(head, current, previous, V(1, 0, 0), 1.0,
+                                   joint, 0.05, {});
+    EXPECT_NEAR(next.norm(), 1.0, 1e-9);
+    previous = current;
+    current = next;
+  }
+  EXPECT_LT(current.y(), -0.5) << "it fell";
+
+  // Stiff and weightless, it comes back to where it rests.
+  joint.stiffness = 4.0;
+  joint.gravityPower = 0.0;
+  joint.dragForce = 0.5;
+  previous = current = V(0, -1, 0);
+  for (int i = 0; i < 200; ++i) {
+    const V next = phVrmSpringStep(head, current, previous, V(1, 0, 0), 1.0,
+                                   joint, 0.05, {});
+    previous = current;
+    current = next;
+  }
+  EXPECT_LT((current - V(1, 0, 0)).norm(), 0.05);
+
+  // Out of a sphere by its radius and the joint's; out of a capsule along it.
+  const PhVrmSpringShape sphere{V(1, -0.2, 0), V::Zero(), 0.15, false};
+  const V pushed =
+      phVrmSpringCollide(head, V(1, 0, 0), 1.0, 0.1, std::span(&sphere, 1));
+  EXPECT_NEAR(pushed.norm(), 1.0, 1e-9);
+  EXPECT_GT((pushed - sphere.a).norm(), 0.25 - 1e-3);
+  const PhVrmSpringShape capsule{V(0.5, -0.1, -1), V(0.5, -0.1, 1), 0.2, true};
+  const V out = phVrmSpringCollide(head, V(0.5, 0, 0.8), 2.0, 0.0,
+                                   std::span(&capsule, 1));
+  EXPECT_NEAR((out - head).norm(), 2.0, 1e-9);
+  EXPECT_GT(out.y(), 0.0) << "pushed up off the capsule";
+}
+
+TEST(PhVrmModel, ReadsVrm1sSpringBones) {
+  const Json json = Json::parse(R"({
+    "nodes": [{}, {}, {}],
+    "extensions": {
+      "VRMC_vrm": {"specVersion": "1.0"},
+      "VRMC_springBone": {
+        "specVersion": "1.0",
+        "colliders": [
+          {"node": 0, "shape": {"sphere": {"offset": [0, 0, 1], "radius": 0.1}}},
+          {"node": 9, "shape": {"sphere": {"radius": 1}}},
+          {"node": 1, "shape": {"capsule": {"offset": [0, 0, 0], "radius": 0.05,
+                                            "tail": [0, 0, 0.2]}}}
+        ],
+        "colliderGroups": [{"colliders": [0, 1, 2]}],
+        "springs": [
+          {"name": "Hair", "center": 7, "colliderGroups": [0],
+           "joints": [{"node": 1, "gravityPower": 0.5, "gravityDir": [0, 0, 1],
+                       "stiffness": 2},
+                      {"node": 2}]},
+          {"joints": [{"node": 1}]}
+        ]
+      }
+    }
+  })");
+  const auto vrm = phParseVrm(json.dump());
+  ASSERT_TRUE(vrm);
+  ASSERT_EQ(vrm->colliders.size(), 2u) << "one on a node the file lacks";
+  EXPECT_FLOAT_EQ(vrm->colliders[0].offset.z(), -1.0f) << "mirrored";
+  EXPECT_EQ(vrm->colliders[1].shape, PhVrmCollider::Shape::Capsule);
+  EXPECT_FLOAT_EQ(vrm->colliders[1].tail.z(), -0.2f);
+  ASSERT_EQ(vrm->springs.size(), 1u) << "a chain of one joint sways nothing";
+  const PhVrmSpring &hair = vrm->springs[0];
+  EXPECT_EQ(hair.name, "Hair");
+  EXPECT_EQ(hair.center, -1) << "a node the file lacks";
+  EXPECT_EQ(hair.colliders, (std::vector<int>{0, 1}));
+  ASSERT_EQ(hair.joints.size(), 2u);
+  EXPECT_FLOAT_EQ(hair.joints[0].stiffness, 2.0f);
+  EXPECT_FLOAT_EQ(hair.joints[0].gravityDir.z(), -1.0f);
+  EXPECT_FLOAT_EQ(hair.joints[1].dragForce, 0.5f) << "1.0's default";
+}
+
+// 0.x sways every bone under a group's roots: as chains down the first
+// children, a branch a chain of its own after, each ending 7 cm on.
+TEST(PhVrmModel, ReadsVrm0sSecondaryAsChains) {
+  const auto vrm = phParseVrm(legacySkeleton().dump());
+  ASSERT_TRUE(vrm);
+  ASSERT_EQ(vrm->springs.size(), 2u);
+  const auto nodes = [](const PhVrmSpring &spring) {
+    std::vector<int> out;
+    for (const auto &joint : spring.joints)
+      out.push_back(joint.node);
+    return out;
+  };
+  EXPECT_EQ(nodes(vrm->springs[0]), (std::vector<int>{10, 11, 12, -1}));
+  EXPECT_EQ(nodes(vrm->springs[1]), (std::vector<int>{13, -1}));
+  EXPECT_FLOAT_EQ(vrm->springs[0].joints[0].gravityPower, 1.0f);
+  EXPECT_FLOAT_EQ(vrm->springs[0].joints[0].stiffness, 0.0f);
+  EXPECT_FLOAT_EQ(vrm->springs[0].joints[0].hitRadius, 0.02f);
+  ASSERT_EQ(vrm->colliders.size(), 1u);
+  EXPECT_FLOAT_EQ(vrm->colliders[0].offset.z(), -0.3f) << "Unity's, as is";
+  EXPECT_EQ(vrm->springs[1].colliders, (std::vector<int>{0}));
+}
+
+namespace {
+
+PhNode3d *hairNode(PhNode3d &avatar, const std::string &below) {
+  return avatar.findByPath("Root/J_Bip_C_Hips/J_Bip_C_Spine/J_Bip_C_Head" +
+                           below);
+}
+
+Eigen::Vector3f worldAt(const PhNode3d &node) {
+  return Eigen::Vector3f(node.getWorldMatrix().toEigen().col(3).head<3>());
+}
+
+void step(PhVrmSpringBoneComponent3d &springs, double dt) {
+  springs.peelPose();
+  springs.sway(dt);
+}
+
+} // namespace
+
+// The hair out behind the head falls, stays on its bones' lengths and off
+// the collider under it, the branch with it; and reset, it is back.
+TEST(PhVrmSpringBoneComponent3d, TheHairFallsAndKeepsOffTheCollider) {
+  const fs::path path = writeGlb("PhantomVRMTest-hair.vrm", legacySkeleton());
+  PhVrmContainer3dResource container;
+  ASSERT_TRUE(container.loadFromFile(PhFilePath::toUtf8(path)));
+  PhNode3d world{"World"};
+  PhNode3d *avatar = world.addChild(build(container));
+  ASSERT_NE(avatar, nullptr);
+  auto *springs = avatar->getComponent<PhVrmSpringBoneComponent3d>();
+  ASSERT_NE(springs, nullptr);
+  world.load();
+  PhNode3d *head = hairNode(*avatar, "");
+  PhNode3d *mid = hairNode(*avatar, "/J_Sec_Hair1/J_Sec_Hair2");
+  PhNode3d *tip = hairNode(*avatar, "/J_Sec_Hair1/J_Sec_Hair2/J_Sec_Hair3");
+  PhNode3d *branch = hairNode(*avatar, "/J_Sec_Hair1/J_Sec_Hair2b");
+  ASSERT_TRUE(head && mid && tip && branch);
+  const Eigen::Vector3f tipAtRest = worldAt(*tip);
+  const Eigen::Vector3f branchAtRest = worldAt(*branch);
+  const Eigen::Vector3f collider =
+      worldAt(*head) + Eigen::Vector3f(0, -0.15f, -0.3f);
+
+  step(*springs, 0.0);
+  EXPECT_EQ(springs->getStatus().message, "2 springs, 4 bones, 1 colliders.");
+  // Out by the collider's radius and the joint's. Swinging in, it may sink
+  // a little for a step or two: VRM puts the tail back on the bone's length
+  // after pushing it out, as UniVRM does.
+  const float reach = 0.12f;
+  float deepest = 0.0f;
+  for (int i = 0; i < 300; ++i) {
+    step(*springs, 1.0 / 60.0);
+    ASSERT_NEAR((worldAt(*tip) - worldAt(*mid)).norm(), 0.15f, 1e-4f)
+        << "step " << i;
+    deepest = std::max(deepest, reach - (worldAt(*tip) - collider).norm());
+  }
+  EXPECT_LT(deepest, 0.02f);
+  EXPECT_GT((worldAt(*tip) - collider).norm(), reach - 1e-3f)
+      << "at rest, off it";
+  EXPECT_LT(worldAt(*tip).y(), tipAtRest.y() - 0.05f) << "it fell";
+  EXPECT_LT(worldAt(*branch).y(), branchAtRest.y() - 0.02f)
+      << "the branch fell too";
+
+  springs->reset();
+  step(*springs, 0.0);
+  EXPECT_LT((worldAt(*tip) - tipAtRest).norm(), 1e-5f);
+  world.unload();
+  fs::remove(path);
+}
+
+// Stiff and weightless, the hair trails the avatar as it moves off, and is
+// back where it rests on it once it stops.
+TEST(PhVrmSpringBoneComponent3d, StiffHairTrailsAndComesBack) {
+  Json json = legacySkeleton();
+  auto &group =
+      json["extensions"]["VRM"]["secondaryAnimation"]["boneGroups"][0];
+  group["stiffiness"] = 4.0;
+  group["gravityPower"] = 0.0;
+  group["colliderGroups"] = Json::array();
+  const fs::path path = writeGlb("PhantomVRMTest-stiff.vrm", json);
+  PhVrmContainer3dResource container;
+  ASSERT_TRUE(container.loadFromFile(PhFilePath::toUtf8(path)));
+  PhNode3d world{"World"};
+  PhNode3d *avatar = world.addChild(build(container));
+  auto *springs = avatar->getComponent<PhVrmSpringBoneComponent3d>();
+  ASSERT_NE(springs, nullptr);
+  world.load();
+  PhNode3d *tip = hairNode(*avatar, "/J_Sec_Hair1/J_Sec_Hair2/J_Sec_Hair3");
+  ASSERT_NE(tip, nullptr);
+  const auto onAvatar = [&] {
+    const Eigen::Matrix4f m = avatar->getWorldMatrix().toEigen().inverse() *
+                              tip->getWorldMatrix().toEigen();
+    return Eigen::Vector3f(m.col(3).head<3>());
+  };
+  step(*springs, 0.0);
+  const Eigen::Vector3f rest = onAvatar();
+
+  avatar->transform().setPosition(PhVector3f(0.3f, 0, 0));
+  step(*springs, 1.0 / 60.0);
+  EXPECT_LT(onAvatar().x(), rest.x() - 0.05f) << "left behind";
+  EXPECT_TRUE(springs->hasLiveContent()) << "swaying: draw again";
+  for (int i = 0; i < 600; ++i)
+    step(*springs, 1.0 / 60.0);
+  EXPECT_LT((onAvatar() - rest).norm(), 1e-3f);
+  EXPECT_FALSE(springs->hasLiveContent()) << "at rest: nothing to draw";
+  world.unload();
+  fs::remove(path);
+}
+
 // Avatars from the user's own assets: set PHANTOM_VRM to a .vrm, or a folder
 // of them. Each stands facing the engine's front with every bone it names, a
 // second of it follows the first through a retarget, it blinks, and its eyes
@@ -643,5 +886,38 @@ TEST(PhVrmContainer3dResource, RealAvatarsStandAndFollow) {
               .cast<float>();
       EXPECT_GT(looking.dot(vrm->left().toEigen()), 0.01f) << "it turned";
     }
+
+    // Walked off sideways, its hair and skirt sway and settle, nowhere
+    // flying apart.
+    auto *springs = source->getComponent<PhVrmSpringBoneComponent3d>();
+    ASSERT_EQ(springs != nullptr, !vrm->springs.empty());
+    if (!springs)
+      continue;
+    step(*springs, 0.0);
+    bool swayed = false;
+    const auto started = std::chrono::steady_clock::now();
+    for (int i = 0; i < 240; ++i) {
+      if (i < 30)
+        source->transform().setPosition(PhVector3f(0.01f * (i + 1), 0, 0));
+      step(*springs, 1.0 / 60.0);
+      swayed = swayed || springs->hasLiveContent();
+    }
+    const double perStep = std::chrono::duration<double, std::milli>(
+                               std::chrono::steady_clock::now() - started)
+                               .count() /
+                           240.0;
+    EXPECT_TRUE(swayed);
+    EXPECT_EQ(springs->getStatus().severity, PhSeverity::Ok)
+        << springs->getStatus().message;
+    std::function<void(PhNode3d &)> finite = [&](PhNode3d &node) {
+      ASSERT_TRUE(node.getWorldMatrix().toEigen().allFinite())
+          << node.getName();
+      for (auto *child : node.getChildren())
+        finite(*child);
+    };
+    finite(*source);
+    RecordProperty(vrm->meta.name + " ms per step", std::to_string(perStep));
+    std::cout << vrm->meta.name << ": " << springs->getStatus().message << " "
+              << perStep << " ms a step\n";
   }
 }
