@@ -235,6 +235,40 @@ TEST(PhantomJoltWorldTest, SimulatesDynamicRigidBody) {
   EXPECT_LT(writeBack.bodies[0].linearVelocity.y(), 0.0f);
 }
 
+// A Wrench actuator pushes its body as the body's own frame says, turned as
+// the body is: the push forward of a body turned a quarter about up is along
+// x. Unread, a body asked to move by a wrench stayed where it was.
+TEST(PhantomJoltWorldTest, AWrenchPushesTheBodyInItsOwnFrame) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.gravity = {0.0f, 0.0f, 0.0f};
+  snapshot.bodies[0].worldTransform.setRotation(
+      PhQuaternionf(Eigen::Quaternionf(Eigen::AngleAxisf(
+          std::numbers::pi_v<float> / 2.0f, Eigen::Vector3f::UnitY()))));
+  PhPhysicsActuatorDesc wrench;
+  wrench.actuatorId = "push";
+  wrench.target = PhPhysicsActuatorTarget::Wrench;
+  wrench.targetId = "body";
+  wrench.type = PhPhysicsActuatorType::Motor;
+  wrench.control = 2.0f;
+  wrench.forceGear = {0.0f, 0.0f, 1.0f};
+  snapshot.actuators.push_back(wrench);
+
+  PhJoltProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  world->syncFromScene(snapshot);
+  for (int i = 0; i < 60; ++i)
+    world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *body = findBody(writeBack, "body");
+  ASSERT_NE(body, nullptr);
+  // 2 N on 1 kg for a second.
+  EXPECT_NEAR(body->linearVelocity.x(), 2.0f, 0.05f);
+  EXPECT_NEAR(body->linearVelocity.z(), 0.0f, 0.05f);
+}
+
 TEST(PhantomJoltWorldTest, SyncsKinematicTransform) {
   auto snapshot = makeFallingBoxSnapshot();
   snapshot.bodies[0].motion = PhPhysicsBodyMotion::Kinematic;

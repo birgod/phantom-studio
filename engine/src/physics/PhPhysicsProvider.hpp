@@ -37,6 +37,14 @@ PH_API std::shared_ptr<PhPhysicsProvider>
 phPhysicsProvider(const std::string &name = {});
 // Every backend with the features it supports, in registration order.
 PH_API std::vector<PhPhysicsProviderInfo> phPhysicsProviders();
+// A world of the named backend, the default when the name is empty or
+// unknown; null when there is none. `made` says whose it is. For a world
+// outside a scene's own (a character's springs): ⚠️ held, as a 2D one is --
+// when the backend goes the world inside is destroyed first, and the one
+// handed out then does nothing.
+PH_API std::unique_ptr<PhPhysicsWorld>
+phCreatePhysicsWorld(const std::string &name, const PhPhysicsWorldDesc &desc,
+                     std::string *made = nullptr);
 // A 2D world of the named backend, the default when the name is empty or
 // unknown; null when there is none. `made` says whose it is. ⚠️ Held: when the
 // backend goes (its plugin unloading) the world inside is destroyed first, and

@@ -63,6 +63,52 @@ private:
   std::shared_ptr<HeldWorld2d> _held;
 };
 
+using HeldWorld = PhProviderServer::HeldOf<PhPhysicsWorld>;
+
+// The 3D twin of the proxy above.
+class PhPhysicsWorldProxy final : public PhPhysicsWorld {
+public:
+  explicit PhPhysicsWorldProxy(std::shared_ptr<HeldWorld> held)
+      : _held(std::move(held)) {}
+  ~PhPhysicsWorldProxy() override {
+    std::lock_guard lock(_held->mutex);
+    _held->made.reset();
+  }
+
+  void rebuild(const PhPhysicsSceneSnapshot &snapshot) override {
+    std::lock_guard lock(_held->mutex);
+    if (_held->made)
+      _held->made->rebuild(snapshot);
+  }
+  void syncFromScene(const PhPhysicsSceneSnapshot &snapshot) override {
+    std::lock_guard lock(_held->mutex);
+    if (_held->made)
+      _held->made->syncFromScene(snapshot);
+  }
+  void step(double fixedDt) override {
+    std::lock_guard lock(_held->mutex);
+    if (_held->made)
+      _held->made->step(fixedDt);
+  }
+  void writeBack(PhPhysicsWriteBack &out) override {
+    std::lock_guard lock(_held->mutex);
+    if (_held->made)
+      _held->made->writeBack(out);
+  }
+  PhPhysicsRaycastResult raycast(const PhPhysicsRaycastQuery &query) override {
+    std::lock_guard lock(_held->mutex);
+    return _held->made ? _held->made->raycast(query) : PhPhysicsRaycastResult{};
+  }
+  std::vector<PhPhysicsContactEvent> drainContactEvents() override {
+    std::lock_guard lock(_held->mutex);
+    return _held->made ? _held->made->drainContactEvents()
+                       : std::vector<PhPhysicsContactEvent>{};
+  }
+
+private:
+  std::shared_ptr<HeldWorld> _held;
+};
+
 PhProviderServer *providers() {
   return PhEngine::getInstance().findSubsystem<PhProviderServer>();
 }
@@ -94,6 +140,26 @@ std::vector<PhPhysicsProviderInfo> phPhysicsProviders() {
     found.push_back(std::move(info));
   }
   return found;
+}
+
+std::unique_ptr<PhPhysicsWorld>
+phCreatePhysicsWorld(const std::string &name, const PhPhysicsWorldDesc &desc,
+                     std::string *made) {
+  auto *server = providers();
+  if (!server)
+    return nullptr;
+  auto provider = server->lease<PhPhysicsProvider>(name);
+  if (!provider)
+    provider = server->lease<PhPhysicsProvider>();
+  if (!provider)
+    return nullptr;
+  auto world = provider->createWorld(desc);
+  if (!world)
+    return nullptr;
+  if (made)
+    *made = provider->name();
+  return std::make_unique<PhPhysicsWorldProxy>(server->hold(
+      PhPhysicsProvider::kKind, provider->name(), {}, std::move(world)));
 }
 
 std::unique_ptr<PhPhysics2dWorld>

@@ -1,11 +1,15 @@
 #include "PhVrmSpringBoneComponent3d.hpp"
 
+#include <PhEngine.hpp>
+#include <core/PhProviderServer.hpp>
+#include <physics/PhPhysicsProvider.hpp>
 #include <reflection/PhReflection.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhPoseOverride3d.hpp>
 #include "PhVrmComponent3d.hpp"
 #include "PhVrmContainer3dResource.hpp"
 #include "PhVrmSpring.hpp"
+#include "PhVrmSpringPhysics.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -72,6 +76,9 @@ struct PhVrmSpringBoneComponent3d::Impl {
   double pending = 0.0; // scene time not swayed yet
   std::chrono::steady_clock::time_point last{};
   bool moving = false;
+  std::string solver;
+  // The backend swaying them, when `solver` names one; built from rest.
+  std::unique_ptr<PhVrmSpringPhysics> physics;
   PhStatus status;
 
   void letGo() {
@@ -79,7 +86,26 @@ struct PhVrmSpringBoneComponent3d::Impl {
     chains.clear();
     colliders.clear();
     foundFor.reset();
+    physics.reset();
     moving = false;
+  }
+
+  // Each chain as the pose under has it, before anything is laid over it
+  // this step: where it is held, and each bone from its head to its tail.
+  std::vector<PhVrmSpringPhysics::Chain> posed() const {
+    std::vector<PhVrmSpringPhysics::Chain> out;
+    for (const Chain &chain : chains) {
+      PhVrmSpringPhysics::Chain posed;
+      posed.colliders = chain.colliders;
+      posed.root = worldOf(*chain.joints.front().head.get()).translation();
+      for (const Joint &joint : chain.joints) {
+        const Eigen::Affine3d head = worldOf(*joint.head.get());
+        posed.rest.push_back(rotationOf(head) * joint.axis * joint.length);
+        posed.joints.push_back(joint.settings);
+      }
+      out.push_back(std::move(posed));
+    }
+    return out;
   }
 
   bool stillThere() const {
@@ -131,6 +157,7 @@ struct PhVrmSpringBoneComponent3d::Impl {
   // Each tail where its bone rests, still.
   void rest() {
     pose.release();
+    physics.reset();
     for (Chain &chain : chains) {
       const Eigen::Affine3d toCenter = centerOf(chain).inverse();
       for (Joint &joint : chain.joints) {
@@ -228,6 +255,29 @@ void PhVrmSpringBoneComponent3d::lateUpdateContent() {
 
 void PhVrmSpringBoneComponent3d::reset() { _impl->rest(); }
 
+const std::string &PhVrmSpringBoneComponent3d::getSolver() const {
+  return _impl->solver;
+}
+
+void PhVrmSpringBoneComponent3d::setSolver(const std::string &solver) {
+  if (_impl->solver == solver)
+    return;
+  _impl->solver = solver;
+  _impl->rest();
+  notifyPropertyChanged("solver");
+}
+
+std::string PhVrmSpringBoneComponent3d::getSolverOptions() const {
+  // The blank first line is VRM's own.
+  std::string options;
+  if (auto *providers =
+          PhEngine::getInstance().findSubsystem<PhProviderServer>())
+    for (const auto &name :
+         providers->getNames(std::string(PhPhysicsProvider::kKind)))
+      options += "\n" + name;
+  return options;
+}
+
 void PhVrmSpringBoneComponent3d::sway(double dt) {
   Impl &impl = *_impl;
   PhNode3d *root = getNode();
@@ -260,17 +310,39 @@ void PhVrmSpringBoneComponent3d::sway(double dt) {
     present[c] = true;
   }
 
+  // A backend's bodies sway them, from where the pose under puts them: built
+  // at rest, then stepped.
+  std::string by = "VRM's verlet";
+  if (!impl.solver.empty()) {
+    const auto chains = impl.posed();
+    if (!impl.physics) {
+      impl.physics = PhVrmSpringPhysics::create(impl.solver, chains, shapes);
+      dt = 0.0;
+    }
+    if (impl.physics) {
+      by = impl.solver;
+      if (dt > 0.0)
+        impl.physics->step(dt, chains, shapes);
+    } else {
+      by = std::format("VRM's verlet: no {} to sway them", impl.solver);
+    }
+  }
+  const auto *tails = impl.physics ? &impl.physics->tails() : nullptr;
+
   double moved = 0.0;
   size_t joints = 0;
   std::vector<PhVrmSpringShape> touching;
-  for (Chain &chain : impl.chains) {
+  for (size_t c = 0; c < impl.chains.size(); ++c) {
+    Chain &chain = impl.chains[c];
     touching.clear();
-    for (int c : chain.colliders)
-      if (c >= 0 && static_cast<size_t>(c) < shapes.size() && present[c])
-        touching.push_back(shapes[static_cast<size_t>(c)]);
+    for (int collider : chain.colliders)
+      if (collider >= 0 && static_cast<size_t>(collider) < shapes.size() &&
+          present[collider])
+        touching.push_back(shapes[static_cast<size_t>(collider)]);
     const Eigen::Affine3d center = impl.centerOf(chain);
     const Eigen::Affine3d toCenter = center.inverse();
-    for (Joint &joint : chain.joints) {
+    for (size_t j = 0; j < chain.joints.size(); ++j) {
+      Joint &joint = chain.joints[j];
       PhNode3d *head = joint.head.get();
       PhNode3d *parent = head->getParent();
       // From where the bones above it ended up this step.
@@ -280,7 +352,12 @@ void PhVrmSpringBoneComponent3d::sway(double dt) {
       const Vec headAt = worldOf(*head).translation();
       const Vec current = center * joint.current;
       Vec next = current;
-      if (dt > 0.0) {
+      if (tails) {
+        next = (*tails)[c][j];
+        joint.previous = joint.current;
+        joint.current = toCenter * next;
+        moved = std::max(moved, (next - current).norm());
+      } else if (dt > 0.0) {
         next = phVrmSpringStep(headAt, current, center * joint.previous,
                                restTurn * joint.axis, joint.length,
                                joint.settings, dt, touching);
@@ -303,9 +380,13 @@ void PhVrmSpringBoneComponent3d::sway(double dt) {
   }
   if (dt > 0.0)
     impl.moving = moved > kStill;
-  impl.status.ok(std::format("{} springs, {} bones, {} colliders.",
-                             impl.chains.size(), joints,
-                             impl.colliders.size()));
+  const std::string message =
+      std::format("{} springs, {} bones, {} colliders, by {}.",
+                  impl.chains.size(), joints, impl.colliders.size(), by);
+  if (!impl.solver.empty() && !impl.physics)
+    impl.status.warning(message);
+  else
+    impl.status.ok(message);
 }
 
 PH_REGISTRATION {
@@ -320,6 +401,20 @@ PH_REGISTRATION {
           PhMeta::Description,
           "Sways a VRM avatar's spring bones -- hair, a skirt, a tail -- "
           "as VRM's own verlet does, kept out of its colliders.")
+      .method("getSolverOptions", &PhVrmSpringBoneComponent3d::getSolverOptions)
+      .meta(PhMeta::ReadOnly, true)
+      .property(
+          "solver",
+          [](const PhVrmSpringBoneComponent3d &c) { return c.getSolver(); },
+          [](PhVrmSpringBoneComponent3d &c, const std::string &v) {
+            c.setSolver(v);
+          })
+      .meta(PhMeta::ProviderKind, "physics")
+      .meta("options_method", "getSolverOptions")
+      .meta(PhMeta::Description,
+            "What sways the bones: empty for VRM's own verlet, as their author "
+            "tuned them; a physics backend's bodies and joints, in its own "
+            "way.")
       .method("reset", &PhVrmSpringBoneComponent3d::reset)
       .meta(PhMeta::Description,
             "Puts every bone back where it rests, still: after the avatar was "

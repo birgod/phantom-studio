@@ -50,11 +50,13 @@
 #include <Jolt/RegisterTypes.h>
 // clang-format on
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <mutex>
-#include <sstream>
+#include <string_view>
 #include <thread>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -222,8 +224,59 @@ bool isIdentityLike(const PhTransformf &transform) {
          (scale - PhVector3f::Ones()).norm() < eps;
 }
 
-std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
-  std::ostringstream stream;
+// What a rebuild depends on, folded into a hash as it is read. Formatted as
+// text it cost a scene of a few hundred bodies milliseconds every sync.
+class TopologyHash {
+public:
+  TopologyHash &operator<<(std::string_view text) {
+    mix(std::hash<std::string_view>{}(text));
+    return *this;
+  }
+  TopologyHash &operator<<(const char *text) {
+    return *this << std::string_view(text);
+  }
+  TopologyHash &operator<<(const std::string &text) {
+    return *this << std::string_view(text);
+  }
+  template <typename T>
+    requires std::is_integral_v<T>
+  TopologyHash &operator<<(T value) {
+    mix(static_cast<uint64_t>(value));
+    return *this;
+  }
+  TopologyHash &operator<<(float value) {
+    mix(std::bit_cast<uint32_t>(value));
+    return *this;
+  }
+  TopologyHash &operator<<(double value) {
+    mix(std::bit_cast<uint64_t>(value));
+    return *this;
+  }
+  TopologyHash &operator<<(const void *pointer) {
+    mix(reinterpret_cast<uintptr_t>(pointer));
+    return *this;
+  }
+  template <typename Scalar, int Rows, int Cols>
+  TopologyHash &operator<<(const PhMatrix<Scalar, Rows, Cols> &values) {
+    return *this << values.toEigen();
+  }
+  template <typename Derived>
+  TopologyHash &operator<<(const Eigen::DenseBase<Derived> &values) {
+    for (Eigen::Index i = 0; i < values.size(); ++i)
+      *this << static_cast<float>(values(i));
+    return *this;
+  }
+  uint64_t value() const { return _seed; }
+
+private:
+  void mix(uint64_t value) {
+    _seed ^= value + 0x9e3779b97f4a7c15ull + (_seed << 6) + (_seed >> 2);
+  }
+  uint64_t _seed = 0;
+};
+
+uint64_t topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
+  TopologyHash stream;
   stream << "filter:" << static_cast<int>(snapshot.world.collisionFilterMode)
          << ';';
   for (const auto &shape : snapshot.shapes)
@@ -341,7 +394,7 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
       stream << index << ',';
     stream << ';';
   }
-  return stream.str();
+  return stream.value();
 }
 } // namespace
 
@@ -450,6 +503,15 @@ struct PhJoltWorld::Impl {
     JPH::Vec3 axis;
     float magnitude;
     bool linear;
+  };
+
+  // A Wrench actuator's push, in its body's frame: applied each substep
+  // turned as the body is now.
+  struct BodyWrench {
+    JPH::BodyID body;
+    JPH::Vec3 point;
+    JPH::Vec3 force;
+    JPH::Vec3 torque;
   };
 
   struct JointVelocityDrive {
@@ -3745,6 +3807,7 @@ struct PhJoltWorld::Impl {
   void applyJointActuators(const PhPhysicsSceneSnapshot &snapshot) {
     motorForceByJoint.clear();
     jointVelocityDrives.clear();
+    bodyWrenches.clear();
     const auto configure = [&](const PhPhysicsActuatorDesc &act,
                                JointConstraintRecord &rec, float target) {
       physics.GetBodyInterface().ActivateBody(rec.child);
@@ -3853,6 +3916,20 @@ struct PhJoltWorld::Impl {
       const float ctrl = phPhysicsActuatorControl(
           act.type, act.control, act.ctrlMin, act.ctrlMax, act.gain, act.bias);
       const float target = act.gear * ctrl;
+
+      if (act.target == PhPhysicsActuatorTarget::Wrench) {
+        auto body = bodiesById.find(act.targetId);
+        if (body == bodiesById.end() || ctrl == 0.0f)
+          continue;
+        // One unit of control exerts the gears, stated in the wrench frame.
+        const JPH::Quat frame = toJolt(act.wrenchFrame.rotation());
+        bodyWrenches.push_back({body->second.joltId,
+                                toJolt(act.wrenchFrame.position()),
+                                frame * toJolt(act.forceGear) * ctrl,
+                                frame * toJolt(act.torqueGear) * ctrl});
+        physics.GetBodyInterface().ActivateBody(body->second.joltId);
+        continue;
+      }
 
       if (act.target == PhPhysicsActuatorTarget::Tendon) {
         auto tendon = std::find_if(
@@ -4081,9 +4158,18 @@ struct PhJoltWorld::Impl {
   // substep (a constant drive, unlike the constraint-level servos above which
   // Jolt itself re-applies every substep on its own).
   void applyJointMotorForces() {
-    if (motorForceByJoint.empty() && jointVelocityDrives.empty())
+    if (motorForceByJoint.empty() && jointVelocityDrives.empty() &&
+        bodyWrenches.empty())
       return;
     auto &bodyInterface = physics.GetBodyInterface();
+    for (const auto &wrench : bodyWrenches) {
+      JPH::RVec3 position;
+      JPH::Quat rotation;
+      bodyInterface.GetPositionAndRotation(wrench.body, position, rotation);
+      bodyInterface.AddForce(wrench.body, rotation * wrench.force,
+                             position + rotation * wrench.point);
+      bodyInterface.AddTorque(wrench.body, rotation * wrench.torque);
+    }
     for (const auto &m : motorForceByJoint) {
       if (m.linear)
         bodyInterface.AddForce(m.body, m.axis * m.magnitude);
@@ -4212,6 +4298,9 @@ struct PhJoltWorld::Impl {
   // syncFromScene by applyJointActuators, consumed each substep by
   // applyJointMotorForces).
   std::vector<JointMotorForce> motorForceByJoint;
+  // Wrench actuators' pushes (rebuilt each syncFromScene, applied each
+  // substep with the motor forces).
+  std::vector<BodyWrench> bodyWrenches;
   std::vector<JointVelocityDrive> jointVelocityDrives;
   std::vector<SpatialTendonActuator> spatialTendonActuators;
   std::vector<SliderCrankActuator> sliderCrankActuators;
@@ -4233,7 +4322,7 @@ struct PhJoltWorld::Impl {
   std::vector<PhPhysicsTactileSensorDesc> tactileSensors;
   std::vector<PlaneSurface> planeSurfaces;
   std::vector<StaticBoxSurface> staticBoxSurfaces;
-  std::string topology;
+  uint64_t topology = 0;
   bool denseVolumetricDeformable = false;
 
   // Adhesion actuators: target body -> maximum force (gain * clamped control).
