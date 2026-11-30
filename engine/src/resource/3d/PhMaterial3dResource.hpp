@@ -47,27 +47,15 @@ private:
   std::unique_ptr<Impl> _impl;
 
 public:
-  enum class BlendMode { Opaque, Transparent, Additive };
-  enum class CullMode { Back, Front, None };
-
   PhMaterial3dResource();
   ~PhMaterial3dResource() override;
 
   PhMaterial3dResource(const PhMaterial3dResource &) = delete;
   PhMaterial3dResource &operator=(const PhMaterial3dResource &) = delete;
 
-  BlendMode getBlendMode() const;
-  void setBlendMode(BlendMode mode);
-  CullMode getCullMode() const;
-  void setCullMode(CullMode mode);
-  bool getDepthWrite() const;
-  void setDepthWrite(bool v);
-  bool getDepthTest() const;
-  void setDepthTest(bool v);
-
-  // Where it draws among a renderer's transparent surfaces, which no depth
-  // sorts (a face's iris, highlight and lashes lie on one another): lower
-  // first, ties in slot order.
+  // Where it draws among the transparent surfaces, which no depth sorts (a
+  // face's iris, highlight and lashes lie on one another): lower first, ties
+  // in the tree's order and a mesh's slots'.
   virtual int getRenderOrder() const;
   void setRenderOrder(int order);
 

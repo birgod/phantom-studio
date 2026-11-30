@@ -1482,10 +1482,6 @@ type Resource.LtcReaderResource : ProcessorResource
   property speed: double [readonly] [transient]
   property timecode: string [readonly] [transient]
 type Resource.Material3dResource : Resource [abstract]
-  property blendMode: BlendMode
-  property cullMode: CullMode
-  property depthTest: bool
-  property depthWrite: bool
   property renderOrder: int
   property transparent: bool [readonly]
 type Resource.MattingResource : ProcessorResource
@@ -2015,6 +2011,10 @@ type Resource.ServoResource : PinActuatorResource
   property pin: int
 type Resource.ShaderMaterial3dResource : Material3dResource
   constructor()
+  property blendMode: ShaderMaterialBlendMode
+  property cullMode: ShaderMaterialCullMode
+  property depthTest: bool
+  property depthWrite: bool
   property textureOrder: List<string>
   property textures: List<Ref<TextureResource>>
 type Resource.ShadowCatcherMaterial3dResource : SurfaceMaterial3dResource
@@ -4634,7 +4634,6 @@ enum ArucoDictionary: Dict4x4_50=0 Dict4x4_100=1 Dict4x4_250=2 Dict4x4_1000=3 Di
 enum AssetMode: Copy=0 Reference=1 Internal=2
 enum AsyncTriggerPolicy: IgnoreWhileRunning=0 RunAfterFinish=1
 enum Base64Format: PNG=0 JPEG=1
-enum BlendMode: Opaque=0 Transparent=1 Additive=2
 enum BoardPattern: ChArUco=0 Chessboard=1 Circles=2 AsymmetricCircles=3
 enum Body2dMotion: Static=0 Kinematic=1 Dynamic=2
 enum BoolOperation: And=0 Or=1 Xor=2 Not=3
@@ -4647,7 +4646,6 @@ enum ColorMode: Attribute=0 Constant=1 Intensity=2 Height=3
 enum CompareOperation: Greater=0 Less=1 GreaterEqual=2 LessEqual=3 Equal=4 NotEqual=5 ApproximatelyEqual=6 ApproximatelyNotEqual=7
 enum ComponentFlag [flags]: EditorOnly=1
 enum ContainerType: Sequential=0 Associative=1 Set=2
-enum CullMode: Back=0 Front=1 None=2
 enum DetectionMerge: NMS=0 Soft-NMS=1 WBF=2
 enum DetectionTrackerMethod: ByteTrack=0 OC-SORT=1 BoT-SORT=2
 enum DetectorResize: Native=0 Letterbox=1 Stretch=2
@@ -4753,6 +4751,8 @@ enum Severity: Ok=0 Info=1 Warning=2 Error=3
 enum SfmDensity: Normal=0 High=1 Ultra=2
 enum SfmLensModel: Pinhole=0 Radial1=1 Radial3=2 Brown=3 Fisheye=4
 enum SfmMatching: Exhaustive=0 Sequential=1
+enum ShaderMaterialBlendMode: Opaque=0 Transparent=1 Additive=2
+enum ShaderMaterialCullMode: Back=0 Front=1 None=2
 enum Shape2dType: Circle=0 Box=1 Capsule=2 Polygon=3
 enum SignalFilterType: LowPass=0 HighPass=1 BandPass=2 Notch=3
 enum SignalWaveform: Sine=0 Triangle=1 Sawtooth=2 Square=3

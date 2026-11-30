@@ -6,6 +6,7 @@
 #include <resource/3d/PhLitMaterial3dResource.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
+#include <resource/3d/PhShaderMaterial3dResource.hpp>
 #include <resource/3d/PhSurfaceMaterial3dResource.hpp>
 #include <resource/3d/PhUnlitMaterial3dResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
@@ -16,6 +17,7 @@
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 
+#include <algorithm>
 #include <memory>
 
 #include <gtest/gtest.h>
@@ -422,6 +424,120 @@ TEST_F(PhSurfaceMaterialRender, ALiveMaterialDrawsInTheSlotsPlace) {
   EXPECT_EQ(fixture.renderer->getLiveMaterialAt(0), nullptr);
   ASSERT_TRUE(renderCenter(fixture.scene, center, PhToneMapping::None));
   EXPECT_GT(center.b, 0.9f);
+}
+
+// ── A user's own shader ──────────────────────────────────────────────────────
+
+namespace {
+
+// White wherever the mesh is: the depth pass's shaders stand in for a user's.
+std::shared_ptr<PhShaderMaterial3dResource> whiteShader() {
+  auto material = std::make_shared<PhShaderMaterial3dResource>();
+  if (!material->loadShader("exe://shader/projector_depth.vert.spv",
+                            "exe://shader/projector_depth.frag.spv", 0, 0))
+    return nullptr;
+  return material;
+}
+
+// A second plane at the first one's place, drawn with `material`.
+void overlay(SurfaceSceneFixture &fixture,
+             std::shared_ptr<PhMaterial3dResource> material) {
+  auto *node =
+      fixture.scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Over"));
+  auto mesh = std::make_shared<PhMeshComponent3d>();
+  mesh->setMesh(PhRef<PhMesh3dResource>(fixture.plane));
+  node->addComponent(std::move(mesh));
+  auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+  renderer->setMaterialAt(0, std::move(material));
+  node->addComponent(std::move(renderer));
+}
+
+std::shared_ptr<PhUnlitMaterial3dResource> dimRed() {
+  auto material = std::make_shared<PhUnlitMaterial3dResource>();
+  material->setBaseColor(PhColor(0.5f, 0.0f, 0.0f, 1.0f));
+  return material;
+}
+
+} // namespace
+
+// Added, its colour goes on top of what is there; over it, it replaces it.
+// Both draw after the opaque surfaces, so neither is hidden by the plane
+// under it at the same depth.
+TEST_F(PhSurfaceMaterialRender, AShaderMaterialBlendsOrAdds) {
+  PhColor over;
+  PhColor added;
+  for (auto mode : {PhShaderMaterial3dResource::BlendMode::Transparent,
+                    PhShaderMaterial3dResource::BlendMode::Additive}) {
+    SurfaceSceneFixture fixture;
+    fixture.use(dimRed());
+    auto white = whiteShader();
+    if (!white)
+      GTEST_SKIP() << "no GPU to make a pipeline on";
+    white->setBlendMode(mode);
+    white->setDepthWrite(false);
+    // The same depth as the plane under it, which Less would hide.
+    white->setDepthTest(false);
+    EXPECT_TRUE(white->isTransparent());
+    overlay(fixture, white);
+    PhColor &out =
+        mode == PhShaderMaterial3dResource::BlendMode::Additive ? added : over;
+    // Reinhard leaves room above white, where ACES flattens it.
+    if (!renderCenter(fixture.scene, out, PhToneMapping::Reinhard))
+      GTEST_SKIP() << "offscreen render unavailable";
+  }
+  EXPECT_NEAR(over.r, over.g, 0.02f) << "white over red is white";
+  EXPECT_GT(added.r, added.g + 0.02f) << "white added to red is redder";
+  EXPECT_NEAR(added.g, over.g, 0.02f);
+}
+
+// Opaque, at the depth of the plane drawn before it: tested, hidden; not
+// tested, drawn over it.
+TEST_F(PhSurfaceMaterialRender, AShaderMaterialsDepthTestHidesItBehind) {
+  for (bool test : {true, false}) {
+    SurfaceSceneFixture fixture;
+    // Two slots, so the red is not batched -- a batch draws at the end of the
+    // opaque pass, after the white.
+    fixture.renderer->setMaterials(
+        std::vector<std::shared_ptr<PhMaterial3dResource>>{dimRed(), nullptr});
+    auto white = whiteShader();
+    if (!white)
+      GTEST_SKIP() << "no GPU to make a pipeline on";
+    white->setDepthTest(test);
+    EXPECT_FALSE(white->isTransparent());
+    overlay(fixture, white);
+    PhColor center;
+    if (!renderCenter(fixture.scene, center, PhToneMapping::None))
+      GTEST_SKIP() << "offscreen render unavailable";
+    if (test)
+      EXPECT_LT(center.g, 0.1f) << "hidden behind the red at its depth";
+    else
+      EXPECT_GT(center.g, 0.9f) << "drawn over the red";
+  }
+}
+
+// Culling one side draws the plane from one side only; which one depends on
+// its winding, so the two answers just differ.
+TEST_F(PhSurfaceMaterialRender, AShaderMaterialCullsTheFacesItSays) {
+  float seen[3] = {};
+  const PhShaderMaterial3dResource::CullMode modes[3] = {
+      PhShaderMaterial3dResource::CullMode::None,
+      PhShaderMaterial3dResource::CullMode::Back,
+      PhShaderMaterial3dResource::CullMode::Front};
+  for (int i = 0; i < 3; ++i) {
+    SurfaceSceneFixture fixture;
+    auto white = whiteShader();
+    if (!white)
+      GTEST_SKIP() << "no GPU to make a pipeline on";
+    white->setCullMode(modes[i]);
+    fixture.use(white);
+    PhColor center;
+    if (!renderCenter(fixture.scene, center, PhToneMapping::None))
+      GTEST_SKIP() << "offscreen render unavailable";
+    seen[i] = center.g;
+  }
+  EXPECT_GT(seen[0], 0.9f) << "both sides";
+  EXPECT_GT(std::max(seen[1], seen[2]), 0.9f);
+  EXPECT_LT(std::min(seen[1], seen[2]), 0.1f);
 }
 
 TEST_F(PhSurfaceMaterialRender, EveryVariantSharesOnePipelineCache) {

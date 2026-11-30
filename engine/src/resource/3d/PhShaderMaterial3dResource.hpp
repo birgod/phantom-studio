@@ -18,12 +18,19 @@ class PhGpuShader;
 // Material that lets the user specify arbitrary SPIR-V shaders.
 // Vertex uniform slot 0: TransformBlock { mat4 mvp; }
 // Additional uniforms and samplers are user-managed via the parameter API.
+// How it meets what is drawn already -- blended or added, which faces, depth
+// -- is its own to say: the shader is the user's, so nothing else knows.
 class PH_API PhShaderMaterial3dResource : public PhMaterial3dResource {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
 public:
+  // Opaque: the opaque pass. Transparent (over by its alpha) and Additive
+  // (its colour added, a glow) draw in the transparent pass.
+  enum class BlendMode { Opaque, Transparent, Additive };
+  enum class CullMode { Back, Front, None };
+
   PhShaderMaterial3dResource();
   ~PhShaderMaterial3dResource() override;
 
@@ -64,7 +71,18 @@ public:
   void setColor(const std::string &name, const PhColor &value);
   PhColor getColor(const std::string &name) const;
 
+  BlendMode getBlendMode() const;
+  void setBlendMode(BlendMode mode);
+  // Which faces are not drawn. None draws both.
+  CullMode getCullMode() const;
+  void setCullMode(CullMode mode);
+  bool getDepthWrite() const;
+  void setDepthWrite(bool write);
+  bool getDepthTest() const;
+  void setDepthTest(bool test);
+
   // PhMaterial3dResource interface
+  bool isTransparent() const override;
   bool bind(PhGpuCommandBuffer &cb,
             const PhMaterialRenderContext &ctx) override;
   void bindSubmesh(PhGpuCommandBuffer &cb) override;
@@ -72,14 +90,15 @@ public:
   void updateTextures() override;
 
 protected:
-  // Bind the pipeline for a pass of this many samples (called from bind()),
-  // building it the first time that count is drawn with.
-  bool bindPipeline(PhGpuCommandBuffer &cb,
-                    PhGpuSampleCount sampleCount = PhGpuSampleCount::Count1);
+  // Bind the pipeline for the pass and model being drawn (called from
+  // bind()), building it the first time it is drawn with.
+  bool bindPipeline(PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx);
   // Bind fragment sampler at slot, identified by insertion-order index
   void bindTextureSlot(PhGpuCommandBuffer &cb, uint32_t slot,
                        const std::string &name);
 
 private:
-  PhGpuPipeline *ensurePipeline(PhGpuSampleCount sampleCount);
+  PhGpuPipeline *ensurePipeline(PhGpuSampleCount sampleCount, bool mirrored);
+  // Drops the pipelines, for a state they were built with that changed.
+  void dropPipelines();
 };
