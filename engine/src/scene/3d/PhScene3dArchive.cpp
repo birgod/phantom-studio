@@ -159,10 +159,8 @@ rigContainerNode(const PhSceneContainer3dResource &container,
   return root;
 }
 
-} // namespace
-
-std::unique_ptr<PhNode3d> PhScene3dArchive::instantiateContainer(
-    const PhSceneContainer3dResource &container) {
+std::unique_ptr<PhNode3d>
+buildContainer(const PhSceneContainer3dResource &container) {
   const auto &nodes = container.getNodes();
   if (nodes.empty()) {
     // No explicit hierarchy: synthesize one node holding every primitive.
@@ -196,6 +194,16 @@ std::unique_ptr<PhNode3d> PhScene3dArchive::instantiateContainer(
   for (const auto *root : roots)
     wrapper->addChild(buildContainerNode(container, *root));
   return rigContainerNode(container, std::move(wrapper));
+}
+
+} // namespace
+
+std::unique_ptr<PhNode3d> PhScene3dArchive::instantiateContainer(
+    const PhSceneContainer3dResource &container) {
+  std::unique_ptr<PhNode3d> root = buildContainer(container);
+  if (root)
+    container.finishInstance(*root);
+  return root;
 }
 
 PhArchive PhScene3dArchive::saveNode(const PhNode3d &node) {

@@ -886,6 +886,7 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
         source.mesh < static_cast<int32_t>(model.meshes_count))
       node.primitives = meshPrimitives[source.mesh];
     node.skin = source.skin;
+    node.source = index;
     const int self = static_cast<int>(out.nodes.size());
     nodeOf[index] = self;
     out.nodes.push_back(std::move(node));

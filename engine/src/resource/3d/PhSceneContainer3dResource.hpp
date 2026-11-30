@@ -13,6 +13,7 @@ class PhCameraComponent3d;
 class PhLightComponent3d;
 class PhMaterial3dResource;
 class PhMesh3dResource;
+class PhNode3d;
 class PhSkin3dResource;
 class PhTextureResource;
 
@@ -84,6 +85,8 @@ public:
     // path under the container's single root.
     std::string skinId;
     std::vector<std::string> childIds;
+    // The node's index in the file (Ph3dDecodeNode::source); -1 for none.
+    int source = -1;
   };
 
   // Where a node's primitives are drawn when it is built: on the node itself
@@ -140,6 +143,11 @@ public:
   std::shared_ptr<PhSkin3dResource> getSkin(const std::string &id) const;
   const Primitive *getPrimitive(const std::string &id) const;
   const Node *getNode(const std::string &id) const;
+  // Where the node stands in a built model, as PhNode3d::findByPath takes it
+  // from the model's root: empty for the root itself and for no such node.
+  std::string getNodePath(const std::string &id) const;
+  // The file the contents were read from; empty when they were not.
+  const std::string &getSourcePath() const;
 
   const std::vector<MeshEntry> &getMeshes() const;
   const std::vector<MaterialEntry> &getMaterials() const;
@@ -164,7 +172,17 @@ public:
 
   void clearSceneContents();
 
+  // What a format adds to a model built from this container
+  // (PhScene3dArchive::instantiateContainer), once its meshes, skins and first
+  // animation are on it: a VRM's humanoid, say. Nothing by default.
+  virtual void finishInstance(PhNode3d &root) const;
+
 protected:
+  // The codec that reads `path`, for loading and for reading parts back: the
+  // one its extension names. A format stored as another (a VRM is a glTF
+  // binary) answers with that one.
+  virtual Ph3dCodecInterface *codecFor(const std::string &path) const;
+
   void onEnable() override;
   void onDisable() override;
 

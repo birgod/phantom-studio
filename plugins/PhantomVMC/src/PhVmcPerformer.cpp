@@ -23,26 +23,13 @@ bool floats(const PhOscMessage &m, size_t from, size_t count, float *out) {
 
 } // namespace
 
-std::optional<PhHumanoidBone>
-PhVmcPerformer::boneOf(std::string_view unityName) {
-  std::string name(unityName);
-  // Unity's thumb is one bone further out than VRM 1.0's.
-  for (const char *side : {"Left", "Right"}) {
-    const std::string thumb = std::string(side) + "Thumb";
-    if (name == thumb + "Proximal")
-      name = thumb + "Metacarpal";
-    else if (name == thumb + "Intermediate")
-      name = thumb + "Proximal";
-  }
-  return phHumanoidBoneFromName(name);
-}
-
 bool PhVmcPerformer::apply(const PhOscMessage &message) {
   float v[7];
   if (message.address == "/VMC/Ext/Bone/Pos") {
     if (message.arguments.empty() || !floats(message, 1, 7, v))
       return false;
-    const auto bone = boneOf(message.arguments[0].toString());
+    const auto bone =
+        phHumanoidBoneFromUnityName(message.arguments[0].toString());
     if (!bone)
       return false;
     Local &local = _bones[static_cast<size_t>(*bone)];

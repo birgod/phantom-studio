@@ -243,10 +243,10 @@ bool PhSceneContainer3dResource::addNode(Node node) {
 }
 
 bool PhSceneContainer3dResource::loadFromFile(const std::string &filepath) {
-  const std::string extension =
-      PhFilePath::toUtf8(PhFilePath::fromUtf8(filepath).extension());
-  auto *codec = Ph3dCodecForExtension(extension);
+  auto *codec = codecFor(filepath);
   if (!codec) {
+    const std::string extension =
+        PhFilePath::toUtf8(PhFilePath::fromUtf8(filepath).extension());
     // Nothing downstream looks like a failure: the container publishes no
     // meshes, so the asset browser expands it to nothing and the mesh picker
     // offers nothing. This is the only place that knows why, and formats come
@@ -297,9 +297,7 @@ void PhSceneContainer3dResource::refillContent() {
   if (images.empty() && meshes.empty())
     return;
 
-  const std::string extension =
-      PhFilePath::toUtf8(PhFilePath::fromUtf8(_impl->sourcePath).extension());
-  auto *codec = Ph3dCodecForExtension(extension);
+  auto *codec = codecFor(_impl->sourcePath);
   Ph3dDecodeResult result;
   if (!codec || !codec->decode(_impl->sourcePath, result)) {
     PH_LOG_ERROR("PhSceneContainer3dResource: could not read '{}' again for "
@@ -394,6 +392,44 @@ PhSceneContainer3dResource::getNode(const std::string &id) const {
     }
   }
   return nullptr;
+}
+
+std::string
+PhSceneContainer3dResource::getNodePath(const std::string &id) const {
+  std::unordered_map<std::string, const Node *> parents;
+  for (const auto &node : _impl->nodes)
+    for (const auto &child : node.childIds)
+      parents.emplace(child, &node);
+  const Node *node = getNode(id);
+  if (!node)
+    return {};
+  // Several roots are built under a wrapper (instantiateContainer), so their
+  // names are part of the path; a single root is the model's root itself.
+  const bool wrapped = std::ranges::count_if(_impl->nodes, [&](const Node &n) {
+                         return !parents.contains(n.id);
+                       }) > 1;
+  std::string path;
+  for (const Node *at = node; at;) {
+    const auto up = parents.find(at->id);
+    const bool root = up == parents.end();
+    if (root && !wrapped)
+      break;
+    path = path.empty() ? at->name : at->name + "/" + path;
+    at = root ? nullptr : up->second;
+  }
+  return path;
+}
+
+const std::string &PhSceneContainer3dResource::getSourcePath() const {
+  return _impl->sourcePath;
+}
+
+void PhSceneContainer3dResource::finishInstance(PhNode3d & /*root*/) const {}
+
+Ph3dCodecInterface *
+PhSceneContainer3dResource::codecFor(const std::string &path) const {
+  return Ph3dCodecForExtension(
+      PhFilePath::toUtf8(PhFilePath::fromUtf8(path).extension()));
 }
 
 const std::vector<PhSceneContainer3dResource::MeshEntry> &
@@ -762,6 +798,7 @@ void PhSceneContainer3dResource::addHierarchy(Node root,
       node.skinId = "skins/" + std::to_string(source.skin);
     for (int child : children[i])
       node.childIds.push_back(nodeId(child));
+    node.source = source.source;
     addNode(std::move(node));
   }
 

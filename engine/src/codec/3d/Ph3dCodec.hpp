@@ -136,6 +136,10 @@ struct Ph3dDecodeNode {
   // several nodes.
   std::vector<int> primitives;
   int skin = -1; // index in Ph3dDecodeResult::skins
+  // The node's index in the file, for a format layered on it that names nodes
+  // so (a VRM's bones are glTF node indices). The result's own order differs:
+  // a parent always comes first. -1 when the format has no such index.
+  int source = -1;
 };
 
 // What deforms a skinned mesh: the nodes that are its joints, and where each

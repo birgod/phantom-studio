@@ -78,19 +78,6 @@ int jointIndex(const PhSkeletonFrame &frame, const std::string &name) {
 
 } // namespace
 
-TEST(PhVmcPerformer, NamesUnitysBonesAsVrm1Does) {
-  EXPECT_EQ(PhVmcPerformer::boneOf("LeftUpperArm"),
-            PhHumanoidBone::LeftUpperArm);
-  EXPECT_EQ(PhVmcPerformer::boneOf("LeftThumbProximal"),
-            PhHumanoidBone::LeftThumbMetacarpal);
-  EXPECT_EQ(PhVmcPerformer::boneOf("RightThumbIntermediate"),
-            PhHumanoidBone::RightThumbProximal);
-  EXPECT_EQ(PhVmcPerformer::boneOf("RightThumbDistal"),
-            PhHumanoidBone::RightThumbDistal);
-  EXPECT_EQ(PhVmcPerformer::boneOf("UpperChest"), PhHumanoidBone::UpperChest);
-  EXPECT_FALSE(PhVmcPerformer::boneOf("LastBone"));
-}
-
 TEST(PhVmcPerformer, GathersTheBodyInThePerformersWorld) {
   PhVmcPerformer performer;
   EXPECT_FALSE(performer.hasBody());

@@ -69,6 +69,21 @@ Rig mixamo() {
 
 } // namespace
 
+// VRM 0.x and VMC name the thumb one bone out: an avatar whose thumbs came in
+// shifted curls them from the wrong joint.
+TEST(PhHumanoidBone, NamesUnitysBonesAsVrm1Does) {
+  EXPECT_EQ(phHumanoidBoneFromUnityName("LeftUpperArm"), Bone::LeftUpperArm);
+  EXPECT_EQ(phHumanoidBoneFromUnityName("LeftThumbProximal"),
+            Bone::LeftThumbMetacarpal);
+  EXPECT_EQ(phHumanoidBoneFromUnityName("rightThumbIntermediate"),
+            Bone::RightThumbProximal);
+  EXPECT_EQ(phHumanoidBoneFromUnityName("RightThumbDistal"),
+            Bone::RightThumbDistal);
+  EXPECT_EQ(phHumanoidBoneFromUnityName("upperChest"), Bone::UpperChest);
+  EXPECT_FALSE(phHumanoidBoneFromUnityName("leftThumbMetacarpal"));
+  EXPECT_FALSE(phHumanoidBoneFromUnityName("LastBone"));
+}
+
 TEST(PhHumanoidBone, NamesAreVrmsBothWays) {
   EXPECT_EQ(phHumanoidBoneName(Bone::LeftUpperArm), "leftUpperArm");
   EXPECT_EQ(phHumanoidBoneFromName("LEFTUPPERARM"), Bone::LeftUpperArm);

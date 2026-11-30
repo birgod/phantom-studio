@@ -342,18 +342,39 @@ std::string_view phHumanoidBoneName(PhHumanoidBone b) {
   return index(b) < kNames.size() ? kNames[index(b)] : std::string_view{};
 }
 
+namespace {
+
+bool sameName(std::string_view a, std::string_view b) {
+  return a.size() == b.size() &&
+         std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
+           return std::tolower(static_cast<unsigned char>(x)) ==
+                  std::tolower(static_cast<unsigned char>(y));
+         });
+}
+
+} // namespace
+
 std::optional<PhHumanoidBone> phHumanoidBoneFromName(std::string_view name) {
-  for (size_t i = 0; i < kNames.size(); ++i) {
-    const std::string_view known = kNames[i];
-    if (known.size() == name.size() &&
-        std::equal(known.begin(), known.end(), name.begin(),
-                   [](char a, char b) {
-                     return std::tolower(static_cast<unsigned char>(a)) ==
-                            std::tolower(static_cast<unsigned char>(b));
-                   }))
+  for (size_t i = 0; i < kNames.size(); ++i)
+    if (sameName(kNames[i], name))
       return bone(i);
-  }
   return std::nullopt;
+}
+
+std::optional<PhHumanoidBone>
+phHumanoidBoneFromUnityName(std::string_view name) {
+  const auto is = [&](std::string_view known) { return sameName(known, name); };
+  if (is("leftThumbMetacarpal") || is("rightThumbMetacarpal"))
+    return std::nullopt; // Unity has no such bone
+  if (is("leftThumbProximal"))
+    return Bone::LeftThumbMetacarpal;
+  if (is("rightThumbProximal"))
+    return Bone::RightThumbMetacarpal;
+  if (is("leftThumbIntermediate"))
+    return Bone::LeftThumbProximal;
+  if (is("rightThumbIntermediate"))
+    return Bone::RightThumbProximal;
+  return phHumanoidBoneFromName(name);
 }
 
 PhHumanoidBone phHumanoidParent(PhHumanoidBone b) {

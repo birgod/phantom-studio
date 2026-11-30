@@ -83,6 +83,12 @@ constexpr size_t kPhHumanoidBoneCount =
 PH_API std::string_view phHumanoidBoneName(PhHumanoidBone bone);
 PH_API std::optional<PhHumanoidBone>
 phHumanoidBoneFromName(std::string_view name);
+// Unity's HumanBodyBones name, which VRM 0.x and VMC use ("LeftThumbProximal",
+// any case). The same as VRM 1.0's but for the thumb, which Unity counts one
+// bone further out: its Proximal is VRM 1.0's Metacarpal, its Intermediate the
+// Proximal.
+PH_API std::optional<PhHumanoidBone>
+phHumanoidBoneFromUnityName(std::string_view name);
 
 // The bone it hangs from in a full humanoid: the upper chest's is the chest,
 // the neck's the upper chest. Count for the hips.

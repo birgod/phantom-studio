@@ -9,7 +9,6 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <string_view>
 
 // What a VMC performer app says about its avatar, gathered into a body.
 //
@@ -51,9 +50,6 @@ public:
   // "Controller <serial>", "Tracker <serial>", "Camera"), once after any
   // moved.
   std::optional<PhSkeletonFrame> takeTrackers();
-
-  // HumanBodyBones' name -> VRM 1.0's bone.
-  static std::optional<PhHumanoidBone> boneOf(std::string_view unityName);
 
 private:
   struct Local {

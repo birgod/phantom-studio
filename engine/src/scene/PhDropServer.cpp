@@ -177,10 +177,17 @@ loadContainer(PhDropServer &self, const std::string &assetPath) {
           rs->getById(asset->id));
     }
   }
-  // Headless fallback: load the file directly into the resource server.
-  auto container = rs->create<PhSceneContainer3dResource>(assetPath);
+  // Headless fallback: load the file directly into the resource server, as
+  // the type that claims it (a VRM is a container of its own).
+  std::shared_ptr<PhSceneContainer3dResource> container;
+  if (const std::string type = PhAssetTypes::typeForFile(assetPath);
+      PhTypeChain::derivesFrom(type, "SceneContainer3dResource"))
+    container = std::dynamic_pointer_cast<PhSceneContainer3dResource>(
+        rs->create(type, assetPath));
+  if (!container)
+    container = rs->create<PhSceneContainer3dResource>(assetPath);
   if (container && !container->isLoaded())
-    container->loadFromFile(assetPath);
+    container->loadSource(assetPath);
   if (container)
     container->publishInto(*rs);
   return container;

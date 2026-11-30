@@ -1,0 +1,10 @@
+[plugin]
+id = "VRM"
+name = "VRM"
+version = "0.1.0"
+module = "VRM"
+api = "1"
+author = "Phantom Studio contributors"
+description = "VRM avatars (0.x and 1.0): the model with its humanoid bones and terms of use, ready to follow a motion capture through a retarget."
+category = "Character"
+default_enabled = true
