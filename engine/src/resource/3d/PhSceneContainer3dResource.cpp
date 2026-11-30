@@ -1,10 +1,14 @@
 #include "resource/3d/PhSceneContainer3dResource.hpp"
 
+#include "asset/PhAssetTypeDesc.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeChain.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
 #include "resource/3d/PhMaterial3dResource.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
@@ -240,6 +244,20 @@ bool PhSceneContainer3dResource::addNode(Node node) {
   markDirty();
   incrementVersion();
   return true;
+}
+
+std::shared_ptr<PhSceneContainer3dResource>
+PhSceneContainer3dResource::createFor(const std::string &path) {
+  const std::string type = PhAssetTypes::typeForFile(path);
+  if (PhTypeChain::derivesFrom(type, "SceneContainer3dResource"))
+    if (PhTypeInfo *info = PhTypeRegistry::getTypeByName(type))
+      if (PhCreateResult made = info->tryCreate(); made.success)
+        if (auto container =
+                std::dynamic_pointer_cast<PhSceneContainer3dResource>(
+                    std::static_pointer_cast<PhResource>(
+                        made.value.getObjectRef())))
+          return container;
+  return std::make_shared<PhSceneContainer3dResource>();
 }
 
 bool PhSceneContainer3dResource::loadFromFile(const std::string &filepath) {

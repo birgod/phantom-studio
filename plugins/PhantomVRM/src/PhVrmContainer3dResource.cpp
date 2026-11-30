@@ -7,9 +7,10 @@
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/components/PhHumanoidComponent3d.hpp>
 #include "PhVrmComponent3d.hpp"
+#include "PhVrmExpressionsComponent3d.hpp"
+#include "PhVrmLookAtComponent3d.hpp"
 
 #include <map>
-#include <unordered_map>
 
 std::shared_ptr<const PhVrmModel> PhVrmContainer3dResource::getVrm() const {
   const std::string path = getSourcePath();
@@ -27,35 +28,44 @@ std::shared_ptr<const PhVrmModel> PhVrmContainer3dResource::getVrm() const {
   return _model;
 }
 
-void PhVrmContainer3dResource::finishInstance(PhNode3d &root) const {
-  const auto model = getVrm();
-  if (!model)
-    return;
-
-  std::unordered_map<int, std::string> idOf;
+std::string PhVrmContainer3dResource::getNodePathOf(int source) const {
+  if (source < 0)
+    return {};
   for (const auto &node : getNodes())
-    if (node.source >= 0)
-      idOf.emplace(node.source, node.id);
+    if (node.source == source)
+      return getNodePath(node.id);
+  return {};
+}
+
+namespace {
+
+template <typename T> T &componentOn(PhNode3d &node) {
+  if (auto *found = node.getComponent<T>())
+    return *found;
+  auto added = std::make_shared<T>();
+  T &component = *added;
+  node.addComponent(std::move(added));
+  return component;
+}
+
+} // namespace
+
+void PhVrmContainer3dResource::finishInstance(PhNode3d &root) const {
+  const auto vrm = getVrm();
+  if (!vrm)
+    return;
   // Every bone, the ones the avatar lacks as "": a guess from the names would
   // take a hair or accessory bone named like one.
   std::map<std::string, std::string> bones;
-  for (size_t b = 0; b < kPhHumanoidBoneCount; ++b) {
-    const auto id = idOf.find(model->bones[b]);
+  for (size_t b = 0; b < kPhHumanoidBoneCount; ++b)
     bones[std::string(phHumanoidBoneName(static_cast<PhHumanoidBone>(b)))] =
-        id == idOf.end() ? std::string{} : getNodePath(id->second);
-  }
-  auto *humanoid = root.getComponent<PhHumanoidComponent3d>();
-  if (!humanoid) {
-    auto added = std::make_shared<PhHumanoidComponent3d>();
-    humanoid = added.get();
-    root.addComponent(std::move(added));
-  }
-  humanoid->setBones(bones);
-
-  auto vrm = std::make_shared<PhVrmComponent3d>();
-  vrm->setModel(PhRef<PhVrmContainer3dResource>(
+        getNodePathOf(vrm->bones[b]);
+  componentOn<PhHumanoidComponent3d>(root).setBones(bones);
+  componentOn<PhVrmComponent3d>(root).setModel(PhRef<PhVrmContainer3dResource>(
       const_cast<PhVrmContainer3dResource *>(this)));
-  root.addComponent(std::move(vrm));
+  componentOn<PhVrmLookAtComponent3d>(root);
+  if (!vrm->expressions.empty())
+    componentOn<PhVrmExpressionsComponent3d>(root);
 }
 
 Ph3dCodecInterface *

@@ -2,6 +2,9 @@ add_executable(PhantomVRMTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomVRMTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhVrmComponent3d.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhVrmContainer3dResource.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhVrmExpressionsComponent3d.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhVrmFace.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhVrmLookAtComponent3d.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhVrmModel.cpp
 )
 

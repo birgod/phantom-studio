@@ -147,8 +147,8 @@ bool PhScene3dPreview::open(const std::string &sourcePath) {
   }
 
   // Private container: nothing is published into the shared resource server.
-  auto container = std::make_shared<PhSceneContainer3dResource>();
-  if (!container->loadFromFile(sourcePath))
+  auto container = PhSceneContainer3dResource::createFor(sourcePath);
+  if (!container->loadSource(sourcePath))
     return false;
 
   auto root = PhScene3dArchive::instantiateContainer(*container);

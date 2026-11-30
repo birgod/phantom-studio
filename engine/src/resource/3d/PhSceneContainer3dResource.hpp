@@ -128,6 +128,12 @@ public:
   bool addPrimitive(Primitive primitive);
   bool addNode(Node node);
 
+  // A container of the type that claims the file -- a format with its own
+  // (a VRM's) or this one -- not loaded yet. What reads a file outside the
+  // asset server goes through here, or a format's own parts go missing.
+  static std::shared_ptr<PhSceneContainer3dResource>
+  createFor(const std::string &path);
+
   bool loadFromFile(const std::string &filepath);
   // A mesh or an image of the file let go while nothing used it is read
   // back from the file, once for all of them.
