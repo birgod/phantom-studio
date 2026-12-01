@@ -4,6 +4,7 @@
 #include <core/PhImageOps.hpp>
 #include <core/PhImagePainter.hpp>
 #include <core/PhTensor.hpp>
+#include <math/PhVector.hpp>
 #include <reflection/PhReflection.hpp>
 #include <scene/graph/PhGraphPort.hpp>
 #include "PhCvImage.hpp"
@@ -56,6 +57,8 @@ PhCvBlobsNode::PhCvBlobsNode() : _impl(std::make_unique<Impl>()) {
   addOutput("count", "number");
   addOutput("image", "image");
   addOutput("binary", "image");
+  addOutput("center", "vec2");
+  addOutput("radius", "number");
 }
 
 PhCvBlobsNode::~PhCvBlobsNode() = default;
@@ -92,6 +95,8 @@ void PhCvBlobsNode::process() {
     findOutput("count")->setValue(0.0);
     findOutput("image")->setValue(PhVariant());
     findOutput("binary")->setValue(PhVariant());
+    findOutput("center")->setValue(PhVariant());
+    findOutput("radius")->setValue(0.0);
     return;
   }
   cv::Mat mat = PhCv::toMat(*gray).clone();
@@ -176,6 +181,13 @@ void PhCvBlobsNode::process() {
   findOutput("image")->setValue(
       shown ? PhVariant(std::shared_ptr<PhImage>(shown)) : PhVariant());
   findOutput("binary")->setValue(PhVariant(PhCv::toImage(binary)));
+  // The largest on its own, for the many that want just the one.
+  findOutput("center")->setValue(
+      count ? PhVariant(std::make_shared<PhVector2f>(blobs.front().centre.x,
+                                                     blobs.front().centre.y))
+            : PhVariant());
+  findOutput("radius")->setValue(
+      count ? static_cast<double>(blobs.front().radius) : 0.0);
 }
 
 PH_REGISTRATION {

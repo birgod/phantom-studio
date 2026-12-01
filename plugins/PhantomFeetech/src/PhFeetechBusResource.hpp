@@ -97,9 +97,13 @@ public:
   // not running.
   bool resetFaults();
 
-  // Calibrate: where each position servo is now becomes its zero, written into
-  // the list. Pose the robot as its model is at zero -- limp, by hand -- and
-  // call this. False when the bus is not running.
+  // Calibrate: where each position servo is now becomes its zero. Pose the
+  // robot as its model is at zero -- limp, by hand -- and call this. Written
+  // into the servo (its homing offset, EEPROM) so that it reads the middle of
+  // its turn there, and zero=2048 into the list: a zero kept only in the list
+  // could sit near the servo's 4095/0 seam, and a goal across the seam drives
+  // the servo the long way round. The servos go limp and the bus opens again.
+  // False when the bus is not running or a servo could not be written.
   bool captureZero();
 
 protected:

@@ -3,6 +3,7 @@
 #include "asset/PhAssetServer.hpp"
 #include "command/PhCommandServer.hpp"
 #include "command/property/PhSetPropertyCommand.hpp"
+#include "core/PhColor.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhObject.hpp"
 #include "core/PhString.hpp"
@@ -10,7 +11,9 @@
 #include "serialization/PhReflectionArchive.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <typeinfo>
 
@@ -35,9 +38,9 @@ bool isNumberType(const std::type_info &t) {
          t == typeid(float) || t == typeid(double);
 }
 
-// A number or a truth value written as text. Nullopt when the property holds
-// neither, so the text goes through untouched; unset when it does but the text
-// does not say one.
+// A number, a truth value or a colour written as text. Nullopt when the
+// property holds none of them, so the text goes through untouched; unset when
+// it does but the text does not say one.
 std::optional<PhVariant> scalarFromText(const PhPropertyInfo &property,
                                         const std::string &text) {
   PhTypeInfo *type = property.getType();
@@ -50,6 +53,17 @@ std::optional<PhVariant> scalarFromText(const PhPropertyInfo &property,
     if (text == "false" || text == "0")
       return PhVariant(false);
     return PhVariant();
+  }
+  if (t == typeid(PhColor)) {
+    // #rrggbb or #rrggbbaa, as PhColor::toHex writes it.
+    const bool hex =
+        text.size() > 1 && text[0] == '#' &&
+        (text.size() == 7 || text.size() == 9) &&
+        std::all_of(text.begin() + 1, text.end(), [](unsigned char c) {
+          return std::isxdigit(c) != 0;
+        });
+    return hex ? PhVariant(std::make_shared<PhColor>(text.c_str()))
+               : PhVariant();
   }
   if (!isNumberType(t))
     return std::nullopt;
@@ -94,7 +108,8 @@ PhVariant coercePropertyValue(PhObject *target, const std::string &name,
   if (!value.isString())
     return value;
   // Text is how a value arrives from a wire, a table or a message, so each
-  // kind of property says what its text means: an enum's name, a number.
+  // kind of property says what its text means: an enum's name, a number, a
+  // colour's #rrggbb.
   if (auto *enumInfo = enumInfoForProperty(property))
     return enumInfo->toVariant(enumInfo->fromString(value.toString()));
   if (auto scalar = scalarFromText(*property, value.toString())) {
@@ -103,6 +118,8 @@ PhVariant coercePropertyValue(PhObject *target, const std::string &name,
                   value.toString(),
                   property->getType()->getTypeInfo() == typeid(bool)
                       ? "truth value"
+                  : property->getType()->getTypeInfo() == typeid(PhColor)
+                      ? "colour (#rrggbb)"
                       : "number");
     return *scalar;
   }

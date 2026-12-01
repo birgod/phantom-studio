@@ -41,6 +41,7 @@ PhCameraSensorNode::PhCameraSensorNode()
   addOutput("image", "image");
   addOutput("timestamp", "number");
   addExecOutput("received");
+  addOutput("frame", "cameraFrame");
 }
 
 PhCameraSensorNode::~PhCameraSensorNode() = default;
@@ -55,6 +56,7 @@ void PhCameraSensorNode::process() {
   const auto &frame = _impl->frame;
   outs[0]->setValue(frame ? pin(frame->image) : PhVariant());
   outs[1]->setValue(frame ? seconds(frame->stamp) : 0.0);
+  findOutput("frame")->setValue(pin(frame));
   // Fired here rather than from the producer: the pins belong to the graph
   // thread, and this is the step the values above became visible on.
   if (received)

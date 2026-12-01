@@ -14,7 +14,8 @@
 // clock everything else in the engine is stamped with.
 
 // Camera: "image" is the picture as the sensor produced it (RGB8 colour, R8
-// infrared) -- wire it into image, texture and ML nodes.
+// infrared) -- wire it into image, texture and ML nodes. "frame" is the whole
+// sample with its intrinsics, which Pixel To Plane takes.
 class PH_API PhCameraSensorNode : public PhSensorNode {
 private:
   struct Impl;

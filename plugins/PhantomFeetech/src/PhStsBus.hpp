@@ -76,6 +76,7 @@ public:
   // An EEPROM register: Lock cleared around the write. Answered by the id the
   // servo has after it, which for PhStsRegister::Id is the new one.
   Result writeEeprom8(uint8_t id, uint8_t address, uint8_t value);
+  Result writeEeprom16(uint8_t id, uint8_t address, uint16_t value);
 
   // To every servo in `data` at once; nothing answers, so false only when the
   // transport failed.

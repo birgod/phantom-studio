@@ -13,8 +13,9 @@
 // `blobs` is a tensor with a row for each outer outline, the largest first:
 // x, y, width, height (its box, as Detect People and Detect Faces give one, so
 // Track Objects and Track Box take it as it is), then its centre of mass x and
-// y, its area and the radius of the circle round it, in pixels. `image` shows
-// them, `binary` what was found in.
+// y, its area and the radius of the circle round it, in pixels. `center` and
+// `radius` are the largest's alone (none when nothing is found): what Pixel To
+// Plane takes. `image` shows them, `binary` what was found in.
 class PhCvBlobsNode : public PhGraphNode {
 private:
   struct Impl;

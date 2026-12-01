@@ -672,21 +672,60 @@ TEST(PhFeetechHardware, WheelsTurnAtTheCommandedSpeedAndStop) {
   EXPECT_FALSE(device.isStreaming());
 }
 
-TEST(PhFeetechBusResource, CaptureZeroMakesWhereTheServosAreZero) {
+TEST(PhFeetechBusResource, CaptureZeroCentresTheServosWhereTheyAre) {
   VirtualBusResource device;
   device.servos->add(1, 1800);
+  // Near the seam: a zero kept as 4000 would wrap a goal of +0.5 rad past
+  // 4095 and drive the servo the long way round.
+  device.servos->add(2, 4000);
   device.servos->add(7, 100);
   device.setPort("virtual");
-  device.setServos("1 shoulder  # arm\n7 wheel velocity\n");
+  device.setServos("1 shoulder  # arm\n2 elbow zero=1000\n7 wheel velocity\n");
   EXPECT_FALSE(device.captureZero()) << "not running";
   device.enable();
   auto shoulder = device.findActuator("shoulder");
   ASSERT_TRUE(eventually([&] { return shoulder->hasFeedback(); }));
+  shoulder->command(0.2f);
+  ASSERT_TRUE(eventually([&] {
+    return device.servos->reg(1, PhStsRegister::TorqueEnable) == 1;
+  }));
+  const int shoulderAt =
+      device.servos->reg16(1, PhStsRegister::PresentPosition);
+  device.servos->setLateOffsetAnswers(true);
   ASSERT_TRUE(device.captureZero());
-  EXPECT_EQ(device.getServos(),
-            "1 shoulder zero=1800  # arm\n7 wheel velocity\n");
+  EXPECT_EQ(device.getServos(), "1 shoulder zero=2048  # arm\n2 elbow "
+                                "zero=2048\n7 wheel velocity\n");
+  // The servos read the middle there, written locked, and went limp.
+  for (const uint8_t id : {1, 2}) {
+    EXPECT_EQ(device.servos->reg16(id, PhStsRegister::PresentPosition), 2048)
+        << int(id);
+    EXPECT_EQ(device.servos->reg(id, PhStsRegister::Lock), 1) << int(id);
+  }
+  EXPECT_EQ(phStsDecodeSigned(
+                device.servos->reg16(1, PhStsRegister::HomingOffset), 11),
+            shoulderAt - 2048);
+  EXPECT_EQ(phStsDecodeSigned(
+                device.servos->reg16(2, PhStsRegister::HomingOffset), 11),
+            4000 - 2048);
+  shoulder = device.findActuator("shoulder");
   ASSERT_TRUE(eventually([&] {
     return shoulder->hasFeedback() && std::abs(shoulder->feedback()) < 1e-4f;
+  }));
+  EXPECT_EQ(device.servos->reg(1, PhStsRegister::TorqueEnable), 0)
+      << "limp until commanded again";
+
+  // Commanded in the new frame once the bus is open on it (the elbow reads
+  // 0 only with its new zero): a goal past where the old one wrapped.
+  auto elbow = device.findActuator("elbow");
+  ASSERT_TRUE(eventually([&] {
+    elbow = device.findActuator("elbow");
+    return elbow->hasFeedback() && std::abs(elbow->feedback()) < 1e-4f;
+  }));
+  elbow->command(0.5f);
+  const long wanted =
+      2048 + std::lround(0.5f * 4096 / (2 * std::numbers::pi_v<float>));
+  EXPECT_TRUE(eventually([&] {
+    return device.servos->reg16(2, PhStsRegister::GoalPosition) == wanted;
   }));
   device.disable();
 }

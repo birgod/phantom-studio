@@ -83,6 +83,21 @@ std::vector<uint8_t> word(int value) {
   return phStsBytes(phStsEncodeSigned(value, 15));
 }
 
+// Where a zeroed servo reads: the middle of its turn, so a joint goes half a
+// turn either way before its reading wraps.
+constexpr int kMiddle = kPhStsStepsPerTurn / 2;
+
+// The homing offset that makes `raw` (the encoder, offset taken off) read as
+// kMiddle: present = (raw - offset) mod 4096, the register holding +-2047.
+int offsetToCentre(int raw) {
+  int offset = raw - kMiddle;
+  if (offset > 2047)
+    offset -= kPhStsStepsPerTurn;
+  else if (offset < -2047)
+    offset += kPhStsStepsPerTurn;
+  return std::clamp(offset, -2047, 2047);
+}
+
 } // namespace
 
 struct PhFeetechBusResource::Impl {
@@ -124,6 +139,14 @@ struct PhFeetechBusResource::Impl {
   std::map<uint8_t, uint8_t> latched;
   bool resetRequested = false;
   std::string faults;
+  // captureZero(), taken up by the driver thread between two cycles. Done
+  // stays until the bus opens again with the new list: until then the goals
+  // would be in the old frame, so none are sent.
+  enum class Zeroing { Idle, Asked, Done };
+  Zeroing zeroing = Zeroing::Idle;
+  bool zeroFailed = false;
+  std::vector<uint8_t> zeroed; // the ids given a new offset
+  std::condition_variable zeroingDone;
   std::shared_ptr<PhJointStateSensor> joints =
       std::make_shared<PhJointStateSensor>("Joints", 64);
 
@@ -244,6 +267,64 @@ struct PhFeetechBusResource::Impl {
     bus.stopAndLimp(wheels, all);
   }
 
+  // Each position servo's homing offset set so where it is now reads
+  // kMiddle. Its torque goes off first -- a goal held in the old frame is
+  // another pose in the new one -- and its actuator limp, until commanded
+  // again.
+  void rezero(PhStsBus &bus, std::vector<Live> &live) {
+    std::vector<uint8_t> ids;
+    bool failed = false;
+    for (Live &servo : live) {
+      const PhFeetechServo &s = servo.entry.servo;
+      if (!servo.present || s.velocity)
+        continue;
+      uint16_t offset = 0, present = 0;
+      if (bus.read16(s.id, PhStsRegister::HomingOffset, offset) !=
+              PhStsBus::Result::Ok ||
+          bus.read16(s.id, PhStsRegister::PresentPosition, present) !=
+              PhStsBus::Result::Ok) {
+        failed = true;
+        continue;
+      }
+      const int raw = (present + phStsDecodeSigned(offset, 11) +
+                       kPhStsStepsPerTurn) %
+                      kPhStsStepsPerTurn;
+      const int wanted = offsetToCentre(raw);
+      bus.write8(s.id, PhStsRegister::TorqueEnable, 0);
+      servo.torque = false;
+      servo.entry.actuator->reset();
+      // Read back rather than trust the answer: a servo storing its offset
+      // answers late, after the write has taken.
+      const uint16_t encoded = phStsEncodeSigned(wanted, 11);
+      bus.writeEeprom16(s.id, PhStsRegister::HomingOffset, encoded);
+      uint16_t stored = 0;
+      bool took = false;
+      for (int attempt = 0; attempt < 5 && !took; ++attempt) {
+        if (attempt > 0)
+          std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        took = bus.read16(s.id, PhStsRegister::HomingOffset, stored) ==
+                   PhStsBus::Result::Ok &&
+               stored == encoded;
+      }
+      uint8_t lock = 0;
+      if (bus.read8(s.id, PhStsRegister::Lock, lock) == PhStsBus::Result::Ok &&
+          lock == 0)
+        bus.write8(s.id, PhStsRegister::Lock, 1);
+      if (!took) {
+        failed = true;
+        continue;
+      }
+      PH_LOG_INFO("Feetech: servo {} ({}) zeroed (homing offset {})", s.id,
+                  s.name, wanted);
+      ids.push_back(s.id);
+    }
+    std::lock_guard<std::mutex> lock(mutex);
+    zeroed = std::move(ids);
+    zeroFailed = failed;
+    zeroing = Zeroing::Done;
+    zeroingDone.notify_all();
+  }
+
   // A wheel whose non-zero command has not been renewed in `timeout` seconds
   // (0: never) has lost whoever was driving it. Its actuator keeps the target;
   // a new command takes up from there.
@@ -270,8 +351,16 @@ struct PhFeetechBusResource::Impl {
              const std::string &where, const Timing &timing, float timeout,
              uint8_t accel) {
     std::map<uint8_t, uint8_t> faulted;
+    Zeroing zeroState;
     {
       std::lock_guard<std::mutex> lock(mutex);
+      zeroState = zeroing;
+    }
+    if (zeroState == Zeroing::Asked)
+      rezero(bus, live);
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      zeroState = zeroing;
       if (resetRequested) {
         if (!latched.empty())
           PH_LOG_INFO("Feetech: faults reset, servos commanded again");
@@ -391,7 +480,8 @@ struct PhFeetechBusResource::Impl {
         continue;
       }
       // A faulted servo's protection is undone by its next goal: none.
-      if (!actuator.hasTarget() || faulted.contains(s.id))
+      if (!actuator.hasTarget() || faulted.contains(s.id) ||
+          zeroState == Zeroing::Done)
         continue;
       const float target = actuator.target();
       if (s.velocity) {
@@ -572,6 +662,10 @@ PhFeetechBusResource::openDriver(std::string &why) {
     bps = _impl->baud;
     list = _impl->entries;
   }
+  {
+    std::lock_guard<std::mutex> lock(_impl->mutex);
+    _impl->zeroing = Impl::Zeroing::Idle;
+  }
   if (where.empty() || list.empty()) {
     status().info(where.empty() ? "Choose the port the bus is on."
                                 : "List the servos on the bus.");
@@ -729,23 +823,33 @@ bool PhFeetechBusResource::resetFaults() {
 
 bool PhFeetechBusResource::captureZero() {
   std::string servos;
+  bool failed;
   {
-    std::lock_guard<std::mutex> lock(_impl->mutex);
-    if (!isStreaming() || _impl->steps.empty())
+    std::unique_lock<std::mutex> lock(_impl->mutex);
+    if (!isStreaming())
       return false;
-    std::map<uint8_t, int> zeros;
-    for (const auto &entry : _impl->entries) {
-      const auto at = _impl->steps.find(entry.servo.id);
-      if (!entry.servo.velocity && at != _impl->steps.end())
-        zeros[entry.servo.id] = at->second;
+    _impl->zeroing = Impl::Zeroing::Asked;
+    // Taken up by the next cycle; a bus at 1 Hz is the slowest.
+    _impl->zeroingDone.wait_for(lock, std::chrono::seconds(3), [&] {
+      return _impl->zeroing != Impl::Zeroing::Asked;
+    });
+    if (_impl->zeroing != Impl::Zeroing::Done) {
+      _impl->zeroing = Impl::Zeroing::Idle;
+      return false;
     }
-    if (zeros.empty())
-      return false;
+    std::map<uint8_t, int> zeros;
+    for (const uint8_t id : _impl->zeroed)
+      zeros[id] = kMiddle;
     servos = phFeetechSetZeros(_impl->servos, zeros);
+    failed = _impl->zeroFailed;
   }
   PH_LOG_INFO("Feetech: zero set where each servo is now");
-  setServos(servos);
-  return true;
+  // Opened again either way: goals wait for the bus to open on the new zeros.
+  if (servos == getServos())
+    restartDriver();
+  else
+    setServos(servos);
+  return !failed;
 }
 
 std::unique_ptr<PhStsTransport>

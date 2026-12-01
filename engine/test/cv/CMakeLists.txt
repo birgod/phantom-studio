@@ -231,3 +231,15 @@ set_target_properties(PhPointCloudSurfaceTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhPointCloudSurfaceTest)
+
+add_executable(PhPixelToPlaneTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPixelToPlaneTest.cpp)
+
+target_link_libraries(PhPixelToPlaneTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhPixelToPlaneTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhPixelToPlaneTest)

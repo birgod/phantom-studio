@@ -1,9 +1,11 @@
 #include <core/PhImage.hpp>
 #include <core/PhTensor.hpp>
+#include <math/PhVector.hpp>
 #include <scene/graph/PhGraphPort.hpp>
 #include <scene/graph/nodes/cv/PhTrackObjectsNode.hpp>
 #include "PhCvBlobsNode.hpp"
 #include "PhCvCannyNode.hpp"
+#include "PhCvColorMaskNode.hpp"
 #include "PhCvDepthMaskNode.hpp"
 #include "PhCvGaussianBlurNode.hpp"
 #include "PhCvImage.hpp"
@@ -351,6 +353,11 @@ TEST(PhCvBlobsNode, FindsEachPatchLargestFirst) {
   EXPECT_DOUBLE_EQ(node.findOutput("count")->value().toReal(), 3.0);
   EXPECT_TRUE(node.findOutput("image")->value().getAs<PhImage>());
   EXPECT_TRUE(node.findOutput("binary")->value().getAs<PhImage>());
+  const auto centre = node.findOutput("center")->value().getAs<PhVector2f>();
+  ASSERT_TRUE(centre) << "the largest's on its own";
+  EXPECT_NEAR(centre->x(), 200.0f, 0.6f);
+  EXPECT_NEAR(centre->y(), 80.0f, 0.6f);
+  EXPECT_NEAR(node.findOutput("radius")->value().toReal(), 25.0f, 1.5f);
 }
 
 TEST(PhCvBlobsNode, TheMaskSaysWhereToLookAndDarkCanBeFound) {
@@ -413,4 +420,74 @@ TEST(PhCvBlobsNode, TrackObjectsFollowsTheBlobs) {
       }
     }
   }
+}
+
+// ── Color Mask ─────────────────────────────────────────────────────────────
+
+namespace {
+
+// Balls on a plate: a pale grey ground, a disc of each colour at (x, y, r),
+// each darker at the bottom as a lit ball is.
+std::shared_ptr<PhImage>
+balls(const std::vector<std::pair<std::array<float, 3>, PhColor>> &where) {
+  constexpr int width = 320, height = 240;
+  auto image = std::make_shared<PhImage>(width, height, PhPixelFormat::RGB8);
+  for (int y = 0; y < height; ++y)
+    for (int x = 0; x < width; ++x) {
+      PhColor c{0.85f, 0.85f, 0.82f};
+      for (const auto &[d, colour] : where)
+        if (std::hypot(x + 0.5f - d[0], y + 0.5f - d[1]) <= d[2]) {
+          const float shade = 1.0f - 0.5f * (y - d[1] + d[2]) / (2 * d[2]);
+          c = {colour.r * shade, colour.g * shade, colour.b * shade};
+        }
+      uint8_t *p = image->data() + (static_cast<size_t>(y) * width + x) * 3;
+      p[0] = static_cast<uint8_t>(c.r * 255);
+      p[1] = static_cast<uint8_t>(c.g * 255);
+      p[2] = static_cast<uint8_t>(c.b * 255);
+    }
+  return image;
+}
+
+int whiteIn(const PhImage &mask, int x0, int y0, int x1, int y1) {
+  int count = 0;
+  for (int y = y0; y < y1; ++y)
+    for (int x = x0; x < x1; ++x)
+      count += mask.data()[static_cast<size_t>(y) * mask.width() + x] != 0;
+  return count;
+}
+
+} // namespace
+
+TEST(PhCvColorMaskNode, FindsOneColourAmongOthersAndNotTheGround) {
+  const PhColor yellow{1.0f, 0.95f, 0.1f}, orange{1.0f, 0.5f, 0.05f},
+      pink{1.0f, 0.1f, 0.55f}, red{0.9f, 0.05f, 0.1f};
+  const auto picture = balls({{{60, 60, 15}, yellow},
+                              {{160, 60, 15}, orange},
+                              {{260, 60, 15}, pink},
+                              {{160, 170, 15}, red}});
+  PhCvColorMaskNode node;
+  const auto found = [&](const PhColor &colour) {
+    node.setColor(colour);
+    auto mask = runNode(node, picture);
+    EXPECT_TRUE(mask);
+    EXPECT_EQ(mask->format(), PhPixelFormat::R8);
+    return mask;
+  };
+
+  auto mask = found(orange);
+  EXPECT_GT(whiteIn(*mask, 145, 45, 175, 75), 500) << "the orange one, shade "
+                                                      "and all";
+  EXPECT_EQ(whiteIn(*mask, 45, 45, 75, 75), 0) << "not the yellow beside it";
+  EXPECT_EQ(whiteIn(*mask, 245, 45, 275, 75), 0);
+  EXPECT_EQ(whiteIn(*mask, 0, 100, 100, 240), 0) << "not the grey ground";
+
+  // Red on the seam of the hue circle, a slightly purple one included.
+  mask = found(PhColor{1.0f, 0.0f, 0.02f});
+  EXPECT_GT(whiteIn(*mask, 145, 155, 175, 185), 500);
+  EXPECT_EQ(whiteIn(*mask, 245, 45, 275, 75), 0) << "pink is not red";
+
+  // Too pale to count once the bar is raised.
+  node.setMinSaturation(0.99f);
+  mask = found(orange);
+  EXPECT_EQ(whiteIn(*mask, 0, 0, 320, 240), 0);
 }

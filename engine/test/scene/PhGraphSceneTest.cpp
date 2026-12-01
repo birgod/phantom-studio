@@ -15,6 +15,7 @@
 #include <core/PhObjectRegistry.hpp>
 #include <math/PhVector.hpp>
 #include <resource/media/PhMovieResource.hpp>
+#include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/PhSceneRuntime.hpp>
@@ -1967,6 +1968,17 @@ TEST(PhGraphDataflowTest, TextBecomesTheNumberAPropertyHolds) {
   PhPropertyEditSession::applyDirect(node, "active",
                                      PhVariant(std::string("false")));
   EXPECT_FALSE(node->isActive());
+}
+
+// A colour arrives as #rrggbb: what a script or a lookup sends a Color Mask.
+TEST(PhGraphDataflowTest, TextBecomesTheColourAPropertyHolds) {
+  PhLightComponent3d light;
+  PhPropertyEditSession::applyDirect(&light, "color",
+                                     PhVariant(std::string("#0062ff")));
+  EXPECT_EQ(light.getColor().toHex(false), "#0062FF");
+  PhPropertyEditSession::applyDirect(&light, "color",
+                                     PhVariant(std::string("blue")));
+  EXPECT_EQ(light.getColor().toHex(false), "#0062FF") << "not a colour: kept";
 }
 
 TEST(PhGraphDataflowTest, BoolNodeOperations) {

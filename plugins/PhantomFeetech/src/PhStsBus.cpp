@@ -165,6 +165,17 @@ PhStsBus::Result PhStsBus::writeEeprom8(uint8_t id, uint8_t address,
   return write8(now, PhStsRegister::Lock, 1);
 }
 
+PhStsBus::Result PhStsBus::writeEeprom16(uint8_t id, uint8_t address,
+                                         uint16_t value) {
+  Result result = write8(id, PhStsRegister::Lock, 0);
+  if (result != Result::Ok)
+    return result;
+  result = write16(id, address, value);
+  if (result != Result::Ok)
+    return result;
+  return write8(id, PhStsRegister::Lock, 1);
+}
+
 bool PhStsBus::syncWrite(
     uint8_t address, uint8_t length,
     const std::vector<std::pair<uint8_t, std::vector<uint8_t>>> &data) {

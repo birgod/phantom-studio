@@ -668,3 +668,16 @@ set_target_properties(PhGaussianSplatRenderTest PROPERTIES
 )
 # Holds its own GPU device, like the other render tests.
 ph_gtest_discover_tests(PhGaussianSplatRenderTest PROPERTIES RUN_SERIAL TRUE)
+
+add_executable(PhSimulatedCameraRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSimulatedCameraRenderTest.cpp)
+
+target_link_libraries(PhSimulatedCameraRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhSimulatedCameraRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device, like the projector render tests.
+ph_gtest_discover_tests(PhSimulatedCameraRenderTest PROPERTIES RUN_SERIAL TRUE)

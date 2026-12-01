@@ -79,6 +79,12 @@ public:
     else
       _silent.erase(id);
   }
+  // A write to the homing offset is stored but its answer never comes in
+  // time, as a real STS3215's does not.
+  void setLateOffsetAnswers(bool late) {
+    std::lock_guard<std::mutex> lock(_mutex);
+    _lateOffsetAnswers = late;
+  }
   void setUnplugged(bool unplugged) {
     {
       std::lock_guard<std::mutex> lock(_mutex);
@@ -150,11 +156,19 @@ private:
   // Store, as a servo would: EEPROM only while unlocked; a goal is where a
   // holding servo is at once, when it is told one (or told to hold).
   void store(Table &regs, uint8_t address, std::span<const uint8_t> data) {
+    const int offset = homingOffset(regs);
     for (size_t i = 0; i < data.size(); ++i) {
       const size_t at = address + i;
       if (at < PhStsRegister::TorqueEnable && regs[PhStsRegister::Lock] != 0)
         continue;
       regs[at] = data[i];
+    }
+    // It reads (encoder - offset) mod 4096: a new offset re-labels the pose.
+    if (const int now = homingOffset(regs); now != offset) {
+      const int at = phStsWord(regs[PhStsRegister::PresentPosition],
+                               regs[PhStsRegister::PresentPosition + 1]);
+      put16(regs, PhStsRegister::PresentPosition,
+            static_cast<uint16_t>((at + offset - now + 2 * 4096) % 4096));
     }
     if (address >= PhStsRegister::TorqueEnable &&
         address <= PhStsRegister::GoalVelocity + 1)
@@ -162,6 +176,12 @@ private:
     if (address <= PhStsRegister::GoalPosition + 1 &&
         address + data.size() > PhStsRegister::GoalPosition)
       _faults.erase(regs[PhStsRegister::Id]);
+  }
+
+  static int homingOffset(const Table &regs) {
+    return phStsDecodeSigned(phStsWord(regs[PhStsRegister::HomingOffset],
+                                       regs[PhStsRegister::HomingOffset + 1]),
+                             11);
   }
 
   static void settle(Table &regs) {
@@ -224,7 +244,8 @@ private:
         _servos.erase(it);
         _servos[now] = moved;
       }
-      answer(now);
+      if (!(_lateOffsetAnswers && p[0] == PhStsRegister::HomingOffset))
+        answer(now);
       break;
     }
     default:
@@ -234,6 +255,7 @@ private:
 
   mutable std::mutex _mutex;
   std::condition_variable _arrived;
+  bool _lateOffsetAnswers = false;
   std::map<uint8_t, Table> _servos;
   std::string _line; // what the host has to read
   bool _echo = false;
