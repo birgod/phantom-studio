@@ -28,7 +28,7 @@ class PhantomEngineConan(ConanFile):
         self.requires("zstd/1.6.0", force=True)
         self.requires("lz4/1.11.1")
         self.requires("highway/1.4.0")
-        self.requires("sdl/3.4.20")
+        self.requires("sdl/3.4.22")
 
     def configure(self):
         self.options["libyuv"].with_jpeg = "libjpeg-turbo"

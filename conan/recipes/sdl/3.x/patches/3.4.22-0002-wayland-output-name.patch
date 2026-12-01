@@ -1,5 +1,5 @@
 diff --git a/include/SDL3/SDL_video.h b/include/SDL3/SDL_video.h
-index 2f06295..ac1314f 100644
+index 46f7656..831afdd 100644
 --- a/include/SDL3/SDL_video.h
 +++ b/include/SDL3/SDL_video.h
 @@ -665,6 +665,10 @@ extern SDL_DECLSPEC SDL_DisplayID SDLCALL SDL_GetPrimaryDisplay(void);

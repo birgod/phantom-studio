@@ -1,5 +1,5 @@
 diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
-index ddea964..e63b704 100644
+index aae8b24..521ac7b 100644
 --- a/src/gpu/vulkan/SDL_gpu_vulkan.c
 +++ b/src/gpu/vulkan/SDL_gpu_vulkan.c
 @@ -1280,6 +1280,10 @@ struct VulkanRenderer
@@ -22,7 +22,7 @@ index ddea964..e63b704 100644
      DescriptorSetCache *descriptorSetCache =
          VULKAN_INTERNAL_AcquireDescriptorSetCache(renderer);
  
-@@ -11084,6 +11090,10 @@ static bool VULKAN_Submit(
+@@ -11086,6 +11092,10 @@ static bool VULKAN_Submit(
      bool performCleanups =
          (renderer->claimedWindowCount > 0 && vulkanCommandBuffer->swapchainRequested) ||
          renderer->claimedWindowCount == 0;
@@ -33,7 +33,7 @@ index ddea964..e63b704 100644
  
      SDL_LockMutex(renderer->submitLock);
  
-@@ -11107,6 +11117,7 @@ static bool VULKAN_Submit(
+@@ -11109,6 +11119,7 @@ static bool VULKAN_Submit(
      }
  
      if (performCleanups &&
@@ -41,7 +41,7 @@ index ddea964..e63b704 100644
          renderer->allocationsToDefragCount > 0 &&
          !renderer->defragInProgress) {
          if (!VULKAN_INTERNAL_DefragmentMemory(renderer, vulkanCommandBuffer))
-@@ -11256,6 +11267,7 @@ static bool VULKAN_Cancel(
+@@ -11258,6 +11269,7 @@ static bool VULKAN_Cancel(
  
      vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
      renderer = vulkanCommandBuffer->renderer;

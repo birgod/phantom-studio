@@ -1,5 +1,5 @@
 diff --git a/src/gpu/d3d12/SDL_gpu_d3d12.c b/src/gpu/d3d12/SDL_gpu_d3d12.c
-index 3f027ef..97244a4 100644
+index 467c16c..995f575 100644
 --- a/src/gpu/d3d12/SDL_gpu_d3d12.c
 +++ b/src/gpu/d3d12/SDL_gpu_d3d12.c
 @@ -4734,8 +4734,8 @@ static void D3D12_BeginRenderPass(
@@ -51,7 +51,7 @@ index 15d8914..fc2500c 100644
              if (w < vpWidth) {
                  vpWidth = w;
 diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
-index f9b8dd6..ddea964 100644
+index 4a2eac1..aae8b24 100644
 --- a/src/gpu/vulkan/SDL_gpu_vulkan.c
 +++ b/src/gpu/vulkan/SDL_gpu_vulkan.c
 @@ -8193,8 +8193,8 @@ static void VULKAN_BeginRenderPass(
