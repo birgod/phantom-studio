@@ -421,10 +421,11 @@ TEST(PhCameraSensorNode, ShowsTheNamedCameraAndFiresOncePerFrame) {
   PhCameraSensorNode node;
   node.setDevice(asDevice(device));
   auto outs = node.getOutputs();
-  ASSERT_EQ(outs.size(), 3u);
+  ASSERT_EQ(outs.size(), 4u);
 
   node.process();
   EXPECT_EQ(outs[0]->value().getAs<PhImage>(), nullptr); // nothing yet
+  EXPECT_EQ(outs[3]->value().getAs<PhCameraFrame>(), nullptr);
   // Fires are counted by revision: trigger() numbers pulses with one counter
   // for all of a node's outputs, so the value is not a count.
   const uint64_t before = outs[2]->revision();
@@ -435,6 +436,10 @@ TEST(PhCameraSensorNode, ShowsTheNamedCameraAndFiresOncePerFrame) {
   ASSERT_TRUE(image);
   EXPECT_EQ(image->format(), PhPixelFormat::RGB8);
   EXPECT_GT(outs[1]->value().toReal(), 0.0);
+  // The whole sample, for nodes that need its intrinsics (Pixel To Plane)
+  auto frame = outs[3]->value().getAs<PhCameraFrame>();
+  ASSERT_TRUE(frame);
+  EXPECT_EQ(frame->image, image);
   EXPECT_EQ(outs[2]->revision(), before + 1);
 
   node.process(); // same frame: no second pulse

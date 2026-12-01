@@ -2021,6 +2021,8 @@ type Resource.ShadowCatcherMaterial3dResource : SurfaceMaterial3dResource
   constructor()
   property shadowColor: Color
   property shadowStrength: float
+type Resource.SimulatedCameraResource : DeviceResource
+  constructor()
 type Resource.Skin3dResource : Resource
   property jointCount: unsigned long [readonly]
   property jointPaths: List<string> [readonly]
@@ -3189,6 +3191,14 @@ type Scene3d.SensorComponent3d : Component3d
   property showPoints: bool
   property sizeUnit: PointSizeUnit
   property stride: int
+type Scene3d.SimulatedCameraComponent3d : Component3d
+  constructor()
+  method getSensorListStr() -> string
+  property device: Ref<SensorSourceResource>
+  property frameCount: int [readonly] [transient]
+  property rate: float
+  property sensor: string
+  property status: Diagnostic [readonly] [transient]
 type Scene3d.SkinComponent3d : Component3d
   constructor()
   property gpu: bool
@@ -4096,6 +4106,9 @@ type SceneGraph.PackBinaryNode : GraphNode
   property format: string
 type SceneGraph.PinNode : GraphNode
   property device: Ref<SensorSourceResource>
+type SceneGraph.PixelToPlaneNode : GraphNode
+  constructor()
+  property height: float
 type SceneGraph.PointCloudSensorNode : SensorNode
   constructor()
 type SceneGraph.PointCloudToResourceNode : GraphNode
@@ -4901,6 +4914,7 @@ node CameraFromPointsNode
   output pose: tensor
   output rms: number
 node CameraSensorNode
+  output frame: cameraFrame
   output image: image
   output received: exec
   output timestamp: number
@@ -5351,6 +5365,15 @@ node PackBinaryNode
   output failed: exec
   output packed: exec
   output size: number
+node PixelToPlaneNode
+  input frame: cameraFrame
+  input pixel: vec2
+  input position: vec3
+  input rotation: vec3
+  output distance: number
+  output error: string
+  output hit: bool
+  output point: vec3
 node PointCloudSensorNode
   output frame: pointCloudFrame
   output pointCloud: pointCloud
