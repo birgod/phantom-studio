@@ -103,12 +103,12 @@ class MujocoConan(ConanFile):
             plugin_build_folders = [
                 os.path.join(plugin_build_folder, str(self.settings.build_type)),
                 plugin_build_folder,
-                # 4.0.0 builds them a folder down, in one of their own.
+                # All but package_uri build into a folder of their own.
                 os.path.join(plugin_build_folder, "mujoco_plugin"),
             ]
-            # 4.0.0 dropped the elasticity plugin (its cable is a 1D flexcomp
-            # with <elasticity> now).
-            for plugin in ("actuator", "sensor", "sdf_plugin"):
+            # package_uri resolves ROS package:// names (AMENT_PREFIX_PATH /
+            # ROS_PACKAGE_PATH); upstream's release archives leave it out.
+            for plugin in ("actuator", "sensor", "sdf_plugin", "package_uri"):
                 # A plugin renamed or dropped upstream would otherwise go
                 # missing in silence, and every model using it with it.
                 if not any(copy(self, plugin_pattern.format(plugin), src=folder, dst=plugin_folder)

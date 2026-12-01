@@ -5,7 +5,7 @@ https://github.com/google-deepmind/mujoco/pull/2693
 https://github.com/google-deepmind/mujoco/pull/3224
 
 diff --git a/cmake/MujocoOptions.cmake b/cmake/MujocoOptions.cmake
-index 4adfd57..2a2dba6 100644
+index 22f151e..3a25cd0 100644
 --- a/cmake/MujocoOptions.cmake
 +++ b/cmake/MujocoOptions.cmake
 @@ -13,15 +13,19 @@

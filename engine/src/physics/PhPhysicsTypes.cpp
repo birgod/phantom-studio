@@ -438,7 +438,8 @@ PH_REGISTRATION {
   PhEnum<PhPhysicsTendonAttachmentType>("PhysicsTendonAttachmentType")
       .module("Physics")
       .value("Point", PhPhysicsTendonAttachmentType::Point)
-      .value("GeometryWrap", PhPhysicsTendonAttachmentType::GeometryWrap);
+      .value("GeometryWrap", PhPhysicsTendonAttachmentType::GeometryWrap)
+      .value("Spool", PhPhysicsTendonAttachmentType::Spool);
 
   PhType<PhPhysicsTendonAttachment>("PhysicsTendonAttachment")
       .module("Physics")
@@ -483,6 +484,9 @@ PH_REGISTRATION {
           "wrappingActive",
           [](const PhPhysicsTendonAttachment &a) { return a.wrappingActive; },
           [](PhPhysicsTendonAttachment &a, bool v) { a.wrappingActive = v; })
+      .property(
+          "turns", [](const PhPhysicsTendonAttachment &a) { return a.turns; },
+          [](PhPhysicsTendonAttachment &a, float v) { a.turns = v; })
       .property(
           "pulleyDivisor",
           [](const PhPhysicsTendonAttachment &a) { return a.pulleyDivisor; },

@@ -3535,8 +3535,7 @@ struct PhJoltWorld::Impl {
           bodies.push_back(it->second.joltId);
           divisors.push_back(currentDivisor);
         }
-        if (attachment.type == PhPhysicsTendonAttachmentType::GeometryWrap &&
-            attachment.wrappingActive) {
+        if (attachment.wrappingActive) {
           points.push_back(lock.GetBody().GetWorldTransform() *
                            toJolt(attachment.localExitAnchor));
           bodies.push_back(it->second.joltId);
@@ -3956,8 +3955,7 @@ struct PhJoltWorld::Impl {
           record.points.push_back(
               {body->second.joltId, toJolt(attachment.localAnchor), divisor,
                body->second.motion == PhPhysicsBodyMotion::Dynamic});
-        if (attachment.type == PhPhysicsTendonAttachmentType::GeometryWrap &&
-            attachment.wrappingActive)
+        if (attachment.wrappingActive)
           record.points.push_back(
               {body->second.joltId, toJolt(attachment.localExitAnchor), divisor,
                body->second.motion == PhPhysicsBodyMotion::Dynamic});

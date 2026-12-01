@@ -557,6 +557,17 @@ template <typename T> PhVector3f toPhantomAxial(const T *v) {
   return -toPhantom(v);
 }
 
+// A point mjData gives in world space, in the frame of `body`. The body's pose
+// comes from the same mjData: a jointed body's node stands at qpos0, so its
+// world matrix and a keyframe's positions would disagree.
+PhVector3f bodyLocalPoint(const mjData *data, int body,
+                          const mjtNum *worldPoint) {
+  mjtNum offset[3], local[3];
+  mju_sub3(offset, worldPoint, data->xpos + 3 * body);
+  mju_mulMatTVec3(local, data->xmat + 9 * body, offset);
+  return toPhantom(local);
+}
+
 // Extents and inertia diagonals are stated along the frame's axes, so they
 // follow the axes: the y and z components swap.
 PhVector3f toPhantomExtents(float x, float y, float z) { return {x, z, y}; }
@@ -630,7 +641,6 @@ std::string geomPhysicsMaterialKey(const mjModel *model, int geomIndex) {
   appendKeyValue(key, model->geom_condim[geomIndex]);
   appendKeyValue(key, model->geom_gap[geomIndex]);
   appendKeyValue(key, model->geom_priority[geomIndex]);
-  appendKeyValue(key, model->geom_solmix[geomIndex]);
   appendKeyValue(key, model->geom_adhesion[geomIndex]);
   for (int value = 0; value < 3; ++value)
     appendKeyValue(key, model->geom_friction[3 * geomIndex + value]);
@@ -1926,6 +1936,8 @@ importMujocoScene(const std::string &path,
   worldSettings->setIntegrator(model->opt.integrator);
   worldSettings->setSolver(model->opt.solver);
   worldSettings->setCone(model->opt.cone);
+  worldSettings->setFrictionMix(model->opt.fricmix);
+  worldSettings->setSolverMix(model->opt.solmix);
   worldSettings->setImpedanceRatio(model->opt.impratio);
   worldSettings->setIterations(model->opt.iterations);
   worldSettings->setTolerance(model->opt.tolerance);
@@ -2384,12 +2396,8 @@ importMujocoScene(const std::string &path,
     int dynamicPoint = data->ten_wrapadr[t];
     const int dynamicEnd = dynamicPoint + data->ten_wrapnum[t];
     auto localPoint = [&](int bodyIndex, const mjtNum *worldPoint) {
-      const int owner = physicalOwner[static_cast<size_t>(bodyIndex)];
-      const PhVector3f worldAnchor = toPhantom(worldPoint);
-      const PhVector4f localAnchor(
-          bodyNodes[static_cast<size_t>(owner)]->getWorldMatrix().inverse() *
-          PhVector4f(worldAnchor.x(), worldAnchor.y(), worldAnchor.z(), 1.0f));
-      return PhVector3f(localAnchor.x(), localAnchor.y(), localAnchor.z());
+      return bodyLocalPoint(data, physicalOwner[static_cast<size_t>(bodyIndex)],
+                            worldPoint);
     };
     for (int w = 0; w < model->tendon_num[t]; ++w) {
       const int wrapType = model->wrap_type[wrapBase + w];
@@ -2401,7 +2409,8 @@ importMujocoScene(const std::string &path,
           ++dynamicPoint;
         continue;
       }
-      if (wrapType == mjWRAP_SPHERE || wrapType == mjWRAP_CYLINDER) {
+      if (wrapType == mjWRAP_SPHERE || wrapType == mjWRAP_CYLINDER ||
+          wrapType == mjWRAP_SPOOL) {
         const int geom = model->wrap_objid[wrapBase + w];
         if (geom < 0 || geom >= model->ngeom) {
           importable = false;
@@ -2415,7 +2424,9 @@ importMujocoScene(const std::string &path,
           break;
         }
         PhPhysicsTendonAttachment attachment;
-        attachment.type = PhPhysicsTendonAttachmentType::GeometryWrap;
+        attachment.type = wrapType == mjWRAP_SPOOL
+                              ? PhPhysicsTendonAttachmentType::Spool
+                              : PhPhysicsTendonAttachmentType::GeometryWrap;
         attachment.bodyId = body->getId();
         attachment.colliderId = "mjcol_" + std::to_string(geom);
         attachment.pulleyDivisor = pendingDivisor;
@@ -2429,6 +2440,15 @@ importMujocoScene(const std::string &path,
               localPoint(geomBody, data->wrap_xpos + 3 * (dynamicPoint + 1));
           attachment.wrappingActive = true;
           dynamicPoint += 2;
+        }
+        // A spool's prm is its winding angle in qpos0, as refined by
+        // mj_setConst; any other wrap's is its side site.
+        if (wrapType == mjWRAP_SPOOL) {
+          attachment.turns =
+              static_cast<float>(model->wrap_prm[wrapBase + w] / (2.0 * mjPI));
+          tendonWrapGeom[static_cast<size_t>(geom)] = true;
+          attachments.push_back(std::move(attachment));
+          continue;
         }
         const int sideSite =
             static_cast<int>(std::lround(model->wrap_prm[wrapBase + w]));
@@ -2501,23 +2521,15 @@ importMujocoScene(const std::string &path,
       if (!bodyRigid[static_cast<size_t>(crankOwner)] ||
           !bodyRigid[static_cast<size_t>(sliderOwner)])
         continue;
-      const auto bodyLocalPoint = [&](int owner, const mjtNum *worldPoint) {
-        const PhVector3f worldAnchor = toPhantom(worldPoint);
-        const PhVector4f localAnchor(
-            bodyNodes[static_cast<size_t>(owner)]->getWorldMatrix().inverse() *
-            PhVector4f(worldAnchor.x(), worldAnchor.y(), worldAnchor.z(),
-                       1.0f));
-        return PhVector3f(localAnchor.x(), localAnchor.y(), localAnchor.z());
-      };
       PhPhysicsSliderCrankDesc transmission;
       transmission.crankBodyId =
           bodyRigid[static_cast<size_t>(crankOwner)]->getId();
       transmission.sliderBodyId =
           bodyRigid[static_cast<size_t>(sliderOwner)]->getId();
       transmission.crankLocalAnchor =
-          bodyLocalPoint(crankOwner, data->site_xpos + 3 * crankSite);
+          bodyLocalPoint(data, crankOwner, data->site_xpos + 3 * crankSite);
       transmission.sliderLocalAnchor =
-          bodyLocalPoint(sliderOwner, data->site_xpos + 3 * sliderSite);
+          bodyLocalPoint(data, sliderOwner, data->site_xpos + 3 * sliderSite);
       const mjtNum *sliderMatrix = data->site_xmat + 9 * sliderSite;
       const mjtNum sliderAxis[3]{sliderMatrix[2], sliderMatrix[5],
                                  sliderMatrix[8]};
@@ -2722,7 +2734,6 @@ importMujocoScene(const std::string &path,
         contact->setContactDimensions(contactDimensions);
         contact->setContactGap(static_cast<float>(model->geom_gap[g]));
         contact->setPriority(model->geom_priority[g]);
-        contact->setSolverMix(static_cast<float>(model->geom_solmix[g]));
         contact->setAdhesion(static_cast<float>(model->geom_adhesion[g]));
         material->setSettings(
             PhRef<PhPhysicsSettingsResource>(std::move(contact)));
@@ -2851,19 +2862,15 @@ importMujocoScene(const std::string &path,
         return;
       }
       auto *targetBody = bodyRigid[static_cast<size_t>(targetBodyId)];
-      auto *targetNode = bodyNodes[static_cast<size_t>(
-          physicalOwner[static_cast<size_t>(targetBodyId)])];
-      if (!targetBody || !targetNode) {
+      if (!targetBody) {
         fixedVertices.push_back(vertex);
         return;
       }
-      const PhVector3f worldVertex =
-          toPhantom(data->flexvert_xpos + 3 * (vertexAddress + vertex));
-      const PhVector4f local(
-          targetNode->getWorldMatrix().inverse() *
-          PhVector4f(worldVertex.x(), worldVertex.y(), worldVertex.z(), 1.0f));
       pins.push_back(
-          {vertex, targetBody->getId(), {local.x(), local.y(), local.z()}});
+          {vertex, targetBody->getId(),
+           bodyLocalPoint(data,
+                          physicalOwner[static_cast<size_t>(targetBodyId)],
+                          data->flexvert_xpos + 3 * (vertexAddress + vertex))});
     };
 
     // A <flexcomp><pin> vertex is compiled directly onto the containing body
@@ -3161,7 +3168,6 @@ importMujocoScene(const std::string &path,
     deformable->setContactMargin(static_cast<float>(model->flex_margin[f]));
     deformable->setContactGap(static_cast<float>(model->flex_gap[f]));
     deformable->setContactPriority(model->flex_priority[f]);
-    deformable->setContactSolmix(static_cast<float>(model->flex_solmix[f]));
     deformable->setPassiveContact(model->flex_passive[f] != 0);
     deformable->setSelfCollision(
         selfCollisionFromMujoco(model->flex_selfcollide[f]));

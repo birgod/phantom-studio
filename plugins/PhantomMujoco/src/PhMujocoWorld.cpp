@@ -77,6 +77,8 @@ void applySettings(mjModel &model, const PhPhysicsSceneSnapshot &snapshot) {
     return;
   model.opt.solver = settings->getSolver();
   model.opt.cone = settings->getCone();
+  model.opt.fricmix = settings->getFrictionMix();
+  model.opt.solmix = settings->getSolverMix();
   model.opt.impratio = settings->getImpedanceRatio();
   model.opt.iterations = settings->getIterations();
   model.opt.tolerance = settings->getTolerance();
@@ -411,7 +413,6 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
       appendTopologyValue(out, settings->getContactDimensions());
       appendTopologyValue(out, settings->getContactGap());
       appendTopologyValue(out, settings->getPriority());
-      appendTopologyValue(out, settings->getSolverMix());
       appendTopologyValue(out, settings->getAdhesion());
     }
   }
@@ -436,6 +437,7 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
       appendTopologyString(out, attachment.sideBodyId);
       appendTopologyVector(out, attachment.sideLocalAnchor);
       appendTopologyValue(out, attachment.wrappingActive);
+      appendTopologyValue(out, attachment.turns);
       appendTopologyValue(out, attachment.pulleyDivisor);
     }
     appendTopologyValue(out, tendon.jointTerms.size());
@@ -514,7 +516,6 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, deformable.contactMargin);
     appendTopologyValue(out, deformable.contactGap);
     appendTopologyValue(out, deformable.contactPriority);
-    appendTopologyValue(out, deformable.contactSolmix);
     appendTopologyValue(out, deformable.passiveContact);
     appendTopologyValue(out, deformable.selfCollision);
     appendTopologyValue(out, deformable.equality);
@@ -605,6 +606,8 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, settings->getIntegrator());
     appendTopologyValue(out, settings->getSolver());
     appendTopologyValue(out, settings->getCone());
+    appendTopologyValue(out, settings->getFrictionMix());
+    appendTopologyValue(out, settings->getSolverMix());
     appendTopologyValue(out, settings->getImpedanceRatio());
     appendTopologyValue(out, settings->getIterations());
     appendTopologyValue(out, settings->getTolerance());
@@ -1141,8 +1144,7 @@ struct PhMujocoWorld::Impl {
             << ' ' << cs->getImpedanceMidpoint() << ' '
             << cs->getImpedancePower() << "\" condim=\""
             << cs->getContactDimensions() << "\" gap=\"" << cs->getContactGap()
-            << "\" priority=\"" << cs->getPriority() << "\" solmix=\""
-            << cs->getSolverMix() << "\"";
+            << "\" priority=\"" << cs->getPriority() << "\"";
         if (cs->getAdhesion() > 0.0f)
           xml << " adhesion=\"" << cs->getAdhesion() << "\"";
       } else
@@ -1599,8 +1601,7 @@ struct PhMujocoWorld::Impl {
         xml << (i ? " " : "") << deformable.contactSolimp[i];
       xml << "\" margin=\"" << deformable.contactMargin << "\" gap=\""
           << deformable.contactGap << "\" priority=\""
-          << deformable.contactPriority << "\" solmix=\""
-          << deformable.contactSolmix << "\" passive=\""
+          << deformable.contactPriority << "\" passive=\""
           << (deformable.passiveContact ? "true" : "false")
           << "\" selfcollide=\"" << selfCollisionName(deformable.selfCollision)
           << "\"/>\n";
@@ -2198,12 +2199,15 @@ struct PhMujocoWorld::Impl {
           if (i > 0 && attachment.pulleyDivisor > 0.0f)
             xml << "      <pulley divisor=\"" << std::setprecision(9)
                 << attachment.pulleyDivisor << "\"/>\n";
-          if (attachment.type == PhPhysicsTendonAttachmentType::GeometryWrap) {
+          if (attachment.type != PhPhysicsTendonAttachmentType::Point) {
             auto geom = geomNamesByColliderId.find(attachment.colliderId);
             if (geom == geomNamesByColliderId.end())
               continue;
             xml << "      <geom geom=\"" << xmlEscape(geom->second) << "\"";
-            if (!entry.sideSite.empty())
+            if (attachment.type == PhPhysicsTendonAttachmentType::Spool)
+              xml << " turns=\"" << std::setprecision(9) << attachment.turns
+                  << "\"";
+            else if (!entry.sideSite.empty())
               xml << " sidesite=\"" << xmlEscape(entry.sideSite) << "\"";
             xml << "/>\n";
           } else {

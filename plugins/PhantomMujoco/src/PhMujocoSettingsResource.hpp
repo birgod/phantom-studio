@@ -33,6 +33,14 @@ public:
   int getCone() const;
   void setCone(int cone);
 
+  // How equal-priority contacts combine their two sides.
+  // mjtFricMix: 0 max, 1 geometric mean, 2 min.
+  int getFrictionMix() const;
+  void setFrictionMix(int mix);
+  // mjtSolMix: 0 average, 1 series (the softer side dominates).
+  int getSolverMix() const;
+  void setSolverMix(int mix);
+
   double getImpedanceRatio() const;
   void setImpedanceRatio(double ratio);
 

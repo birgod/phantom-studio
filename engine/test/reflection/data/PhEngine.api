@@ -908,6 +908,7 @@ type Physics.PhysicsTendonAttachment
   property pulleyDivisor: float
   property sideBodyId: string
   property sideLocalAnchor: Vector3f
+  property turns: float
   property type: PhysicsTendonAttachmentType
   property wrappingActive: bool
 type Physics.PhysicsTendonJointTerm
@@ -2791,7 +2792,6 @@ type Scene3d.DeformableComponent3d : Component3d
   property contactMargin: float
   property contactPriority: int
   property contactSolimp: List<float>
-  property contactSolmix: float
   property contactSolref: List<float>
   property controlPins: List<PhysicsDeformableControlPin>
   property dimension: int
@@ -4722,7 +4722,7 @@ enum PhysicsDeformableSelfCollision: None=0 Narrow=1 Bvh=2 Sap=3 Automatic=4
 enum PhysicsFluidModel: Disabled=0 Drag=1 Aerodynamic=2
 enum PhysicsJointType: Fixed=0 Hinge=1 Slider=2 Ball=3 Generic6Dof=4
 enum PhysicsLockFlag: None=0 PositionX=1 PositionY=2 PositionZ=4 RotationX=8 RotationY=16 RotationZ=32
-enum PhysicsTendonAttachmentType: Point=0 GeometryWrap=1
+enum PhysicsTendonAttachmentType: Point=0 GeometryWrap=1 Spool=2
 enum PinDirection: Input=0 Output=1
 enum PinDrive: PushPull=0 OpenDrain=1 OpenSource=2
 enum PinEdge: None=0 Rising=1 Falling=2 Both=3

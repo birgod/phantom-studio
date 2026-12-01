@@ -8,7 +8,6 @@ struct PhMujocoContactSettingsResource::Impl {
   int contactDimensions = 3;
   float contactGap = 0.0f;
   int priority = 0;
-  float solverMix = 1.0f;
   float adhesion = 0.0f;
 };
 
@@ -56,18 +55,6 @@ void PhMujocoContactSettingsResource::setPriority(int priority) {
   notifyPropertyChanged("priority");
 }
 
-float PhMujocoContactSettingsResource::getSolverMix() const {
-  return _impl->solverMix;
-}
-
-void PhMujocoContactSettingsResource::setSolverMix(float mix) {
-  mix = std::max(0.0f, mix);
-  if (_impl->solverMix == mix)
-    return;
-  _impl->solverMix = mix;
-  notifyPropertyChanged("solverMix");
-}
-
 float PhMujocoContactSettingsResource::getAdhesion() const {
   return _impl->adhesion;
 }
@@ -93,8 +80,6 @@ PH_REGISTRATION {
                 &PhMujocoContactSettingsResource::setContactGap)
       .property("priority", &PhMujocoContactSettingsResource::getPriority,
                 &PhMujocoContactSettingsResource::setPriority)
-      .property("solverMix", &PhMujocoContactSettingsResource::getSolverMix,
-                &PhMujocoContactSettingsResource::setSolverMix)
       .property("adhesion", &PhMujocoContactSettingsResource::getAdhesion,
                 &PhMujocoContactSettingsResource::setAdhesion);
 }

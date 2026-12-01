@@ -10,6 +10,8 @@ struct PhMujocoSettingsResource::Impl {
   int integrator = mjINT_IMPLICITFAST;
   int solver = mjSOL_NEWTON;
   int cone = mjCONE_PYRAMIDAL;
+  int frictionMix = mjFRICMIX_MAX;
+  int solverMix = mjSOLMIX_AVERAGE;
   double impedanceRatio = 1.0;
   int iterations = 100;
   double tolerance = 1e-8;
@@ -58,6 +60,28 @@ void PhMujocoSettingsResource::setCone(int cone) {
     return;
   _impl->cone = cone;
   notifyPropertyChanged("cone");
+}
+
+int PhMujocoSettingsResource::getFrictionMix() const {
+  return _impl->frictionMix;
+}
+
+void PhMujocoSettingsResource::setFrictionMix(int mix) {
+  mix = std::clamp(mix, 0, static_cast<int>(mjFRICMIX_MIN));
+  if (_impl->frictionMix == mix)
+    return;
+  _impl->frictionMix = mix;
+  notifyPropertyChanged("frictionMix");
+}
+
+int PhMujocoSettingsResource::getSolverMix() const { return _impl->solverMix; }
+
+void PhMujocoSettingsResource::setSolverMix(int mix) {
+  mix = std::clamp(mix, 0, static_cast<int>(mjSOLMIX_SERIES));
+  if (_impl->solverMix == mix)
+    return;
+  _impl->solverMix = mix;
+  notifyPropertyChanged("solverMix");
 }
 
 double PhMujocoSettingsResource::getImpedanceRatio() const {
@@ -200,6 +224,10 @@ PH_REGISTRATION {
                 &PhMujocoSettingsResource::setSolver)
       .property("cone", &PhMujocoSettingsResource::getCone,
                 &PhMujocoSettingsResource::setCone)
+      .property("frictionMix", &PhMujocoSettingsResource::getFrictionMix,
+                &PhMujocoSettingsResource::setFrictionMix)
+      .property("solverMix", &PhMujocoSettingsResource::getSolverMix,
+                &PhMujocoSettingsResource::setSolverMix)
       .property("impedanceRatio", &PhMujocoSettingsResource::getImpedanceRatio,
                 &PhMujocoSettingsResource::setImpedanceRatio)
       .property("iterations", &PhMujocoSettingsResource::getIterations,

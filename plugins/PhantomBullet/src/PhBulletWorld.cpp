@@ -3241,8 +3241,7 @@ struct PhBulletWorld::Impl {
           endpoints.push_back({record, localAnchor,
                                tendonWorldPoint(*record, localAnchor),
                                currentDivisor});
-        if (attachment.type == PhPhysicsTendonAttachmentType::GeometryWrap &&
-            attachment.wrappingActive) {
+        if (attachment.wrappingActive) {
           const btVector3 exit = toBullet(attachment.localExitAnchor);
           endpoints.push_back(
               {record, exit, tendonWorldPoint(*record, exit), currentDivisor});
@@ -3568,8 +3567,7 @@ struct PhBulletWorld::Impl {
             attachment.wrappingActive)
           record.points.push_back(
               {&body->second, toBullet(attachment.localAnchor), divisor});
-        if (attachment.type == PhPhysicsTendonAttachmentType::GeometryWrap &&
-            attachment.wrappingActive)
+        if (attachment.wrappingActive)
           record.points.push_back(
               {&body->second, toBullet(attachment.localExitAnchor), divisor});
       }

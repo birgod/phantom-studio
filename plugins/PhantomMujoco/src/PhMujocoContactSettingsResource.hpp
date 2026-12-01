@@ -34,11 +34,9 @@ public:
   void setContactGap(float gap);
 
   // Whose parameters a contact between two geoms uses: the higher priority
-  // wins outright, equal priorities blend by solmix.
+  // wins outright, equal priorities mix by the world's fricmix / solmix.
   int getPriority() const;
   void setPriority(int priority);
-  float getSolverMix() const;
-  void setSolverMix(float mix);
 
   // A force pulling the two geoms together while they are within the gap --
   // what holds wet sand in a pile.

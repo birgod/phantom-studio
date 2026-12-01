@@ -139,8 +139,7 @@ void PhTendonComponent3d::renderGizmo(const PhEditorDrawContext &context) {
     const auto p = node->getWorldMatrix() *
                    PhVector4f(local.x(), local.y(), local.z(), 1.0f);
     points.emplace_back(p(0), p(1), p(2));
-    if (attachment.type == PhPhysicsTendonAttachmentType::GeometryWrap &&
-        attachment.wrappingActive) {
+    if (attachment.wrappingActive) {
       const auto &exit = attachment.localExitAnchor;
       const auto q = node->getWorldMatrix() *
                      PhVector4f(exit.x(), exit.y(), exit.z(), 1.0f);

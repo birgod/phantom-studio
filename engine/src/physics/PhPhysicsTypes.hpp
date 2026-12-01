@@ -417,13 +417,17 @@ PH_API float phPhysicsActuatorControl(PhPhysicsActuatorType type, float control,
 enum class PhPhysicsTendonAttachmentType {
   Point,
   GeometryWrap,
+  Spool,
 };
 
 // One element of a tendon path. A Point is fixed to a body. A GeometryWrap
 // keeps the collider identity so a backend with native wrapping can reproduce
 // it; entry/exit anchors cache the authored pose's tangent points for backends
-// that approximate the wrap with straight path legs. `pulleyDivisor` marks the
-// start of a new pulley branch on the following element.
+// that approximate the wrap with straight path legs. A Spool is a cylinder the
+// tendon is anchored to and wound around by `turns` in the authored pose, so it
+// reels in and pays out as the cylinder's body turns; it follows the anchor
+// Point and has no side. `pulleyDivisor` marks the start of a new pulley branch
+// on the following element.
 struct PH_API PhPhysicsTendonAttachment {
   std::string bodyId;
   PhVector3f localAnchor{0.0f, 0.0f, 0.0f};
@@ -433,7 +437,10 @@ struct PH_API PhPhysicsTendonAttachment {
   std::string colliderId;
   std::string sideBodyId;
   PhVector3f sideLocalAnchor{0.0f, 0.0f, 0.0f};
+  // Only wraps set it: the authored pose touches the collider, so
+  // localAnchor / localExitAnchor are the entry and exit tangent points.
   bool wrappingActive = false;
+  float turns = 0.0f;
 };
 
 // A term of a fixed tendon: a joint's coordinate scaled by a coefficient.
@@ -579,10 +586,8 @@ struct PH_API PhPhysicsDeformableDesc {
   float contactMargin = 0.0f;
   float contactGap = 0.0f;
   // Of two touching things, the one with the higher priority supplies the
-  // contact's friction and softness; at equal priority they are mixed by
-  // solmix.
+  // contact's friction and softness; at equal priority the backend mixes them.
   int contactPriority = 0;
-  float contactSolmix = 1.0f;
   bool internalCollision = false;
   bool passiveContact = false;
   PhPhysicsDeformableSelfCollision selfCollision =
