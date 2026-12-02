@@ -6,6 +6,7 @@
 #include "device/actuator/PhJointStates.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "device/range/PhRange.hpp"
+#include "device/sensor/PhValues.hpp"
 #include "os/PhFilePath.hpp"
 
 #include <algorithm>
@@ -410,6 +411,50 @@ private:
       &PhJointState::voltage,  &PhJointState::current};
 };
 
+// Named numbers (a load cell, a power monitor): a name and a value each.
+class PhValuesRecordingCodec final
+    : public PhSensorRecordingCodecOf<PhValuesFrame> {
+public:
+  const char *schemaName() const override { return "phantom_msgs/msg/Values"; }
+  const char *schemaText() const override {
+    static const std::string text = std::string("std_msgs/Header header\n"
+                                                "string[] name\n"
+                                                "float64[] value\n") +
+                                    phRosHeaderSchema();
+    return text.c_str();
+  }
+  // A microcontroller prints faster than whoever records it looks.
+  std::shared_ptr<PhSensor> makeSensor(const std::string &name) const override {
+    return std::make_shared<PhValuesSensor>(name, 256);
+  }
+
+protected:
+  std::vector<std::byte> encode(const PhValuesFrame &frame,
+                                const PhRosHeader &header) const override {
+    PhCdrWriter cdr;
+    phWriteRosHeader(cdr, header);
+    cdr.write(static_cast<uint32_t>(frame.names.size()));
+    for (const std::string &name : frame.names)
+      cdr.writeString(name);
+    cdr.writeSequence(std::span<const double>(frame.values));
+    return cdr.take();
+  }
+
+  bool decode(std::span<const std::byte> data,
+              PhValuesFrame &frame) const override {
+    PhCdrReader cdr(data);
+    frame.stamp.deviceTimeNs = phReadRosHeader(cdr).timeNs;
+    const auto count = cdr.read<uint32_t>();
+    if (!cdr.ok() || count > 4096)
+      return false;
+    frame.names.resize(count);
+    for (std::string &name : frame.names)
+      name = cdr.readString();
+    frame.values = cdr.readSequence<double>();
+    return cdr.ok() && frame.values.size() == count;
+  }
+};
+
 struct Registry {
   std::mutex mutex;
   std::map<std::string, std::shared_ptr<const PhSensorRecordingCodec>> codecs;
@@ -423,7 +468,9 @@ struct Registry {
           std::shared_ptr<const PhSensorRecordingCodec>(
               std::make_shared<PhDepthRecordingCodec>()),
           std::shared_ptr<const PhSensorRecordingCodec>(
-              std::make_shared<PhJointStatesRecordingCodec>())})
+              std::make_shared<PhJointStatesRecordingCodec>()),
+          std::shared_ptr<const PhSensorRecordingCodec>(
+              std::make_shared<PhValuesRecordingCodec>())})
       codecs[codec->kind()] = codec;
   }
 };

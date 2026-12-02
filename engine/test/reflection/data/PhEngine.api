@@ -2000,6 +2000,14 @@ type Resource.SensorSourceResource : Resource
   property sensorNames: List<string> [readonly] [transient]
   property serviceNames: List<string> [readonly] [transient]
   property status: Diagnostic [readonly] [transient]
+type Resource.SerialValuesResource : DeviceResource
+  constructor()
+  method tare() -> bool
+  property baud: int
+  property names: string
+  property port: string
+  property scales: string
+  property zeros: string
 type Resource.ServoResource : PinActuatorResource
   constructor()
   method getPinListStr() -> string

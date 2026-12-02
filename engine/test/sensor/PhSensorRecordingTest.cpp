@@ -6,6 +6,7 @@
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "device/range/PhRange.hpp"
 #include "device/sensor/PhTrackedObjects.hpp"
+#include "device/sensor/PhValues.hpp"
 #include "os/PhFilePath.hpp"
 #include "resource/cv/PhObjectTrackerResource.hpp"
 #include "resource/device/PhSensorPlaybackResource.hpp"
@@ -575,4 +576,50 @@ TEST(PhSensorRecordingAssets, AnObjectTrackerFollowsATake) {
   EXPECT_NEAR(frame->objects[0].position.x(), 0.0f, 0.1f);
   EXPECT_NEAR(frame->objects[0].position.z(), 2.05f, 0.1f);
   tracker.disable();
+}
+
+TEST(PhSensorRecording, ValuesReadBack) {
+  const auto file = testFile("values.mcap");
+  std::string error;
+  PhValuesSensor cell("Values", 256);
+  const auto frameAt = [](int i) {
+    PhValuesFrame frame;
+    frame.stamp.hostTimeNs = 1'000'000'000 + int64_t{i} * 12'500'000;
+    frame.names = {"force_n", "raw"};
+    frame.values = {0.125 * i, 84000.0 + i};
+    return frame;
+  };
+  {
+    PhSensorRecordingWriter writer;
+    ASSERT_TRUE(writer.open(file, "Cell", "Cell", error)) << error;
+    writer.record(cell); // the take starts here
+    for (int i = 0; i < 10; ++i) {
+      cell.publish(frameAt(i));
+      EXPECT_TRUE(writer.record(cell));
+    }
+    writer.close();
+  }
+  if (const char *dump = std::getenv("PHANTOM_SENSOR_RECORDING_DUMP"))
+    std::filesystem::copy_file(
+        file, std::filesystem::path(dump) / "values.mcap",
+        std::filesystem::copy_options::overwrite_existing);
+  PhSensorRecordingReader reader;
+  ASSERT_TRUE(reader.open(file, error)) << error;
+  ASSERT_EQ(reader.sensors().size(), 1u);
+  EXPECT_EQ(reader.sensors()[0].kind, "Values");
+  const auto codec = phSensorRecordingCodec("Values");
+  ASSERT_TRUE(codec);
+  const auto played = codec->makeSensor("Values");
+  auto &typed = static_cast<PhValuesSensor &>(*played);
+  int index = 0;
+  ASSERT_TRUE(reader.read(
+      0, [&](size_t, int64_t, uint64_t, std::span<const std::byte> data) {
+        EXPECT_TRUE(codec->play(*played, data, 0));
+        const auto frame = typed.latest();
+        const PhValuesFrame wanted = frameAt(index++);
+        EXPECT_EQ(frame->names, wanted.names);
+        EXPECT_EQ(frame->values, wanted.values) << "doubles, unrounded";
+        return true;
+      }));
+  EXPECT_EQ(index, 10);
 }
