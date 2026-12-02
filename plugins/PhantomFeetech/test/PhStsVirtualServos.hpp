@@ -30,6 +30,7 @@ public:
     regs[PhStsRegister::Lock] = 1;
     put16(regs, PhStsRegister::PresentPosition, position);
     put16(regs, PhStsRegister::TorqueLimit, 1000);
+    regs[PhStsRegister::OverloadTorque] = 80;  // from the factory
     regs[PhStsRegister::PresentVoltage] = 120; // 12.0 V
     regs[PhStsRegister::PresentTemperature] = 30;
   }

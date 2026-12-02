@@ -45,6 +45,11 @@ inline constexpr uint8_t PGain = 21;        // the position loop's gains
 inline constexpr uint8_t DGain = 22;
 inline constexpr uint8_t IGain = 23;
 inline constexpr uint8_t OperatingMode = 33;
+// Overload protection: above OverloadTorque % for ProtectionTime (10 ms
+// units), the servo gives way to ProtectiveTorque % and reports overload.
+inline constexpr uint8_t ProtectiveTorque = 34;
+inline constexpr uint8_t ProtectionTime = 35;
+inline constexpr uint8_t OverloadTorque = 36;
 inline constexpr uint8_t TorqueEnable = 40;
 inline constexpr uint8_t Acceleration = 41;
 inline constexpr uint8_t GoalPosition = 42; // 2 bytes, sign bit 15

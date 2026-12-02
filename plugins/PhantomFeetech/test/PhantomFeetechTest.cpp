@@ -108,16 +108,20 @@ TEST(PhFeetechServos, ParsesTheListAndSaysWhatItSkipped) {
       "7 base_left_wheel velocity\n"
       "7 twice\n"
       "300 too_big\n"
-      "8 base_back_wheel sideways\n",
+      "8 base_back_wheel sideways\n"
+      "9 gripper torque=1\n"
+      "10 crusher torque=1.5\n",
       &errors);
-  ASSERT_EQ(servos.size(), 3u);
+  ASSERT_EQ(servos.size(), 4u);
   EXPECT_EQ(servos[0].name, "arm_shoulder_pan");
   EXPECT_EQ(servos[0].zero, 2048);
   EXPECT_TRUE(servos[1].reversed);
   EXPECT_EQ(servos[1].zero, 1980);
   EXPECT_FLOAT_EQ(*servos[1].min, -1.5f);
   EXPECT_TRUE(servos[2].velocity);
-  EXPECT_EQ(errors.size(), 3u);
+  EXPECT_FLOAT_EQ(*servos[3].torque, 1.0f);
+  EXPECT_FALSE(servos[0].torque);
+  EXPECT_EQ(errors.size(), 4u);
 }
 
 TEST(PhFeetechServos, AnglesAreRadiansFromZeroTheServosWayRound) {
@@ -606,6 +610,25 @@ TEST(PhFeetechBusResource, GoalsGoInOnePacketAndTheServosAreSetUp) {
   device.disable();
 }
 
+// A gripper squeezing at the bus's gentle limit lets a ball slip; at its own
+// higher one, a factory overload threshold below it would give way partway.
+TEST(PhFeetechBusResource, AServoCanBeGivenMoreTorqueThanTheBus) {
+  VirtualBusResource device;
+  device.servos->add(3);
+  device.servos->add(4);
+  device.setPort("virtual");
+  device.setServos("3 elbow\n4 gripper torque=1\n");
+  device.setTorqueLimit(0.7f);
+  device.enable();
+  ASSERT_TRUE(eventually([&] { return device.isStreaming(); }));
+  EXPECT_EQ(device.servos->reg16(3, PhStsRegister::TorqueLimit), 700);
+  EXPECT_EQ(device.servos->reg(3, PhStsRegister::OverloadTorque), 80);
+  EXPECT_EQ(device.servos->reg16(4, PhStsRegister::TorqueLimit), 1000);
+  EXPECT_EQ(device.servos->reg(4, PhStsRegister::OverloadTorque), 100);
+  EXPECT_EQ(device.servos->reg(4, PhStsRegister::Lock), 1);
+  device.disable();
+}
+
 // A supervisor damping the robot lets go: the servo goes limp, and the next
 // command takes it again.
 TEST(PhFeetechBusResource, AReleasedServoGoesLimp) {
@@ -686,9 +709,8 @@ TEST(PhFeetechBusResource, CaptureZeroCentresTheServosWhereTheyAre) {
   auto shoulder = device.findActuator("shoulder");
   ASSERT_TRUE(eventually([&] { return shoulder->hasFeedback(); }));
   shoulder->command(0.2f);
-  ASSERT_TRUE(eventually([&] {
-    return device.servos->reg(1, PhStsRegister::TorqueEnable) == 1;
-  }));
+  ASSERT_TRUE(eventually(
+      [&] { return device.servos->reg(1, PhStsRegister::TorqueEnable) == 1; }));
   const int shoulderAt =
       device.servos->reg16(1, PhStsRegister::PresentPosition);
   device.servos->setLateOffsetAnswers(true);

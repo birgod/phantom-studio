@@ -126,12 +126,16 @@ phFeetechParseServos(const std::string &text,
         servo.max = angle;
       } else if (key == "ratio" && parse(value, servo.ratio) &&
                  servo.ratio > 0.0f) {
+      } else if (key == "torque" && parse(value, angle) && angle >= 0.0f &&
+                 angle <= 1.0f) {
+        servo.torque = angle;
       } else if ((key == "p" && setGain(servo.p)) ||
                  (key == "d" && setGain(servo.d)) ||
                  (key == "i" && setGain(servo.i))) {
       } else {
         fail(std::format("'{}' is not velocity, reverse, zero=<0-4095>, "
-                         "min=<rad>, max=<rad>, ratio=<r>, p=, d= or i=<0-255>",
+                         "min=<rad>, max=<rad>, ratio=<r>, p=, d=, i=<0-255> "
+                         "or torque=<0-1>",
                          word));
         ok = false;
       }

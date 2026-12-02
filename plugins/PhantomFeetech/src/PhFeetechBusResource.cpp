@@ -223,13 +223,26 @@ struct PhFeetechBusResource::Impl {
                   s.name);
 
     // RAM: back to the most at every power-up.
-    const auto wanted = static_cast<uint16_t>(
-        std::lround(std::clamp(torqueLimit, 0.0f, 1.0f) * 1000.0f));
+    const float most = std::clamp(s.torque.value_or(torqueLimit), 0.0f, 1.0f);
+    const auto wanted = static_cast<uint16_t>(std::lround(most * 1000.0f));
     uint16_t limit = 0;
     if (bus.read16(s.id, PhStsRegister::TorqueLimit, limit) ==
             PhStsBus::Result::Ok &&
         limit != wanted)
       bus.write16(s.id, PhStsRegister::TorqueLimit, wanted);
+
+    // A servo pushing past its overload torque for long gives way: a gripper
+    // squeezing at its limit lets go of what it carries partway. One set
+    // (LeRobot sets grippers to 25 %) below the asked-for limit is raised.
+    const auto percent = static_cast<uint8_t>(std::ceil(most * 100.0f));
+    if (s.torque &&
+        bus.read8(s.id, PhStsRegister::OverloadTorque, value) ==
+            PhStsBus::Result::Ok &&
+        value < percent &&
+        bus.writeEeprom8(s.id, PhStsRegister::OverloadTorque, percent) ==
+            PhStsBus::Result::Ok)
+      PH_LOG_INFO("Feetech: servo {} ({}) gives way above {} % now, not {} %",
+                  s.id, s.name, percent, value);
 
     // EEPROM, so only those the list sets, and only when they differ.
     const std::pair<uint8_t, std::optional<uint8_t>> gains[] = {
@@ -286,9 +299,9 @@ struct PhFeetechBusResource::Impl {
         failed = true;
         continue;
       }
-      const int raw = (present + phStsDecodeSigned(offset, 11) +
-                       kPhStsStepsPerTurn) %
-                      kPhStsStepsPerTurn;
+      const int raw =
+          (present + phStsDecodeSigned(offset, 11) + kPhStsStepsPerTurn) %
+          kPhStsStepsPerTurn;
       const int wanted = offsetToCentre(raw);
       bus.write8(s.id, PhStsRegister::TorqueEnable, 0);
       servo.torque = false;
@@ -949,12 +962,14 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "One servo a line: <id> <name> [velocity] [reverse] "
             "[zero=<steps>] [min=<rad>] [max=<rad>] [ratio=<r>] [p=] [d=] "
-            "[i=]. The name is the actuator's -- a robot's joint name drives "
+            "[i=] [torque=<0-1>]. The name is the actuator's -- a robot's "
+            "joint name drives "
             "that joint. velocity makes it a wheel; reverse turns it the other "
             "way; zero is where its angle is 0 (captureZero sets it); ratio "
             "is a transmission (the servo turns that many times the joint); "
             "p, d, i are the servo's own gains (EEPROM, written when they "
-            "differ).")
+            "differ); torque is its most torque in place of torqueLimit (its "
+            "overload protection raised to match).")
       .property("rate", &PhFeetechBusResource::getRate,
                 &PhFeetechBusResource::setRate)
       .meta(PhMeta::Description,
@@ -974,5 +989,6 @@ PH_REGISTRATION {
                 &PhFeetechBusResource::setTorqueLimit)
       .meta(PhMeta::Description,
             "The most torque each servo may use, 0 to 1 of what it can; set "
-            "as the bus opens.");
+            "as the bus opens. A servo's own torque= in the list stands in "
+            "its place.");
 }
