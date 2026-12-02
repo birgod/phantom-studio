@@ -17,9 +17,9 @@ struct PhActuatorNode::Impl {
 PhActuatorNode::PhActuatorNode() : _impl(std::make_unique<Impl>()) {
   setName("Actuator");
   setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
-  addInput("value", "float");
-  addOutput("target", "float");
-  addOutput("feedback", "float");
+  addInput("value", "number");
+  addOutput("target", "number");
+  addOutput("feedback", "number");
   addOutput("hasFeedback", "bool");
 }
 

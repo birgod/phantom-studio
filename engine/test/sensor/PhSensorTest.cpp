@@ -754,6 +754,26 @@ TEST(PhWebCameraResource, ACalibrationReplacesTheFieldOfView) {
   EXPECT_FLOAT_EQ(k.coeffs[3], -0.01f);
 }
 
+// A camera named and not there is waited for, never stood in for by another:
+// a robot's wrist camera unplugged must not become the laptop's.
+TEST(PhWebCameraResource, ACameraThatIsNotThereIsWaitedFor) {
+  PhWebCameraResource webcam;
+  webcam.setDeviceName("No Such Camera 4b1d");
+  webcam.enable();
+  const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+  while (std::chrono::steady_clock::now() < end &&
+         webcam.getStatus().message.find("not plugged in") == std::string::npos)
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  EXPECT_EQ(webcam.getStatus().severity, PhSeverity::Warning);
+  EXPECT_NE(webcam.getStatus().message.find("not plugged in"),
+            std::string::npos)
+      << webcam.getStatus().message;
+  EXPECT_FALSE(webcam.isStreaming());
+  EXPECT_FALSE(webcam.find<PhCameraSensor>("Color")->latest())
+      << "no other camera's frames";
+  webcam.disable();
+}
+
 // ── Sensor component (3D) ────────────────────────────────────────────────
 
 TEST(PhSensorComponent3d, TurnsEachSensorIntoPoints) {

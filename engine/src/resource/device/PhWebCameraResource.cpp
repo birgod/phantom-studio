@@ -57,6 +57,7 @@ struct PhWebCameraResource::Impl {
   std::string formatKey;
   std::shared_ptr<PhWebCamera> webcam;
   uint64_t listener = 0;
+  uint64_t stateListener = 0;
 
   // Read by the capture thread at each frame.
   mutable std::mutex mutex;
@@ -70,12 +71,27 @@ struct PhWebCameraResource::Impl {
         [this](std::shared_ptr<const PhImage> image, uint64_t timestampNs) {
           publish(std::move(image), timestampNs);
         });
+    // Unplugged and plugged back in, the capture opens it again by itself:
+    // this only says so.
+    stateListener = webcam->addStateListener(
+        [this](bool connected, const std::string &what) {
+          if (connected) {
+            owner->status().ok(what);
+          } else if (what.empty()) {
+            owner->setStreaming(false);
+            owner->status().info("Looking for the camera.");
+          } else {
+            owner->setStreaming(false);
+            owner->status().warning(what + " -- waiting for it");
+          }
+        });
   }
 
   void detach() {
     if (!webcam)
       return;
     webcam->removeFrameListener(listener);
+    webcam->removeStateListener(stateListener);
     webcam.reset();
     PhWebCameraDevices::collect();
     owner->setStreaming(false);

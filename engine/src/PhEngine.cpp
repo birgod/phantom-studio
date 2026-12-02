@@ -11,6 +11,7 @@
 #include "core/PhProviderServer.hpp"
 #include "core/PhSubsystem.hpp"
 #include "cv/PhFlowModel.hpp"
+#include "device/webcamera/PhWebCameraDevices.hpp"
 #include "event/PhEventServer.hpp"
 #include "font/PhFontSystem.hpp"
 #include "gpu/PhGpuServer.hpp"
@@ -539,6 +540,7 @@ void PhEngine::update() {
     }
   }
   getSubsystem<PhInputServer>().update();
+  PhWebCameraDevices::update();
   getSubsystem<PhResourceServer>().processQueuedReloads();
   getSubsystem<PhResourceServer>().keepWithinBudget();
   getSubsystem<PhSceneServer>().updateRuntimes();

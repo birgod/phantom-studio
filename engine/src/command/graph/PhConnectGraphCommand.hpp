@@ -8,8 +8,10 @@
 #include "scene/graph/PhGraphScene.hpp"
 
 #include <algorithm>
+#include <format>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 // Links two ports as one undoable step. Endpoints are stored by id so the
@@ -67,6 +69,28 @@ public:
   }
 
   std::string getName() const override { return "Connect"; }
+
+  std::string whyNot() const override {
+    if (_conn)
+      return {}; // made once: a redo puts it back
+    auto *s = _scene.get();
+    if (!s || !s->containerForGroup(_groupId))
+      return "no such graph";
+    auto *from = s->findPort(_fromId);
+    auto *to = s->findPort(_toId);
+    if (!from || !to)
+      return "no such port";
+    if (from->isInput() && to->isOutput())
+      std::swap(from, to);
+    if (PhGraphContainer::canConnect(from, to))
+      return {};
+    if (from->kind() != to->kind() || from->dataType() != to->dataType())
+      return std::format(
+          "{} {} does not take {} {}", to->getName(),
+          to->isExec() ? std::string("exec") : to->dataType(), from->getName(),
+          from->isExec() ? std::string("exec") : from->dataType());
+    return "those two ports cannot be connected";
+  }
 
   PhGraphConnection *connection() const { return _conn.get(); }
 };

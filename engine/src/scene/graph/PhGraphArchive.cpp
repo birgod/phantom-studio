@@ -124,17 +124,53 @@ std::shared_ptr<PhGraphNode> createNodeImpl(const PhArchive &node,
   auto graphNode = std::static_pointer_cast<PhGraphNode>(sp);
 
   // Rebuild ports from the archive so port ids match exactly (connections
-  // reference them); any constructor-created defaults are replaced.
-  for (auto *p : graphNode->getAllPorts())
+  // reference them). What the node declares itself is the code's, not the
+  // file's: a declared port keeps its declared type and kind, and one the
+  // file does not have (added since it was saved) is added. ⚠️ Taking the
+  // file's type instead leaves an old graph with a port no wire can reach.
+  struct Declared {
+    std::string name;
+    PhGraphPortDirection direction;
+    std::string dataType;
+    PhGraphPortKind kind;
+    bool restored = false;
+  };
+  std::vector<Declared> declared;
+  for (auto *p : graphNode->getAllPorts()) {
+    declared.push_back(
+        {p->getName(), p->direction(), p->dataType(), p->kind()});
     graphNode->removePort(p);
+  }
 
   if (const PhArchive *ports = node.find("ports"); ports && ports->isArray())
     for (PhArchive elem : ports->elements()) {
       if (isPulseCount(elem))
         elem.remove("value");
       PhVariant pv = PhReflectionArchive::create(elem, &refs);
-      if (auto psp = pv.getObjectRef())
-        graphNode->addPort(std::static_pointer_cast<PhGraphPort>(psp));
+      auto psp = pv.getObjectRef();
+      if (!psp)
+        continue;
+      auto port = std::static_pointer_cast<PhGraphPort>(psp);
+      for (auto &d : declared)
+        if (!d.restored && d.name == port->getName() &&
+            d.direction == port->direction()) {
+          port->setDataType(d.dataType);
+          port->setKind(d.kind);
+          d.restored = true;
+          break;
+        }
+      graphNode->addPort(std::move(port));
+    }
+  for (const auto &d : declared)
+    if (!d.restored) {
+      if (d.kind == PhGraphPortKind::Exec)
+        d.direction == PhGraphPortDirection::Input
+            ? graphNode->addExecInput(d.name)
+            : graphNode->addExecOutput(d.name);
+      else
+        d.direction == PhGraphPortDirection::Input
+            ? graphNode->addInput(d.name, d.dataType)
+            : graphNode->addOutput(d.name, d.dataType);
     }
 
   // Rebuild a group's sub-graph. Constructor-created anchors are discarded and

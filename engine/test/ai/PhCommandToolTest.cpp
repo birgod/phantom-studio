@@ -183,3 +183,33 @@ TEST(PhCommandTool, RefusesWhatIsNotACommandOrWillNotBuild) {
       std::runtime_error);
   EXPECT_EQ(f.childNamed("X"), nullptr);
 }
+
+// A wire the ports refuse is an error with the reason, not a success that
+// made nothing -- the reflected path forwards the command's own check.
+TEST(PhCommandTool, AConnectionThePortsRefuseIsAnError) {
+  CommandToolFixture f;
+  PhGraphScene *graph = f.openGraph();
+  const std::string graphId = graph->getId();
+  for (const char *type : {"TextNode", "MathNode"})
+    f.catalog.call("command_execute",
+                   {{"type", "CreateGraphNodeCommand"},
+                    {"kwargs", {{"graph", graphId}, {"nodeType", type}}}});
+  ASSERT_EQ(graph->getNodes().size(), 2u);
+  PhGraphNode *text = graph->getNodes()[0];
+  PhGraphNode *value = graph->getNodes()[1];
+  const std::string from = text->findOutput("out")->getId();
+  const std::string to = value->findInput("a")->getId();
+  const bool couldUndo = f.commands->canUndo();
+  try {
+    f.catalog.call(
+        "command_execute",
+        {{"type", "ConnectGraphCommand"},
+         {"kwargs", {{"graph", graphId}, {"from", from}, {"to", to}}}});
+    ADD_FAILURE() << "a refused wire reported success";
+  } catch (const std::exception &e) {
+    EXPECT_NE(std::string(e.what()).find("string"), std::string::npos)
+        << e.what();
+  }
+  EXPECT_TRUE(graph->connectionsForNode(value).empty());
+  EXPECT_EQ(f.commands->canUndo(), couldUndo) << "no step to undo";
+}

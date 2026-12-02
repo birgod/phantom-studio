@@ -33,6 +33,17 @@ public:
   void execute() override { _command->execute(); }
   void undo() override { _command->undo(); }
   std::string getName() const override { return _command->getName(); }
+  // ⚠️ Every hook goes through: one left out answers with the default, and a
+  // refused command reports success.
+  std::string whyNot() const override { return _command->whyNot(); }
+  bool canMerge(const PhCommand *other) const override {
+    auto *o = dynamic_cast<const PhSharedCommand *>(other);
+    return o && _command->canMerge(o->_command.get());
+  }
+  void mergeWith(PhCommand *other) override {
+    if (auto *o = dynamic_cast<PhSharedCommand *>(other))
+      _command->mergeWith(o->_command.get());
+  }
 
 private:
   std::shared_ptr<PhCommand> _command;
@@ -111,6 +122,8 @@ bool phExecuteCommand(const std::string &typeName, const nlohmann::json &params,
   auto run = [&] {
     auto command = phCreateCommand(typeName, params, &why);
     if (!command)
+      return;
+    if ((why = command->whyNot()); !why.empty())
       return;
     if (commands)
       commands->execute(std::move(command));

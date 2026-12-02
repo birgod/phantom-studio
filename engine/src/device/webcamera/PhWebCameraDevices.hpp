@@ -31,4 +31,12 @@ PH_API std::shared_ptr<PhWebCamera> acquire(const std::string &deviceName,
 // Drop cameras nobody holds anymore.
 PH_API void collect();
 
+// On the main thread, every engine step. Linux's SDL learns of a camera
+// plugged in only through udev hotplug, and without it lists the cameras of
+// start-up for good: one unplugged and plugged back in is never seen again.
+// So while a capture waits for its missing camera and the system's video
+// devices have changed, the camera subsystem is started again -- every
+// capture closed first and opened after, which they do by themselves.
+PH_API void update();
+
 } // namespace PhWebCameraDevices

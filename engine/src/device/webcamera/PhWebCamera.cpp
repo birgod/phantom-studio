@@ -4,6 +4,7 @@
 #include "core/PhLog.hpp"
 #include <video/PhVideoFramePool.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -41,25 +42,46 @@ bool isPreferredCameraFormat(SDL_PixelFormat format) {
   }
 }
 
+using Clock = std::chrono::steady_clock;
+
+// How often a camera that is not there is looked for, how often an open one is
+// checked for still being plugged in, and how long one may stay quiet.
+constexpr auto kLookAgain = std::chrono::seconds(1);
+constexpr auto kCheckListed = std::chrono::milliseconds(500);
+constexpr auto kSilence = std::chrono::seconds(3);
+
+// The camera of this name; with an empty name, the first. ⚠️ Never another
+// one in its place: a robot's wrist camera quietly replaced by a laptop's is
+// a picture of the wrong world.
 SDL_CameraID findCameraByName(const std::string &name) {
   int count = 0;
   SDL_CameraID *cameras = SDL_GetCameras(&count);
   if (!cameras)
     return 0;
 
+  // Of two by the name, the newest: ids only grow, and one unplugged may
+  // still be listed for a while beside the same camera plugged back in.
   SDL_CameraID found = 0;
   for (int i = 0; i < count; ++i) {
     const char *camName = SDL_GetCameraName(cameras[i]);
-    if (camName && name == camName) {
-      found = cameras[i];
-      break;
-    }
+    if (name.empty() ? !found : (camName && name == camName))
+      found = std::max(found, cameras[i]);
   }
-  if (!found && count > 0)
-    found = cameras[0];
-
   SDL_free(cameras);
   return found;
+}
+
+// Whether SDL still lists the camera. One unplugged stays open as a zombie
+// that hands out blank frames at its rate, so its frames do not tell.
+bool isListed(SDL_CameraID id) {
+  int count = 0;
+  SDL_CameraID *cameras = SDL_GetCameras(&count);
+  if (!cameras)
+    return false;
+  const bool listed =
+      std::find(cameras, cameras + count, id) != cameras + count;
+  SDL_free(cameras);
+  return listed;
 }
 
 size_t surfaceDataSize(const SDL_Surface &surface) {
@@ -164,8 +186,15 @@ struct PhWebCamera::Impl {
   std::string deviceName;
   std::string formatKey;
 
+  // Owned by the capture thread while it runs.
   SDL_Camera *camera{nullptr};
+  SDL_CameraID cameraId{0};
+  // Wanted open: the capture thread runs, opening the camera when it is there
+  // and again after it was lost.
   std::atomic<bool> capturing{false};
+  std::atomic<bool> connected{false};
+  std::atomic<bool> missing{false};
+  std::string why; // under listenerMutex; empty until first looked for
   std::atomic<bool> permissionGranted{false};
 
   std::jthread captureThread;
@@ -173,7 +202,18 @@ struct PhWebCamera::Impl {
   // Held while listeners are called, so removing one waits for it.
   std::mutex listenerMutex;
   std::vector<std::pair<uint64_t, FrameListener>> listeners;
+  std::vector<std::pair<uint64_t, StateListener>> stateListeners;
   uint64_t nextListener = 1;
+
+  void setConnected(bool now, std::string reason) {
+    std::lock_guard lock(listenerMutex);
+    if (connected.load() == now && why == reason)
+      return;
+    connected = now;
+    why = std::move(reason);
+    for (const auto &[id, listener] : stateListeners)
+      listener(now, why);
+  }
 
   // Buffers are recycled: a camera produces one every 16ms for as long as it
   // is open.
@@ -258,44 +298,6 @@ bool PhWebCamera::open() {
   std::lock_guard lifecycleLock(_impl->lifecycleMutex);
   if (_impl->capturing.load())
     return true;
-
-  SDL_CameraID id = findCameraByName(_impl->deviceName);
-  if (!id)
-    return false;
-
-  SDL_CameraSpec requestedSpec{};
-  bool specFound = false;
-
-  int count = 0;
-  SDL_CameraSpec **specs = SDL_GetCameraSupportedFormats(id, &count);
-  if (specs) {
-    for (int i = 0; i < count && !specFound; ++i) {
-      if (!_impl->formatKey.empty()) {
-        if (formatSpecToKey(*specs[i]) == _impl->formatKey) {
-          requestedSpec = *specs[i];
-          specFound = true;
-        }
-      } else if (isPreferredCameraFormat(specs[i]->format)) {
-        requestedSpec = *specs[i];
-        specFound = true;
-      }
-    }
-    SDL_free(specs);
-  }
-
-  _impl->camera = SDL_OpenCamera(id, specFound ? &requestedSpec : nullptr);
-  if (!_impl->camera) {
-    PH_LOG_WARN("PhWebCamera: failed to open camera '{}': {}",
-                _impl->deviceName, SDL_GetError());
-    return false;
-  }
-
-  SDL_CameraSpec actualSpec{};
-  if (SDL_GetCameraFormat(_impl->camera, &actualSpec)) {
-    PH_LOG_INFO("PhWebCamera: opened camera '{}' as {}", _impl->deviceName,
-                formatSpecToKey(actualSpec));
-  }
-
   _impl->capturing = true;
   _impl->captureThread =
       std::jthread([this](std::stop_token st) { captureLoop(st); });
@@ -314,19 +316,98 @@ void PhWebCamera::close() {
     lifecycleLock.lock();
   }
 
-  if (_impl->camera) {
-    SDL_CloseCamera(_impl->camera);
-    _impl->camera = nullptr;
-  }
-
   _impl->capturing = false;
   _impl->permissionGranted = false;
+  _impl->missing = false;
+  _impl->setConnected(false, "");
+}
+
+bool PhWebCamera::openDevice() {
+  std::string name, formatKey;
+  {
+    std::lock_guard lifecycleLock(_impl->lifecycleMutex);
+    name = _impl->deviceName;
+    formatKey = _impl->formatKey;
+  }
+  const SDL_CameraID id = findCameraByName(name);
+  _impl->missing = !id;
+  if (!id) {
+    _impl->setConnected(false, name.empty() ? "no camera"
+                                            : "'" + name +
+                                                  "' is not "
+                                                  "plugged in");
+    return false;
+  }
+
+  SDL_CameraSpec requestedSpec{};
+  bool specFound = false;
+  int count = 0;
+  SDL_CameraSpec **specs = SDL_GetCameraSupportedFormats(id, &count);
+  if (specs) {
+    for (int i = 0; i < count && !specFound; ++i) {
+      if (!formatKey.empty()) {
+        if (formatSpecToKey(*specs[i]) == formatKey) {
+          requestedSpec = *specs[i];
+          specFound = true;
+        }
+      } else if (isPreferredCameraFormat(specs[i]->format)) {
+        requestedSpec = *specs[i];
+        specFound = true;
+      }
+    }
+    SDL_free(specs);
+  }
+
+  _impl->camera = SDL_OpenCamera(id, specFound ? &requestedSpec : nullptr);
+  if (!_impl->camera) {
+    _impl->setConnected(
+        false, std::format("'{}' will not open: {}", name, SDL_GetError()));
+    return false;
+  }
+  _impl->cameraId = id;
+  SDL_CameraSpec actualSpec{};
+  std::string format;
+  if (SDL_GetCameraFormat(_impl->camera, &actualSpec))
+    format = formatSpecToKey(actualSpec);
+  PH_LOG_INFO("PhWebCamera: opened camera '{}' as {}", name, format);
+  _impl->setConnected(true, format);
+  return true;
+}
+
+void PhWebCamera::closeDevice(const std::string &why) {
+  if (!_impl->camera)
+    return;
+  SDL_CloseCamera(_impl->camera);
+  _impl->camera = nullptr;
+  _impl->cameraId = 0;
+  _impl->setConnected(false, why);
 }
 
 bool PhWebCamera::isCapturing() const { return _impl->capturing.load(); }
 
 bool PhWebCamera::hasPermission() const {
   return _impl->permissionGranted.load();
+}
+
+bool PhWebCamera::isConnected() const { return _impl->connected.load(); }
+
+bool PhWebCamera::isWaitingForMissing() const {
+  return _impl->capturing.load() && !_impl->connected.load() &&
+         _impl->missing.load();
+}
+
+uint64_t PhWebCamera::addStateListener(StateListener listener) {
+  std::lock_guard lock(_impl->listenerMutex);
+  const uint64_t id = _impl->nextListener++;
+  listener(_impl->connected.load(), _impl->why);
+  _impl->stateListeners.emplace_back(id, std::move(listener));
+  return id;
+}
+
+void PhWebCamera::removeStateListener(uint64_t id) {
+  std::lock_guard lock(_impl->listenerMutex);
+  std::erase_if(_impl->stateListeners,
+                [id](const auto &entry) { return entry.first == id; });
 }
 
 uint64_t PhWebCamera::addFrameListener(FrameListener listener) {
@@ -343,14 +424,53 @@ void PhWebCamera::removeFrameListener(uint64_t id) {
 }
 
 void PhWebCamera::captureLoop(std::stop_token stopToken) {
+  // Lost -- unplugged, or gone quiet -- it is let go and looked for again, so
+  // one plugged back in carries on by itself.
+  Clock::time_point lookedFor{}, checked{}, heard{};
+  std::string missing;
   while (!stopToken.stop_requested()) {
-    SDL_Camera *camera = _impl->camera;
-    if (!camera)
-      break;
+    const auto now = Clock::now();
+    if (!_impl->camera) {
+      if (now - lookedFor < kLookAgain) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        continue;
+      }
+      lookedFor = now;
+      if (!openDevice()) {
+        std::lock_guard lock(_impl->listenerMutex);
+        if (missing != _impl->why)
+          PH_LOG_WARN("PhWebCamera: {} -- looking again", _impl->why);
+        missing = _impl->why;
+        continue;
+      }
+      missing.clear();
+      checked = heard = now;
+    }
+    if (now - checked >= kCheckListed) {
+      checked = now;
+      if (!isListed(_impl->cameraId)) {
+        PH_LOG_WARN("PhWebCamera: '{}' was unplugged", getDeviceName());
+        closeDevice("unplugged");
+        continue;
+      }
+    }
 
-    auto state = SDL_GetCameraPermissionState(camera);
-    if (state == SDL_CAMERA_PERMISSION_STATE_DENIED)
+    SDL_Camera *camera = _impl->camera;
+    const auto permission = SDL_GetCameraPermissionState(camera);
+    if (permission == SDL_CAMERA_PERMISSION_STATE_DENIED) {
+      closeDevice("the OS refused the camera");
       break;
+    }
+    // ⚠️ Waiting on the person to allow it (macOS) is not silence: reopening
+    // would ask them again.
+    if (permission == SDL_CAMERA_PERMISSION_STATE_PENDING)
+      heard = now;
+    if (now - heard > kSilence) {
+      PH_LOG_WARN("PhWebCamera: '{}' stopped sending pictures",
+                  getDeviceName());
+      closeDevice("no pictures");
+      continue;
+    }
 
     Uint64 timestampNS = 0;
     SDL_Surface *frame = SDL_AcquireCameraFrame(camera, &timestampNS);
@@ -377,8 +497,12 @@ void PhWebCamera::captureLoop(std::stop_token stopToken) {
     std::memcpy(image->data(), _impl->rgbaBuffer.data(),
                 _impl->rgbaBuffer.size());
 
+    // Heard only once a picture went out: an unplugged camera's stand-in
+    // frames do not convert, and must not keep it counted as there.
+    heard = now;
     std::lock_guard lock(_impl->listenerMutex);
     for (const auto &[id, listener] : _impl->listeners)
       listener(image, timestampNS);
   }
+  closeDevice("");
 }

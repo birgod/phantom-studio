@@ -15,9 +15,9 @@
 #include <core/PhObjectRegistry.hpp>
 #include <math/PhVector.hpp>
 #include <resource/media/PhMovieResource.hpp>
-#include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
 #include <scene/composite/PhLayer.hpp>
@@ -36,6 +36,8 @@
 #include <scene/graph/nodes/ai/PhAgentNode.hpp>
 #include <scene/graph/nodes/ai/PhLlmNode.hpp>
 #include <scene/graph/nodes/debug/PhLogNode.hpp>
+#include <scene/graph/nodes/device/PhActuatorNode.hpp>
+#include <scene/graph/nodes/device/PhSensorNodes.hpp>
 #include <scene/graph/nodes/flow/PhDebounceNode.hpp>
 #include <scene/graph/nodes/flow/PhDoNNode.hpp>
 #include <scene/graph/nodes/flow/PhFlipFlopNode.hpp>
@@ -3044,4 +3046,77 @@ TEST(PhGraphSceneTest, APropertyPinCommandUndoesWithItsWire) {
   remove.execute();
   expose.undo(); // already gone: nothing to take
   EXPECT_FALSE(agent->propertyPin("instructions"));
+}
+
+// A number drives an actuator: the device nodes speak the graph's own word
+// for it, so a script's or a Value's output wires straight in.
+TEST(PhGraphSceneTest, ANumberDrivesAnActuator) {
+  PhGraphScene scene;
+  auto value = std::make_shared<PhValueNode>();
+  auto actuator = std::make_shared<PhActuatorNode>();
+  scene.addNode(value);
+  scene.addNode(actuator);
+  EXPECT_TRUE(
+      scene.connectByPortNames(value.get(), "out", actuator.get(), "value"));
+}
+
+// A wire the ports refuse is not made, and is not a step to undo: the one who
+// asked hears why instead of a success that changed nothing.
+TEST(PhGraphSceneTest, AConnectionThePortsRefuseSaysWhy) {
+  PhGraphScene scene;
+  auto text = std::make_shared<PhTextNode>();
+  auto actuator = std::make_shared<PhActuatorNode>();
+  scene.addNode(text);
+  scene.addNode(actuator);
+  PhConnectGraphCommand connect(&scene, text->findOutput("out"),
+                                actuator->findInput("value"));
+  const std::string why = connect.whyNot();
+  EXPECT_NE(why.find("number"), std::string::npos) << why;
+  EXPECT_NE(why.find("string"), std::string::npos) << why;
+
+  PhCommandServer commands;
+  commands.execute(std::make_unique<PhConnectGraphCommand>(
+      &scene, text->findOutput("out"), actuator->findInput("value")));
+  EXPECT_TRUE(scene.connectionsForNode(actuator.get()).empty());
+  EXPECT_FALSE(commands.canUndo());
+}
+
+// A graph saved by an older engine opens with the ports the nodes declare
+// now: a port whose type changed takes the new type (or no wire could reach
+// it), and one added since appears. The saved ids still hold the wires.
+TEST(PhGraphArchiveTest, AnOldGraphOpensWithTheNodesPortsAsDeclaredNow) {
+  PhGraphScene scene;
+  auto value = std::make_shared<PhValueNode>();
+  auto actuator = std::make_shared<PhActuatorNode>();
+  auto camera = std::make_shared<PhCameraSensorNode>();
+  scene.addNode(value);
+  scene.addNode(actuator);
+  scene.addNode(camera);
+  ASSERT_TRUE(
+      scene.connectByPortNames(value.get(), "out", actuator.get(), "value"));
+  PhArchive archive = PhGraphArchive::saveScene(scene);
+
+  // As an older engine wrote it: the actuator's value a "float", the camera
+  // without its frame output.
+  for (PhArchive &node : archive["nodes"].elements()) {
+    std::vector<PhArchive> &ports = node["ports"].elements();
+    for (PhArchive &port : ports)
+      if (port.find("dataType") && port["dataType"].asString() == "number" &&
+          node.find("name") && node["name"].asString() == "Actuator")
+        port["dataType"] = PhArchive(std::string("float"));
+    std::erase_if(ports, [](const PhArchive &port) {
+      const PhArchive *dataType = port.find("dataType");
+      return dataType && dataType->asString() == "cameraFrame";
+    });
+  }
+
+  PhGraphScene loaded;
+  ASSERT_TRUE(PhGraphArchive::loadScene(loaded, archive));
+  auto *a = loaded.findNode(actuator->getId());
+  auto *c = loaded.findNode(camera->getId());
+  ASSERT_TRUE(a && c);
+  EXPECT_EQ(a->findInput("value")->dataType(), "number");
+  EXPECT_EQ(loaded.connectionsForNode(a).size(), 1u) << "the wire held";
+  ASSERT_TRUE(c->findOutput("frame"));
+  EXPECT_EQ(c->findOutput("frame")->dataType(), "cameraFrame");
 }

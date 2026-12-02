@@ -491,3 +491,21 @@ TEST(PhCvColorMaskNode, FindsOneColourAmongOthersAndNotTheGround) {
   mask = found(orange);
   EXPECT_EQ(whiteIn(*mask, 0, 0, 320, 240), 0);
 }
+
+// A glint along a rim is as big as a ball but not round: kept out.
+TEST(PhCvBlobsNode, ShapesThatAreNotRoundCanBeLeftOut) {
+  auto picture = discs({{80.0f, 120.0f, 20.0f}});
+  for (int y = 40; y < 48; ++y) // a bar 160 x 8: about a disc's area
+    for (int x = 140; x < 300; ++x)
+      picture->data()[static_cast<size_t>(y) * 320 + x] = 230;
+  PhCvBlobsNode node;
+  node.findInput("image")->setValue(PhVariant(picture));
+  node.process();
+  EXPECT_DOUBLE_EQ(node.findOutput("count")->value().toReal(), 2.0);
+  node.setMinRoundness(0.6f);
+  node.process();
+  EXPECT_DOUBLE_EQ(node.findOutput("count")->value().toReal(), 1.0);
+  const auto centre = node.findOutput("center")->value().getAs<PhVector2f>();
+  ASSERT_TRUE(centre);
+  EXPECT_NEAR(centre->x(), 80.0f, 0.6f) << "the disc, not the bar";
+}

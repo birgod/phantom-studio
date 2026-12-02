@@ -39,6 +39,10 @@ public:
   // 0: no bound.
   float getMaxArea() const;
   void setMaxArea(float pixels);
+  // How much of the circle round it a blob fills, at least, 0..1: a ball
+  // about 0.8, a glint along a rim far less. 0 keeps every shape.
+  float getMinRoundness() const;
+  void setMinRoundness(float roundness);
   int getMaxBlobs() const;
   void setMaxBlobs(int blobs);
 

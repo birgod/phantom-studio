@@ -4822,10 +4822,10 @@ node ActuatorArrayNode
   output feedbackMask: tensor
   output target: tensor
 node ActuatorNode
-  input value: float
-  output feedback: float
+  input value: number
+  output feedback: number
   output hasFeedback: bool
-  output target: float
+  output target: number
 node AgentActionNode
   input agent: agent
   output changed: exec
@@ -5397,8 +5397,8 @@ node ProcessNode
   output status: string
   output timedOut: bool
 node PwmWriteNode
-  input duty: float
-  output duty: float
+  input duty: number
+  output duty: number
 node RandomNode
   input in: exec
   input max: number

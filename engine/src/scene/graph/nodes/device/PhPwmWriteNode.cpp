@@ -18,8 +18,8 @@ struct PhPwmWriteNode::Impl {
 PhPwmWriteNode::PhPwmWriteNode() : _impl(std::make_unique<Impl>()) {
   setName("PWM Write");
   setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
-  addInput("duty", "float");
-  addOutput("duty", "float");
+  addInput("duty", "number");
+  addOutput("duty", "number");
 }
 
 PhPwmWriteNode::~PhPwmWriteNode() = default;

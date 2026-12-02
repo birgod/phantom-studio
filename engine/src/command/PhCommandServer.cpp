@@ -141,6 +141,10 @@ void PhCommandServer::finalize() { clear(); }
 void PhCommandServer::execute(std::unique_ptr<PhCommand> cmd) {
   if (!cmd)
     return;
+  if (const std::string why = cmd->whyNot(); !why.empty()) {
+    PH_LOG_WARN("{}: {}", cmd->getName(), why);
+    return;
+  }
   if (tCurrentDispatch)
     cmd =
         std::make_unique<PhDispatchedCommand>(std::move(cmd), tCurrentDispatch);

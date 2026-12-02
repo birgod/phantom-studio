@@ -10,6 +10,7 @@
 #include "PhCvImage.hpp"
 
 #include <algorithm>
+#include <numbers>
 
 #include <opencv2/geometry.hpp>
 #include <opencv2/imgproc.hpp>
@@ -45,6 +46,7 @@ struct PhCvBlobsNode::Impl {
   float blur = 0.0f;
   float minArea = 30.0f;
   float maxArea = 0.0f;
+  float minRoundness = 0.0f;
   int maxBlobs = 64;
 };
 
@@ -82,6 +84,8 @@ PH_BLOB_FIELD(float, getMinArea, setMinArea, minArea, "minArea",
               std::max(value, 0.0f))
 PH_BLOB_FIELD(float, getMaxArea, setMaxArea, maxArea, "maxArea",
               std::max(value, 0.0f))
+PH_BLOB_FIELD(float, getMinRoundness, setMinRoundness, minRoundness,
+              "minRoundness", std::clamp(value, 0.0f, 1.0f))
 PH_BLOB_FIELD(int, getMaxBlobs, setMaxBlobs, maxBlobs, "maxBlobs",
               std::clamp(value, 1, 10000))
 #undef PH_BLOB_FIELD
@@ -139,6 +143,11 @@ void PhCvBlobsNode::process() {
                           blob.box.y + 0.5f * blob.box.height);
     cv::Point2f round;
     cv::minEnclosingCircle(outlines[i], round, blob.radius);
+    // How much of the circle round it it fills: a disc all of it, a bar or
+    // an arc (a glint along a rim) little.
+    const double circle = std::numbers::pi * blob.radius * blob.radius;
+    if (circle > 0.0 && area / circle < _impl->minRoundness)
+      continue;
     blobs.push_back(blob);
   }
   std::ranges::sort(
@@ -228,6 +237,13 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Pixels: anything larger is not a thing (the light itself). 0: no "
             "bound.")
+      .property("minRoundness", &PhCvBlobsNode::getMinRoundness,
+                &PhCvBlobsNode::setMinRoundness)
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Max, 1.0f)
+      .meta(PhMeta::Description,
+            "How much of the circle round it a blob must fill, 0..1: a ball "
+            "about 0.8, an arc or a bar far less. 0 keeps every shape.")
       .property("maxBlobs", &PhCvBlobsNode::getMaxBlobs,
                 &PhCvBlobsNode::setMaxBlobs)
       .meta(PhMeta::Min, 1)
