@@ -84,6 +84,36 @@ TEST(PhLocomotionPolicy, TheContractIsReadFromTheModel) {
   EXPECT_FALSE(phReadPolicySpec(wrong, spec, error));
 }
 
+// A clocked policy observes the gait phase: steps since activation times the
+// policy period over the gait period, as sin and cos, starting at phase 0.
+TEST(PhLocomotionPolicy, TheGaitClockCountsStepsFromActivation) {
+  std::string yaml = kIoYaml;
+  const std::string last = "    - {name: last_action, size: 2, scale: 1.0, "
+                           "noise: 0.0}\n";
+  yaml.insert(yaml.find(last) + last.size(),
+              "    - {name: gait_phase, size: 2, scale: 1.0, noise: 0.0}\n");
+  auto clocked = contract();
+  clocked["policy_io_yaml"] = yaml;
+  clocked["obs_size"] = "34";
+  PhPolicySpec spec;
+  std::string error;
+  EXPECT_FALSE(phReadPolicySpec(clocked, spec, error)) << "no gait.period_s";
+  clocked["policy_io_yaml"] = yaml + "gait: {period_s: 0.6, duty: 0.5}\n";
+  ASSERT_TRUE(phReadPolicySpec(clocked, spec, error)) << error;
+  EXPECT_DOUBLE_EQ(spec.gaitPeriod, 0.6);
+  EXPECT_EQ(spec.observationSize(), 34);
+
+  const auto at = [&](uint64_t steps) {
+    return phPolicyGaitPhase(spec, steps);
+  };
+  EXPECT_NEAR(at(0)[0], 0.0f, 1e-6f);
+  EXPECT_NEAR(at(0)[1], 1.0f, 1e-6f);
+  EXPECT_NEAR(at(15)[0], 0.0f, 1e-5f) << "half a cycle";
+  EXPECT_NEAR(at(15)[1], -1.0f, 1e-5f);
+  EXPECT_NEAR(at(30)[1], 1.0f, 1e-5f) << "a whole cycle";
+  EXPECT_NEAR(at(3000)[1], 1.0f, 1e-4f) << "100 cycles";
+}
+
 // As Isaac Lab lays it out: term by term, oldest first, the first sample
 // filling the history.
 TEST(PhLocomotionPolicy, TheObservationIsTermMajorOldestFirst) {
@@ -113,6 +143,13 @@ TEST(PhLocomotionPolicy, TheObservationIsTermMajorOldestFirst) {
   const auto targets = phPolicyTargets(spec, {100.0f, -1.0f});
   EXPECT_FLOAT_EQ(targets[0], 0.1f + 0.25f * 4.0f) << "clipped";
   EXPECT_FLOAT_EQ(targets[1], -1.0f - 0.25f);
+
+  // The clipped action is also what the next step observes as last_action.
+  const auto clipped = phPolicyClipAction(spec, {100.0f, NAN, -1.0f});
+  ASSERT_EQ(clipped.size(), 3u);
+  EXPECT_FLOAT_EQ(clipped[0], 4.0f);
+  EXPECT_FLOAT_EQ(clipped[1], 0.0f) << "not finite";
+  EXPECT_FLOAT_EQ(clipped[2], -1.0f);
 }
 
 TEST(PhLocomotionPolicy, GravityFollowsTheGyroAndSettlesOnTheAccelerometer) {

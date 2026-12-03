@@ -4,6 +4,7 @@
 #include <charconv>
 #include <cmath>
 #include <format>
+#include <numbers>
 #include <set>
 #include <sstream>
 
@@ -15,6 +16,8 @@ const std::set<std::string> kVectorTerms = {"base_ang_vel", "projected_gravity",
                                             "velocity_command"};
 const std::set<std::string> kJointTerms = {"joint_pos_rel", "joint_vel",
                                            "last_action"};
+// The gait clock: sin and cos of its phase.
+const std::string kGaitTerm = "gait_phase";
 
 std::vector<std::string> splitCommas(const std::string &text) {
   std::vector<std::string> out;
@@ -73,15 +76,17 @@ bool phReadPolicySpec(const std::map<std::string, std::string> &meta,
                         t["scale"].as<float>(1.0f)};
       const bool vector = kVectorTerms.contains(term.name);
       const bool joint = kJointTerms.contains(term.name);
-      if (!vector && !joint) {
+      const bool gait = term.name == kGaitTerm;
+      if (!vector && !joint && !gait) {
         error = std::format("observation term '{}' is not one this runtime "
                             "builds",
                             term.name);
         return false;
       }
-      if (term.size != (vector ? 3 : jointCount)) {
+      const int expected = vector ? 3 : gait ? 2 : jointCount;
+      if (term.size != expected) {
         error = std::format("observation term '{}' has {} values, not {}",
-                            term.name, term.size, vector ? 3 : jointCount);
+                            term.name, term.size, expected);
         return false;
       }
       spec.terms.push_back(std::move(term));
@@ -96,6 +101,8 @@ bool phReadPolicySpec(const std::map<std::string, std::string> &meta,
     const YAML::Node control = io["control"];
     spec.period = control["sim_dt_s"].as<double>(0.005) *
                   control["decimation"].as<int>(4);
+    if (const YAML::Node gait = io["gait"])
+      spec.gaitPeriod = gait["period_s"].as<double>(0.0);
     const YAML::Node commands = io["commands"];
     spec.commandX = range(commands["lin_vel_x_m_s"]);
     spec.commandY = range(commands["lin_vel_y_m_s"]);
@@ -106,6 +113,13 @@ bool phReadPolicySpec(const std::map<std::string, std::string> &meta,
   }
   if (spec.terms.empty() || spec.history < 1 || spec.period <= 0.0) {
     error = "policy_io_yaml has no observation terms, history or period";
+    return false;
+  }
+  const bool clocked =
+      std::any_of(spec.terms.begin(), spec.terms.end(),
+                  [](const PhPolicyTerm &t) { return t.name == kGaitTerm; });
+  if (clocked && spec.gaitPeriod <= 0.0) {
+    error = "gait_phase needs gait.period_s in policy_io_yaml";
     return false;
   }
   int stated = 0;
@@ -159,15 +173,34 @@ bool PhPolicyObservation::build(
   return true;
 }
 
-std::vector<float> phPolicyTargets(const PhPolicySpec &spec,
-                                   const std::vector<float> &action) {
-  std::vector<float> targets(spec.defaultPose);
-  for (size_t i = 0; i < targets.size() && i < action.size(); ++i) {
+std::vector<float> phPolicyClipAction(const PhPolicySpec &spec,
+                                      const std::vector<float> &action) {
+  std::vector<float> clipped(action.size());
+  for (size_t i = 0; i < action.size(); ++i) {
     float a = std::isfinite(action[i]) ? action[i] : 0.0f;
     if (spec.actionClip > 0.0f)
       a = std::clamp(a, -spec.actionClip, spec.actionClip);
-    targets[i] += spec.actionScale * a;
+    clipped[i] = a;
   }
+  return clipped;
+}
+
+std::vector<float> phPolicyGaitPhase(const PhPolicySpec &spec, uint64_t steps) {
+  if (spec.gaitPeriod <= 0.0)
+    return {0.0f, 1.0f};
+  const double cycles =
+      static_cast<double>(steps) * spec.period / spec.gaitPeriod;
+  const double angle = 2.0 * std::numbers::pi * (cycles - std::floor(cycles));
+  return {static_cast<float>(std::sin(angle)),
+          static_cast<float>(std::cos(angle))};
+}
+
+std::vector<float> phPolicyTargets(const PhPolicySpec &spec,
+                                   const std::vector<float> &action) {
+  const std::vector<float> clipped = phPolicyClipAction(spec, action);
+  std::vector<float> targets(spec.defaultPose);
+  for (size_t i = 0; i < targets.size() && i < clipped.size(); ++i)
+    targets[i] += spec.actionScale * clipped[i];
   return targets;
 }
 

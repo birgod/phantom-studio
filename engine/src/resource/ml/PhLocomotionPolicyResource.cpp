@@ -144,6 +144,7 @@ private:
       _activations = activations;
       _observation.reset();
       std::fill(_lastAction.begin(), _lastAction.end(), 0.0f);
+      _gaitSteps = 0; // the gait clock starts at phase 0, as in training
     }
     if (!missing.empty()) {
       report(active, "waiting for " + missing);
@@ -163,7 +164,8 @@ private:
              {"velocity_command", {vx, vy, wz}},
              {"joint_pos_rel", position},
              {"joint_vel", velocity},
-             {"last_action", _lastAction}},
+             {"last_action", _lastAction},
+             {"gait_phase", phPolicyGaitPhase(_spec, _gaitSteps)}},
             observation, error)) {
       report(true, error);
       return;
@@ -185,13 +187,15 @@ private:
       report(true, "the model gave no action of the joints' size");
       return;
     }
-    std::vector<float> action(out->floatData(),
-                              out->floatData() + out->elementCount());
+    const std::vector<float> action(out->floatData(),
+                                    out->floatData() + out->elementCount());
     const std::vector<float> targets = phPolicyTargets(_spec, action);
     for (size_t i = 0; i < targets.size(); ++i)
       if (const auto actuator = device->findActuator(_spec.joints[i]))
         actuator->command(targets[i]);
-    _lastAction = std::move(action);
+    // last_action is the clipped action, as in training (policy_io.yaml).
+    _lastAction = phPolicyClipAction(_spec, action);
+    ++_gaitSteps;
     report(true, {});
   }
 
@@ -221,6 +225,7 @@ private:
   std::vector<float> _lastAction;
   std::vector<float> _previous;
   uint64_t _activations = 0;
+  uint64_t _gaitSteps = 0; // policy steps since activation: the gait clock
   int _steps = 0;
   double _maxLate = 0.0, _maxInfer = 0.0;
   Shown _shown;

@@ -3,6 +3,7 @@
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 
+#include <cstdint>
 #include <deque>
 #include <map>
 #include <string>
@@ -47,6 +48,8 @@ struct PH_API PhPolicySpec {
   float actionScale = 1.0f;
   float actionClip = 0.0f; // |action| bound before scaling; 0: none
   double period = 0.02;    // seconds a step
+  double gaitPeriod =
+      0.0; // gait clock cycle in seconds (gait.period_s); 0: none
   // Command ranges, [min, max] each: vx, vy, yaw rate.
   std::pair<float, float> commandX{0.0f, 0.0f};
   std::pair<float, float> commandY{0.0f, 0.0f};
@@ -75,6 +78,17 @@ private:
   PhPolicySpec _spec;
   std::map<std::string, std::deque<std::vector<float>>> _history;
 };
+
+// The action the robot acts on: the raw action clipped to the contract's
+// +-clip, non-finite values as 0. It is also the last_action observation of
+// the next step, so a policy cannot feed an ever larger output back to itself.
+PH_API std::vector<float> phPolicyClipAction(const PhPolicySpec &spec,
+                                             const std::vector<float> &action);
+
+// The gait_phase observation after `steps` policy steps since activation:
+// [sin(2 pi phi), cos(2 pi phi)], phi = (steps * period / gaitPeriod) mod 1.
+PH_API std::vector<float> phPolicyGaitPhase(const PhPolicySpec &spec,
+                                            uint64_t steps);
 
 // Joint targets for a raw action: default pose + scale * clip(action).
 PH_API std::vector<float> phPolicyTargets(const PhPolicySpec &spec,
