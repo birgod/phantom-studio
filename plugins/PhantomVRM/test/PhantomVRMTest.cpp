@@ -518,6 +518,41 @@ TEST(PhVrmLookAtComponent3d, TheEyesTurnTowardsTheTarget) {
   fs::remove(path);
 }
 
+// Looking by expressions it does not have, it says the eyes stay put rather
+// than that all is well.
+TEST(PhVrmLookAtComponent3d, SaysWhenItHasNoLookExpressions) {
+  for (const bool hasThem : {false, true}) {
+    SCOPED_TRACE(hasThem);
+    Json json = legacySkeleton();
+    json["extensions"]["VRM"]["firstPerson"]["lookAtTypeName"] = "BlendShape";
+    if (hasThem)
+      json["extensions"]["VRM"]["blendShapeMaster"]["blendShapeGroups"]
+          .push_back(
+              {{"name", "LookLeft"},
+               {"presetName", "lookleft"},
+               {"binds", {{{"mesh", 0}, {"index", 0}, {"weight", 100}}}}});
+    const fs::path path = writeGlb("PhantomVRMTest-looks.vrm", json);
+    PhVrmContainer3dResource container;
+    ASSERT_TRUE(container.loadFromFile(PhFilePath::toUtf8(path)));
+    PhNode3d world{"World"};
+    PhNode3d *avatar = world.addChild(build(container));
+    ASSERT_NE(avatar, nullptr);
+    auto *lookAt = avatar->getComponent<PhVrmLookAtComponent3d>();
+    ASSERT_NE(lookAt, nullptr);
+    PhNode3d *target = world.createChild("Target");
+    target->transform().setPosition(PhVector3f(container.getVrm()->left()));
+    lookAt->setTarget(PhRef<PhNode3d>(target));
+    world.load();
+    lookAt->peelPose();
+    lookAt->lateUpdateContent();
+    EXPECT_EQ(lookAt->getStatus().severity,
+              hasThem ? PhSeverity::Ok : PhSeverity::Warning)
+        << lookAt->getStatus().message;
+    world.unload();
+    fs::remove(path);
+  }
+}
+
 // VRM's verlet: on as far as the drag lets it, back towards rest by the
 // stiffness, down the gravity, at the bone's length, out of the colliders.
 TEST(PhVrmSpring, StepsAsVrmSays) {
@@ -906,8 +941,9 @@ TEST(PhVrmContainer3dResource, RealAvatarsStandAndFollow) {
           nodes[static_cast<size_t>(b)]->getWorldMatrix().toEigen();
       return Eigen::Vector3f(m.topRightCorner<3, 1>());
     };
-    // Facing +z, so its left is -x; standing, head over hips.
-    EXPECT_LT(inRoot(*source, Bone::LeftUpperLeg).x(), 0.0f);
+    // 0.x and 1.0 face opposite ways; standing, head over hips.
+    EXPECT_GT(inRoot(*source, Bone::LeftUpperLeg).dot(vrm->left().toEigen()),
+              0.0f);
     EXPECT_GT(inRoot(*source, Bone::Head).y(), inRoot(*source, Bone::Hips).y());
 
     auto retargetComponent = std::make_shared<PhRetargetComponent3d>();

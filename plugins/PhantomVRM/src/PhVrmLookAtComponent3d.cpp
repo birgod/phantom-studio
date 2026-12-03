@@ -9,6 +9,9 @@
 #include "PhVrmExpressionsComponent3d.hpp"
 #include "PhVrmFace.hpp"
 
+#include <algorithm>
+#include <array>
+
 #include <Eigen/Geometry>
 
 struct PhVrmLookAtComponent3d::Impl {
@@ -120,7 +123,15 @@ void PhVrmLookAtComponent3d::look() {
     impl.pose.release();
     if (expressions)
       expressions->setLookWeights(phVrmLookExpressions(vrm->lookAt, impl.gaze));
-    impl.status.ok("Looking with the look expressions.");
+    const bool canLook = std::ranges::any_of(
+        std::array{"lookLeft", "lookRight", "lookUp", "lookDown"},
+        [&](const char *name) { return vrm->findExpression(name) != nullptr; });
+    if (canLook)
+      impl.status.ok("Looking with the look expressions.");
+    else
+      impl.status.warning("The avatar looks with expressions but has no "
+                          "lookLeft, lookRight, lookUp or lookDown: its eyes "
+                          "stay put.");
     return;
   }
   if (expressions)
