@@ -8,8 +8,6 @@ other fields.
 
 ## Platforms
 
-Tested on:
-
 - Windows x64
 - macOS arm64
 - Linux x64
