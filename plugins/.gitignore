@@ -5,6 +5,7 @@
 # Whitelist this file and the shared plugin build glue.
 !.gitignore
 !CMakeLists.txt
+!README.md
 # Conan recipes and settings several plugins share.
 !conan/
 !conan/**
