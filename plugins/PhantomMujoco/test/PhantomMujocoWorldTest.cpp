@@ -641,3 +641,92 @@ TEST(PhantomMujocoWorldTest, FixedJointWeldsInsteadOfSwinging) {
   if (box)
     EXPECT_NEAR(box->worldTransform.position().y(), startY, 0.05f);
 }
+
+namespace {
+
+// A 1 kg arm on a hinge at the world, held level by a position servo: its
+// end is half a metre from the hinge, along x.
+PhPhysicsSceneSnapshot makeServoArmSnapshot() {
+  PhPhysicsSceneSnapshot snapshot = makeFallingBoxSnapshot();
+  snapshot.shapes[0].halfExtents = {0.05f, 0.05f, 0.05f};
+  snapshot.bodies[0].worldTransform.setPosition({0.5f, 2.0f, 0.0f});
+
+  PhPhysicsBodyDesc anchor;
+  anchor.bodyId = "anchor";
+  anchor.nodeId = "anchor-node";
+  anchor.motion = PhPhysicsBodyMotion::Static;
+  anchor.worldTransform.setPosition({0.0f, 2.0f, 0.0f});
+  snapshot.bodies.push_back(anchor);
+
+  PhPhysicsJointDesc hinge;
+  hinge.jointId = "hinge";
+  hinge.bodyId = "body";
+  hinge.connectedBodyId = "anchor";
+  hinge.type = PhPhysicsJointType::Hinge;
+  hinge.anchor = {-0.5f, 0.0f, 0.0f};
+  hinge.axis = {0.0f, 0.0f, 1.0f};
+  snapshot.joints.push_back(hinge);
+
+  PhPhysicsActuatorDesc servo;
+  servo.actuatorId = "servo";
+  servo.targetId = "hinge";
+  servo.type = PhPhysicsActuatorType::Position;
+  servo.gain = 200.0f;
+  servo.damping = 5.0f;
+  servo.forceMin = -20.0f;
+  servo.forceMax = 20.0f;
+  snapshot.actuators.push_back(servo);
+  return snapshot;
+}
+
+float armHeight(PhPhysicsWorld &world) {
+  PhPhysicsWriteBack writeBack;
+  world.writeBack(writeBack);
+  const auto *arm = findBody(writeBack, "body");
+  return arm ? arm->worldTransform.position().y() : -1.0f;
+}
+
+void run(PhPhysicsWorld &world, const PhPhysicsSceneSnapshot &snapshot,
+         double seconds) {
+  for (int i = 0; i < static_cast<int>(seconds * 60.0); ++i) {
+    world.syncFromScene(snapshot);
+    world.step(1.0 / 60.0);
+  }
+}
+
+} // namespace
+
+// A servo let go (a robot's Damp: gain and damping 0) and taken up again: the
+// arm drops, then comes back to where the servo holds it, without the model
+// being compiled again (a compile resets the simulation).
+TEST(PhantomMujocoWorldTest, AServoLetGoAndTakenUpAgainHoldsTheSamePose) {
+  auto snapshot = makeServoArmSnapshot();
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  ASSERT_NE(world, nullptr);
+  world->rebuild(snapshot);
+  run(*world, snapshot, 1.0);
+  const float held = armHeight(*world);
+  EXPECT_NEAR(held, 2.0f, 0.05f) << "held level";
+
+  snapshot.actuators[0].gain = 0.0f;
+  snapshot.actuators[0].damping = 0.0f;
+  run(*world, snapshot, 0.5);
+  EXPECT_LT(armHeight(*world), held - 0.2f) << "limp: it swings down";
+
+  snapshot.actuators[0].gain = 200.0f;
+  snapshot.actuators[0].damping = 5.0f;
+  run(*world, snapshot, 2.0);
+  EXPECT_NEAR(armHeight(*world), held, 0.05f) << "back where it was held";
+
+  // Taking a servo up and letting it go every frame costs no compile.
+  const auto start = std::chrono::steady_clock::now();
+  for (int i = 0; i < 1000; ++i) {
+    snapshot.actuators[0].gain = (i % 2) ? 200.0f : 0.0f;
+    snapshot.actuators[0].forceMax = (i % 3) ? 20.0f : 10.0f;
+    world->syncFromScene(snapshot);
+  }
+  const std::chrono::duration<double> spent =
+      std::chrono::steady_clock::now() - start;
+  EXPECT_LT(spent.count(), 0.5) << "1000 compiles would take far longer";
+}

@@ -4,6 +4,7 @@
 #include "core/PhLog.hpp"
 #include "device/actuator/PhActuator.hpp"
 #include "device/actuator/PhJointStates.hpp"
+#include "device/sensor/PhGravityEstimate.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
@@ -262,21 +263,21 @@ private:
     }
     impl.joints->publish(merged);
 
-    float tilt = 0.0f;
-    bool hasTilt = false;
+    // The tilt from the body's attitude, gyro and accelerometer together: an
+    // accelerometer alone reads a drop, an impact or a hard step as a tilt.
+    // Each new sample turns it by the time since the previous one.
     if (auto *imu = imuRef.get())
       if (const auto sensor = imu->find<PhImuSensor>())
-        if (const auto frame = sensor->latest(); frame && frame->hasAccel) {
-          const PhVector3f a = frame->accel;
-          _gravity = _hasGravity ? _gravity * 0.8f + a * 0.2f : a;
-          _hasGravity = true;
-          const float n = _gravity.norm();
-          if (n > 1e-3f) {
-            tilt = std::acos(std::clamp(_gravity.z() / n, -1.0f, 1.0f)) *
-                   180.0f / std::numbers::pi_v<float>;
-            hasTilt = true;
-          }
+        if (const auto frame = sensor->latest();
+            frame && frame->hasAccel && frame->stamp.hostTimeNs != _imuNs) {
+          const float since =
+              _imuNs ? (frame->stamp.hostTimeNs - _imuNs) * 1e-9f : 0.0f;
+          _imuNs = frame->stamp.hostTimeNs;
+          _attitude.update(frame->hasGyro ? frame->gyro : PhVector3f::Zero(),
+                           frame->accel, std::clamp(since, 0.0f, 0.1f));
         }
+    const bool hasTilt = _attitude.valid();
+    const float tilt = hasTilt ? _attitude.tiltDegrees() : 0.0f;
 
     // ── Trips ────────────────────────────────────────────────────────────
     std::vector<std::string> warnings;
@@ -435,8 +436,8 @@ private:
   Clock::time_point _last = Clock::now();
   std::map<std::string, float> _holding;
   bool _released = false;
-  PhVector3f _gravity = PhVector3f::Zero();
-  bool _hasGravity = false;
+  PhGravityEstimate _attitude;
+  int64_t _imuNs = 0; // the IMU sample it last took
 };
 
 } // namespace

@@ -147,6 +147,21 @@ pluginOf(const std::shared_ptr<PhPhysicsSettingsResource> &settings) {
   return plugin && !plugin->getPlugin().empty() ? plugin : nullptr;
 }
 
+// A joint or tendon servo's gains and force range are numbers MuJoCo reads
+// every step (gainprm, biasprm, forcerange), so they are set on the compiled
+// model rather than compiled in: a servo let go (gain 0, a robot's Damp) and
+// taken up again must not compile the model, which resets the simulation --
+// a simulated robot whose supervisor opened limp sank 8 cm and was not raised
+// again. A plugin's control law, a muscle and the other transmissions keep
+// theirs in the model.
+bool setsGainsAtRuntime(const PhPhysicsActuatorDesc &actuator) {
+  return (actuator.type == PhPhysicsActuatorType::Position ||
+          actuator.type == PhPhysicsActuatorType::Velocity) &&
+         (actuator.target == PhPhysicsActuatorTarget::Joint ||
+          actuator.target == PhPhysicsActuatorTarget::Tendon) &&
+         !pluginOf(actuator.settings);
+}
+
 // <position> and <velocity> have no word for a constant force; an actuator
 // that exerts one is written in the general form they stand for.
 bool needsGeneralForm(const PhPhysicsActuatorDesc &actuator) {
@@ -453,11 +468,14 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyString(out, actuator.targetId);
     appendTopologyValue(out, actuator.type);
     appendTopologyValue(out, actuator.gear);
-    appendTopologyValue(out, actuator.gain);
-    appendTopologyValue(out, actuator.damping);
+    // Set on the compiled model each step instead (applyControls).
+    if (!setsGainsAtRuntime(actuator)) {
+      appendTopologyValue(out, actuator.gain);
+      appendTopologyValue(out, actuator.damping);
+      appendTopologyValue(out, actuator.forceMin);
+      appendTopologyValue(out, actuator.forceMax);
+    }
     appendTopologyValue(out, actuator.bias);
-    appendTopologyValue(out, actuator.forceMin);
-    appendTopologyValue(out, actuator.forceMax);
     appendTopologyPlugin(out, actuator.settings);
     appendTopologyValue(out, actuator.ctrlMin);
     appendTopologyValue(out, actuator.ctrlMax);
@@ -2810,6 +2828,23 @@ struct PhMujocoWorld::Impl {
       if (act.ctrlMin != act.ctrlMax)
         value = std::clamp(value, act.ctrlMin, act.ctrlMax);
       data->ctrl[it->second] = value;
+      if (setsGainsAtRuntime(act)) {
+        // The control law <position>, <velocity> and their general form all
+        // compile to: gain kp (or kv), bias [bias, -kp, -kv].
+        const bool position = act.type == PhPhysicsActuatorType::Position;
+        const mjtNum kp = position ? act.gain : 0.0;
+        const mjtNum kv = position ? act.damping : act.gain;
+        model->actuator_gainprm[it->second * mjNGAIN] = position ? kp : kv;
+        mjtNum *bias = model->actuator_biasprm + it->second * mjNBIAS;
+        bias[1] = -kp;
+        bias[2] = -kv;
+        const bool limited = act.forceMin != act.forceMax;
+        model->actuator_forcelimited[it->second] = limited ? 1 : 0;
+        if (limited) {
+          model->actuator_forcerange[2 * it->second] = act.forceMin;
+          model->actuator_forcerange[2 * it->second + 1] = act.forceMax;
+        }
+      }
       if (act.target == PhPhysicsActuatorTarget::Wrench) {
         mjtNum *gear = model->actuator_gear + 6 * it->second;
         const PhVector3f force = toMujoco(act.forceGear);

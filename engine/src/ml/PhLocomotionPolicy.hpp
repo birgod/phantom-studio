@@ -1,5 +1,6 @@
 #pragma once
 
+#include "device/sensor/PhGravityEstimate.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 
@@ -93,20 +94,3 @@ PH_API std::vector<float> phPolicyGaitPhase(const PhPolicySpec &spec,
 // Joint targets for a raw action: default pose + scale * clip(action).
 PH_API std::vector<float> phPolicyTargets(const PhPolicySpec &spec,
                                           const std::vector<float> &action);
-
-// Where gravity points in the body frame, from an IMU on the body: the gyro
-// turns the estimate, the accelerometer pulls it back while it reads about
-// one g (a body shaking or falling does not).
-class PH_API PhGravityEstimate {
-public:
-  // gyro in rad/s, accel in m/s^2 (at rest it reads +9.81 up), both in the
-  // body frame.
-  void update(const PhVector3f &gyro, const PhVector3f &accel, float dt);
-  bool valid() const { return _valid; }
-  // Unit vector; (0, 0, -1) upright.
-  PhVector3f projected() const { return _gravity; }
-
-private:
-  PhVector3f _gravity = PhVector3f(0.0f, 0.0f, -1.0f);
-  bool _valid = false;
-};

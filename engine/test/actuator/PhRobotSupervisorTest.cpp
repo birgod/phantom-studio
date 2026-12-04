@@ -2,6 +2,7 @@
 #include "device/actuator/PhActuator.hpp"
 #include "device/actuator/PhJointStates.hpp"
 #include "resource/device/PhRobotSupervisorResource.hpp"
+#include "resource/device/PhSimulatedImuResource.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -221,4 +222,59 @@ TEST(PhRobotSupervisor, ASilentBusAndAnEstopDamp) {
       eventually([&] { return rig.inner("RL_hip_joint")->released(); }));
   EXPECT_TRUE(s.clearTrip());
   EXPECT_EQ(s.getMode(), PhRobotSupervisorMode::Hold);
+}
+
+namespace {
+
+// An IMU on the body that reads `accel` (m/s^2, +9.81 up at rest) and `gyro`
+// for `seconds`, a sample every 5 ms, as a 200 Hz IMU board does.
+void feel(PhSimulatedImuResource &imu, PhVector3f accel, PhVector3f gyro,
+          double seconds) {
+  const auto sensor = imu.find<PhImuSensor>();
+  const auto end =
+      std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+  while (std::chrono::steady_clock::now() < end) {
+    PhImuFrame frame;
+    frame.accel = accel;
+    frame.gyro = gyro;
+    frame.hasAccel = frame.hasGyro = true;
+    sensor->publish(std::move(frame));
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+}
+
+} // namespace
+
+// A drop, a landing or a hard step reads on the accelerometer as anything but
+// one g down; the body is still level, and the gyro says it never turned.
+TEST(PhRobotSupervisor, ADropOrAnImpactIsNotAFall) {
+  Rig rig;
+  auto &s = rig.supervisor;
+  auto imu = std::make_shared<PhSimulatedImuResource>();
+  s.setImu(std::static_pointer_cast<PhSensorSourceResource>(imu));
+  ASSERT_TRUE(rig.ready());
+  const PhVector3f still(0.0f, 0.0f, 0.0f);
+  feel(*imu, {0.0f, 0.0f, 9.81f}, still, 0.2);   // standing
+  feel(*imu, {0.0f, 0.0f, 0.1f}, still, 0.1);    // falling 5 cm
+  feel(*imu, {18.0f, 0.0f, 25.0f}, still, 0.05); // landing on a slant
+  feel(*imu, {-6.0f, 4.0f, 3.0f}, still, 0.05);  // and bouncing
+  feel(*imu, {0.0f, 0.0f, 9.81f}, still, 0.2);
+  EXPECT_TRUE(s.getTrip().empty()) << s.getTrip();
+}
+
+// Lying on its side: the accelerometer reads one g along y for good, which
+// pulls the estimate over within a second or two.
+TEST(PhRobotSupervisor, LyingOnItsSideIsAFall) {
+  Rig rig;
+  auto &s = rig.supervisor;
+  auto imu = std::make_shared<PhSimulatedImuResource>();
+  s.setImu(std::static_pointer_cast<PhSensorSourceResource>(imu));
+  s.setMaxTilt(60.0f);
+  ASSERT_TRUE(rig.ready());
+  feel(*imu, {0.0f, 0.0f, 9.81f}, PhVector3f::Zero(), 0.2);
+  std::jthread side(
+      [&] { feel(*imu, {0.0f, 9.81f, 0.0f}, PhVector3f::Zero(), 3.0); });
+  EXPECT_TRUE(eventually([&] { return !s.getTrip().empty(); }, 3.0));
+  EXPECT_NE(s.getTrip().find("tilted"), std::string::npos) << s.getTrip();
+  EXPECT_EQ(s.getMode(), PhRobotSupervisorMode::Damp);
 }

@@ -38,8 +38,9 @@ enum class PhRobotSupervisorMode {
 //   - temperature over `maxTemperature`, or the supply under `minCellVoltage`
 //     a cell -> Hold, then Damp; warnings below those;
 //   - while Active, no command for `commandTimeout` -> Hold;
-//   - the body tilted past `maxTilt` (from the `imu` source's accelerometer)
-//     -> Damp: a fallen robot is not posed.
+//   - the body tilted past `maxTilt` (the `imu` source's gyro and
+//     accelerometer together, PhGravityEstimate: a drop or an impact is not a
+//     tilt) -> Damp: a fallen robot is not posed.
 // A trip is kept, with its reason, until clearTrip() -- which a person calls
 // once the cause is gone -- and only then can it be made Active again.
 // estop() is a trip too.
