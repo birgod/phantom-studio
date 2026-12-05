@@ -2,6 +2,6 @@ sources:
   # The version is LIBYUV_VERSION in include/libyuv/version.h of that commit.
   # Taken by commit: googlesource builds its +archive tarballs on request and
   # they differ on every download, so there is no sha256 to pin.
-  "1988":
+  "1990":
     url: "https://chromium.googlesource.com/libyuv/libyuv"
-    commit: "871eb273d03b82a04ddeb7ce6900e4e7548b867d"
+    commit: "880aafb04485a7d0cc3cd2f5333dd6374921f316"
