@@ -1,6 +1,7 @@
 #include "resource/database/PhDatabaseResource.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhLog.hpp"
 #include "db/PhDatabaseSettings.hpp"
 #include "db/PhSqlBind.hpp"
 #include "db/PhSqlJson.hpp"
@@ -15,6 +16,7 @@
 #include <filesystem>
 #include <format>
 #include <mutex>
+#include <set>
 #include <thread>
 
 namespace {
@@ -29,15 +31,50 @@ constexpr auto kPingEvery = std::chrono::seconds(30);
 // After a statement is stopped for taking too long, how long its answer is
 // waited for before the caller is told anyway.
 constexpr auto kCancelGrace = std::chrono::seconds(2);
+// How long a looked-up list of tables or columns is taken as it is.
+constexpr auto kSchemaFresh = std::chrono::seconds(10);
 
 struct Job {
-  enum class Kind { Statement, Tables, Columns } kind = Kind::Statement;
-  std::string sql; // the table for Columns
+  enum class Kind { Statement, Insert, Tables, Columns } kind = Kind::Statement;
+  std::string sql; // the table for Insert and Columns
   PhSqlArgs args;
   PhSqlAccess access = PhSqlAccess::Read;
+  std::vector<std::string> columns; // Insert
+  std::vector<PhSqlValue> values;   // Insert
   std::promise<Outcome> promise;
   std::atomic<bool> abandoned{false};
 };
+
+// "schema.table" quoted a part at a time.
+std::string quoteTable(const std::string &table, const PhSqlDialect &dialect) {
+  std::string quoted;
+  size_t start = 0;
+  while (true) {
+    const size_t dot = table.find('.', start);
+    quoted += phSqlQuoteIdentifier(
+        std::string_view(table).substr(start, dot - start), dialect);
+    if (dot == std::string::npos)
+      return quoted;
+    quoted += '.';
+    start = dot + 1;
+  }
+}
+
+PhSqlStatement insertStatement(const Job &job, const PhSqlDialect &dialect) {
+  std::string sql = "INSERT INTO " + quoteTable(job.sql, dialect) + " (";
+  std::string marks;
+  for (size_t i = 0; i < job.columns.size(); ++i) {
+    if (i > 0) {
+      sql += ", ";
+      marks += ", ";
+    }
+    sql += phSqlQuoteIdentifier(job.columns[i], dialect);
+    marks += dialect.placeholder == PhSqlDialect::Placeholder::Question
+                 ? std::string("?")
+                 : "$" + std::to_string(i + 1);
+  }
+  return {sql + ") VALUES (" + marks + ")", job.values};
+}
 
 Outcome failure(std::string message, bool connectionLost = false) {
   Outcome outcome;
@@ -119,6 +156,7 @@ struct PhDatabaseResource::Impl {
   bool readOnly = false;
   std::map<std::string, std::string> options;
   std::atomic<double> timeout{30.0};
+  std::atomic<int> queueLimit{10000};
 
   std::mutex queueMutex;
   std::condition_variable queueChanged;
@@ -128,6 +166,19 @@ struct PhDatabaseResource::Impl {
   // change: what is asked meanwhile is answered with it rather than held
   // until the next try.
   std::string refused;
+  // Rows were dropped since the connection was last made: said once.
+  bool dropping = false;
+
+  // What knownTables / knownColumns answer, and the thread that looks it up.
+  std::mutex schemaMutex;
+  std::vector<std::string> tables;
+  std::optional<Clock::time_point> tablesAt;
+  std::map<std::string, std::pair<std::vector<PhSqlColumn>, Clock::time_point>>
+      columns;
+  bool wantTables = false;
+  std::set<std::string> wantColumns;
+  bool lookingUp = false;
+  std::jthread lookup;
 
   // The statement under way, for stopping it from another thread.
   std::mutex liveMutex;
@@ -146,7 +197,9 @@ struct PhDatabaseResource::Impl {
             "The database is not in use: nothing that uses it is running."));
         return job;
       }
-      if (!refused.empty()) {
+      if (job->kind == Job::Kind::Insert)
+        makeRoomForRow();
+      else if (!refused.empty()) {
         job->promise.set_value(failure(refused));
         return job;
       }
@@ -163,13 +216,36 @@ struct PhDatabaseResource::Impl {
       live->cancel();
   }
 
+  // queueMutex held. The oldest rows go first.
+  void makeRoomForRow() {
+    const auto limit = static_cast<size_t>(std::max(queueLimit.load(), 1));
+    size_t rows = std::ranges::count_if(
+        queue, [](const auto &job) { return job->kind == Job::Kind::Insert; });
+    for (auto it = queue.begin(); rows >= limit && it != queue.end();) {
+      if ((*it)->kind != Job::Kind::Insert) {
+        ++it;
+        continue;
+      }
+      (*it)->promise.set_value(failure(std::format(
+          "Dropped: more than {} rows waited to be written.", limit)));
+      it = queue.erase(it);
+      --rows;
+      if (!dropping) {
+        dropping = true;
+        PH_LOG_WARN("Database: more than {} rows wait for the connection; the "
+                    "oldest are dropped",
+                    limit);
+      }
+    }
+  }
+
   void setRefused(std::string why) {
     std::lock_guard lock(queueMutex);
     refused = std::move(why);
   }
 
   // Everything waiting is answered with `why`: nothing will run it now. Still
-  // accepting unless `stop`.
+  // accepting unless `stop`, and then rows keep waiting for a connection.
   void answerWaiting(const std::string &why, bool stop) {
     std::deque<std::shared_ptr<Job>> left;
     {
@@ -177,8 +253,14 @@ struct PhDatabaseResource::Impl {
       if (stop) {
         accepting = false;
         refused.clear();
+        left.swap(queue);
+      } else {
+        std::deque<std::shared_ptr<Job>> rows;
+        for (auto &job : queue)
+          (job->kind == Job::Kind::Insert ? rows : left)
+              .push_back(std::move(job));
+        queue.swap(rows);
       }
-      left.swap(queue);
     }
     for (auto &job : left)
       job->promise.set_value(failure(why));
@@ -222,6 +304,21 @@ public:
       return keepAlive();
 
     while (!jobs.empty()) {
+      if (jobs.front()->kind == Job::Kind::Insert) {
+        std::vector<std::shared_ptr<Job>> rows;
+        while (!jobs.empty() && jobs.front()->kind == Job::Kind::Insert) {
+          rows.push_back(std::move(jobs.front()));
+          jobs.pop_front();
+        }
+        if (!write(rows)) {
+          // Those not written, and the rest, go on the next connection.
+          std::lock_guard lock(_impl.queueMutex);
+          _impl.queue.insert(_impl.queue.begin(), jobs.begin(), jobs.end());
+          _impl.queue.insert(_impl.queue.begin(), rows.begin(), rows.end());
+          return false;
+        }
+        continue;
+      }
       auto job = std::move(jobs.front());
       jobs.pop_front();
       if (job->abandoned) {
@@ -254,6 +351,71 @@ public:
   }
 
 private:
+  // The rows in one transaction; when one of them spoils it, each on its own,
+  // so only that one fails. False when the connection went: `rows` keeps
+  // those not written.
+  bool write(std::vector<std::shared_ptr<Job>> &rows) {
+    {
+      std::lock_guard lock(_impl.queueMutex);
+      _impl.dropping = false;
+    }
+    if (_readOnly) {
+      for (auto &row : rows)
+        row->promise.set_value(
+            failure("This database is read-only (its readOnly is set)."));
+      rows.clear();
+      return true;
+    }
+    std::vector<PhSqlStatement> statements;
+    statements.reserve(rows.size());
+    for (const auto &row : rows)
+      statements.push_back(insertStatement(*row, _dialect));
+
+    Outcome together;
+    together.ok = rows.size() == 1
+                      ? _connection->execute(statements[0], PhSqlAccess::Write,
+                                             together.result, together.error)
+                      : _connection->executeAll(statements, together.result,
+                                                together.error);
+    if (together.ok || (!together.error.connectionLost && rows.size() == 1)) {
+      for (auto &row : rows) {
+        Outcome outcome = together;
+        if (outcome.ok) {
+          outcome.result.affectedRows = 1;
+          if (rows.size() > 1)
+            outcome.result.lastInsertId.reset();
+        }
+        row->promise.set_value(std::move(outcome));
+      }
+      rows.clear();
+      _lastUsed = Clock::now();
+      return true;
+    }
+    if (together.error.connectionLost)
+      return lost(together.error);
+
+    size_t done = 0;
+    for (; done < rows.size(); ++done) {
+      Outcome outcome;
+      outcome.ok = _connection->execute(statements[done], PhSqlAccess::Write,
+                                        outcome.result, outcome.error);
+      if (!outcome.ok && outcome.error.connectionLost) {
+        rows.erase(rows.begin(), rows.begin() + static_cast<ptrdiff_t>(done));
+        return lost(outcome.error);
+      }
+      rows[done]->promise.set_value(std::move(outcome));
+    }
+    rows.clear();
+    _lastUsed = Clock::now();
+    return true;
+  }
+
+  bool lost(const PhSqlError &error) {
+    _status.error(error.message);
+    _impl.reconnectAtOnce = true;
+    return false;
+  }
+
   bool keepAlive() {
     if (Clock::now() - _lastUsed < kPingEvery)
       return true;
@@ -288,6 +450,7 @@ private:
       return outcome;
     }
     case Job::Kind::Statement:
+    case Job::Kind::Insert:
       break;
     }
     if (job.access == PhSqlAccess::Write && _readOnly)
@@ -319,6 +482,11 @@ private:
 PhDatabaseResource::PhDatabaseResource() : _impl(std::make_shared<Impl>()) {}
 
 PhDatabaseResource::~PhDatabaseResource() {
+  // A lookup holds the asset in use: it is stopped before anything else.
+  if (_impl->lookup.joinable()) {
+    _impl->lookup.request_stop();
+    _impl->lookup.join();
+  }
   stopDriver();
   _impl->answerWaiting("The database asset is gone.", true);
 }
@@ -459,7 +627,7 @@ namespace {
 
 template <typename Make>
 Outcome waitFor(PhDatabaseResource &resource, PhDatabaseResource::Impl &impl,
-                double timeout, Make &&make) {
+                double timeout, std::stop_token stop, Make &&make) {
   if (impl.driverThread.load() == std::this_thread::get_id())
     return failure("Asked from the database's own thread.");
   resource.enable();
@@ -467,18 +635,35 @@ Outcome waitFor(PhDatabaseResource &resource, PhDatabaseResource::Impl &impl,
   make(*job);
   auto future = job->promise.get_future();
   impl.push(job);
-  const auto limit = std::chrono::duration<double>(timeout);
+  const auto until = Clock::now() + std::chrono::duration_cast<Clock::duration>(
+                                        std::chrono::duration<double>(timeout));
+  // A stop has nothing to wake a future with, so it is looked for often.
+  const auto slice = stop.stop_possible()
+                         ? Clock::duration(std::chrono::milliseconds(10))
+                         : Clock::duration::max();
+  bool answered = false;
+  while (!stop.stop_requested()) {
+    const auto left = until - Clock::now();
+    if (left <= Clock::duration::zero())
+      break;
+    if (future.wait_for(std::min(left, slice)) == std::future_status::ready) {
+      answered = true;
+      break;
+    }
+  }
   Outcome outcome;
-  if (future.wait_for(limit) == std::future_status::ready) {
+  if (answered) {
     outcome = future.get();
   } else {
     impl.cancel(job);
     if (future.wait_for(kCancelGrace) == std::future_status::ready)
       future.get();
-    outcome = failure(std::format(
-        "No answer in {:g} s: stopped. The status says whether it is "
-        "connected.",
-        timeout));
+    outcome = failure(
+        stop.stop_requested()
+            ? std::string("Stopped.")
+            : std::format("No answer in {:g} s: stopped. The status says "
+                          "whether it is connected.",
+                          timeout));
   }
   resource.disable();
   return outcome;
@@ -486,26 +671,139 @@ Outcome waitFor(PhDatabaseResource &resource, PhDatabaseResource::Impl &impl,
 
 } // namespace
 
-PhDatabaseResource::Outcome
-PhDatabaseResource::run(std::string sql, PhSqlArgs args, PhSqlAccess access) {
-  return waitFor(*this, *_impl, _impl->timeout, [&](Job &job) {
+PhDatabaseResource::Outcome PhDatabaseResource::run(std::string sql,
+                                                    PhSqlArgs args,
+                                                    PhSqlAccess access,
+                                                    std::stop_token stop) {
+  return waitFor(*this, *_impl, _impl->timeout, stop, [&](Job &job) {
     job.sql = std::move(sql);
     job.args = std::move(args);
     job.access = access;
   });
 }
 
-PhDatabaseResource::Outcome PhDatabaseResource::tablesOf() {
-  return waitFor(*this, *_impl, _impl->timeout,
+PhDatabaseResource::Outcome PhDatabaseResource::tablesOf(std::stop_token stop) {
+  return waitFor(*this, *_impl, _impl->timeout, stop,
                  [](Job &job) { job.kind = Job::Kind::Tables; });
 }
 
 PhDatabaseResource::Outcome
-PhDatabaseResource::columnsOf(const std::string &table) {
-  return waitFor(*this, *_impl, _impl->timeout, [&](Job &job) {
+PhDatabaseResource::columnsOf(const std::string &table, std::stop_token stop) {
+  return waitFor(*this, *_impl, _impl->timeout, stop, [&](Job &job) {
     job.kind = Job::Kind::Columns;
     job.sql = table;
   });
+}
+
+std::future<PhDatabaseResource::Outcome>
+PhDatabaseResource::insert(std::string table, std::vector<std::string> columns,
+                           std::vector<PhSqlValue> values) {
+  if (table.empty())
+    return ready(failure("No table: name the table to write to."));
+  if (columns.empty() || columns.size() != values.size())
+    return ready(failure("A row needs a value for each of its columns."));
+  auto job = std::make_shared<Job>();
+  job->kind = Job::Kind::Insert;
+  job->access = PhSqlAccess::Write;
+  job->sql = std::move(table);
+  job->columns = std::move(columns);
+  job->values = std::move(values);
+  auto future = job->promise.get_future();
+  _impl->push(std::move(job));
+  return future;
+}
+
+namespace {
+
+// On the lookup thread: what was asked for, until nothing is.
+void lookUpSchema(PhDatabaseResource &resource, PhDatabaseResource::Impl &impl,
+                  std::stop_token stop) {
+  while (!stop.stop_requested()) {
+    bool tables = false;
+    std::string table;
+    {
+      std::lock_guard lock(impl.schemaMutex);
+      if (impl.wantTables) {
+        tables = true;
+        impl.wantTables = false;
+      } else if (!impl.wantColumns.empty()) {
+        table = *impl.wantColumns.begin();
+        impl.wantColumns.erase(impl.wantColumns.begin());
+      } else {
+        impl.lookingUp = false;
+        return;
+      }
+    }
+    // A failed lookup is remembered as empty, so it is not asked again at
+    // once.
+    if (tables) {
+      const auto outcome = resource.tablesOf(stop);
+      std::vector<std::string> names;
+      for (const auto &row : outcome.result.rows)
+        if (const auto *name = std::get_if<std::string>(&row[0]))
+          names.push_back(*name);
+      std::lock_guard lock(impl.schemaMutex);
+      impl.tables = std::move(names);
+      impl.tablesAt = Clock::now();
+    } else {
+      const auto outcome = resource.columnsOf(table, stop);
+      std::vector<PhSqlColumn> found;
+      for (const auto &row : outcome.result.rows) {
+        const auto *name = std::get_if<std::string>(&row[0]);
+        const auto *type = std::get_if<std::string>(&row[1]);
+        found.push_back({name ? *name : "", type ? *type : ""});
+      }
+      std::lock_guard lock(impl.schemaMutex);
+      impl.columns[table] = {std::move(found), Clock::now()};
+    }
+  }
+  std::lock_guard lock(impl.schemaMutex);
+  impl.lookingUp = false;
+}
+
+} // namespace
+
+std::vector<std::string> PhDatabaseResource::knownTables() {
+  std::lock_guard lock(_impl->schemaMutex);
+  if (!_impl->tablesAt || Clock::now() - *_impl->tablesAt > kSchemaFresh) {
+    _impl->wantTables = true;
+    if (!_impl->lookingUp) {
+      _impl->lookingUp = true;
+      if (_impl->lookup.joinable())
+        _impl->lookup.join();
+      _impl->lookup = std::jthread(
+          [this](std::stop_token stop) { lookUpSchema(*this, *_impl, stop); });
+    }
+  }
+  return _impl->tables;
+}
+
+std::vector<PhSqlColumn>
+PhDatabaseResource::knownColumns(const std::string &table) {
+  if (table.empty())
+    return {};
+  std::lock_guard lock(_impl->schemaMutex);
+  const auto known = _impl->columns.find(table);
+  if (known == _impl->columns.end() ||
+      Clock::now() - known->second.second > kSchemaFresh) {
+    _impl->wantColumns.insert(table);
+    if (!_impl->lookingUp) {
+      _impl->lookingUp = true;
+      if (_impl->lookup.joinable())
+        _impl->lookup.join();
+      _impl->lookup = std::jthread(
+          [this](std::stop_token stop) { lookUpSchema(*this, *_impl, stop); });
+    }
+  }
+  return known == _impl->columns.end() ? std::vector<PhSqlColumn>()
+                                       : known->second.first;
+}
+
+std::string PhDatabaseResource::getTableListStr() {
+  std::string names;
+  for (const auto &table : knownTables())
+    names += table + "\n";
+  return names;
 }
 
 namespace {
@@ -639,6 +937,15 @@ std::string PhDatabaseResource::getOpenedFile() const {
                                 : PhFilePath::resolve(file));
 }
 
+int PhDatabaseResource::getQueueLimit() const { return _impl->queueLimit; }
+void PhDatabaseResource::setQueueLimit(int rows) {
+  rows = std::max(rows, 1);
+  if (_impl->queueLimit == rows)
+    return;
+  _impl->queueLimit = rows;
+  notifyPropertyChanged("queueLimit");
+}
+
 double PhDatabaseResource::getTimeout() const { return _impl->timeout; }
 void PhDatabaseResource::setTimeout(double seconds) {
   seconds = std::clamp(seconds, 0.1, 3600.0);
@@ -744,6 +1051,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Unit, "s")
       .meta(PhMeta::Description,
             "How long a statement may take before it is stopped.")
+      .property("queueLimit", &PhDatabaseResource::getQueueLimit,
+                &PhDatabaseResource::setQueueLimit)
+      .meta(PhMeta::Min, 1)
+      .meta(PhMeta::Description,
+            "How many rows (Insert Row) wait while it is not connected; past "
+            "it the oldest are dropped.")
       .method("select", &PhDatabaseResource::select)
       .params({"sql", "args"})
       .meta(PhMeta::ReadOnly, true)

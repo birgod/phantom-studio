@@ -8,6 +8,7 @@
 #include <future>
 #include <map>
 #include <memory>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -74,6 +75,10 @@ public:
   // statement.
   double getTimeout() const;
   void setTimeout(double seconds);
+  // Rows insert() holds while there is no connection, at most: past it the
+  // oldest are dropped.
+  int getQueueLimit() const;
+  void setQueueLimit(int rows);
 
   std::string getDriverListStr() const;
 
@@ -89,11 +94,28 @@ public:
   std::future<Outcome> submit(std::string sql, PhSqlArgs args,
                               PhSqlAccess access);
   // Waits for it, holding the asset in use meanwhile (it connects if it was
-  // not), for up to the timeout; then the statement is stopped. Not from the
-  // asset's own thread.
-  Outcome run(std::string sql, PhSqlArgs args, PhSqlAccess access);
-  Outcome tablesOf();
-  Outcome columnsOf(const std::string &table);
+  // not), for up to the timeout or until `stop`; then the statement is
+  // stopped. Not from the asset's own thread.
+  Outcome run(std::string sql, PhSqlArgs args, PhSqlAccess access,
+              std::stop_token stop = {});
+  Outcome tablesOf(std::stop_token stop = {});
+  Outcome columnsOf(const std::string &table, std::stop_token stop = {});
+
+  // A row for `table`, a value per column. Any thread. Rows asked for
+  // together go in one transaction (a sensor's 100 rows a second are not 100
+  // commits), and while the connection is refused or gone they wait for it,
+  // up to queueLimit. Like submit, fails at once when nothing uses the asset.
+  // `table` may be "schema.table".
+  std::future<Outcome> insert(std::string table,
+                              std::vector<std::string> columns,
+                              std::vector<PhSqlValue> values);
+
+  // The tables, and a table's columns, as last looked up -- without waiting,
+  // for a list to choose from: what is not known yet, or was seen a while
+  // ago, is looked up again in the background.
+  std::vector<std::string> knownTables();
+  std::vector<PhSqlColumn> knownColumns(const std::string &table);
+  std::string getTableListStr();
 
   // For scripts and the MCP tools: JSON in (an object of argument by name)
   // and JSON out (phSqlResultJson, or {"error"}).

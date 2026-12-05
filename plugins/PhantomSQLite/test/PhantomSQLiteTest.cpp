@@ -296,3 +296,38 @@ TEST(PhantomSQLite, UserDataWritesACopyAndLeavesTheProjectsFile) {
   PhFilePath::setUserRoot(oldUser);
   fs::remove_all(folder);
 }
+
+// Rows from a graph: one transaction for those asked together, the names
+// quoted, a value per column.
+TEST(PhantomSQLite, RowsGoInTogether) {
+  PhTestProviders providers;
+  providers.add(std::make_shared<PhSqliteProvider>());
+  const fs::path folder = scratchFolder("rows");
+  auto db = std::make_shared<PhDatabaseResource>();
+  db->setDriver("SQLite");
+  db->setFile((folder / "log.sqlite").string());
+  db->execute("CREATE TABLE \"sensor log\" (id INTEGER PRIMARY KEY, \"at\" "
+              "REAL, value REAL, zone TEXT NOT NULL)",
+              "");
+  db->enable();
+  std::vector<std::future<PhDatabaseResource::Outcome>> rows;
+  for (int i = 0; i < 100; ++i)
+    rows.push_back(db->insert("sensor log", {"at", "value", "zone"},
+                              {i * 0.01, i * 2.0, std::string("north")}));
+  auto bad = db->insert("sensor log", {"at", "zone"}, {1.0, std::monostate{}});
+  for (auto &row : rows) {
+    const auto outcome = row.get();
+    EXPECT_TRUE(outcome.ok) << outcome.error.message;
+  }
+  const auto refused = bad.get();
+  EXPECT_FALSE(refused.ok);
+  EXPECT_EQ(refused.error.sqlState, "23000");
+  db->disable();
+  EXPECT_NE(db->select("SELECT count(*) AS n, sum(value) AS total FROM "
+                       "\"sensor log\"",
+                       "")
+                .find(R"("n":100,"total":9900.0)"),
+            std::string::npos);
+  db.reset();
+  fs::remove_all(folder);
+}

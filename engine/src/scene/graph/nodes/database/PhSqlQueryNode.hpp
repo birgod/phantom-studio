@@ -14,7 +14,7 @@ class PhDatabaseResource;
 // an input port of that name, whose value goes in as a parameter (never into
 // the SQL's text). Outputs: "rows" (JSON: [{column: value}]), "first" (the
 // first row's first value), "rowCount", "affected", "insertId", "error", and
-// "done" / "failed" (exec).
+// "done" / "failed" (exec). Stopping the graph stops the statement under way.
 class PH_API PhSqlQueryNode : public PhAsyncGraphNode {
 private:
   struct Impl;
@@ -37,4 +37,6 @@ protected:
   void publishResult() override;
   void onProcessTick() override;
   void onAsyncReset() override;
+  // Stops the statement under way rather than waiting for it.
+  void onStop() override;
 };

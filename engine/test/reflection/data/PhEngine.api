@@ -1277,6 +1277,7 @@ type Resource.DatabaseResource : DeviceResource
   property location: DatabaseLocation
   property options: Map<string, string>
   property port: int
+  property queueLimit: int
   property readOnly: bool
   property timeout: double [s]
   property user: string
@@ -3992,12 +3993,22 @@ type SceneGraph.ImageToTextureNode : GraphNode
   property texture: Ref<TextureResource>
 type SceneGraph.ImuSensorNode : SensorNode
   constructor()
+type SceneGraph.InsertRowNode : GraphNode
+  constructor()
+  method getTableListStr() -> string [internal]
+  method tableColumns() -> List<string> [reads]
+  property columns: List<string>
+  property database: Ref<DatabaseResource>
+  property table: string
 type SceneGraph.InverseKinematicsNode : KinematicsNode
   constructor()
   property angleTolerance: double [deg]
   property provider: string
   property rotationWeight: double
   property tolerance: double
+type SceneGraph.JsonGetNode : GraphNode
+  constructor()
+  property path: string
 type SceneGraph.KeyboardNode : GraphNode
   constructor()
   method getDeviceListStr() -> string
@@ -5227,6 +5238,12 @@ node ImuSensorNode
   output received: exec
   output samples: number
   output timestamp: number
+node InsertRowNode
+  input trigger: exec
+  output done: exec
+  output error: string
+  output failed: exec
+  output waiting: number
 node InverseKinematicsNode
   input position: vec3
   input rotation: vec3
@@ -5236,6 +5253,10 @@ node InverseKinematicsNode
   output positionError: number
   output reached: bool
   output rotationError: number
+node JsonGetNode
+  input json: string
+  output found: bool
+  output value: any
 node KeyboardNode
   output down: bool
   output key: string

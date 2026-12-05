@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <stop_token>
 
 namespace {
 constexpr std::array<std::string_view, 1> kFixedInputs = {"trigger"};
@@ -23,6 +24,7 @@ struct PhSqlQueryNode::Impl {
   std::string jobSql;
   PhSqlArgs jobArgs;
   PhSqlAccess jobAccess = PhSqlAccess::Read;
+  std::stop_source jobStop;
   PhDatabaseResource::Outcome jobOutcome;
 
   // What the outputs show (graph thread).
@@ -50,7 +52,14 @@ PhSqlQueryNode::PhSqlQueryNode() : _impl(std::make_unique<Impl>()) {
   addExecOutput("failed");
 }
 
-PhSqlQueryNode::~PhSqlQueryNode() = default;
+// The job uses this node's members: it ends before they go, not in the base's
+// destructor.
+PhSqlQueryNode::~PhSqlQueryNode() { onStop(); }
+
+void PhSqlQueryNode::onStop() {
+  _impl->jobStop.request_stop();
+  PhAsyncGraphNode::onStop();
+}
 
 PhRef<PhDatabaseResource> PhSqlQueryNode::database() const {
   return _impl->database.shared();
@@ -108,6 +117,7 @@ bool PhSqlQueryNode::prepareJob() {
   _impl->jobSql = _impl->sql;
   _impl->jobAccess = _impl->access;
   _impl->jobArgs.clear();
+  _impl->jobStop = std::stop_source();
   for (const auto &name : phSqlParamNames(_impl->sql))
     if (auto *port = findInput(name))
       _impl->jobArgs[name] = phSqlValueFrom(port->value());
@@ -121,7 +131,8 @@ void PhSqlQueryNode::runJob() {
     return;
   }
   _impl->jobOutcome = _impl->jobDatabase->run(
-      std::move(_impl->jobSql), std::move(_impl->jobArgs), _impl->jobAccess);
+      std::move(_impl->jobSql), std::move(_impl->jobArgs), _impl->jobAccess,
+      _impl->jobStop.get_token());
   _impl->jobDatabase.reset();
 }
 

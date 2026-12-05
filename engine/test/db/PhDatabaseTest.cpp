@@ -3,7 +3,9 @@
 #include "db/PhSqlJson.hpp"
 #include "resource/database/PhDatabaseResource.hpp"
 #include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/nodes/database/PhInsertRowNode.hpp"
 #include "scene/graph/nodes/database/PhSqlQueryNode.hpp"
+#include "scene/graph/nodes/text/PhJsonGetNode.hpp"
 #include "PhEngineConfig.hpp"
 #include "PhTestProviders.hpp"
 
@@ -34,6 +36,7 @@ struct FakeState {
   std::vector<PhSqlAccess> accesses;
   PhSqlConnectInfo lastInfo;
   int connects = 0;
+  int transactions = 0;
   bool refuse = false;
   bool loseNext = false;
   bool block = false;
@@ -60,6 +63,12 @@ public:
       error = {"canceling statement due to user request", "57014", false};
       return false;
     }
+    for (const auto &param : statement.params)
+      if (const auto *text = std::get_if<std::string>(&param);
+          text && *text == "bad") {
+        error = {"duplicate key value", "23505", false};
+        return false;
+      }
     result.columns = {{"id", "int8"}, {"name", "text"}};
     result.rows = {{int64_t(1), std::string("a")},
                    {int64_t(2), std::monostate{}}};
@@ -67,6 +76,10 @@ public:
   }
   bool executeAll(std::span<const PhSqlStatement> statements, PhSqlResult &last,
                   PhSqlError &error) override {
+    {
+      std::lock_guard lock(_state->mutex);
+      ++_state->transactions;
+    }
     for (const auto &statement : statements)
       if (!execute(statement, PhSqlAccess::Write, last, error))
         return false;
@@ -466,4 +479,239 @@ TEST_F(DatabaseFixture, AQueryNodeWithoutADatabaseFails) {
   EXPECT_NE(node.findOutput("error")->value().toString().find("No database"),
             std::string::npos);
   node.stop();
+}
+
+// --- Rows, stopping, the tables known ----------------------------------------
+
+namespace {
+
+// Holds the asset's connection on a statement that waits to be cancelled, so
+// what is asked meanwhile is taken together on the next turn.
+struct Held {
+  std::shared_ptr<FakeState> state;
+  std::future<PhDatabaseResource::Outcome> blocked;
+
+  Held(PhDatabaseResource &db, std::shared_ptr<FakeState> s)
+      : state(std::move(s)) {
+    {
+      std::lock_guard lock(state->mutex);
+      state->block = true;
+      state->cancelled = false;
+    }
+    blocked = db.submit("SELECT pg_sleep(60)", {}, PhSqlAccess::Read);
+    eventually([&] {
+      std::lock_guard lock(state->mutex);
+      return !state->ran.empty();
+    });
+  }
+  void release() {
+    {
+      std::lock_guard lock(state->mutex);
+      state->block = false;
+      state->cancelled = true;
+      state->changed.notify_all();
+    }
+    blocked.wait();
+  }
+};
+
+bool settled(std::future<PhDatabaseResource::Outcome> &future) {
+  return future.wait_for(2s) == std::future_status::ready;
+}
+
+} // namespace
+
+TEST_F(DatabaseFixture, RowsAskedForTogetherAreOneTransaction) {
+  db->enable();
+  Held held(*db, fake->state);
+  std::vector<std::future<PhDatabaseResource::Outcome>> rows;
+  for (int64_t i = 0; i < 3; ++i)
+    rows.push_back(
+        db->insert("public.visits", {"zone", "at"}, {std::string("north"), i}));
+  held.release();
+  for (auto &row : rows) {
+    ASSERT_TRUE(settled(row));
+    const auto outcome = row.get();
+    EXPECT_TRUE(outcome.ok) << outcome.error.message;
+    EXPECT_EQ(outcome.result.affectedRows, 1);
+  }
+  std::lock_guard lock(fake->state->mutex);
+  EXPECT_EQ(fake->state->transactions, 1);
+  ASSERT_EQ(fake->state->ran.size(), 4u);
+  EXPECT_EQ(fake->state->ran[1].sql,
+            R"(INSERT INTO "public"."visits" ("zone", "at") VALUES ($1, $2))");
+  EXPECT_EQ(std::get<int64_t>(fake->state->ran[3].params[1]), 2);
+  db->disable();
+}
+
+TEST_F(DatabaseFixture, ARowThatSpoilsTheTransactionFailsAlone) {
+  db->enable();
+  Held held(*db, fake->state);
+  auto good = db->insert("visits", {"zone"}, {std::string("north")});
+  auto bad = db->insert("visits", {"zone"}, {std::string("bad")});
+  auto after = db->insert("visits", {"zone"}, {std::string("south")});
+  held.release();
+  ASSERT_TRUE(settled(good) && settled(bad) && settled(after));
+  EXPECT_TRUE(good.get().ok);
+  const auto failed = bad.get();
+  EXPECT_FALSE(failed.ok);
+  EXPECT_EQ(failed.error.sqlState, "23505");
+  EXPECT_TRUE(after.get().ok);
+  db->disable();
+}
+
+TEST_F(DatabaseFixture, RowsWaitForARefusedConnection) {
+  {
+    std::lock_guard lock(fake->state->mutex);
+    fake->state->refuse = true;
+  }
+  db->setQueueLimit(2);
+  db->enable();
+  EXPECT_TRUE(eventually(
+      [&] { return db->getStatus().severity == PhSeverity::Error; }));
+  auto first = db->insert("visits", {"zone"}, {std::string("a")});
+  auto second = db->insert("visits", {"zone"}, {std::string("b")});
+  auto third = db->insert("visits", {"zone"}, {std::string("c")});
+  // Past the limit the oldest goes; the others wait, while a statement is
+  // answered with the refusal at once.
+  ASSERT_TRUE(settled(first));
+  EXPECT_NE(first.get().error.message.find("Dropped"), std::string::npos);
+  EXPECT_EQ(second.wait_for(100ms), std::future_status::timeout);
+  EXPECT_FALSE(db->run("SELECT 1", {}, PhSqlAccess::Read).ok);
+
+  {
+    std::lock_guard lock(fake->state->mutex);
+    fake->state->refuse = false;
+  }
+  db->setUser("someone-else"); // tried again now
+  ASSERT_TRUE(settled(second) && settled(third));
+  EXPECT_TRUE(second.get().ok);
+  EXPECT_TRUE(third.get().ok);
+  db->disable();
+}
+
+TEST_F(DatabaseFixture, RowsAreNotTakenForAnAssetNotInUse) {
+  auto row = db->insert("visits", {"zone"}, {std::string("a")});
+  ASSERT_TRUE(settled(row));
+  EXPECT_NE(row.get().error.message.find("not in use"), std::string::npos);
+  auto noColumns = db->insert("visits", {}, {});
+  ASSERT_TRUE(settled(noColumns));
+  EXPECT_FALSE(noColumns.get().ok);
+}
+
+TEST_F(DatabaseFixture, AStopEndsTheWaitAndTheStatement) {
+  {
+    std::lock_guard lock(fake->state->mutex);
+    fake->state->block = true;
+  }
+  std::stop_source stop;
+  std::jthread stopper([&] {
+    std::this_thread::sleep_for(100ms);
+    stop.request_stop();
+  });
+  const auto started = std::chrono::steady_clock::now();
+  const auto outcome =
+      db->run("SELECT pg_sleep(60)", {}, PhSqlAccess::Read, stop.get_token());
+  EXPECT_LT(std::chrono::steady_clock::now() - started, 1s);
+  EXPECT_EQ(outcome.error.message, "Stopped.");
+  std::lock_guard lock(fake->state->mutex);
+  EXPECT_TRUE(fake->state->cancelled);
+}
+
+TEST_F(DatabaseFixture, StoppingAQueryNodeStopsItsStatement) {
+  {
+    std::lock_guard lock(fake->state->mutex);
+    fake->state->block = true;
+  }
+  PhSqlQueryNode node;
+  node.setDatabase(db);
+  node.setSql("SELECT pg_sleep(60)");
+  node.start();
+  node.findInput("trigger")->setValue(PhVariant(std::string("go")));
+  node.process();
+  ASSERT_TRUE(eventually([&] {
+    std::lock_guard lock(fake->state->mutex);
+    return !fake->state->ran.empty();
+  }));
+  // Waited for the statement's 30 s before.
+  const auto started = std::chrono::steady_clock::now();
+  node.stop();
+  EXPECT_LT(std::chrono::steady_clock::now() - started, 1s);
+}
+
+TEST_F(DatabaseFixture, TheTablesAreKnownWithoutWaiting) {
+  EXPECT_TRUE(db->knownTables().empty()); // looked up meanwhile
+  EXPECT_TRUE(eventually([&] { return db->knownTables().size() == 2; }));
+  EXPECT_EQ(db->getTableListStr(), "visitors\nzones\n");
+  EXPECT_TRUE(
+      eventually([&] { return db->knownColumns("visitors").size() == 2; }));
+  EXPECT_EQ(db->knownColumns("visitors")[1].name, "name");
+  // Not in use once it is looked up.
+  EXPECT_TRUE(eventually([&] { return !db->isEnabled(); }));
+}
+
+TEST_F(DatabaseFixture, AnInsertRowNodeWritesARowPerTrigger) {
+  PhInsertRowNode node;
+  node.setDatabase(db);
+  node.setTable("visits");
+  node.setColumns({"zone", "count", "zone", ""});
+  EXPECT_EQ(node.columns(), (std::vector<std::string>{"zone", "count"}));
+  auto *zone = node.findInput("zone");
+  ASSERT_TRUE(zone);
+  ASSERT_TRUE(node.findInput("count"));
+  node.setColumns({"zone"});
+  EXPECT_EQ(node.findInput("zone"), zone);
+  EXPECT_FALSE(node.findInput("count"));
+
+  db->enable(); // as the scene's claim does
+  node.start();
+  zone->setValue(PhVariant(std::string("north")));
+  for (int i = 1; i <= 3; ++i) {
+    node.findInput("trigger")->setValue(PhVariant(int64_t(i)));
+    node.process();
+  }
+  EXPECT_TRUE(eventually([&] {
+    node.process();
+    return !node.needsGraphTick();
+  }));
+  EXPECT_EQ(node.findOutput("done")->value().toInteger(), 3);
+  EXPECT_FALSE(node.findOutput("failed")->value().isValid());
+  EXPECT_EQ(node.findOutput("waiting")->value().toInteger(), 0);
+  node.stop();
+  db->disable();
+
+  std::lock_guard lock(fake->state->mutex);
+  ASSERT_EQ(fake->state->ran.size(), 3u);
+  EXPECT_EQ(fake->state->ran[0].sql,
+            R"(INSERT INTO "visits" ("zone") VALUES ($1))");
+}
+
+TEST(PhJsonGetTest, APathLeadsToOneValue) {
+  const std::string rows =
+      R"({"rows":[{"zone":"north","n":3,"x":0.5,"ok":true,"gone":null,)"
+      R"("tags":["a","b"]}]})";
+  EXPECT_EQ(phJsonGet(rows, "rows[0].zone")->toString(), "north");
+  EXPECT_EQ(phJsonGet(rows, "$.rows.0.n")->toInteger(), 3);
+  EXPECT_EQ(phJsonGet(rows, "rows[0].x")->toReal(), 0.5);
+  EXPECT_TRUE(phJsonGet(rows, "rows[0].ok")->toBool());
+  EXPECT_FALSE(phJsonGet(rows, "rows[0].gone")->isValid());
+  EXPECT_EQ(phJsonGet(rows, "rows[0].tags")->toString(), R"(["a","b"])");
+  EXPECT_EQ(phJsonGet(rows, "rows[0].tags[1]")->toString(), "b");
+  EXPECT_FALSE(phJsonGet(rows, "rows[1]"));
+  EXPECT_FALSE(phJsonGet(rows, "rows[0].nope"));
+  EXPECT_FALSE(phJsonGet(rows, "rows[x]"));
+  EXPECT_FALSE(phJsonGet("not json", ""));
+  EXPECT_EQ(phJsonGet("[1,2]", "")->toString(), "[1,2]");
+}
+
+TEST(PhJsonGetTest, TheNodeSaysWhetherItFoundIt) {
+  PhJsonGetNode node;
+  node.setPath("[0].zone");
+  node.findInput("json")->setValue(PhVariant(std::string(R"([{"zone":"n"}])")));
+  node.process();
+  EXPECT_EQ(node.findOutput("value")->value().toString(), "n");
+  EXPECT_TRUE(node.findOutput("found")->value().toBool());
+  node.setPath("[1].zone");
+  node.process();
+  EXPECT_FALSE(node.findOutput("found")->value().toBool());
 }

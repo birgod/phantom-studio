@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <future>
 #include <sstream>
 #include <thread>
 
@@ -333,6 +334,31 @@ TEST(PhantomMariaDB, ADatabaseAssetTakesItsPasswordFromTheLaunch) {
     EXPECT_NE(
         db->select("CREATE TABLE phantom_test_x (a int)", "").find("25006"),
         std::string::npos);
+
+    // Rows from a graph: together in one transaction, the names quoted, the
+    // one that is refused alone.
+    db->execute(R"SQL(DROP TABLE IF EXISTS `phantom test rows`)SQL", "");
+    db->execute(
+        R"SQL(CREATE TABLE `phantom test rows` (id int AUTO_INCREMENT PRIMARY KEY, at double, zone text NOT NULL))SQL",
+        "");
+    db->enable();
+    std::vector<std::future<PhDatabaseResource::Outcome>> rows;
+    for (int i = 0; i < 50; ++i)
+      rows.push_back(db->insert("phantom test rows", {"at", "zone"},
+                                {i * 1.0, std::string("north")}));
+    auto bad = db->insert("phantom test rows", {"at", "zone"},
+                          {1.0, std::monostate{}});
+    for (auto &row : rows) {
+      const auto outcome = row.get();
+      EXPECT_TRUE(outcome.ok) << outcome.error.message;
+    }
+    EXPECT_FALSE(bad.get().ok);
+    db->disable();
+    EXPECT_NE(
+        db->select(R"SQL(SELECT count(*) AS n FROM `phantom test rows`)SQL", "")
+            .find(R"("n":50)"),
+        std::string::npos);
+    db->execute(R"SQL(DROP TABLE IF EXISTS `phantom test rows`)SQL", "");
   }
   engine.finalize();
 }
