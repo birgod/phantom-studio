@@ -78,6 +78,13 @@ public:
   // The connected pads' names, one per line (options_method for controller).
   std::string getControllerListStr() const;
 
+  // The latest reading, for a script that polls the pad (a graph reads the
+  // "Gamepad" sensor instead): a stick or trigger, and whether a button is
+  // down. At rest while no pad is connected or the asset is not in use.
+  float getAxis(PhGamepadAxis axis) const;
+  bool isButtonDown(PhGamepadButton button) const;
+  bool isConnected() const;
+
 protected:
   void onEnable() override;
   void onDisable() override;

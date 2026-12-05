@@ -207,6 +207,11 @@ public:
                             uint64_t buttons);
   void submitVirtualGamepadMotion(uint32_t pad, const PhVector3f &accel,
                                   const PhVector3f &gyro);
+  // The same for a script or an MCP client: the axes in PhGamepadAxis order
+  // (missing ones at rest), the buttons as phGamepadBit flags.
+  void submitVirtualGamepadReading(uint32_t pad,
+                                   const std::vector<double> &axes,
+                                   uint64_t buttons);
 
 private:
   struct Impl;

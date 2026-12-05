@@ -494,6 +494,58 @@ TEST(PhGamepadResource, AStickDoesNotJumpOutOfItsDeadZone) {
   input.update();
 }
 
+// What a script polls (a robot's teleop): the latest sticks and buttons, at
+// rest once the pad is gone.
+TEST(PhGamepadResource, AScriptReadsTheLatestReading) {
+  auto &input = server();
+  const uint32_t id = input.connectVirtualGamepad("Script Pad");
+  auto pad = std::make_shared<PhGamepadResource>();
+  pad->setController("Script Pad");
+  pad->setStickDeadZone(0.0f);
+  pad->enable();
+  input.update();
+  EXPECT_TRUE(pad->isConnected());
+
+  input.submitVirtualGamepad(id, axes(0.5f, -0.25f),
+                             phGamepadBit(PhGamepadButton::South) |
+                                 phGamepadBit(PhGamepadButton::LeftShoulder));
+  input.update();
+  EXPECT_NEAR(pad->getAxis(PhGamepadAxis::LeftX), 0.5f, 1e-5f);
+  EXPECT_NEAR(pad->getAxis(PhGamepadAxis::LeftY), -0.25f, 1e-5f);
+  EXPECT_TRUE(pad->isButtonDown(PhGamepadButton::South));
+  EXPECT_TRUE(pad->isButtonDown(PhGamepadButton::LeftShoulder));
+  EXPECT_FALSE(pad->isButtonDown(PhGamepadButton::East));
+
+  input.disconnectVirtualGamepad(id);
+  input.update();
+  EXPECT_FALSE(pad->isConnected());
+  EXPECT_FLOAT_EQ(pad->getAxis(PhGamepadAxis::LeftX), 0.0f);
+  EXPECT_FALSE(pad->isButtonDown(PhGamepadButton::South));
+  pad->disable();
+}
+
+// A virtual pad fed the way a script or an MCP client can: axes as a list,
+// buttons as bits.
+TEST(PhGamepadResource, AVirtualPadTakesAReadingAsAListAndBits) {
+  auto &input = server();
+  const uint32_t id = input.connectVirtualGamepad("List Pad");
+  auto pad = std::make_shared<PhGamepadResource>();
+  pad->setController("List Pad");
+  pad->setStickDeadZone(0.0f);
+  pad->enable();
+  input.update();
+  input.submitVirtualGamepadReading(id, {0.0f, 0.75f, -0.5f},
+                                    phGamepadBit(PhGamepadButton::North));
+  input.update();
+  EXPECT_NEAR(pad->getAxis(PhGamepadAxis::LeftY), 0.75f, 1e-5f);
+  EXPECT_NEAR(pad->getAxis(PhGamepadAxis::RightX), -0.5f, 1e-5f);
+  EXPECT_FLOAT_EQ(pad->getAxis(PhGamepadAxis::RightTrigger), 0.0f);
+  EXPECT_TRUE(pad->isButtonDown(PhGamepadButton::North));
+  pad->disable();
+  input.disconnectVirtualGamepad(id);
+  input.update();
+}
+
 TEST(PhGamepadButtonNode, APressShorterThanAStepStillFires) {
   auto &input = server();
   const uint32_t id = input.connectVirtualGamepad("Button Pad");

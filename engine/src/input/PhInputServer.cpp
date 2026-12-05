@@ -1095,6 +1095,15 @@ void PhInputServer::submitVirtualGamepad(
   PhEngine::getInstance().wake();
 }
 
+void PhInputServer::submitVirtualGamepadReading(uint32_t pad,
+                                                const std::vector<double> &axes,
+                                                uint64_t buttons) {
+  std::array<float, kPhGamepadAxisCount> all{};
+  for (size_t i = 0; i < all.size() && i < axes.size(); ++i)
+    all[i] = static_cast<float>(axes[i]);
+  submitVirtualGamepad(pad, all, buttons);
+}
+
 void PhInputServer::submitVirtualGamepadMotion(uint32_t pad,
                                                const PhVector3f &accel,
                                                const PhVector3f &gyro) {
@@ -1178,6 +1187,13 @@ PH_REGISTRATION {
       .method("disconnectVirtualGamepad",
               &PhInputServer::disconnectVirtualGamepad)
       .params({"pad"})
+      .method("submitVirtualGamepadReading",
+              &PhInputServer::submitVirtualGamepadReading)
+      .params({"pad", "axes", "buttons"})
+      .meta(PhMeta::Description,
+            "What a virtual pad reads now: its axes in GamepadAxis order "
+            "(sticks -1..1, +y up; triggers 0..1; missing ones at rest) and "
+            "the buttons down, one bit per GamepadButton value.")
       .method("setGamepadRumble", &PhInputServer::setGamepadRumble)
       .params({"pad", "low", "high"});
 }

@@ -353,6 +353,21 @@ void PhGamepadResource::onEnable() { _impl->start(); }
 
 void PhGamepadResource::onDisable() { _impl->stop(); }
 
+float PhGamepadResource::getAxis(PhGamepadAxis axis) const {
+  const auto frame = _impl->state->latest();
+  return frame && frame->connected ? frame->axis(axis) : 0.0f;
+}
+
+bool PhGamepadResource::isButtonDown(PhGamepadButton button) const {
+  const auto frame = _impl->state->latest();
+  return frame && frame->connected && frame->isDown(button);
+}
+
+bool PhGamepadResource::isConnected() const {
+  const auto frame = _impl->state->latest();
+  return frame && frame->connected;
+}
+
 PH_REGISTRATION {
   PhType<PhGamepadResource>("GamepadResource")
       .module("Resource")
@@ -362,6 +377,14 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "device-gamepad-2")
       .type_meta(PhMeta::AssetColor, "#3ec7a6")
       .method("getControllerListStr", &PhGamepadResource::getControllerListStr)
+      .method("getAxis", &PhGamepadResource::getAxis)
+      .meta(PhMeta::Description,
+            "The latest reading of a stick (-1..1, +x right, +y up) or "
+            "trigger (0..1); 0 while no pad is connected.")
+      .method("isButtonDown", &PhGamepadResource::isButtonDown)
+      .meta(PhMeta::Description, "Whether a button is down now.")
+      .method("isConnected", &PhGamepadResource::isConnected)
+      .meta(PhMeta::Description, "Whether a pad is being read.")
       .property(
           "controller",
           [](const PhGamepadResource &r) { return r.controller(); },
