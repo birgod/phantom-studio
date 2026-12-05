@@ -15,4 +15,11 @@ struct PhValuesFrame {
   std::vector<double> values;
 };
 
+inline PhSensorFields phSensorFields(const PhValuesFrame &frame) {
+  PhSensorFields fields;
+  for (size_t i = 0; i < frame.names.size() && i < frame.values.size(); ++i)
+    fields.push_back({frame.names[i], frame.values[i]});
+  return fields;
+}
+
 using PhValuesSensor = PhSensorOf<PhValuesFrame>;

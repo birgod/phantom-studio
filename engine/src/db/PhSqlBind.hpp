@@ -30,3 +30,6 @@ phSqlStatement(const PhSqlBound &bound, const PhSqlArgs &args,
 // `name` quoted as an identifier ("a""b" / `a``b`).
 PH_API std::string phSqlQuoteIdentifier(std::string_view name,
                                         const PhSqlDialect &dialect);
+// A table's name quoted a part at a time: "schema"."table".
+PH_API std::string phSqlQuoteTable(std::string_view name,
+                                   const PhSqlDialect &dialect);

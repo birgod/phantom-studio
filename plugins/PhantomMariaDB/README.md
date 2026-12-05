@@ -22,6 +22,10 @@ A Database asset's `options`: `ssl_ca`, `ssl_cert`, `ssl_key`, `ssl_enforce` (`o
 
 A statement that only reads runs with the session's transactions read-only (`SET SESSION TRANSACTION READ ONLY`), not in `START TRANSACTION READ ONLY`: DDL commits the transaction it is in, so `CREATE TABLE` would get through the latter.
 
+## Vectors
+
+A knowledge base can keep its records in a table of this database (its `database` and `table`), searched with `VEC_DISTANCE_COSINE`: MariaDB 11.7 and later.
+
 ## Tests
 
 The tests against a server run when `PH_TEST_MARIADB` names one, and are skipped otherwise:

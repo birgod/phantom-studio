@@ -1411,7 +1411,9 @@ type Resource.ImageTextureResource : TextureResource
   property sourcePath: string
 type Resource.KnowledgeBaseResource : Resource
   constructor()
+  property database: Ref<DatabaseResource>
   property provider: string
+  property table: string
 type Resource.LensCalibratorResource : WorkflowResource
   constructor()
   method addToLens() -> bool
@@ -1999,6 +2001,16 @@ type Resource.SegmentationResource : ProcessorResource
   property tilt: float [deg]
   property unnamed: bool
   property useImu: bool
+type Resource.SensorLoggerResource : Resource
+  constructor()
+  method startLogging() -> void
+  method stopLogging() -> void
+  property database: Ref<DatabaseResource>
+  property device: Ref<SensorSourceResource>
+  property logging: bool [transient]
+  property sensors: List<string>
+  property status: Diagnostic [readonly] [transient]
+  property table: string
 type Resource.SensorPlaybackResource : ProcessorResource
   constructor()
   method reload() -> void
@@ -4330,6 +4342,10 @@ type SceneGraph.SpiNode : PinNode
   property speed: int
 type SceneGraph.SplitVec2Node : GraphNode
   constructor()
+type SceneGraph.SqlListenNode : GraphNode
+  constructor()
+  property channel: string
+  property database: Ref<DatabaseResource>
 type SceneGraph.SqlQueryNode : AsyncGraphNode
   constructor()
   property access: SqlAccess
@@ -5672,6 +5688,11 @@ node SplitVec2Node
   input vec: vec2
   output x: number
   output y: number
+node SqlListenNode
+  output channel: string
+  output error: string
+  output payload: string
+  output received: exec
 node SqlQueryNode
   input trigger: exec
   output affected: number

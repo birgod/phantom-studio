@@ -9,7 +9,7 @@
 class PhSqliteProvider final : public PhSqlProvider {
 public:
   std::string name() const override { return "SQLite"; }
-  PhSqlDialect dialect() const override { return {}; }
+  PhSqlDialect dialect() const override;
   bool usesFile() const override { return true; }
   std::unique_ptr<PhSqlConnection> connect(const PhSqlConnectInfo &info,
                                            PhSqlError &error) override;

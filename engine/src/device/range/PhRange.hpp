@@ -73,6 +73,9 @@ PH_API std::shared_ptr<PhPointCloud>
 phSensorPoints(const PhPointCloudFrame &frame,
                const PhSensorViewParams &params);
 inline float phSensorBeam(const PhRangeFrame &frame) { return frame.range; }
+inline PhSensorFields phSensorFields(const PhRangeFrame &frame) {
+  return {{"range", double(frame.range)}};
+}
 
 namespace PhRangeOps {
 

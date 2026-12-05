@@ -35,6 +35,56 @@ uint64_t PhSensor::admit(PhSensorStamp &stamp) {
 }
 
 // ── Views (PhSensor.hpp) ─────────────────────────────────────────────────
+
+PhSensorFields phSensorFields(const PhImuFrame &frame) {
+  PhSensorFields fields;
+  // A sample carries what was measured at that instant; the other is left out
+  // rather than repeated.
+  if (frame.hasAccel)
+    for (int i = 0; i < 3; ++i)
+      fields.push_back(
+          {std::string("accel") + "xyz"[i], double(frame.accel[i])});
+  if (frame.hasGyro)
+    for (int i = 0; i < 3; ++i)
+      fields.push_back({std::string("gyro") + "xyz"[i], double(frame.gyro[i])});
+  return fields;
+}
+
+PhSensorFields phSensorFields(const PhTagFrame &frame) {
+  return {{"present", frame.present},
+          {"uid", frame.tag.uid},
+          {"cardType", frame.tag.cardType}};
+}
+
+PhSensorFields phSensorFields(const PhExpressionFrame &frame) {
+  PhSensorFields fields;
+  for (const auto &[name, weight] : frame.weights)
+    fields.push_back({name, double(weight)});
+  return fields;
+}
+
+PhSensorFields phSensorFields(const PhPoseFrame &frame) {
+  return {
+      {"x", double(frame.position.x())},  {"y", double(frame.position.y())},
+      {"z", double(frame.position.z())},  {"qx", double(frame.rotation.x())},
+      {"qy", double(frame.rotation.y())}, {"qz", double(frame.rotation.z())},
+      {"qw", double(frame.rotation.w())}};
+}
+
+PhSensorFields phSensorFields(const PhLensEncoderFrame &frame) {
+  PhSensorFields fields = {{"zoom", double(frame.zoom)},
+                           {"focus", double(frame.focus)}};
+  if (frame.hasIris)
+    fields.push_back({"iris", double(frame.iris)});
+  return fields;
+}
+
+PhSensorFields phSensorFields(const PhTimecodeFrame &frame) {
+  return {{"timecode", frame.timecode.toString()},
+          {"speed", frame.speed},
+          {"running", frame.running}};
+}
+
 // Points in each sensor's own frame (the Optical axes), which is what the 3D
 // view places with the sensor's pose.
 

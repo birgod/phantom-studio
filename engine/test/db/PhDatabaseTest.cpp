@@ -4,6 +4,7 @@
 #include "resource/database/PhDatabaseResource.hpp"
 #include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/nodes/database/PhInsertRowNode.hpp"
+#include "scene/graph/nodes/database/PhSqlListenNode.hpp"
 #include "scene/graph/nodes/database/PhSqlQueryNode.hpp"
 #include "scene/graph/nodes/text/PhJsonGetNode.hpp"
 #include "PhEngineConfig.hpp"
@@ -37,6 +38,8 @@ struct FakeState {
   PhSqlConnectInfo lastInfo;
   int connects = 0;
   int transactions = 0;
+  std::vector<std::string> listening;
+  std::vector<PhSqlNotification> toSend;
   bool refuse = false;
   bool loseNext = false;
   bool block = false;
@@ -103,6 +106,18 @@ public:
     return {{"id", "int8"}, {"name", "text"}};
   }
   std::string describe() const override { return "Fake at test"; }
+  bool listen(std::span<const std::string> channels, PhSqlError &) override {
+    std::lock_guard lock(_state->mutex);
+    _state->listening.assign(channels.begin(), channels.end());
+    return true;
+  }
+  bool notifications(std::vector<PhSqlNotification> &arrived,
+                     PhSqlError &) override {
+    std::lock_guard lock(_state->mutex);
+    arrived.insert(arrived.end(), _state->toSend.begin(), _state->toSend.end());
+    _state->toSend.clear();
+    return true;
+  }
 
 private:
   std::shared_ptr<FakeState> _state;
@@ -714,4 +729,90 @@ TEST(PhJsonGetTest, TheNodeSaysWhetherItFoundIt) {
   node.setPath("[1].zone");
   node.process();
   EXPECT_FALSE(node.findOutput("found")->value().toBool());
+}
+
+// --- Notifications -----------------------------------------------------------
+
+TEST_F(DatabaseFixture, AListenerIsToldWhatArrivesOnItsChannel) {
+  db->enable();
+  auto zones = db->listen("zones");
+  auto alarms = db->listen("alarms");
+  ASSERT_TRUE(eventually([&] {
+    std::lock_guard lock(fake->state->mutex);
+    return fake->state->listening.size() == 2;
+  }));
+  {
+    std::lock_guard lock(fake->state->mutex);
+    fake->state->toSend = {
+        {"zones", "north"}, {"other", "x"}, {"zones", "south"}};
+  }
+  std::vector<PhSqlNotification> taken;
+  ASSERT_TRUE(eventually([&] {
+    for (auto &n : zones->take())
+      taken.push_back(n);
+    return taken.size() == 2;
+  }));
+  EXPECT_EQ(taken[0].payload, "north");
+  EXPECT_EQ(taken[1].payload, "south");
+  EXPECT_TRUE(alarms->take().empty());
+
+  // Gone, it is not listened to.
+  zones.reset();
+  EXPECT_TRUE(eventually([&] {
+    std::lock_guard lock(fake->state->mutex);
+    return fake->state->listening == std::vector<std::string>{"alarms"};
+  }));
+  db->disable();
+}
+
+TEST_F(DatabaseFixture, AConnectionMadeAgainListensAgain) {
+  db->enable();
+  auto zones = db->listen("zones");
+  ASSERT_TRUE(eventually([&] {
+    std::lock_guard lock(fake->state->mutex);
+    return !fake->state->listening.empty();
+  }));
+  {
+    std::lock_guard lock(fake->state->mutex);
+    fake->state->listening.clear();
+    fake->state->loseNext = true;
+  }
+  EXPECT_FALSE(db->run("SELECT 1", {}, PhSqlAccess::Read).ok);
+  EXPECT_TRUE(eventually([&] {
+    std::lock_guard lock(fake->state->mutex);
+    return fake->state->connects == 2 && !fake->state->listening.empty();
+  }));
+  db->disable();
+}
+
+TEST_F(DatabaseFixture, AListenNodeFiresOncePerNotification) {
+  db->enable(); // as the scene's claim does
+  PhSqlListenNode node;
+  node.setDatabase(db);
+  node.setChannel("zones");
+  node.start();
+  ASSERT_TRUE(eventually([&] {
+    std::lock_guard lock(fake->state->mutex);
+    return !fake->state->listening.empty();
+  }));
+  {
+    std::lock_guard lock(fake->state->mutex);
+    fake->state->toSend = {{"zones", "north"}, {"zones", "south"}};
+  }
+  std::vector<std::string> payloads;
+  uint64_t lastPulse = 0;
+  EXPECT_TRUE(eventually([&] {
+    node.process();
+    const auto pulse = node.findOutput("received")->value();
+    if (pulse.isValid() &&
+        static_cast<uint64_t>(pulse.toInteger()) != lastPulse) {
+      lastPulse = static_cast<uint64_t>(pulse.toInteger());
+      payloads.push_back(node.findOutput("payload")->value().toString());
+    }
+    return payloads.size() == 2;
+  }));
+  EXPECT_EQ(payloads, (std::vector<std::string>{"north", "south"}));
+  node.stop();
+  EXPECT_FALSE(node.needsGraphTick());
+  db->disable();
 }

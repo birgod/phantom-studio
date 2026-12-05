@@ -4,13 +4,55 @@
 #include "ai/PhAiServer.hpp"
 #include "ai/PhEmbedder.hpp"
 #include "ai/PhKnowledgeBase.hpp"
+#include "ai/PhMemoryVectorIndex.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/database/PhDatabaseResource.hpp"
 
 struct PhKnowledgeBaseResource::Impl {
   std::string path;
   std::string provider; // "" -> first embedding-capable provider
+  PhRef<PhDatabaseResource> database;
+  std::string table = "knowledge";
   PhKnowledgeBase knowledge;
+  bool loaded = false;
+
+  // The file's records in memory, or the database's table.
+  void useIndex() {
+    if (const auto db = database.shared()) {
+      knowledge.setIndex(std::make_unique<PhDatabaseVectorIndex>(db, table));
+      return;
+    }
+    knowledge.setIndex(std::make_unique<PhMemoryVectorIndex>());
+    if (!path.empty())
+      knowledge.load(path); // absent file -> empty base
+  }
 };
+
+PhRef<PhDatabaseResource> PhKnowledgeBaseResource::database() const {
+  return _impl->database.shared();
+}
+void PhKnowledgeBaseResource::setDatabase(PhRef<PhDatabaseResource> database) {
+  if (_impl->database.shared() == database.shared())
+    return;
+  _impl->database = database.shared();
+  if (_impl->loaded)
+    _impl->useIndex();
+  markDirty();
+  notifyPropertyChanged("database");
+}
+
+const std::string &PhKnowledgeBaseResource::table() const {
+  return _impl->table;
+}
+void PhKnowledgeBaseResource::setTable(const std::string &table) {
+  if (_impl->table == table)
+    return;
+  _impl->table = table;
+  if (_impl->loaded)
+    _impl->useIndex();
+  markDirty();
+  notifyPropertyChanged("table");
+}
 
 PhKnowledgeBaseResource::PhKnowledgeBaseResource()
     : _impl(std::make_unique<Impl>()) {}
@@ -81,11 +123,15 @@ PhKnowledgeBase *PhKnowledgeBaseResource::knowledgeBase() const {
 
 void PhKnowledgeBaseResource::onLoad() {
   ensureEmbedder(_impl->knowledge, _impl->provider);
-  if (!_impl->path.empty())
-    _impl->knowledge.load(_impl->path); // absent file -> empty base
+  _impl->useIndex();
+  _impl->loaded = true;
 }
 
-void PhKnowledgeBaseResource::onUnload() { _impl->knowledge.clear(); }
+// Not clear(): with a database that would empty its table.
+void PhKnowledgeBaseResource::onUnload() {
+  _impl->loaded = false;
+  _impl->knowledge.setIndex(std::make_unique<PhMemoryVectorIndex>());
+}
 
 PH_REGISTRATION {
   PhType<PhKnowledgeBaseResource>("KnowledgeBaseResource")
@@ -100,5 +146,19 @@ PH_REGISTRATION {
           [](PhKnowledgeBaseResource &r, const std::string &v) {
             r.setProvider(v);
           })
-      .meta(PhMeta::ProviderKind, "ai");
+      .meta(PhMeta::ProviderKind, "ai")
+      .property("database", &PhKnowledgeBaseResource::database,
+                &PhKnowledgeBaseResource::setDatabase)
+      .meta(PhMeta::Description,
+            "Keep the records in a table of this Database asset rather than "
+            "in the file: searched by the database (pgvector, MariaDB, "
+            "DuckDB, SQLite) and shared with whatever else uses it.")
+      .property(
+          "table", [](const PhKnowledgeBaseResource &r) { return r.table(); },
+          [](PhKnowledgeBaseResource &r, const std::string &v) {
+            r.setTable(v);
+          })
+      .meta(PhMeta::Description,
+            "The table the records are kept in, with a database: (id, "
+            "content, embedding), made when the first is added.");
 }

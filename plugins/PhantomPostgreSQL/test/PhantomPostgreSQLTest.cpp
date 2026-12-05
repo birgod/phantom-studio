@@ -313,3 +313,96 @@ TEST(PhantomPostgreSQL, ADatabaseAssetTakesItsPasswordFromTheLaunch) {
   }
   engine.finalize();
 }
+
+TEST_F(PostgresFixture, NotificationsArriveOnTheChannelsListenedTo) {
+  ASSERT_TRUE(provider.dialect().notifications);
+  PhSqlError error;
+  const std::vector<std::string> channels = {"zones", "Alarms"};
+  ASSERT_TRUE(db->listen(channels, error)) << error.message;
+  auto other = provider.connect(*server(), error);
+  ASSERT_TRUE(other) << error.message;
+  PhSqlResult result;
+  for (const char *sql : {"SELECT pg_notify('zones', 'north')",
+                          "SELECT pg_notify('Alarms', 'door')",
+                          "SELECT pg_notify('elsewhere', 'x')"})
+    ASSERT_TRUE(other->execute({sql, {}}, PhSqlAccess::Write, result, error))
+        << error.message;
+  std::vector<PhSqlNotification> arrived;
+  for (int i = 0; i < 100 && arrived.size() < 2; ++i) {
+    ASSERT_TRUE(db->notifications(arrived, error)) << error.message;
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  ASSERT_EQ(arrived.size(), 2u);
+  EXPECT_EQ(arrived[0].channel, "zones");
+  EXPECT_EQ(arrived[0].payload, "north");
+  EXPECT_EQ(arrived[1].channel, "Alarms");
+
+  // No longer listened to, nothing more comes.
+  ASSERT_TRUE(db->listen(std::vector<std::string>{"Alarms"}, error));
+  ASSERT_TRUE(other->execute({"SELECT pg_notify('zones', 'south')", {}},
+                             PhSqlAccess::Write, result, error));
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  arrived.clear();
+  ASSERT_TRUE(db->notifications(arrived, error));
+  EXPECT_TRUE(arrived.empty());
+}
+
+TEST(PhantomPostgreSQL, AReadOnlyConnectionStillListens) {
+  PH_NEED_SERVER();
+  PhPostgresProvider provider;
+  auto info = *server();
+  info.readOnly = true;
+  PhSqlError error;
+  auto db = provider.connect(info, error);
+  ASSERT_TRUE(db) << error.message;
+  const std::vector<std::string> channels = {"zones"};
+  EXPECT_TRUE(db->listen(channels, error)) << error.message;
+}
+
+// A knowledge base's records in a table, searched by the server.
+TEST(PhantomPostgreSQL, AVectorIndexKeepsItsRecordsInATable) {
+  PH_NEED_SERVER();
+  const auto info = *server();
+  PhEngineConfig config;
+  config.safeMode = true;
+  config.gpu = PhEngineGpu::Off;
+  config.display = PhEngineDisplay::Off;
+  config.addDatabasePassword("test-pg=" + info.password);
+  auto &engine = PhEngine::getInstance();
+  ASSERT_TRUE(engine.initialize(config));
+  std::string skipped;
+  {
+    PhTestProviders providers;
+    providers.add(std::make_shared<PhPostgresProvider>());
+    auto db = std::make_shared<PhDatabaseResource>();
+    db->setDriver("PostgreSQL");
+    db->setHost(info.host);
+    db->setPort(info.port);
+    db->setDatabase(info.database);
+    db->setUser(info.user);
+    db->setCredential("test-pg");
+    // pgvector is an extension: postgres:16 has none, pgvector/pgvector does.
+    if (db->execute("CREATE EXTENSION IF NOT EXISTS vector", "")
+            .find("error") != std::string::npos) {
+      skipped = "the server has no pgvector";
+    } else {
+      db->execute("DROP TABLE IF EXISTS phantom_test_notes", "");
+      PhDatabaseVectorIndex index(db, "phantom_test_notes");
+      index.add("north", "the north hall", {1.0f, 0.0f, 0.0f});
+      index.add("south", "the south hall", {0.0f, 1.0f, 0.0f});
+      index.add("roof", "the roof", {0.0f, 0.0f, 1.0f});
+      index.add("north", "the north hall, again", {0.9f, 0.1f, 0.0f});
+      EXPECT_EQ(index.size(), 3u);
+      const auto found = index.search({1.0f, 0.2f, 0.0f}, 2);
+      ASSERT_EQ(found.size(), 2u);
+      EXPECT_EQ(found[0].id, "north");
+      EXPECT_EQ(found[0].text, "the north hall, again");
+      EXPECT_GT(found[0].score, 0.99f);
+      EXPECT_EQ(found[1].id, "south");
+      db->execute("DROP TABLE IF EXISTS phantom_test_notes", "");
+    }
+  }
+  engine.finalize();
+  if (!skipped.empty())
+    GTEST_SKIP() << skipped;
+}

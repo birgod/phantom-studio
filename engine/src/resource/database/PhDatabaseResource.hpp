@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ai/PhVectorIndex.hpp"
 #include "db/PhSql.hpp"
 #include "reflection/PhApi.hpp"
 #include "resource/device/PhDeviceResource.hpp"
@@ -35,6 +36,8 @@ enum class PhDatabaseLocation {
   // the next version.
   UserData,
 };
+
+class PhDatabaseListener;
 
 class PH_API PhDatabaseResource : public PhDeviceResource {
 public:
@@ -113,6 +116,12 @@ public:
   // The tables, and a table's columns, as last looked up -- without waiting,
   // for a list to choose from: what is not known yet, or was seen a while
   // ago, is looked up again in the background.
+  // Notifications on `channel` (PostgreSQL's LISTEN / NOTIFY), kept in the
+  // listener until taken; listening stops when it goes. The asset must be in
+  // use, as for submit. A channel is matched exactly: NOTIFY folds an
+  // unquoted name to lower case, pg_notify() does not.
+  std::unique_ptr<PhDatabaseListener> listen(std::string channel);
+
   std::vector<std::string> knownTables();
   std::vector<PhSqlColumn> knownColumns(const std::string &table);
   std::string getTableListStr();
@@ -132,4 +141,54 @@ protected:
 
 private:
   std::unique_ptr<Driver> connect(std::string &why);
+};
+
+class PH_API PhDatabaseListener {
+public:
+  struct Inbox;
+
+  PhDatabaseListener(std::shared_ptr<PhDatabaseResource::Impl> impl,
+                     std::shared_ptr<Inbox> inbox);
+  ~PhDatabaseListener();
+  PhDatabaseListener(const PhDatabaseListener &) = delete;
+  PhDatabaseListener &operator=(const PhDatabaseListener &) = delete;
+
+  // What arrived since taken last, oldest first. Any thread.
+  std::vector<PhSqlNotification> take();
+  // Why it cannot listen (a database without notifications); empty when it
+  // can, or is not connected yet.
+  std::string error() const;
+
+private:
+  std::shared_ptr<PhDatabaseResource::Impl> _impl;
+  std::shared_ptr<Inbox> _inbox;
+};
+
+// A PhVectorIndex kept in a table of a Database asset, which the database
+// searches (PostgreSQL's pgvector, MariaDB's VECTOR, DuckDB's arrays,
+// SQLite's vec_distance_cosine from PhantomSQLite): a knowledge base that
+// outlives the program and that other programs fill. The table (id, content,
+// embedding) is made on the first add, with the embedding's length. Already
+// durable: save and load do nothing.
+class PH_API PhDatabaseVectorIndex : public PhVectorIndex {
+public:
+  PhDatabaseVectorIndex(std::shared_ptr<PhDatabaseResource> database,
+                        std::string table);
+
+  void add(std::string id, std::string text,
+           std::vector<float> vector) override;
+  std::vector<PhVectorMatch> search(const std::vector<float> &query,
+                                    size_t k) const override;
+  // Empties the table.
+  void clear() override;
+  size_t size() const override;
+
+  bool save(const std::string &) const override { return true; }
+  bool load(const std::string &) override { return true; }
+
+private:
+  std::shared_ptr<PhDatabaseResource> _database;
+  std::string _table;
+  // The length the table was made for this run, 0 before.
+  size_t _made = 0;
 };

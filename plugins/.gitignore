@@ -40,6 +40,8 @@
 !PhantomDlib/**
 !PhantomDotNet/
 !PhantomDotNet/**
+!PhantomDuckDB/
+!PhantomDuckDB/**
 !PhantomFastDDS/
 !PhantomFastDDS/**
 !PhantomFeetech/

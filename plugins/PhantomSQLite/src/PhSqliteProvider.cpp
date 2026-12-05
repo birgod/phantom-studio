@@ -2,12 +2,78 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <format>
 #include <map>
 
 #include <sqlite3.h>
 
 namespace {
+
+// A vector as sqlite-vec takes one: JSON text "[0.1,0.2]" or a blob of
+// little-endian float32. False when it is neither.
+bool vectorOf(sqlite3_value *value, std::vector<float> &out) {
+  out.clear();
+  if (sqlite3_value_type(value) == SQLITE_BLOB) {
+    const int bytes = sqlite3_value_bytes(value);
+    if (bytes % sizeof(float) != 0)
+      return false;
+    out.resize(bytes / sizeof(float));
+    if (bytes > 0)
+      std::memcpy(out.data(), sqlite3_value_blob(value), bytes);
+    return true;
+  }
+  const auto *text = reinterpret_cast<const char *>(sqlite3_value_text(value));
+  if (!text || *text != '[')
+    return false;
+  const char *at = text + 1;
+  while (true) {
+    while (*at == ' ')
+      ++at;
+    if (*at == ']')
+      return true;
+    char *end = nullptr;
+    const float number = std::strtof(at, &end);
+    if (end == at)
+      return false;
+    out.push_back(number);
+    at = end;
+    while (*at == ' ')
+      ++at;
+    if (*at == ',')
+      ++at;
+  }
+}
+
+// vec_distance_cosine(a, b): 1 - cos, as sqlite-vec names and means it, so a
+// knowledge base's table reads the same with it loaded.
+void cosineDistance(sqlite3_context *context, int, sqlite3_value **args) {
+  std::vector<float> a, b;
+  if (sqlite3_value_type(args[0]) == SQLITE_NULL ||
+      sqlite3_value_type(args[1]) == SQLITE_NULL) {
+    sqlite3_result_null(context);
+    return;
+  }
+  if (!vectorOf(args[0], a) || !vectorOf(args[1], b)) {
+    sqlite3_result_error(context, "vec_distance_cosine: not a vector", -1);
+    return;
+  }
+  if (a.size() != b.size()) {
+    sqlite3_result_error(
+        context, "vec_distance_cosine: vectors of different lengths", -1);
+    return;
+  }
+  double dot = 0, na = 0, nb = 0;
+  for (size_t i = 0; i < a.size(); ++i) {
+    dot += double(a[i]) * b[i];
+    na += double(a[i]) * a[i];
+    nb += double(b[i]) * b[i];
+  }
+  const double norms = std::sqrt(na) * std::sqrt(nb);
+  sqlite3_result_double(context, norms > 0 ? 1.0 - dot / norms : 1.0);
+}
 
 // SQLite's result codes in SQLSTATE, so a caller can tell a constraint from a
 // busy database the same way on every driver.
@@ -272,6 +338,9 @@ PhSqliteProvider::connect(const PhSqlConnectInfo &info, PhSqlError &error) {
     return nullptr;
   }
   sqlite3_extended_result_codes(db, 1);
+  sqlite3_create_function_v2(db, "vec_distance_cosine", 2,
+                             SQLITE_UTF8 | SQLITE_DETERMINISTIC, nullptr,
+                             cosineDistance, nullptr, nullptr, nullptr);
   auto connection = std::make_unique<SqliteConnection>(db, info.database);
 
   std::map<std::string, std::string> pragmas = {{"busy_timeout", "5000"},
@@ -292,4 +361,10 @@ PhSqliteProvider::connect(const PhSqlConnectInfo &info, PhSqlError &error) {
       return nullptr;
   }
   return connection;
+}
+
+PhSqlDialect PhSqliteProvider::dialect() const {
+  PhSqlDialect dialect;
+  dialect.vectors = {"TEXT", "{}", "vec_distance_cosine({a}, {b})", ""};
+  return dialect;
 }

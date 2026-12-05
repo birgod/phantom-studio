@@ -362,3 +362,51 @@ TEST(PhantomMariaDB, ADatabaseAssetTakesItsPasswordFromTheLaunch) {
   }
   engine.finalize();
 }
+
+// A knowledge base's records in a table, searched by the server.
+TEST(PhantomMariaDB, AVectorIndexKeepsItsRecordsInATable) {
+  PH_NEED_SERVER();
+  const auto info = *server();
+  PhEngineConfig config;
+  config.safeMode = true;
+  config.gpu = PhEngineGpu::Off;
+  config.display = PhEngineDisplay::Off;
+  config.addDatabasePassword("test-maria=" + info.password);
+  auto &engine = PhEngine::getInstance();
+  ASSERT_TRUE(engine.initialize(config));
+  std::string skipped;
+  {
+    PhTestProviders providers;
+    providers.add(std::make_shared<PhMariaDbProvider>());
+    auto db = std::make_shared<PhDatabaseResource>();
+    db->setDriver("MariaDB");
+    db->setHost(info.host);
+    db->setPort(info.port);
+    db->setDatabase(info.database);
+    db->setUser(info.user);
+    db->setCredential("test-maria");
+    // VECTOR is MariaDB 11.7's.
+    if (db->select("SELECT VEC_FromText('[1]') IS NOT NULL AS v", "")
+            .find("error") != std::string::npos) {
+      skipped = "the server has no VECTOR (MariaDB 11.7 and later)";
+    } else {
+      db->execute("DROP TABLE IF EXISTS phantom_test_notes", "");
+      PhDatabaseVectorIndex index(db, "phantom_test_notes");
+      index.add("north", "the north hall", {1.0f, 0.0f, 0.0f});
+      index.add("south", "the south hall", {0.0f, 1.0f, 0.0f});
+      index.add("roof", "the roof", {0.0f, 0.0f, 1.0f});
+      index.add("north", "the north hall, again", {0.9f, 0.1f, 0.0f});
+      EXPECT_EQ(index.size(), 3u);
+      const auto found = index.search({1.0f, 0.2f, 0.0f}, 2);
+      ASSERT_EQ(found.size(), 2u);
+      EXPECT_EQ(found[0].id, "north");
+      EXPECT_EQ(found[0].text, "the north hall, again");
+      EXPECT_GT(found[0].score, 0.99f);
+      EXPECT_EQ(found[1].id, "south");
+      db->execute("DROP TABLE IF EXISTS phantom_test_notes", "");
+    }
+  }
+  engine.finalize();
+  if (!skipped.empty())
+    GTEST_SKIP() << skipped;
+}

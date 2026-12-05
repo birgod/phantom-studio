@@ -81,6 +81,17 @@ public:
     std::lock_guard lock(_held->mutex);
     return _held->made ? _held->made->describe() : _held->gone();
   }
+  bool listen(std::span<const std::string> channels,
+              PhSqlError &error) override {
+    return run(error,
+               [&](PhSqlConnection &c) { return c.listen(channels, error); });
+  }
+  bool notifications(std::vector<PhSqlNotification> &arrived,
+                     PhSqlError &error) override {
+    return run(error, [&](PhSqlConnection &c) {
+      return c.notifications(arrived, error);
+    });
+  }
 };
 
 PhProviderServer *providers() {
@@ -94,6 +105,20 @@ std::vector<PhProviderServer::Lease<PhSqlProvider>> sqlProviders() {
 }
 
 } // namespace
+
+bool PhSqlConnection::listen(std::span<const std::string> channels,
+                             PhSqlError &error) {
+  if (channels.empty())
+    return true;
+  error.message = "This database has no notifications to listen to (LISTEN / "
+                  "NOTIFY is PostgreSQL's).";
+  return false;
+}
+
+bool PhSqlConnection::notifications(std::vector<PhSqlNotification> &,
+                                    PhSqlError &) {
+  return true;
+}
 
 std::vector<PhSqlDriver> phSqlDrivers() {
   std::vector<PhSqlDriver> found;

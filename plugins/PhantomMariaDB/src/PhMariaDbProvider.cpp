@@ -552,6 +552,9 @@ PhSqlDialect PhMariaDbProvider::dialect() const {
   dialect.placeholder = PhSqlDialect::Placeholder::Question;
   dialect.identifierQuote = '`';
   dialect.backslashEscapes = true;
+  // MariaDB 11.7 and later.
+  dialect.vectors = {"VECTOR({dim})", "VEC_FromText({})",
+                     "VEC_DISTANCE_COSINE({a}, {b})", ""};
   return dialect;
 }
 

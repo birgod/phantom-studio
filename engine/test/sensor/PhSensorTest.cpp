@@ -185,6 +185,41 @@ TEST(PhSensor, KeepsTheHistoryItWasAskedFor) {
   EXPECT_EQ(imu.since(0).size(), 3u);
 }
 
+// What a log writes: each sample as named values, each once.
+TEST(PhSensor, GivesItsSamplesAsFieldsOnce) {
+  PhImuSensor imu("IMU", 4);
+  EXPECT_TRUE(imu.hasFields());
+  for (int i = 0; i < 3; ++i) {
+    PhImuFrame frame;
+    frame.accel = PhVector3f(static_cast<float>(i), 0.0f, 9.8f);
+    frame.hasAccel = true;
+    imu.publish(frame);
+  }
+  uint64_t count = 0;
+  const auto rows = imu.fieldsSince(count);
+  ASSERT_EQ(rows.size(), 3u);
+  EXPECT_EQ(count, 3u);
+  EXPECT_NE(rows[2].timeNs, 0);
+  // No gyro in the sample: no gyro fields.
+  ASSERT_EQ(rows[2].fields.size(), 3u);
+  EXPECT_EQ(rows[2].fields[0].name, "accelx");
+  EXPECT_EQ(std::get<double>(rows[2].fields[0].value), 2.0);
+  EXPECT_TRUE(imu.fieldsSince(count).empty());
+
+  PhRangeSensor beam("Beam");
+  PhRangeFrame range;
+  range.range = 1.5f;
+  beam.publish(range);
+  uint64_t beamCount = 0;
+  const auto beamRows = beam.fieldsSince(beamCount);
+  ASSERT_EQ(beamRows.size(), 1u);
+  EXPECT_EQ(beamRows[0].fields[0].name, "range");
+
+  // A picture has no fields.
+  PhCameraSensor camera("Color");
+  EXPECT_FALSE(camera.hasFields());
+}
+
 TEST(PhSensor, CastsByKindNotByModule) {
   std::shared_ptr<PhSensor> sensor = std::make_shared<PhDepthSensor>("Depth");
   EXPECT_TRUE(phSensorCast<PhDepthSensor>(sensor));

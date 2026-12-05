@@ -146,3 +146,16 @@ std::string phSqlQuoteIdentifier(std::string_view name,
   quoted += quote;
   return quoted;
 }
+
+std::string phSqlQuoteTable(std::string_view name,
+                            const PhSqlDialect &dialect) {
+  std::string quoted;
+  while (true) {
+    const size_t dot = name.find('.');
+    quoted += phSqlQuoteIdentifier(name.substr(0, dot), dialect);
+    if (dot == std::string_view::npos)
+      return quoted;
+    quoted += '.';
+    name.remove_prefix(dot + 1);
+  }
+}

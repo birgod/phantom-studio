@@ -14,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <variant>
 #include <vector>
 
 class PhImage;
@@ -232,6 +233,7 @@ struct PhTimecodeFrame {
 //   phSensorIntrinsics  the pinhole the sample was taken through (frustums)
 //   phSensorBeam        the length of a single beam along +z (range gizmos)
 //   phSensorMesh        a surface in the sensor's own frame (the 3D view)
+//   phSensorFields      the sample as named values: a row of a log, a table
 
 // How a view is drawn, where the kind leaves a choice. Ignored by views it
 // does not concern.
@@ -247,6 +249,28 @@ struct PhSensorViewParams {
 
 PH_API std::shared_ptr<const PhImage>
 phSensorPicture(const PhCameraFrame &frame, const PhSensorViewParams &params);
+
+// One named value of a sample, in the kind's fixed units. A kind names its
+// fields the same every sample (a device's Values and a face's expressions
+// name theirs), so they line up as columns.
+struct PhSensorField {
+  std::string name;
+  std::variant<bool, int64_t, double, std::string> value;
+};
+using PhSensorFields = std::vector<PhSensorField>;
+
+// A sample as fields, and when it was taken on PhFrameStamp::now()'s clock.
+struct PhSensorRow {
+  int64_t timeNs = 0;
+  PhSensorFields fields;
+};
+
+PH_API PhSensorFields phSensorFields(const PhImuFrame &frame);
+PH_API PhSensorFields phSensorFields(const PhTagFrame &frame);
+PH_API PhSensorFields phSensorFields(const PhExpressionFrame &frame);
+PH_API PhSensorFields phSensorFields(const PhPoseFrame &frame);
+PH_API PhSensorFields phSensorFields(const PhLensEncoderFrame &frame);
+PH_API PhSensorFields phSensorFields(const PhTimecodeFrame &frame);
 
 // The joints, as points in the sensor frame.
 PH_API std::shared_ptr<PhPointCloud>

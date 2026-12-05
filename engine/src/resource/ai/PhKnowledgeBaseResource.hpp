@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ai/PhVectorIndex.hpp"
+#include "core/PhRef.hpp"
 #include "reflection/PhApi.hpp"
 #include "resource/PhResource.hpp"
 
@@ -9,6 +10,7 @@
 #include <vector>
 
 class PhKnowledgeBase;
+class PhDatabaseResource;
 
 // Asset wrapper for a RAG knowledge base. Backed by a persisted vector index
 // file (the asset source); on load it deserializes the index so retrieval works
@@ -16,6 +18,10 @@ class PhKnowledgeBase;
 // the reflected "provider" name (empty = first embedding-capable). Authoring
 // builds the corpus with addDocument() and writes it back with save(); the
 // concrete provider SDK stays in a plugin.
+//
+// With a `database`, the records live in its `table` instead of the file
+// (PhDatabaseVectorIndex): written as they are added, searched by the
+// database, shared with whatever else uses that table.
 class PH_API PhKnowledgeBaseResource : public PhResource {
 private:
   struct Impl;
@@ -31,6 +37,11 @@ public:
   // Embedding provider name ("" = first embedding-capable provider).
   const std::string &provider() const;
   void setProvider(const std::string &provider);
+
+  PhRef<PhDatabaseResource> database() const;
+  void setDatabase(PhRef<PhDatabaseResource> database);
+  const std::string &table() const;
+  void setTable(const std::string &table);
 
   // Embed text and add it to the index. False when no embedder is available or
   // the embedding is empty.

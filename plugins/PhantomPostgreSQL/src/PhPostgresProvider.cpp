@@ -200,6 +200,41 @@ public:
                        version % 10000, _where);
   }
 
+  bool listen(std::span<const std::string> channels,
+              PhSqlError &error) override {
+    const std::set<std::string> wanted(channels.begin(), channels.end());
+    auto change = [&](const char *verb, const std::string &channel) {
+      // Quoted, so the channel is the name as given, not lower-cased.
+      char *quoted = PQescapeIdentifier(_conn, channel.data(), channel.size());
+      if (!quoted)
+        return fail(nullptr, error);
+      const std::string sql = std::string(verb) + " " + quoted;
+      PQfreemem(quoted);
+      return command(sql.c_str(), error);
+    };
+    for (const auto &channel : _listening)
+      if (!wanted.contains(channel) && !change("UNLISTEN", channel))
+        return false;
+    for (const auto &channel : wanted)
+      if (!_listening.contains(channel) && !change("LISTEN", channel))
+        return false;
+    _listening = wanted;
+    return true;
+  }
+
+  bool notifications(std::vector<PhSqlNotification> &arrived,
+                     PhSqlError &error) override {
+    // Reads what the socket has without waiting; libpq also keeps those that
+    // came in with a statement's answer.
+    if (!PQconsumeInput(_conn))
+      return fail(nullptr, error);
+    while (PGnotify *notify = PQnotifies(_conn)) {
+      arrived.push_back({notify->relname, notify->extra ? notify->extra : ""});
+      PQfreemem(notify);
+    }
+    return true;
+  }
+
 private:
   bool fail(const PGresult *res, PhSqlError &error) const {
     error.message =
@@ -311,6 +346,7 @@ private:
   std::string _where;
   bool _inTransaction = false;
   std::map<Oid, std::string> _typeNames;
+  std::set<std::string> _listening;
 };
 
 } // namespace
@@ -319,6 +355,10 @@ PhSqlDialect PhPostgresProvider::dialect() const {
   PhSqlDialect dialect;
   dialect.placeholder = PhSqlDialect::Placeholder::Dollar;
   dialect.identifierQuote = '"';
+  dialect.notifications = true;
+  // pgvector, which the server must have.
+  dialect.vectors = {"vector({dim})", "CAST({} AS vector)", "({a} <=> {b})",
+                     "CREATE EXTENSION IF NOT EXISTS vector"};
   return dialect;
 }
 

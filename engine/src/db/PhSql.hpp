@@ -66,6 +66,28 @@ struct PhSqlDialect {
   // Whether a backslash escapes inside '...' (MariaDB); PostgreSQL's only in
   // E'...'.
   bool backslashEscapes = false;
+  // Whether it tells listeners on a channel (PostgreSQL's LISTEN / NOTIFY).
+  bool notifications = false;
+
+  // How it keeps embeddings and finds the nearest (a knowledge base in a
+  // table). SQL with holes: {dim} the number of floats, {} a parameter
+  // carrying them as text ("[0.1,0.2]"), {a} {b} two vectors. An empty
+  // `type`: it has none.
+  struct Vectors {
+    std::string type;     // a column: "vector({dim})"
+    std::string value;    // a parameter as a vector: "CAST({} AS vector)"
+    std::string distance; // cosine distance, 0 alike: "{a} <=> {b}"
+    // Run (and its failure let pass) before the first table is made:
+    // "CREATE EXTENSION IF NOT EXISTS vector".
+    std::string prepare;
+  };
+  Vectors vectors;
+};
+
+// One message on a channel (PostgreSQL: NOTIFY channel, 'payload').
+struct PhSqlNotification {
+  std::string channel;
+  std::string payload;
 };
 
 struct PhSqlConnectInfo {
@@ -102,6 +124,14 @@ public:
                                            PhSqlError &error) = 0;
   // What it is connected to, for the status ("PostgreSQL 17.4 at db:5432").
   virtual std::string describe() const = 0;
+
+  // The channels to be told about, all of them: the connection starts and
+  // stops listening to make it so. Where the database has no notifications,
+  // fails saying so.
+  virtual bool listen(std::span<const std::string> channels, PhSqlError &error);
+  // What has arrived on them since asked last, without waiting.
+  virtual bool notifications(std::vector<PhSqlNotification> &arrived,
+                             PhSqlError &error);
 };
 
 // Called from any thread, several at once.

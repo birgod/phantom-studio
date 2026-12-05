@@ -31,6 +31,9 @@ constexpr auto kPingEvery = std::chrono::seconds(30);
 // After a statement is stopped for taking too long, how long its answer is
 // waited for before the caller is told anyway.
 constexpr auto kCancelGrace = std::chrono::seconds(2);
+// How often a connection that listens looks for notifications.
+constexpr auto kListenEvery = std::chrono::milliseconds(20);
+constexpr size_t kInboxLimit = 10000;
 // How long a looked-up list of tables or columns is taken as it is.
 constexpr auto kSchemaFresh = std::chrono::seconds(10);
 
@@ -45,23 +48,8 @@ struct Job {
   std::atomic<bool> abandoned{false};
 };
 
-// "schema.table" quoted a part at a time.
-std::string quoteTable(const std::string &table, const PhSqlDialect &dialect) {
-  std::string quoted;
-  size_t start = 0;
-  while (true) {
-    const size_t dot = table.find('.', start);
-    quoted += phSqlQuoteIdentifier(
-        std::string_view(table).substr(start, dot - start), dialect);
-    if (dot == std::string::npos)
-      return quoted;
-    quoted += '.';
-    start = dot + 1;
-  }
-}
-
 PhSqlStatement insertStatement(const Job &job, const PhSqlDialect &dialect) {
-  std::string sql = "INSERT INTO " + quoteTable(job.sql, dialect) + " (";
+  std::string sql = "INSERT INTO " + phSqlQuoteTable(job.sql, dialect) + " (";
   std::string marks;
   for (size_t i = 0; i < job.columns.size(); ++i) {
     if (i > 0) {
@@ -143,6 +131,13 @@ bool makeUserCopy(const std::filesystem::path &original,
 
 } // namespace
 
+struct PhDatabaseListener::Inbox {
+  std::string channel;
+  mutable std::mutex mutex;
+  std::deque<PhSqlNotification> arrived;
+  std::string error;
+};
+
 struct PhDatabaseResource::Impl {
   mutable std::mutex settingsMutex; // the strings below
   std::string driver;
@@ -168,6 +163,12 @@ struct PhDatabaseResource::Impl {
   std::string refused;
   // Rows were dropped since the connection was last made: said once.
   bool dropping = false;
+
+  // Who listens to which channel. A change bumps the generation, which the
+  // driver compares with what its connection listens to.
+  std::mutex listenMutex;
+  std::vector<std::shared_ptr<PhDatabaseListener::Inbox>> inboxes;
+  std::atomic<uint64_t> listenGeneration{1};
 
   // What knownTables / knownColumns answer, and the thread that looks it up.
   std::mutex schemaMutex;
@@ -292,14 +293,22 @@ public:
 
   bool pump(std::chrono::milliseconds budget) override {
     _impl.driverThread = std::this_thread::get_id();
+    if (!listenAsAsked())
+      return false;
     std::deque<std::shared_ptr<Job>> jobs;
     {
       std::unique_lock lock(_impl.queueMutex);
-      _impl.queueChanged.wait_for(lock, budget, [&] {
-        return !_impl.queue.empty() || !_impl.accepting;
-      });
+      // A notification has nothing to wake this wait with, so a listening
+      // connection looks often.
+      _impl.queueChanged.wait_for(
+          lock, _listening ? std::min(budget, kListenEvery) : budget, [&] {
+            return !_impl.queue.empty() || !_impl.accepting ||
+                   _impl.listenGeneration != _listened;
+          });
       jobs.swap(_impl.queue);
     }
+    if (_listening && !deliver())
+      return false;
     if (jobs.empty())
       return keepAlive();
 
@@ -351,6 +360,51 @@ public:
   }
 
 private:
+  bool listenAsAsked() {
+    const uint64_t generation = _impl.listenGeneration;
+    if (generation == _listened)
+      return true;
+    std::vector<std::string> channels;
+    {
+      std::lock_guard lock(_impl.listenMutex);
+      for (const auto &inbox : _impl.inboxes)
+        if (std::ranges::find(channels, inbox->channel) == channels.end())
+          channels.push_back(inbox->channel);
+    }
+    PhSqlError error;
+    const bool ok = _connection->listen(channels, error);
+    _listened = generation;
+    _listening = ok && !channels.empty();
+    {
+      std::lock_guard lock(_impl.listenMutex);
+      for (const auto &inbox : _impl.inboxes) {
+        std::lock_guard inboxLock(inbox->mutex);
+        inbox->error = ok ? std::string() : error.message;
+      }
+    }
+    return ok || !error.connectionLost || lost(error);
+  }
+
+  bool deliver() {
+    std::vector<PhSqlNotification> arrived;
+    PhSqlError error;
+    if (!_connection->notifications(arrived, error))
+      return !error.connectionLost || lost(error);
+    if (arrived.empty())
+      return true;
+    std::lock_guard lock(_impl.listenMutex);
+    for (auto &notification : arrived)
+      for (const auto &inbox : _impl.inboxes)
+        if (inbox->channel == notification.channel) {
+          std::lock_guard inboxLock(inbox->mutex);
+          // Nobody taking them is no reason to grow without end.
+          if (inbox->arrived.size() >= kInboxLimit)
+            inbox->arrived.pop_front();
+          inbox->arrived.push_back(notification);
+        }
+    return true;
+  }
+
   // The rows in one transaction; when one of them spoils it, each on its own,
   // so only that one fails. False when the connection went: `rows` keeps
   // those not written.
@@ -475,6 +529,10 @@ private:
   PhSqlDialect _dialect;
   bool _readOnly;
   Clock::time_point _lastUsed;
+  // The generation of listeners the connection listens for; 0 is none yet,
+  // so a new connection listens again.
+  uint64_t _listened = 0;
+  bool _listening = false;
 };
 
 } // namespace
@@ -762,6 +820,51 @@ void lookUpSchema(PhDatabaseResource &resource, PhDatabaseResource::Impl &impl,
 }
 
 } // namespace
+
+std::unique_ptr<PhDatabaseListener>
+PhDatabaseResource::listen(std::string channel) {
+  auto inbox = std::make_shared<PhDatabaseListener::Inbox>();
+  inbox->channel = std::move(channel);
+  if (inbox->channel.empty()) {
+    inbox->error = "No channel: name the channel to listen to.";
+    return std::make_unique<PhDatabaseListener>(_impl, std::move(inbox));
+  }
+  {
+    std::lock_guard lock(_impl->listenMutex);
+    _impl->inboxes.push_back(inbox);
+  }
+  ++_impl->listenGeneration;
+  _impl->queueChanged.notify_all();
+  return std::make_unique<PhDatabaseListener>(_impl, std::move(inbox));
+}
+
+PhDatabaseListener::PhDatabaseListener(
+    std::shared_ptr<PhDatabaseResource::Impl> impl,
+    std::shared_ptr<Inbox> inbox)
+    : _impl(std::move(impl)), _inbox(std::move(inbox)) {}
+
+PhDatabaseListener::~PhDatabaseListener() {
+  {
+    std::lock_guard lock(_impl->listenMutex);
+    std::erase(_impl->inboxes, _inbox);
+  }
+  ++_impl->listenGeneration;
+  _impl->queueChanged.notify_all();
+}
+
+std::vector<PhSqlNotification> PhDatabaseListener::take() {
+  std::lock_guard lock(_inbox->mutex);
+  std::vector<PhSqlNotification> taken(
+      std::make_move_iterator(_inbox->arrived.begin()),
+      std::make_move_iterator(_inbox->arrived.end()));
+  _inbox->arrived.clear();
+  return taken;
+}
+
+std::string PhDatabaseListener::error() const {
+  std::lock_guard lock(_inbox->mutex);
+  return _inbox->error;
+}
 
 std::vector<std::string> PhDatabaseResource::knownTables() {
   std::lock_guard lock(_impl->schemaMutex);

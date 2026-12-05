@@ -1,6 +1,9 @@
 #include <db/PhSqlBind.hpp>
+#include <device/sensor/PhSensors.hpp>
 #include <os/PhFilePath.hpp>
 #include <resource/database/PhDatabaseResource.hpp>
+#include <resource/database/PhSensorLoggerResource.hpp>
+#include <resource/device/PhSimulatedImuResource.hpp>
 #include "PhSqliteProvider.hpp"
 #include "PhTestProviders.hpp"
 
@@ -328,6 +331,118 @@ TEST(PhantomSQLite, RowsGoInTogether) {
                        "")
                 .find(R"("n":100,"total":9900.0)"),
             std::string::npos);
+  db.reset();
+  fs::remove_all(folder);
+}
+
+TEST_F(SqliteFixture, VectorsAreComparedByCosine) {
+  PhSqlResult result;
+  PhSqlError error;
+  ASSERT_TRUE(db->execute({"SELECT vec_distance_cosine('[1, 0]', '[0, 1]'), "
+                           "vec_distance_cosine('[1,1]', '[2,2]'), "
+                           "vec_distance_cosine(NULL, '[1]')",
+                           {}},
+                          PhSqlAccess::Read, result, error))
+      << error.message;
+  EXPECT_NEAR(std::get<double>(result.rows[0][0]), 1.0, 1e-9);
+  EXPECT_NEAR(std::get<double>(result.rows[0][1]), 0.0, 1e-9);
+  EXPECT_TRUE(std::holds_alternative<std::monostate>(result.rows[0][2]));
+  EXPECT_FALSE(db->execute({"SELECT vec_distance_cosine('[1]', '[1, 2]')", {}},
+                           PhSqlAccess::Read, result, error));
+  EXPECT_NE(error.message.find("different lengths"), std::string::npos);
+}
+
+// A knowledge base's records in a table, searched by the database.
+TEST(PhantomSQLite, AVectorIndexKeepsItsRecordsInATable) {
+  PhTestProviders providers;
+  providers.add(std::make_shared<PhSqliteProvider>());
+  const fs::path folder = scratchFolder("vectors");
+  auto db = std::make_shared<PhDatabaseResource>();
+  db->setDriver("SQLite");
+  db->setFile((folder / "knowledge.sqlite").string());
+  {
+    PhDatabaseVectorIndex index(db, "notes");
+    EXPECT_EQ(index.size(), 0u); // not made yet
+    index.add("north", "the north hall", {1.0f, 0.0f, 0.0f});
+    index.add("south", "the south hall", {0.0f, 1.0f, 0.0f});
+    index.add("roof", "the roof", {0.0f, 0.0f, 1.0f});
+    index.add("north", "the north hall, again", {0.9f, 0.1f, 0.0f});
+    EXPECT_EQ(index.size(), 3u);
+    const auto found = index.search({1.0f, 0.2f, 0.0f}, 2);
+    ASSERT_EQ(found.size(), 2u);
+    EXPECT_EQ(found[0].id, "north");
+    EXPECT_EQ(found[0].text, "the north hall, again");
+    EXPECT_GT(found[0].score, 0.99f);
+    EXPECT_EQ(found[1].id, "south");
+  }
+  // Another index on the same table finds them: they outlive it.
+  PhDatabaseVectorIndex again(db, "notes");
+  EXPECT_EQ(again.size(), 3u);
+  again.clear();
+  EXPECT_EQ(again.size(), 0u);
+  db.reset();
+  fs::remove_all(folder);
+}
+
+// Every sample of a device, a row each, its values as JSON.
+TEST(PhantomSQLite, ASensorLoggerWritesEverySample) {
+  PhTestProviders providers;
+  providers.add(std::make_shared<PhSqliteProvider>());
+  const fs::path folder = scratchFolder("logger");
+  auto db = std::make_shared<PhDatabaseResource>();
+  db->setDriver("SQLite");
+  db->setFile((folder / "log.sqlite").string());
+  auto imu = std::make_shared<PhSimulatedImuResource>();
+  imu->setName("Body IMU");
+  auto logger = std::make_shared<PhSensorLoggerResource>();
+  logger->setDevice(imu);
+  logger->setDatabase(db);
+  logger->setTable("imu log");
+  logger->startLogging();
+  ASSERT_TRUE(logger->isLogging());
+
+  auto sensor = std::dynamic_pointer_cast<PhImuSensor>(imu->getSensors()[0]);
+  ASSERT_TRUE(sensor);
+  // Samples count from when the logger first sees the sensor: wait for it.
+  const auto statusHas = [&](const std::string &text) {
+    for (int i = 0; i < 300; ++i) {
+      if (logger->getStatus().message.find(text) != std::string::npos)
+        return true;
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return false;
+  };
+  ASSERT_TRUE(statusHas("Logging: 0 rows")) << logger->getStatus().message;
+  for (int i = 0; i < 5; ++i) {
+    PhImuFrame frame;
+    frame.accel = PhVector3f(0.0f, 9.8f, float(i));
+    frame.hasAccel = true;
+    sensor->publish(frame);
+  }
+  std::string counted;
+  for (int i = 0; i < 300; ++i) {
+    counted = db->select("SELECT count(*) AS n FROM \"imu log\"", "");
+    if (counted.find(R"("n":5)") != std::string::npos)
+      break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  EXPECT_NE(counted.find(R"("n":5)"), std::string::npos) << counted;
+  EXPECT_TRUE(statusHas("Logging: 5 rows")) << logger->getStatus().message;
+  logger->stopLogging();
+
+  const std::string last = db->select(
+      "SELECT device, sensor, kind, json_extract(data, '$.accelz') AS z, "
+      "time_ns > 1700000000000000000 AS recent FROM \"imu log\" ORDER BY "
+      "time_ns DESC LIMIT 1",
+      "");
+  EXPECT_NE(last.find(R"("device":"Body IMU")"), std::string::npos) << last;
+  EXPECT_NE(last.find(R"("kind":"Imu")"), std::string::npos) << last;
+  EXPECT_NE(last.find(R"("z":4.0)"), std::string::npos) << last;
+  EXPECT_NE(last.find(R"("recent":1)"), std::string::npos) << last;
+  EXPECT_NE(logger->getStatus().message.find("Logged 5 rows"),
+            std::string::npos)
+      << logger->getStatus().message;
+  logger.reset();
   db.reset();
   fs::remove_all(folder);
 }

@@ -19,3 +19,7 @@ cmake -B build -DPH_ENABLE_SQLITE=ON
 ## Options
 
 A Database asset's `options` are SQLite pragmas by name. Unless set otherwise a connection uses `journal_mode = WAL` (other programs can read while it writes; not for a read-only database), `busy_timeout = 5000` (waits that long for another writer) and `foreign_keys = ON`.
+
+## Vectors
+
+A knowledge base can keep its records in a table of this database (its `database` and `table`). The plugin adds `vec_distance_cosine(a, b)` to every connection, as sqlite-vec names and means it (1 − cosine; vectors as JSON text `[0.1,0.2]` or float32 blobs), so the table reads the same with sqlite-vec loaded. It compares every row: fine for thousands of records, not millions.

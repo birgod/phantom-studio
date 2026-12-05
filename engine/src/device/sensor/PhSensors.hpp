@@ -80,6 +80,14 @@ public:
   // When the newest sample was taken, on PhFrameStamp::now()'s clock; 0 before
   // the first.
   virtual int64_t latestTimeNs() const { return 0; }
+  // Every kept sample published after `frameCount` as fields, oldest first
+  // (phSensorFields), and `frameCount` moved to the last of them: for a log
+  // that keeps every sample, not the newest.
+  virtual bool hasFields() const { return false; }
+  virtual std::vector<PhSensorRow> fieldsSince(uint64_t &frameCount) const {
+    (void)frameCount;
+    return {};
+  }
 
 protected:
   // For PhSensorOf: stamps the host time when the producer left it out and
@@ -152,6 +160,27 @@ public:
       requires(const Frame &f) { phSensorMesh(f); };
   static constexpr bool kHasBeam =
       requires(const Frame &f) { phSensorBeam(f); };
+  static constexpr bool kHasFields =
+      requires(const Frame &f) { phSensorFields(f); };
+
+  bool hasFields() const override { return kHasFields; }
+  std::vector<PhSensorRow> fieldsSince(uint64_t &frameCount) const override {
+    std::vector<PhSensorRow> rows;
+    if constexpr (kHasFields) {
+      std::vector<FramePtr> frames;
+      {
+        std::lock_guard<std::mutex> lock(_mutex);
+        for (const auto &[count, frame] : _recent)
+          if (count > frameCount) {
+            frames.push_back(frame);
+            frameCount = count;
+          }
+      }
+      for (const FramePtr &frame : frames)
+        rows.push_back({frame->stamp.hostTimeNs, phSensorFields(*frame)});
+    }
+    return rows;
+  }
 
   bool hasPicture() const override { return kHasPicture; }
   std::shared_ptr<const PhImage>
