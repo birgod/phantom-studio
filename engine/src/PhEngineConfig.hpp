@@ -3,7 +3,9 @@
 #include "reflection/PhApi.hpp"
 
 #include <cstdint>
+#include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Whether the engine looks for the machine's display.
@@ -41,8 +43,20 @@ struct PH_API PhEngineConfig {
   bool gpuValidation = false;
   // Each open scene on a thread of its own; false steps them all in update().
   bool sceneThreads = true;
+  // Database passwords for this run, by credential name (--db-password) or by
+  // variable (PH_DB_PASSWORD_<NAME>, credentialVariable()). Over the
+  // machine's settings, for a machine set up by its launch (a container, a
+  // service). Not reflected: nothing reads them back out.
+  std::map<std::string, std::string> databasePasswords;
 
   // PH_USER_DIR, PH_SAFE_MODE=1, PH_DISABLE_PLUGINS=A,B, PH_DISPLAY=off,
-  // PH_GPU=required|optional|off, PH_GPU_VALIDATION=1, PH_SCENE_THREADED=0.
+  // PH_GPU=required|optional|off, PH_GPU_VALIDATION=1, PH_SCENE_THREADED=0,
+  // PH_DB_PASSWORD_<NAME>=<password>.
   static PhEngineConfig fromEnvironment();
+  // "name=password", as --db-password gives it. False when it has no '='.
+  bool addDatabasePassword(std::string_view given);
+  // The variable that gives `credential`'s password: upper case, anything
+  // but a letter or digit an underscore ("museum-db" ->
+  // PH_DB_PASSWORD_MUSEUM_DB).
+  static std::string credentialVariable(std::string_view credential);
 };

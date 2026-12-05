@@ -1,0 +1,99 @@
+#pragma once
+
+#include "db/PhSql.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/device/PhDeviceResource.hpp"
+
+#include <chrono>
+#include <future>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+// A SQL database as a project asset: where it is and who to be, for a driver a
+// plugin brings. It is a device -- something outside that can be missing or
+// refuse -- so it connects while something uses it, connects again when the
+// connection drops, and says how it is doing in its status, all as a device's
+// driver does.
+//
+// One connection, on the asset's own thread, runs what is asked in turn: no
+// database client lets one connection be used from two threads, and nothing
+// else waits on the database (a graph's node waits on its own worker). A slow
+// query holds up the others of its asset; another asset on the same database
+// is another connection.
+//
+// Passwords are not here: `credential` names one, which this machine's
+// settings or the launch give (phDatabasePassword).
+class PH_API PhDatabaseResource : public PhDeviceResource {
+public:
+  struct Impl;
+
+private:
+  std::shared_ptr<Impl> _impl;
+
+public:
+  PhDatabaseResource();
+  ~PhDatabaseResource() override;
+
+  std::string getDriver() const;
+  void setDriver(const std::string &driver);
+  // A file database's file (SQLite, DuckDB), as a project path.
+  std::string getFile() const;
+  void setFile(const std::string &file);
+  std::string getHost() const;
+  void setHost(const std::string &host);
+  // 0: the driver's.
+  int getPort() const;
+  void setPort(int port);
+  std::string getDatabase() const;
+  void setDatabase(const std::string &database);
+  std::string getUser() const;
+  void setUser(const std::string &user);
+  std::string getCredential() const;
+  void setCredential(const std::string &credential);
+  bool getReadOnly() const;
+  void setReadOnly(bool readOnly);
+  std::map<std::string, std::string> getOptions() const;
+  void setOptions(const std::map<std::string, std::string> &options);
+  // Seconds a blocking call waits for its answer before it stops the
+  // statement.
+  double getTimeout() const;
+  void setTimeout(double seconds);
+
+  std::string getDriverListStr() const;
+
+  struct Outcome {
+    bool ok = false;
+    PhSqlResult result;
+    PhSqlError error;
+  };
+
+  // Runs `sql` (with `:name` parameters from `args`) on the asset's
+  // connection. Any thread. Fails at once when nothing uses the asset (it
+  // is not connected): a caller that is not a property holds it enabled.
+  std::future<Outcome> submit(std::string sql, PhSqlArgs args,
+                              PhSqlAccess access);
+  // Waits for it, holding the asset in use meanwhile (it connects if it was
+  // not), for up to the timeout; then the statement is stopped. Not from the
+  // asset's own thread.
+  Outcome run(std::string sql, PhSqlArgs args, PhSqlAccess access);
+  Outcome tablesOf();
+  Outcome columnsOf(const std::string &table);
+
+  // For scripts and the MCP tools: JSON in (an object of argument by name)
+  // and JSON out (phSqlResultJson, or {"error"}).
+  std::string select(const std::string &sql, const std::string &args);
+  std::string execute(const std::string &sql, const std::string &args);
+  std::vector<std::string> tables();
+  std::string columns(const std::string &table);
+
+protected:
+  std::unique_ptr<Driver> openDriver(std::string &why) override;
+  std::chrono::milliseconds retryInterval() const override;
+  void onEnable() override;
+  void onDisable() override;
+
+private:
+  std::unique_ptr<Driver> connect(std::string &why);
+};

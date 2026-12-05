@@ -27,6 +27,8 @@ namespace {
 //
 //   --safe-mode              start with no plugins at all
 //   --disable-plugin <id>    start without this one (repeatable)
+//   --db-password <credential>=<password>
+//                            a Database asset's password for this run
 PhEngineConfig engineConfig(int argc, char *argv[]) {
   PhEngineConfig config = PhEngineConfig::fromEnvironment();
   for (int i = 1; i < argc; ++i) {
@@ -35,6 +37,8 @@ PhEngineConfig engineConfig(int argc, char *argv[]) {
       config.safeMode = true;
     else if (argument == "--disable-plugin" && i + 1 < argc)
       config.disabledPlugins.emplace_back(argv[++i]);
+    else if (argument == "--db-password" && i + 1 < argc)
+      config.addDatabasePassword(argv[++i]);
   }
   return config;
 }

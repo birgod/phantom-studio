@@ -114,6 +114,8 @@
 !PhantomURG/**
 !PhantomRust/
 !PhantomRust/**
+!PhantomSQLite/
+!PhantomSQLite/**
 !PhantomSpout/
 !PhantomSpout/**
 !PhantomStreaming/

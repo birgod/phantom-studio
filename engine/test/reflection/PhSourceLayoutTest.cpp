@@ -574,7 +574,7 @@ TEST(PhSourceLayoutTest, ResourcesSitUnderResourceAndWrapWhatIsBelow) {
 
   for (const std::string &below :
        {"core", "font", "device", "cv", "ml", "video", "codec", "input",
-        "serial", "calibration"}) {
+        "serial", "calibration", "db"}) {
     const auto up = crossings(below, "resource");
     EXPECT_TRUE(up.empty())
         << below

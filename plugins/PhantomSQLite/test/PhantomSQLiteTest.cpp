@@ -1,0 +1,248 @@
+#include <db/PhSqlBind.hpp>
+#include <resource/database/PhDatabaseResource.hpp>
+#include "PhSqliteProvider.hpp"
+#include "PhTestProviders.hpp"
+
+#include <chrono>
+#include <filesystem>
+#include <thread>
+
+#include <gtest/gtest.h>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+PhSqlConnectInfo memory() {
+  PhSqlConnectInfo info;
+  info.database = ":memory:";
+  return info;
+}
+
+struct SqliteFixture : ::testing::Test {
+  PhSqliteProvider provider;
+  std::unique_ptr<PhSqlConnection> db;
+
+  void SetUp() override {
+    PhSqlError error;
+    db = provider.connect(memory(), error);
+    ASSERT_TRUE(db) << error.message;
+  }
+
+  PhSqlResult run(const std::string &sql, PhSqlArgs args = {},
+                  PhSqlAccess access = PhSqlAccess::Write) {
+    PhSqlResult result;
+    PhSqlError error;
+    const auto statement =
+        phSqlStatement(phSqlBind(sql, provider.dialect()), args);
+    EXPECT_TRUE(db->execute(statement, access, result, error))
+        << sql << ": " << error.message;
+    return result;
+  }
+
+  PhSqlError failure(const std::string &sql,
+                     PhSqlAccess access = PhSqlAccess::Write) {
+    PhSqlResult result;
+    PhSqlError error;
+    EXPECT_FALSE(db->execute({sql, {}}, access, result, error)) << sql;
+    return error;
+  }
+};
+
+fs::path scratchFolder(const std::string &name) {
+  const fs::path folder =
+      fs::temp_directory_path() /
+      ("PhantomSQLiteTest-" + name + "-" +
+       std::to_string(
+           std::chrono::steady_clock::now().time_since_epoch().count()));
+  fs::create_directories(folder);
+  return folder;
+}
+
+} // namespace
+
+TEST_F(SqliteFixture, ValuesGoInAndComeBackAsTheyWere) {
+  run("CREATE TABLE t (id INTEGER PRIMARY KEY, n INTEGER, x REAL, s TEXT, "
+      "b BLOB, flag BOOLEAN)");
+  const auto inserted =
+      run("INSERT INTO t (n, x, s, b, flag) VALUES (:n, :x, :s, :b, :flag)",
+          {{"n", int64_t(1) << 40},
+           {"x", 0.25},
+           {"s", std::string("日本語")},
+           {"b", PhSqlBlob{0, 1, 255}},
+           {"flag", true}});
+  EXPECT_EQ(inserted.affectedRows, 1);
+  ASSERT_TRUE(inserted.lastInsertId);
+  EXPECT_EQ(*inserted.lastInsertId, 1);
+
+  run("INSERT INTO t (n, s, b) VALUES (:n, :s, :b)",
+      {{"n", std::monostate{}}, {"s", std::string()}, {"b", PhSqlBlob{}}});
+
+  const auto read =
+      run("SELECT n, x, s, b, flag FROM t ORDER BY id", {}, PhSqlAccess::Read);
+  ASSERT_EQ(read.rows.size(), 2u);
+  EXPECT_EQ(read.columns[0].name, "n");
+  EXPECT_EQ(read.columns[0].type, "INTEGER");
+  EXPECT_EQ(std::get<int64_t>(read.rows[0][0]), int64_t(1) << 40);
+  EXPECT_EQ(std::get<double>(read.rows[0][1]), 0.25);
+  EXPECT_EQ(std::get<std::string>(read.rows[0][2]), "日本語");
+  EXPECT_EQ(std::get<PhSqlBlob>(read.rows[0][3]), (PhSqlBlob{0, 1, 255}));
+  EXPECT_EQ(std::get<bool>(read.rows[0][4]), true);
+  EXPECT_TRUE(std::holds_alternative<std::monostate>(read.rows[1][0]));
+  EXPECT_EQ(std::get<std::string>(read.rows[1][2]), "");
+  // An empty blob is a blob, not NULL.
+  EXPECT_EQ(std::get<PhSqlBlob>(read.rows[1][3]), PhSqlBlob{});
+  EXPECT_EQ(read.affectedRows, -1);
+}
+
+TEST_F(SqliteFixture, AReadRefusesAStatementThatWrites) {
+  run("CREATE TABLE t (a)");
+  const auto error = failure("INSERT INTO t VALUES (1)", PhSqlAccess::Read);
+  EXPECT_EQ(error.sqlState, "25006");
+  EXPECT_TRUE(run("SELECT count(*) FROM t", {}, PhSqlAccess::Read).rows[0][0] ==
+              PhSqlValue(int64_t(0)));
+}
+
+TEST_F(SqliteFixture, OneStatementAtATimeThoughACommentMayFollow) {
+  run("CREATE TABLE t (a)");
+  EXPECT_NE(failure("INSERT INTO t VALUES (1); DROP TABLE t")
+                .message.find("One statement"),
+            std::string::npos);
+  run("INSERT INTO t VALUES (1); -- the end");
+  EXPECT_EQ(run("SELECT a FROM t", {}, PhSqlAccess::Read).rows.size(), 1u);
+}
+
+TEST_F(SqliteFixture, ErrorsCarryTheirSqlState) {
+  run("CREATE TABLE t (a UNIQUE)");
+  run("INSERT INTO t VALUES (1)");
+  EXPECT_EQ(failure("INSERT INTO t VALUES (1)").sqlState, "23000");
+  const auto syntax = failure("SELEKT 1");
+  EXPECT_NE(syntax.message.find("syntax"), std::string::npos);
+  EXPECT_FALSE(syntax.connectionLost);
+}
+
+TEST_F(SqliteFixture, AllOrNothing) {
+  run("CREATE TABLE t (a UNIQUE)");
+  const std::vector<PhSqlStatement> statements = {
+      {"INSERT INTO t VALUES (?)", {int64_t(1)}},
+      {"INSERT INTO t VALUES (?)", {int64_t(1)}}};
+  PhSqlResult last;
+  PhSqlError error;
+  EXPECT_FALSE(db->executeAll(statements, last, error));
+  EXPECT_EQ(
+      std::get<int64_t>(
+          run("SELECT count(*) FROM t", {}, PhSqlAccess::Read).rows[0][0]),
+      0);
+  const std::vector<PhSqlStatement> fine = {
+      {"INSERT INTO t VALUES (?)", {int64_t(1)}},
+      {"INSERT INTO t VALUES (?)", {int64_t(2)}}};
+  EXPECT_TRUE(db->executeAll(fine, last, error)) << error.message;
+  EXPECT_EQ(
+      std::get<int64_t>(
+          run("SELECT count(*) FROM t", {}, PhSqlAccess::Read).rows[0][0]),
+      2);
+}
+
+TEST_F(SqliteFixture, TablesAndTheirColumns) {
+  run("CREATE TABLE visitors (id INTEGER, name TEXT)");
+  run("CREATE VIEW names AS SELECT name FROM visitors");
+  PhSqlError error;
+  EXPECT_EQ(db->tables(error), (std::vector<std::string>{"names", "visitors"}));
+  const auto columns = db->columns("visitors", error);
+  ASSERT_EQ(columns.size(), 2u);
+  EXPECT_EQ(columns[1].name, "name");
+  EXPECT_EQ(columns[1].type, "TEXT");
+  EXPECT_TRUE(db->columns("nope", error).empty());
+  EXPECT_FALSE(error.message.empty());
+}
+
+TEST_F(SqliteFixture, ALongStatementCanBeStopped) {
+  std::thread stopper([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    db->cancel();
+  });
+  const auto error =
+      failure("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) "
+              "SELECT count(*) FROM c",
+              PhSqlAccess::Read);
+  stopper.join();
+  EXPECT_EQ(error.sqlState, "57014");
+  // The connection goes on.
+  EXPECT_EQ(run("SELECT 1", {}, PhSqlAccess::Read).rows.size(), 1u);
+}
+
+TEST(PhantomSQLite, AFileIsInWalAndAReadOnlyOneRefusesWrites) {
+  const fs::path folder = scratchFolder("file");
+  PhSqliteProvider provider;
+  PhSqlConnectInfo info;
+  info.database = (folder / "data.sqlite").string();
+  PhSqlError error;
+  {
+    auto db = provider.connect(info, error);
+    ASSERT_TRUE(db) << error.message;
+    PhSqlResult result;
+    // A pragma may set as well as read, so SQLite does not count it as a read.
+    ASSERT_TRUE(db->execute({"PRAGMA journal_mode", {}}, PhSqlAccess::Write,
+                            result, error));
+    EXPECT_EQ(std::get<std::string>(result.rows[0][0]), "wal");
+    ASSERT_TRUE(db->execute({"CREATE TABLE t (a)", {}}, PhSqlAccess::Write,
+                            result, error));
+  }
+  info.readOnly = true;
+  auto db = provider.connect(info, error);
+  ASSERT_TRUE(db) << error.message;
+  PhSqlResult result;
+  EXPECT_FALSE(db->execute({"INSERT INTO t VALUES (1)", {}}, PhSqlAccess::Write,
+                           result, error));
+  EXPECT_EQ(error.sqlState, "25006");
+  db.reset();
+  fs::remove_all(folder);
+}
+
+TEST(PhantomSQLite, AnOptionIsAPragmaAndNothingElse) {
+  PhSqliteProvider provider;
+  PhSqlConnectInfo info = memory();
+  info.options = {{"cache_size", "-4000"}};
+  PhSqlError error;
+  auto db = provider.connect(info, error);
+  ASSERT_TRUE(db) << error.message;
+  PhSqlResult result;
+  ASSERT_TRUE(db->execute({"PRAGMA cache_size", {}}, PhSqlAccess::Write, result,
+                          error));
+  EXPECT_EQ(std::get<int64_t>(result.rows[0][0]), -4000);
+
+  info.options = {{"cache_size", "1; DROP TABLE x"}};
+  EXPECT_FALSE(provider.connect(info, error));
+  EXPECT_NE(error.message.find("not a pragma"), std::string::npos);
+}
+
+// The whole way: an asset in a project folder, asked as a script or the MCP
+// tools ask it.
+TEST(PhantomSQLite, ADatabaseAssetMakesItsFileAndAnswersInJson) {
+  PhTestProviders providers;
+  providers.add(std::make_shared<PhSqliteProvider>());
+  const fs::path folder = scratchFolder("asset");
+  auto db = std::make_shared<PhDatabaseResource>();
+  db->setDriver("SQLite");
+  db->setFile((folder / "nested" / "show.sqlite").string());
+
+  EXPECT_EQ(db->execute("CREATE TABLE visits (id INTEGER PRIMARY KEY, zone "
+                        "TEXT, at REAL)",
+                        ""),
+            R"({"affected":0,"columns":[],"rows":[]})");
+  const std::string inserted =
+      db->execute("INSERT INTO visits (zone, at) VALUES (:zone, :at)",
+                  R"({"zone": "north", "at": 12.5})");
+  EXPECT_NE(inserted.find(R"("insertId":1)"), std::string::npos) << inserted;
+  EXPECT_EQ(
+      db->select("SELECT zone, at FROM visits WHERE zone = :zone",
+                 R"({"zone": "north"})"),
+      R"({"columns":[{"name":"zone","type":"TEXT"},)"
+      R"({"name":"at","type":"REAL"}],"rows":[{"at":12.5,"zone":"north"}]})");
+  EXPECT_NE(db->select("DELETE FROM visits", "").find("error"),
+            std::string::npos);
+  EXPECT_EQ(db->tables(), (std::vector<std::string>{"visits"}));
+  EXPECT_TRUE(fs::exists(folder / "nested" / "show.sqlite"));
+  db.reset();
+  fs::remove_all(folder);
+}

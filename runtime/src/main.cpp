@@ -9,6 +9,10 @@
 //                  [--user-dir <folder>]   settings, logs and cache of
 //                                          this machine (default: the user's)
 //                  [--safe-mode] [--disable-plugin <id>]...
+//                  [--db-password <credential>=<password>]...
+//                                          a Database asset's password
+//                                          (PH_DB_PASSWORD_<CREDENTIAL> too;
+//                                          a flag shows in the process list)
 //                  [--headless]            never look for a display
 //                  [--gpu required|optional|off]
 //                                          what to do without a GPU
@@ -69,6 +73,7 @@ void printUsage() {
       "                      [--scene <scene asset>]...\n"
       "                      [--user-dir <folder>]\n"
       "                      [--safe-mode] [--disable-plugin <id>]...\n"
+      "                      [--db-password <credential>=<password>]...\n"
       "                      [--headless] [--gpu required|optional|off]\n"
       "                      [--export <folder>]\n");
 }
@@ -86,7 +91,13 @@ bool parse(int argc, char *argv[], Arguments &out) {
       out.engine.disabledPlugins.push_back(argv[++i]);
     else if (argument == "--safe-mode")
       out.engine.safeMode = true;
-    else if (argument == "--headless")
+    else if (argument == "--db-password" && i + 1 < argc) {
+      if (!out.engine.addDatabasePassword(argv[++i])) {
+        std::fprintf(stderr, "PhantomRuntime: --db-password is "
+                             "<credential>=<password>\n");
+        return false;
+      }
+    } else if (argument == "--headless")
       out.engine.display = PhEngineDisplay::Off;
     else if (argument == "--gpu" && i + 1 < argc) {
       const std::string mode = argv[++i];

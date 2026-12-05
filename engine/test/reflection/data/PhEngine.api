@@ -552,6 +552,9 @@ type Core.Version
   method full() -> string [static]
   method name() -> string [static]
   method version() -> string [static]
+type Database.DatabaseSettings : Settings
+  constructor()
+  property passwords: Map<string, string>
 type Event.EventServer : Subsystem
 type Gpu.GpuBuffer
   constructor()
@@ -620,6 +623,7 @@ type Input.InputServer : Subsystem
   method isKeyDown(key: Key, scope: InputScope) -> bool [internal]
   method isMouseButtonDown(button: MouseButton, scope: InputScope) -> bool [internal]
   method setGamepadRumble(pad: unsigned int, low: float, high: float) -> void
+  method submitVirtualGamepadReading(pad: unsigned int, axes: List<double>, buttons: unsigned long) -> void
 type Input.InputSettings : Settings
   constructor()
   property globalInput: bool
@@ -1257,6 +1261,23 @@ type Resource.CylinderMesh3dResource : PrimitiveMesh3dResource
   property height: float
   property radius: float
   property segments: int
+type Resource.DatabaseResource : DeviceResource
+  constructor()
+  method columns(table: string) -> string [reads]
+  method execute(sql: string, args: string) -> string
+  method getDriverListStr() -> string [internal]
+  method select(sql: string, args: string) -> string [reads]
+  method tables() -> List<string> [reads]
+  property credential: string
+  property database: string
+  property driver: string
+  property file: string
+  property host: string
+  property options: Map<string, string>
+  property port: int
+  property readOnly: bool
+  property timeout: double [s]
+  property user: string
 type Resource.DepthCameraResource : DeviceResource [abstract]
   method getColorModeListStr() -> string [reads]
   method getDepthModeListStr() -> string [reads]
@@ -1346,7 +1367,10 @@ type Resource.FontResource : Resource [abstract]
   property faceReady: bool [readonly]
 type Resource.GamepadResource : DeviceResource
   constructor()
+  method getAxis(arg0: GamepadAxis) -> float
   method getControllerListStr() -> string
+  method isButtonDown(arg0: GamepadButton) -> bool
+  method isConnected() -> bool
   property connectedName: string [readonly] [transient]
   property controller: string
   property index: int
@@ -2031,6 +2055,8 @@ type Resource.ShadowCatcherMaterial3dResource : SurfaceMaterial3dResource
   property shadowColor: Color
   property shadowStrength: float
 type Resource.SimulatedCameraResource : DeviceResource
+  constructor()
+type Resource.SimulatedImuResource : DeviceResource
   constructor()
 type Resource.Skin3dResource : Resource
   property jointCount: unsigned long [readonly]
@@ -3207,6 +3233,15 @@ type Scene3d.SimulatedCameraComponent3d : Component3d
   property rate: float
   property sensor: string
   property status: Diagnostic [readonly] [transient]
+type Scene3d.SimulatedImuComponent3d : Component3d
+  constructor()
+  method getSensorListStr() -> string
+  property accel: Vector3f [readonly] [transient]
+  property device: Ref<SensorSourceResource>
+  property gyro: Vector3f [readonly] [transient]
+  property sampleCount: int [readonly] [transient]
+  property sensor: string
+  property status: Diagnostic [readonly] [transient]
 type Scene3d.SkinComponent3d : Component3d
   constructor()
   property gpu: bool
@@ -4282,6 +4317,11 @@ type SceneGraph.SpiNode : PinNode
   property speed: int
 type SceneGraph.SplitVec2Node : GraphNode
   constructor()
+type SceneGraph.SqlQueryNode : AsyncGraphNode
+  constructor()
+  property access: SqlAccess
+  property database: Ref<DatabaseResource>
+  property sql: string
 type SceneGraph.StillCaptureNode : AsyncGraphNode
   constructor()
   property device: Ref<SensorSourceResource>
@@ -4780,6 +4820,7 @@ enum SignalWaveform: Sine=0 Triangle=1 Sawtooth=2 Square=3
 enum SkinMethod: Linear=0 DualQuaternion=1
 enum SpeechWhenBusy: Queue=0 Interrupt=1
 enum SplineInterpolation: Linear=0 Bezier=1 CatmullRom=2 Monotone=3
+enum SqlAccess: Read=0 Write=1
 enum TensorLayout: NCHW=1 NHWC=2
 enum TestPatternArea: All=0 TopLeft=1 TopRight=2 BottomLeft=3 BottomRight=4
 enum TestPatternKind: Black=0 White=1 GrayCode=2 CircleGrid=3 Color=4 Crosshair=5
@@ -4811,6 +4852,8 @@ module CV
   function sfmMethodNames() -> List<string>
   function slamMethodNames() -> List<string>
   function surfaceMethodNames() -> List<string>
+module Database
+  function sqlDriverNames() -> List<string>
 module ML
   function backendNames() -> List<string>
 module Math
@@ -5605,6 +5648,16 @@ node SplitVec2Node
   input vec: vec2
   output x: number
   output y: number
+node SqlQueryNode
+  input trigger: exec
+  output affected: number
+  output done: exec
+  output error: string
+  output failed: exec
+  output first: any
+  output insertId: number
+  output rowCount: number
+  output rows: string
 node StillCaptureNode
   input autofocus: exec
   input capture: exec

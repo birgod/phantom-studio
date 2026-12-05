@@ -5,6 +5,12 @@
 #include <cstdlib>
 #include <string_view>
 
+#if defined(__APPLE__)
+#include <crt_externs.h>
+#elif !defined(_WIN32)
+extern char **environ;
+#endif
+
 namespace {
 
 std::string_view variable(const char *name) {
@@ -32,7 +38,37 @@ std::vector<std::string> list(std::string_view value) {
   return items;
 }
 
+constexpr std::string_view kPasswordPrefix = "PH_DB_PASSWORD_";
+
+char **environment() {
+#if defined(__APPLE__)
+  return *_NSGetEnviron();
+#elif defined(_WIN32)
+  return _environ;
+#else
+  return environ;
+#endif
+}
+
 } // namespace
+
+std::string PhEngineConfig::credentialVariable(std::string_view credential) {
+  std::string name(kPasswordPrefix);
+  for (const char c : credential)
+    name += (c >= 'a' && c <= 'z') ? static_cast<char>(c - 'a' + 'A')
+            : (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ? c
+                                                               : '_';
+  return name;
+}
+
+bool PhEngineConfig::addDatabasePassword(std::string_view given) {
+  const size_t equals = given.find('=');
+  if (equals == std::string_view::npos || equals == 0)
+    return false;
+  databasePasswords[std::string(given.substr(0, equals))] =
+      std::string(given.substr(equals + 1));
+  return true;
+}
 
 PhEngineConfig PhEngineConfig::fromEnvironment() {
   PhEngineConfig config;
@@ -47,6 +83,13 @@ PhEngineConfig PhEngineConfig::fromEnvironment() {
     config.gpu = PhEngineGpu::Off;
   config.gpuValidation = variable("PH_GPU_VALIDATION") == "1";
   config.sceneThreads = variable("PH_SCENE_THREADED") != "0";
+  for (char **entry = environment(); entry && *entry; ++entry) {
+    const std::string_view line(*entry);
+    const size_t equals = line.find('=');
+    if (line.starts_with(kPasswordPrefix) && equals != std::string_view::npos)
+      config.databasePasswords[std::string(line.substr(0, equals))] =
+          std::string(line.substr(equals + 1));
+  }
   return config;
 }
 

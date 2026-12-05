@@ -1,0 +1,10 @@
+[plugin]
+id = "SQLite"
+name = "SQLite"
+version = "0.1.0"
+module = "SQLite"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "SQLite for Database assets: a database in one file inside the project, with nothing to install or run beside it."
+category = "Data"
+default_enabled = true
