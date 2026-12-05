@@ -29,6 +29,8 @@ class PhantomEngineConan(ConanFile):
         self.requires("lz4/1.11.1")
         self.requires("highway/1.4.0")
         self.requires("sdl/3.4.22")
+        # libdecor's range would pick a cached 1.57.0, which fails against fontconfig 2.18.
+        self.requires("pango/1.58.2", override=True)
 
     def configure(self):
         self.options["libyuv"].with_jpeg = "libjpeg-turbo"
