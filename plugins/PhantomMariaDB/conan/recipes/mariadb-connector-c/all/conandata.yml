@@ -1,0 +1,12 @@
+patches:
+  3.4.11:
+  - patch_description: fix install path, separate static/shared build
+    patch_file: patches/3.4.11-0001-fix-install-and-static-or-shared.patch
+    patch_type: conan
+  - patch_description: always include mysqld_error.h
+    patch_file: patches/3.4.8-0004-include-mysqld_error-header.patch
+    patch_type: portability
+sources:
+  3.4.11:
+    sha256: 521c0712e9291fa96558df9e2ff431376a3a79329f13751896b694cae12765b4
+    url: https://archive.mariadb.org/connector-c-3.4.11/mariadb-connector-c-3.4.11-src.tar.gz

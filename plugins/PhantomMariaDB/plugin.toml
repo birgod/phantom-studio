@@ -1,0 +1,10 @@
+[plugin]
+id = "MariaDB"
+name = "MariaDB"
+version = "0.1.0"
+module = "MariaDB"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "MariaDB and MySQL for Database assets, over TLS when the server offers it."
+category = "Data"
+default_enabled = true

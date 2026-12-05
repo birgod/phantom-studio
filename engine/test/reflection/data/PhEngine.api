@@ -1266,6 +1266,7 @@ type Resource.DatabaseResource : DeviceResource
   method columns(table: string) -> string [reads]
   method execute(sql: string, args: string) -> string
   method getDriverListStr() -> string [internal]
+  method getOpenedFile() -> string [reads]
   method select(sql: string, args: string) -> string [reads]
   method tables() -> List<string> [reads]
   property credential: string
@@ -1273,6 +1274,7 @@ type Resource.DatabaseResource : DeviceResource
   property driver: string
   property file: string
   property host: string
+  property location: DatabaseLocation
   property options: Map<string, string>
   property port: int
   property readOnly: bool
@@ -4707,6 +4709,7 @@ enum ColorMode: Attribute=0 Constant=1 Intensity=2 Height=3
 enum CompareOperation: Greater=0 Less=1 GreaterEqual=2 LessEqual=3 Equal=4 NotEqual=5 ApproximatelyEqual=6 ApproximatelyNotEqual=7
 enum ComponentFlag [flags]: EditorOnly=1
 enum ContainerType: Sequential=0 Associative=1 Set=2
+enum DatabaseLocation: Project=0 UserData=1
 enum DetectionMerge: NMS=0 Soft-NMS=1 WBF=2
 enum DetectionTrackerMethod: ByteTrack=0 OC-SORT=1 BoT-SORT=2
 enum DetectorResize: Native=0 Letterbox=1 Stretch=2

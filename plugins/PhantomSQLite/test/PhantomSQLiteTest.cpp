@@ -1,4 +1,5 @@
 #include <db/PhSqlBind.hpp>
+#include <os/PhFilePath.hpp>
 #include <resource/database/PhDatabaseResource.hpp>
 #include "PhSqliteProvider.hpp"
 #include "PhTestProviders.hpp"
@@ -244,5 +245,54 @@ TEST(PhantomSQLite, ADatabaseAssetMakesItsFileAndAnswersInJson) {
   EXPECT_EQ(db->tables(), (std::vector<std::string>{"visits"}));
   EXPECT_TRUE(fs::exists(folder / "nested" / "show.sqlite"));
   db.reset();
+  fs::remove_all(folder);
+}
+
+// A shipped app's database: the project's file is where it starts, this
+// machine's copy is what it writes.
+TEST(PhantomSQLite, UserDataWritesACopyAndLeavesTheProjectsFile) {
+  PhTestProviders providers;
+  providers.add(std::make_shared<PhSqliteProvider>());
+  const fs::path folder = scratchFolder("userdata");
+  const fs::path project = folder / "project";
+  const fs::path user = folder / "user";
+  const auto oldProject = PhFilePath::projectRoot();
+  const auto oldUser = PhFilePath::userRoot();
+  PhFilePath::setProjectRoot(project);
+  PhFilePath::setUserRoot(user);
+  {
+    auto original = std::make_shared<PhDatabaseResource>();
+    original->setDriver("SQLite");
+    original->setFile("project://data/show.sqlite");
+    original->execute("CREATE TABLE visits (zone TEXT)", "");
+    original->execute("INSERT INTO visits VALUES ('north')", "");
+  }
+
+  auto db = std::make_shared<PhDatabaseResource>();
+  db->setDriver("SQLite");
+  db->setFile("project://data/show.sqlite");
+  db->setLocation(PhDatabaseLocation::UserData);
+  const fs::path copy = db->getOpenedFile();
+  EXPECT_EQ(copy.parent_path().parent_path().parent_path(), user / "databases")
+      << copy;
+  EXPECT_EQ(copy.filename(), "show.sqlite");
+  EXPECT_FALSE(fs::exists(copy));
+
+  db->execute("INSERT INTO visits VALUES ('south')", "");
+  EXPECT_TRUE(fs::exists(copy));
+  EXPECT_NE(db->select("SELECT count(*) AS n FROM visits", "").find(R"("n":2)"),
+            std::string::npos);
+  // Made once: the copy is not made again over what was written.
+  db->setReadOnly(true);
+  EXPECT_NE(db->select("SELECT count(*) AS n FROM visits", "").find(R"("n":2)"),
+            std::string::npos);
+
+  db->setLocation(PhDatabaseLocation::Project);
+  EXPECT_NE(db->select("SELECT count(*) AS n FROM visits", "").find(R"("n":1)"),
+            std::string::npos);
+
+  db.reset();
+  PhFilePath::setProjectRoot(oldProject);
+  PhFilePath::setUserRoot(oldUser);
   fs::remove_all(folder);
 }

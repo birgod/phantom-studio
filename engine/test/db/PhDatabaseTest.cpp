@@ -359,6 +359,24 @@ TEST_F(DatabaseFixture, ARefusedConnectionSaysWhyInItsStatus) {
            std::string::npos;
   })) << db->getStatus().message;
   EXPECT_EQ(db->getStatus().severity, PhSeverity::Error);
+
+  // Between tries, what is asked is answered with the refusal at once, not
+  // when the next try comes (this held every call 3 s).
+  const auto started = std::chrono::steady_clock::now();
+  const auto outcome = db->run("SELECT 1", {}, PhSqlAccess::Read);
+  EXPECT_LT(std::chrono::steady_clock::now() - started,
+            std::chrono::seconds(1));
+  EXPECT_NE(outcome.error.message.find("password authentication"),
+            std::string::npos)
+      << outcome.error.message;
+
+  // Changed settings are tried rather than answered with the old refusal.
+  {
+    std::lock_guard lock(fake->state->mutex);
+    fake->state->refuse = false;
+  }
+  db->setUser("someone-else");
+  EXPECT_TRUE(db->run("SELECT 1", {}, PhSqlAccess::Read).ok);
   db->disable();
 }
 

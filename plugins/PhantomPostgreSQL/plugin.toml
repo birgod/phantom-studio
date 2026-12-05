@@ -1,0 +1,10 @@
+[plugin]
+id = "PostgreSQL"
+name = "PostgreSQL"
+version = "0.1.0"
+module = "PostgreSQL"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "PostgreSQL for Database assets (and what speaks its protocol: TimescaleDB, PostGIS, pgvector, CockroachDB, QuestDB), over TLS when the server asks for it."
+category = "Data"
+default_enabled = true

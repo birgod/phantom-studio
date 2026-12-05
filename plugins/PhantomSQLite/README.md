@@ -2,6 +2,8 @@
 
 SQLite as a driver for Database assets: the database is one file in the project (or anywhere), with no server to install or run.
 
+The asset's `location` says which file is written. `Project` writes the project's file itself. `UserData` writes this machine's copy under the user data folder (`databases/<project>/...`), which is copied from the project's file the first time it is used. Use `UserData` for a shipped app: its own folder may be read-only, and the next version replaces it.
+
 ## Dependencies
 
 - SQLite (public domain)

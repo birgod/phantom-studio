@@ -25,6 +25,16 @@
 //
 // Passwords are not here: `credential` names one, which this machine's
 // settings or the launch give (phDatabasePassword).
+// Where a file database is written.
+enum class PhDatabaseLocation {
+  // The file in the project, shared with it.
+  Project,
+  // This machine's copy, made from the project's on first use: what a
+  // shipped app writes, whose own folder may be read-only and is replaced by
+  // the next version.
+  UserData,
+};
+
 class PH_API PhDatabaseResource : public PhDeviceResource {
 public:
   struct Impl;
@@ -41,6 +51,10 @@ public:
   // A file database's file (SQLite, DuckDB), as a project path.
   std::string getFile() const;
   void setFile(const std::string &file);
+  PhDatabaseLocation getLocation() const;
+  void setLocation(PhDatabaseLocation location);
+  // The file a file database opens: `file`, or its copy under the user data.
+  std::string getOpenedFile() const;
   std::string getHost() const;
   void setHost(const std::string &host);
   // 0: the driver's.

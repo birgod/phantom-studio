@@ -1,10 +1,12 @@
 #include "resource/database/PhDatabaseResource.hpp"
 
+#include "PhEngine.hpp"
 #include "db/PhDatabaseSettings.hpp"
 #include "db/PhSqlBind.hpp"
 #include "db/PhSqlJson.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
+#include "PhProject.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -50,12 +52,65 @@ std::future<Outcome> ready(Outcome outcome) {
   return promise.get_future();
 }
 
+// Where the user data keeps `file` (a project path): under the project's
+// name, at the path it has in the project, so two projects or two files do not
+// share a copy.
+std::filesystem::path userCopyOf(const std::string &file) {
+  std::string project = "Project";
+  if (const auto *opened = PhEngine::getInstance().getProject())
+    project = opened->getName();
+  for (char &c : project)
+    if (std::string_view("<>:\"/\\|?*").find(c) != std::string_view::npos ||
+        static_cast<unsigned char>(c) < 32)
+      c = '_';
+
+  const std::string shortened = PhFilePath::shorten(file);
+  std::filesystem::path inProject;
+  if (shortened.starts_with(PhFilePath::AssetsPrefix))
+    inProject =
+        std::filesystem::path("assets") /
+        PhFilePath::fromUtf8(shortened.substr(PhFilePath::AssetsPrefix.size()));
+  else if (shortened.starts_with(PhFilePath::ProjectPrefix))
+    inProject = PhFilePath::fromUtf8(
+        shortened.substr(PhFilePath::ProjectPrefix.size()));
+  else
+    inProject = PhFilePath::resolve(file).filename();
+  return PhFilePath::userRoot() / "databases" / PhFilePath::fromUtf8(project) /
+         inProject.lexically_normal().relative_path();
+}
+
+// The project's file is the start of the copy; with none, the database
+// starts empty.
+bool makeUserCopy(const std::filesystem::path &original,
+                  const std::filesystem::path &copy, std::string &why) {
+  std::error_code error;
+  if (std::filesystem::exists(copy, error) ||
+      !std::filesystem::exists(original, error))
+    return true;
+  std::filesystem::create_directories(copy.parent_path(), error);
+  // Beside it first, so a copy cut short is never taken for the database.
+  auto partial = copy;
+  partial += ".partial";
+  if (std::filesystem::copy_file(
+          original, partial, std::filesystem::copy_options::overwrite_existing,
+          error)) {
+    std::filesystem::rename(partial, copy, error);
+    if (!error)
+      return true;
+  }
+  why = std::format("Cannot copy {} to {}: {}", PhFilePath::toUtf8(original),
+                    PhFilePath::toUtf8(copy), error.message());
+  std::filesystem::remove(partial, error);
+  return false;
+}
+
 } // namespace
 
 struct PhDatabaseResource::Impl {
   mutable std::mutex settingsMutex; // the strings below
   std::string driver;
   std::string file;
+  PhDatabaseLocation location = PhDatabaseLocation::Project;
   std::string host = "localhost";
   int port = 0;
   std::string database;
@@ -69,6 +124,10 @@ struct PhDatabaseResource::Impl {
   std::condition_variable queueChanged;
   std::deque<std::shared_ptr<Job>> queue;
   bool accepting = false; // in use: a job asked for now is run
+  // Why the last connection was refused, until one is made or the settings
+  // change: what is asked meanwhile is answered with it rather than held
+  // until the next try.
+  std::string refused;
 
   // The statement under way, for stopping it from another thread.
   std::mutex liveMutex;
@@ -87,6 +146,10 @@ struct PhDatabaseResource::Impl {
             "The database is not in use: nothing that uses it is running."));
         return job;
       }
+      if (!refused.empty()) {
+        job->promise.set_value(failure(refused));
+        return job;
+      }
       queue.push_back(job);
     }
     queueChanged.notify_one();
@@ -100,14 +163,21 @@ struct PhDatabaseResource::Impl {
       live->cancel();
   }
 
+  void setRefused(std::string why) {
+    std::lock_guard lock(queueMutex);
+    refused = std::move(why);
+  }
+
   // Everything waiting is answered with `why`: nothing will run it now. Still
   // accepting unless `stop`.
   void answerWaiting(const std::string &why, bool stop) {
     std::deque<std::shared_ptr<Job>> left;
     {
       std::lock_guard lock(queueMutex);
-      if (stop)
+      if (stop) {
         accepting = false;
+        refused.clear();
+      }
       left.swap(queue);
     }
     for (auto &job : left)
@@ -256,9 +326,14 @@ PhDatabaseResource::~PhDatabaseResource() {
 std::unique_ptr<PhDeviceResource::Driver>
 PhDatabaseResource::openDriver(std::string &why) {
   auto driver = connect(why);
+  if (driver) {
+    _impl->setRefused({});
+    return driver;
+  }
   // What waits is told why now rather than when its time runs out.
-  if (!driver)
-    _impl->answerWaiting(why.empty() ? getStatus().message : why, false);
+  const std::string reason = why.empty() ? getStatus().message : why;
+  _impl->setRefused(reason);
+  _impl->answerWaiting(reason, false);
   return driver;
 }
 
@@ -267,11 +342,13 @@ PhDatabaseResource::connect(std::string &why) {
   PhSqlConnectInfo info;
   std::string driverName;
   std::string file;
+  PhDatabaseLocation location;
   std::string credential;
   {
     std::lock_guard lock(_impl->settingsMutex);
     driverName = _impl->driver;
     file = _impl->file;
+    location = _impl->location;
     credential = _impl->credential;
     info.host = _impl->host;
     info.port = _impl->port;
@@ -295,7 +372,16 @@ PhDatabaseResource::connect(std::string &why) {
       status().info("Choose its file.");
       return nullptr;
     }
-    const auto path = PhFilePath::resolve(file);
+    auto path = PhFilePath::resolve(file);
+    if (location == PhDatabaseLocation::UserData) {
+      const auto copy = userCopyOf(file);
+      std::error_code missing;
+      if (std::filesystem::exists(copy, missing) || !info.readOnly) {
+        if (!makeUserCopy(path, copy, why))
+          return nullptr;
+        path = copy;
+      }
+    }
     if (!info.readOnly) {
       std::error_code ignored;
       std::filesystem::create_directories(path.parent_path(), ignored);
@@ -341,6 +427,7 @@ void PhDatabaseResource::onEnable() {
   {
     std::lock_guard lock(_impl->queueMutex);
     _impl->accepting = true;
+    _impl->refused.clear();
   }
   PhDeviceResource::onEnable();
 }
@@ -487,6 +574,7 @@ std::string PhDatabaseResource::getDriverListStr() const {
         return;                                                                \
       _impl->field = value;                                                    \
     }                                                                          \
+    _impl->setRefused({});                                                     \
     restartDriver();                                                           \
     notifyPropertyChanged(name);                                               \
   }
@@ -503,6 +591,7 @@ std::string PhDatabaseResource::getDriverListStr() const {
         return;                                                                \
       _impl->field = value;                                                    \
     }                                                                          \
+    _impl->setRefused({});                                                     \
     restartDriver();                                                           \
     notifyPropertyChanged(name);                                               \
   }
@@ -513,6 +602,8 @@ PH_DATABASE_TEXT(getHost, setHost, host, "host")
 PH_DATABASE_TEXT(getDatabase, setDatabase, database, "database")
 PH_DATABASE_TEXT(getUser, setUser, user, "user")
 PH_DATABASE_TEXT(getCredential, setCredential, credential, "credential")
+PH_DATABASE_SETTING(PhDatabaseLocation, getLocation, setLocation, location,
+                    "location")
 PH_DATABASE_SETTING(int, getPort, setPort, port, "port")
 PH_DATABASE_SETTING(bool, getReadOnly, setReadOnly, readOnly, "readOnly")
 
@@ -528,8 +619,24 @@ void PhDatabaseResource::setOptions(
       return;
     _impl->options = options;
   }
+  _impl->setRefused({});
   restartDriver();
   notifyPropertyChanged("options");
+}
+
+std::string PhDatabaseResource::getOpenedFile() const {
+  std::string file;
+  PhDatabaseLocation location;
+  {
+    std::lock_guard lock(_impl->settingsMutex);
+    file = _impl->file;
+    location = _impl->location;
+  }
+  if (file.empty())
+    return {};
+  return PhFilePath::toUtf8(location == PhDatabaseLocation::UserData
+                                ? userCopyOf(file)
+                                : PhFilePath::resolve(file));
 }
 
 double PhDatabaseResource::getTimeout() const { return _impl->timeout; }
@@ -542,6 +649,11 @@ void PhDatabaseResource::setTimeout(double seconds) {
 }
 
 PH_REGISTRATION {
+  PhEnum<PhDatabaseLocation>("DatabaseLocation")
+      .module("Resource")
+      .value("Project", PhDatabaseLocation::Project)
+      .value("UserData", PhDatabaseLocation::UserData);
+
   PhType<PhDatabaseResource>("DatabaseResource")
       .module("Resource")
       .constructor<>()
@@ -571,6 +683,18 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "A file database's file (SQLite), made when it is not there. "
             "Unused by a server.")
+      .property("location", &PhDatabaseResource::getLocation,
+                &PhDatabaseResource::setLocation)
+      .meta(PhMeta::Description,
+            "Where the file is written. Project: the file itself. UserData: "
+            "this machine's copy, made from the project's file on first use "
+            "-- what a shipped app writes, as its own folder may be "
+            "read-only and the next version replaces it.")
+      .method("getOpenedFile", &PhDatabaseResource::getOpenedFile)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "The file a file database opens: its file, or the copy in the "
+            "user data.")
       .property(
           "host", [](const PhDatabaseResource &r) { return r.getHost(); },
           [](PhDatabaseResource &r, const std::string &v) { r.setHost(v); })

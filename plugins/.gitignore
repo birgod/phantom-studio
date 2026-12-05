@@ -66,6 +66,8 @@
 !PhantomLightGBM/**
 !PhantomLlama/
 !PhantomLlama/**
+!PhantomMariaDB/
+!PhantomMariaDB/**
 !PhantomMujoco/
 !PhantomMujoco/**
 !PhantomNDI/
@@ -94,6 +96,8 @@
 !PhantomPCL/**
 !PhantomPinocchio/
 !PhantomPinocchio/**
+!PhantomPostgreSQL/
+!PhantomPostgreSQL/**
 !PhantomPython/
 !PhantomPython/**
 !PhantomRaspberryPi/
