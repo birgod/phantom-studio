@@ -23,9 +23,11 @@ other fields.
 
 ## Status
 
+- **Design**: the overall design is in place, with room for improvement.
 - **API**: not yet refined. Feedback from many users is needed.
 - **Compatibility**: not guaranteed between versions until 1.0.
 - **Documentation**: there is no API documentation yet.
+- **Tasks**: some tasks can be done through the editor and scripts.
 
 | Task | Status |
 |---|---|
