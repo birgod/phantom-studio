@@ -4,8 +4,14 @@
 #include "network/PhIpAddress.hpp"
 #include "network/PhTcpListener.hpp"
 #include "network/PhTcpSocket.hpp"
+#include "network/PhTlsStream.hpp"
+#include "PhTestCertificates.hpp"
 
+#include <chrono>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <future>
 #include <string>
 #include <thread>
 
@@ -115,4 +121,83 @@ TEST(PhWebSocket, ExtendedLengthMessage) {
 TEST(PhWebSocket, RejectsBadScheme) {
   PhWebSocket client;
   EXPECT_FALSE(client.connect("http://127.0.0.1:9/"));
+}
+
+namespace {
+
+// A TLS server that takes one connection and hands back the first line said
+// in it: whether the client got as far as speaking over TLS.
+class TlsLineServer {
+public:
+  explicit TlsLineServer(const std::filesystem::path &dir) {
+    std::filesystem::create_directories(dir);
+    _cert = write(dir / "cert.pem", kCertificate);
+    _key = write(dir / "key.pem", kPrivateKey);
+    _listener.listen(PhEndpoint(PhIpAddress::loopback(), 0));
+    _thread = std::jthread([this, done = std::move(_promise)]() mutable {
+      PhTlsStream stream;
+      stream.adopt(_listener.accept());
+      std::string line;
+      if (stream.startServerTls(_cert, _key, std::chrono::seconds(5)))
+        stream.readLine(line, std::chrono::seconds(5));
+      done.set_value(line);
+    });
+  }
+
+  uint16_t port() const { return _listener.localEndpoint().port(); }
+  std::string firstLine() { return _line.get(); }
+  const std::string &cert() const { return _cert; }
+
+private:
+  static std::string write(const std::filesystem::path &path,
+                           const char *contents) {
+    std::ofstream(path, std::ios::binary) << contents;
+    return path.string();
+  }
+
+  PhTcpListener _listener;
+  std::string _cert;
+  std::string _key;
+  std::promise<std::string> _promise;
+  std::future<std::string> _line = _promise.get_future();
+  std::jthread _thread;
+};
+
+std::filesystem::path scratch(const char *name) {
+  return std::filesystem::temp_directory_path() /
+         (std::string(name) + "-" +
+          std::to_string(
+              std::chrono::steady_clock::now().time_since_epoch().count()));
+}
+
+} // namespace
+
+// wss:// verifies the server like HTTPS does: a certificate this machine does
+// not trust is refused before anything is said.
+TEST(PhWebSocket, SecureConnectionsAreVerified) {
+  const auto dir = scratch("ph-wss-refused");
+  {
+    TlsLineServer server(dir);
+    PhWebSocket ws;
+    EXPECT_FALSE(
+        ws.connect("wss://127.0.0.1:" + std::to_string(server.port()) + "/"));
+    EXPECT_NE(ws.error().find("not trusted"), std::string::npos) << ws.error();
+    EXPECT_EQ(server.firstLine(), "");
+  }
+  std::filesystem::remove_all(dir);
+}
+
+TEST(PhWebSocket, SecureConnectionsTrustTheAuthorityGiven) {
+  const auto dir = scratch("ph-wss-trusted");
+  {
+    TlsLineServer server(dir);
+    PhWebSocket ws;
+    ws.setCaCertPath(server.cert());
+    std::thread client([&] {
+      ws.connect("wss://127.0.0.1:" + std::to_string(server.port()) + "/chat");
+    });
+    EXPECT_EQ(server.firstLine(), "GET /chat HTTP/1.1");
+    client.join();
+  }
+  std::filesystem::remove_all(dir);
 }

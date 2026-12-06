@@ -1,0 +1,62 @@
+#pragma once
+
+// Certificates for TLS on the loopback, valid until 2126. For tests only:
+// the keys are public.
+
+// Self-signed for 127.0.0.1 and localhost (cpp-httplib matches the host
+// against subjectAltName only).
+constexpr const char *kCertificate = R"(-----BEGIN CERTIFICATE-----
+MIIBojCCAUegAwIBAgIUfEskpGm2I26/hra6xw090pxL2kAwCgYIKoZIzj0EAwIw
+FzEVMBMGA1UEAwwMUGhhbnRvbSB0ZXN0MCAXDTI2MTAzMTEwNTQ1OFoYDzIxMjYx
+MDA3MTA1NDU4WjAXMRUwEwYDVQQDDAxQaGFudG9tIHRlc3QwWTATBgcqhkjOPQIB
+BggqhkjOPQMBBwNCAAS/uONyPzjNOJYmB5cimvC0zA60P3fgrr+0qb7JNrB1aCCc
+qzLBI+8U1v2dDgDMiZzWTX5PM0Q8xe04YdCgcTkno28wbTAdBgNVHQ4EFgQUMoUY
+TBCw2ZBq/i1mHp/QGBQRJz8wHwYDVR0jBBgwFoAUMoUYTBCw2ZBq/i1mHp/QGBQR
+Jz8wGgYDVR0RBBMwEYcEfwAAAYIJbG9jYWxob3N0MA8GA1UdEwEB/wQFMAMBAf8w
+CgYIKoZIzj0EAwIDSQAwRgIhAKSYhiQ13pyOIGX9qp6F5OJeW3MLYHTaF+Qkv6Vr
+RNoSAiEAtXntKv+/lHS2wKiLE/BxFGCbiswnq/M+eCZyd26iI+4=
+-----END CERTIFICATE-----
+)";
+
+constexpr const char *kPrivateKey = R"(-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgjztMjDG0ZGY0cssm
+KBEqWOg9fwVWIlR0/1+h9TTLTj2hRANCAAS/uONyPzjNOJYmB5cimvC0zA60P3fg
+rr+0qb7JNrB1aCCcqzLBI+8U1v2dDgDMiZzWTX5PM0Q8xe04YdCgcTkn
+-----END PRIVATE KEY-----
+)";
+
+// Another self-signed certificate, for the same names: a CA the server's
+// certificate does not chain to.
+constexpr const char *kOtherCertificate = R"(-----BEGIN CERTIFICATE-----
+MIIBmjCCAT+gAwIBAgIUZkq4O7oa+uZqP+Ae8eoU1SsEspswCgYIKoZIzj0EAwIw
+EzERMA8GA1UEAwwIU3RyYW5nZXIwIBcNMjYxMDMxMTA1NTQyWhgPMjEyNjEwMDcx
+MDU1NDJaMBMxETAPBgNVBAMMCFN0cmFuZ2VyMFkwEwYHKoZIzj0CAQYIKoZIzj0D
+AQcDQgAE3iyQsi+UIJ+5CSZvIyaSa0cL2jXAeYa/46lR1txSSrxBq1PR6mnJD9yQ
+6ok1Zrv7Ese+ZHOsDQGPUI+FfW0YqKNvMG0wHQYDVR0OBBYEFK4bnOVkf3P04+2K
+ip8Zy/NZ4IIwMB8GA1UdIwQYMBaAFK4bnOVkf3P04+2Kip8Zy/NZ4IIwMBoGA1Ud
+EQQTMBGHBH8AAAGCCWxvY2FsaG9zdDAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49
+BAMCA0kAMEYCIQC5pgs07egEpNrKu3w3VHzZrGZ4YkiOVPi8osUu6GafMgIhAIex
+wBPCWzQvH8PDu8c+qv42tQlUVltYfs9H+Aq6KDJz
+-----END CERTIFICATE-----
+)";
+
+// Self-signed for elsewhere.test only: trusted, but not for the loopback's
+// names.
+constexpr const char *kElsewhereCertificate = R"(-----BEGIN CERTIFICATE-----
+MIIBeTCCAR+gAwIBAgIUZQs7V2LBAVnrk1TClYzv3qTOMvAwCgYIKoZIzj0EAwIw
+FDESMBAGA1UEAwwJRWxzZXdoZXJlMCAXDTI2MTIwNjE0MjkxM1oYDzIxMjYxMTEy
+MTQyOTEzWjAUMRIwEAYDVQQDDAlFbHNld2hlcmUwWTATBgcqhkjOPQIBBggqhkjO
+PQMBBwNCAAQxUfTnlBO0suUAWf98E5X1l/Pgq8aLS6QufaXlVh8HZFANdIjpfVRU
+8Yicb/Wbcx+gt/7DZfEYyGqRTadUUFSlo00wSzAdBgNVHQ4EFgQUXhr6LzhnAYUn
+Y047u/YjibnY1oQwDwYDVR0TAQH/BAUwAwEB/zAZBgNVHREEEjAQgg5lbHNld2hl
+cmUudGVzdDAKBggqhkjOPQQDAgNIADBFAiEA6pQ+jYlmiSmAOls4spOCLLD1Ek63
+DvCRyxvDE7cE+3ACIEL7WzLI6kI4J8N0BnljVNyNQVEjZCLj/aiE++y6CYLU
+-----END CERTIFICATE-----
+)";
+
+constexpr const char *kElsewherePrivateKey = R"(-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgr8C+1a87XG4/Q+Es
+Zb/7zDG98lL9I3uY3HxvdNvKEUShRANCAAQxUfTnlBO0suUAWf98E5X1l/Pgq8aL
+S6QufaXlVh8HZFANdIjpfVRU8Yicb/Wbcx+gt/7DZfEYyGqRTadUUFSl
+-----END PRIVATE KEY-----
+)";

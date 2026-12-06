@@ -47,6 +47,35 @@ bool PhTcpSocket::connect(const PhEndpoint &endpoint) {
   return true;
 }
 
+bool PhTcpSocket::startConnect(const PhEndpoint &endpoint) {
+  if (!endpoint.isValid() ||
+      (!isOpen() && !createFor(endpoint.address().family())))
+    return false;
+  setBlocking(false);
+  return connect(endpoint);
+}
+
+bool PhTcpSocket::finishConnect() {
+  int error = 0;
+  socklen_t length = sizeof(error);
+  if (getsockopt(phnet::toNative(_handle), SOL_SOCKET, SO_ERROR,
+                 reinterpret_cast<char *>(&error), &length) != 0) {
+    setLastErrorFromSystem();
+    return false;
+  }
+  if (error != 0) {
+#ifdef PH_PLATFORM_WINDOWS
+    WSASetLastError(error);
+#else
+    errno = error;
+#endif
+    setLastErrorFromSystem();
+    return false;
+  }
+  _lastError = Error::None;
+  return true;
+}
+
 long PhTcpSocket::send(const void *data, size_t size) {
   if (!isOpen()) {
     return -1;

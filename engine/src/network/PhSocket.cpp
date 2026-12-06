@@ -120,6 +120,36 @@ void PhSocket::shutdown() {
 #endif
 }
 
+namespace {
+
+bool waitFor(intptr_t handle, short events, std::chrono::milliseconds timeout) {
+  if (handle == PhSocket::InvalidHandle)
+    return false;
+  pollfd fd{};
+  fd.fd = phnet::toNative(handle);
+  fd.events = events;
+  const int ms = timeout.count() < 0 ? -1 : static_cast<int>(timeout.count());
+#ifdef PH_PLATFORM_WINDOWS
+  return ::WSAPoll(&fd, 1, ms) > 0;
+#else
+  int n;
+  do {
+    n = ::poll(&fd, 1, ms);
+  } while (n < 0 && errno == EINTR);
+  return n > 0;
+#endif
+}
+
+} // namespace
+
+bool PhSocket::waitReadable(std::chrono::milliseconds timeout) {
+  return waitFor(_handle, POLLIN, timeout);
+}
+
+bool PhSocket::waitWritable(std::chrono::milliseconds timeout) {
+  return waitFor(_handle, POLLOUT, timeout);
+}
+
 bool PhSocket::setNoDelay(bool enable) {
   if (_handle == InvalidHandle) {
     return false;

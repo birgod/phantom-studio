@@ -2,6 +2,7 @@
 
 #include "reflection/PhApi.hpp"
 
+#include <chrono>
 #include <cstdint>
 
 // Base class for the socket family. Owns a native socket handle (stored as an
@@ -38,6 +39,11 @@ public:
   bool setBlocking(bool blocking);
   bool setReuseAddress(bool enable);
   bool setNoDelay(bool enable); // TCP_NODELAY
+
+  // Whether it can be read (data, or the peer closed) / written within
+  // `timeout`, without reading or writing. A negative timeout waits for good.
+  bool waitReadable(std::chrono::milliseconds timeout);
+  bool waitWritable(std::chrono::milliseconds timeout);
 
   // Disable further send/receive. Unblocks another thread blocked in recv()/
   // accept() on this socket (used to interrupt blocking I/O on shutdown).

@@ -12,9 +12,8 @@
 
 class PhTcpSocket;
 
-// A WebSocket (RFC 6455) endpoint built on PhTcpSocket. Supports ws:// and
-// wss:// (TLS via OpenSSL). Framing/handshake are implemented here so the whole
-// stack stays unified on the engine's own socket layer.
+// A WebSocket (RFC 6455) endpoint on PhTlsStream: ws://, and wss:// verified
+// against this machine's certificate authorities unless told otherwise.
 class PH_API PhWebSocket {
 public:
   using Headers = std::vector<std::pair<std::string, std::string>>;
@@ -32,7 +31,9 @@ public:
   PhWebSocket(PhWebSocket &&) noexcept;
   PhWebSocket &operator=(PhWebSocket &&) noexcept;
 
-  // TLS options for wss:// (apply before connect()).
+  // TLS options for wss:// (apply before connect()): whether to check the
+  // server's certificate, and a PEM file of authorities to trust in place of
+  // the system's.
   void setVerifyPeer(bool enable);
   void setCaCertPath(const std::string &path);
 
@@ -57,6 +58,9 @@ public:
 
   // Interrupt a blocking receive() from another thread (does not free state).
   void shutdown();
+
+  // Why connect() or the last receive failed.
+  std::string error() const;
 
   // Underlying socket handle, for PhSocketPoller integration.
   PhSocket::Handle handle() const;

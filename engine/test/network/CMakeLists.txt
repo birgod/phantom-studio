@@ -213,3 +213,27 @@ set_target_properties(PhWebhookSenderTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhWebhookSenderTest)
+
+add_executable(PhTlsStreamTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTlsStreamTest.cpp)
+
+target_link_libraries(PhTlsStreamTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhTlsStreamTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhTlsStreamTest)
+
+add_executable(PhMimeMessageTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMimeMessageTest.cpp)
+
+target_link_libraries(PhMimeMessageTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhMimeMessageTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhMimeMessageTest)

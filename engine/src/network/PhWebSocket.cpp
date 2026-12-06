@@ -2,21 +2,19 @@
 
 #include "core/PhBase64.hpp"
 #include "core/PhString.hpp"
-#include "network/PhEndpoint.hpp"
-#include "network/PhIpAddress.hpp"
 #include "network/PhTcpSocket.hpp"
 #include "network/PhTls.hpp"
+#include "network/PhTlsStream.hpp"
 
 #include <cstring>
 #include <mutex>
 
-#include <mbedtls/ssl.h>
-#include <mbedtls/x509_crt.h>
 #include <psa/crypto.h>
 
 namespace {
 
 constexpr const char *kWsGuid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+constexpr std::chrono::seconds kHandshakeTimeout{30};
 
 enum Opcode : uint8_t {
   OpContinuation = 0x0,
@@ -109,22 +107,13 @@ std::string extractHeader(const std::string &raw, std::string_view headerName) {
 } // namespace
 
 struct PhWebSocket::Impl {
-  std::unique_ptr<PhTcpSocket> socket;
-
-  // TLS (mbedTLS) state, used only for wss://.
-  bool tls = false;
-  mbedtls_ssl_context ssl;
-  mbedtls_ssl_config conf;
-  mbedtls_x509_crt cacert;
-
+  PhTlsStream stream;
   std::mutex writeMutex; // serialize all outbound frames
 
   bool isClient = true;
   bool connected = false;
   bool verifyPeer = true;
   std::string caCertPath;
-
-  ~Impl() { teardown(); }
 
   // The handshake key and the per-frame masking key, from PSA's generator
   // (which TLS draws from too).
@@ -133,157 +122,30 @@ struct PhWebSocket::Impl {
   }
 
   void teardown() {
-    if (tls) {
-      mbedtls_ssl_close_notify(&ssl);
-      mbedtls_ssl_free(&ssl);
-      mbedtls_ssl_config_free(&conf);
-      mbedtls_x509_crt_free(&cacert);
-      tls = false;
-    }
-    socket.reset();
+    stream.close();
     connected = false;
   }
 
-  static int bioSend(void *ctx, const unsigned char *buf, size_t len) {
-    auto *s = static_cast<PhTcpSocket *>(ctx);
-    const long n = s->send(buf, len);
-    if (n >= 0) {
-      return static_cast<int>(n);
-    }
-    return s->lastError() == PhSocket::Error::WouldBlock
-               ? MBEDTLS_ERR_SSL_WANT_WRITE
-               : -1;
-  }
-
-  static int bioRecv(void *ctx, unsigned char *buf, size_t len) {
-    auto *s = static_cast<PhTcpSocket *>(ctx);
-    const long n = s->receive(buf, len);
-    if (n > 0) {
-      return static_cast<int>(n);
-    }
-    if (n == 0) {
-      return -1; // peer closed
-    }
-    return s->lastError() == PhSocket::Error::WouldBlock
-               ? MBEDTLS_ERR_SSL_WANT_READ
-               : -1;
-  }
-
-  bool startTls(const std::string &host) {
-    mbedtls_ssl_init(&ssl);
-    mbedtls_ssl_config_init(&conf);
-    mbedtls_x509_crt_init(&cacert);
-    tls = true;
-
-    if (mbedtls_ssl_config_defaults(&conf, MBEDTLS_SSL_IS_CLIENT,
-                                    MBEDTLS_SSL_TRANSPORT_STREAM,
-                                    MBEDTLS_SSL_PRESET_DEFAULT) != 0) {
-      return false;
-    }
-    if (verifyPeer && !caCertPath.empty()) {
-      if (mbedtls_x509_crt_parse_file(&cacert, caCertPath.c_str()) != 0) {
-        return false;
-      }
-      mbedtls_ssl_conf_ca_chain(&conf, &cacert, nullptr);
-      mbedtls_ssl_conf_authmode(&conf, MBEDTLS_SSL_VERIFY_REQUIRED);
-    } else {
-      mbedtls_ssl_conf_authmode(&conf, MBEDTLS_SSL_VERIFY_NONE);
-    }
-    if (mbedtls_ssl_setup(&ssl, &conf) != 0) {
-      return false;
-    }
-    mbedtls_ssl_set_hostname(&ssl, host.c_str());
-    mbedtls_ssl_set_bio(&ssl, socket.get(), bioSend, bioRecv, nullptr);
-
-    int ret;
-    while ((ret = mbedtls_ssl_handshake(&ssl)) != 0) {
-      if (ret != MBEDTLS_ERR_SSL_WANT_READ &&
-          ret != MBEDTLS_ERR_SSL_WANT_WRITE) {
-        return false;
-      }
-    }
-    // Only a verification asked for (a CA to check against) has a result to
-    // hold to. Without one the result still records that nothing was
-    // verified, which Mbed TLS 4 reports as a failure.
-    if (verifyPeer && !caCertPath.empty() &&
-        mbedtls_ssl_get_verify_result(&ssl) != 0) {
-      return false;
-    }
-    return true;
-  }
-
-  // TLS 1.3 carries messages besides data after the handshake (a session
-  // ticket may come at any time), and Mbed TLS answers a read or write that
-  // handled one with WANT_READ / WANT_WRITE or RECEIVED_NEW_SESSION_TICKET,
-  // even on a blocking socket. None of them is data or the end of it: go on.
-  // The socket blocks, so a retry waits for the next record rather than spins.
-  static bool again(int r) {
-    return r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE ||
-           r == MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET;
-  }
-
-  long readRaw(void *buf, size_t n) {
-    if (tls) {
-      int r;
-      do {
-        r = mbedtls_ssl_read(&ssl, static_cast<unsigned char *>(buf), n);
-      } while (again(r));
-      return r > 0 ? r : -1;
-    }
-    return socket ? socket->receive(buf, n) : -1;
-  }
-
-  long writeRaw(const void *buf, size_t n) {
-    if (tls) {
-      int r;
-      do {
-        r = mbedtls_ssl_write(&ssl, static_cast<const unsigned char *>(buf), n);
-      } while (again(r));
-      return r > 0 ? r : -1;
-    }
-    return socket ? socket->send(buf, n) : -1;
-  }
-
   bool readExact(void *buf, size_t n) {
-    auto *p = static_cast<uint8_t *>(buf);
-    size_t got = 0;
-    while (got < n) {
-      const long r = readRaw(p + got, n - got);
-      if (r <= 0) {
-        return false;
-      }
-      got += static_cast<size_t>(r);
-    }
-    return true;
+    return stream.readExact(buf, n, PhTlsStream::kForever);
   }
 
   bool writeAll(const void *buf, size_t n) {
-    const auto *p = static_cast<const uint8_t *>(buf);
-    size_t sent = 0;
-    while (sent < n) {
-      const long r = writeRaw(p + sent, n - sent);
-      if (r <= 0) {
-        return false;
-      }
-      sent += static_cast<size_t>(r);
-    }
-    return true;
+    return stream.write(std::string_view(static_cast<const char *>(buf), n));
   }
 
+  // The head of an HTTP request or response, each line ending in CRLF.
   std::string readHandshake() {
-    std::string buf;
-    char c = 0;
-    while (buf.size() < 16384) {
-      if (readRaw(&c, 1) <= 0) {
-        return {};
-      }
-      buf.push_back(c);
-      if (buf.size() >= 4 &&
-          std::memcmp(buf.data() + buf.size() - 4, "\r\n\r\n", 4) == 0) {
+    std::string head;
+    std::string line;
+    while (stream.readLine(line, kHandshakeTimeout, 8192)) {
+      if (line.empty())
+        return head;
+      head += line + "\r\n";
+      if (head.size() > 16384)
         break;
-      }
     }
-    return buf;
+    return {};
   }
 
   bool clientHandshake(const WsUrl &u, const PhWebSocket::Headers &headers) {
@@ -450,25 +312,12 @@ bool PhWebSocket::connect(const std::string &url, const Headers &headers) {
     return false;
   }
 
-  PhEndpoint endpoint;
-  if (auto literal = PhIpAddress::fromString(u.host)) {
-    endpoint = PhEndpoint(*literal, u.port);
-  } else {
-    auto resolved = PhIpAddress::resolve(u.host);
-    if (resolved.empty()) {
-      return false;
-    }
-    endpoint = PhEndpoint(resolved.front(), u.port);
-  }
-
-  _impl->socket = std::make_unique<PhTcpSocket>();
-  if (!_impl->socket->connect(endpoint)) {
+  if (!_impl->stream.connect(u.host, u.port, kHandshakeTimeout))
     return false;
-  }
   _impl->isClient = true;
-  if (u.tls && !_impl->startTls(u.host)) {
+  if (u.tls && !_impl->stream.startClientTls(
+                   {_impl->verifyPeer, _impl->caCertPath}, kHandshakeTimeout))
     return false;
-  }
   if (!_impl->clientHandshake(u, headers)) {
     return false;
   }
@@ -480,7 +329,7 @@ bool PhWebSocket::accept(std::unique_ptr<PhTcpSocket> socket) {
   if (!phTlsInitialize()) {
     return false;
   }
-  _impl->socket = std::move(socket);
+  _impl->stream.adopt(std::move(socket));
   _impl->isClient = false;
   if (!_impl->serverHandshake()) {
     return false;
@@ -560,12 +409,14 @@ void PhWebSocket::close(uint16_t code, const std::string &reason) {
 }
 
 void PhWebSocket::shutdown() {
-  if (_impl && _impl->socket) {
-    _impl->socket->shutdown();
-  }
+  if (_impl)
+    _impl->stream.shutdown();
+}
+
+std::string PhWebSocket::error() const {
+  return _impl ? _impl->stream.error() : std::string();
 }
 
 PhSocket::Handle PhWebSocket::handle() const {
-  return _impl && _impl->socket ? _impl->socket->handle()
-                                : PhSocket::InvalidHandle;
+  return _impl ? _impl->stream.handle() : PhSocket::InvalidHandle;
 }

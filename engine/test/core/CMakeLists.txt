@@ -247,3 +247,12 @@ set_target_properties(PhTsdfVolumeTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhTsdfVolumeTest)
+
+add_executable(PhCharsetTest ${CMAKE_CURRENT_SOURCE_DIR}/PhCharsetTest.cpp)
+target_link_libraries(PhCharsetTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhCharsetTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhCharsetTest)

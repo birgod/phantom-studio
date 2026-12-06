@@ -267,9 +267,11 @@ if(APPLE)
     set_source_files_properties(
         ${CMAKE_CURRENT_SOURCE_DIR}/src/output/PhDisplayClock.cpp
         PROPERTIES COMPILE_OPTIONS "-xobjective-c++;-fobjc-arc")
+    # PhCharset: macOS's iconv is a library of its own (glibc's is in libc).
     target_link_libraries(PhEngine PRIVATE
         "-framework AppKit"
         "-framework QuartzCore"
+        iconv
     )
 endif()
 
