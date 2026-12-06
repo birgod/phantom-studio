@@ -1,10 +1,9 @@
 #include "PhAxisClient.hpp"
 
 #include <core/PhString.hpp>
+#include <serialization/PhArchive.hpp>
 
 #include <random>
-
-#include <nlohmann/json.hpp>
 
 namespace {
 
@@ -130,13 +129,10 @@ std::optional<PhAxisDeviceInfo> PhAxisClient::deviceInfo() {
            R"({"apiVersion":"1.0","method":"getAllProperties"})",
            "application/json");
   if (reply.status == 200) {
-    const auto json = nlohmann::json::parse(reply.body, nullptr, false);
-    if (!json.is_discarded() && json.contains("data") &&
-        json["data"].contains("propertyList")) {
-      const auto &p = json["data"]["propertyList"];
+    const PhArchive json = PhArchive::fromJson(reply.body);
+    if (const PhArchive &p = json["data"]["propertyList"]; p.isObject()) {
       const auto text = [&](const char *key) {
-        return p.contains(key) && p[key].is_string() ? p[key].get<std::string>()
-                                                     : std::string();
+        return p.value(key, std::string());
       };
       return PhAxisDeviceInfo{text("ProdFullName"), text("ProdNbr"),
                               text("Version"), text("SerialNumber")};

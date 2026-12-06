@@ -265,18 +265,18 @@ void PhDdsSubscribeNode::process() {
   findOutput("count")->setValue(PhVariant(static_cast<double>(came)));
   if (!sample)
     return; // the pins keep the last message
-  nlohmann::json json;
+  PhArchive json;
   std::string error;
   if (!PhDdsJson::toJson(sample, json, error)) {
     setStatus(error);
     return;
   }
-  findOutput("message")->setValue(PhVariant(json.dump()));
+  findOutput("message")->setValue(PhVariant(json.toJson()));
   findOutput("timestamp")
       ->setValue(PhVariant(static_cast<double>(PhFrameStamp::now()) * 1e-9));
   for (const auto &path : _fields)
     if (auto *pin = findOutput(path)) {
-      const nlohmann::json *field = PhDdsJson::find(json, path);
+      const PhArchive *field = PhDdsJson::find(json, path);
       pin->setValue(field ? PhDdsJson::toVariant(*field) : PhVariant());
     }
   trigger("received");
@@ -327,7 +327,7 @@ std::string PhDdsPublishNode::getMessageTemplate() const {
   DynamicType::_ref_type type;
   if (!domain || !domain->resolveType({getTopic(), _type, _idl}, type, error))
     return error;
-  return PhDdsJson::defaults(type).dump(2);
+  return PhDdsJson::defaults(type).toJson(2);
 }
 
 bool PhDdsPublishNode::open(PhDdsDomain &domain, std::string &error) {
@@ -350,14 +350,15 @@ void PhDdsPublishNode::process() {
   if (!ok)
     error = getStatus();
   // Nothing wired in is a message at its defaults.
-  nlohmann::json message;
+  PhArchive message;
   if (ok) {
     const PhVariant &input = findInput("message")->value();
     const std::string text =
         input.isValid() && !input.isNull() ? input.toString() : std::string();
     if (text.find_first_not_of(" \t\r\n") != std::string::npos) {
-      message = nlohmann::json::parse(text, nullptr, false);
-      if (message.is_discarded()) {
+      bool parsed = false;
+      message = PhArchive::fromJson(text, &parsed);
+      if (!parsed) {
         ok = false;
         error = "\"message\" is not JSON";
       }

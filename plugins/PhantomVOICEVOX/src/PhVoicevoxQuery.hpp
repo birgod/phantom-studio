@@ -1,11 +1,10 @@
 #pragma once
 
 #include <ai/PhSpeech.hpp>
+#include <serialization/PhArchive.hpp>
 
 #include <string>
 #include <vector>
-
-#include <nlohmann/json.hpp>
 
 // What VOICEVOX says in JSON, the same from the engine's HTTP API and from the
 // core library: so both voices read and write it here.
@@ -29,11 +28,10 @@ struct PhVoicevoxSpeech {
 // style that talks (talk, streaming_talk), "<speaker> (<style>)", its id the
 // style's number. Singing and humming styles are left out: they do not read
 // text.
-std::vector<PhAiVoice> phVoicevoxVoices(const nlohmann::json &speakers);
+std::vector<PhAiVoice> phVoicevoxVoices(const PhArchive &speakers);
 
 // Puts the controls on an AudioQuery. Speed, intonation, volume and the
 // silences are the query's own; pitch is in semitones, so it moves each voiced
 // mora's pitch (a natural log of F0) by that much -- the query's pitchScale
 // multiplies the log, which is no fixed interval.
-void phVoicevoxApply(nlohmann::json &audioQuery,
-                     const PhVoicevoxSpeech &speech);
+void phVoicevoxApply(PhArchive &audioQuery, const PhVoicevoxSpeech &speech);

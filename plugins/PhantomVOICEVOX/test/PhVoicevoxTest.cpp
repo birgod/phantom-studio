@@ -25,7 +25,7 @@
 
 #include <gtest/gtest.h>
 
-using Json = nlohmann::json;
+using Json = PhArchive;
 
 namespace {
 // A WAV file of interleaved samples, in a string.
@@ -36,7 +36,7 @@ std::string wavBytes(const float *samples, size_t frames, int channels,
   return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
 }
 
-const Json kSpeakers = Json::parse(R"([
+const Json kSpeakers = Json::fromJson(R"([
   {"name": "ずんだもん", "speaker_uuid": "388f",
    "styles": [{"name": "ノーマル", "id": 3, "type": "talk"},
               {"name": "あまあま", "id": 1, "type": "talk"},
@@ -48,7 +48,7 @@ const Json kSpeakers = Json::parse(R"([
 
 // An audio query as the engine makes one: two moras, one of them unvoiced.
 Json audioQuery() {
-  return Json::parse(R"({
+  return Json::fromJson(R"({
     "accent_phrases": [{
       "moras": [{"text": "コ", "pitch": 5.8},
                 {"text": "ン", "pitch": 0.0}],
@@ -74,7 +74,7 @@ public:
   FakeEngine() {
     server.get("/speakers",
                [](const PhHttpServer::Request &, PhHttpServer::Reply &reply) {
-                 reply.set(200, kSpeakers.dump(), "application/json");
+                 reply.set(200, kSpeakers.toJson(), "application/json");
                });
     server.post("/audio_query", [this](const PhHttpServer::Request &request,
                                        PhHttpServer::Reply &reply) {
@@ -86,12 +86,12 @@ public:
       }
       texts.push_back(request.param("text"));
       speakers.push_back(request.param("speaker"));
-      reply.set(200, audioQuery().dump(), "application/json");
+      reply.set(200, audioQuery().toJson(), "application/json");
     });
     server.post("/synthesis", [this](const PhHttpServer::Request &request,
                                      PhHttpServer::Reply &reply) {
       std::lock_guard lock(mutex);
-      synthesized.push_back(Json::parse(request.body, nullptr, false));
+      synthesized.push_back(Json::fromJson(request.body));
       // 0.1 s at 24 kHz, stereo: left 0.5, right 0.25.
       std::vector<float> samples(2 * 2400);
       for (size_t f = 0; f < 2400; ++f) {
@@ -157,18 +157,17 @@ TEST(PhVoicevoxQuery, PutsTheControlsOnTheQuery) {
   request.volume = 0.5f;
   request.prePhonemeLength = 0.3f;
   phVoicevoxApply(query, request);
-  EXPECT_FLOAT_EQ(query["speedScale"].get<float>(), 1.25f);
-  EXPECT_FLOAT_EQ(query["intonationScale"].get<float>(), 0.5f);
-  EXPECT_FLOAT_EQ(query["volumeScale"].get<float>(), 0.5f);
-  EXPECT_FLOAT_EQ(query["prePhonemeLength"].get<float>(), 0.3f);
-  EXPECT_FLOAT_EQ(query["postPhonemeLength"].get<float>(), 0.1f);
-  EXPECT_FLOAT_EQ(query["pitchScale"].get<float>(), 0.0f);
+  EXPECT_FLOAT_EQ(query["speedScale"].as<float>(), 1.25f);
+  EXPECT_FLOAT_EQ(query["intonationScale"].as<float>(), 0.5f);
+  EXPECT_FLOAT_EQ(query["volumeScale"].as<float>(), 0.5f);
+  EXPECT_FLOAT_EQ(query["prePhonemeLength"].as<float>(), 0.3f);
+  EXPECT_FLOAT_EQ(query["postPhonemeLength"].as<float>(), 0.1f);
+  EXPECT_FLOAT_EQ(query["pitchScale"].as<float>(), 0.0f);
   const auto &moras = query["accent_phrases"][0]["moras"];
-  EXPECT_NEAR(std::exp(moras[0]["pitch"].get<double>()), 2.0 * std::exp(5.8),
+  EXPECT_NEAR(std::exp(moras[0]["pitch"].asDouble()), 2.0 * std::exp(5.8),
               1e-6);
-  EXPECT_EQ(moras[1]["pitch"].get<double>(), 0.0);
-  EXPECT_EQ(query["accent_phrases"][0]["pause_mora"]["pitch"].get<double>(),
-            0.0);
+  EXPECT_EQ(moras[1]["pitch"].asDouble(), 0.0);
+  EXPECT_EQ(query["accent_phrases"][0]["pause_mora"]["pitch"].asDouble(), 0.0);
 }
 
 TEST_F(VoicevoxApi, ListsTheEnginesVoices) {
@@ -197,7 +196,7 @@ TEST_F(VoicevoxApi, SaysASentenceInTheNamedVoice) {
   EXPECT_EQ(engine.texts[0], request.text); // escaped on the way
   EXPECT_EQ(engine.speakers[0], "1");
   ASSERT_EQ(engine.synthesized.size(), 1u);
-  EXPECT_FLOAT_EQ(engine.synthesized[0]["speedScale"].get<float>(), 1.5f);
+  EXPECT_FLOAT_EQ(engine.synthesized[0]["speedScale"].as<float>(), 1.5f);
 }
 
 TEST_F(VoicevoxApi, NoVoiceNamedIsTheFirst) {
@@ -314,7 +313,7 @@ TEST_F(VoicevoxApi, AVoiceNodeSpeaksThroughTheEngine) {
               (std::vector<std::string>{"おはよう。", "またね。"}));
     EXPECT_EQ(engine.speakers, (std::vector<std::string>{"8", "8"}));
     ASSERT_FALSE(engine.synthesized.empty());
-    EXPECT_FLOAT_EQ(engine.synthesized[0]["volumeScale"].get<float>(), 0.5f);
+    EXPECT_FLOAT_EQ(engine.synthesized[0]["volumeScale"].as<float>(), 0.5f);
   }
   PhVoicevoxSpeakers::release();
   settings.finalize();

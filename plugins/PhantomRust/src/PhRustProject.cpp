@@ -9,8 +9,6 @@
 #include <format>
 #include <map>
 
-#include <nlohmann/json.hpp>
-
 namespace fs = std::filesystem;
 
 namespace {
@@ -334,8 +332,7 @@ bool PhRustProject::isUpToDate() const {
   return true;
 }
 
-PhScriptDiagnostic
-PhRustProject::diagnosticOf(const nlohmann::json &message) const {
+PhScriptDiagnostic PhRustProject::diagnosticOf(const PhArchive &message) const {
   PhScriptDiagnostic item;
   item.warning = message.value("level", "") == "warning";
   // The compiler's own rendering, with the source excerpt; written out from the
@@ -345,16 +342,14 @@ PhRustProject::diagnosticOf(const nlohmann::json &message) const {
     item.message.pop_back();
   if (item.message.empty()) {
     std::string code;
-    if (const auto found = message.find("code");
-        found != message.end() && found->is_object())
-      code = found->value("code", "");
+    code = message["code"].value("code", "");
     item.message = std::format("{}{}: {}", message.value("level", "error"),
                                code.empty() ? "" : "[" + code + "]",
                                message.value("message", ""));
   }
 
-  const nlohmann::json spans = message.value("spans", nlohmann::json::array());
-  auto primary = std::ranges::find_if(spans, [](const nlohmann::json &span) {
+  const auto &spans = message["spans"].elements();
+  auto primary = std::ranges::find_if(spans, [](const PhArchive &span) {
     return span.value("is_primary", false);
   });
   if (primary == spans.end())
@@ -455,8 +450,9 @@ PhRustProject::BuildResult PhRustProject::build() {
   while (process.readLine(line)) {
     if (line.empty())
       continue;
-    const nlohmann::json message = nlohmann::json::parse(line, nullptr, false);
-    if (message.is_discarded()) {
+    bool ok = false;
+    const PhArchive message = PhArchive::fromJson(line, &ok);
+    if (!ok) {
       // Progress ("Compiling phantom v0.1.0") is not worth repeating; anything
       // that announces itself as a problem is.
       if (line.find("error") != std::string::npos ||
@@ -468,13 +464,13 @@ PhRustProject::BuildResult PhRustProject::build() {
     }
     if (message.value("reason", "") != "compiler-message")
       continue;
-    const nlohmann::json &body = message["message"];
+    const PhArchive &body = message["message"];
     const auto rendered = body.value("rendered", "");
     if (!rendered.empty())
       diagnostics += rendered;
     // Summaries ("aborting due to 2 previous errors", "3 warnings emitted")
     // point at nothing and repeat what the itemised messages already say.
-    if (!body.value("spans", nlohmann::json::array()).empty())
+    if (!body["spans"].empty())
       result.diagnostics.push_back(diagnosticOf(body));
   }
 

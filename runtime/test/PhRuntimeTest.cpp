@@ -11,6 +11,7 @@
 #include <scene/PhLaunchSettings.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
+#include <serialization/PhArchive.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include <PhProject.hpp>
 
@@ -24,7 +25,6 @@
 #include <vector>
 
 #include <gtest/gtest.h>
-#include <nlohmann/json.hpp>
 #include <toml++/toml.hpp>
 
 // The runtime as a process: it plays what the project opens at launch until it
@@ -271,29 +271,28 @@ TEST_F(PhRuntimeTest, ItsEndpointLooksButDoesNotEdit) {
       << seen;
   ASSERT_NE(seen.find("MCP server: http"), std::string::npos) << seen;
 
-  using Json = nlohmann::json;
+  using Json = PhArchive;
   PhHttpClient client("http://127.0.0.1:" + std::to_string(port));
-  const auto rpc = [&](const Json &message) {
-    const auto reply = client.post("/mcp", message.dump(), "application/json");
+  const auto call = [&](int id, const std::string &tool, Json arguments) {
+    const Json message = Json::object(
+        {{"jsonrpc", "2.0"},
+         {"id", id},
+         {"method", "tools/call"},
+         {"params", Json::object({{"name", tool},
+                                  {"arguments", std::move(arguments)}})}});
+    const auto reply =
+        client.post("/mcp", message.toJson(), "application/json");
     EXPECT_EQ(reply.status, 200) << reply.body;
-    return reply.status == 200 ? Json::parse(reply.body) : Json();
+    return reply.status == 200 ? Json::fromJson(reply.body) : Json();
   };
-  const Json infos =
-      rpc({{"jsonrpc", "2.0"},
-           {"id", 1},
-           {"method", "tools/call"},
-           {"params",
-            {{"name", "object_call"},
-             {"arguments",
-              {{"subsystem", "SceneServer"}, {"method", "getSceneInfos"}}}}}});
-  EXPECT_NE(infos.dump().find("Show"), std::string::npos) << infos.dump();
-  const Json edit = rpc({{"jsonrpc", "2.0"},
-                         {"id", 2},
-                         {"method", "tools/call"},
-                         {"params",
-                          {{"name", "command_execute"},
-                           {"arguments", {{"type", "CreateNodeCommand"}}}}}});
-  EXPECT_NE(edit.dump().find("not allowed"), std::string::npos) << edit.dump();
+  const Json infos = call(1, "object_call",
+                          Json::object({{"subsystem", "SceneServer"},
+                                        {"method", "getSceneInfos"}}));
+  EXPECT_NE(infos.toJson().find("Show"), std::string::npos) << infos.toJson();
+  const Json edit =
+      call(2, "command_execute", Json::object({{"type", "CreateNodeCommand"}}));
+  EXPECT_NE(edit.toJson().find("not allowed"), std::string::npos)
+      << edit.toJson();
 
   EXPECT_TRUE(process.interrupt());
   EXPECT_EQ(exitCode(process), 0) << seen;

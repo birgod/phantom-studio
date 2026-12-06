@@ -1,12 +1,12 @@
 #include "PhRosValues.hpp"
 
-#include <cctype>
+#include <serialization/PhArchive.hpp>
 
-#include <nlohmann/json.hpp>
+#include <cctype>
 
 namespace {
 
-using Json = nlohmann::ordered_json;
+using Json = PhArchive;
 using Kind = PhRosValue::Kind;
 
 Json toJsonValue(const PhRosValue &value) {
@@ -26,7 +26,7 @@ Json toJsonValue(const PhRosValue &value) {
   case Kind::Array: {
     Json items = Json::array();
     for (const auto &item : value.items)
-      items.push_back(toJsonValue(item));
+      items.push(toJsonValue(item));
     return items;
   }
   case Kind::Object: {
@@ -41,25 +41,25 @@ Json toJsonValue(const PhRosValue &value) {
 
 PhRosValue fromJsonValue(const Json &json) {
   switch (json.type()) {
-  case Json::value_t::boolean:
-    return PhRosValue::ofBool(json.get<bool>());
-  case Json::value_t::number_integer:
-    return PhRosValue::ofInt(json.get<int64_t>());
-  case Json::value_t::number_unsigned:
-    return PhRosValue::ofUInt(json.get<uint64_t>());
-  case Json::value_t::number_float:
-    return PhRosValue::ofFloat(json.get<double>());
-  case Json::value_t::string:
-    return PhRosValue::ofString(json.get<std::string>());
-  case Json::value_t::array: {
+  case Json::Type::Bool:
+    return PhRosValue::ofBool(json.asBool());
+  case Json::Type::Int:
+    // Unsigned when it can be, as a uint64 field past INT64_MAX must be.
+    return json.asInt() < 0 ? PhRosValue::ofInt(json.asInt())
+                            : PhRosValue::ofUInt(json.as<uint64_t>());
+  case Json::Type::Double:
+    return PhRosValue::ofFloat(json.asDouble());
+  case Json::Type::String:
+    return PhRosValue::ofString(json.asString());
+  case Json::Type::Array: {
     PhRosValue items = PhRosValue::array();
-    for (const auto &item : json)
+    for (const auto &item : json.elements())
       items.items.push_back(fromJsonValue(item));
     return items;
   }
-  case Json::value_t::object: {
+  case Json::Type::Object: {
     PhRosValue object = PhRosValue::object();
-    for (const auto &[name, field] : json.items())
+    for (const auto &[name, field] : json.members())
       object.fields.emplace_back(name, fromJsonValue(field));
     return object;
   }
@@ -111,12 +111,13 @@ bool parse(const std::string &path, std::vector<Step> &steps) {
 namespace PhRosValues {
 
 std::string toJson(const PhRosValue &value, bool pretty) {
-  return toJsonValue(value).dump(pretty ? 2 : -1);
+  return toJsonValue(value).toJson(pretty ? 2 : -1);
 }
 
 bool fromJson(const std::string &text, PhRosValue &out, std::string &error) {
-  Json json = Json::parse(text, nullptr, /*allow_exceptions=*/false);
-  if (json.is_discarded()) {
+  bool ok = false;
+  const Json json = Json::fromJson(text, &ok);
+  if (!ok) {
     error = "not JSON: " + text.substr(0, 80);
     return false;
   }

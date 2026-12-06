@@ -1,5 +1,7 @@
 #include "PhDuckDbProvider.hpp"
 
+#include <serialization/PhArchive.hpp>
+
 #include <array>
 #include <cstring>
 #include <format>
@@ -7,11 +9,10 @@
 #include <map>
 
 #include <duckdb.h>
-#include <nlohmann/json.hpp>
 
 namespace {
 
-using Json = nlohmann::ordered_json;
+using Json = PhArchive;
 
 // A logical type the caller owns.
 class Type {
@@ -269,7 +270,7 @@ Json nestedAt(duckdb_vector vector, duckdb_logical_type type, idx_t row) {
     const auto entry = at<duckdb_list_entry>(vector, row);
     Json list = Json::array();
     for (idx_t i = 0; i < entry.length; ++i)
-      list.push_back(nestedAt(items, child, entry.offset + i));
+      list.push(nestedAt(items, child, entry.offset + i));
     return list;
   }
   case DUCKDB_TYPE_ARRAY: {
@@ -278,7 +279,7 @@ Json nestedAt(duckdb_vector vector, duckdb_logical_type type, idx_t row) {
     const duckdb_vector items = duckdb_array_vector_get_child(vector);
     Json list = Json::array();
     for (idx_t i = 0; i < size; ++i)
-      list.push_back(nestedAt(items, child, row * size + i));
+      list.push(nestedAt(items, child, row * size + i));
     return list;
   }
   case DUCKDB_TYPE_STRUCT: {
@@ -301,7 +302,7 @@ Json nestedAt(duckdb_vector vector, duckdb_logical_type type, idx_t row) {
     Json object = Json::object();
     for (idx_t i = entry.offset; i < entry.offset + entry.length; ++i) {
       const Json key = nestedAt(keys, keyType, i);
-      object[key.is_string() ? key.get<std::string>() : key.dump()] =
+      object[key.isString() ? key.asString() : key.toJson()] =
           nestedAt(values, valueType, i);
     }
     return object;
@@ -314,7 +315,7 @@ Json nestedAt(duckdb_vector vector, duckdb_logical_type type, idx_t row) {
                     Type(duckdb_union_type_member_type(type, tag)), row);
   }
   case DUCKDB_TYPE_DECIMAL: // a number inside JSON, as DuckDB writes it
-    return Json::parse(std::get<std::string>(valueAt(vector, type, row)));
+    return Json::fromJson(std::get<std::string>(valueAt(vector, type, row)));
   default:
     return jsonOf(valueAt(vector, type, row));
   }
@@ -451,7 +452,7 @@ PhSqlValue valueAt(duckdb_vector vector, duckdb_logical_type type, idx_t row) {
   case DUCKDB_TYPE_STRUCT:
   case DUCKDB_TYPE_MAP:
   case DUCKDB_TYPE_UNION:
-    return nestedAt(vector, type, row).dump();
+    return nestedAt(vector, type, row).toJson();
   default:
     return std::monostate{};
   }

@@ -8,7 +8,7 @@
 
 #include <cstdio>
 
-using Json = nlohmann::json;
+using Json = PhArchive;
 
 namespace {
 // Query parameters carry the text: everything but RFC 3986's unreserved
@@ -41,10 +41,9 @@ std::string failure(const std::string &url, const PhHttpClient::Response &r) {
   if (r.status == 0)
     return "VOICEVOX engine is not running at " + url;
   std::string detail;
-  const Json body = Json::parse(r.body, nullptr, false);
-  if (body.is_object() && body.contains("detail"))
-    detail = body["detail"].is_string() ? body["detail"].get<std::string>()
-                                        : body["detail"].dump();
+  const Json body = Json::fromJson(r.body);
+  if (const Json *said = body.find("detail"))
+    detail = said->isString() ? said->asString() : said->toJson();
   return "VOICEVOX engine answered " + std::to_string(r.status) +
          (detail.empty() ? std::string() : ": " + detail);
 }
@@ -64,7 +63,7 @@ std::vector<PhAiVoice> PhVoicevoxApi::voices() const {
   const auto r = http.get("/speakers");
   if (!r.ok())
     return {};
-  return phVoicevoxVoices(Json::parse(r.body, nullptr, false));
+  return phVoicevoxVoices(Json::fromJson(r.body));
 }
 
 void PhVoicevoxApi::prepare(const std::string &voice) const {
@@ -105,15 +104,15 @@ PhAiResponse PhVoicevoxApi::synthesize(
     response.errorMessage = failure(url, query);
     return response;
   }
-  Json audioQuery = Json::parse(query.body, nullptr, false);
-  if (!audioQuery.is_object()) {
+  Json audioQuery = Json::fromJson(query.body);
+  if (!audioQuery.isObject()) {
     response.errorMessage = "VOICEVOX engine sent an audio query that is not "
                             "JSON";
     return response;
   }
   phVoicevoxApply(audioQuery, request);
 
-  const auto wav = http.post("/synthesis?" + speaker, audioQuery.dump());
+  const auto wav = http.post("/synthesis?" + speaker, audioQuery.toJson());
   if (!wav.ok()) {
     response.errorMessage = failure(url, wav);
     return response;

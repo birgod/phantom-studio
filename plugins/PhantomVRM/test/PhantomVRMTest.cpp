@@ -38,7 +38,6 @@
 
 #include <Eigen/Dense>
 #include <gtest/gtest.h>
-#include <nlohmann/json.hpp>
 
 namespace {
 
@@ -80,21 +79,28 @@ float angleBetween(const Eigen::Vector3f &a, const Eigen::Vector3f &b) {
 } // namespace
 
 TEST(PhVrmModel, ReadsVrm1sHumanoidAndTerms) {
-  const Json json = {{"nodes", Json::array({Json::object(), Json::object()})},
-                     {"extensions",
-                      {{"VRMC_vrm",
-                        {{"specVersion", "1.0"},
-                         {"meta",
-                          {{"name", "Avatar"},
-                           {"authors", {"A", "B"}},
-                           {"allowRedistribution", false},
-                           {"commercialUsage", "personalNonProfit"}}},
-                         {"humanoid",
-                          {{"humanBones",
-                            {{"hips", {{"node", 0}}},
-                             {"leftThumbProximal", {{"node", 1}}},
-                             {"head", {{"node", 7}}}}}}}}}}}};
-  const auto vrm = phParseVrm(json.dump());
+  const Json json = Json::object(
+      {{"nodes", Json::array({Json::object(), Json::object()})},
+       {"extensions",
+        Json::object(
+            {{"VRMC_vrm",
+              Json::object(
+                  {{"specVersion", "1.0"},
+                   {"meta",
+                    Json::object({{"name", "Avatar"},
+                                  {"authors", Json::array({"A", "B"})},
+                                  {"allowRedistribution", false},
+                                  {"commercialUsage", "personalNonProfit"}})},
+                   {"humanoid",
+                    Json::object(
+                        {{"humanBones",
+                          Json::object(
+                              {{"hips", Json::object({{"node", 0}})},
+                               {"leftThumbProximal",
+                                Json::object({{"node", 1}})},
+                               {"head",
+                                Json::object({{"node", 7}})}})}})}})}})}});
+  const auto vrm = phParseVrm(json.toJson());
   ASSERT_TRUE(vrm);
   EXPECT_FALSE(vrm->legacy);
   EXPECT_EQ(vrm->specVersion, "1.0");
@@ -172,8 +178,8 @@ TEST(PhVrmContainer3dResource, AFileReadOutsideTheAssetsIsAVrmToo) {
 
 TEST(PhVrmContainer3dResource, AGlbWithoutVrmIsAPlainModel) {
   Json json = legacySkeleton();
-  json.erase("extensions");
-  json.erase("extensionsUsed");
+  json.remove("extensions");
+  json.remove("extensionsUsed");
   const fs::path path = writeGlb("PhantomVRMTest-plain.vrm", json);
   PhVrmContainer3dResource container;
   ASSERT_TRUE(container.loadFromFile(PhFilePath::toUtf8(path)));
@@ -272,35 +278,58 @@ TEST(PhVrmFace, GazeAndEyesAreTheAvatars) {
 }
 
 TEST(PhVrmModel, ReadsVrm1sFace) {
-  const Json json = {
-      {"nodes", Json::array({Json::object(), Json::object()})},
-      {"materials", Json::array({Json::object()})},
-      {"extensions",
-       {{"VRMC_vrm",
-         {{"specVersion", "1.0"},
-          {"expressions",
-           {{"preset",
-             {{"happy",
-               {{"morphTargetBinds",
-                 {{{"node", 1}, {"index", 3}, {"weight", 0.5}},
-                  {{"node", 9}, {"index", 0}, {"weight", 1}}}},
-                {"materialColorBinds",
-                 {{{"material", 0},
-                   {"type", "rimColor"},
-                   {"targetValue", {1, 0, 0, 1}}},
-                  {{"material", 1}, {"type", "color"}},
-                  {{"material", 0}, {"type", "hairColor"}}}},
-                {"textureTransformBinds",
-                 {{{"material", 0}, {"offset", {0.5, 0}}}}},
-                {"overrideBlink", "block"},
-                {"overrideMouth", "blend"}}}}},
-            {"custom", {{"smirk", {{"isBinary", true}}}}}}},
-          {"lookAt",
-           {{"type", "expression"},
-            {"offsetFromHeadBone", {0, 0.06, 0.02}},
-            {"rangeMapVerticalUp",
-             {{"inputMaxValue", 30}, {"outputScale", 0.8}}}}}}}}}};
-  const auto vrm = phParseVrm(json.dump());
+  const Json json = Json::object(
+      {{"nodes", Json::array({Json::object(), Json::object()})},
+       {"materials", Json::array({Json::object()})},
+       {"extensions",
+        Json::object(
+            {{"VRMC_vrm",
+              Json::object(
+                  {{"specVersion", "1.0"},
+                   {"expressions",
+                    Json::object(
+                        {{"preset",
+                          Json::object(
+                              {{"happy",
+                                Json::object(
+                                    {{"morphTargetBinds",
+                                      Json::array(
+                                          {Json::object({{"node", 1},
+                                                         {"index", 3},
+                                                         {"weight", 0.5}}),
+                                           Json::object({{"node", 9},
+                                                         {"index", 0},
+                                                         {"weight", 1}})})},
+                                     {"materialColorBinds",
+                                      Json::array(
+                                          {Json::object(
+                                               {{"material", 0},
+                                                {"type", "rimColor"},
+                                                {"targetValue",
+                                                 Json::array({1, 0, 0, 1})}}),
+                                           Json::object({{"material", 1},
+                                                         {"type", "color"}}),
+                                           Json::object(
+                                               {{"material", 0},
+                                                {"type", "hairColor"}})})},
+                                     {"textureTransformBinds",
+                                      Json::array({Json::object(
+                                          {{"material", 0},
+                                           {"offset",
+                                            Json::array({0.5, 0})}})})},
+                                     {"overrideBlink", "block"},
+                                     {"overrideMouth", "blend"}})}})},
+                         {"custom",
+                          Json::object({{"smirk", Json::object({{"isBinary",
+                                                                 true}})}})}})},
+                   {"lookAt",
+                    Json::object(
+                        {{"type", "expression"},
+                         {"offsetFromHeadBone", Json::array({0, 0.06, 0.02})},
+                         {"rangeMapVerticalUp",
+                          Json::object({{"inputMaxValue", 30},
+                                        {"outputScale", 0.8}})}})}})}})}});
+  const auto vrm = phParseVrm(json.toJson());
   ASSERT_TRUE(vrm);
   const auto *happy = vrm->findExpression("happy");
   ASSERT_NE(happy, nullptr);
@@ -334,7 +363,7 @@ TEST(PhVrmModel, ReadsVrm1sFace) {
 // 0.x's groups come as 1.0's expressions: its preset names, its binds by the
 // nodes that draw the mesh, out of 1 rather than 100.
 TEST(PhVrmModel, ReadsVrm0sFaceAsVrm1s) {
-  const auto vrm = phParseVrm(legacySkeleton().dump());
+  const auto vrm = phParseVrm(legacySkeleton().toJson());
   ASSERT_TRUE(vrm);
   const auto *aa = vrm->findExpression("aa");
   ASSERT_NE(aa, nullptr);
@@ -526,11 +555,13 @@ TEST(PhVrmLookAtComponent3d, SaysWhenItHasNoLookExpressions) {
     Json json = legacySkeleton();
     json["extensions"]["VRM"]["firstPerson"]["lookAtTypeName"] = "BlendShape";
     if (hasThem)
-      json["extensions"]["VRM"]["blendShapeMaster"]["blendShapeGroups"]
-          .push_back(
+      json["extensions"]["VRM"]["blendShapeMaster"]["blendShapeGroups"].push(
+          Json::object(
               {{"name", "LookLeft"},
                {"presetName", "lookleft"},
-               {"binds", {{{"mesh", 0}, {"index", 0}, {"weight", 100}}}}});
+               {"binds",
+                Json::array({Json::object(
+                    {{"mesh", 0}, {"index", 0}, {"weight", 100}})})}}));
     const fs::path path = writeGlb("PhantomVRMTest-looks.vrm", json);
     PhVrmContainer3dResource container;
     ASSERT_TRUE(container.loadFromFile(PhFilePath::toUtf8(path)));
@@ -600,7 +631,7 @@ TEST(PhVrmSpring, StepsAsVrmSays) {
 }
 
 TEST(PhVrmModel, ReadsVrm1sSpringBones) {
-  const Json json = Json::parse(R"({
+  const Json json = Json::fromJson(R"({
     "nodes": [{}, {}, {}],
     "extensions": {
       "VRMC_vrm": {"specVersion": "1.0"},
@@ -623,7 +654,7 @@ TEST(PhVrmModel, ReadsVrm1sSpringBones) {
       }
     }
   })");
-  const auto vrm = phParseVrm(json.dump());
+  const auto vrm = phParseVrm(json.toJson());
   ASSERT_TRUE(vrm);
   ASSERT_EQ(vrm->colliders.size(), 2u) << "one on a node the file lacks";
   EXPECT_FLOAT_EQ(vrm->colliders[0].offset.z(), -1.0f) << "mirrored";
@@ -643,7 +674,7 @@ TEST(PhVrmModel, ReadsVrm1sSpringBones) {
 // 0.x sways every bone under a group's roots: as chains down the first
 // children, a branch a chain of its own after, each ending 7 cm on.
 TEST(PhVrmModel, ReadsVrm0sSecondaryAsChains) {
-  const auto vrm = phParseVrm(legacySkeleton().dump());
+  const auto vrm = phParseVrm(legacySkeleton().toJson());
   ASSERT_TRUE(vrm);
   ASSERT_EQ(vrm->springs.size(), 2u);
   const auto nodes = [](const PhVrmSpring &spring) {
@@ -773,7 +804,7 @@ TEST(PhVrmSpringBoneComponent3d, StiffHairTrailsAndComesBack) {
 // from the same start, its colours linear, its outline in metres, its tiling
 // as the base colour texture's transform.
 TEST(PhVrmModel, ReadsVrm0sMToonAsVrm1s) {
-  const auto vrm = phParseVrm(legacySkeleton().dump());
+  const auto vrm = phParseVrm(legacySkeleton().toJson());
   ASSERT_TRUE(vrm);
   ASSERT_EQ(vrm->materials.size(), 1u);
   ASSERT_TRUE(vrm->materials[0]);
@@ -803,7 +834,7 @@ TEST(PhVrmModel, ReadsVrm0sMToonAsVrm1s) {
   Json &skin = graded["extensions"]["VRM"]["materialProperties"][0];
   skin["textureProperties"]["_ShadingGradeTexture"] = 0;
   skin["floatProperties"]["_ShadingGradeRate"] = 0.6;
-  const auto gradedVrm = phParseVrm(graded.dump());
+  const auto gradedVrm = phParseVrm(graded.toJson());
   ASSERT_TRUE(gradedVrm);
   const PhVrmMToon &g = *gradedVrm->materials[0];
   EXPECT_EQ(g.shadingShiftTexture, 0);
@@ -815,7 +846,7 @@ TEST(PhVrmModel, ReadsVrm0sMToonAsVrm1s) {
 }
 
 TEST(PhVrmModel, ReadsVrm1sMToon) {
-  const Json json = Json::parse(R"({
+  const Json json = Json::fromJson(R"({
     "materials": [
       {"name": "Toon", "alphaMode": "BLEND",
        "pbrMetallicRoughness": {
@@ -834,7 +865,7 @@ TEST(PhVrmModel, ReadsVrm1sMToon) {
     ],
     "extensions": {"VRMC_vrm": {"specVersion": "1.0"}}
   })");
-  const auto vrm = phParseVrm(json.dump());
+  const auto vrm = phParseVrm(json.toJson());
   ASSERT_TRUE(vrm);
   ASSERT_EQ(vrm->materials.size(), 2u);
   ASSERT_TRUE(vrm->materials[0]);

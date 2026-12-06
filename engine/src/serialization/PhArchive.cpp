@@ -5,8 +5,10 @@
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhVariant.hpp"
 
+#include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <sstream>
 
 #include <nlohmann/json.hpp>
@@ -19,6 +21,16 @@ namespace {
 const PhArchive &nullArchive() {
   static const PhArchive null;
   return null;
+}
+
+// An Int past INT64_MAX (which asInt() reads as INT64_MAX), whole.
+std::optional<uint64_t> bigUnsigned(const PhArchive &a) {
+  if (!a.isInt() || a.asInt() != std::numeric_limits<int64_t>::max())
+    return std::nullopt;
+  const uint64_t value = a.as<uint64_t>();
+  if (value <= static_cast<uint64_t>(std::numeric_limits<int64_t>::max()))
+    return std::nullopt;
+  return value;
 }
 
 } // namespace
@@ -61,6 +73,8 @@ PhArchive::Type PhArchive::type() const {
     return Type::Array;
   case 6:
     return Type::Object;
+  case 7:
+    return Type::Int;
   default:
     return Type::Null;
   }
@@ -71,12 +85,16 @@ bool PhArchive::asBool(bool def) const {
     return *v;
   if (auto *v = std::get_if<int64_t>(&_value))
     return *v != 0;
+  if (std::holds_alternative<uint64_t>(_value))
+    return true; // past INT64_MAX: not zero
   return def;
 }
 
 int64_t PhArchive::asInt(int64_t def) const {
   if (auto *v = std::get_if<int64_t>(&_value))
     return *v;
+  if (std::holds_alternative<uint64_t>(_value))
+    return std::numeric_limits<int64_t>::max();
   if (auto *v = std::get_if<double>(&_value))
     return static_cast<int64_t>(*v);
   if (auto *v = std::get_if<bool>(&_value))
@@ -88,6 +106,8 @@ double PhArchive::asDouble(double def) const {
   if (auto *v = std::get_if<double>(&_value))
     return *v;
   if (auto *v = std::get_if<int64_t>(&_value))
+    return static_cast<double>(*v);
+  if (auto *v = std::get_if<uint64_t>(&_value))
     return static_cast<double>(*v);
   return def;
 }
@@ -196,6 +216,8 @@ Json toNlohmann(const PhArchive &a) {
   case PhArchive::Type::Bool:
     return a.asBool();
   case PhArchive::Type::Int:
+    if (const auto big = bigUnsigned(a))
+      return *big;
     return a.asInt();
   case PhArchive::Type::Double:
     return a.asDouble();
@@ -314,6 +336,8 @@ YAML::Node toYaml(const PhArchive &a) {
   case PhArchive::Type::Bool:
     return YAML::Node(a.asBool());
   case PhArchive::Type::Int:
+    if (const auto big = bigUnsigned(a))
+      return YAML::Node(*big);
     return YAML::Node(a.asInt());
   case PhArchive::Type::Double:
     return YAML::Node(a.asDouble());
@@ -348,6 +372,10 @@ PhArchive fromYaml(const YAML::Node &n) {
     } catch (...) {
     }
     try {
+      return PhArchive(n.as<uint64_t>());
+    } catch (...) {
+    }
+    try {
       return PhArchive(n.as<double>());
     } catch (...) {
     }
@@ -379,7 +407,11 @@ void tomlPush(toml::array &arr, const PhArchive &a) {
     arr.push_back(a.asBool());
     return;
   case PhArchive::Type::Int:
-    arr.push_back(a.asInt());
+    // TOML's integers stop at INT64_MAX: past it, a float.
+    if (bigUnsigned(a))
+      arr.push_back(a.asDouble());
+    else
+      arr.push_back(a.asInt());
     return;
   case PhArchive::Type::Double:
     arr.push_back(a.asDouble());
@@ -412,7 +444,10 @@ void tomlInsert(toml::table &tbl, const std::string &key, const PhArchive &a) {
     tbl.insert_or_assign(key, a.asBool());
     return;
   case PhArchive::Type::Int:
-    tbl.insert_or_assign(key, a.asInt());
+    if (bigUnsigned(a))
+      tbl.insert_or_assign(key, a.asDouble()); // as above
+    else
+      tbl.insert_or_assign(key, a.asInt());
     return;
   case PhArchive::Type::Double:
     tbl.insert_or_assign(key, a.asDouble());
@@ -502,7 +537,10 @@ void toXml(pugi::xml_node elem, const PhArchive &a) {
     elem.text().set(a.asBool());
     break;
   case PhArchive::Type::Int:
-    elem.text().set(static_cast<long long>(a.asInt()));
+    if (const auto big = bigUnsigned(a))
+      elem.text().set(static_cast<unsigned long long>(*big));
+    else
+      elem.text().set(static_cast<long long>(a.asInt()));
     break;
   case PhArchive::Type::Double:
     elem.text().set(a.asDouble());
@@ -536,6 +574,14 @@ PhArchive xmlScalar(const std::string &text) {
       return PhArchive(i);
   } catch (...) {
   }
+  if (!text.empty() && text[0] != '-')
+    try {
+      size_t pos = 0;
+      const uint64_t u = std::stoull(text, &pos);
+      if (pos == text.size())
+        return PhArchive(u);
+    } catch (...) {
+    }
   try {
     size_t pos = 0;
     double d = std::stod(text, &pos);
@@ -550,8 +596,14 @@ PhArchive fromXml(const pugi::xml_node &elem) {
   std::string t = elem.attribute("t").as_string();
   if (t == "bool")
     return PhArchive(elem.text().as_bool());
-  if (t == "int")
+  if (t == "int") {
+    const std::string text = elem.text().as_string();
+    if (!text.empty() && text[0] != '-' &&
+        elem.text().as_ullong() >
+            static_cast<uint64_t>(std::numeric_limits<int64_t>::max()))
+      return PhArchive(static_cast<uint64_t>(elem.text().as_ullong()));
     return PhArchive(static_cast<int64_t>(elem.text().as_llong()));
+  }
   if (t == "double")
     return PhArchive(elem.text().as_double());
   if (t == "str")
@@ -662,6 +714,8 @@ PhVariant PhArchive::toVariant() const {
   case Type::Bool:
     return PhVariant(asBool());
   case Type::Int:
+    if (const auto *big = std::get_if<uint64_t>(&_value))
+      return PhVariant(*big);
     return PhVariant(asInt());
   case Type::Double:
     return PhVariant(asDouble());

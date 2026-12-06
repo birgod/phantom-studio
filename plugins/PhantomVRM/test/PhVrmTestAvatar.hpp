@@ -6,6 +6,7 @@
 #include <core/PhBase64.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3dArchive.hpp>
+#include <serialization/PhArchive.hpp>
 #include "PhVrmContainer3dResource.hpp"
 
 #include <cstdint>
@@ -16,16 +17,14 @@
 #include <utility>
 #include <vector>
 
-#include <nlohmann/json.hpp>
-
 namespace phVrmTest {
 
-using Json = nlohmann::json;
+using Json = PhArchive;
 namespace fs = std::filesystem;
 
 // A glTF binary of `json` alone, its buffers in it as data URIs.
 inline fs::path writeGlb(const std::string &name, const Json &json) {
-  std::string text = json.dump();
+  std::string text = json.toJson();
   text.resize((text.size() + 3) / 4 * 4, ' ');
   const uint32_t header[5] = {0x46546C67, 2,
                               static_cast<uint32_t>(20 + text.size()),
@@ -50,10 +49,10 @@ inline Json legacySkeleton() {
   Json nodes = Json::array();
   const auto node = [&](const char *name, std::vector<float> at,
                         std::vector<int> children) {
-    Json n = {{"name", name}, {"translation", at}};
+    Json n = Json::object({{"name", name}, {"translation", Json::arrayOf(at)}});
     if (!children.empty())
-      n["children"] = children;
-    nodes.push_back(n);
+      n["children"] = Json::arrayOf(children);
+    nodes.push(n);
   };
   node("Root", {0, 0, 0}, {3, 7});                      // 0
   node("J_Bip_L_UpperArm", {-0.2f, 0.3f, 0}, {2});      // 1
@@ -78,8 +77,12 @@ inline Json legacySkeleton() {
       "data:application/octet-stream;base64," +
       phBase64Encode(reinterpret_cast<const uint8_t *>(buffer), sizeof buffer);
   const auto accessor = [](int view, std::vector<float> max) {
-    return Json{{"bufferView", view}, {"componentType", 5126}, {"count", 3},
-                {"type", "VEC3"},     {"min", {0, 0, 0}},      {"max", max}};
+    return Json::object({{"bufferView", view},
+                         {"componentType", 5126},
+                         {"count", 3},
+                         {"type", "VEC3"},
+                         {"min", Json::array({0, 0, 0})},
+                         {"max", Json::arrayOf(max)}});
   };
   Json bones = Json::array();
   for (const auto &[bone, index] :
@@ -90,99 +93,145 @@ inline Json legacySkeleton() {
                                                  {"leftThumbProximal", 2},
                                                  {"leftEye", 8},
                                                  {"rightEye", 9}})
-    bones.push_back({{"bone", bone}, {"node", index}});
-  return {{"asset", {{"version", "2.0"}}},
-          {"scene", 0},
-          {"scenes", {{{"nodes", {0}}}}},
-          {"nodes", nodes},
-          {"meshes",
-           {{{"primitives",
-              {{{"attributes", {{"POSITION", 0}}},
-                {"material", 0},
-                {"targets", {{{"POSITION", 1}}}}}}}}}},
-          {"materials",
-           {{{"name", "Skin"},
-             {"alphaMode", "MASK"},
-             {"alphaCutoff", 0.4},
-             {"doubleSided", true}}}},
-          {"accessors", {accessor(0, {1, 1, 0}), accessor(1, {0, 1, 0})}},
-          {"bufferViews",
-           {{{"buffer", 0}, {"byteLength", 36}},
-            {{"buffer", 0}, {"byteOffset", 36}, {"byteLength", 36}}}},
-          {"buffers", {{{"byteLength", sizeof buffer}, {"uri", data}}}},
-          {"extensionsUsed", {"VRM"}},
-          {"extensions",
-           {{"VRM",
-             {{"specVersion", "0.0"},
-              {"meta",
-               {{"title", "Skeleton"},
-                {"author", "Someone"},
-                {"commercialUssageName", "Disallow"},
-                {"licenseName", "CC_BY"}}},
-              {"humanoid", {{"humanBones", bones}}},
-              {"blendShapeMaster",
-               {{"blendShapeGroups",
-                 {{{"name", "A"},
-                   {"presetName", "a"},
-                   {"binds", {{{"mesh", 0}, {"index", 0}, {"weight", 100}}}}},
-                  {{"name", "Half"},
-                   {"presetName", "unknown"},
-                   {"binds", {{{"mesh", 0}, {"index", 0}, {"weight", 50}}}}},
-                  // Reddens the skin and slides its texture across: a
-                  // material's colour and tiling, Unity's.
-                  {{"name", "Blush"},
-                   {"presetName", "unknown"},
-                   {"materialValues",
-                    {{{"materialName", "Skin"},
-                      {"propertyName", "_Color"},
-                      {"targetValue", {1, 0.5, 0.5, 1}}},
-                     {{"materialName", "Skin"},
-                      {"propertyName", "_MainTex_ST_S"},
-                      {"targetValue", {4, 1, 0.5, 0}}},
-                     {{"materialName", "Nowhere"},
-                      {"propertyName", "_Color"},
-                      {"targetValue", {0, 0, 0, 1}}}}}}}}}},
-              {"materialProperties",
-               {{{"name", "Skin"},
-                 {"shader", "VRM/MToon"},
-                 {"renderQueue", 3500},
-                 {"floatProperties",
-                  {{"_ShadeToony", 0.9},
-                   {"_ShadeShift", -0.8},
-                   {"_OutlineWidthMode", 1},
-                   {"_OutlineWidth", 0.08},
-                   {"_OutlineColorMode", 0},
-                   {"_IndirectLightIntensity", 0.1}}},
-                 {"vectorProperties",
-                  {{"_ShadeColor", {0.5, 0.5, 0.5, 1}},
-                   {"_OutlineColor", {1, 0, 0, 1}},
-                   {"_MainTex", {0.1, 0.2, 2, 3}}}},
-                 {"textureProperties", Json::object()}}}},
-              {"secondaryAnimation",
-               {{"boneGroups",
-                 {{{"comment", "Hair"},
-                   {"stiffiness", 0.0},
-                   {"gravityPower", 1.0},
-                   {"gravityDir", {{"x", 0}, {"y", -1}, {"z", 0}}},
-                   {"dragForce", 0.4},
-                   {"center", -1},
-                   {"hitRadius", 0.02},
-                   {"bones", {10}},
-                   {"colliderGroups", {0}}}}},
-                {"colliderGroups",
-                 // Unity's axes: -z is behind.
-                 {{{"node", 5},
-                   {"colliders",
-                    {{{"offset", {{"x", 0}, {"y", -0.15}, {"z", -0.3}}},
-                      {"radius", 0.1}}}}}}}}},
-              {"firstPerson",
-               {{"firstPersonBone", 5},
-                {"firstPersonBoneOffset", {{"x", 0}, {"y", 0.06}, {"z", 0}}},
-                {"lookAtTypeName", "Bone"},
-                {"lookAtHorizontalInner", {{"xRange", 90}, {"yRange", 8}}},
-                {"lookAtHorizontalOuter", {{"xRange", 90}, {"yRange", 10}}},
-                {"lookAtVerticalDown", {{"xRange", 90}, {"yRange", 10}}},
-                {"lookAtVerticalUp", {{"xRange", 90}, {"yRange", 10}}}}}}}}}};
+    bones.push(Json::object({{"bone", bone}, {"node", index}}));
+  return Json::object(
+      {{"asset", Json::object({{"version", "2.0"}})},
+       {"scene", 0},
+       {"scenes", Json::array({Json::object({{"nodes", Json::array({0})}})})},
+       {"nodes", nodes},
+       {"meshes", Json::array({Json::object(
+                      {{"primitives",
+                        Json::array({Json::object(
+                            {{"attributes", Json::object({{"POSITION", 0}})},
+                             {"material", 0},
+                             {"targets", Json::array({Json::object(
+                                             {{"POSITION", 1}})})}})})}})})},
+       {"materials", Json::array({Json::object({{"name", "Skin"},
+                                                {"alphaMode", "MASK"},
+                                                {"alphaCutoff", 0.4},
+                                                {"doubleSided", true}})})},
+       {"accessors",
+        Json::array({accessor(0, {1, 1, 0}), accessor(1, {0, 1, 0})})},
+       {"bufferViews",
+        Json::array(
+            {Json::object({{"buffer", 0}, {"byteLength", 36}}),
+             Json::object(
+                 {{"buffer", 0}, {"byteOffset", 36}, {"byteLength", 36}})})},
+       {"buffers", Json::array({Json::object(
+                       {{"byteLength", sizeof buffer}, {"uri", data}})})},
+       {"extensionsUsed", Json::array({"VRM"})},
+       {"extensions",
+        Json::object(
+            {{"VRM",
+              Json::object(
+                  {{"specVersion", "0.0"},
+                   {"meta", Json::object({{"title", "Skeleton"},
+                                          {"author", "Someone"},
+                                          {"commercialUssageName", "Disallow"},
+                                          {"licenseName", "CC_BY"}})},
+                   {"humanoid", Json::object({{"humanBones", bones}})},
+                   {"blendShapeMaster",
+                    Json::object(
+                        {{"blendShapeGroups",
+                          Json::array(
+                              {Json::object(
+                                   {{"name", "A"},
+                                    {"presetName", "a"},
+                                    {"binds", Json::array({Json::object(
+                                                  {{"mesh", 0},
+                                                   {"index", 0},
+                                                   {"weight", 100}})})}}),
+                               Json::object(
+                                   {{"name", "Half"},
+                                    {"presetName", "unknown"},
+                                    {"binds",
+                                     Json::array({Json::object(
+                                         {{"mesh", 0},
+                                          {"index", 0},
+                                          {"weight",
+                                           50}})})}}), // Reddens the skin and
+                                                       // slides its texture
+                                                       // across: a
+                               // material's colour and tiling, Unity's.
+                               Json::object(
+                                   {{"name", "Blush"},
+                                    {"presetName", "unknown"},
+                                    {"materialValues",
+                                     Json::array(
+                                         {Json::object(
+                                              {{"materialName", "Skin"},
+                                               {"propertyName", "_Color"},
+                                               {"targetValue",
+                                                Json::array(
+                                                    {1, 0.5, 0.5, 1})}}),
+                                          Json::object(
+                                              {{"materialName", "Skin"},
+                                               {"propertyName",
+                                                "_MainTex_ST_S"},
+                                               {"targetValue",
+                                                Json::array({4, 1, 0.5, 0})}}),
+                                          Json::object(
+                                              {{"materialName", "Nowhere"},
+                                               {"propertyName", "_Color"},
+                                               {"targetValue",
+                                                Json::array(
+                                                    {0, 0, 0, 1})}})})}})})}})},
+                   {"materialProperties",
+                    Json::array({Json::object(
+                        {{"name", "Skin"},
+                         {"shader", "VRM/MToon"},
+                         {"renderQueue", 3500},
+                         {"floatProperties",
+                          Json::object({{"_ShadeToony", 0.9},
+                                        {"_ShadeShift", -0.8},
+                                        {"_OutlineWidthMode", 1},
+                                        {"_OutlineWidth", 0.08},
+                                        {"_OutlineColorMode", 0},
+                                        {"_IndirectLightIntensity", 0.1}})},
+                         {"vectorProperties",
+                          Json::object(
+                              {{"_ShadeColor", Json::array({0.5, 0.5, 0.5, 1})},
+                               {"_OutlineColor", Json::array({1, 0, 0, 1})},
+                               {"_MainTex", Json::array({0.1, 0.2, 2, 3})}})},
+                         {"textureProperties", Json::object()}})})},
+                   {"secondaryAnimation",
+                    Json::object(
+                        {{"boneGroups",
+                          Json::array({Json::object(
+                              {{"comment", "Hair"},
+                               {"stiffiness", 0.0},
+                               {"gravityPower", 1.0},
+                               {"gravityDir",
+                                Json::object({{"x", 0}, {"y", -1}, {"z", 0}})},
+                               {"dragForce", 0.4},
+                               {"center", -1},
+                               {"hitRadius", 0.02},
+                               {"bones", Json::array({10})},
+                               {"colliderGroups", Json::array({0})}})})},
+                         {"colliderGroups", // Unity's axes: -z is behind.
+                          Json::array({Json::object(
+                              {{"node", 5},
+                               {"colliders",
+                                Json::array({Json::object(
+                                    {{"offset", Json::object({{"x", 0},
+                                                              {"y", -0.15},
+                                                              {"z", -0.3}})},
+                                     {"radius", 0.1}})})}})})}})},
+                   {"firstPerson",
+                    Json::object(
+                        {{"firstPersonBone", 5},
+                         {"firstPersonBoneOffset",
+                          Json::object({{"x", 0}, {"y", 0.06}, {"z", 0}})},
+                         {"lookAtTypeName", "Bone"},
+                         {"lookAtHorizontalInner",
+                          Json::object({{"xRange", 90}, {"yRange", 8}})},
+                         {"lookAtHorizontalOuter",
+                          Json::object({{"xRange", 90}, {"yRange", 10}})},
+                         {"lookAtVerticalDown",
+                          Json::object({{"xRange", 90}, {"yRange", 10}})},
+                         {"lookAtVerticalUp",
+                          Json::object(
+                              {{"xRange", 90}, {"yRange", 10}})}})}})}})}});
 }
 
 inline std::unique_ptr<PhNode3d>

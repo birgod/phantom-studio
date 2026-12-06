@@ -4,14 +4,13 @@
 #include <os/PhFilePath.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <scripting/PhScriptStubGenerator.hpp>
+#include <serialization/PhArchive.hpp>
 #include "PhCSharpInstance.hpp"
 #include "PhDotNetBridge.hpp"
 #include "PhDotNetInterop.hpp"
 
 #include <filesystem>
 #include <map>
-
-#include <nlohmann/json.hpp>
 
 namespace fs = std::filesystem;
 
@@ -67,16 +66,15 @@ PhTypeInfo *resolveMemberType(const std::string &name) {
 // Absent or null becomes a zero of the right kind rather than nothing at all:
 // a property with no value has no type to show, and the editor would have
 // nothing to offer for it.
-PhVariant defaultValueOf(const nlohmann::json &value, PhTypeInfo *type) {
+PhVariant defaultValueOf(const PhArchive &value, PhTypeInfo *type) {
   if (type == PhTypeRegistry::getType<bool>())
-    return PhVariant(value.is_boolean() ? value.get<bool>() : false);
+    return PhVariant(value.isBool() ? value.asBool() : false);
   if (type == PhTypeRegistry::getType<int64_t>())
-    return PhVariant(value.is_number() ? value.get<int64_t>() : int64_t{0});
+    return PhVariant(value.isNumber() ? value.asInt() : int64_t{0});
   if (type == PhTypeRegistry::getType<double>())
-    return PhVariant(value.is_number() ? value.get<double>() : 0.0);
+    return PhVariant(value.isNumber() ? value.asDouble() : 0.0);
   if (type == PhTypeRegistry::getType<std::string>())
-    return PhVariant(value.is_string() ? value.get<std::string>()
-                                       : std::string{});
+    return PhVariant(value.asString());
   return {};
 }
 
@@ -92,19 +90,17 @@ PhVariant takeManaged(PhDotNetValue value) {
 // against a list of known keys: native properties are not either, and a panel
 // that learns a new hint should not need this to change.
 std::vector<std::pair<std::string, PhVariant>>
-metadataOf(const nlohmann::json &meta) {
+metadataOf(const PhArchive &meta) {
   std::vector<std::pair<std::string, PhVariant>> entries;
-  if (!meta.is_object())
-    return entries;
-  for (const auto &[key, value] : meta.items()) {
-    if (value.is_boolean())
-      entries.emplace_back(key, PhVariant(value.get<bool>()));
-    else if (value.is_number_integer())
-      entries.emplace_back(key, PhVariant(value.get<int64_t>()));
-    else if (value.is_number())
-      entries.emplace_back(key, PhVariant(value.get<double>()));
-    else if (value.is_string())
-      entries.emplace_back(key, PhVariant(value.get<std::string>()));
+  for (const auto &[key, value] : meta.members()) {
+    if (value.isBool())
+      entries.emplace_back(key, PhVariant(value.asBool()));
+    else if (value.isInt())
+      entries.emplace_back(key, PhVariant(value.asInt()));
+    else if (value.isDouble())
+      entries.emplace_back(key, PhVariant(value.asDouble()));
+    else if (value.isString())
+      entries.emplace_back(key, PhVariant(value.asString()));
   }
   return entries;
 }
@@ -324,13 +320,14 @@ bool PhCSharpDomain::describe(const std::string &assemblyPath,
   const std::string json = described ? described : "";
   bridge->freeString(described);
 
-  nlohmann::json parsed = nlohmann::json::parse(json, nullptr, false);
-  if (parsed.is_discarded()) {
+  bool ok = false;
+  const PhArchive parsed = PhArchive::fromJson(json, &ok);
+  if (!ok) {
     diagnostic = "The script assembly could not be described";
     return false;
   }
-  if (parsed.contains("error")) {
-    diagnostic = parsed["error"].get<std::string>();
+  if (const PhArchive *error = parsed.find("error")) {
+    diagnostic = error->isString() ? error->asString() : error->toJson();
     return false;
   }
 
@@ -344,18 +341,18 @@ bool PhCSharpDomain::describe(const std::string &assemblyPath,
   // filed under the language and reported whole with every module -- which is
   // what lets the server retract one that a script no longer declares.
   _enums.clear();
-  for (const auto &entry : parsed.value("enums", nlohmann::json::array())) {
+  for (const auto &entry : parsed["enums"].elements()) {
     PhScriptEnum declared;
     declared.name = entry.value("name", "");
     declared.moduleId = kLanguageName;
-    for (const auto &value : entry.value("values", nlohmann::json::array()))
+    for (const auto &value : entry["values"].elements())
       declared.values.emplace_back(value.value("name", ""),
                                    value.value("value", int64_t{0}));
     if (declared.isValid())
       _enums.push_back(std::move(declared));
   }
 
-  for (const auto &entry : parsed.value("classes", nlohmann::json::array())) {
+  for (const auto &entry : parsed["classes"].elements()) {
     PhScriptClass declared;
     declared.name = entry.value("name", "");
     declared.baseTypeName = entry.value("baseTypeName", "");
@@ -377,8 +374,7 @@ bool PhCSharpDomain::describe(const std::string &assemblyPath,
     _moduleForClass[declared.name] = declared.moduleId;
 
     const int64_t defaults = entry.value("defaults", int64_t{0});
-    for (const auto &member :
-         entry.value("properties", nlohmann::json::array())) {
+    for (const auto &member : entry["properties"].elements()) {
       PhScriptProperty property;
       property.name = member.value("name", "");
       property.type = resolveMemberType(member.value("type", ""));
@@ -388,15 +384,14 @@ bool PhCSharpDomain::describe(const std::string &assemblyPath,
       // carry, so it is read from the throwaway object the same way any member
       // is read -- and copied, because that object is about to be dropped.
       property.defaultValue =
-          member["default"].is_null() && defaults != 0
+          member["default"].isNull() && defaults != 0
               ? phCopyEngineValue(takeManaged(
                     bridge->instanceGet(defaults, property.name.c_str())))
               : defaultValueOf(member["default"], property.type);
-      property.metadata =
-          metadataOf(member.value("meta", nlohmann::json::object()));
+      property.metadata = metadataOf(member["meta"]);
       declared.properties.push_back(std::move(property));
     }
-    for (const auto &member : entry.value("methods", nlohmann::json::array())) {
+    for (const auto &member : entry["methods"].elements()) {
       PhScriptMethod method;
       method.name = member.value("name", "");
       method.parameterCount = member.value("parameterCount", 0);
@@ -406,7 +401,7 @@ bool PhCSharpDomain::describe(const std::string &assemblyPath,
     // Pins. Unlike a property, one whose type nothing here names still counts:
     // it connects as "any", and dropping it would lose the wire the graph was
     // drawn with.
-    for (const auto &member : entry.value("ports", nlohmann::json::array())) {
+    for (const auto &member : entry["ports"].elements()) {
       PhScriptPort port;
       port.name = member.value("name", "");
       if (port.name.empty())

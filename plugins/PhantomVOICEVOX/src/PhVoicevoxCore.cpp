@@ -26,8 +26,7 @@ std::vector<PhAiVoice> phVoicevoxModelVoices(const std::string &path,
     return {};
   }
   char *metas = voicevox_voice_model_file_create_metas_json(model);
-  auto voices = phVoicevoxVoices(
-      nlohmann::json::parse(metas ? metas : "", nullptr, false));
+  auto voices = phVoicevoxVoices(PhArchive::fromJson(metas ? metas : ""));
   voicevox_string_free(metas);
   voicevox_voice_model_file_delete(model);
   return voices;

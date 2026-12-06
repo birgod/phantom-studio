@@ -21,7 +21,7 @@
 #include <voicevox_core.h>
 
 namespace fs = std::filesystem;
-using Json = nlohmann::json;
+using Json = PhArchive;
 
 namespace {
 constexpr const char *kDictionary = "open_jtalk_dic_utf_8-1.11";
@@ -358,9 +358,9 @@ PhAiResponse PhVoicevoxCoreRuntime::synthesize(
     response.errorMessage = phVoicevoxMessage(result);
     return response;
   }
-  Json query = Json::parse(queryJson, nullptr, false);
+  Json query = Json::fromJson(queryJson);
   voicevox_string_free(queryJson);
-  if (!query.is_object()) {
+  if (!query.isObject()) {
     response.errorMessage = "VOICEVOX made an audio query that is not JSON";
     return response;
   }
@@ -371,7 +371,7 @@ PhAiResponse PhVoicevoxCoreRuntime::synthesize(
   VoicevoxSynthesisOptions options = voicevox_make_default_synthesis_options();
   VoicevoxAudioFeature *feature = nullptr;
   result = voicevox_synthesizer_create_audio_feature(
-      synthesizer, query.dump().c_str(), style, options, &feature);
+      synthesizer, query.toJson().c_str(), style, options, &feature);
   if (result != VOICEVOX_RESULT_OK) {
     response.errorMessage = phVoicevoxMessage(result);
     return response;

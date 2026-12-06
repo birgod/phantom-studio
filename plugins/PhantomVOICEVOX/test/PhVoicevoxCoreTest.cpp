@@ -2,6 +2,7 @@
 
 #include <PhEngine.hpp>
 #include <resource/PhResourceServer.hpp>
+#include <serialization/PhArchive.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include "PhVoicevoxCoreRuntime.hpp"
 #include "PhVoicevoxModelResource.hpp"
@@ -17,7 +18,6 @@
 #include <fstream>
 
 #include <gtest/gtest.h>
-#include <nlohmann/json.hpp>
 #include <voicevox_core.h>
 
 namespace fs = std::filesystem;
@@ -59,10 +59,10 @@ TEST(PhVoicevoxDictionary, ReadsJapanese) {
   char *json = nullptr;
   ASSERT_EQ(voicevox_open_jtalk_rc_analyze(openJtalk, "こんにちは", &json),
             VOICEVOX_RESULT_OK);
-  const auto labels = nlohmann::json::parse(json, nullptr, false);
+  const auto labels = PhArchive::fromJson(json);
   voicevox_string_free(json);
   voicevox_open_jtalk_rc_delete(openJtalk);
-  ASSERT_TRUE(labels.is_array());
+  ASSERT_TRUE(labels.isArray());
   EXPECT_FALSE(labels.empty());
 }
 

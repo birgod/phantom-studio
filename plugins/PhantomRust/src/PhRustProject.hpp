@@ -1,13 +1,12 @@
 #pragma once
 
 #include <scripting/PhScriptDomain.hpp>
+#include <serialization/PhArchive.hpp>
 
 #include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
-
-#include <nlohmann/json_fwd.hpp>
 
 // The cargo project a Phantom project's scripts compile as.
 //
@@ -61,7 +60,7 @@ private:
   std::string recordedInputs() const;
   // A compiler message as a diagnostic: its primary span, resolved to an
   // absolute path. A file that is a staged copy names no file of the project's.
-  PhScriptDiagnostic diagnosticOf(const nlohmann::json &message) const;
+  PhScriptDiagnostic diagnosticOf(const PhArchive &message) const;
 
   std::string _cargo;
   std::string _projectRoot;

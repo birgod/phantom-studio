@@ -1,5 +1,6 @@
 #include <os/PhFilePath.hpp>
 #include <scene/graph/PhGraphPort.hpp>
+#include <serialization/PhArchive.hpp>
 #include "PhDdsDomain.hpp"
 #include "PhDdsIdl.hpp"
 #include "PhDdsJson.hpp"
@@ -11,6 +12,7 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <random>
 #include <string>
 #include <thread>
@@ -132,7 +134,7 @@ public:
   bool write(const std::string &json) {
     DynamicData::_ref_type sample;
     std::string error;
-    if (!PhDdsJson::fromJson(nlohmann::json::parse(json), _type, sample, error))
+    if (!PhDdsJson::fromJson(PhArchive::fromJson(json), _type, sample, error))
       return false;
     return _writer->write(&sample) == RETCODE_OK;
   }
@@ -187,28 +189,28 @@ TEST(PhDdsJson, MembersLeftOutTakeTheirDefaults) {
   ASSERT_TRUE(type);
   // A pin's text where a number goes, an enum by its value, a sequence
   // element with only one member said.
-  const auto given = nlohmann::json::parse(
+  const auto given = PhArchive::fromJson(
       R"({"position": {"x": 1.5}, "path": [{"y": 2}], "mode": 1,
           "count": "7"})");
   DynamicData::_ref_type sample;
   std::string error;
   ASSERT_TRUE(PhDdsJson::fromJson(given, type, sample, error)) << error;
-  nlohmann::json back;
+  PhArchive back;
   ASSERT_TRUE(PhDdsJson::toJson(sample, back, error)) << error;
   EXPECT_EQ(back["frame"], "");
-  EXPECT_DOUBLE_EQ(back["position"]["x"].get<double>(), 1.5);
-  EXPECT_DOUBLE_EQ(back["position"]["y"].get<double>(), 0.0);
+  EXPECT_DOUBLE_EQ(back["position"]["x"].asDouble(), 1.5);
+  EXPECT_DOUBLE_EQ(back["position"]["y"].asDouble(), 0.0);
   ASSERT_EQ(back["path"].size(), 1u);
-  EXPECT_DOUBLE_EQ(back["path"][0]["x"].get<double>(), 0.0);
-  EXPECT_DOUBLE_EQ(back["path"][0]["y"].get<double>(), 2.0);
+  EXPECT_DOUBLE_EQ(back["path"][0]["x"].asDouble(), 0.0);
+  EXPECT_DOUBLE_EQ(back["path"][0]["y"].asDouble(), 2.0);
   // Fast DDS's IDL parser scopes enum literals; either name is taken.
   EXPECT_EQ(back["mode"], "phtest::RUNNING");
   EXPECT_EQ(back["count"], 7);
-  ASSERT_TRUE(PhDdsJson::fromJson(nlohmann::json::parse(R"({"mode": "IDLE"})"),
+  ASSERT_TRUE(PhDdsJson::fromJson(PhArchive::fromJson(R"({"mode": "IDLE"})"),
                                   type, sample, error))
       << error;
-  EXPECT_FALSE(PhDdsJson::fromJson(
-      nlohmann::json::parse(R"({"mode": "PAUSED"})"), type, sample, error));
+  EXPECT_FALSE(PhDdsJson::fromJson(PhArchive::fromJson(R"({"mode": "PAUSED"})"),
+                                   type, sample, error));
 
   // Nothing at all is a sample at its defaults.
   ASSERT_TRUE(PhDdsJson::fromJson(nullptr, type, sample, error)) << error;
@@ -222,16 +224,64 @@ TEST(PhDdsJson, AMemberTheTypeDoesNotHaveIsAnError) {
   DynamicData::_ref_type sample;
   std::string error;
   EXPECT_FALSE(PhDdsJson::fromJson(
-      nlohmann::json::parse(R"({"position": {"w": 1}})"), type, sample, error));
+      PhArchive::fromJson(R"({"position": {"w": 1}})"), type, sample, error));
   EXPECT_NE(error.find("\"w\""), std::string::npos) << error;
   EXPECT_NE(error.find("position"), std::string::npos) << error;
-  EXPECT_FALSE(PhDdsJson::fromJson(
-      nlohmann::json::parse(R"({"count": "many"})"), type, sample, error));
+  EXPECT_FALSE(PhDdsJson::fromJson(PhArchive::fromJson(R"({"count": "many"})"),
+                                   type, sample, error));
   EXPECT_NE(error.find("count"), std::string::npos) << error;
 }
 
+// A 64-bit member keeps every digit both ways: past INT64_MAX, and past what a
+// double holds exactly.
+TEST(PhDdsJson, A64BitMemberKeepsEveryDigit) {
+  Scratch scratch;
+  std::vector<DynamicType::_ref_type> types;
+  std::string error;
+  ASSERT_TRUE(PhDdsIdl::load(
+      scratch.write("stamp.idl", "module phtest { struct Stamp { "
+                                 "unsigned long long id; long long offset; "
+                                 "}; };\n"),
+      types, error))
+      << error;
+  DynamicType::_ref_type type;
+  for (const auto &each : types)
+    if (each->get_name().to_string() == "phtest::Stamp")
+      type = each;
+  ASSERT_TRUE(type);
+  // Out of a sample: Fast DDS writes every digit, and so do we after it.
+  constexpr uint64_t kId = std::numeric_limits<uint64_t>::max() - 1;
+  constexpr int64_t kOffset = std::numeric_limits<int64_t>::min() + 1;
+  DynamicData::_ref_type data =
+      DynamicDataFactory::get_instance()->create_data(type);
+  ASSERT_TRUE(data);
+  ASSERT_EQ(data->set_uint64_value(data->get_member_id_by_name("id"), kId),
+            RETCODE_OK);
+  ASSERT_EQ(
+      data->set_int64_value(data->get_member_id_by_name("offset"), kOffset),
+      RETCODE_OK);
+  PhArchive out;
+  ASSERT_TRUE(PhDdsJson::toJson(data, out, error)) << error;
+  DynamicDataFactory::get_instance()->delete_data(data);
+  EXPECT_EQ(out["id"].as<uint64_t>(), kId) << out.toJson();
+  EXPECT_EQ(out["offset"].asInt(), kOffset) << out.toJson();
+  EXPECT_EQ(PhDdsJson::toVariant(out["id"]).toUInt64(), kId);
+
+  // Into one: Fast DDS's reader takes a uint64 only up to INT64_MAX (it reads
+  // the number signed), so that is as far as this goes.
+  constexpr uint64_t kLargest = std::numeric_limits<int64_t>::max();
+  DynamicData::_ref_type sample;
+  ASSERT_TRUE(PhDdsJson::fromJson(
+      PhArchive::object({{"id", kLargest}, {"offset", kOffset}}), type, sample,
+      error))
+      << error;
+  PhArchive back;
+  ASSERT_TRUE(PhDdsJson::toJson(sample, back, error)) << error;
+  EXPECT_EQ(back["id"].as<uint64_t>(), kLargest) << back.toJson();
+  EXPECT_EQ(back["offset"].asInt(), kOffset) << back.toJson();
+}
 TEST(PhDdsJson, PathsReachIntoObjectsAndLists) {
-  nlohmann::json json = nlohmann::json::parse(
+  PhArchive json = PhArchive::fromJson(
       R"({"header": {"frame_id": "map"}, "poses": [{"x": 1}, {"x": 2}]})");
   ASSERT_TRUE(PhDdsJson::find(json, "header.frame_id"));
   EXPECT_EQ(*PhDdsJson::find(json, "header.frame_id"), "map");
@@ -240,18 +290,17 @@ TEST(PhDdsJson, PathsReachIntoObjectsAndLists) {
   EXPECT_FALSE(PhDdsJson::find(json, "header.stamp"));
 
   std::string error;
-  nlohmann::json made;
+  PhArchive made;
   ASSERT_TRUE(PhDdsJson::assign(made, "linear.x", 0.5, error)) << error;
   ASSERT_TRUE(PhDdsJson::assign(made, "values[2]", 3, error)) << error;
   EXPECT_EQ(made["linear"]["x"], 0.5);
   ASSERT_EQ(made["values"].size(), 3u);
-  EXPECT_TRUE(made["values"][0].is_null());
+  EXPECT_TRUE(made["values"][0].isNull());
   EXPECT_FALSE(PhDdsJson::assign(made, "linear.x.y", 1, error));
 
-  EXPECT_TRUE(PhDdsJson::toVariant(nlohmann::json(2.5)).isReal());
-  EXPECT_EQ(PhDdsJson::toVariant(nlohmann::json("a")).toString(), "a");
-  EXPECT_EQ(PhDdsJson::toVariant(nlohmann::json::array({1, 2})).toString(),
-            "[1,2]");
+  EXPECT_TRUE(PhDdsJson::toVariant(PhArchive(2.5)).isReal());
+  EXPECT_EQ(PhDdsJson::toVariant(PhArchive("a")).toString(), "a");
+  EXPECT_EQ(PhDdsJson::toVariant(PhArchive::array({1, 2})).toString(), "[1,2]");
 }
 
 TEST(PhDdsDomain, ARosNameFindsItsMessageInTheIdl) {
@@ -365,7 +414,7 @@ TEST(PhDdsNodes, APublisherWithAnIdlReachesASubscriberHere) {
 
   publisher.findInput("message")->setValue(PhVariant(R"({"count": 3})"));
   publisher.findInput("position.x")->setValue(PhVariant(2.0));
-  nlohmann::json got;
+  PhArchive got;
   ASSERT_TRUE(stepUntil(
       [&] {
         publisher.process();
@@ -375,12 +424,12 @@ TEST(PhDdsNodes, APublisherWithAnIdlReachesASubscriberHere) {
         const std::string message = text(subscriber, "message");
         if (message.empty())
           return false;
-        got = nlohmann::json::parse(message);
+        got = PhArchive::fromJson(message);
         return true;
       }))
       << publisher.getStatus() << " / " << subscriber.getStatus();
   EXPECT_EQ(got["count"], 3);
-  EXPECT_DOUBLE_EQ(got["position"]["x"].get<double>(), 2.0);
+  EXPECT_DOUBLE_EQ(got["position"]["x"].asDouble(), 2.0);
   EXPECT_TRUE(text(publisher, "error").empty());
 
   // A message that does not fit fails, and says why.

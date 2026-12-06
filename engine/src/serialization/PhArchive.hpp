@@ -37,15 +37,15 @@ public:
   PhArchive() = default;
   PhArchive(std::nullptr_t) {}
   PhArchive(bool value) : _value(value) {}
-  // Every integer is held as an int64_t. An unsigned one past INT64_MAX, which
-  // JSON can carry and int64_t cannot, is kept as a double -- approximate, as
-  // in most JSON readers -- rather than wrapped around to a negative.
+  // Every integer is an Int. One past INT64_MAX, which JSON can carry and a
+  // uint64 member of a DDS or ROS message can hold, keeps every digit: as<
+  // uint64_t>() reads it back exactly, asInt() reads INT64_MAX.
   template <std::integral T>
     requires(!std::same_as<T, bool>)
   PhArchive(T value) {
     if constexpr (std::is_unsigned_v<T> && sizeof(T) >= sizeof(int64_t)) {
       if (value > static_cast<T>(std::numeric_limits<int64_t>::max())) {
-        _value = static_cast<double>(value);
+        _value = static_cast<uint64_t>(value);
         return;
       }
     }
@@ -156,8 +156,11 @@ public:
   bool operator==(const PhArchive &) const = default;
 
 private:
-  using Value = std::variant<std::monostate, bool, int64_t, double, std::string,
-                             std::vector<PhArchive>, std::vector<Member>>;
+  // The uint64_t is an Int past INT64_MAX, and only that: a smaller one is
+  // always the int64_t, so one value has one representation and == holds.
+  using Value =
+      std::variant<std::monostate, bool, int64_t, double, std::string,
+                   std::vector<PhArchive>, std::vector<Member>, uint64_t>;
   Value _value;
 };
 
@@ -165,8 +168,10 @@ template <typename T> T PhArchive::as(T def) const {
   if constexpr (std::is_same_v<T, bool>) {
     return asBool(def);
   } else if constexpr (std::is_integral_v<T>) {
-    // A double here may be an unsigned too large for int64_t (see above).
+    // Past INT64_MAX: an integer kept whole (see above), or a real that large.
     if constexpr (std::is_unsigned_v<T> && sizeof(T) >= sizeof(int64_t)) {
+      if (const uint64_t *u = std::get_if<uint64_t>(&_value))
+        return static_cast<T>(*u);
       if (const double *d = std::get_if<double>(&_value);
           d && *d >= 9223372036854775808.0) // 2^63
         return *d >= 18446744073709551616.0 // 2^64

@@ -1,6 +1,7 @@
 #include "PhVrmModel.hpp"
 
 #include <os/PhFilePath.hpp>
+#include <serialization/PhArchive.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -8,54 +9,48 @@
 #include <fstream>
 #include <functional>
 
-#include <nlohmann/json.hpp>
-
 namespace {
 
-using Json = nlohmann::json;
+using Json = PhArchive;
 
 const Json *member(const Json &object, const char *key) {
-  if (!object.is_object())
-    return nullptr;
-  const auto it = object.find(key);
-  return it == object.end() ? nullptr : &*it;
+  return object.find(key);
 }
 
 std::string text(const Json &object, const char *key) {
   const Json *value = member(object, key);
-  return value && value->is_string() ? value->get<std::string>()
-                                     : std::string{};
+  return value && value->isString() ? value->asString() : std::string{};
 }
 
 std::vector<std::string> texts(const Json &object, const char *key) {
   std::vector<std::string> out;
-  if (const Json *value = member(object, key); value && value->is_array())
-    for (const Json &entry : *value)
-      if (entry.is_string() && !entry.get<std::string>().empty())
-        out.push_back(entry.get<std::string>());
+  if (const Json *value = member(object, key); value && value->isArray())
+    for (const Json &entry : value->elements())
+      if (entry.isString() && !entry.asString().empty())
+        out.push_back(entry.asString());
   return out;
 }
 
 float number(const Json &object, const char *key, float fallback) {
   const Json *value = member(object, key);
-  return value && value->is_number() ? value->get<float>() : fallback;
+  return value && value->isNumber() ? value->as<float>() : fallback;
 }
 
 bool flag(const Json &object, const char *key) {
   const Json *value = member(object, key);
-  return value && value->is_boolean() && value->get<bool>();
+  return value && value->isBool() && value->asBool();
 }
 
 int index(const Json &object, const char *key) {
   const Json *value = member(object, key);
-  return value && value->is_number_integer() ? value->get<int>() : -1;
+  return value && value->isInt() ? value->as<int>() : -1;
 }
 
 // An array member, or an empty one.
 const Json &list(const Json &object, const char *key) {
   static const Json none = Json::array();
   const Json *value = member(object, key);
-  return value && value->is_array() ? *value : none;
+  return value && value->isArray() ? *value : none;
 }
 
 float linearOf(float srgb) {
@@ -66,11 +61,10 @@ float linearOf(float srgb) {
 // A glTF colour factor, linear already: rgb or rgba.
 PhColor colorOf(const Json &object, const char *key, PhColor fallback) {
   const Json &v = list(object, key);
-  if (v.size() < 3 || !v[0].is_number() || !v[1].is_number() ||
-      !v[2].is_number())
+  if (v.size() < 3 || !v[0].isNumber() || !v[1].isNumber() || !v[2].isNumber())
     return fallback;
-  return PhColor(v[0].get<float>(), v[1].get<float>(), v[2].get<float>(),
-                 v.size() > 3 && v[3].is_number() ? v[3].get<float>() : 1.0f);
+  return PhColor(v[0].as<float>(), v[1].as<float>(), v[2].as<float>(),
+                 v.size() > 3 && v[3].isNumber() ? v[3].as<float>() : 1.0f);
 }
 
 // Unity's UVs run up the texture, glTF's down: a tiling's offset, moved
@@ -86,18 +80,18 @@ void readTerms(const Json &meta, std::initializer_list<const char *> keys,
     const Json *value = member(meta, key);
     if (!value)
       continue;
-    if (value->is_boolean())
-      out.terms[key] = value->get<bool>() ? "true" : "false";
-    else if (value->is_string() && !value->get<std::string>().empty())
-      out.terms[key] = value->get<std::string>();
+    if (value->isBool())
+      out.terms[key] = value->asBool() ? "true" : "false";
+    else if (value->isString() && !value->asString().empty())
+      out.terms[key] = value->asString();
   }
 }
 
 void setBone(PhVrmModel &out, std::optional<PhHumanoidBone> bone,
              const Json &node, size_t nodeCount) {
-  if (!bone || !node.is_number_integer())
+  if (!bone || !node.isInt())
     return;
-  const auto at = node.get<int64_t>();
+  const auto at = node.asInt();
   if (at >= 0 && static_cast<size_t>(at) < nodeCount)
     out.bones[static_cast<size_t>(*bone)] = static_cast<int>(at);
 }
@@ -115,13 +109,13 @@ PhVrmExpression readExpression1(const std::string &name, bool preset,
   PhVrmExpression out;
   out.name = name;
   out.preset = preset;
-  for (const Json &bind : list(source, "morphTargetBinds")) {
+  for (const Json &bind : list(source, "morphTargetBinds").elements()) {
     const int node = index(bind, "node");
     const int target = index(bind, "index");
     if (node >= 0 && static_cast<size_t>(node) < nodeCount && target >= 0)
       out.morphs.push_back({node, target, number(bind, "weight", 1.0f)});
   }
-  for (const Json &bind : list(source, "materialColorBinds")) {
+  for (const Json &bind : list(source, "materialColorBinds").elements()) {
     const std::string type = text(bind, "type");
     using Target = PhVrmExpression::ColorTarget;
     const std::optional<Target> target =
@@ -138,20 +132,19 @@ PhVrmExpression readExpression1(const std::string &name, bool preset,
       out.colors.push_back(
           {material, *target, colorOf(bind, "targetValue", PhColor())});
   }
-  for (const Json &bind : list(source, "textureTransformBinds")) {
+  for (const Json &bind : list(source, "textureTransformBinds").elements()) {
     const int material = index(bind, "material");
     if (material < 0 || static_cast<size_t>(material) >= materialCount)
       continue;
     PhVrmExpression::TextureTransformBind transform;
     transform.material = material;
     if (const Json &scale = list(bind, "scale");
-        scale.size() == 2 && scale[0].is_number() && scale[1].is_number())
-      transform.scale =
-          PhVector2f(scale[0].get<float>(), scale[1].get<float>());
+        scale.size() == 2 && scale[0].isNumber() && scale[1].isNumber())
+      transform.scale = PhVector2f(scale[0].as<float>(), scale[1].as<float>());
     if (const Json &offset = list(bind, "offset");
-        offset.size() == 2 && offset[0].is_number() && offset[1].is_number())
+        offset.size() == 2 && offset[0].isNumber() && offset[1].isNumber())
       transform.offset =
-          PhVector2f(offset[0].get<float>(), offset[1].get<float>());
+          PhVector2f(offset[0].as<float>(), offset[1].as<float>());
     out.textureTransforms.push_back(transform);
   }
   out.binary = flag(source, "isBinary");
@@ -190,8 +183,8 @@ void readVrm1(const Json &vrm, size_t nodeCount, size_t materialCount,
   }
   if (const Json *humanoid = member(vrm, "humanoid"))
     if (const Json *bones = member(*humanoid, "humanBones");
-        bones && bones->is_object())
-      for (const auto &[name, bone] : bones->items())
+        bones && bones->isObject())
+      for (const auto &[name, bone] : bones->members())
         if (const Json *node = member(bone, "node"))
           setBone(out, phHumanoidBoneFromName(name), *node, nodeCount);
 
@@ -199,8 +192,8 @@ void readVrm1(const Json &vrm, size_t nodeCount, size_t materialCount,
     for (const auto &[group, preset] :
          {std::pair{"preset", true}, std::pair{"custom", false}})
       if (const Json *named = member(*expressions, group);
-          named && named->is_object())
-        for (const auto &[name, expression] : named->items())
+          named && named->isObject())
+        for (const auto &[name, expression] : named->members())
           if (!out.findExpression(name))
             out.expressions.push_back(readExpression1(
                 name, preset, expression, nodeCount, materialCount));
@@ -211,10 +204,10 @@ void readVrm1(const Json &vrm, size_t nodeCount, size_t materialCount,
                     ? PhVrmLookAt::Type::Expression
                     : PhVrmLookAt::Type::Bone;
     if (const Json &offset = list(*lookAt, "offsetFromHeadBone");
-        offset.size() == 3 && offset[0].is_number())
+        offset.size() == 3 && offset[0].isNumber())
       // glTF's right-handed axes, mirrored through depth as the model is.
-      look.offset = PhVector3f(offset[0].get<float>(), offset[1].get<float>(),
-                               -offset[2].get<float>());
+      look.offset = PhVector3f(offset[0].as<float>(), offset[1].as<float>(),
+                               -offset[2].as<float>());
     const float scale = look.type == PhVrmLookAt::Type::Bone ? 10.0f : 1.0f;
     look.horizontalInner =
         rangeOf(member(*lookAt, "rangeMapHorizontalInner"), scale);
@@ -228,10 +221,9 @@ void readVrm1(const Json &vrm, size_t nodeCount, size_t materialCount,
 // glTF's right-handed axes, mirrored through depth as the model is.
 PhVector3f mirrored(const Json &object, const char *key, PhVector3f fallback) {
   const Json &v = list(object, key);
-  if (v.size() != 3 || !v[0].is_number() || !v[1].is_number() ||
-      !v[2].is_number())
+  if (v.size() != 3 || !v[0].isNumber() || !v[1].isNumber() || !v[2].isNumber())
     return fallback;
-  return PhVector3f(v[0].get<float>(), v[1].get<float>(), -v[2].get<float>());
+  return PhVector3f(v[0].as<float>(), v[1].as<float>(), -v[2].as<float>());
 }
 
 bool validNode(int node, size_t nodeCount) {
@@ -242,7 +234,7 @@ void readSpringBone1(const Json &springBone, size_t nodeCount,
                      PhVrmModel &out) {
   // Indices of the file's colliders among those kept.
   std::vector<int> kept;
-  for (const Json &source : list(springBone, "colliders")) {
+  for (const Json &source : list(springBone, "colliders").elements()) {
     PhVrmCollider collider;
     collider.node = index(source, "node");
     const Json *shape = member(source, "shape");
@@ -262,21 +254,21 @@ void readSpringBone1(const Json &springBone, size_t nodeCount,
     out.colliders.push_back(collider);
   }
   std::vector<std::vector<int>> groups;
-  for (const Json &group : list(springBone, "colliderGroups")) {
+  for (const Json &group : list(springBone, "colliderGroups").elements()) {
     std::vector<int> members;
-    for (const Json &c : list(group, "colliders"))
-      if (c.is_number_integer() && c.get<size_t>() < kept.size() &&
-          kept[c.get<size_t>()] >= 0)
-        members.push_back(kept[c.get<size_t>()]);
+    for (const Json &c : list(group, "colliders").elements())
+      if (c.isInt() && c.as<size_t>() < kept.size() &&
+          kept[c.as<size_t>()] >= 0)
+        members.push_back(kept[c.as<size_t>()]);
     groups.push_back(std::move(members));
   }
-  for (const Json &source : list(springBone, "springs")) {
+  for (const Json &source : list(springBone, "springs").elements()) {
     PhVrmSpring spring;
     spring.name = text(source, "name");
     spring.center = index(source, "center");
     if (!validNode(spring.center, nodeCount))
       spring.center = -1;
-    for (const Json &joint : list(source, "joints")) {
+    for (const Json &joint : list(source, "joints").elements()) {
       PhVrmSpringJoint j;
       j.node = index(joint, "node");
       if (!validNode(j.node, nodeCount))
@@ -288,9 +280,9 @@ void readSpringBone1(const Json &springBone, size_t nodeCount,
       j.dragForce = number(joint, "dragForce", 0.5f);
       spring.joints.push_back(j);
     }
-    for (const Json &g : list(source, "colliderGroups"))
-      if (g.is_number_integer() && g.get<size_t>() < groups.size())
-        for (int c : groups[g.get<size_t>()])
+    for (const Json &g : list(source, "colliderGroups").elements())
+      if (g.isInt() && g.as<size_t>() < groups.size())
+        for (int c : groups[g.as<size_t>()])
           if (std::ranges::find(spring.colliders, c) == spring.colliders.end())
             spring.colliders.push_back(c);
     // A chain of one joint has nothing to turn towards.
@@ -344,10 +336,10 @@ PhVector3f unityVector(const Json *v, PhVector3f fallback) {
 void readSecondary0(const Json &secondary, const Json &nodes, PhVrmModel &out) {
   const size_t nodeCount = nodes.size();
   std::vector<std::vector<int>> groups;
-  for (const Json &group : list(secondary, "colliderGroups")) {
+  for (const Json &group : list(secondary, "colliderGroups").elements()) {
     std::vector<int> members;
     const int node = index(group, "node");
-    for (const Json &sphere : list(group, "colliders")) {
+    for (const Json &sphere : list(group, "colliders").elements()) {
       if (!validNode(node, nodeCount))
         break;
       PhVrmCollider collider;
@@ -362,15 +354,16 @@ void readSecondary0(const Json &secondary, const Json &nodes, PhVrmModel &out) {
   }
   const auto childrenOf = [&](int node) {
     std::vector<int> children;
-    for (const Json &c : list(nodes[static_cast<size_t>(node)], "children"))
-      if (c.is_number_integer() && validNode(c.get<int>(), nodeCount))
-        children.push_back(c.get<int>());
+    for (const Json &c :
+         list(nodes[static_cast<size_t>(node)], "children").elements())
+      if (c.isInt() && validNode(c.as<int>(), nodeCount))
+        children.push_back(c.as<int>());
     return children;
   };
   // A bone sways in one chain only, the first that reaches it: groups may
   // name a root under another's.
   std::vector<bool> taken(nodeCount, false);
-  for (const Json &group : list(secondary, "boneGroups")) {
+  for (const Json &group : list(secondary, "boneGroups").elements()) {
     PhVrmSpringJoint settings;
     settings.hitRadius = number(group, "hitRadius", 0.02f);
     settings.stiffness = number(group, "stiffiness", 1.0f); // sic
@@ -383,9 +376,9 @@ void readSecondary0(const Json &secondary, const Json &nodes, PhVrmModel &out) {
     base.center = index(group, "center");
     if (!validNode(base.center, nodeCount))
       base.center = -1;
-    for (const Json &g : list(group, "colliderGroups"))
-      if (g.is_number_integer() && g.get<size_t>() < groups.size())
-        for (int c : groups[g.get<size_t>()])
+    for (const Json &g : list(group, "colliderGroups").elements())
+      if (g.isInt() && g.as<size_t>() < groups.size())
+        for (int c : groups[g.as<size_t>()])
           if (std::ranges::find(base.colliders, c) == base.colliders.end())
             base.colliders.push_back(c);
     const std::function<void(int)> chainFrom = [&](int start) {
@@ -411,9 +404,9 @@ void readSecondary0(const Json &secondary, const Json &nodes, PhVrmModel &out) {
       for (int branch : branches)
         chainFrom(branch);
     };
-    for (const Json &bone : list(group, "bones"))
-      if (bone.is_number_integer() && validNode(bone.get<int>(), nodeCount))
-        chainFrom(bone.get<int>());
+    for (const Json &bone : list(group, "bones").elements())
+      if (bone.isInt() && validNode(bone.as<int>(), nodeCount))
+        chainFrom(bone.as<int>());
   }
 }
 
@@ -426,9 +419,10 @@ void readMaterialValue0(const Json &value, const Json &materials,
   const std::string property = text(value, "propertyName");
   const Json &target = list(value, "targetValue");
   if (target.size() < 4 ||
-      !std::ranges::all_of(target, [](const Json &v) { return v.is_number(); }))
+      !std::ranges::all_of(target.elements(),
+                           [](const Json &v) { return v.isNumber(); }))
     return;
-  const auto at = [&](size_t i) { return target[i].get<float>(); };
+  const auto at = [&](size_t i) { return target[i].as<float>(); };
   using Target = PhVrmExpression::ColorTarget;
   const std::optional<Target> color =
       property == "_Color"           ? Target::Color
@@ -476,8 +470,8 @@ void readVrm0(const Json &vrm, const Json &nodes, const Json &materials,
   // Unity's bone names, whose thumb is one bone out from 1.0's.
   if (const Json *humanoid = member(vrm, "humanoid"))
     if (const Json *bones = member(*humanoid, "humanBones");
-        bones && bones->is_array())
-      for (const Json &bone : *bones)
+        bones && bones->isArray())
+      for (const Json &bone : bones->elements())
         if (const Json *node = member(bone, "node"))
           setBone(out, phHumanoidBoneFromUnityName(text(bone, "bone")), *node,
                   nodeCount);
@@ -491,7 +485,7 @@ void readVrm0(const Json &vrm, const Json &nodes, const Json &materials,
       drawnBy[static_cast<size_t>(mesh)].push_back(static_cast<int>(n));
     }
   if (const Json *master = member(vrm, "blendShapeMaster"))
-    for (const Json &group : list(*master, "blendShapeGroups")) {
+    for (const Json &group : list(*master, "blendShapeGroups").elements()) {
       PhVrmExpression expression;
       expression.name = phVrmPresetOf0(text(group, "presetName"));
       expression.preset = !expression.name.empty();
@@ -499,7 +493,7 @@ void readVrm0(const Json &vrm, const Json &nodes, const Json &materials,
         expression.name = text(group, "name");
       if (expression.name.empty() || out.findExpression(expression.name))
         continue;
-      for (const Json &bind : list(group, "binds")) {
+      for (const Json &bind : list(group, "binds").elements()) {
         const int mesh = index(bind, "mesh");
         const int target = index(bind, "index");
         if (mesh < 0 || static_cast<size_t>(mesh) >= drawnBy.size() ||
@@ -510,7 +504,7 @@ void readVrm0(const Json &vrm, const Json &nodes, const Json &materials,
         for (int node : drawnBy[static_cast<size_t>(mesh)])
           expression.morphs.push_back({node, target, weight});
       }
-      for (const Json &value : list(group, "materialValues"))
+      for (const Json &value : list(group, "materialValues").elements())
         readMaterialValue0(value, materials, expression);
       expression.binary = flag(group, "isBinary");
       out.expressions.push_back(std::move(expression));
@@ -566,12 +560,12 @@ void readCoreMaterial(const Json &material, PhVrmMToon &out) {
                 member(*extensions, "KHR_texture_transform")) {
           const Json &offset = list(*transform, "offset");
           const Json &scale = list(*transform, "scale");
-          if (offset.size() == 2 && offset[0].is_number())
+          if (offset.size() == 2 && offset[0].isNumber())
             out.uvOffset =
-                PhVector2f(offset[0].get<float>(), offset[1].get<float>());
-          if (scale.size() == 2 && scale[0].is_number())
+                PhVector2f(offset[0].as<float>(), offset[1].as<float>());
+          if (scale.size() == 2 && scale[0].isNumber())
             out.uvScale =
-                PhVector2f(scale[0].get<float>(), scale[1].get<float>());
+                PhVector2f(scale[0].as<float>(), scale[1].as<float>());
         }
   }
   const std::string alpha = text(material, "alphaMode");
@@ -647,16 +641,15 @@ void readMToon0(const Json &properties, PhVrmMToon &out) {
   };
   const auto t = [&](const char *key) {
     const Json *index = textures ? member(*textures, key) : nullptr;
-    return index && index->is_number_integer() ? index->get<int>() : -1;
+    return index && index->isInt() ? index->as<int>() : -1;
   };
   // Unity's colours, display-encoded.
   const auto c = [&](const char *key, PhColor fallback) {
     const Json &rgba = v(key);
-    if (rgba.size() < 3 || !rgba[0].is_number())
+    if (rgba.size() < 3 || !rgba[0].isNumber())
       return fallback;
-    return PhColor(linearOf(rgba[0].get<float>()),
-                   linearOf(rgba[1].get<float>()),
-                   linearOf(rgba[2].get<float>()), 1.0f);
+    return PhColor(linearOf(rgba[0].as<float>()), linearOf(rgba[1].as<float>()),
+                   linearOf(rgba[2].as<float>()), 1.0f);
   };
   out.shadeColor = c("_ShadeColor", out.shadeColor);
   out.shadeMultiplyTexture = t("_ShadeTexture");
@@ -704,15 +697,15 @@ void readMToon0(const Json &properties, PhVrmMToon &out) {
   // Unity's queue, of which the blended start at 3000 (VRoid's eyes and
   // lashes run 3000 to 4500).
   if (const Json *queue = member(properties, "renderQueue");
-      queue && queue->is_number_integer())
-    out.renderQueueOffset = queue->get<int>() - 3000;
+      queue && queue->isInt())
+    out.renderQueueOffset = queue->as<int>() - 3000;
   // Unity's tiling: offset, then scale, with V running up.
   if (out.uvScale == PhVector2f(1.0f, 1.0f) &&
       out.uvOffset == PhVector2f::Zero())
-    if (const Json &st = v("_MainTex"); st.size() == 4 && st[0].is_number()) {
-      out.uvScale = PhVector2f(st[2].get<float>(), st[3].get<float>());
+    if (const Json &st = v("_MainTex"); st.size() == 4 && st[0].isNumber()) {
+      out.uvScale = PhVector2f(st[2].as<float>(), st[3].as<float>());
       out.uvOffset = PhVector2f(
-          st[0].get<float>(), gltfOffsetV(out.uvScale.y(), st[1].get<float>()));
+          st[0].as<float>(), gltfOffsetV(out.uvScale.y(), st[1].as<float>()));
     }
 }
 
@@ -725,7 +718,8 @@ void readMaterials(const Json &root, const Json *legacy, PhVrmModel &out) {
     if (legacy) {
       // 0.x names its MToon by the material's name.
       const std::string name = text(material, "name");
-      for (const Json &candidate : list(*legacy, "materialProperties"))
+      for (const Json &candidate :
+           list(*legacy, "materialProperties").elements())
         if (text(candidate, "name") == name &&
             text(candidate, "shader") == "VRM/MToon")
           properties = &candidate;
@@ -765,8 +759,9 @@ const PhVrmExpression *PhVrmModel::findExpression(std::string_view name) const {
 }
 
 std::optional<PhVrmModel> phParseVrm(std::string_view json) {
-  const Json root = Json::parse(json, nullptr, false);
-  if (root.is_discarded())
+  bool ok = false;
+  const Json root = Json::fromJson(json, &ok);
+  if (!ok)
     return std::nullopt;
   const Json *extensions = member(root, "extensions");
   if (!extensions)

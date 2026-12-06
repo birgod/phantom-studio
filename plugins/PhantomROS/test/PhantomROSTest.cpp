@@ -384,6 +384,21 @@ TEST(RosValues, JsonKeepsTheDefinitionsOrderAndKinds) {
   EXPECT_FALSE(PhRosValues::fromJson("{not json", back, error));
 }
 
+// A uint64 field past INT64_MAX, and an int64 near its bottom, every digit.
+TEST(RosValues, JsonKeeps64BitIntegersWhole) {
+  const std::string json =
+      R"({"id":18446744073709551614,"offset":-9223372036854775807})";
+  PhRosValue back;
+  std::string error;
+  ASSERT_TRUE(PhRosValues::fromJson(json, back, error)) << error;
+  ASSERT_TRUE(back.field("id"));
+  EXPECT_EQ(back.field("id")->kind, PhRosValue::Kind::UInt);
+  EXPECT_EQ(back.field("id")->unsignedInteger, 18446744073709551614u);
+  ASSERT_TRUE(back.field("offset"));
+  EXPECT_EQ(back.field("offset")->kind, PhRosValue::Kind::Int);
+  EXPECT_EQ(back.field("offset")->integer, -9223372036854775807);
+  EXPECT_EQ(PhRosValues::toJson(back), json);
+}
 TEST(RosValues, FieldsAreFoundAndPutByPath) {
   PhRosValue message = PhRosValue::object();
   std::string error;

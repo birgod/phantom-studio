@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <sstream>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -16,6 +17,8 @@ using namespace eprosima::fastdds::dds;
 
 namespace PhDdsJson {
 namespace {
+
+using Json = PhArchive;
 
 constexpr auto kFormat = DynamicDataJsonFormat::OMG;
 
@@ -67,12 +70,12 @@ bool isReal(TypeKind kind) {
 }
 
 // A string wired into a pin that wants a list or a structure: JSON text.
-bool parseText(nlohmann::json &value) {
-  if (!value.is_string())
+bool parseText(Json &value) {
+  if (!value.isString())
     return true;
-  auto parsed = nlohmann::json::parse(value.get<std::string>(), nullptr,
-                                      /*allow_exceptions=*/false);
-  if (parsed.is_discarded())
+  bool ok = false;
+  Json parsed = Json::fromJson(value.asString(), &ok);
+  if (!ok)
     return false;
   value = std::move(parsed);
   return true;
@@ -85,8 +88,8 @@ std::string where(const std::string &path) {
 // Fills in what `value` leaves out from `fallback` (the type's defaults) and
 // turns what a pin carries into what the member is, so Fast DDS's strict
 // reader takes it.
-bool complete(nlohmann::json &value, const DynamicType::_ref_type &declared,
-              const nlohmann::json &fallback, const std::string &path,
+bool complete(Json &value, const DynamicType::_ref_type &declared,
+              const Json &fallback, const std::string &path,
               std::string &error) {
   const DynamicType::_ref_type type = resolved(declared);
   if (!type)
@@ -94,11 +97,11 @@ bool complete(nlohmann::json &value, const DynamicType::_ref_type &declared,
   const TypeKind kind = type->get_kind();
 
   if (kind == TK_STRUCTURE) {
-    if (value.is_null()) {
-      value = fallback.is_object() ? fallback : defaults(type);
+    if (value.isNull()) {
+      value = fallback.isObject() ? fallback : defaults(type);
       return true;
     }
-    if (!parseText(value) || !value.is_object()) {
+    if (!parseText(value) || !value.isObject()) {
       error = where(path) + " should be an object";
       return false;
     }
@@ -107,23 +110,21 @@ bool complete(nlohmann::json &value, const DynamicType::_ref_type &declared,
       error = "cannot read the members of " + type->get_name().to_string();
       return false;
     }
-    for (auto it = value.begin(); it != value.end(); ++it)
-      if (!members.count(it.key())) {
-        error = "no member \"" + it.key() + "\" in " +
-                type->get_name().to_string() +
+    for (const auto &[key, given] : std::as_const(value).members())
+      if (!members.count(key)) {
+        error = "no member \"" + key + "\" in " + type->get_name().to_string() +
                 (path.empty() ? "" : " (at \"" + path + "\")");
         return false;
       }
-    const nlohmann::json own = fallback.is_object() ? fallback : defaults(type);
+    const Json own = fallback.isObject() ? fallback : defaults(type);
     for (const auto &[name, member] : members) {
       const std::string key = name.to_string();
       const std::string inner = path.empty() ? key : path + "." + key;
-      const nlohmann::json base =
-          own.contains(key) ? own.at(key) : nlohmann::json();
-      if (!value.contains(key)) {
+      const Json base = own[key];
+      if (!value.has(key)) {
         // Nothing to make it from (an optional member, say): the reader's
         // own default.
-        if (base.is_null() && !own.contains(key))
+        if (base.isNull() && !own.has(key))
           continue;
         value[key] = base;
         continue;
@@ -135,11 +136,11 @@ bool complete(nlohmann::json &value, const DynamicType::_ref_type &declared,
   }
 
   if (kind == TK_SEQUENCE || kind == TK_ARRAY) {
-    if (value.is_null()) {
-      value = fallback.is_array() ? fallback : nlohmann::json::array();
+    if (value.isNull()) {
+      value = fallback.isArray() ? fallback : Json::array();
       return true;
     }
-    if (!parseText(value) || !value.is_array()) {
+    if (!parseText(value) || !value.isArray()) {
       error = where(path) + " should be a list";
       return false;
     }
@@ -147,14 +148,14 @@ bool complete(nlohmann::json &value, const DynamicType::_ref_type &declared,
     const DynamicType::_ref_type element =
         descriptor ? descriptor->element_type() : nullptr;
     // A fixed array a list too short for: the rest at their defaults.
-    if (kind == TK_ARRAY && fallback.is_array())
+    if (kind == TK_ARRAY && fallback.isArray())
       for (size_t i = value.size(); i < fallback.size(); ++i)
-        value.push_back(fallback[i]);
-    const nlohmann::json elementDefault = defaults(resolved(element));
+        value.push(fallback[i]);
+    const Json elementDefault = defaults(resolved(element));
     for (size_t i = 0; i < value.size(); ++i) {
-      const nlohmann::json &base = fallback.is_array() && i < fallback.size()
-                                       ? fallback[i]
-                                       : elementDefault;
+      const Json &base = fallback.isArray() && i < fallback.size()
+                             ? fallback[i]
+                             : elementDefault;
       if (!complete(value[i], element, base,
                     path + "[" + std::to_string(i) + "]", error))
         return false;
@@ -162,7 +163,7 @@ bool complete(nlohmann::json &value, const DynamicType::_ref_type &declared,
     return true;
   }
 
-  if (value.is_null()) {
+  if (value.isNull()) {
     value = fallback;
     return true;
   }
@@ -172,8 +173,8 @@ bool complete(nlohmann::json &value, const DynamicType::_ref_type &declared,
     type->get_all_members_by_name(literals);
     // By its name without the scope an IDL parser may give it
     // ("RUNNING" for "phtest::RUNNING").
-    if (value.is_string()) {
-      const std::string text = value.get<std::string>();
+    if (value.isString()) {
+      const std::string text = value.asString();
       if (literals.count(text))
         return true;
       for (const auto &[name, literal] : literals) {
@@ -188,8 +189,8 @@ bool complete(nlohmann::json &value, const DynamicType::_ref_type &declared,
       return false;
     }
     // By its value as well as by its name.
-    if (value.is_number_integer()) {
-      const auto wanted = value.get<int64_t>();
+    if (value.isInt()) {
+      const auto wanted = value.asInt();
       for (const auto &[name, literal] : literals) {
         MemberDescriptor::_ref_type descriptor{
             traits<MemberDescriptor>::make_shared()};
@@ -207,19 +208,18 @@ bool complete(nlohmann::json &value, const DynamicType::_ref_type &declared,
   }
 
   if (kind == TK_BOOLEAN) {
-    if (value.is_number())
-      value = value.get<double>() != 0.0;
-    else if (value.is_string())
-      value =
-          value.get<std::string>() == "true" || value.get<std::string>() == "1";
+    if (value.isNumber())
+      value = value.asDouble() != 0.0;
+    else if (value.isString())
+      value = value.asString() == "true" || value.asString() == "1";
     return true;
   }
 
   if (isIntegral(kind) || isReal(kind)) {
-    if (value.is_boolean())
-      value = value.get<bool>() ? 1 : 0;
-    else if (value.is_string()) {
-      const std::string text = value.get<std::string>();
+    if (value.isBool())
+      value = value.asBool() ? 1 : 0;
+    else if (value.isString()) {
+      const std::string text = value.asString();
       char *end = nullptr;
       const double number = std::strtod(text.c_str(), &end);
       if (text.empty() || *end != '\0') {
@@ -228,14 +228,14 @@ bool complete(nlohmann::json &value, const DynamicType::_ref_type &declared,
       }
       value = number;
     }
-    if (isIntegral(kind) && value.is_number_float())
-      value = static_cast<int64_t>(std::llround(value.get<double>()));
+    if (isIntegral(kind) && value.isDouble())
+      value = static_cast<int64_t>(std::llround(value.asDouble()));
     return true;
   }
 
   if (kind == TK_STRING8 || kind == TK_STRING16) {
-    if (!value.is_string())
-      value = value.dump();
+    if (!value.isString())
+      value = value.toJson();
     return true;
   }
 
@@ -274,34 +274,34 @@ bool parsePath(const std::string &path, std::vector<Step> &steps) {
 
 } // namespace
 
-bool toJson(const DynamicData::_ref_type &data, nlohmann::json &out,
-            std::string &error) {
+bool toJson(const DynamicData::_ref_type &data, Json &out, std::string &error) {
   std::ostringstream text;
   if (!data || json_serialize(data, kFormat, text) != RETCODE_OK) {
     error = "cannot write the sample as JSON";
     return false;
   }
-  out = nlohmann::json::parse(text.str(), nullptr, /*allow_exceptions=*/false);
-  if (out.is_discarded()) {
+  bool ok = false;
+  out = Json::fromJson(text.str(), &ok);
+  if (!ok) {
     error = "Fast DDS wrote JSON that does not parse";
     return false;
   }
   return true;
 }
 
-bool fromJson(const nlohmann::json &json, const DynamicType::_ref_type &type,
+bool fromJson(const Json &json, const DynamicType::_ref_type &type,
               DynamicData::_ref_type &out, std::string &error) {
   out = nullptr;
   if (!type || type->get_kind() != TK_STRUCTURE) {
     error = "only a structure can be a sample";
     return false;
   }
-  nlohmann::json whole = json.is_null() || (json.is_object() && json.empty())
-                             ? defaults(type)
-                             : json;
+  Json whole = json.isNull() || (json.isObject() && json.empty())
+                   ? defaults(type)
+                   : json;
   if (!complete(whole, type, defaults(type), std::string(), error))
     return false;
-  if (json_deserialize(whole.dump(), type, kFormat, out) != RETCODE_OK ||
+  if (json_deserialize(whole.toJson(), type, kFormat, out) != RETCODE_OK ||
       !out) {
     out = nullptr;
     error = "the message does not fit " + type->get_name().to_string();
@@ -310,13 +310,13 @@ bool fromJson(const nlohmann::json &json, const DynamicType::_ref_type &type,
   return true;
 }
 
-nlohmann::json defaults(const DynamicType::_ref_type &type) {
+Json defaults(const DynamicType::_ref_type &type) {
   const DynamicType::_ref_type plain = resolved(type);
   if (!plain || plain->get_kind() != TK_STRUCTURE)
     return nullptr;
   DynamicData::_ref_type data =
       DynamicDataFactory::get_instance()->create_data(plain);
-  nlohmann::json json;
+  Json json;
   std::string ignored;
   if (!data || !toJson(data, json, ignored))
     json = nullptr;
@@ -325,40 +325,38 @@ nlohmann::json defaults(const DynamicType::_ref_type &type) {
   return json;
 }
 
-const nlohmann::json *find(const nlohmann::json &json,
-                           const std::string &path) {
+const Json *find(const Json &json, const std::string &path) {
   std::vector<Step> steps;
   if (!parsePath(path, steps))
     return nullptr;
-  const nlohmann::json *at = &json;
+  const Json *at = &json;
   for (const Step &step : steps) {
     if (const auto *name = std::get_if<std::string>(&step)) {
-      if (!at->is_object() || !at->contains(*name))
+      if (!(at = at->find(*name)))
         return nullptr;
-      at = &at->at(*name);
     } else {
       const size_t index = std::get<size_t>(step);
-      if (!at->is_array() || index >= at->size())
+      if (!at->isArray() || index >= at->size())
         return nullptr;
-      at = &at->at(index);
+      at = &(*at)[index];
     }
   }
   return at;
 }
 
-bool assign(nlohmann::json &json, const std::string &path, nlohmann::json value,
+bool assign(Json &json, const std::string &path, Json value,
             std::string &error) {
   std::vector<Step> steps;
   if (!parsePath(path, steps)) {
     error = "\"" + path + "\" is not a field path";
     return false;
   }
-  nlohmann::json *at = &json;
+  Json *at = &json;
   for (const Step &step : steps) {
     if (const auto *name = std::get_if<std::string>(&step)) {
-      if (at->is_null())
-        *at = nlohmann::json::object();
-      if (!at->is_object()) {
+      if (at->isNull())
+        *at = Json::object();
+      if (!at->isObject()) {
         error = "\"" + path +
                 "\" goes through something that is not an "
                 "object";
@@ -367,14 +365,14 @@ bool assign(nlohmann::json &json, const std::string &path, nlohmann::json value,
       at = &(*at)[*name];
     } else {
       const size_t index = std::get<size_t>(step);
-      if (at->is_null())
-        *at = nlohmann::json::array();
-      if (!at->is_array()) {
+      if (at->isNull())
+        *at = Json::array();
+      if (!at->isArray()) {
         error = "\"" + path + "\" indexes something that is not a list";
         return false;
       }
       while (at->size() <= index)
-        at->push_back(nullptr);
+        at->push(nullptr);
       at = &(*at)[index];
     }
   }
@@ -382,31 +380,29 @@ bool assign(nlohmann::json &json, const std::string &path, nlohmann::json value,
   return true;
 }
 
-PhVariant toVariant(const nlohmann::json &value) {
+PhVariant toVariant(const Json &value) {
   switch (value.type()) {
-  case nlohmann::json::value_t::boolean:
-    return PhVariant(value.get<bool>());
-  case nlohmann::json::value_t::number_integer:
-    return PhVariant(value.get<int64_t>());
-  case nlohmann::json::value_t::number_unsigned:
-    return PhVariant(value.get<uint64_t>());
-  case nlohmann::json::value_t::number_float:
-    return PhVariant(value.get<double>());
-  case nlohmann::json::value_t::string:
-    return PhVariant(value.get<std::string>());
-  case nlohmann::json::value_t::null:
-  case nlohmann::json::value_t::discarded:
+  case Json::Type::Null:
     return PhVariant();
+  case Json::Type::Int:
+    // Unsigned when it can be, as a uint64 member past INT64_MAX must be.
+    return value.asInt() < 0 ? PhVariant(value.asInt())
+                             : PhVariant(value.as<uint64_t>());
+  case Json::Type::Array:
+  case Json::Type::Object:
+    return PhVariant(value.toJson());
   default:
-    return PhVariant(value.dump());
+    return value.toVariant();
   }
 }
 
-nlohmann::json fromVariant(const PhVariant &value) {
+Json fromVariant(const PhVariant &value) {
   if (!value.isValid() || value.isNull())
     return nullptr;
   if (value.isBool())
     return value.toBool();
+  if (value.isUInt64())
+    return value.toUInt64();
   if (value.isInteger())
     return value.toInt64();
   if (value.isReal())

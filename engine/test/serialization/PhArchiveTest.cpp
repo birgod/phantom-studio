@@ -182,22 +182,44 @@ TEST(PhArchiveTest, EveryIntegerWidthIsAnInt) {
   EXPECT_TRUE(PhArchive(true).isBool());
 }
 
-// An unsigned past INT64_MAX is kept, as a double, instead of wrapping to a
-// negative.
-TEST(PhArchiveTest, LargeUnsignedIsKeptAsADouble) {
-  constexpr uint64_t kTop = uint64_t{1} << 63;
+// An unsigned past INT64_MAX is an integer still, every digit kept, instead of
+// wrapping to a negative: a uint64 member of a message goes through whole.
+TEST(PhArchiveTest, LargeUnsignedKeepsEveryDigit) {
+  constexpr uint64_t kTop = (uint64_t{1} << 63) + 1; // a double would lose 1
   const PhArchive top(kTop);
-  EXPECT_TRUE(top.isDouble());
-  EXPECT_GT(top.asDouble(), 0.0);
+  EXPECT_TRUE(top.isInt());
   EXPECT_EQ(top.as<uint64_t>(), kTop);
+  EXPECT_EQ(top.asInt(), std::numeric_limits<int64_t>::max());
+  EXPECT_GT(top.asDouble(), 0.0);
+  EXPECT_TRUE(top.asBool());
+  EXPECT_EQ(top.toJson(), "9223372036854775809");
 
+  constexpr uint64_t kMax = std::numeric_limits<uint64_t>::max();
   const PhArchive max = PhArchive::fromJson("18446744073709551615");
-  EXPECT_TRUE(max.isDouble());
-  EXPECT_EQ(max.as<uint64_t>(), std::numeric_limits<uint64_t>::max());
+  EXPECT_TRUE(max.isInt());
+  EXPECT_EQ(max.as<uint64_t>(), kMax);
+  EXPECT_EQ(max, PhArchive(kMax));
+  EXPECT_EQ(max.toVariant().toUInt64(), kMax);
+  EXPECT_EQ(PhArchive::fromVariant(PhVariant(kMax)), max);
 
+  // In each format that has such integers; TOML's stop at INT64_MAX.
+  const PhArchive doc = PhArchive::object({{"n", kTop}});
+  for (const auto format : {PhArchive::Format::JSON, PhArchive::Format::YAML,
+                            PhArchive::Format::XML}) {
+    bool ok = false;
+    const PhArchive back = PhArchive::parse(doc.dump(format), format, &ok);
+    ASSERT_TRUE(ok) << doc.dump(format);
+    EXPECT_EQ(back, doc) << doc.dump(format);
+  }
+
+  // One representation per value: INT64_MAX itself is the plain kind.
   const PhArchive fits = PhArchive::fromJson("9223372036854775807");
   EXPECT_TRUE(fits.isInt());
   EXPECT_EQ(fits.asInt(), std::numeric_limits<int64_t>::max());
+  EXPECT_EQ(fits, PhArchive(std::numeric_limits<int64_t>::max()));
+  EXPECT_EQ(fits, PhArchive(uint64_t{9223372036854775807u}));
+  EXPECT_EQ(fits.toJson(), "9223372036854775807");
+  EXPECT_EQ(PhArchive(int64_t{-1}).as<uint64_t>(), kMax); // as a cast would
 }
 
 TEST(PhArchiveTest, ToVariantGivesUntypedValues) {
@@ -234,7 +256,7 @@ TEST(PhArchiveTest, FromVariantReadsScalars) {
   EXPECT_EQ(PhArchive::fromVariant(PhVariant("text")), "text");
   EXPECT_TRUE(
       PhArchive::fromVariant(PhVariant(std::numeric_limits<uint64_t>::max()))
-          .isDouble());
+          .isInt());
 }
 
 // Any reflected container reads as an array or an object.
