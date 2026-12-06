@@ -9,11 +9,16 @@
 #include "scene/3d/components/physics/PhJointComponent3d.hpp"
 #include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
 
+#include <cmath>
 #include <functional>
 #include <mutex>
 #include <vector>
 
 namespace {
+
+// A joint measured this close to its zero has not been posed by the
+// simulation yet, rad (or m).
+constexpr float kUnposed = 1e-6f;
 
 PhPhysicsActuatorType physicsTypeFor(PhActuatorType type) {
   switch (type) {
@@ -44,6 +49,9 @@ struct PhRobotComponent3d::Impl {
     // The coordinate, unwrapped: a continuous joint turns past pi.
     float position = 0.0f;
     bool measured = false;
+    // Moved by the simulation since the scene started. Until then its node
+    // sits at its zero: the scene updates before the first physics step.
+    bool posed = false;
     // A wheel's angle as its device last reported it (PhActuator::position),
     // followed by how far it moves: the device's zero is not the joint's.
     float reported = 0.0f;
@@ -335,6 +343,15 @@ void PhRobotComponent3d::onUpdate(double deltaTime) {
     const bool hadMeasure = entry.measured;
     entry.position = Impl::measure(entry);
     entry.measured = true;
+    // Before the simulation has posed the joint, its node measures 0 wherever
+    // the joint starts; a supervisor holding that would drive it there. It
+    // starts where the joint component says.
+    if (simulated && !entry.posed) {
+      if (std::abs(entry.position) > kUnposed)
+        entry.posed = true;
+      else
+        entry.position = entry.joint->getInitialPosition();
+    }
     if (simulated)
       actuator->setFeedback(actuator->type() == PhActuatorType::Velocity
                                 ? (hadMeasure && dt > 0.0f

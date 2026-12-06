@@ -688,6 +688,40 @@ TEST(RobotComponent, DrivesTheServosAndReportsWhereTheJointsAre) {
   EXPECT_FLOAT_EQ(servo->getGain(), 50.0f);
 }
 
+// The scene updates before the first physics step, when every joint still
+// sits at its zero: until the simulation has moved a joint, it is where the
+// simulation starts it, not 0 (a supervisor holding 0 would drive it there).
+TEST(RobotComponent, AJointIsWhereItStartsUntilTheSimulationMovesIt) {
+  TempTree tree;
+  tree.write("axes.obj", kAxesObj);
+  const fs::path urdf = tree.write("arm.urdf", kArmUrdf);
+  std::unique_ptr<PhNode3d> root(importUrdfScene(urdf.string()));
+  ASSERT_TRUE(root);
+  auto device = std::make_shared<PhUrdfDeviceResource>();
+  device->setRobot(urdf.string());
+  auto *robot = root->getComponent<PhRobotComponent3d>();
+  robot->setDevice(PhRef<PhSensorSourceResource>(device));
+  PhNode3d *upper = findDescendant(root.get(), "upper");
+  auto *joint = upper->getComponent<PhJointComponent3d>();
+  joint->setInitialPosition(0.4f);
+  const PhVector3f axis = joint->getAxis();
+  const PhQuaternionf zero = upper->transform().rotation();
+
+  robot->start();
+  robot->update(0.1);
+  const auto shoulder = device->findActuator("shoulder");
+  ASSERT_TRUE(shoulder->hasFeedback());
+  EXPECT_FLOAT_EQ(shoulder->feedback(), 0.4f) << "not yet stepped";
+
+  upper->transform().setRotation(zero * PhQuaternionf(axis, 0.3f));
+  robot->update(0.1);
+  EXPECT_NEAR(shoulder->feedback(), 0.3f, 1e-4f);
+  upper->transform().setRotation(zero);
+  robot->update(0.1);
+  EXPECT_NEAR(shoulder->feedback(), 0.0f, 1e-4f) << "moved back to its zero";
+  robot->stop();
+}
+
 // Let go by its device (a supervisor damping the robot), the simulated servo
 // pushes nothing, as a limp one; a command takes it again with its gains.
 TEST(RobotComponent, AReleasedServoGoesLimpInTheSimulationToo) {
