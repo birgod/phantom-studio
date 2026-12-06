@@ -9,10 +9,10 @@
 //                  [--user-dir <folder>]   settings, logs and cache of
 //                                          this machine (default: the user's)
 //                  [--safe-mode] [--disable-plugin <id>]...
-//                  [--db-password <credential>=<password>]...
-//                                          a Database asset's password
-//                                          (PH_DB_PASSWORD_<CREDENTIAL> too;
-//                                          a flag shows in the process list)
+//                  [--secret <name>=<secret>]...
+//                                          a password or key an asset names
+//                                          (PH_SECRET_<NAME> too; a flag
+//                                          shows in the process list)
 //                  [--headless]            never look for a display
 //                  [--gpu required|optional|off]
 //                                          what to do without a GPU
@@ -73,7 +73,7 @@ void printUsage() {
       "                      [--scene <scene asset>]...\n"
       "                      [--user-dir <folder>]\n"
       "                      [--safe-mode] [--disable-plugin <id>]...\n"
-      "                      [--db-password <credential>=<password>]...\n"
+      "                      [--secret <name>=<secret>]...\n"
       "                      [--headless] [--gpu required|optional|off]\n"
       "                      [--export <folder>]\n");
 }
@@ -91,10 +91,9 @@ bool parse(int argc, char *argv[], Arguments &out) {
       out.engine.disabledPlugins.push_back(argv[++i]);
     else if (argument == "--safe-mode")
       out.engine.safeMode = true;
-    else if (argument == "--db-password" && i + 1 < argc) {
-      if (!out.engine.addDatabasePassword(argv[++i])) {
-        std::fprintf(stderr, "PhantomRuntime: --db-password is "
-                             "<credential>=<password>\n");
+    else if (argument == "--secret" && i + 1 < argc) {
+      if (!out.engine.addSecret(argv[++i])) {
+        std::fprintf(stderr, "PhantomRuntime: --secret is <name>=<secret>\n");
         return false;
       }
     } else if (argument == "--headless")

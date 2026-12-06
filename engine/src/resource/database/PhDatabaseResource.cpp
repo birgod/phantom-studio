@@ -2,11 +2,11 @@
 
 #include "PhEngine.hpp"
 #include "core/PhLog.hpp"
-#include "db/PhDatabaseSettings.hpp"
 #include "db/PhSqlBind.hpp"
 #include "db/PhSqlJson.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
+#include "settings/PhCredentialSettings.hpp"
 #include "PhProject.hpp"
 
 #include <algorithm>
@@ -622,11 +622,11 @@ PhDatabaseResource::connect(std::string &why) {
       info.port = driver->defaultPort;
   }
   if (!credential.empty()) {
-    const auto password = phDatabasePassword(credential);
+    const auto password = phSecret(credential);
     if (!password) {
       status().error(std::format(
           "No password for '{}' on this machine: set it in the settings "
-          "(Database) or give --db-password {}=...",
+          "(Credentials) or give --secret {}=...",
           credential, credential));
       return nullptr;
     }
@@ -1133,7 +1133,7 @@ PH_REGISTRATION {
           })
       .meta(PhMeta::Description,
             "The name of the password, which this machine's settings "
-            "(Database) or the launch (--db-password name=...) give: the "
+            "(Credentials) or the launch (--secret name=...) give: the "
             "password is never saved with the project. Empty: none.")
       .property("readOnly", &PhDatabaseResource::getReadOnly,
                 &PhDatabaseResource::setReadOnly)

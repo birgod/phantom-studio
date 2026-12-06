@@ -84,3 +84,40 @@ TEST(PhHttpServerNode, CustomStatus) {
 
   node.stop();
 }
+
+// Catches two nodes on one port: the second used to bind it again and fail
+// with nothing said.
+TEST(PhHttpServerNode, TwoOnAPortServeTheirOwnPaths) {
+  const uint16_t port = freeTcpPort();
+  PhHttpServerNode a;
+  a.setPort(port);
+  a.setPath("/a");
+  a.setResponseBody("A");
+  PhHttpServerNode b;
+  b.setPort(port);
+  b.setPath("/b");
+  b.setResponseBody("B");
+  PhHttpServerNode same;
+  same.setPort(port);
+  same.setPath("/a");
+  a.start();
+  b.start();
+  same.start();
+
+  PhHttpClient client("http://127.0.0.1:" + std::to_string(port));
+  client.setReadTimeout(5);
+  EXPECT_EQ(client.get("/a").body, "A");
+  EXPECT_EQ(client.get("/b").body, "B");
+
+  same.process();
+  EXPECT_NE(same.getOutputs()[3]->value().toString().find("served already"),
+            std::string::npos);
+  a.process();
+  EXPECT_EQ(a.getOutputs()[3]->value().toString(), "");
+
+  a.stop();
+  EXPECT_EQ(client.get("/a").status, 404);
+  EXPECT_EQ(client.get("/b").body, "B");
+  b.stop();
+  same.stop();
+}

@@ -5,7 +5,12 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <charconv>
+#include <condition_variable>
 #include <memory>
+#include <mutex>
+#include <optional>
+#include <regex>
 #include <thread>
 #include <vector>
 
@@ -39,20 +44,57 @@ void PhHttpServer::Reply::set(int s, std::string b, std::string ct) {
 namespace {
 
 struct Route {
-  std::string method;
-  std::string pattern;
+  enum class Kind { Plain, Stream, Sse };
+
+  PhHttpServer::RouteId id = 0;
+  Kind kind = Kind::Plain;
+  std::string path;
+  // A path holding a regular expression's sign is one, for the whole path.
+  // Not a dot alone: "/index.m3u8" is a file's name.
+  std::optional<std::regex> pattern;
+  std::vector<std::string> methods;
   PhHttpServer::Handler handler;
-};
-
-struct SseRoute {
-  std::string pattern;
-  PhHttpServer::SseHandler handler;
-};
-
-struct StreamRoute {
-  std::string pattern;
+  PhHttpServer::StreamHandler streamHandler;
+  PhHttpServer::SseHandler sseHandler;
   std::string contentType;
-  PhHttpServer::StreamHandler handler;
+  size_t maxBodySize = PhHttpServer::kDefaultMaxBodySize;
+
+  // Ends its streams; removeRoute() then waits for `running` to reach 0.
+  std::atomic<bool> removed{false};
+  std::mutex mutex;
+  std::condition_variable idle;
+  int running = 0;
+
+  bool serves(const std::string &asked) const {
+    return pattern ? std::regex_match(asked, *pattern) : asked == path;
+  }
+
+  bool takes(const std::string &method) const {
+    const std::string &asked = method == "HEAD" ? "GET" : method;
+    return std::ranges::find(methods, asked) != methods.end();
+  }
+};
+
+// Held for as long as one of a route's handlers runs. A streamed response's
+// is held by its content provider, which lives until the response is sent.
+class Running {
+public:
+  explicit Running(std::shared_ptr<Route> route) : _route(std::move(route)) {
+    std::lock_guard lock(_route->mutex);
+    ++_route->running;
+  }
+  ~Running() {
+    {
+      std::lock_guard lock(_route->mutex);
+      --_route->running;
+    }
+    _route->idle.notify_all();
+  }
+  Running(const Running &) = delete;
+  Running &operator=(const Running &) = delete;
+
+private:
+  std::shared_ptr<Route> _route;
 };
 
 PhHttpServer::Request toRequest(const httplib::Request &req) {
@@ -60,69 +102,19 @@ PhHttpServer::Request toRequest(const httplib::Request &req) {
   r.method = req.method;
   r.path = req.path;
   r.body = req.body;
-  for (const auto &[k, v] : req.headers) {
+  r.remoteAddress = req.remote_addr;
+  for (const auto &[k, v] : req.headers)
     r.headers[k] = v;
-  }
-  for (const auto &[k, v] : req.params) {
+  for (const auto &[k, v] : req.params)
     r.params[k] = v;
-  }
   return r;
 }
 
-void installRoute(httplib::Server &server, const Route &route) {
-  auto fn = [handler = route.handler](const httplib::Request &req,
-                                      httplib::Response &res) {
-    PhHttpServer::Reply reply;
-    handler(toRequest(req), reply);
-    res.status = reply.status;
-    for (const auto &[key, value] : reply.headers)
-      res.set_header(key, value);
-    res.set_content(reply.body, reply.contentType);
-  };
-  if (route.method == "GET") {
-    server.Get(route.pattern, fn);
-  } else if (route.method == "POST") {
-    server.Post(route.pattern, fn);
-  } else if (route.method == "PUT") {
-    server.Put(route.pattern, fn);
-  } else if (route.method == "DELETE") {
-    server.Delete(route.pattern, fn);
-  }
-}
-
-void installSse(httplib::Server &server, const SseRoute &route) {
-  server.Get(route.pattern, [handler = route.handler](const httplib::Request &,
-                                                      httplib::Response &res) {
-    res.set_chunked_content_provider(
-        "text/event-stream",
-        [handler](size_t /*offset*/, httplib::DataSink &sink) {
-          PhHttpSseSink wrapper(&sink);
-          handler(wrapper);
-          sink.done();
-          return true;
-        });
-  });
-}
-
-void installStream(httplib::Server &server, const StreamRoute &route,
-                   const std::shared_ptr<std::atomic<bool>> &stopping) {
-  server.Get(route.pattern, [route, stopping](const httplib::Request &req,
-                                              httplib::Response &res) {
-    res.set_chunked_content_provider(
-        route.contentType,
-        [handler = route.handler, request = toRequest(req),
-         stopping](size_t /*offset*/, httplib::DataSink &sink) {
-          PhHttpServer::StreamWriter write = [&](const char *data,
-                                                 size_t size) {
-            if (*stopping || (sink.is_writable && !sink.is_writable()))
-              return false;
-            return size == 0 || sink.write(data, size);
-          };
-          handler(request, write);
-          sink.done();
-          return true;
-        });
-  });
+void reply(httplib::Response &res, const PhHttpServer::Reply &reply) {
+  res.status = reply.status;
+  for (const auto &[key, value] : reply.headers)
+    res.set_header(key, value);
+  res.set_content(reply.body, reply.contentType);
 }
 
 } // namespace
@@ -130,9 +122,11 @@ void installStream(httplib::Server &server, const StreamRoute &route,
 struct PhHttpServer::Impl {
   std::unique_ptr<httplib::Server> server;
   std::jthread thread;
-  std::vector<Route> routes;
-  std::vector<SseRoute> sseRoutes;
-  std::vector<StreamRoute> streamRoutes;
+
+  mutable std::mutex mutex;
+  std::vector<std::shared_ptr<Route>> routes;
+  RouteId nextId = 1;
+
   // Read by streamed responses' writers, so they end before stop() waits for
   // them.
   std::shared_ptr<std::atomic<bool>> stopping =
@@ -142,30 +136,217 @@ struct PhHttpServer::Impl {
   bool tls = false;
   uint16_t boundPort = 0;
   bool running = false;
+
+  RouteId add(std::shared_ptr<Route> route) {
+    if (route->path.find_first_of("^$|()[]{}*+?\\") != std::string::npos) {
+      try {
+        route->pattern.emplace(route->path);
+      } catch (const std::regex_error &) {
+        return 0;
+      }
+    }
+    std::lock_guard lock(mutex);
+    for (const auto &other : routes)
+      if (other->path == route->path)
+        for (const auto &method : route->methods)
+          if (other->takes(method))
+            return 0;
+    route->id = nextId++;
+    routes.push_back(route);
+    return route->id;
+  }
+
+  // The route that serves `method` on the path, or the answer why none does.
+  // A path written out wins over a pattern that also matches it.
+  std::shared_ptr<Route> find(const httplib::Request &req,
+                              httplib::Response &res) const {
+    std::string allowed;
+    {
+      std::lock_guard lock(mutex);
+      for (const bool patterns : {false, true})
+        for (const auto &route : routes) {
+          if (route->pattern.has_value() != patterns ||
+              !route->serves(req.path))
+            continue;
+          if (route->takes(req.method))
+            return route;
+          for (const auto &method : route->methods)
+            allowed += (allowed.empty() ? "" : ", ") + method;
+        }
+    }
+    if (allowed.empty()) {
+      res.status = 404;
+      res.set_content("Not Found", "text/plain");
+    } else {
+      res.status = 405;
+      res.set_header("Allow", allowed);
+      res.set_content("Method Not Allowed", "text/plain");
+    }
+    return nullptr;
+  }
+
+  void serve(const httplib::Request &req, httplib::Response &res,
+             const httplib::ContentReader *reader) {
+    auto route = find(req, res);
+    if (!route)
+      return;
+    auto running = std::make_shared<Running>(route);
+    if (route->removed) {
+      res.status = 404;
+      return;
+    }
+    if (route->kind == Route::Kind::Stream) {
+      serveStream(req, res, route, running);
+      return;
+    }
+    if (route->kind == Route::Kind::Sse) {
+      res.set_chunked_content_provider(
+          "text/event-stream",
+          [route, running](size_t /*offset*/, httplib::DataSink &sink) {
+            PhHttpSseSink wrapper(&sink);
+            route->sseHandler(wrapper);
+            sink.done();
+            return true;
+          });
+      return;
+    }
+
+    PhHttpServer::Request request = toRequest(req);
+    if (reader) {
+      // Refused before reading when the client says how long it is.
+      const std::string length = req.get_header_value("Content-Length");
+      size_t declared = 0;
+      if (!length.empty() &&
+          std::from_chars(length.data(), length.data() + length.size(),
+                          declared)
+                  .ec == std::errc() &&
+          declared > route->maxBodySize) {
+        res.status = 413;
+        res.set_content("Payload Too Large", "text/plain");
+        return;
+      }
+      bool tooLarge = false;
+      (*reader)([&](const char *data, size_t size) {
+        if (request.body.size() + size > route->maxBodySize) {
+          tooLarge = true;
+          return false;
+        }
+        request.body.append(data, size);
+        return true;
+      });
+      if (tooLarge) {
+        res.status = 413;
+        res.set_content("Payload Too Large", "text/plain");
+        return;
+      }
+    }
+    PhHttpServer::Reply answer;
+    route->handler(request, answer);
+    reply(res, answer);
+  }
+
+  void serveStream(const httplib::Request &req, httplib::Response &res,
+                   const std::shared_ptr<Route> &route,
+                   const std::shared_ptr<Running> &running) {
+    res.set_chunked_content_provider(
+        route->contentType,
+        [route, running, request = toRequest(req),
+         stopping = stopping](size_t /*offset*/, httplib::DataSink &sink) {
+          PhHttpServer::StreamWriter write = [&](const char *data,
+                                                 size_t size) {
+            if (*stopping || route->removed ||
+                (sink.is_writable && !sink.is_writable()))
+              return false;
+            return size == 0 || sink.write(data, size);
+          };
+          route->streamHandler(request, write);
+          sink.done();
+          return true;
+        });
+  }
 };
 
 PhHttpServer::PhHttpServer() : _impl(std::make_unique<Impl>()) {}
 PhHttpServer::~PhHttpServer() { stop(); }
 
-void PhHttpServer::get(const std::string &pattern, Handler handler) {
-  _impl->routes.push_back({"GET", pattern, std::move(handler)});
+PhHttpServer::RouteId PhHttpServer::addRoute(const std::string &path,
+                                             std::vector<std::string> methods,
+                                             Handler handler,
+                                             size_t maxBodySize) {
+  auto route = std::make_shared<Route>();
+  route->path = path;
+  route->methods = std::move(methods);
+  route->handler = std::move(handler);
+  route->maxBodySize = maxBodySize;
+  return _impl->add(std::move(route));
 }
-void PhHttpServer::post(const std::string &pattern, Handler handler) {
-  _impl->routes.push_back({"POST", pattern, std::move(handler)});
+
+PhHttpServer::RouteId PhHttpServer::addStream(const std::string &path,
+                                              const std::string &contentType,
+                                              StreamHandler handler) {
+  auto route = std::make_shared<Route>();
+  route->kind = Route::Kind::Stream;
+  route->path = path;
+  route->methods = {"GET"};
+  route->contentType = contentType;
+  route->streamHandler = std::move(handler);
+  return _impl->add(std::move(route));
 }
-void PhHttpServer::put(const std::string &pattern, Handler handler) {
-  _impl->routes.push_back({"PUT", pattern, std::move(handler)});
+
+PhHttpServer::RouteId PhHttpServer::addSse(const std::string &path,
+                                           SseHandler handler) {
+  auto route = std::make_shared<Route>();
+  route->kind = Route::Kind::Sse;
+  route->path = path;
+  route->methods = {"GET"};
+  route->sseHandler = std::move(handler);
+  return _impl->add(std::move(route));
 }
-void PhHttpServer::del(const std::string &pattern, Handler handler) {
-  _impl->routes.push_back({"DELETE", pattern, std::move(handler)});
+
+void PhHttpServer::removeRoute(RouteId id) {
+  std::shared_ptr<Route> route;
+  {
+    std::lock_guard lock(_impl->mutex);
+    const auto found = std::ranges::find(_impl->routes, id, &Route::id);
+    if (found == _impl->routes.end())
+      return;
+    route = *found;
+    _impl->routes.erase(found);
+  }
+  route->removed = true;
+  std::unique_lock lock(route->mutex);
+  route->idle.wait(lock, [&] { return route->running == 0; });
 }
-void PhHttpServer::sse(const std::string &pattern, SseHandler handler) {
-  _impl->sseRoutes.push_back({pattern, std::move(handler)});
+
+bool PhHttpServer::hasRoutes() const {
+  std::lock_guard lock(_impl->mutex);
+  return !_impl->routes.empty();
 }
-void PhHttpServer::stream(const std::string &pattern,
-                          const std::string &contentType,
-                          StreamHandler handler) {
-  _impl->streamRoutes.push_back({pattern, contentType, std::move(handler)});
+
+PhHttpServer::RouteId PhHttpServer::get(const std::string &path,
+                                        Handler handler) {
+  return addRoute(path, {"GET"}, std::move(handler));
+}
+PhHttpServer::RouteId PhHttpServer::post(const std::string &path,
+                                         Handler handler) {
+  return addRoute(path, {"POST"}, std::move(handler));
+}
+PhHttpServer::RouteId PhHttpServer::put(const std::string &path,
+                                        Handler handler) {
+  return addRoute(path, {"PUT"}, std::move(handler));
+}
+PhHttpServer::RouteId PhHttpServer::del(const std::string &path,
+                                        Handler handler) {
+  return addRoute(path, {"DELETE"}, std::move(handler));
+}
+PhHttpServer::RouteId PhHttpServer::sse(const std::string &path,
+                                        SseHandler handler) {
+  return addSse(path, std::move(handler));
+}
+PhHttpServer::RouteId PhHttpServer::stream(const std::string &path,
+                                           const std::string &contentType,
+                                           StreamHandler handler) {
+  return addStream(path, contentType, std::move(handler));
 }
 
 bool PhHttpServer::enableTls(const std::string &certPath,
@@ -191,16 +372,24 @@ bool PhHttpServer::start(const PhEndpoint &endpoint) {
     return false;
   }
 
-  for (const auto &route : _impl->routes) {
-    installRoute(*_impl->server, route);
-  }
-  for (const auto &route : _impl->sseRoutes) {
-    installSse(*_impl->server, route);
-  }
+  // One route of the library's for every path: its routes can only be added
+  // before it listens, and ours come and go while it does.
+  Impl *impl = _impl.get();
+  const std::string anyPath = ".*";
+  _impl->server->Get(
+      anyPath, [impl](const httplib::Request &req, httplib::Response &res) {
+        impl->serve(req, res, nullptr);
+      });
+  const auto withBody = [impl](const httplib::Request &req,
+                               httplib::Response &res,
+                               const httplib::ContentReader &reader) {
+    impl->serve(req, res, &reader);
+  };
+  _impl->server->Post(anyPath, withBody);
+  _impl->server->Put(anyPath, withBody);
+  _impl->server->Patch(anyPath, withBody);
+  _impl->server->Delete(anyPath, withBody);
   *_impl->stopping = false;
-  for (const auto &route : _impl->streamRoutes) {
-    installStream(*_impl->server, route, _impl->stopping);
-  }
 
   // ⚠️ Not the library's default, SO_REUSEPORT: a second server on the port
   // would bind happily, and the kernel would hand each connection to either.

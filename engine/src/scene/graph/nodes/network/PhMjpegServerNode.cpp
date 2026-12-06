@@ -4,7 +4,7 @@
 #include "core/PhFrameStamp.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
-#include "network/PhHttpServer.hpp"
+#include "network/PhHttpRouter.hpp"
 #include "network/PhIpAddress.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/graph/PhGraphPort.hpp"
@@ -31,7 +31,7 @@ struct PhMjpegServerNode::Impl {
   int maxWidth = 960;
   float maxRate = 10.0f;
 
-  std::unique_ptr<PhHttpServer> server;
+  PhHttpRouter::Route route = 0;
   std::string error;
 
   // The newest picture, encoded, for the clients' threads.
@@ -133,37 +133,32 @@ void PhMjpegServerNode::onStart() {
   _impl->error.clear();
   _impl->lastPicture = nullptr;
   _impl->lastEncodeNs = 0;
-  _impl->server = std::make_unique<PhHttpServer>();
-  _impl->server->stream(
+  _impl->route = PhHttpRouter::shared().addStream(
+      PhEndpoint(PhIpAddress::any(), static_cast<uint16_t>(_impl->port)),
       _impl->path,
       std::string("multipart/x-mixed-replace; boundary=") + kBoundary,
       [impl = _impl.get()](const PhHttpServer::Request &,
                            PhHttpServer::StreamWriter &write) {
         impl->serve(write);
-      });
-  if (!_impl->server->start(
-          PhEndpoint(PhIpAddress::any(), static_cast<uint16_t>(_impl->port)))) {
-    _impl->server.reset();
-    _impl->error = "Port " + std::to_string(_impl->port) +
-                   " cannot be served (another program has it?).";
-  }
+      },
+      _impl->error);
   findOutput("error")->setValue(_impl->error);
   findOutput("clients")->setValue(0.0);
 }
 
 void PhMjpegServerNode::onStop() {
-  if (!_impl->server)
+  if (_impl->route == 0)
     return;
   _impl->fresh.notify_all();
-  _impl->server->stop();
-  _impl->server.reset();
+  PhHttpRouter::shared().remove(_impl->route);
+  _impl->route = 0;
 }
 
 void PhMjpegServerNode::process() {
   findOutput("clients")->setValue(static_cast<double>(_impl->clients.load()));
   findOutput("error")->setValue(_impl->error);
   const auto picture = findInput("image")->value().getAs<PhImage>();
-  if (!picture || picture.get() == _impl->lastPicture || !_impl->server)
+  if (!picture || picture.get() == _impl->lastPicture || _impl->route == 0)
     return;
   _impl->lastPicture = picture.get();
   // No one watching: nothing to encode.

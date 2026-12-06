@@ -1,0 +1,42 @@
+#include "settings/PhCredentialSettings.hpp"
+
+#include "PhEngine.hpp"
+#include "reflection/PhReflection.hpp"
+#include "settings/PhSettingsServer.hpp"
+#include "PhEngineConfig.hpp"
+
+std::optional<std::string> phSecret(const std::string &name) {
+  if (name.empty())
+    return std::nullopt;
+  const auto &given = PhEngine::getInstance().getConfig().secrets;
+  if (const auto found = given.find(name); found != given.end())
+    return found->second;
+  if (const auto found = given.find(PhEngineConfig::secretVariable(name));
+      found != given.end())
+    return found->second;
+  const auto *settings = PhSettingsServer::section<PhCredentialSettings>();
+  if (!settings)
+    return std::nullopt;
+  if (const auto found = settings->secrets.find(name);
+      found != settings->secrets.end())
+    return found->second;
+  return std::nullopt;
+}
+
+PH_REGISTRATION {
+  PhType<PhCredentialSettings>("CredentialSettings")
+      .module("Settings")
+      .base_class<PhSettings>()
+      .constructor<>()
+      .type_meta(PhMeta::SettingsScope, "User")
+      .type_meta(PhMeta::SettingsDomain, "Runtime")
+      .type_meta(PhMeta::Category, "Credentials")
+      .type_meta(PhMeta::Description,
+                 "Passwords and keys of this machine, by the name an asset "
+                 "gives (a Database's credential, a Webhook's).")
+      .property("secrets", &PhCredentialSettings::secrets)
+      .meta(PhMeta::Secret, true)
+      .meta(PhMeta::Description,
+            "Secrets by name. One given at launch (--secret name=..., or "
+            "PH_SECRET_<NAME>) wins.");
+}

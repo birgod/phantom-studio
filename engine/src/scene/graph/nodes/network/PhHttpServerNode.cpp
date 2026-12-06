@@ -1,7 +1,7 @@
 #include "scene/graph/nodes/network/PhHttpServerNode.hpp"
 
 #include "network/PhEndpoint.hpp"
-#include "network/PhHttpServer.hpp"
+#include "network/PhHttpRouter.hpp"
 #include "network/PhIpAddress.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/graph/PhGraphPort.hpp"
@@ -17,7 +17,8 @@ struct PhHttpServerNode::Impl {
   std::string contentType = "text/plain";
   std::string responseBody;
 
-  std::unique_ptr<PhHttpServer> server;
+  PhHttpRouter::Route route = 0;
+  std::string error;
 
   std::mutex mutex;
   std::string requestBody;
@@ -49,9 +50,10 @@ PhHttpServerNode::PhHttpServerNode() : _impl(std::make_unique<Impl>()) {
   addOutput("request", "string");
   addOutput("path", "string");
   addOutput("method", "string");
+  addOutput("error", "string");
 }
 
-PhHttpServerNode::~PhHttpServerNode() = default;
+PhHttpServerNode::~PhHttpServerNode() { onStop(); }
 
 int PhHttpServerNode::port() const { return _impl->port; }
 void PhHttpServerNode::setPort(int port) {
@@ -105,6 +107,7 @@ void PhHttpServerNode::setResponseBody(const std::string &body) {
 }
 
 void PhHttpServerNode::onStart() {
+  onStop();
   {
     std::lock_guard<std::mutex> lock(_impl->mutex);
     _impl->requestBody.clear();
@@ -112,27 +115,22 @@ void PhHttpServerNode::onStart() {
     _impl->requestMethod.clear();
     _impl->effectiveResponse = _impl->responseBody;
   }
-
-  _impl->server = std::make_unique<PhHttpServer>();
-  auto handler = [this](const PhHttpServer::Request &req,
-                        PhHttpServer::Reply &reply) {
-    _impl->handle(req, reply);
-  };
-  _impl->server->get(_impl->path, handler);
-  _impl->server->post(_impl->path, handler);
-  _impl->server->put(_impl->path, handler);
-  _impl->server->del(_impl->path, handler);
-  if (!_impl->server->start(
-          PhEndpoint(PhIpAddress::any(), static_cast<uint16_t>(_impl->port)))) {
-    _impl->server.reset();
-  }
+  _impl->error.clear();
+  _impl->route = PhHttpRouter::shared().add(
+      PhEndpoint(PhIpAddress::any(), static_cast<uint16_t>(_impl->port)),
+      _impl->path, {"GET", "POST", "PUT", "DELETE"},
+      [impl = _impl.get()](const PhHttpServer::Request &req,
+                           PhHttpServer::Reply &reply) {
+        impl->handle(req, reply);
+      },
+      _impl->error);
 }
 
 void PhHttpServerNode::onStop() {
-  if (_impl->server) {
-    _impl->server->stop();
-    _impl->server.reset();
-  }
+  if (_impl->route == 0)
+    return;
+  PhHttpRouter::shared().remove(_impl->route);
+  _impl->route = 0;
 }
 
 void PhHttpServerNode::process() {
@@ -161,6 +159,9 @@ void PhHttpServerNode::process() {
   }
   if (outs.size() > 2) {
     outs[2]->setValue(PhVariant(method));
+  }
+  if (outs.size() > 3) {
+    outs[3]->setValue(PhVariant(_impl->error));
   }
 }
 

@@ -26,7 +26,7 @@
 // is another connection.
 //
 // Passwords are not here: `credential` names one, which this machine's
-// settings or the launch give (phDatabasePassword).
+// settings or the launch give (phSecret).
 // Where a file database is written.
 enum class PhDatabaseLocation {
   // The file in the project, shared with it.

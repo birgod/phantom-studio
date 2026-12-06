@@ -165,3 +165,27 @@ set_target_properties(PhBinaryFormatTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhBinaryFormatTest)
+
+add_executable(PhHttpRouterTest ${CMAKE_CURRENT_SOURCE_DIR}/PhHttpRouterTest.cpp)
+
+target_link_libraries(PhHttpRouterTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhHttpRouterTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhHttpRouterTest)
+
+add_executable(PhWebhookSignatureTest ${CMAKE_CURRENT_SOURCE_DIR}/PhWebhookSignatureTest.cpp)
+
+target_link_libraries(PhWebhookSignatureTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhWebhookSignatureTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhWebhookSignatureTest)

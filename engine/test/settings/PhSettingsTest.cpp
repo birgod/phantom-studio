@@ -7,7 +7,9 @@
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/PhSceneSettings.hpp>
 #include <serialization/PhArchive.hpp>
+#include <settings/PhCredentialSettings.hpp>
 #include <settings/PhSettingsServer.hpp>
+#include <PhEngineConfig.hpp>
 
 #include <algorithm>
 #include <cstdint>
@@ -367,6 +369,28 @@ TEST_F(PhSettingsTest, ShippedSectionsDeclareTheirScopeAndDomain) {
             PhSettingsScope::Project);
   EXPECT_EQ(PhSettingsServer::domainOf(typeOf<PhSceneSettings>()),
             PhSettingsDomain::Runtime);
+}
+
+// A secret an asset names is this machine's, never the project's, and the
+// one place that reads it hands it over by name.
+TEST_F(PhSettingsTest, ASecretIsTheMachinesAndFoundByName) {
+  EXPECT_EQ(PhSettingsServer::scopeOf(typeOf<PhCredentialSettings>()),
+            PhSettingsScope::User);
+  PhSettingsServer::section<PhCredentialSettings>()->secrets["museum-db"] =
+      "s3cret";
+  EXPECT_EQ(phSecret("museum-db"), "s3cret");
+  EXPECT_FALSE(phSecret("nobody-has-this"));
+  EXPECT_FALSE(phSecret(""));
+}
+
+TEST(PhEngineConfigSecretTest, ALaunchGivesNamesAndVariables) {
+  PhEngineConfig config;
+  EXPECT_TRUE(config.addSecret("museum-db=s3=cret"));
+  EXPECT_EQ(config.secrets.at("museum-db"), "s3=cret");
+  EXPECT_FALSE(config.addSecret("no-equals"));
+  EXPECT_FALSE(config.addSecret("=x"));
+  EXPECT_EQ(PhEngineConfig::secretVariable("museum-db.v2"),
+            "PH_SECRET_MUSEUM_DB_V2");
 }
 
 TEST_F(PhSettingsTest, EnumsRoundTripByName) {

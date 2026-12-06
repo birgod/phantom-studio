@@ -304,7 +304,7 @@ TEST(PhantomMariaDB, AWrongPasswordIsTheServersWords) {
       << error.message;
 }
 
-// The whole way, with the password given at launch as --db-password does.
+// The whole way, with the password given at launch as --secret does.
 TEST(PhantomMariaDB, ADatabaseAssetTakesItsPasswordFromTheLaunch) {
   PH_NEED_SERVER();
   const auto info = *server();
@@ -312,7 +312,7 @@ TEST(PhantomMariaDB, ADatabaseAssetTakesItsPasswordFromTheLaunch) {
   config.safeMode = true;
   config.gpu = PhEngineGpu::Off;
   config.display = PhEngineDisplay::Off;
-  config.addDatabasePassword("test-maria=" + info.password);
+  config.addSecret("test-maria=" + info.password);
   auto &engine = PhEngine::getInstance();
   ASSERT_TRUE(engine.initialize(config));
   {
@@ -371,7 +371,7 @@ TEST(PhantomMariaDB, AVectorIndexKeepsItsRecordsInATable) {
   config.safeMode = true;
   config.gpu = PhEngineGpu::Off;
   config.display = PhEngineDisplay::Off;
-  config.addDatabasePassword("test-maria=" + info.password);
+  config.addSecret("test-maria=" + info.password);
   auto &engine = PhEngine::getInstance();
   ASSERT_TRUE(engine.initialize(config));
   std::string skipped;

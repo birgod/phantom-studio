@@ -254,7 +254,7 @@ TEST(PhantomPostgreSQL, AWrongPasswordIsTheServersWords) {
       << error.message;
 }
 
-// The whole way, with the password given at launch as --db-password does.
+// The whole way, with the password given at launch as --secret does.
 TEST(PhantomPostgreSQL, ADatabaseAssetTakesItsPasswordFromTheLaunch) {
   PH_NEED_SERVER();
   const auto info = *server();
@@ -262,7 +262,7 @@ TEST(PhantomPostgreSQL, ADatabaseAssetTakesItsPasswordFromTheLaunch) {
   config.safeMode = true;
   config.gpu = PhEngineGpu::Off;
   config.display = PhEngineDisplay::Off;
-  config.addDatabasePassword("test-pg=" + info.password);
+  config.addSecret("test-pg=" + info.password);
   auto &engine = PhEngine::getInstance();
   ASSERT_TRUE(engine.initialize(config));
   {
@@ -367,7 +367,7 @@ TEST(PhantomPostgreSQL, AVectorIndexKeepsItsRecordsInATable) {
   config.safeMode = true;
   config.gpu = PhEngineGpu::Off;
   config.display = PhEngineDisplay::Off;
-  config.addDatabasePassword("test-pg=" + info.password);
+  config.addSecret("test-pg=" + info.password);
   auto &engine = PhEngine::getInstance();
   ASSERT_TRUE(engine.initialize(config));
   std::string skipped;

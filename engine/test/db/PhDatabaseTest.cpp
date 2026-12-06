@@ -7,7 +7,6 @@
 #include "scene/graph/nodes/database/PhSqlListenNode.hpp"
 #include "scene/graph/nodes/database/PhSqlQueryNode.hpp"
 #include "scene/graph/nodes/text/PhJsonGetNode.hpp"
-#include "PhEngineConfig.hpp"
 #include "PhTestProviders.hpp"
 
 #include <atomic>
@@ -279,18 +278,6 @@ TEST(PhSqlJsonTest, GraphValuesKeepTheirKind) {
   EXPECT_EQ(std::get<std::string>(phSqlValueFrom(PhVariant(std::string("4")))),
             "4");
   EXPECT_TRUE(std::holds_alternative<std::monostate>(phSqlValueFrom({})));
-}
-
-// --- Passwords at launch ----------------------------------------------------
-
-TEST(PhDatabasePasswordTest, ALaunchGivesNamesAndVariables) {
-  PhEngineConfig config;
-  EXPECT_TRUE(config.addDatabasePassword("museum-db=s3=cret"));
-  EXPECT_EQ(config.databasePasswords.at("museum-db"), "s3=cret");
-  EXPECT_FALSE(config.addDatabasePassword("no-equals"));
-  EXPECT_FALSE(config.addDatabasePassword("=x"));
-  EXPECT_EQ(PhEngineConfig::credentialVariable("museum-db.v2"),
-            "PH_DB_PASSWORD_MUSEUM_DB_V2");
 }
 
 // --- The asset ---------------------------------------------------------------

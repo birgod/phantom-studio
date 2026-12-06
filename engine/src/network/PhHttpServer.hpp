@@ -3,6 +3,7 @@
 #include "network/PhEndpoint.hpp"
 #include "reflection/PhApi.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -13,8 +14,13 @@
 
 class PhHttpSseSink;
 
-// A threaded HTTP/HTTPS server. Routes are registered before start(); the
-// listen loop runs on a background thread. Backed by cpp-httplib.
+// A threaded HTTP/HTTPS server. Routes come and go from any thread, before or
+// while it runs; the listen loop runs on a background thread. Backed by
+// cpp-httplib.
+//
+// A route's path is the path, or -- when it holds one of ^$|()[]{}*+?\ -- a
+// regular expression the whole path matches ("/hls/.+"; a dot alone is a
+// file's name). A path written out wins over a pattern that also matches it.
 class PH_API PhHttpServer {
 public:
   struct Request {
@@ -23,6 +29,8 @@ public:
     std::string body;
     std::unordered_map<std::string, std::string> headers;
     std::unordered_map<std::string, std::string> params; // query parameters
+    // The peer of the connection (a proxy's, behind one).
+    std::string remoteAddress;
 
     // Case-insensitive, as HTTP header names are.
     PH_API std::string header(const std::string &key) const;
@@ -43,9 +51,15 @@ public:
   using Handler = std::function<void(const Request &, Reply &)>;
   using SseHandler = std::function<void(PhHttpSseSink &)>;
   // Writes the next bytes of a streamed response; false once the client has
-  // gone or the server is stopping. Zero bytes only asks whether to go on.
+  // gone, the route was removed or the server is stopping. Zero bytes only
+  // asks whether to go on.
   using StreamWriter = std::function<bool(const char *, size_t)>;
   using StreamHandler = std::function<void(const Request &, StreamWriter &)>;
+
+  // 0 is no route.
+  using RouteId = uint64_t;
+  // What a route takes when it does not say: the library's own limit.
+  static constexpr size_t kDefaultMaxBodySize = 100u << 20;
 
   PhHttpServer();
   ~PhHttpServer();
@@ -53,18 +67,31 @@ public:
   PhHttpServer(const PhHttpServer &) = delete;
   PhHttpServer &operator=(const PhHttpServer &) = delete;
 
-  void get(const std::string &pattern, Handler handler);
-  void post(const std::string &pattern, Handler handler);
-  void put(const std::string &pattern, Handler handler);
-  void del(const std::string &pattern, Handler handler);
-  void sse(const std::string &pattern, SseHandler handler);
+  // `methods` among GET, POST, PUT, PATCH, DELETE. A body over `maxBodySize`
+  // is answered 413 before the handler. 0 when one of the methods on the path
+  // is taken, or the pattern is not a regular expression.
+  RouteId addRoute(const std::string &path, std::vector<std::string> methods,
+                   Handler handler, size_t maxBodySize = kDefaultMaxBodySize);
   // A GET answered as it goes (chunked), for as long as the handler keeps
   // writing: a Motion JPEG, a log's tail. The handler runs on a connection's
-  // thread and must return once its writer says false -- stop() waits for it
-  // -- so one that waits for something to send asks the writer (zero bytes)
-  // now and then.
-  void stream(const std::string &pattern, const std::string &contentType,
-              StreamHandler handler);
+  // thread and must return once its writer says false -- removeRoute() and
+  // stop() wait for it -- so one that waits for something to send asks the
+  // writer (zero bytes) now and then.
+  RouteId addStream(const std::string &path, const std::string &contentType,
+                    StreamHandler handler);
+  RouteId addSse(const std::string &path, SseHandler handler);
+  // Returns once none of the route's handlers runs, so what they use can go
+  // next. ⚠️Never from one of its own handlers: it would wait for itself.
+  void removeRoute(RouteId route);
+  bool hasRoutes() const;
+
+  RouteId get(const std::string &path, Handler handler);
+  RouteId post(const std::string &path, Handler handler);
+  RouteId put(const std::string &path, Handler handler);
+  RouteId del(const std::string &path, Handler handler);
+  RouteId sse(const std::string &path, SseHandler handler);
+  RouteId stream(const std::string &path, const std::string &contentType,
+                 StreamHandler handler);
 
   // Serve over HTTPS. Must be called before start().
   bool enableTls(const std::string &certPath, const std::string &keyPath);
