@@ -730,3 +730,58 @@ TEST(PhantomMujocoWorldTest, AServoLetGoAndTakenUpAgainHoldsTheSamePose) {
       std::chrono::steady_clock::now() - start;
   EXPECT_LT(spent.count(), 0.5) << "1000 compiles would take far longer";
 }
+
+namespace {
+
+// The fastest the servo arm turns while its servo swings it from level to
+// `target` rad about its hinge, over `seconds`.
+float fastestSwing(float noLoadSpeed, float target, double seconds) {
+  auto snapshot = makeServoArmSnapshot();
+  snapshot.actuators[0].noLoadSpeed = noLoadSpeed;
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  run(*world, snapshot, 0.5);
+  snapshot.actuators[0].control = target;
+  float fastest = 0.0f;
+  for (int i = 0; i < static_cast<int>(seconds * 60.0); ++i) {
+    world->syncFromScene(snapshot);
+    world->step(1.0 / 60.0);
+    PhPhysicsWriteBack writeBack;
+    world->writeBack(writeBack);
+    if (const auto *arm = findBody(writeBack, "body"))
+      fastest = std::max(fastest, arm->angularVelocity.norm());
+  }
+  return fastest;
+}
+
+} // namespace
+
+// An electric servo's torque-speed line (noLoadSpeed): the stiff servo arm
+// swings up no faster than its no-load speed. Swung down, gravity (up to
+// 4.9 N*m on the 20 N*m servo) drives it past that until the servo's braking,
+// 20 * (speed / 2 - 1), holds it: 2.49 rad/s at most. It still gets where it
+// is sent.
+TEST(PhantomMujocoWorldTest, AServoTurnsNoFasterThanItsNoLoadSpeed) {
+  const float withGravity =
+      std::max(fastestSwing(2.0f, 1.2f, 1.5), fastestSwing(2.0f, -1.2f, 1.5));
+  const float againstGravity =
+      std::min(fastestSwing(2.0f, 1.2f, 1.5), fastestSwing(2.0f, -1.2f, 1.5));
+  EXPECT_GT(fastestSwing(0.0f, -1.2f, 1.5), 4.0f) << "unlimited: it snaps";
+  EXPECT_GT(fastestSwing(0.0f, 1.2f, 1.5), 4.0f) << "unlimited: it snaps";
+  EXPECT_LT(againstGravity, 2.02f) << "against gravity: no faster than no-load";
+  EXPECT_LT(withGravity, 2.0f * (1.0f + 4.91f / 20.0f) + 0.02f)
+      << "with gravity: held where the braking takes the weight";
+
+  auto snapshot = makeServoArmSnapshot();
+  snapshot.actuators[0].noLoadSpeed = 2.0f;
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  run(*world, snapshot, 1.0);
+  EXPECT_NEAR(armHeight(*world), 2.0f, 0.05f) << "full force at rest: held";
+  snapshot.actuators[0].control = 1.2f;
+  run(*world, snapshot, 2.0);
+  EXPECT_NEAR(std::abs(armHeight(*world) - 2.0f), 0.5f * std::sin(1.2f), 0.05f)
+      << "it gets there, slower";
+}

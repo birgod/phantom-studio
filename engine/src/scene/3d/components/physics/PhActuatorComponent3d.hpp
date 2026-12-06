@@ -85,6 +85,12 @@ public:
   float getForceMax() const;
   void setForceMax(float value);
 
+  // The speed (of the joint, times gear) at which a motor's force range has
+  // shrunk to nothing in the direction it moves, linearly from the full range
+  // at rest: an electric servo's torque-speed line. 0 = no such limit.
+  float getNoLoadSpeed() const;
+  void setNoLoadSpeed(float value);
+
   // The force and torque one unit of control exerts on the target body, in
   // this node's frame and applied where this node is. Stating either makes a
   // body target a wrench instead of adhesion.

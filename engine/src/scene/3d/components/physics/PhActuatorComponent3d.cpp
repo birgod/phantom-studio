@@ -18,6 +18,7 @@ struct PhActuatorComponent3d::Impl {
   float controlMin = 0.0f;
   float forceMin = 0.0f;
   float forceMax = 0.0f;
+  float noLoadSpeed = 0.0f;
   PhVector3f forceGear{0.0f, 0.0f, 0.0f};
   PhVector3f torqueGear{0.0f, 0.0f, 0.0f};
   PhRef<PhPhysicsSettingsResource> settings;
@@ -175,6 +176,18 @@ void PhActuatorComponent3d::setForceMax(float value) {
     return;
   _impl->forceMax = value;
   notifyPropertyChanged("forceMax");
+}
+
+float PhActuatorComponent3d::getNoLoadSpeed() const {
+  return _impl->noLoadSpeed;
+}
+
+void PhActuatorComponent3d::setNoLoadSpeed(float value) {
+  value = std::max(0.0f, value);
+  if (_impl->noLoadSpeed == value)
+    return;
+  _impl->noLoadSpeed = value;
+  notifyPropertyChanged("noLoadSpeed");
 }
 
 PhVector3f PhActuatorComponent3d::getForceGear() const {
@@ -360,6 +373,8 @@ PH_REGISTRATION {
                 &PhActuatorComponent3d::setForceMin)
       .property("forceMax", &PhActuatorComponent3d::getForceMax,
                 &PhActuatorComponent3d::setForceMax)
+      .property("noLoadSpeed", &PhActuatorComponent3d::getNoLoadSpeed,
+                &PhActuatorComponent3d::setNoLoadSpeed)
       .property("forceGear", &PhActuatorComponent3d::getForceGear,
                 &PhActuatorComponent3d::setForceGear)
       .property("torqueGear", &PhActuatorComponent3d::getTorqueGear,

@@ -387,7 +387,12 @@ struct PH_API PhPhysicsActuatorDesc {
   // What the actuator can exert, whatever it is asked for.
   float forceMin = 0.0f;
   float forceMax = 0.0f; // forceMin == forceMax => unlimited
-  float control = 0.0f;  // current command value
+  // A motor's torque-speed line: the force it can exert falls from forceMax
+  // (forceMin) at rest to none at this speed of its transmission (joint speed
+  // times gear) moving the same way, and it brakes with up to forceMax
+  // (forceMin) the other way. 0 leaves the force range as it is.
+  float noLoadSpeed = 0.0f;
+  float control = 0.0f; // current command value
   // Servo feedback gain, or adhesion strength for a Body target.
   float gain = 0.0f;
   // Derivative gain for Position actuators. MuJoCo's dampratio is compiled to

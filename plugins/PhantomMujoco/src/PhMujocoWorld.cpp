@@ -2790,6 +2790,44 @@ struct PhMujocoWorld::Impl {
   // Twist actuators as emitted: the actuator's name and the hinge it drives.
   std::vector<std::pair<std::string, std::string>> twistActuators;
   std::unordered_map<std::string, int> actuatorCtrlById;
+
+  // A servo whose force range shrinks with its speed (noLoadSpeed): its range
+  // at rest, set on the model before every substep for the speed it then has.
+  struct SpeedLimit {
+    int actuator = -1;
+    mjtNum forceMin = 0.0;
+    mjtNum forceMax = 0.0;
+    mjtNum noLoadSpeed = 0.0;
+  };
+  std::vector<SpeedLimit> speedLimits;
+
+  // The transmission's speed now: a joint's straight from its velocity, as
+  // actuator_velocity holds the last step's until the next forward pass.
+  mjtNum actuatorSpeed(int actuator) const {
+    if (model->actuator_trntype[actuator] == mjTRN_JOINT) {
+      const int joint = model->actuator_trnid[2 * actuator];
+      if (joint >= 0 && (model->jnt_type[joint] == mjJNT_HINGE ||
+                         model->jnt_type[joint] == mjJNT_SLIDE))
+        return model->actuator_gear[6 * actuator] *
+               data->qvel[model->jnt_dofadr[joint]];
+    }
+    return data->actuator_velocity[actuator];
+  }
+
+  // The torque-speed line of PhPhysicsActuatorDesc::noLoadSpeed: driving
+  // with the motion, the force falls to none at no-load speed; against it the
+  // motor brakes with up to the force it has at rest. Past no-load speed,
+  // pushed from outside, it can only brake.
+  void applySpeedLimits() {
+    for (const SpeedLimit &limit : speedLimits) {
+      const mjtNum slowdown = actuatorSpeed(limit.actuator) / limit.noLoadSpeed;
+      const mjtNum low = std::min(limit.forceMin, limit.forceMax);
+      const mjtNum high = std::max(limit.forceMin, limit.forceMax);
+      mjtNum *range = model->actuator_forcerange + 2 * limit.actuator;
+      range[0] = std::clamp(-limit.forceMin * (-1.0 - slowdown), low, high);
+      range[1] = std::clamp(limit.forceMax * (1.0 - slowdown), low, high);
+    }
+  }
   std::unordered_map<std::string, GeomRecord> geomRecordsByName;
   std::unordered_map<std::string, std::string> geomNamesByColliderId;
   std::unordered_map<std::string, BodyRecord> bodiesById;
@@ -2819,6 +2857,7 @@ struct PhMujocoWorld::Impl {
   void applyControls(const PhPhysicsSceneSnapshot &snapshot) {
     if (!model || !data)
       return;
+    speedLimits.clear();
     for (const auto &act : snapshot.actuators) {
       auto it = actuatorCtrlById.find(act.actuatorId);
       if (it == actuatorCtrlById.end() || it->second < 0 ||
@@ -2843,6 +2882,9 @@ struct PhMujocoWorld::Impl {
         if (limited) {
           model->actuator_forcerange[2 * it->second] = act.forceMin;
           model->actuator_forcerange[2 * it->second + 1] = act.forceMax;
+          if (act.noLoadSpeed > 0.0f)
+            speedLimits.push_back(
+                {it->second, act.forceMin, act.forceMax, act.noLoadSpeed});
         }
       }
       if (act.target == PhPhysicsActuatorTarget::Wrench) {
@@ -2919,8 +2961,10 @@ void PhMujocoWorld::step(double fixedDt) {
   const int substeps =
       phPhysicsSubstepCount(_impl->desc, fixedDt, timestepLimit);
   _impl->model->opt.timestep = fixedDt / static_cast<double>(substeps);
-  for (int i = 0; i < substeps; ++i)
+  for (int i = 0; i < substeps; ++i) {
+    _impl->applySpeedLimits();
     mj_step(_impl->model, _impl->data);
+  }
   _impl->collectContacts();
 }
 

@@ -337,6 +337,7 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           desc.ctrlMax = actuator->getControlMax();
           desc.forceMin = actuator->getForceMin();
           desc.forceMax = actuator->getForceMax();
+          desc.noLoadSpeed = actuator->getNoLoadSpeed();
           desc.settings = actuator->getSettings().shared();
           desc.control = actuator->getControl();
           snapshot.actuators.push_back(std::move(desc));

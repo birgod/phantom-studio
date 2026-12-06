@@ -2756,6 +2756,7 @@ type Scene3d.ActuatorComponent3d : Component3d
   property gain: float
   property gear: float
   property muscle: PhysicsMuscleDesc
+  property noLoadSpeed: float
   property settings: Ref<PhysicsSettingsResource>
   property sliderCrank: PhysicsSliderCrankDesc
   property targetBody: Ref<RigidBodyComponent3d>
