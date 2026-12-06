@@ -11,5 +11,3 @@ None beyond the engine.
 ```sh
 cmake -B build -DPH_ENABLE_VISCA=ON
 ```
-
-- On by default; `-DPH_ENABLE_VISCA=OFF` leaves it out.

@@ -11,5 +11,3 @@ ZeroMQ sockets as graph nodes: publish / subscribe, push / pull and request / re
 ```sh
 cmake -B build -DPH_ENABLE_ZEROMQ=ON
 ```
-
-- On by default; `-DPH_ENABLE_ZEROMQ=OFF` leaves it out.

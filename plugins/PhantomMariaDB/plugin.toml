@@ -7,4 +7,4 @@ api = "1"
 author = "birgod.com and Phantom Studio contributors"
 description = "MariaDB and MySQL for Database assets, over TLS when the server offers it."
 category = "Data"
-default_enabled = true
+default_enabled = false

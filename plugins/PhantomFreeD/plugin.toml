@@ -7,4 +7,4 @@ api = "1"
 author = "birgod.com and Phantom Studio contributors"
 description = "The FreeD camera tracking protocol over UDP or a serial line: a tracked camera's pose and lens as a device, and a scene camera sent out as FreeD, for broadcast AR and virtual production."
 category = "Hardware"
-default_enabled = true
+default_enabled = false

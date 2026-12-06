@@ -7,4 +7,4 @@ api = "1"
 author = "birgod.com and Phantom Studio contributors"
 description = "DuckDB for Database assets: a file database for analysing what was recorded, which also reads Parquet and CSV files as tables."
 category = "Data"
-default_enabled = true
+default_enabled = false

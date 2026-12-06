@@ -11,5 +11,3 @@ None beyond the engine.
 ```sh
 cmake -B build -DPH_ENABLE_PANASONICPTZ=ON
 ```
-
-- On by default; `-DPH_ENABLE_PANASONICPTZ=OFF` leaves it out.

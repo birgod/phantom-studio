@@ -12,8 +12,6 @@ PostgreSQL as a driver for Database assets, and with it what speaks its protocol
 cmake -B build -DPH_ENABLE_POSTGRESQL=ON
 ```
 
-- On by default; `-DPH_ENABLE_POSTGRESQL=OFF` leaves it out.
-
 ## Options
 
 A Database asset's `options` are libpq's connection keywords: `sslmode`, `sslrootcert`, `connect_timeout` (10 unless given), `application_name`, `options` ... A read-only asset sets `default_transaction_read_only`.

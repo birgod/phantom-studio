@@ -12,8 +12,6 @@ VR headsets through OpenXR: a 3D scene drawn for both eyes, and the head and han
 ```sh
 cmake -B build -DPH_ENABLE_OPENXR=ON
 ```
-
-- On by default; `-DPH_ENABLE_OPENXR=OFF` leaves it out.
 - Not built on macOS (there is no OpenXR runtime).
 
 ## Notes

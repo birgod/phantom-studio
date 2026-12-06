@@ -11,5 +11,3 @@ None beyond the engine.
 ```sh
 cmake -B build -DPH_ENABLE_VMC=ON
 ```
-
-- On by default; `-DPH_ENABLE_VMC=OFF` leaves it out.

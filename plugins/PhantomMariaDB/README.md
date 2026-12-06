@@ -14,8 +14,6 @@ The recipe is the plugin's own (`conan/recipes/mariadb-connector-c`): conan-cent
 cmake -B build -DPH_ENABLE_MARIADB=ON
 ```
 
-- On by default; `-DPH_ENABLE_MARIADB=OFF` leaves it out.
-
 ## Options
 
 A Database asset's `options`: `ssl_ca`, `ssl_cert`, `ssl_key`, `ssl_enforce` (`on` refuses a server without TLS), `ssl_verify_server_cert` (`off` for a server whose certificate cannot be checked), `connect_timeout` (10 unless given), `read_timeout`, `write_timeout`.

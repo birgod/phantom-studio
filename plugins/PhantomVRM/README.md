@@ -12,8 +12,6 @@ None beyond the engine.
 cmake -B build -DPH_ENABLE_VRM=ON
 ```
 
-- On by default; `-DPH_ENABLE_VRM=OFF` leaves it out.
-
 ## Notes
 
 - Models are not included. Each model carries its own terms of use, which the plugin shows as written.

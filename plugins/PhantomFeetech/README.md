@@ -12,8 +12,6 @@ None beyond the engine.
 cmake -B build -DPH_ENABLE_FEETECH=ON
 ```
 
-- On by default; `-DPH_ENABLE_FEETECH=OFF` leaves it out.
-
 ## Notes
 
 - Also builds `PhFeetechTool` (find servos, set their ids) and `PhFeetechGuard` (stops the servos if the process driving them dies).

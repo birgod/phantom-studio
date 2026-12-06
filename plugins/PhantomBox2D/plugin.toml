@@ -7,4 +7,4 @@ api = "1"
 author = "birgod.com and Phantom Studio contributors"
 description = "Box2D as the physics backend of 2D scenes (\"box2d\"): bodies, colliders, joints, contacts and ray casts."
 category = "Physics"
-default_enabled = true
+default_enabled = false

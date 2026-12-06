@@ -20,7 +20,7 @@ Numbers, text, booleans and blobs come as themselves. Everything else comes as D
 cmake -B build -DPH_ENABLE_DUCKDB=ON
 ```
 
-- On by default; `-DPH_ENABLE_DUCKDB=OFF` leaves it out. The first build compiles DuckDB from source (a long while).
+- The first build compiles DuckDB from source (a long while).
 
 ## Options
 
