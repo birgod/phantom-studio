@@ -1520,6 +1520,27 @@ type Resource.LtcReaderResource : ProcessorResource
   property rate: TimecodeRate
   property speed: double [readonly] [transient]
   property timecode: string [readonly] [transient]
+type Resource.MailSenderResource : DeviceResource
+  constructor()
+  method send(to: string, subject: string, text: string) -> string
+  method sendMessage(json: string) -> string
+  method test() -> string
+  property allowedRecipients: List<string>
+  property credential: string
+  property from: string
+  property host: string
+  property maxPerHour: int
+  property maxPerMinute: int
+  property port: int
+  property preset: MailPreset
+  property queueLimit: int
+  property replyTo: string
+  property retries: int
+  property retryDelay: double [s]
+  property security: MailSecurity
+  property timeout: double [s]
+  property user: string
+  property verifyCertificate: bool
 type Resource.Material3dResource : Resource [abstract]
   property renderOrder: int
   property transparent: bool [readonly]
@@ -4300,6 +4321,11 @@ type SceneGraph.SegmentNode : AsyncGraphNode
   property model: Ref<ModelResource>
 type SceneGraph.SelectNode : GraphNode
   constructor()
+type SceneGraph.SendMailNode : GraphNode
+  constructor()
+  property imageFormat: MailImageFormat
+  property imageName: string
+  property mailer: Ref<MailSenderResource>
 type SceneGraph.SensorNode : GraphNode
   method getSensorListStr() -> string
   property device: Ref<SensorSourceResource>
@@ -4844,6 +4870,9 @@ enum LensDistortion: None=0 BrownConrady=1 InverseBrownConrady=2 KannalaBrandt4=
 enum LensModel: Radial2=0 Radial3=1 Rational=2 Fisheye=3
 enum LidarInput: Network=0 Capture=1
 enum LightType: Directional=0 Point=1 Spot=2
+enum MailImageFormat: Jpeg=0 Png=1
+enum MailPreset: Custom=0 Gmail=1 Outlook=2 iCloud=3 Yahoo=4 SendGrid=5 Resend=6 Mailgun=7 Postmark=8
+enum MailSecurity: Tls=0 StartTls=1 None=2
 enum MathOperation: Add=0 Subtract=1 Multiply=2 Divide=3 Modulo=4 Power=5 Min=6 Max=7
 enum MattingValues: Auto=0 Unit=1 Centered=2 ImageNet=3
 enum MeshProjectionShading: Shaded=0 Depth=1 Normal=2
@@ -4926,7 +4955,7 @@ enum TensorLayout: NCHW=1 NHWC=2
 enum TestPatternArea: All=0 TopLeft=1 TopRight=2 BottomLeft=3 BottomRight=4
 enum TestPatternKind: Black=0 White=1 GrayCode=2 CircleGrid=3 Color=4 Crosshair=5
 enum TextAlign: Left=0 Center=1 Right=2
-enum TextEncoding: None=0 Url=1 Json=2
+enum TextEncoding: None=0 Url=1 Json=2 Html=3
 enum TextureFilter: Nearest=0 Linear=1
 enum TextureWrap: Repeat=0 ClampToEdge=1 MirroredRepeat=2
 enum TimecodeGeneratorSource: Internal=0 TimeOfDay=1 Transport=2 Timecode=3
@@ -5648,6 +5677,19 @@ node SelectNode
   input b: any
   input cond: bool
   output out: any
+node SendMailNode
+  input attachments: string
+  input html: string
+  input image: image
+  input subject: string
+  input text: string
+  input to: string
+  input trigger: exec
+  output done: exec
+  output error: string
+  output failed: exec
+  output messageId: string
+  output waiting: number
 node SequenceNode
   input in: exec
   output first: exec

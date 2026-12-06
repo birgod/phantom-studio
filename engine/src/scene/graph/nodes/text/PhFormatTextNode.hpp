@@ -15,6 +15,9 @@ enum class PhTextEncoding {
   // A JSON value: a text quoted and escaped, a number or a bool as it is,
   // nothing as null. Gluing a text in by hand breaks at its first quote.
   Json,
+  // Text in HTML: & < > " ' escaped and line breaks as <br>, so a value
+  // cannot add markup (a mail's body).
+  Html,
 };
 
 // Text made from a pattern and up to four values: "{a}" in the pattern is the
@@ -24,9 +27,11 @@ enum class PhTextEncoding {
 //
 //   http://localhost:8080/api/insertAction?type={a}&category={b}&count=1
 //
-// and Json writes it as a JSON value, for a body to send:
+// Json writes it as a JSON value, for a body to send:
 //
 //   {"zone": {a}, "count": {b}, "at": {"x": {c}}}
+//
+// and Html escapes it, for a mail's HTML: <p>Welcome, {a}!</p>
 //
 // A Json pattern's braces are its own: "}}" there closes two objects.
 class PH_API PhFormatTextNode : public PhGraphNode {
@@ -56,3 +61,5 @@ PH_API std::string phFormatText(
 
 // Percent-encoded for a URL's query (RFC 3986: all but A-Z a-z 0-9 - . _ ~).
 PH_API std::string phUrlEncode(const std::string &text);
+// Text for HTML: & < > " ' as entities, each line break as <br>.
+PH_API std::string phHtmlEscape(const std::string &text);

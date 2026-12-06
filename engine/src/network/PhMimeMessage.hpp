@@ -73,6 +73,11 @@ PH_API std::string phEncodeMailHeader(std::string_view value);
 // The text an HTML body says, for a reader that wants words: tags dropped,
 // blocks and breaks as new lines, entities read.
 PH_API std::string phHtmlToText(std::string_view html);
+// A new Message-ID (without brackets) in the domain of `fromAddress`.
+PH_API std::string phMakeMessageId(std::string_view fromAddress);
+// The media type a file's name says: "photo.JPG" -> "image/jpeg";
+// application/octet-stream for one it does not know.
+PH_API std::string phContentTypeFor(std::string_view fileName);
 // RFC 5322 dates: "Sat, 06 Dec 2026 12:34:56 +0900" <-> seconds since the
 // epoch. Parsing gives 0 for what it cannot read.
 PH_API std::string phFormatMailDate(int64_t seconds);

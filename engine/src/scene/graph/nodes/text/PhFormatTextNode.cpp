@@ -43,12 +43,48 @@ std::string encoded(const PhVariant &value, PhTextEncoding encode) {
     return phUrlEncode(textOf(value));
   case PhTextEncoding::Json:
     return jsonOf(value);
+  case PhTextEncoding::Html:
+    return phHtmlEscape(textOf(value));
   default:
     return textOf(value);
   }
 }
 
 } // namespace
+
+std::string phHtmlEscape(const std::string &text) {
+  std::string out;
+  out.reserve(text.size() + text.size() / 8);
+  for (size_t i = 0; i < text.size(); ++i) {
+    switch (const char c = text[i]) {
+    case '&':
+      out += "&amp;";
+      break;
+    case '<':
+      out += "&lt;";
+      break;
+    case '>':
+      out += "&gt;";
+      break;
+    case '"':
+      out += "&quot;";
+      break;
+    case '\'':
+      out += "&#39;";
+      break;
+    case '\r':
+      if (i + 1 < text.size() && text[i + 1] == '\n')
+        ++i;
+      [[fallthrough]];
+    case '\n':
+      out += "<br>\n";
+      break;
+    default:
+      out += c;
+    }
+  }
+  return out;
+}
 
 std::string phFormatText(
     const std::string &pattern,
@@ -145,7 +181,8 @@ PH_REGISTRATION {
       .module("SceneGraph")
       .value("None", PhTextEncoding::None)
       .value("Url", PhTextEncoding::Url)
-      .value("Json", PhTextEncoding::Json);
+      .value("Json", PhTextEncoding::Json)
+      .value("Html", PhTextEncoding::Html);
 
   PhType<PhFormatTextNode>("FormatTextNode")
       .module("SceneGraph")
@@ -163,5 +200,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How each value is written: Url percent-encodes it, for a URL; "
             "Json writes it as a JSON value (a text quoted, a number as it "
-            "is), for a body to send.");
+            "is), for a body to send; Html escapes it and makes its line "
+            "breaks <br>, for a mail's HTML.");
 }

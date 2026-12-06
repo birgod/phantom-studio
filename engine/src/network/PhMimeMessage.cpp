@@ -945,10 +945,9 @@ std::string phWriteMime(const PhMailMessage &message) {
   put("To", writtenAddresses(message.to));
   put("Cc", writtenAddresses(message.cc));
   putText("Subject", message.subject);
-  const std::string id =
-      message.messageId.empty()
-          ? randomHex(16) + "@" + domainOf(message.from.address)
-          : cleanAddress(message.messageId);
+  const std::string id = message.messageId.empty()
+                             ? phMakeMessageId(message.from.address)
+                             : cleanAddress(message.messageId);
   put("Message-ID", "<" + id + ">");
   if (!message.inReplyTo.empty())
     put("In-Reply-To", "<" + cleanAddress(message.inReplyTo) + ">");
@@ -1016,6 +1015,31 @@ PhMailMessage phReadMime(std::string_view raw) {
   if (message.text.empty() && !message.html.empty())
     message.text = phHtmlToText(message.html);
   return message;
+}
+
+std::string phMakeMessageId(std::string_view fromAddress) {
+  return randomHex(16) + "@" + domainOf(fromAddress);
+}
+
+std::string phContentTypeFor(std::string_view fileName) {
+  static const std::map<std::string, std::string, std::less<>> kTypes = {
+      {"png", "image/png"},         {"jpg", "image/jpeg"},
+      {"jpeg", "image/jpeg"},       {"gif", "image/gif"},
+      {"webp", "image/webp"},       {"svg", "image/svg+xml"},
+      {"pdf", "application/pdf"},   {"zip", "application/zip"},
+      {"json", "application/json"}, {"txt", "text/plain"},
+      {"csv", "text/csv"},          {"html", "text/html"},
+      {"htm", "text/html"},         {"md", "text/markdown"},
+      {"wav", "audio/wav"},         {"mp3", "audio/mpeg"},
+      {"ogg", "audio/ogg"},         {"mp4", "video/mp4"},
+      {"mov", "video/quicktime"},   {"glb", "model/gltf-binary"}};
+  const size_t dot = fileName.rfind('.');
+  if (dot != std::string_view::npos) {
+    const auto found = kTypes.find(PhString::toLower(fileName.substr(dot + 1)));
+    if (found != kTypes.end())
+      return found->second;
+  }
+  return "application/octet-stream";
 }
 
 std::vector<PhMailAddress> phParseMailAddresses(std::string_view text) {
