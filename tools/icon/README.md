@@ -45,6 +45,10 @@ icon needs no qrc edits — just reconfigure/build.
 
 ## Notes
 
+- The licence is not kept in the tree. `sync.py` checks Tabler's `LICENSE` out
+  into the cache, and `tools/licenses/collect.py` reads it from there at build
+  time (running `sync.py` if the cache is missing) to credit the icons in the
+  About dialog. A build with no cache needs network once to get it.
 - Tabler outline SVGs use `stroke="currentColor"`; the provider tints them via
   `?color=` so icons follow the editor theme.
 - Rendering lives in the editor (`PhIconProvider`, QtSvg backend) by design. When

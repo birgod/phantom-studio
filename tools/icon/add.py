@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bundle Tabler icons into the editor (the tree-shaken, shipped set).
 
-Copies the chosen SVGs from the dev cache into editor/resources/icons/tabler/.
+Copies the chosen SVGs from the dev cache into editor/src/icons/.
 CMake re-globs that directory on the next configure, so no qrc editing is needed.
 Usage: python tools/icon/add.py <name>..."""
 import json

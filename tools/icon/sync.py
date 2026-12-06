@@ -16,7 +16,10 @@ REPO = "https://github.com/tabler/tabler-icons.git"
 
 def main():
     outline = CACHE / "icons" / "outline"
-    if outline.is_dir() and "--force" not in sys.argv:
+    # LICENSE too: a cache from before it was checked out has to be refreshed,
+    # or add.py has no licence to bundle beside the icons.
+    if (outline.is_dir() and (CACHE / "LICENSE").is_file()
+            and "--force" not in sys.argv):
         print(f"cache present: {CACHE} (use --force to refresh)")
         return
 
@@ -29,7 +32,8 @@ def main():
         )
     subprocess.run(
         ["git", "-C", str(CACHE), "sparse-checkout", "set", "--no-cone",
-         "icons/outline", "aliases.json"],
+         # Rooted: non-cone patterns otherwise match at any depth.
+         "/icons/outline/", "/aliases.json", "/LICENSE"],
         check=True,
     )
     subprocess.run(["git", "-C", str(CACHE), "checkout", VERSION], check=True)
