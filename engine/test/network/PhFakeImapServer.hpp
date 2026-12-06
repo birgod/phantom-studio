@@ -8,8 +8,8 @@
 #include "network/PhTlsStream.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <cctype>
+#include <chrono>
 #include <condition_variable>
 #include <format>
 #include <map>
@@ -111,7 +111,8 @@ public:
     return _idling;
   }
   // Until a client idles, or `timeout`.
-  bool waitIdling(std::chrono::milliseconds timeout = std::chrono::seconds(10)) {
+  bool
+  waitIdling(std::chrono::milliseconds timeout = std::chrono::seconds(10)) {
     std::unique_lock lock(_mutex);
     return _changed.wait_for(lock, timeout, [&] { return _idling; });
   }
@@ -209,8 +210,8 @@ private:
           if (!stream.readLine(token, 5s))
             return;
         }
-        const std::string expected = std::string(1, '\0') + user +
-                                     std::string(1, '\0') + password;
+        const std::string expected =
+            std::string(1, '\0') + user + std::string(1, '\0') + password;
         if (phBase64Decode(token).value_or("") == expected) {
           loggedIn = true;
           ok("logged in");
@@ -227,8 +228,7 @@ private:
           continue;
         }
         _selected = folder;
-        stream.write(
-            std::format("* {} EXISTS\r\n", _messages[folder].size()));
+        stream.write(std::format("* {} EXISTS\r\n", _messages[folder].size()));
         stream.write(std::format("* OK [UIDVALIDITY {}] ok\r\n", uidValidity));
         stream.write(
             std::format("* OK [UIDNEXT {}] ok\r\n", _uidNext[folder] + 1));
@@ -301,8 +301,7 @@ private:
       const std::string item = set.substr(start, end - start);
       const size_t colon = item.find(':');
       const auto value = [&](const std::string &text) {
-        return text == "*" ? highest
-                           : static_cast<uint32_t>(std::stoul(text));
+        return text == "*" ? highest : static_cast<uint32_t>(std::stoul(text));
       };
       if (colon == std::string::npos) {
         if (value(item) == uid)
@@ -363,9 +362,8 @@ private:
                             message.uid, message.raw.size()));
         } else if (items.find("BODY.PEEK[HEADER]") != std::string::npos) {
           const size_t end = message.raw.find("\r\n\r\n");
-          const std::string header =
-              message.raw.substr(0, end == std::string::npos ? std::string::npos
-                                                             : end + 4);
+          const std::string header = message.raw.substr(
+              0, end == std::string::npos ? std::string::npos : end + 4);
           stream.write(std::format("* {} FETCH (UID {} BODY[HEADER] {{{}}}\r\n",
                                    i + 1, message.uid, header.size()) +
                        header + ")\r\n");

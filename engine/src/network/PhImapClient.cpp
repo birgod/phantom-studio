@@ -55,8 +55,8 @@ std::optional<uint64_t> numberAfter(std::string_view text,
     const size_t after = at + name.size();
     if (startsWord && after < haystack.size() && haystack[after] == ' ') {
       size_t end = after + 1;
-      while (end < haystack.size() && std::isdigit(static_cast<unsigned char>(
-                                          haystack[end])))
+      while (end < haystack.size() &&
+             std::isdigit(static_cast<unsigned char>(haystack[end])))
         ++end;
       if (end > after + 1)
         return std::stoull(haystack.substr(after + 1, end - after - 1));
@@ -247,8 +247,8 @@ void PhImapClient::noteUntagged(const Response &response) {
     return;
   // "* 12 EXISTS": the folder holds 12 now.
   const size_t space = text.find(' ', 2);
-  if (space != std::string::npos && std::isdigit(static_cast<unsigned char>(
-                                        text[2]))) {
+  if (space != std::string::npos &&
+      std::isdigit(static_cast<unsigned char>(text[2]))) {
     const std::string word = text.substr(space + 1);
     const auto count =
         static_cast<uint32_t>(std::stoul(text.substr(2, space - 2)));
@@ -312,8 +312,7 @@ PhImapClient::Result PhImapClient::answered(const Response &done,
   const size_t space = done.text.find(' ');
   const std::string words =
       space == std::string::npos ? done.text : done.text.substr(space + 1);
-  result.error =
-      std::format("{} refused {}: {}", _settings.host, doing, words);
+  result.error = std::format("{} refused {}: {}", _settings.host, doing, words);
   return result;
 }
 
@@ -368,7 +367,8 @@ PhImapClient::Result PhImapClient::open(const Settings &settings) {
     return lost("does not speak IMAP here");
   if (const size_t at = said.find("[CAPABILITY "); at != std::string::npos) {
     Response list;
-    list.text = "* " + greeting.text.substr(at + 1, said.find(']', at) - at - 1);
+    list.text =
+        "* " + greeting.text.substr(at + 1, said.find(']', at) - at - 1);
     noteUntagged(list);
   }
   if (_capabilities.empty() && !capabilities())
@@ -452,11 +452,11 @@ PhImapClient::Result PhImapClient::authenticate() {
     }
   } else if (has("LOGINDISABLED")) {
     Result result;
-    result.error = std::format("{} takes no login this knows here{}.",
-                               _settings.host,
-                               _settings.security == PhMailSecurity::None
-                                   ? ": most servers take one only over TLS"
-                                   : "");
+    result.error =
+        std::format("{} takes no login this knows here{}.", _settings.host,
+                    _settings.security == PhMailSecurity::None
+                        ? ": most servers take one only over TLS"
+                        : "");
     return result;
   } else {
     if (!command("LOGIN " + quoted(_settings.user) + " " +

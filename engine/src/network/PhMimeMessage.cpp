@@ -1447,9 +1447,8 @@ bool phMailAuthenticated(const PhMailMessage &message) {
       if (word.starts_with("header.d="))
         signer = word.substr(9);
       else if (word.starts_with("header.i="))
-        signer = word.substr(word.find('@') == std::string::npos
-                                 ? 9
-                                 : word.find('@') + 1);
+        signer = word.substr(
+            word.find('@') == std::string::npos ? 9 : word.find('@') + 1);
       if (!signer.empty() &&
           (domain == signer || domain.ends_with("." + signer)))
         return true;
@@ -1545,8 +1544,7 @@ PhMailMessage phMailFromJson(std::string_view json) {
   if (const auto found = in.find("date");
       found != in.end() && found->is_number_integer())
     message.date = found->get<int64_t>();
-  if (const auto references = in.find("references");
-      references != in.end()) {
+  if (const auto references = in.find("references"); references != in.end()) {
     if (references->is_array()) {
       for (const auto &reference : *references)
         if (reference.is_string())

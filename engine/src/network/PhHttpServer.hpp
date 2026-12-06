@@ -38,8 +38,8 @@ public:
     std::string body;
     std::unordered_map<std::string, std::string> headers;
     std::unordered_map<std::string, std::string> params; // query parameters
-    // multipart/form-data, which the server reads itself: the body is then
-    // empty. Fields first, then files.
+    // A multipart/form-data body, part by part, in the order sent: the
+    // body is then empty.
     std::vector<FormPart> form;
     // The peer of the connection (a proxy's, behind one).
     std::string remoteAddress;

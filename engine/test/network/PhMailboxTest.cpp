@@ -84,8 +84,8 @@ std::string mail(const std::string &from, const std::string &subject,
   return phWriteMime(message);
 }
 
-std::vector<std::string> subjectsOf(
-    const std::vector<std::shared_ptr<const PhReceivedMail>> &mails) {
+std::vector<std::string>
+subjectsOf(const std::vector<std::shared_ptr<const PhReceivedMail>> &mails) {
   std::vector<std::string> out;
   for (const auto &mail : mails)
     out.push_back(mail->message.subject);
@@ -137,8 +137,7 @@ TEST(PhMailHelpers, AuthenticatedIsWhatTheServerVouchesFor) {
 TEST(PhMailHelpers, AReplyGoesBackInTheSameThread) {
   PhMailMessage original = phReadMime(mail("Ann <ann@example.com>", "注文"));
   original.messageId = "first@example.com";
-  const PhMailMessage read =
-      phMailFromJson(phMailJson(original));
+  const PhMailMessage read = phMailFromJson(phMailJson(original));
   EXPECT_EQ(read.from, original.from);
   EXPECT_EQ(read.subject, "注文");
   EXPECT_EQ(read.messageId, "first@example.com");
@@ -155,11 +154,9 @@ TEST(PhMailHelpers, AReplyGoesBackInTheSameThread) {
   second.messageId = "second@example.com";
   const PhMailMessage again = phMailReply(second);
   EXPECT_EQ(again.subject, "Re: 注文");
-  EXPECT_EQ(again.to,
-            (std::vector<PhMailAddress>{{"", "desk@example.com"}}));
-  EXPECT_EQ(again.references,
-            (std::vector<std::string>{"first@example.com",
-                                      "second@example.com"}));
+  EXPECT_EQ(again.to, (std::vector<PhMailAddress>{{"", "desk@example.com"}}));
+  EXPECT_EQ(again.references, (std::vector<std::string>{"first@example.com",
+                                                        "second@example.com"}));
 }
 
 // ----------------------------------------------------------- IMAP client
@@ -214,7 +211,7 @@ TEST_F(ImapClientFixture, ReadsWhatIsUnreadAndMarksIt) {
   EXPECT_TRUE(fetched.whole);
   const auto read = phReadMime(fetched.raw);
   EXPECT_EQ(read.subject, "二通目");
-  EXPECT_EQ(read.text, "日本語の本文\n");
+  EXPECT_EQ(read.text, "日本語の本文");
   // Fetching does not mark it read; marking does.
   EXPECT_FALSE(server.seen(second));
   ASSERT_TRUE(client.markSeen(second).ok);
@@ -274,8 +271,7 @@ TEST_F(ImapClientFixture, MovesMakeTheFolderFirst) {
   const auto moved = client.move(uid, "処理済み");
   ASSERT_TRUE(moved.ok) << moved.error;
   EXPECT_TRUE(server.messages().empty());
-  const auto there =
-      server.messages(PhImapClient::encodeFolder("処理済み"));
+  const auto there = server.messages(PhImapClient::encodeFolder("処理済み"));
   ASSERT_EQ(there.size(), 1u);
   EXPECT_EQ(phReadMime(there.front().raw).subject, "One");
 }
@@ -296,8 +292,8 @@ TEST_F(ImapClientFixture, WithoutMoveItCopiesAndTakesAway) {
 }
 
 TEST_F(ImapClientFixture, ALargeMessageComesWithItsHeaderAlone) {
-  const uint32_t uid = server.deliver(
-      mail("a@example.com", "Large", std::string(5000, 'x')));
+  const uint32_t uid =
+      server.deliver(mail("a@example.com", "Large", std::string(5000, 'x')));
   server.start();
   PhImapClient client;
   ASSERT_TRUE(client.open(settings(PhMailSecurity::None)).ok);
@@ -324,9 +320,8 @@ TEST_F(ImapClientFixture, IdleHearsOfWhatArrives) {
   ASSERT_TRUE(client.idleWait(50ms, arrived).ok);
   EXPECT_FALSE(arrived);
   server.deliver(mail("a@example.com", "Now"));
-  ASSERT_TRUE(eventually([&] {
-    return client.idleWait(50ms, arrived).ok && arrived;
-  }));
+  ASSERT_TRUE(
+      eventually([&] { return client.idleWait(50ms, arrived).ok && arrived; }));
   ASSERT_TRUE(client.idleDone().ok);
   std::vector<uint32_t> uids;
   ASSERT_TRUE(client.search("UNSEEN", uids).ok);
@@ -503,9 +498,8 @@ TEST_F(MailboxFixture, ARefusedLoginNamesTheSecretAndWaitsForTest) {
   PhSettingsServer::section<PhCredentialSettings>()->secrets["mail"] = "wrong";
   server.start();
   mailbox->enable();
-  ASSERT_TRUE(eventually([&] {
-    return mailbox->getStatus().severity == PhSeverity::Error;
-  }));
+  ASSERT_TRUE(eventually(
+      [&] { return mailbox->getStatus().severity == PhSeverity::Error; }));
   EXPECT_NE(mailbox->getStatus().message.find("'mail'"), std::string::npos);
   const int tries = server.logins();
   std::this_thread::sleep_for(500ms);
@@ -542,8 +536,7 @@ TEST_F(MailboxFixture, ALostConnectionTakesUpWhereItWas) {
         return !again.empty();
       },
       20s));
-  EXPECT_EQ(subjectsOf(again),
-            (std::vector<std::string>{"Meanwhile"}));
+  EXPECT_EQ(subjectsOf(again), (std::vector<std::string>{"Meanwhile"}));
   EXPECT_GE(server.connections(), 2);
   std::this_thread::sleep_for(100ms);
   EXPECT_TRUE(listener->take().empty());
@@ -568,9 +561,8 @@ TEST_F(MailboxFixture, AMissingFolderIsSaid) {
   server.start();
   mailbox->setFolder("Orders");
   mailbox->enable();
-  ASSERT_TRUE(eventually([&] {
-    return mailbox->getStatus().severity == PhSeverity::Error;
-  }));
+  ASSERT_TRUE(eventually(
+      [&] { return mailbox->getStatus().severity == PhSeverity::Error; }));
   EXPECT_NE(mailbox->getStatus().message.find("Orders"), std::string::npos);
 }
 
@@ -578,9 +570,8 @@ TEST_F(MailboxFixture, InTheClearOnlyOnThisMachine) {
   mailbox->setHost("imap.example.com");
   mailbox->setSecurity(PhMailSecurity::None);
   mailbox->enable();
-  ASSERT_TRUE(eventually([&] {
-    return mailbox->getStatus().severity == PhSeverity::Error;
-  }));
+  ASSERT_TRUE(eventually(
+      [&] { return mailbox->getStatus().severity == PhSeverity::Error; }));
   EXPECT_NE(mailbox->getStatus().message.find("in the clear"),
             std::string::npos);
 }
@@ -593,11 +584,11 @@ TEST_F(MailboxFixture, TheNodeGivesOneAFrameWithItsImage) {
   picture.fill(255, 0, 0);
   PhByteArray png;
   ASSERT_TRUE(picture.encode("png", png));
-  server.deliver(mail("a@example.com", "Photo", "Here",
-                      {{"photo.png", "image/png",
-                        std::string(reinterpret_cast<const char *>(png.data()),
-                                    png.size()),
-                        ""}}));
+  server.deliver(mail(
+      "a@example.com", "Photo", "Here",
+      {{"photo.png", "image/png",
+        std::string(reinterpret_cast<const char *>(png.data()), png.size()),
+        ""}}));
   server.deliver(mail("b@example.com", "Second"));
   server.start();
 
@@ -614,8 +605,8 @@ TEST_F(MailboxFixture, TheNodeGivesOneAFrameWithItsImage) {
   const auto image = node.findOutput("image")->value().getAs<PhImage>();
   ASSERT_TRUE(image);
   EXPECT_EQ(image->width(), 4);
-  const auto attachments = nlohmann::json::parse(
-      node.findOutput("attachments")->value().toString());
+  const auto attachments =
+      nlohmann::json::parse(node.findOutput("attachments")->value().toString());
   ASSERT_EQ(attachments.size(), 1u);
   EXPECT_EQ(attachments[0]["name"], "photo.png");
   ASSERT_TRUE(eventually([&] {
@@ -654,8 +645,8 @@ TEST_F(MailboxFixture, AGraphAnswersEveryMailInOrder) {
   server.start();
 
   PhGraphScene scene;
-  auto *receive = static_cast<PhMailReceiveNode *>(
-      scene.createNode("MailReceiveNode"));
+  auto *receive =
+      static_cast<PhMailReceiveNode *>(scene.createNode("MailReceiveNode"));
   auto *send = static_cast<PhSendMailNode *>(scene.createNode("SendMailNode"));
   receive->setMailbox(mailbox);
   send->setMailer(mailer);
@@ -673,12 +664,12 @@ TEST_F(MailboxFixture, AGraphAnswersEveryMailInOrder) {
       },
       20s))
       << smtp.received().size();
+  const auto received = smtp.received();
   for (size_t i = 0; i < ids.size(); ++i) {
-    const auto &sent = smtp.received()[i];
+    const auto &sent = received[i];
     const auto read = phReadMime(sent.data);
-    EXPECT_EQ(sent.recipients,
-              (std::vector<std::string>{
-                  std::format("visitor{}@example.com", i + 1)}));
+    EXPECT_EQ(sent.recipients, (std::vector<std::string>{std::format(
+                                   "visitor{}@example.com", i + 1)}));
     EXPECT_EQ(read.subject, std::format("Re: Question {}", i + 1));
     EXPECT_EQ(read.inReplyTo, ids[i]);
   }
@@ -740,8 +731,7 @@ TEST(PhWebhookForm, AMultipartPostIsReadAsFieldsAndAMail) {
   EXPECT_EQ(data["attachment1"]["size"], 5);
 
   PhReadMailNode read;
-  read.findInput("raw")->setValue(
-      PhVariant(data["email"].get<std::string>()));
+  read.findInput("raw")->setValue(PhVariant(data["email"].get<std::string>()));
   read.process();
   EXPECT_EQ(read.findOutput("from")->value().toString(), "ann@example.com");
   EXPECT_EQ(read.findOutput("subject")->value().toString(), "Inbound");
@@ -752,8 +742,9 @@ TEST(PhWebhookForm, AMultipartPostIsReadAsFieldsAndAMail) {
 
 // Against a real IMAP server, named by PH_TEST_IMAP as words: "host=127.0.0.1
 // port=3993 security=Tls user=lobby@example.com password=secret", e.g.
-// GreenMail's container (greenmail/standalone). A message is put there by
-// PH_TEST_SMTP's server (as PhMailSenderTest reads it) and taken back.
+// GreenMail's container (greenmail/standalone); with "moveTo=Done" what is
+// taken is moved there. A message is put there by PH_TEST_SMTP's server (as
+// PhMailSenderTest reads it) and taken back.
 TEST(PhMailboxReal, TakesWhatWasSent) {
   const char *imapGiven = std::getenv("PH_TEST_IMAP");
   const char *smtpGiven = std::getenv("PH_TEST_SMTP");
@@ -790,6 +781,11 @@ TEST(PhMailboxReal, TakesWhatWasSent) {
   mailbox->setUser(imap["user"]);
   mailbox->setCredential("imap");
   mailbox->setTake(PhMailTake::New);
+  const std::string moveTo = imap["moveTo"];
+  if (!moveTo.empty()) {
+    mailbox->setAfterTaking(PhMailAfterTaking::Move);
+    mailbox->setMoveTo(moveTo);
+  }
   const fs::path saved = fs::temp_directory_path() / "ph-mailbox-real";
   mailbox->setSaveAttachments(PhFilePath::toUtf8(saved));
   auto listener = mailbox->listen({{}, "受付"});
@@ -834,6 +830,29 @@ TEST(PhMailboxReal, TakesWhatWasSent) {
   ASSERT_EQ(got.savedAs.size(), 1u);
   EXPECT_TRUE(got.savedAs[0].ends_with("写真.jpg"));
   std::cout << got.json(200) << std::endl;
+  if (!moveTo.empty()) {
+    // Moved once taken: looked for until it is there.
+    PhImapClient::Settings s;
+    s.host = imap["host"];
+    s.port = static_cast<uint16_t>(std::stoi(imap["port"]));
+    s.security = securityOf(imap["security"]);
+    s.tls.verify = false;
+    s.user = imap["user"];
+    s.password = imap["password"];
+    EXPECT_TRUE(eventually([&] {
+      PhImapClient client;
+      PhImapClient::Folder folder;
+      std::vector<uint32_t> uids;
+      return client.open(s).ok && client.select(moveTo, folder).ok &&
+             client
+                 .search("HEADER Message-ID " +
+                             PhImapClient::quoted(outcome.messageId),
+                         uids)
+                 .ok &&
+             uids.size() == 1;
+    })) << "not moved to "
+        << moveTo;
+  }
   mailer->disable();
   mailbox->disable();
   std::error_code ec;

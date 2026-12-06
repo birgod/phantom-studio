@@ -9,6 +9,7 @@
 #include "settings/PhCredentialSettings.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <deque>
@@ -108,7 +109,8 @@ Prepared prepare(const Settings &s) {
     out.step = "Give the IMAP server's host, or choose a preset.";
     return out;
   }
-  imap.port = static_cast<uint16_t>(std::clamp(server ? 993 : s.port, 1, 65535));
+  imap.port =
+      static_cast<uint16_t>(std::clamp(server ? 993 : s.port, 1, 65535));
   imap.security = server ? PhMailSecurity::Tls : s.security;
   imap.tls.verify = server != nullptr || s.verifyCertificate;
   imap.user = s.user;
@@ -159,14 +161,13 @@ std::string refusal(const Settings &s, const PhImapClient::Result &result) {
 
 // A file name that stays in its folder and works on every system.
 std::string safeName(std::string name) {
-  if (const size_t slash = name.find_last_of("/\\");
-      slash != std::string::npos)
+  if (const size_t slash = name.find_last_of("/\\"); slash != std::string::npos)
     name.erase(0, slash + 1);
   std::string out;
   for (const char c : name) {
     const auto u = static_cast<unsigned char>(c);
-    if (u < 0x20 || u == 0x7F || std::string_view("<>:\"|?*").find(c) !=
-                                     std::string_view::npos)
+    if (u < 0x20 || u == 0x7F ||
+        std::string_view("<>:\"|?*").find(c) != std::string_view::npos)
       out.push_back('_');
     else
       out.push_back(c);
@@ -179,8 +180,7 @@ std::string safeName(std::string name) {
     out = "attachment";
   // Names Windows keeps for devices, with any extension.
   const std::string stem = PhString::toUpper(out.substr(0, out.find('.')));
-  static const std::vector<std::string> kDevices = {"CON", "PRN", "AUX",
-                                                    "NUL"};
+  static const std::vector<std::string> kDevices = {"CON", "PRN", "AUX", "NUL"};
   if (std::ranges::find(kDevices, stem) != kDevices.end() ||
       ((stem.starts_with("COM") || stem.starts_with("LPT")) &&
        stem.size() == 4 && std::isdigit(static_cast<unsigned char>(stem[3]))))
@@ -189,9 +189,9 @@ std::string safeName(std::string name) {
   constexpr size_t kLongest = 200;
   if (out.size() > kLongest) {
     const size_t dot = out.rfind('.');
-    std::string extension =
-        dot != std::string::npos && out.size() - dot <= 16 ? out.substr(dot)
-                                                           : std::string();
+    std::string extension = dot != std::string::npos && out.size() - dot <= 16
+                                ? out.substr(dot)
+                                : std::string();
     size_t end = kLongest - extension.size();
     while (end > 0 && (static_cast<unsigned char>(out[end]) & 0xC0) == 0x80)
       --end;
@@ -251,6 +251,8 @@ struct PhMailboxResource::Impl {
   uint32_t lastUid = 0;
   // The connection in use, stopped by onDisable.
   PhImapClient *active = nullptr;
+  // Being stopped: a connection that fails then is not news.
+  std::atomic<bool> stopping{false};
 
   Settings snapshot() const {
     std::lock_guard lock(settingsMutex);
@@ -314,10 +316,9 @@ public:
           return lose(r);
       if (!check())
         return false;
-      _nextPoll = Clock::now() +
-                  std::chrono::duration_cast<Clock::duration>(
-                      std::chrono::duration<double>(
-                          std::max(_settings.pollInterval, 1.0)));
+      _nextPoll = Clock::now() + std::chrono::duration_cast<Clock::duration>(
+                                     std::chrono::duration<double>(std::max(
+                                         _settings.pollInterval, 1.0)));
       return true;
     }
     if (_idle) {
@@ -339,12 +340,19 @@ public:
       _check = true;
       return true;
     }
-    std::this_thread::sleep_for(std::min<Clock::duration>(budget, _nextPoll - now));
+    std::this_thread::sleep_for(
+        std::min<Clock::duration>(budget, _nextPoll - now));
     return true;
   }
 
 private:
   bool lose(const PhImapClient::Result &result) {
+    // Stopped by onDisable: not a failure to report or open again for, and
+    // the stop comes before the next turn.
+    if (_impl->stopping) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      return true;
+    }
     _status.error(result.error);
     PH_LOG_WARN("Mail: {}", result.error);
     return false;
@@ -454,14 +462,13 @@ private:
       const auto &attachment = mail.message.attachments[i];
       const std::string name = safeName(attachment.name);
       const size_t dot = name.rfind('.');
-      const std::string stem = dot == std::string::npos || dot == 0
-                                   ? name
-                                   : name.substr(0, dot);
+      const std::string stem =
+          dot == std::string::npos || dot == 0 ? name : name.substr(0, dot);
       const std::string extension =
           dot == std::string::npos || dot == 0 ? "" : name.substr(dot);
       std::string chosen = name;
-      for (int n = 2; std::filesystem::exists(folder / PhFilePath::fromUtf8(chosen));
-           ++n)
+      for (int n = 2;
+           std::filesystem::exists(folder / PhFilePath::fromUtf8(chosen)); ++n)
         chosen = std::format("{}-{}{}", stem, n, extension);
       std::ofstream out(folder / PhFilePath::fromUtf8(chosen),
                         std::ios::binary);
@@ -477,8 +484,7 @@ private:
   }
 
   void deliver(const std::shared_ptr<PhReceivedMail> &mail) {
-    const auto limit =
-        static_cast<size_t>(std::max(_settings.queueLimit, 1));
+    const auto limit = static_cast<size_t>(std::max(_settings.queueLimit, 1));
     int dropped = 0;
     {
       std::lock_guard lock(_impl->mutex);
@@ -506,9 +512,8 @@ private:
                       {"test"});
     }
     if (!_impl->receivedSignal.empty())
-      PhEngine::getInstance().post([impl = _impl, mail] {
-        impl->receivedSignal.notify(*mail);
-      });
+      PhEngine::getInstance().post(
+          [impl = _impl, mail] { impl->receivedSignal.notify(*mail); });
   }
 
   std::shared_ptr<PhMailboxResource::Impl> _impl;
@@ -577,6 +582,7 @@ PhMailboxResource::openDriver(std::string &why) {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->active = client.get();
+    _impl->stopping = false;
   }
   const auto letGo = [&] {
     std::lock_guard lock(_impl->mutex);
@@ -606,9 +612,8 @@ PhMailboxResource::openDriver(std::string &why) {
     return nullptr;
   }
 
-  const std::string key =
-      std::format("{}|{}|{}|{}", prepared.imap.host, s.user, s.folder,
-                  static_cast<int>(s.take));
+  const std::string key = std::format("{}|{}|{}|{}", prepared.imap.host, s.user,
+                                      s.folder, static_cast<int>(s.take));
   bool fresh;
   {
     std::lock_guard lock(_impl->mutex);
@@ -635,10 +640,10 @@ PhMailboxResource::openDriver(std::string &why) {
     _impl->lastUid = last;
   }
 
-  return std::make_unique<MailboxDriver>(
-      _impl, status(), s, std::move(client),
-      prepared.imap.tls.verify ||
-          prepared.imap.security == PhMailSecurity::None);
+  return std::make_unique<MailboxDriver>(_impl, status(), s, std::move(client),
+                                         prepared.imap.tls.verify ||
+                                             prepared.imap.security ==
+                                                 PhMailSecurity::None);
 }
 
 std::chrono::milliseconds PhMailboxResource::retryInterval() const {
@@ -649,6 +654,7 @@ void PhMailboxResource::onDisable() {
   {
     std::lock_guard lock(_impl->mutex);
     // A server slow to answer, or an IDLE, does not hold the stop.
+    _impl->stopping = true;
     if (_impl->active)
       _impl->active->shutdown();
   }
@@ -804,20 +810,16 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Description,
                  "One message a Mailbox took: who it is from, its subject "
                  "and text, and the whole as JSON (data).")
-      .readonly_property("from",
-                         [](const PhReceivedMail &m) {
-                           return m.message.from.toString();
-                         })
-      .readonly_property("subject",
-                         [](const PhReceivedMail &m) {
-                           return m.message.subject;
-                         })
       .readonly_property(
-          "text", [](const PhReceivedMail &m) { return m.message.text; })
-      .readonly_property("messageId",
-                         [](const PhReceivedMail &m) {
-                           return m.message.messageId;
-                         })
+          "from",
+          [](const PhReceivedMail &m) { return m.message.from.toString(); })
+      .readonly_property(
+          "subject", [](const PhReceivedMail &m) { return m.message.subject; })
+      .readonly_property("text",
+                         [](const PhReceivedMail &m) { return m.message.text; })
+      .readonly_property(
+          "messageId",
+          [](const PhReceivedMail &m) { return m.message.messageId; })
       .readonly_property(
           "authenticated",
           [](const PhReceivedMail &m) { return m.authenticated; })

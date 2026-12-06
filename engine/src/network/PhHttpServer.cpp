@@ -107,10 +107,6 @@ PhHttpServer::Request toRequest(const httplib::Request &req) {
     r.headers[k] = v;
   for (const auto &[k, v] : req.params)
     r.params[k] = v;
-  for (const auto &[name, field] : req.form.fields)
-    r.form.push_back({name, {}, "text/plain", field.content});
-  for (const auto &[name, file] : req.form.files)
-    r.form.push_back({name, file.filename, file.content_type, file.content});
   return r;
 }
 
@@ -230,14 +226,39 @@ struct PhHttpServer::Impl {
         return;
       }
       bool tooLarge = false;
-      (*reader)([&](const char *data, size_t size) {
-        if (request.body.size() + size > route->maxBodySize) {
-          tooLarge = true;
-          return false;
-        }
-        request.body.append(data, size);
-        return true;
-      });
+      size_t taken = 0;
+      const auto fits = [&](size_t size) {
+        taken += size;
+        tooLarge = tooLarge || taken > route->maxBodySize;
+        return !tooLarge;
+      };
+      if (req.is_multipart_form_data()) {
+        // ⚠️Read part by part: the plain reader on a multipart request
+        // throws inside the library (500).
+        (*reader)(
+            [&](const httplib::FormData &part) {
+              request.form.push_back({part.name,
+                                      part.filename,
+                                      part.content_type.empty()
+                                          ? std::string("text/plain")
+                                          : part.content_type,
+                                      {}});
+              return true;
+            },
+            [&](const char *data, size_t size) {
+              if (!fits(size) || request.form.empty())
+                return false;
+              request.form.back().content.append(data, size);
+              return true;
+            });
+      } else {
+        (*reader)([&](const char *data, size_t size) {
+          if (!fits(size))
+            return false;
+          request.body.append(data, size);
+          return true;
+        });
+      }
       if (tooLarge) {
         res.status = 413;
         res.set_content("Payload Too Large", "text/plain");

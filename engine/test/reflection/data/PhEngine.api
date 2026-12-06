@@ -1541,6 +1541,28 @@ type Resource.MailSenderResource : DeviceResource
   property timeout: double [s]
   property user: string
   property verifyCertificate: bool
+type Resource.MailboxResource : DeviceResource
+  constructor()
+  method recent() -> string [reads]
+  method test() -> string
+  property afterTaking: MailAfterTaking
+  property allowedSenders: List<string>
+  property credential: string
+  property folder: string
+  property host: string
+  property maxSize: int [B]
+  property moveTo: string
+  property pollInterval: double [s]
+  property port: int
+  property preset: MailboxPreset
+  property queueLimit: int
+  property saveAttachments: string
+  property security: MailSecurity
+  property take: MailTake
+  property timeout: double [s]
+  property user: string
+  property verifyCertificate: bool
+  signal received(ReceivedMail)
 type Resource.Material3dResource : Resource [abstract]
   property renderOrder: int
   property transparent: bool [readonly]
@@ -1895,6 +1917,14 @@ type Resource.PwmOutputResource : PinActuatorResource
   property frequency: int
   property header: Ref<SensorSourceResource>
   property pin: int
+type Resource.ReceivedMail
+  constructor()
+  property authenticated: bool [readonly]
+  property data: string [readonly]
+  property from: string [readonly]
+  property messageId: string [readonly]
+  property subject: string [readonly]
+  property text: string [readonly]
 type Resource.RenderTextureResource : TextureResource
   constructor()
   property clearColor: Color
@@ -4130,6 +4160,11 @@ type SceneGraph.LookupNode : GraphNode
   constructor()
   property fallback: string
   property table: Map<string, string>
+type SceneGraph.MailReceiveNode : GraphNode
+  constructor()
+  property from: List<string>
+  property mailbox: Ref<MailboxResource>
+  property subjectContains: string
 type SceneGraph.ManualTriggerNode : GraphNode
   constructor()
   property pulseCount: unsigned long [readonly]
@@ -4284,6 +4319,8 @@ type SceneGraph.RandomNode : GraphNode
   property lastValue: double [readonly]
   property pulseCount: unsigned long [readonly]
 type SceneGraph.RangeSensorNode : SensorNode
+  constructor()
+type SceneGraph.ReadMailNode : GraphNode
   constructor()
 type SceneGraph.RegisterPointCloudsNode : AsyncGraphNode
   constructor()
@@ -4870,9 +4907,12 @@ enum LensDistortion: None=0 BrownConrady=1 InverseBrownConrady=2 KannalaBrandt4=
 enum LensModel: Radial2=0 Radial3=1 Rational=2 Fisheye=3
 enum LidarInput: Network=0 Capture=1
 enum LightType: Directional=0 Point=1 Spot=2
+enum MailAfterTaking: MarkSeen=0 Move=1 Leave=2
 enum MailImageFormat: Jpeg=0 Png=1
 enum MailPreset: Custom=0 Gmail=1 Outlook=2 iCloud=3 Yahoo=4 SendGrid=5 Resend=6 Mailgun=7 Postmark=8
 enum MailSecurity: Tls=0 StartTls=1 None=2
+enum MailTake: Unseen=0 New=1
+enum MailboxPreset: Custom=0 Gmail=1 Outlook=2 iCloud=3 Yahoo=4
 enum MathOperation: Add=0 Subtract=1 Multiply=2 Divide=3 Modulo=4 Power=5 Min=6 Max=7
 enum MattingValues: Auto=0 Unit=1 Centered=2 ImageNet=3
 enum MeshProjectionShading: Shaded=0 Depth=1 Normal=2
@@ -5429,6 +5469,17 @@ node LookupNode
   output matched: bool
   output notFound: exec
   output value: string
+node MailReceiveNode
+  output attachments: string
+  output authenticated: bool
+  output data: string
+  output error: string
+  output from: string
+  output image: image
+  output received: exec
+  output subject: string
+  output text: string
+  output waiting: number
 node ManualTriggerNode
   output fired: exec
 node MapNode
@@ -5607,6 +5658,12 @@ node RangeSensorNode
   output received: exec
   output timestamp: number
   output valid: bool
+node ReadMailNode
+  input raw: string
+  output data: string
+  output from: string
+  output subject: string
+  output text: string
 node RegisterPointCloudsNode
   input source: pointCloud
   input target: pointCloud
@@ -5681,6 +5738,7 @@ node SendMailNode
   input attachments: string
   input html: string
   input image: image
+  input inReplyTo: string
   input subject: string
   input text: string
   input to: string
