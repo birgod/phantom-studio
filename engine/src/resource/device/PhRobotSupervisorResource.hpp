@@ -40,7 +40,8 @@ enum class PhRobotSupervisorMode {
 //   - while Active, no command for `commandTimeout` -> Hold;
 //   - the body tilted past `maxTilt` (the `imu` source's gyro and
 //     accelerometer together, PhGravityEstimate: a drop or an impact is not a
-//     tilt) -> Damp: a fallen robot is not posed.
+//     tilt) -> Damp: a fallen robot is not posed. Unless `standingUp`: a
+//     stand-up behavior, asked for on purpose, works from a fallen pose.
 // A trip is kept, with its reason, until clearTrip() -- which a person calls
 // once the cause is gone -- and only then can it be made Active again.
 // estop() is a trip too.
@@ -104,6 +105,12 @@ public:
   // Degrees from upright.
   float getMaxTilt() const;
   void setMaxTilt(float degrees);
+  // While set, a tilt past maxTilt is not a trip, and does not keep a tilt
+  // trip from clearing: the robot is getting up from a fall on purpose. Every
+  // other trip stands. Whoever stands the robot up sets it for that and
+  // clears it once up (or given up); not saved.
+  bool getStandingUp() const;
+  void setStandingUp(bool standingUp);
 
   // Why it tripped; empty when it has not.
   std::string getTrip() const;

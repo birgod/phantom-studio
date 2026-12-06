@@ -103,10 +103,13 @@ bool phReadPolicySpec(const std::map<std::string, std::string> &meta,
                   control["decimation"].as<int>(4);
     if (const YAML::Node gait = io["gait"])
       spec.gaitPeriod = gait["period_s"].as<double>(0.0);
-    const YAML::Node commands = io["commands"];
-    spec.commandX = range(commands["lin_vel_x_m_s"]);
-    spec.commandY = range(commands["lin_vel_y_m_s"]);
-    spec.commandYaw = range(commands["ang_vel_z_rad_s"]);
+    // A policy that takes no velocity command (a stand-up policy) has no
+    // command ranges; the commands then clamp to zero.
+    if (const YAML::Node commands = io["commands"]) {
+      spec.commandX = range(commands["lin_vel_x_m_s"]);
+      spec.commandY = range(commands["lin_vel_y_m_s"]);
+      spec.commandYaw = range(commands["ang_vel_z_rad_s"]);
+    }
   } catch (const std::exception &e) {
     error = std::string("the policy contract does not read: ") + e.what();
     return false;

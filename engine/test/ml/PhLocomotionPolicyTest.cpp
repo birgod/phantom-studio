@@ -84,6 +84,26 @@ TEST(PhLocomotionPolicy, TheContractIsReadFromTheModel) {
   EXPECT_FALSE(phReadPolicySpec(wrong, spec, error));
 }
 
+// A stand-up policy observes no command and its contract has no command
+// ranges: it reads, and the commands clamp to zero.
+TEST(PhLocomotionPolicy, AContractWithoutCommandsReads) {
+  std::string yaml = kIoYaml;
+  yaml.erase(yaml.find("    - {name: velocity_command"),
+             std::string("    - {name: velocity_command, size: 3, scale: 1.0, "
+                         "noise: 0.0}\n")
+                 .size());
+  yaml.erase(yaml.find("commands:"));
+  auto standUp = contract();
+  standUp["policy_io_yaml"] = yaml;
+  standUp["obs_size"] = "24";
+  PhPolicySpec spec;
+  std::string error;
+  ASSERT_TRUE(phReadPolicySpec(standUp, spec, error)) << error;
+  EXPECT_EQ(spec.observationSize(), 24);
+  EXPECT_FLOAT_EQ(spec.commandX.first, 0.0f);
+  EXPECT_FLOAT_EQ(spec.commandX.second, 0.0f);
+}
+
 // A clocked policy observes the gait phase: steps since activation times the
 // policy period over the gait period, as sin and cos, starting at phase 0.
 TEST(PhLocomotionPolicy, TheGaitClockCountsStepsFromActivation) {

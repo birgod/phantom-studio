@@ -123,6 +123,7 @@ struct PhRobotSupervisorResource::Impl {
   float minCellVoltage = 3.3f;
   float maxVoltage = 13.0f;
   float maxTilt = 60.0f;
+  bool standingUp = false;
 
   std::string trip;
   After after = After::Damp;
@@ -299,7 +300,7 @@ private:
         trip("e-stop", After::Damp);
       if (!stale.empty())
         trip("not hearing from " + join(stale), After::Damp);
-      if (hasTilt && tilt > impl.maxTilt)
+      if (hasTilt && tilt > impl.maxTilt && !impl.standingUp)
         trip(std::format("tilted {:.0f} deg: fallen", tilt), After::Damp);
       if (!faults.empty())
         trip("servo fault: " + join(faults), After::HoldThenDamp);
@@ -626,6 +627,7 @@ PH_SUPERVISOR_VALUE(float, WarnCellVoltage, warnCellVoltage)
 PH_SUPERVISOR_VALUE(float, MinCellVoltage, minCellVoltage)
 PH_SUPERVISOR_VALUE(float, MaxVoltage, maxVoltage)
 PH_SUPERVISOR_VALUE(float, MaxTilt, maxTilt)
+PH_SUPERVISOR_VALUE(bool, StandingUp, standingUp)
 
 #undef PH_SUPERVISOR_VALUE
 
@@ -754,6 +756,13 @@ PH_REGISTRATION {
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description,
             "Degrees from upright past which the robot has fallen: Damp.")
+      .property("standingUp", &PhRobotSupervisorResource::getStandingUp,
+                &PhRobotSupervisorResource::setStandingUp)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Description,
+            "While set, a tilt past maxTilt is not a trip and does not keep "
+            "one from clearing: a stand-up behavior is getting the robot up. "
+            "Every other trip stands.")
       .readonly_property("trip", &PhRobotSupervisorResource::getTrip)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "Why it tripped; empty when it has not.")

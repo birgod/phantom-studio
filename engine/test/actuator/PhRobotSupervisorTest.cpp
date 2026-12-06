@@ -278,3 +278,32 @@ TEST(PhRobotSupervisor, LyingOnItsSideIsAFall) {
   EXPECT_NE(s.getTrip().find("tilted"), std::string::npos) << s.getTrip();
   EXPECT_EQ(s.getMode(), PhRobotSupervisorMode::Damp);
 }
+
+// Standing up from a fall is asked for on purpose: while standingUp is set the
+// tilt neither trips nor keeps the fall's trip from clearing, and commands
+// pass; set back with the robot still down, it is a fall again.
+TEST(PhRobotSupervisor, StandingUpWorksFromAFall) {
+  Rig rig;
+  auto &s = rig.supervisor;
+  auto imu = std::make_shared<PhSimulatedImuResource>();
+  s.setImu(std::static_pointer_cast<PhSensorSourceResource>(imu));
+  s.setMaxTilt(60.0f);
+  s.setCommandTimeout(0.0f); // nothing commands here
+  ASSERT_TRUE(rig.ready());
+  feel(*imu, {0.0f, 0.0f, 9.81f}, PhVector3f::Zero(), 0.2);
+  std::jthread side(
+      [&] { feel(*imu, {0.0f, 9.81f, 0.0f}, PhVector3f::Zero(), 6.0); });
+  ASSERT_TRUE(eventually([&] { return !s.getTrip().empty(); }, 3.0));
+  EXPECT_FALSE(s.clearTrip()); // still lying there
+
+  s.setStandingUp(true);
+  EXPECT_TRUE(eventually([&] { return s.clearTrip(); }, 1.0));
+  s.setMode(PhRobotSupervisorMode::Active);
+  EXPECT_EQ(s.getMode(), PhRobotSupervisorMode::Active);
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  EXPECT_TRUE(s.getTrip().empty()) << s.getTrip();
+
+  s.setStandingUp(false);
+  EXPECT_TRUE(eventually([&] { return !s.getTrip().empty(); }, 1.0));
+  EXPECT_NE(s.getTrip().find("tilted"), std::string::npos) << s.getTrip();
+}

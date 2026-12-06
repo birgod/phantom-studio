@@ -1942,6 +1942,7 @@ type Resource.RobotSupervisorResource : ProcessorResource
   property minCellVoltage: float
   property mode: RobotSupervisorMode [transient]
   property staleTimeout: float
+  property standingUp: bool [transient]
   property trip: string [readonly] [transient]
   property warnCellVoltage: float
   property warnTemperature: float
