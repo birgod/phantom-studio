@@ -153,13 +153,13 @@ void PhWebhookReceiveNode::process() {
     findOutput("headers")->setValue(PhVariant(objectJson(d.headers)));
     findOutput("id")->setValue(PhVariant(d.id));
     findOutput("waiting")->setValue(
-        PhVariant(static_cast<double>(_impl->arrived.size())));
+        PhVariant(static_cast<int64_t>(_impl->arrived.size())));
     findOutput("error")->setValue(PhVariant(_impl->error));
     trigger("received");
     return;
   }
   findOutput("waiting")->setValue(
-      PhVariant(static_cast<double>(_impl->arrived.size())));
+      PhVariant(static_cast<int64_t>(_impl->arrived.size())));
   findOutput("error")->setValue(PhVariant(_impl->error));
 }
 

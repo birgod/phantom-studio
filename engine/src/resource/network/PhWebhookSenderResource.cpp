@@ -508,6 +508,10 @@ PH_WEBHOOK_SETTING(int, int, getQueueLimit, setQueueLimit, queueLimit,
                    "queueLimit")
 
 PH_REGISTRATION {
+  // What the scheme-only rows are shown for.
+  constexpr int kToken = static_cast<int>(PhWebhookScheme::Token);
+  constexpr int kHmac = static_cast<int>(PhWebhookScheme::Hmac);
+
   PhEnum<PhWebhookFormat>("WebhookFormat")
       .module("Resource")
       .value("Json", PhWebhookFormat::Json)
@@ -551,20 +555,30 @@ PH_REGISTRATION {
             "settings (Credentials) or the launch (--secret name=...) give.")
       .property("tokenHeader", &PhWebhookSenderResource::getTokenHeader,
                 &PhWebhookSenderResource::setTokenHeader)
+      .meta(PhMeta::EditorVisibleWhen, "scheme")
+      .meta(PhMeta::EditorVisibleEquals, kToken)
       .meta(PhMeta::Description,
             "Token: the header to put it in. Authorization carries \"Bearer "
             "<token>\", any other the token alone.")
       .property("signatureHeader", &PhWebhookSenderResource::getSignatureHeader,
                 &PhWebhookSenderResource::setSignatureHeader)
+      .meta(PhMeta::EditorVisibleWhen, "scheme")
+      .meta(PhMeta::EditorVisibleEquals, kHmac)
       .meta(PhMeta::Description, "Hmac: the header to put the signature in.")
       .property("algorithm", &PhWebhookSenderResource::getAlgorithm,
                 &PhWebhookSenderResource::setAlgorithm)
+      .meta(PhMeta::EditorVisibleWhen, "scheme")
+      .meta(PhMeta::EditorVisibleEquals, kHmac)
       .meta(PhMeta::Description, "Hmac: the hash it signs with.")
       .property("encoding", &PhWebhookSenderResource::getEncoding,
                 &PhWebhookSenderResource::setEncoding)
+      .meta(PhMeta::EditorVisibleWhen, "scheme")
+      .meta(PhMeta::EditorVisibleEquals, kHmac)
       .meta(PhMeta::Description, "Hmac: how the signature is written.")
       .property("prefix", &PhWebhookSenderResource::getPrefix,
                 &PhWebhookSenderResource::setPrefix)
+      .meta(PhMeta::EditorVisibleWhen, "scheme")
+      .meta(PhMeta::EditorVisibleEquals, kHmac)
       .meta(PhMeta::Description,
             "Hmac: what comes before the signature (sha256=).")
       .property("format", &PhWebhookSenderResource::getFormat,

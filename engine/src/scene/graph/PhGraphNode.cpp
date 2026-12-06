@@ -551,14 +551,12 @@ PH_REGISTRATION {
       .property(
           "previewPort", [](const PhGraphNode &n) { return n.previewPort(); },
           [](PhGraphNode &n, const std::string &v) { n.setPreviewPort(v); })
-      .property(
-          "executionPolicy",
-          [](const PhGraphNode &n) {
-            return static_cast<int>(n.executionPolicy());
-          },
-          [](PhGraphNode &n, int v) {
-            n.setExecutionPolicy(static_cast<PhGraphExecutionPolicy>(v));
-          })
+      // The node's kind decides it (its constructor, a script's ports), so it
+      // is not saved: a saved one would outlive a change to the kind.
+      .readonly_property("executionPolicy",
+                         [](const PhGraphNode &n) {
+                           return static_cast<int>(n.executionPolicy());
+                         })
       .readonly_property("inputs", &PhGraphNode::getInputs)
       .readonly_property("inputCount",
                          [](const PhGraphNode &n) {

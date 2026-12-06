@@ -1,10 +1,13 @@
 #include "network/PhEndpoint.hpp"
+#include "network/PhHttpClient.hpp"
 #include "network/PhHttpServer.hpp"
 #include "network/PhIpAddress.hpp"
 #include "network/PhTcpListener.hpp"
 #include "resource/network/PhWebhookReceiverResource.hpp"
 #include "resource/network/PhWebhookSenderResource.hpp"
 #include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphScene.hpp"
+#include "scene/graph/nodes/network/PhWebhookReceiveNode.hpp"
 #include "scene/graph/nodes/network/PhWebhookSendNode.hpp"
 #include "settings/PhCredentialSettings.hpp"
 #include "settings/PhSettingsServer.hpp"
@@ -311,4 +314,54 @@ TEST_F(SenderFixture, TheNodeSendsWithoutWaiting) {
   EXPECT_EQ(node.findOutput("error")->value().toString(), "");
   EXPECT_EQ(end.seen().back().body, R"({"text":"hello"})");
   node.stop();
+}
+
+// A busy node's pulse waits a frame, and a later one took its place: of three
+// calls relayed a frame apart, the middle one was lost.
+TEST_F(SenderFixture, ARelayInAGraphPassesOnEveryCallInOrder) {
+  FakeEnd end;
+  hook->setUrl(end.url());
+  hook->setScheme(PhWebhookScheme::None);
+  hook->enable();
+  auto receiver = std::make_shared<PhWebhookReceiverResource>();
+  receiver->setAddress("127.0.0.1");
+  receiver->setPort(freeTcpPort());
+  receiver->setScheme(PhWebhookScheme::None);
+  receiver->enable();
+  ASSERT_TRUE(eventually([&] {
+    return receiver->getStatus().message.starts_with("Listening at");
+  }));
+
+  PhGraphScene scene;
+  auto *receive = static_cast<PhWebhookReceiveNode *>(
+      scene.createNode("WebhookReceiveNode"));
+  auto *send =
+      static_cast<PhWebhookSendNode *>(scene.createNode("WebhookSendNode"));
+  receive->setWebhook(receiver);
+  send->setWebhook(hook);
+  ASSERT_TRUE(scene.connectByPortNames(receive, "received", send, "trigger"));
+  ASSERT_TRUE(scene.connectByPortNames(receive, "body", send, "body"));
+  scene.start();
+
+  const auto [base, path] = phSplitUrl(receiver->url());
+  PhHttpClient client(base);
+  std::vector<std::string> sent;
+  for (int i = 1; i <= 20; ++i) {
+    sent.push_back(std::to_string(i));
+    ASSERT_EQ(client.post(path, sent.back(), "application/json").status, 200);
+    // Some arrive between frames, some together.
+    if (i % 3 == 0)
+      scene.update(0.016);
+  }
+  ASSERT_TRUE(eventually([&] {
+    scene.update(0.016);
+    return end.seen().size() >= sent.size() &&
+           send->findOutput("waiting")->value().toInteger() == 0;
+  })) << end.seen().size();
+  std::vector<std::string> bodies;
+  for (const auto &call : end.seen())
+    bodies.push_back(call.body);
+  EXPECT_EQ(bodies, sent);
+  scene.stop();
+  receiver->disable();
 }

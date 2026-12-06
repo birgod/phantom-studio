@@ -29,7 +29,10 @@ struct PhInsertRowNode::Impl {
 
 PhInsertRowNode::PhInsertRowNode() : _impl(std::make_unique<Impl>()) {
   setName("Insert Row");
-  setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  // Every frame, so a trigger is taken with that frame's values. Run only
+  // because it waits for answers (needsGraphTick), it would hold the trigger
+  // back a frame, and the next one would take its place.
+  setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
   addExecInput(kTrigger);
   addOutput("error", "string");
   addOutput("waiting", "number");

@@ -34,7 +34,10 @@ struct PhWebhookSendNode::Impl {
 
 PhWebhookSendNode::PhWebhookSendNode() : _impl(std::make_unique<Impl>()) {
   setName("Webhook Send");
-  setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  // Every frame, so a trigger is taken with that frame's values. Run only
+  // because it waits for answers (needsGraphTick), it would hold the trigger
+  // back a frame, and the next one would take its place.
+  setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
   addExecInput("trigger");
   addInput("body", "string");
   addInput("text", "string");

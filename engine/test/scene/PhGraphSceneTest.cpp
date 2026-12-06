@@ -2920,7 +2920,9 @@ TEST(PhGraphDataflowTest, TypedNodeRoundTrip) {
   EXPECT_DOUBLE_EQ(lv->value(), 42.0);
   EXPECT_EQ(lv->executionPolicy(), PhGraphExecutionPolicy::OnInputChanged);
   EXPECT_EQ(lm->operation(), PhMathNode::Operation::Multiply);
-  EXPECT_EQ(lm->executionPolicy(), PhGraphExecutionPolicy::Manual);
+  // How a node runs is its kind's, not saved with it: a saved one would
+  // outlive a change to the kind.
+  EXPECT_EQ(lm->executionPolicy(), PhMathNode().executionPolicy());
   EXPECT_EQ(loaded.getConnections().size(), 1u);
   EXPECT_TRUE(loaded.getConnections().front()->isValid());
 }

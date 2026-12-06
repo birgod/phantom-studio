@@ -552,6 +552,10 @@ void PhWebhookReceiverResource::setTolerance(int seconds) {
 }
 
 PH_REGISTRATION {
+  // What the scheme-only rows are shown for.
+  constexpr int kToken = static_cast<int>(PhWebhookScheme::Token);
+  constexpr int kHmac = static_cast<int>(PhWebhookScheme::Hmac);
+
   PhEnum<PhWebhookReply>("WebhookReply")
       .module("Resource")
       .value("Immediately", PhWebhookReply::Immediately)
@@ -603,21 +607,31 @@ PH_REGISTRATION {
             "is never saved with the project.")
       .property("tokenHeader", &PhWebhookReceiverResource::getTokenHeader,
                 &PhWebhookReceiverResource::setTokenHeader)
+      .meta(PhMeta::EditorVisibleWhen, "scheme")
+      .meta(PhMeta::EditorVisibleEquals, kToken)
       .meta(PhMeta::Description,
             "Token: the header with it. Authorization carries \"Bearer "
             "<token>\", any other the token alone.")
       .property("signatureHeader",
                 &PhWebhookReceiverResource::getSignatureHeader,
                 &PhWebhookReceiverResource::setSignatureHeader)
+      .meta(PhMeta::EditorVisibleWhen, "scheme")
+      .meta(PhMeta::EditorVisibleEquals, kHmac)
       .meta(PhMeta::Description, "Hmac: the header with the signature.")
       .property("algorithm", &PhWebhookReceiverResource::getAlgorithm,
                 &PhWebhookReceiverResource::setAlgorithm)
+      .meta(PhMeta::EditorVisibleWhen, "scheme")
+      .meta(PhMeta::EditorVisibleEquals, kHmac)
       .meta(PhMeta::Description, "Hmac: the hash it signs with.")
       .property("encoding", &PhWebhookReceiverResource::getEncoding,
                 &PhWebhookReceiverResource::setEncoding)
+      .meta(PhMeta::EditorVisibleWhen, "scheme")
+      .meta(PhMeta::EditorVisibleEquals, kHmac)
       .meta(PhMeta::Description, "Hmac: how the signature is written.")
       .property("prefix", &PhWebhookReceiverResource::getPrefix,
                 &PhWebhookReceiverResource::setPrefix)
+      .meta(PhMeta::EditorVisibleWhen, "scheme")
+      .meta(PhMeta::EditorVisibleEquals, kHmac)
       .meta(PhMeta::Description,
             "Hmac: what comes before the signature (sha256=).")
       .property("idHeader", &PhWebhookReceiverResource::getIdHeader,

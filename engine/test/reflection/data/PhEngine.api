@@ -3933,7 +3933,7 @@ type SceneGraph.GraphNode : SceneObject [scriptable]
   method removePortByName(name: string) -> bool
   method trigger(name: string) -> bool
   property collapsed: bool
-  property executionPolicy: int
+  property executionPolicy: int [readonly]
   property inputCount: long [readonly]
   property inputs: List<GraphPort> [readonly]
   property outputCount: long [readonly]
