@@ -3,6 +3,7 @@
 #include <core/PhTensor.hpp>
 #include <cv/PhObjectDetection.hpp>
 #include <ml/PhMlBackend.hpp>
+#include <serialization/PhArchive.hpp>
 
 #include <algorithm>
 #include <array>
@@ -10,9 +11,9 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 
 #include <gtest/gtest.h>
-#include <nlohmann/json.hpp>
 
 // YOLOX as Megvii exports it: the raw head decoded the way their demo decodes
 // it, the picture made the way their demo makes it, and the real model against
@@ -183,18 +184,20 @@ TEST(PhObjectDetection, TheModelFindsWhatTheDemoFound) {
   PhImage picture(imagePath.string().c_str());
   ASSERT_TRUE(picture.isValid());
   const auto found = detector.detect(picture, 0.3f, 0.45f);
-  const auto reference = nlohmann::json::parse(std::ifstream(referencePath));
+  const auto reference = PhArchive::fromJson(std::string(
+      std::istreambuf_iterator<char>(std::ifstream(referencePath).rdbuf()),
+      {}));
   const auto &expected = reference["detections"];
   ASSERT_EQ(found.size(), expected.size());
   for (size_t i = 0; i < found.size(); ++i) {
     const auto &e = expected[i];
-    EXPECT_EQ(found[i].label, e["label"].get<int>()) << i;
-    EXPECT_NEAR(found[i].score, e["score"].get<float>(), 0.02f) << i;
+    EXPECT_EQ(found[i].label, e["label"].as<int>()) << i;
+    EXPECT_NEAR(found[i].score, e["score"].as<float>(), 0.02f) << i;
     // A resampling step apart moves an edge by a pixel or two.
-    EXPECT_NEAR(found[i].x, e["x"].get<float>(), 2.0f) << i;
-    EXPECT_NEAR(found[i].y, e["y"].get<float>(), 2.0f) << i;
-    EXPECT_NEAR(found[i].width, e["width"].get<float>(), 2.0f) << i;
-    EXPECT_NEAR(found[i].height, e["height"].get<float>(), 2.0f) << i;
+    EXPECT_NEAR(found[i].x, e["x"].as<float>(), 2.0f) << i;
+    EXPECT_NEAR(found[i].y, e["y"].as<float>(), 2.0f) << i;
+    EXPECT_NEAR(found[i].width, e["width"].as<float>(), 2.0f) << i;
+    EXPECT_NEAR(found[i].height, e["height"].as<float>(), 2.0f) << i;
   }
   PhEngine::getInstance().finalize();
 }
@@ -595,12 +598,14 @@ TEST(PhObjectDetection, ADetrFindsWhatPythonFound) {
   PhImage picture(imagePath.string().c_str());
   ASSERT_TRUE(picture.isValid());
   const auto found = detector.detect(picture, 0.3f);
-  const auto reference = nlohmann::json::parse(std::ifstream(referencePath));
+  const auto reference = PhArchive::fromJson(std::string(
+      std::istreambuf_iterator<char>(std::ifstream(referencePath).rdbuf()),
+      {}));
   std::vector<PhDetection> expected;
-  for (const auto &e : reference["detections"])
-    expected.push_back({e["x"].get<float>(), e["y"].get<float>(),
-                        e["width"].get<float>(), e["height"].get<float>(),
-                        e["label"].get<int>(), e["score"].get<float>()});
+  for (const auto &e : reference["detections"].elements())
+    expected.push_back({e["x"].as<float>(), e["y"].as<float>(),
+                        e["width"].as<float>(), e["height"].as<float>(),
+                        e["label"].as<int>(), e["score"].as<float>()});
   ASSERT_FALSE(expected.empty());
 
   // Each sure one of either side is on the other: the same class, nearly the

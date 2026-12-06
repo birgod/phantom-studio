@@ -13,16 +13,18 @@
 #include "resource/cv/PhBodyTrackerResource.hpp"
 #include "resource/device/PhWebCameraResource.hpp"
 #include "resource/ml/PhModelResource.hpp"
+#include <serialization/PhArchive.hpp>
 
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <numbers>
 #include <thread>
 
 #include <Eigen/Geometry>
 #include <gtest/gtest.h>
-#include <nlohmann/json.hpp>
 
 namespace {
 
@@ -494,12 +496,14 @@ TEST(PhPoseEstimation, TheModelsFindTheKeypointsTheReferenceFound) {
   const auto people = phDetectorPeople(found, scale);
   ASSERT_FALSE(people.empty());
 
-  const auto reference = nlohmann::json::parse(std::ifstream(referencePath));
+  const auto reference = PhArchive::fromJson(std::string(
+      std::istreambuf_iterator<char>(std::ifstream(referencePath).rdbuf()),
+      {}));
   const auto &box = reference["box"];
-  EXPECT_NEAR(people[0].x1, box[0].get<float>(), 2.0f);
-  EXPECT_NEAR(people[0].y1, box[1].get<float>(), 2.0f);
-  EXPECT_NEAR(people[0].x2, box[2].get<float>(), 2.0f);
-  EXPECT_NEAR(people[0].y2, box[3].get<float>(), 2.0f);
+  EXPECT_NEAR(people[0].x1, box[0].as<float>(), 2.0f);
+  EXPECT_NEAR(people[0].y1, box[1].as<float>(), 2.0f);
+  EXPECT_NEAR(people[0].x2, box[2].as<float>(), 2.0f);
+  EXPECT_NEAR(people[0].y2, box[3].as<float>(), 2.0f);
 
   const PhPoseCrop crop = phPoseCropOf(people[0], 192, 256);
   auto out = pose->run({{"input", phPoseInput(picture, crop, 192, 256)}});
@@ -509,8 +513,8 @@ TEST(PhPoseEstimation, TheModelsFindTheKeypointsTheReferenceFound) {
   const float pixel = crop.width / 192.0f; // one model pixel in the picture
   int close = 0;
   for (size_t k = 0; k < keypoints.size(); ++k) {
-    const float dx = keypoints[k].x - expected[k][0].get<float>();
-    const float dy = keypoints[k].y - expected[k][1].get<float>();
+    const float dx = keypoints[k].x - expected[k][0].as<float>();
+    const float dy = keypoints[k].y - expected[k][1].as<float>();
     // Within a model pixel; a resampling step apart may move a peak by one.
     if (std::hypot(dx, dy) <= 1.5f * pixel)
       ++close;
@@ -538,27 +542,29 @@ TEST(PhPoseEstimation, BlazePoseFindsTheLandmarksTheReferenceFound) {
   ASSERT_TRUE(pose && !pose->inputSpecs().empty());
   PhImage picture(imagePath.string().c_str());
   ASSERT_TRUE(picture.isValid());
-  const auto reference = nlohmann::json::parse(std::ifstream(referencePath));
+  const auto reference = PhArchive::fromJson(std::string(
+      std::istreambuf_iterator<char>(std::ifstream(referencePath).rdbuf()),
+      {}));
   for (const char *pass : {"first", "second"}) {
     const auto &r = reference[pass]["roi"];
-    const PhPoseRoi roi{r[0].get<float>(), r[1].get<float>(), r[2].get<float>(),
-                        r[3].get<float>()};
+    const PhPoseRoi roi{r[0].as<float>(), r[1].as<float>(), r[2].as<float>(),
+                        r[3].as<float>()};
     const auto out = pose->run(
         {{pose->inputSpecs()[0].name, phLandmarkInput(picture, roi, 256)}});
     const PhLandmarks landmarks = phReadLandmarks(out, roi, 256);
-    EXPECT_NEAR(landmarks.presence, reference[pass]["presence"].get<float>(),
+    EXPECT_NEAR(landmarks.presence, reference[pass]["presence"].as<float>(),
                 0.01f);
     const float pixel = roi.size / 256.0f;
     const auto &image = reference[pass]["landmarks"];
     const auto &world = reference[pass]["world"];
     for (size_t k = 0; k < 33; ++k) {
-      EXPECT_LT(std::hypot(landmarks.image[k].x - image[k][0].get<float>(),
-                           landmarks.image[k].y - image[k][1].get<float>()),
+      EXPECT_LT(std::hypot(landmarks.image[k].x - image[k][0].as<float>(),
+                           landmarks.image[k].y - image[k][1].as<float>()),
                 2.0f * pixel)
           << pass << " landmark " << k;
       // The reference is in the model's axes (y down); these are y up.
-      const Vec3 expected(world[k][0].get<float>(), -world[k][1].get<float>(),
-                          world[k][2].get<float>());
+      const Vec3 expected(world[k][0].as<float>(), -world[k][1].as<float>(),
+                          world[k][2].as<float>());
       EXPECT_LT((landmarks.world[k].toEigen() - expected).norm(), 0.02f)
           << pass << " world " << k;
     }
@@ -566,8 +572,8 @@ TEST(PhPoseEstimation, BlazePoseFindsTheLandmarksTheReferenceFound) {
       const auto next = phLandmarkRoiOfLandmarks(landmarks);
       ASSERT_TRUE(next);
       const auto &expectedNext = reference["second"]["roi"];
-      EXPECT_NEAR(next->centerX, expectedNext[0].get<float>(), 2.0f * pixel);
-      EXPECT_NEAR(next->rotation, expectedNext[3].get<float>(), 0.02f);
+      EXPECT_NEAR(next->centerX, expectedNext[0].as<float>(), 2.0f * pixel);
+      EXPECT_NEAR(next->rotation, expectedNext[3].as<float>(), 0.02f);
     }
   }
   PhEngine::getInstance().finalize();

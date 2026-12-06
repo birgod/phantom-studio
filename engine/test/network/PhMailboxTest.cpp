@@ -17,6 +17,7 @@
 #include "scene/graph/nodes/network/PhWebhookReceiveNode.hpp"
 #include "settings/PhCredentialSettings.hpp"
 #include "settings/PhSettingsServer.hpp"
+#include <serialization/PhArchive.hpp>
 #include "PhFakeImapServer.hpp"
 #include "PhFakeSmtpServer.hpp"
 #include "PhTestCertificates.hpp"
@@ -28,13 +29,13 @@
 #include <fstream>
 #include <future>
 #include <iostream>
+#include <iterator>
 #include <map>
 #include <sstream>
 #include <string>
 #include <thread>
 
 #include <gtest/gtest.h>
-#include <nlohmann/json.hpp>
 
 using namespace std::chrono_literals;
 
@@ -399,7 +400,7 @@ TEST_F(MailboxFixture, TakesWhatIsUnreadAndWhatArrivesThenMarksIt) {
   EXPECT_FALSE(taken.front()->authenticated);
   EXPECT_TRUE(eventually([&] { return server.seen(now); }));
 
-  const auto recent = nlohmann::json::parse(mailbox->recent());
+  const auto recent = PhArchive::fromJson(mailbox->recent());
   ASSERT_EQ(recent.size(), 2u);
   EXPECT_EQ(recent[1]["subject"], "Now");
   EXPECT_EQ(recent[1]["fromAddress"], "b@example.com");
@@ -446,10 +447,10 @@ TEST_F(MailboxFixture, OthersThanTheAllowedAreLeftForAPerson) {
   const auto taken = takeAll(*listener, 1);
   EXPECT_EQ(subjectsOf(taken), (std::vector<std::string>{"Order 2"}));
   EXPECT_FALSE(server.seen(stranger));
-  const auto recent = nlohmann::json::parse(mailbox->recent());
+  const auto recent = PhArchive::fromJson(mailbox->recent());
   ASSERT_EQ(recent.size(), 2u);
   EXPECT_EQ(recent[0]["subject"], "Buy now");
-  EXPECT_TRUE(recent[0].contains("refused"));
+  EXPECT_TRUE(recent[0].has("refused"));
 }
 
 TEST_F(MailboxFixture, ListenersTakeWhatTheyAskFor) {
@@ -489,7 +490,7 @@ TEST_F(MailboxFixture, AttachmentsAreSavedUnderNamesThatStayInTheFolder) {
   std::ifstream in(PhFilePath::fromUtf8(savedAs[2]), std::ios::binary);
   EXPECT_EQ(std::string(std::istreambuf_iterator<char>(in), {}), "again");
   EXPECT_FALSE(fs::exists(files.dir.parent_path() / "evil.txt"));
-  const auto json = nlohmann::json::parse(taken.front()->json());
+  const auto json = PhArchive::fromJson(taken.front()->json());
   EXPECT_EQ(json["attachments"][1]["path"], savedAs[1]);
   EXPECT_EQ(json["attachments"][1]["size"], 4);
 }
@@ -507,10 +508,10 @@ TEST_F(MailboxFixture, ARefusedLoginNamesTheSecretAndWaitsForTest) {
 
   PhSettingsServer::section<PhCredentialSettings>()->secrets["mail"] = "secret";
   server.deliver(mail("a@example.com", "One"));
-  const auto tested = nlohmann::json::parse(mailbox->test());
-  EXPECT_TRUE(tested["ok"]) << tested.dump();
+  const auto tested = PhArchive::fromJson(mailbox->test());
+  EXPECT_TRUE(tested["ok"].asBool()) << tested.toJson();
   EXPECT_EQ(tested["unseen"], 1);
-  EXPECT_TRUE(tested["idle"]);
+  EXPECT_TRUE(tested["idle"].asBool());
   EXPECT_TRUE(eventually([&] {
     return mailbox->getStatus().message.starts_with("Watching INBOX");
   }));
@@ -606,7 +607,7 @@ TEST_F(MailboxFixture, TheNodeGivesOneAFrameWithItsImage) {
   ASSERT_TRUE(image);
   EXPECT_EQ(image->width(), 4);
   const auto attachments =
-      nlohmann::json::parse(node.findOutput("attachments")->value().toString());
+      PhArchive::fromJson(node.findOutput("attachments")->value().toString());
   ASSERT_EQ(attachments.size(), 1u);
   EXPECT_EQ(attachments[0]["name"], "photo.png");
   ASSERT_TRUE(eventually([&] {
@@ -725,13 +726,13 @@ TEST(PhWebhookForm, AMultipartPostIsReadAsFieldsAndAMail) {
       taken.push_back(std::move(t));
     return !taken.empty();
   }));
-  const auto data = nlohmann::json::parse(phWebhookData(taken[0].delivery));
+  const auto data = PhArchive::fromJson(phWebhookData(taken[0].delivery));
   EXPECT_EQ(data["to"], "lobby@example.com");
   EXPECT_EQ(data["attachment1"]["filename"], "a.txt");
   EXPECT_EQ(data["attachment1"]["size"], 5);
 
   PhReadMailNode read;
-  read.findInput("raw")->setValue(PhVariant(data["email"].get<std::string>()));
+  read.findInput("raw")->setValue(PhVariant(data["email"].asString()));
   read.process();
   EXPECT_EQ(read.findOutput("from")->value().toString(), "ann@example.com");
   EXPECT_EQ(read.findOutput("subject")->value().toString(), "Inbound");

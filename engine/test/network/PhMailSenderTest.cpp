@@ -11,6 +11,7 @@
 #include "scene/graph/nodes/text/PhFormatTextNode.hpp"
 #include "settings/PhCredentialSettings.hpp"
 #include "settings/PhSettingsServer.hpp"
+#include <serialization/PhArchive.hpp>
 #include "PhFakeSmtpServer.hpp"
 #include "PhTestCertificates.hpp"
 
@@ -26,7 +27,6 @@
 #include <thread>
 
 #include <gtest/gtest.h>
-#include <nlohmann/json.hpp>
 
 using namespace std::chrono_literals;
 
@@ -391,8 +391,8 @@ TEST_F(MailSenderFixture, ARefusedLoginNamesTheSecretAndWaitsForTest) {
   EXPECT_EQ(server.logins(), 1);
 
   PhSettingsServer::section<PhCredentialSettings>()->secrets["mail"] = "other";
-  const auto tested = nlohmann::json::parse(mailer->test());
-  EXPECT_TRUE(tested["ok"].get<bool>()) << tested.dump();
+  const auto tested = PhArchive::fromJson(mailer->test());
+  EXPECT_TRUE(tested["ok"].asBool()) << tested.toJson();
   EXPECT_EQ(server.logins(), 2);
 }
 
@@ -463,11 +463,11 @@ TEST_F(MailSenderFixture, NotInUseItFailsAtOnce) {
 
 TEST_F(MailSenderFixture, SendMessageTakesJson) {
   server.start();
-  const auto out = nlohmann::json::parse(mailer->sendMessage(
+  const auto out = PhArchive::fromJson(mailer->sendMessage(
       R"({"to": ["a@example.com", "B <b@example.com>"], "cc": "c@example.com",
           "subject": "Report", "text": "See attached.",
           "attachments": [{"name": "data.csv", "data": "YSxiCjEsMgo="}]})"));
-  ASSERT_TRUE(out["ok"].get<bool>()) << out.dump();
+  ASSERT_TRUE(out["ok"].asBool()) << out.toJson();
   ASSERT_TRUE(server.waitFor(1));
   const auto received = server.received().front();
   EXPECT_EQ(received.recipients.size(), 3u);

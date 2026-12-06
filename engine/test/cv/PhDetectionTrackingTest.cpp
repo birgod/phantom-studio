@@ -10,6 +10,7 @@
 #include <scene/graph/PhGraphPort.hpp>
 #include <scene/graph/nodes/cv/PhCountCrossingsNode.hpp>
 #include <scene/graph/nodes/cv/PhTrackDetectionsNode.hpp>
+#include <serialization/PhArchive.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -18,12 +19,12 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <map>
 #include <set>
 #include <vector>
 
 #include <gtest/gtest.h>
-#include <nlohmann/json.hpp>
 
 // Things moving through pictures, made up by the test so where each really is
 // is known: the trackers have to keep one id on each.
@@ -580,7 +581,8 @@ TEST(PhGateClips, CountWhatWasCountedByEye) {
     return q.is_absolute() || p.find("://") != std::string::npos ? q : base / q;
   };
   const char *logDir = std::getenv("PHANTOM_GATE_LOG");
-  const auto j = nlohmann::json::parse(std::ifstream(manifest));
+  const auto j = PhArchive::fromJson(std::string(
+      std::istreambuf_iterator<char>(std::ifstream(manifest).rdbuf()), {}));
 
   ASSERT_TRUE(PhEngine::getInstance().initialize());
   // How the pictures are looked at, as the manifest says.
@@ -601,10 +603,10 @@ TEST(PhGateClips, CountWhatWasCountedByEye) {
                                 : PhDetectionMerge::Nms;
   plan.softSigma = j.value("softSigma", 0.5f);
   plan.flip = j.value("flip", false);
-  if (j.contains("focus")) {
+  if (j.has("focus")) {
     const auto &f = j["focus"];
-    plan.focusMin = PhVector2f(f[0].get<float>(), f[1].get<float>());
-    plan.focusMax = PhVector2f(f[2].get<float>(), f[3].get<float>());
+    plan.focusMin = PhVector2f(f[0].as<float>(), f[1].as<float>());
+    plan.focusMax = PhVector2f(f[2].as<float>(), f[3].as<float>());
   }
   plan.focusOnly = j.value("focusOnly", false);
   const int every = std::max(1, j.value("every", 1));
@@ -615,14 +617,14 @@ TEST(PhGateClips, CountWhatWasCountedByEye) {
   std::vector<PhObjectDetector *> detectors;
   std::string tag;
   for (const char *key : {"model", "model2"}) {
-    if (!j.contains(key))
+    if (!j.has(key))
       continue;
     PhModelDesc desc;
-    desc.path = resolve(j[key].get<std::string>()).string();
+    desc.path = resolve(j[key].asString()).string();
     // Backend options as the manifest gives them ({"intraOpThreads": "1"}).
-    if (j.contains("options"))
-      for (const auto &[option, value] : j["options"].items())
-        desc.options[option] = value.get<std::string>();
+    if (j.has("options"))
+      for (const auto &[option, value] : j["options"].members())
+        desc.options[option] = value.asString();
     auto detector = std::make_unique<PhObjectDetector>(phCreateMlSession(desc));
     ASSERT_TRUE(detector->isValid())
         << desc.path << ": " << detector->problem();
@@ -630,12 +632,11 @@ TEST(PhGateClips, CountWhatWasCountedByEye) {
     detector->setFreeInputSize(j.value("inputSize", 0));
     detector->setResize(resizeMode);
     std::cout << "detector: " << desc.path << std::endl;
-    tag +=
-        std::filesystem::path(desc.path).stem().string() +
-        (detector->imageNetValues() ? "-imagenet" : "") +
-        (j.contains("inputSize") ? "-" + std::to_string(detector->inputSize())
-                                 : std::string()) +
-        "-";
+    tag += std::filesystem::path(desc.path).stem().string() +
+           (detector->imageNetValues() ? "-imagenet" : "") +
+           (j.has("inputSize") ? "-" + std::to_string(detector->inputSize())
+                               : std::string()) +
+           "-";
     detectors.push_back(detector.get());
     owned.push_back(std::move(detector));
   }
@@ -664,19 +665,19 @@ TEST(PhGateClips, CountWhatWasCountedByEye) {
   std::vector<Clip> clips;
   double detecting = 0.0;
   int pictures = 0;
-  for (const auto &c : j.at("clips")) {
+  for (const auto &c : j["clips"].elements()) {
     Clip clip;
-    const std::filesystem::path file = resolve(c.at("file").get<std::string>());
+    const std::filesystem::path file = resolve(c["file"].asString());
     clip.name = file.stem().string();
-    clip.forward[0] = c.at("forward")[0];
-    clip.forward[1] = c.at("forward")[1];
-    clip.backward[0] = c.at("backward")[0];
-    clip.backward[1] = c.at("backward")[1];
+    clip.forward[0] = c["forward"][0].as<int>();
+    clip.forward[1] = c["forward"][1].as<int>();
+    clip.backward[0] = c["backward"][0].as<int>();
+    clip.backward[1] = c["backward"][1].as<int>();
     // What the detector found, kept from the last run with this model when
     // "cache" names a folder: trying lines and trackers needs no detector.
     std::filesystem::path cached;
-    if (j.contains("cache")) {
-      cached = resolve(j["cache"].get<std::string>()) /
+    if (j.has("cache")) {
+      cached = resolve(j["cache"].asString()) /
                (tag + clip.name + "-" + std::to_string(every) + ".txt");
       if (std::ifstream in(cached); in) {
         size_t frames = 0;
@@ -740,7 +741,7 @@ TEST(PhGateClips, CountWhatWasCountedByEye) {
   // Every stride-th picture of what was detected: a slower stream (the
   // Jetson's few a second) without detecting again.
   const int stride = std::max(1, j.value("stride", 1));
-  const auto line = j.at("line");
+  const PhArchive &line = j["line"];
   for (const auto method : kMethods) {
     int right = 0;
     for (const Clip &clip : clips) {
@@ -750,9 +751,9 @@ TEST(PhGateClips, CountWhatWasCountedByEye) {
       const float w = static_cast<float>(clip.width);
       const float h = static_cast<float>(clip.height);
       gate.count.setLineStart(
-          PhVector2f(line[0].get<float>() * w, line[1].get<float>() * h));
+          PhVector2f(line[0].as<float>() * w, line[1].as<float>() * h));
       gate.count.setLineEnd(
-          PhVector2f(line[2].get<float>() * w, line[3].get<float>() * h));
+          PhVector2f(line[2].as<float>() * w, line[3].as<float>() * h));
       gate.count.setAnchor(j.value("anchor", 1.0f));
       gate.count.setMargin(j.value("margin", 0.015f) * h);
       gate.count.setClasses(j.value("count", "car/truck/bus, motorcycle"));

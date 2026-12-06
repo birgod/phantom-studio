@@ -13,10 +13,11 @@
 #include <scene/2d/components/PhDetectionTrackerComponent2d.hpp>
 #include <scene/2d/components/PhObjectDetectorComponent2d.hpp>
 #include <scene/2d/components/PhSpriteComponent2d.hpp>
-#include <scene/graph/PhGraphPort.hpp>
-#include <scene/graph/nodes/cv/PhLineCrossingsNode.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/nodes/cv/PhLineCrossingsNode.hpp>
+#include <serialization/PhArchive.hpp>
 #include "PhTestProviders.hpp"
 
 #include <atomic>
@@ -25,10 +26,10 @@
 #include <cstdlib>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <thread>
 
 #include <gtest/gtest.h>
-#include <nlohmann/json.hpp>
 
 // A detector on a 2D scene's camera: the scene's runtime draws the camera's
 // picture, the component reads it back and runs the model, and what it finds
@@ -226,8 +227,9 @@ std::shared_ptr<PhImage> squareAt(int x, int y, int side = 12) {
   for (int py = 0; py < kSide; ++py)
     for (int px = 0; px < kSide; ++px) {
       const bool red = px >= x && px < x + side && py >= y && py < y + side;
-      image->setPixel(px, py, red ? PhColor(1.0f, 0.0f, 0.0f, 1.0f)
-                                  : PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+      image->setPixel(px, py,
+                      red ? PhColor(1.0f, 0.0f, 0.0f, 1.0f)
+                          : PhColor(0.0f, 0.0f, 0.0f, 1.0f));
     }
   return image;
 }
@@ -336,17 +338,19 @@ TEST_F(PhObjectDetectorRender, TheModelFindsInTheCameraWhatTheDemoFound) {
   steps(40);
 
   const auto found = _detector->detections();
-  const auto reference = nlohmann::json::parse(std::ifstream(referencePath));
+  const auto reference = PhArchive::fromJson(std::string(
+      std::istreambuf_iterator<char>(std::ifstream(referencePath).rdbuf()),
+      {}));
   const auto &expected = reference["detections"];
   ASSERT_EQ(found.size(), expected.size()) << _detector->getSummary();
   for (size_t i = 0; i < found.size(); ++i) {
     const auto &e = expected[i];
-    EXPECT_EQ(found[i].label, e["label"].get<int>()) << i;
-    EXPECT_NEAR(found[i].score, e["score"].get<float>(), 0.03f) << i;
-    EXPECT_NEAR(found[i].x, e["x"].get<float>(), 3.0f) << i;
-    EXPECT_NEAR(found[i].y, e["y"].get<float>(), 3.0f) << i;
-    EXPECT_NEAR(found[i].width, e["width"].get<float>(), 3.0f) << i;
-    EXPECT_NEAR(found[i].height, e["height"].get<float>(), 3.0f) << i;
+    EXPECT_EQ(found[i].label, e["label"].as<int>()) << i;
+    EXPECT_NEAR(found[i].score, e["score"].as<float>(), 0.03f) << i;
+    EXPECT_NEAR(found[i].x, e["x"].as<float>(), 3.0f) << i;
+    EXPECT_NEAR(found[i].y, e["y"].as<float>(), 3.0f) << i;
+    EXPECT_NEAR(found[i].width, e["width"].as<float>(), 3.0f) << i;
+    EXPECT_NEAR(found[i].height, e["height"].as<float>(), 3.0f) << i;
   }
 }
 
@@ -392,8 +396,9 @@ TEST_F(PhObjectDetectorRender, ADetectorOnASpriteLooksAtItsPicture) {
   EXPECT_NEAR(found[0].y, 0.0f, 0.5f);
   EXPECT_NEAR(found[0].width, 8.0f, 0.5f);
   EXPECT_NEAR(found[0].height, 8.0f, 0.5f);
-  const PhVector2f centre = detector->pixelToWorld(
-      {found[0].x + 0.5f * found[0].width, found[0].y + 0.5f * found[0].height});
+  const PhVector2f centre =
+      detector->pixelToWorld({found[0].x + 0.5f * found[0].width,
+                              found[0].y + 0.5f * found[0].height});
   EXPECT_NEAR(centre.x(), 0.5f, 0.02f);
   EXPECT_NEAR(centre.y(), 0.5f, 0.02f);
 }

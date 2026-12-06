@@ -231,11 +231,13 @@ target_link_libraries(PhEngine
     PUBLIC
         Eigen3::Eigen
         tomlplusplus::tomlplusplus
-        nlohmann_json::nlohmann_json
         yaml-cpp::yaml-cpp
         pugixml::pugixml
         spdlog::spdlog
     PRIVATE
+        # JSON is PhArchive's to speak: no engine header names nlohmann, so
+        # nothing outside the engine reaches it.
+        nlohmann_json::nlohmann_json
         SDL3::SDL3
         libyuv::libyuv
         ${JPEG_TARGET}

@@ -12,12 +12,12 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <numbers>
 #include <vector>
 
 #include <gtest/gtest.h>
-#include <nlohmann/json.hpp>
 
 namespace {
 
@@ -400,11 +400,11 @@ TEST(PhLensTableRealLenses, ReadsWhatItWasNotGiven) {
   if (!folder)
     GTEST_SKIP() << "PHANTOM_SSLENS_DIR names a folder of .sslens files";
 
-  const auto controls = [](const nlohmann::json &table) {
+  const auto controls = [](const PhArchive &table) {
     std::vector<std::pair<float, float>> out;
-    for (const auto &control : table["controls"])
-      out.emplace_back(control["key"].get<float>(),
-                       control["value"].get<float>());
+    for (const auto &control : table["controls"].elements())
+      out.emplace_back(control["key"].as<float>(),
+                       control["value"].as<float>());
     return out;
   };
 
@@ -413,9 +413,10 @@ TEST(PhLensTableRealLenses, ReadsWhatItWasNotGiven) {
     if (entry.path().extension() != ".sslens")
       continue;
     std::ifstream file(entry.path());
-    const nlohmann::json data = nlohmann::json::parse(file);
-    const int w = static_cast<int>(data["resolution"]["x"].get<float>());
-    const int h = static_cast<int>(data["resolution"]["y"].get<float>());
+    const PhArchive data = PhArchive::fromJson(
+        std::string(std::istreambuf_iterator<char>(file), {}));
+    const int w = static_cast<int>(data["resolution"]["x"].as<float>());
+    const int h = static_cast<int>(data["resolution"]["y"].as<float>());
     const auto fovY = controls(data["fieldOfViewYTable"]);
     if (fovY.size() < 5)
       continue;
