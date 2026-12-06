@@ -78,6 +78,28 @@ PH_API std::string phMakeMessageId(std::string_view fromAddress);
 // The media type a file's name says: "photo.JPG" -> "image/jpeg";
 // application/octet-stream for one it does not know.
 PH_API std::string phContentTypeFor(std::string_view fileName);
+// Whether `patterns` name `address`: an address, "*@example.com" for a
+// domain, or "*" for anyone. Case is ignored. Empty names no one.
+PH_API bool phMailAddressMatches(const std::vector<std::string> &patterns,
+                                 std::string_view address);
+// Whether the server that received it vouches for its sender, as its
+// Authentication-Results (the topmost) says: DMARC passed, or DKIM passed for
+// the From's domain. ⚠️Only as good as the mailbox's server: where it writes
+// none of its own (a private server), the sender's own header is read.
+PH_API bool phMailAuthenticated(const PhMailMessage &message);
+// The message as JSON, for a graph, a script or a model: from, to, cc,
+// replyTo, subject, date, messageId, inReplyTo, references, text, html,
+// attachments ([{name, contentType, size}]) and headers (each name's first
+// value). text and html are cut to `textLimit` bytes.
+PH_API std::string phMailJson(const PhMailMessage &message,
+                              size_t textLimit = std::string::npos);
+// A message from JSON as phMailJson writes it (addresses also as one string
+// "a@x, b@x"); attachments are not read.
+PH_API PhMailMessage phMailFromJson(std::string_view json);
+// An answer to `original`: to whom it says to reply (else its sender),
+// "Re: " and its subject, and In-Reply-To and References that put it in the
+// same thread.
+PH_API PhMailMessage phMailReply(const PhMailMessage &original);
 // RFC 5322 dates: "Sat, 06 Dec 2026 12:34:56 +0900" <-> seconds since the
 // epoch. Parsing gives 0 for what it cannot read.
 PH_API std::string phFormatMailDate(int64_t seconds);

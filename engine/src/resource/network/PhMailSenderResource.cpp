@@ -15,6 +15,7 @@
 #include <format>
 #include <fstream>
 #include <mutex>
+#include <utility>
 
 #include <nlohmann/json.hpp>
 
@@ -150,16 +151,7 @@ std::string toJson(const PhMailOutcome &outcome) {
 
 bool allowed(const std::vector<std::string> &patterns,
              const std::string &address) {
-  if (patterns.empty())
-    return true;
-  const std::string lower = PhString::toLower(address);
-  for (const auto &pattern : patterns) {
-    const std::string p = PhString::toLower(PhString::trim(pattern));
-    if (p == "*" || p == lower ||
-        (p.starts_with("*@") && lower.ends_with(p.substr(1))))
-      return true;
-  }
-  return false;
+  return patterns.empty() || phMailAddressMatches(patterns, address);
 }
 
 struct Message {
@@ -339,6 +331,9 @@ public:
   }
 
   bool pump(std::chrono::milliseconds budget) override {
+    // Here, not on opening: what opened it says "running" after that.
+    if (!std::exchange(_reported, true))
+      reportFine();
     std::shared_ptr<Message> message;
     bool idle = false;
     {
@@ -540,6 +535,7 @@ private:
   PhSmtpClient _client;
   Clock::time_point _nextAttempt{};
   Clock::time_point _lastUsed{};
+  bool _reported = false;
 };
 
 } // namespace
@@ -607,9 +603,7 @@ PhMailSenderResource::openDriver(std::string &why) {
     return nullptr;
   }
   _impl->clearRefusal(false);
-  auto driver = std::make_unique<SenderDriver>(*_impl, status(), s, smtp);
-  driver->reportFine();
-  return driver;
+  return std::make_unique<SenderDriver>(*_impl, status(), s, smtp);
 }
 
 std::chrono::milliseconds PhMailSenderResource::retryInterval() const {

@@ -13,6 +13,8 @@
 #include <optional>
 #include <random>
 
+#include <nlohmann/json.hpp>
+
 namespace {
 
 constexpr size_t kLineLength = 76;
@@ -1393,4 +1395,189 @@ int64_t phParseMailDate(std::string_view text) {
   const auto monthIndex = static_cast<unsigned>(month - kMonths.begin() + 1);
   return daysFromCivil(year, monthIndex, static_cast<unsigned>(day)) * 86400 +
          hour * 3600 + minute * 60 + second - offset * 60;
+}
+
+bool phMailAddressMatches(const std::vector<std::string> &patterns,
+                          std::string_view address) {
+  const std::string lower = PhString::toLower(address);
+  for (const auto &pattern : patterns) {
+    const std::string p = PhString::toLower(PhString::trim(pattern));
+    if (p == "*" || p == lower ||
+        (p.starts_with("*@") && lower.ends_with(p.substr(1))))
+      return true;
+  }
+  return false;
+}
+
+bool phMailAuthenticated(const PhMailMessage &message) {
+  const std::string results = message.header("Authentication-Results");
+  const std::string from = PhString::toLower(message.from.address);
+  const size_t at = from.rfind('@');
+  if (results.empty() || at == std::string::npos)
+    return false;
+  const std::string domain = from.substr(at + 1);
+  // "mx.example; dkim=pass header.d=example.com; spf=...; dmarc=pass ..."
+  // (RFC 8601); comments in parentheses say nothing that counts.
+  std::string plain;
+  int depth = 0;
+  for (const char c : PhString::toLower(results)) {
+    if (c == '(')
+      ++depth;
+    else if (c == ')' && depth > 0)
+      --depth;
+    else if (depth == 0)
+      plain.push_back(c);
+  }
+  bool first = true;
+  for (const auto part : PhString::split(plain, ';')) {
+    if (std::exchange(first, false))
+      continue; // the server's name
+    std::vector<std::string> words;
+    for (const auto word : PhString::split(PhString::trim(part), ' '))
+      if (!word.empty())
+        words.emplace_back(word);
+    if (words.empty())
+      continue;
+    if (words.front() == "dmarc=pass")
+      return true;
+    if (words.front() != "dkim=pass")
+      continue;
+    for (const auto &word : words) {
+      std::string signer;
+      if (word.starts_with("header.d="))
+        signer = word.substr(9);
+      else if (word.starts_with("header.i="))
+        signer = word.substr(word.find('@') == std::string::npos
+                                 ? 9
+                                 : word.find('@') + 1);
+      if (!signer.empty() &&
+          (domain == signer || domain.ends_with("." + signer)))
+        return true;
+    }
+  }
+  return false;
+}
+
+namespace {
+
+// At most `limit` bytes, not ending inside a character.
+std::string cut(const std::string &text, size_t limit) {
+  if (text.size() <= limit)
+    return text;
+  size_t end = limit;
+  while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80)
+    --end;
+  return text.substr(0, end);
+}
+
+nlohmann::json addressesJson(const std::vector<PhMailAddress> &addresses) {
+  nlohmann::json out = nlohmann::json::array();
+  for (const auto &address : addresses)
+    out.push_back(address.toString());
+  return out;
+}
+
+std::vector<PhMailAddress> addressesFrom(const nlohmann::json &value) {
+  std::vector<PhMailAddress> out;
+  if (value.is_string())
+    return phParseMailAddresses(value.get<std::string>());
+  if (value.is_array())
+    for (const auto &item : value)
+      if (item.is_string())
+        for (auto &address : phParseMailAddresses(item.get<std::string>()))
+          out.push_back(std::move(address));
+  return out;
+}
+
+} // namespace
+
+std::string phMailJson(const PhMailMessage &message, size_t textLimit) {
+  nlohmann::json attachments = nlohmann::json::array();
+  for (const auto &attachment : message.attachments)
+    attachments.push_back({{"name", attachment.name},
+                           {"contentType", attachment.contentType},
+                           {"size", attachment.data.size()}});
+  nlohmann::json headers = nlohmann::json::object();
+  for (const auto &[name, value] : message.headers)
+    if (!headers.contains(name))
+      headers[name] = value;
+  nlohmann::json out = {
+      {"from", message.from.toString()},
+      {"fromAddress", message.from.address},
+      {"to", addressesJson(message.to)},
+      {"cc", addressesJson(message.cc)},
+      {"replyTo", addressesJson(message.replyTo)},
+      {"subject", message.subject},
+      {"date", message.date},
+      {"messageId", message.messageId},
+      {"inReplyTo", message.inReplyTo},
+      {"references", message.references},
+      {"text", cut(message.text, textLimit)},
+      {"html", cut(message.html, textLimit)},
+      {"attachments", std::move(attachments)},
+      {"headers", std::move(headers)},
+  };
+  return out.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+}
+
+PhMailMessage phMailFromJson(std::string_view json) {
+  PhMailMessage message;
+  const auto in = nlohmann::json::parse(json, nullptr, false);
+  if (!in.is_object())
+    return message;
+  const auto text = [&](const char *key) {
+    const auto found = in.find(key);
+    return found != in.end() && found->is_string() ? found->get<std::string>()
+                                                   : std::string();
+  };
+  const auto from = addressesFrom(in.value("from", nlohmann::json()));
+  if (!from.empty())
+    message.from = from.front();
+  message.to = addressesFrom(in.value("to", nlohmann::json()));
+  message.cc = addressesFrom(in.value("cc", nlohmann::json()));
+  message.bcc = addressesFrom(in.value("bcc", nlohmann::json()));
+  message.replyTo = addressesFrom(in.value("replyTo", nlohmann::json()));
+  message.subject = text("subject");
+  message.text = text("text");
+  message.html = text("html");
+  message.messageId = text("messageId");
+  message.inReplyTo = text("inReplyTo");
+  if (const auto found = in.find("date");
+      found != in.end() && found->is_number_integer())
+    message.date = found->get<int64_t>();
+  if (const auto references = in.find("references");
+      references != in.end()) {
+    if (references->is_array()) {
+      for (const auto &reference : *references)
+        if (reference.is_string())
+          message.references.push_back(reference.get<std::string>());
+    } else if (references->is_string()) {
+      const std::string list = references->get<std::string>();
+      for (const auto word : PhString::split(list, ' '))
+        if (!word.empty())
+          message.references.emplace_back(word);
+    }
+  }
+  return message;
+}
+
+PhMailMessage phMailReply(const PhMailMessage &original) {
+  PhMailMessage reply;
+  reply.to = original.replyTo.empty()
+                 ? std::vector<PhMailAddress>{original.from}
+                 : original.replyTo;
+  std::erase_if(reply.to, [](const PhMailAddress &address) {
+    return address.address.empty();
+  });
+  const std::string subject(PhString::trim(original.subject));
+  reply.subject = PhString::toLower(subject.substr(0, 3)) == "re:"
+                      ? subject
+                      : "Re: " + subject;
+  reply.inReplyTo = original.messageId;
+  reply.references = original.references;
+  if (reply.references.empty() && !original.inReplyTo.empty())
+    reply.references.push_back(original.inReplyTo);
+  if (!original.messageId.empty())
+    reply.references.push_back(original.messageId);
+  return reply;
 }

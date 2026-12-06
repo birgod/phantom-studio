@@ -147,7 +147,7 @@ void PhWebhookReceiveNode::process() {
     const PhWebhookDelivery &d = _impl->current.delivery;
     findOutput("event")->setValue(PhVariant(d.event));
     findOutput("data")->setValue(
-        PhVariant(phWebhookData(d.contentType, d.body)));
+        PhVariant(phWebhookData(d)));
     findOutput("body")->setValue(PhVariant(d.body));
     findOutput("query")->setValue(PhVariant(objectJson(d.query)));
     findOutput("headers")->setValue(PhVariant(objectJson(d.headers)));

@@ -23,12 +23,24 @@ class PhHttpSseSink;
 // file's name). A path written out wins over a pattern that also matches it.
 class PH_API PhHttpServer {
 public:
+  // A part of a multipart/form-data body.
+  struct FormPart {
+    std::string name;
+    // Set for a file.
+    std::string filename;
+    std::string contentType;
+    std::string content;
+  };
+
   struct Request {
     std::string method;
     std::string path;
     std::string body;
     std::unordered_map<std::string, std::string> headers;
     std::unordered_map<std::string, std::string> params; // query parameters
+    // multipart/form-data, which the server reads itself: the body is then
+    // empty. Fields first, then files.
+    std::vector<FormPart> form;
     // The peer of the connection (a proxy's, behind one).
     std::string remoteAddress;
 

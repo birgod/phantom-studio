@@ -80,6 +80,7 @@ PhSendMailNode::PhSendMailNode() : _impl(std::make_unique<Impl>()) {
   addInput("html", "string");
   addInput("image", "image");
   addInput("attachments", "string");
+  addInput("inReplyTo", "string");
   addOutput("error", "string");
   addOutput("messageId", "string");
   addOutput("waiting", "number");
@@ -138,6 +139,18 @@ void PhSendMailNode::process() {
       for (auto &address : phParseMailAddresses(item))
         message.to.push_back(std::move(address));
     message.subject = textOn(findInput("subject"));
+    // A reply: to its sender, "Re: " its subject, in its thread, unless
+    // the inputs say otherwise.
+    if (const std::string original = textOn(findInput("inReplyTo"));
+        !original.empty()) {
+      PhMailMessage reply = phMailReply(phMailFromJson(original));
+      if (message.to.empty())
+        message.to = std::move(reply.to);
+      if (message.subject.empty())
+        message.subject = std::move(reply.subject);
+      message.inReplyTo = std::move(reply.inReplyTo);
+      message.references = std::move(reply.references);
+    }
     message.text = textOn(findInput("text"));
     message.html = textOn(findInput("html"));
 
@@ -210,8 +223,9 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Description,
                  "Sends a mail through a Mail Sender when triggered -- a "
                  "visitor's photo, an alert: to, subject, text and html from "
-                 "its inputs, an image attached. It does not wait, and what "
-                 "is sent goes in order.")
+                 "its inputs, an image attached. Wire a Mail Receive's data "
+                 "to inReplyTo to answer it. It does not wait, and what is "
+                 "sent goes in order.")
       .begin_enum<PhSendMailNode::ImageFormat>("MailImageFormat")
       .value("Jpeg", PhSendMailNode::ImageFormat::Jpeg)
       .value("Png", PhSendMailNode::ImageFormat::Png)

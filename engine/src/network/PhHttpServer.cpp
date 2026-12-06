@@ -107,6 +107,10 @@ PhHttpServer::Request toRequest(const httplib::Request &req) {
     r.headers[k] = v;
   for (const auto &[k, v] : req.params)
     r.params[k] = v;
+  for (const auto &[name, field] : req.form.fields)
+    r.form.push_back({name, {}, "text/plain", field.content});
+  for (const auto &[name, file] : req.form.files)
+    r.form.push_back({name, file.filename, file.content_type, file.content});
   return r;
 }
 

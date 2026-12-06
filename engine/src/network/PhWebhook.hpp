@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 // One request a webhook took, as it came.
 struct PhWebhookDelivery {
@@ -22,6 +23,8 @@ struct PhWebhookDelivery {
   std::map<std::string, std::string> headers;
   std::string body;
   std::string contentType;
+  // A multipart/form-data body's parts (the body is then empty).
+  std::vector<PhHttpServer::FormPart> form;
   // Who sent it.
   std::string from;
   // Unix time, ns.
@@ -42,10 +45,10 @@ PH_API PhWebhookDelivery phWebhookDelivery(const PhWebhookAuth &auth,
                                            std::string from,
                                            int64_t receivedAt);
 
-// The body as JSON: itself when it is JSON, a form's fields as an object,
-// otherwise null.
-PH_API std::string phWebhookData(const std::string &contentType,
-                                 const std::string &body);
+// The body as JSON: itself when it is JSON, a form's fields as an object
+// (a file as {filename, contentType, size}; a field sent more than once as
+// an array), otherwise null.
+PH_API std::string phWebhookData(const PhWebhookDelivery &delivery);
 
 // application/x-www-form-urlencoded: '+' and %XX decoded.
 PH_API std::map<std::string, std::string> phParseForm(std::string_view body);

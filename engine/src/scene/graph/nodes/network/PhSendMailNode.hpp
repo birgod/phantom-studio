@@ -10,7 +10,9 @@ class PhMailSenderResource;
 
 // Sends a mail through a Mail Sender when triggered: to, subject, text and
 // html from its inputs, an image attached as a JPEG or PNG, and files
-// (attachments: paths, a JSON array or one per line). It does not wait: what
+// (attachments: paths, a JSON array or one per line). Given a received
+// mail's JSON (inReplyTo), it answers it: to its sender, "Re: " its subject,
+// in its thread, where to and subject are not wired. It does not wait: what
 // is sent goes in order on the asset's thread. Outputs: "error", "messageId"
 // (the last sent), "waiting" (sent, not answered yet), "done" / "failed"
 // (exec, one per outcome).

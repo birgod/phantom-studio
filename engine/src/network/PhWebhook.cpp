@@ -188,6 +188,7 @@ PhWebhookDelivery phWebhookDelivery(const PhWebhookAuth &auth,
   delivery.query.insert(request.params.begin(), request.params.end());
   delivery.headers.insert(request.headers.begin(), request.headers.end());
   delivery.body = request.body;
+  delivery.form = request.form;
   delivery.contentType = request.header("Content-Type");
   delivery.from = std::move(from);
   delivery.receivedAt = receivedAt;
@@ -196,15 +197,33 @@ PhWebhookDelivery phWebhookDelivery(const PhWebhookAuth &auth,
   return delivery;
 }
 
-std::string phWebhookData(const std::string &contentType,
-                          const std::string &body) {
-  if (isForm(contentType)) {
+std::string phWebhookData(const PhWebhookDelivery &delivery) {
+  if (!delivery.form.empty()) {
     Json fields = Json::object();
-    for (const auto &[name, value] : phParseForm(body))
+    for (const auto &part : delivery.form) {
+      Json value = part.filename.empty()
+                       ? Json(part.content)
+                       : Json{{"filename", part.filename},
+                              {"contentType", part.contentType},
+                              {"size", part.content.size()}};
+      if (!fields.contains(part.name)) {
+        fields[part.name] = std::move(value);
+        continue;
+      }
+      auto &kept = fields[part.name];
+      if (!kept.is_array())
+        kept = Json::array({std::move(kept)});
+      kept.push_back(std::move(value));
+    }
+    return fields.dump(-1, ' ', false, Json::error_handler_t::replace);
+  }
+  if (isForm(delivery.contentType)) {
+    Json fields = Json::object();
+    for (const auto &[name, value] : phParseForm(delivery.body))
       fields[name] = value;
     return fields.dump(-1, ' ', false, Json::error_handler_t::replace);
   }
-  const Json json = parsed(body);
+  const Json json = parsed(delivery.body);
   if (json.is_discarded())
     return "null";
   return json.dump(-1, ' ', false, Json::error_handler_t::replace);
