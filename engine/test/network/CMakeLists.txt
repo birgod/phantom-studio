@@ -189,3 +189,15 @@ set_target_properties(PhWebhookSignatureTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhWebhookSignatureTest)
+
+add_executable(PhWebhookReceiverTest ${CMAKE_CURRENT_SOURCE_DIR}/PhWebhookReceiverTest.cpp)
+
+target_link_libraries(PhWebhookReceiverTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhWebhookReceiverTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhWebhookReceiverTest)

@@ -40,6 +40,10 @@ struct PhWebhookAuth {
   PhHmacAlgorithm algorithm = PhHmacAlgorithm::Sha256;
   PhDigestEncoding encoding = PhDigestEncoding::Hex;
   std::string prefix; // before the digest: "sha256="
+  // None, Token, Hmac: the headers that name a delivery (a resend has the same
+  // one) and its kind of event. The named services have their own.
+  std::string idHeader;
+  std::string eventHeader;
   // How far a signed time may be from now (Standard Webhooks, Slack, Stripe):
   // a delivery recorded and sent again later is refused.
   int64_t toleranceSeconds = 300;

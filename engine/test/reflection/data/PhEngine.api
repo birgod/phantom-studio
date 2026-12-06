@@ -799,6 +799,18 @@ type Math.Vector4i
   property y: int
   property z: int
 type Network.NetworkServer : Subsystem
+type Network.WebhookDelivery
+  constructor()
+  property body: string
+  property contentType: string
+  property event: string
+  property from: string
+  property headers: Map<string, string>
+  property id: string
+  property method: string
+  property path: string
+  property query: Map<string, string>
+  property receivedAt: long
 type Os.Window : Object
   constructor()
   constructor(arg0: int, arg1: int)
@@ -2291,6 +2303,33 @@ type Resource.WebCameraResource : DeviceResource
   property k3: float
   property p1: float
   property p2: float
+type Resource.WebhookReceiverResource : DeviceResource
+  constructor()
+  method recent() -> string [reads]
+  method url() -> string [reads]
+  property address: string
+  property algorithm: HmacAlgorithm
+  property credential: string
+  property encoding: DigestEncoding
+  property eventHeader: string
+  property idHeader: string
+  property maxBodySize: int [B]
+  property methods: List<string>
+  property path: string
+  property port: int
+  property prefix: string
+  property publicUrl: string
+  property queueLimit: int
+  property reply: WebhookReply
+  property replyTimeout: double [s]
+  property scheme: WebhookScheme
+  property signatureHeader: string
+  property tlsCertificate: string
+  property tlsKey: string
+  property tokenHeader: string
+  property tolerance: int [s]
+  property trustProxy: bool
+  signal received(WebhookDelivery)
 type Resource.WindowOutputResource : OutputResource
   constructor()
   method getScreenOptions() -> string
@@ -4544,6 +4583,10 @@ type SceneGraph.WebSocketClientNode : GraphNode
 type SceneGraph.WebSocketServerNode : GraphNode
   constructor()
   property port: int
+type SceneGraph.WebhookReceiveNode : GraphNode
+  constructor()
+  property events: List<string>
+  property webhook: Ref<WebhookReceiverResource>
 type Scripting.ConsoleEntry
   constructor()
   property diagnostic: string
@@ -4875,6 +4918,7 @@ enum VoiceActivityMode: Voice=0 Hold=1
 enum VoxelPoint: Centroid=0 Centre=1
 enum WarpMode: Keystone=0 Warp=1
 enum WarpScanFit: CameraView=0 ModelUv=1
+enum WebhookReply: Immediately=0 FromGraph=1
 enum WebhookScheme: None=0 Token=1 Hmac=2 StandardWebhooks=3 GitHub=4 Slack=5 Stripe=6 Line=7 Shopify=8
 enum WorkflowState: NotReady=0 Ready=1 Done=2
 enum ZoneShape: Box=0 Cylinder=1
@@ -5948,3 +5992,16 @@ node WebSocketServerNode
   output done: exec
   output failed: exec
   output success: bool
+node WebhookReceiveNode
+  input reply: exec
+  input response: string
+  input status: number
+  output body: string
+  output data: string
+  output error: string
+  output event: string
+  output headers: string
+  output id: string
+  output query: string
+  output received: exec
+  output waiting: number
