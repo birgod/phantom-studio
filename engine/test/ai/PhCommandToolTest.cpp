@@ -81,17 +81,21 @@ TEST(PhCommandTool, CreatesAndUndoesThroughTheCommandItNames) {
 
   f.catalog.call(
       "command_execute",
-      {{"type", "CreateNodeCommand"},
-       {"kwargs", {{"parent", {{"$ref", rootId}}}, {"name", "Made"}}}});
+      Json::object({{"type", "CreateNodeCommand"},
+                    {"kwargs",
+                     Json::object({{"parent", Json::object({{"$ref", rootId}})},
+                                   {"name", "Made"}})}}));
 
   PhNode3d *made = f.childNamed("Made");
   ASSERT_NE(made, nullptr);
 
-  f.catalog.call("command_execute",
-                 {{"type", "AddComponentCommand"},
-                  {"kwargs",
-                   {{"node", made->getId()}, // a plain id works too
-                    {"componentType", "LightComponent3d"}}}});
+  f.catalog.call(
+      "command_execute",
+      Json::object(
+          {{"type", "AddComponentCommand"},
+           {"kwargs", Json::object({{"node", made->getId()}, // a plain id
+                                                             // works too
+                                    {"componentType", "LightComponent3d"}})}}));
   EXPECT_NE(made->getComponent<PhLightComponent3d>(), nullptr);
 
   // Both steps come back, newest first.
@@ -104,9 +108,11 @@ TEST(PhCommandTool, CreatesAndUndoesThroughTheCommandItNames) {
   ASSERT_NE(f.childNamed("Made"), nullptr);
 
   // A parent by plain id, too: the reference type is a base (PhSceneNode).
-  f.catalog.call("command_execute",
-                 {{"type", "CreateNodeCommand"},
-                  {"kwargs", {{"parent", rootId}, {"name", "ByPlainId"}}}});
+  f.catalog.call(
+      "command_execute",
+      Json::object({{"type", "CreateNodeCommand"},
+                    {"kwargs", Json::object({{"parent", rootId},
+                                             {"name", "ByPlainId"}})}}));
   EXPECT_NE(f.childNamed("ByPlainId"), nullptr);
 }
 
@@ -120,18 +126,22 @@ TEST(PhCommandTool, CarriesEnumsListsAndDefaultsIntoGraphCommands) {
   for (int i = 0; i < 2; ++i)
     f.catalog.call(
         "command_execute",
-        {{"type", "CreateGraphNodeCommand"},
-         {"kwargs", {{"graph", graphId}, {"nodeType", "MathNode"}}}});
+        Json::object({{"type", "CreateGraphNodeCommand"},
+                      {"kwargs", Json::object({{"graph", graphId},
+                                               {"nodeType", "MathNode"}})}}));
   ASSERT_EQ(graph->getNodes().size(), 2u);
 
   const std::string firstId = graph->getNodes()[0]->getId();
   const std::string secondId = graph->getNodes()[1]->getId();
 
-  f.catalog.call("command_execute", {{"type", "GroupNodesCommand"},
-                                     {"kwargs",
-                                      {{"graph", graphId},
-                                       {"groupId", ""},
-                                       {"nodeIds", {firstId, secondId}}}}});
+  f.catalog.call(
+      "command_execute",
+      Json::object(
+          {{"type", "GroupNodesCommand"},
+           {"kwargs",
+            Json::object({{"graph", graphId},
+                          {"groupId", ""},
+                          {"nodeIds", Json::array({firstId, secondId})}})}}));
 
   PhGroupNode *group = f.firstGroup();
   ASSERT_NE(group, nullptr);
@@ -141,12 +151,13 @@ TEST(PhCommandTool, CarriesEnumsListsAndDefaultsIntoGraphCommands) {
   EXPECT_NE(group->container().findNode(secondId), nullptr);
 
   // The direction is named, and dataType / kind are left to their defaults.
-  f.catalog.call("command_execute", {{"type", "AddGroupSlotCommand"},
-                                     {"kwargs",
-                                      {{"graph", graphId},
-                                       {"groupId", group->getId()},
-                                       {"direction", "Input"},
-                                       {"name", "amount"}}}});
+  f.catalog.call(
+      "command_execute",
+      Json::object({{"type", "AddGroupSlotCommand"},
+                    {"kwargs", Json::object({{"graph", graphId},
+                                             {"groupId", group->getId()},
+                                             {"direction", "Input"},
+                                             {"name", "amount"}})}}));
 
   ASSERT_EQ(group->interfaceSlots().size(), 1u);
   const PhGraphInterfaceSlot &slot = group->interfaceSlots().front();
@@ -167,19 +178,25 @@ TEST(PhCommandTool, RefusesWhatIsNotACommandOrWillNotBuild) {
   const std::string rootId = f.scene->getRootNode()->getId();
 
   // A reflected type, but not an editing command.
-  EXPECT_THROW(f.catalog.call("command_execute", {{"type", "Node3d"}}),
-               std::runtime_error);
-  EXPECT_THROW(f.catalog.call("command_execute", {{"type", "NoSuchCommand"}}),
+  EXPECT_THROW(
+      f.catalog.call("command_execute", Json::object({{"type", "Node3d"}})),
+      std::runtime_error);
+  EXPECT_THROW(f.catalog.call("command_execute",
+                              Json::object({{"type", "NoSuchCommand"}})),
                std::runtime_error);
   // A command whose arguments do not add up.
   EXPECT_THROW(
-      f.catalog.call("command_execute", {{"type", "CreateNodeCommand"},
-                                         {"kwargs", {{"parent", rootId}}}}),
+      f.catalog.call(
+          "command_execute",
+          Json::object({{"type", "CreateNodeCommand"},
+                        {"kwargs", Json::object({{"parent", rootId}})}})),
       std::runtime_error);
   EXPECT_THROW(
-      f.catalog.call("command_execute",
-                     {{"type", "CreateNodeCommand"},
-                      {"kwargs", {{"parent", "no-such-id"}, {"name", "X"}}}}),
+      f.catalog.call(
+          "command_execute",
+          Json::object({{"type", "CreateNodeCommand"},
+                        {"kwargs", Json::object({{"parent", "no-such-id"},
+                                                 {"name", "X"}})}})),
       std::runtime_error);
   EXPECT_EQ(f.childNamed("X"), nullptr);
 }
@@ -191,9 +208,11 @@ TEST(PhCommandTool, AConnectionThePortsRefuseIsAnError) {
   PhGraphScene *graph = f.openGraph();
   const std::string graphId = graph->getId();
   for (const char *type : {"TextNode", "MathNode"})
-    f.catalog.call("command_execute",
-                   {{"type", "CreateGraphNodeCommand"},
-                    {"kwargs", {{"graph", graphId}, {"nodeType", type}}}});
+    f.catalog.call(
+        "command_execute",
+        Json::object({{"type", "CreateGraphNodeCommand"},
+                      {"kwargs", Json::object({{"graph", graphId},
+                                               {"nodeType", type}})}}));
   ASSERT_EQ(graph->getNodes().size(), 2u);
   PhGraphNode *text = graph->getNodes()[0];
   PhGraphNode *value = graph->getNodes()[1];
@@ -201,10 +220,11 @@ TEST(PhCommandTool, AConnectionThePortsRefuseIsAnError) {
   const std::string to = value->findInput("a")->getId();
   const bool couldUndo = f.commands->canUndo();
   try {
-    f.catalog.call(
-        "command_execute",
-        {{"type", "ConnectGraphCommand"},
-         {"kwargs", {{"graph", graphId}, {"from", from}, {"to", to}}}});
+    f.catalog.call("command_execute",
+                   Json::object({{"type", "ConnectGraphCommand"},
+                                 {"kwargs", Json::object({{"graph", graphId},
+                                                          {"from", from},
+                                                          {"to", to}})}}));
     ADD_FAILURE() << "a refused wire reported success";
   } catch (const std::exception &e) {
     EXPECT_NE(std::string(e.what()).find("string"), std::string::npos)

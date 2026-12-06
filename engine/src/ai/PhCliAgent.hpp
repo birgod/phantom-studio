@@ -92,8 +92,7 @@ protected:
   const PhAgentTools &tools() const { return _tools; }
   // Whether this call runs without asking: a read, or a tool of its own that
   // says so.
-  bool isReadOnlyCall(const std::string &name,
-                      const nlohmann::json &args) const;
+  bool isReadOnlyCall(const std::string &name, const PhArchive &args) const;
   // The tools a CLI can allow outright by name: the catalog's reads (when it
   // sees the catalog) and its own read-only tools.
   std::vector<std::string> readOnlyToolNames() const;
@@ -116,7 +115,7 @@ protected:
                    PhMcpServer::ToolCallHandler toolCall = {});
   const std::string &mcpAgent() const { return _mcpAgent; }
   // The headers the CLI's requests carry: the server's token and this agent.
-  nlohmann::json mcpHeaders() const;
+  PhArchive mcpHeaders() const;
   // For a CLI without a permission protocol of its own: every call is
   // approved here (reads go straight through) and reported to `emit` as a
   // ToolCall / ToolResult pair. Stops letting calls through when the turn is

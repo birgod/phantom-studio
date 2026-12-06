@@ -35,14 +35,14 @@ struct PeerPair {
 TEST(PhJsonRpc, CallReturnsResult) {
   PeerPair peers;
   peers.b->setMethod("add", [](const Json &params) -> Json {
-    return params.at("a").get<int>() + params.at("b").get<int>();
+    return params["a"].as<int>() + params["b"].as<int>();
   });
   peers.a->start();
   peers.b->start();
 
-  auto res = peers.a->call("add", {{"a", 2}, {"b", 3}});
+  auto res = peers.a->call("add", Json::object({{"a", 2}, {"b", 3}}));
   ASSERT_TRUE(res.ok);
-  EXPECT_EQ(res.result.get<int>(), 5);
+  EXPECT_EQ(res.result.as<int>(), 5);
 }
 
 TEST(PhJsonRpc, MethodNotFound) {
@@ -74,12 +74,12 @@ TEST(PhJsonRpc, NotificationDelivered) {
   std::promise<std::string> received;
   auto future = received.get_future();
   peers.b->setNotification("log", [&](const Json &params) {
-    received.set_value(params.at("msg").get<std::string>());
+    received.set_value(params["msg"].asString());
   });
   peers.a->start();
   peers.b->start();
 
-  peers.a->notify("log", {{"msg", "hello"}});
+  peers.a->notify("log", Json::object({{"msg", "hello"}}));
   ASSERT_EQ(future.wait_for(std::chrono::seconds(2)),
             std::future_status::ready);
   EXPECT_EQ(future.get(), "hello");

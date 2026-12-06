@@ -3,11 +3,10 @@
 #include "command/PhCommand.hpp"
 #include "reflection/PhApi.hpp"
 #include "reflection/PhVariant.hpp"
+#include "serialization/PhArchive.hpp"
 
 #include <memory>
 #include <string>
-
-#include <nlohmann/json.hpp>
 
 class PhTypeInfo;
 
@@ -24,7 +23,7 @@ PH_API std::unique_ptr<PhCommand> phAdoptCommand(const PhTypeInfo &type,
 // type the constructor declares. Null when there is no such command or no
 // constructor takes the arguments; why, then, in `diagnostic`.
 PH_API std::unique_ptr<PhCommand>
-phCreateCommand(const std::string &typeName, const nlohmann::json &params,
+phCreateCommand(const std::string &typeName, const PhArchive &params,
                 std::string *diagnostic = nullptr);
 
 // Makes the command and executes it through the command server (undoable), on
@@ -33,5 +32,5 @@ phCreateCommand(const std::string &typeName, const nlohmann::json &params,
 // assets). The one way a command is run by name: command_execute and the
 // editor's workflow steps both come here. False with why in `diagnostic`.
 PH_API bool phExecuteCommand(const std::string &typeName,
-                             const nlohmann::json &params,
+                             const PhArchive &params,
                              std::string *diagnostic = nullptr);

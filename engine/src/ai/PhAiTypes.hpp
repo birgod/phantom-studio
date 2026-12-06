@@ -1,11 +1,10 @@
 #pragma once
 
 #include "reflection/PhApi.hpp"
+#include "serialization/PhArchive.hpp"
 
 #include <string>
 #include <vector>
-
-#include <nlohmann/json.hpp>
 
 // Provider-neutral AI data types shared across the AI subsystem, graph nodes,
 // and provider plugins. Kept JSON-friendly for transport and serialization.
@@ -39,24 +38,24 @@ struct PhAiDocument {
 struct PhAiMessage {
   PhAiRole role = PhAiRole::User;
   std::string content;
-  nlohmann::json toolCalls; // [{ id, name, arguments }]
+  PhArchive toolCalls; // [{ id, name, arguments }]
   std::string toolCallId;
   std::vector<PhAiImage> images;
   std::vector<PhAiDocument> documents;
   // The provider's own form of the message, sent back verbatim on the next
   // request (Claude's thinking blocks and OpenAI's reasoning items must return
   // unchanged).
-  nlohmann::json providerContent;
+  PhArchive providerContent;
 };
 
-PH_API nlohmann::json phAiMessageToJson(const PhAiMessage &message);
-PH_API PhAiMessage phAiMessageFromJson(const nlohmann::json &json);
+PH_API PhArchive phAiMessageToJson(const PhAiMessage &message);
+PH_API PhAiMessage phAiMessageFromJson(const PhArchive &json);
 
 // A tool the model may call. inputSchema is a JSON Schema object.
 struct PhAiToolSpec {
   std::string name;
   std::string description;
-  nlohmann::json inputSchema;
+  PhArchive inputSchema;
 };
 
 // A completion request handed to a provider.

@@ -26,7 +26,7 @@
 #include <mutex>
 
 namespace {
-using Json = nlohmann::json;
+using Json = PhArchive;
 
 double now() {
   return std::chrono::duration<double>(
@@ -464,18 +464,21 @@ bool PhAgentNode::prepareJob() {
     read.description =
         "What you observe now, by name; pictures as images. `names` picks "
         "which (all when left out): ask only for the pictures you need.";
-    read.inputSchema = {
-        {"type", "object"},
-        {"properties",
-         {{"names", {{"type", "array"}, {"items", {{"type", "string"}}}}}}}};
+    read.inputSchema = Json::object(
+        {{"type", "object"},
+         {"properties",
+          Json::object(
+              {{"names",
+                Json::object(
+                    {{"type", "array"},
+                     {"items", Json::object({{"type", "string"}})}})}})}});
     read.readOnly = true;
     read.handler = [states](const Json &args) {
       std::vector<std::string> names;
-      if (args.is_object() && args.contains("names") &&
-          args["names"].is_array())
-        for (const auto &name : args["names"])
-          if (name.is_string())
-            names.push_back(name.get<std::string>());
+      if (const Json &wanted = args["names"]; wanted.isArray())
+        for (const auto &name : wanted.elements())
+          if (name.isString())
+            names.push_back(name.asString());
       const double t = now();
       Json values = Json::object();
       Json stale = Json::object();
@@ -495,9 +498,9 @@ bool PhAgentNode::prepareJob() {
             values[observed.key] =
                 std::format("picture {} ({})", content.size(),
                             pictureSize(*image, &*picture));
-            content.push_back({{"type", "image"},
-                               {"mimeType", picture->mimeType},
-                               {"data", picture->base64}});
+            content.push(Json::object({{"type", "image"},
+                                       {"mimeType", picture->mimeType},
+                                       {"data", picture->base64}}));
           } else {
             values[observed.key] = "no picture (" + error + ")";
           }
@@ -507,12 +510,13 @@ bool PhAgentNode::prepareJob() {
       }
       if (!names.empty() && values.empty())
         throw std::runtime_error("nothing observed by those names");
-      Json answer = {{"values", values}};
+      Json answer = Json::object({{"values", values}});
       if (!stale.empty())
         answer["unchangedForSeconds"] = stale;
-      content.insert(content.begin(),
-                     Json{{"type", "text"}, {"text", answer.dump()}});
-      return Json{{"content", content}};
+      content.elements().insert(
+          content.elements().begin(),
+          Json::object({{"type", "text"}, {"text", answer.toJson()}}));
+      return Json::object({{"content", content}});
     };
     tools.own.push_back(std::move(read));
   }
@@ -522,9 +526,9 @@ bool PhAgentNode::prepareJob() {
       std::lock_guard lock(state->mutex);
       Json schema = phAgentValueSchema(state->type);
       std::string about = state->description;
-      if (!state->current.is_null())
+      if (!state->current.isNull())
         about += (about.empty() ? "" : " ") + std::string("Now: ") +
-                 state->current.dump() + ".";
+                 state->current.toJson() + ".";
       if (!about.empty())
         schema["description"] = about;
       properties[state->key] = std::move(schema);
@@ -532,14 +536,14 @@ bool PhAgentNode::prepareJob() {
     PhToolCatalog::Tool set;
     set.name = "set_outputs";
     set.description = "Set your outputs, by name. Each takes effect at once.";
-    set.inputSchema = {{"type", "object"},
-                       {"properties", std::move(properties)},
-                       {"additionalProperties", false}};
+    set.inputSchema = Json::object({{"type", "object"},
+                                    {"properties", std::move(properties)},
+                                    {"additionalProperties", false}});
     set.readOnly = true; // its own outputs: nothing to ask about
     set.handler = [actions = links.actions](const Json &args) {
       Json done = Json::array();
       Json unknown = Json::array();
-      for (const auto &[key, value] : args.items()) {
+      for (const auto &[key, value] : args.members()) {
         bool found = false;
         for (const auto &state : actions) {
           std::lock_guard lock(state->mutex);
@@ -549,11 +553,11 @@ bool PhAgentNode::prepareJob() {
           found = true;
           break;
         }
-        (found ? done : unknown).push_back(key);
+        (found ? done : unknown).push(key);
       }
       if (done.empty() && !unknown.empty())
-        throw std::runtime_error("no such output: " + unknown.dump());
-      Json result = {{"set", done}};
+        throw std::runtime_error("no such output: " + unknown.toJson());
+      Json result = Json::object({{"set", done}});
       if (!unknown.empty())
         result["unknown"] = unknown;
       return result;
@@ -565,12 +569,13 @@ bool PhAgentNode::prepareJob() {
     std::lock_guard lock(state->mutex);
     Json properties = Json::object();
     for (const auto &[name, about] : state->parameters)
-      properties[name] =
-          about.empty() ? Json::object() : Json{{"description", about}};
+      properties[name] = about.empty() ? Json::object()
+                                       : Json::object({{"description", about}});
     PhToolCatalog::Tool tool;
     tool.name = state->key;
     tool.description = state->description;
-    tool.inputSchema = {{"type", "object"}, {"properties", properties}};
+    tool.inputSchema =
+        Json::object({{"type", "object"}, {"properties", properties}});
     tool.readOnly = true; // wired in by the person who built the graph
     tool.handler = [state](const Json &args) { return state->call(args); };
     tools.own.push_back(std::move(tool));
@@ -660,7 +665,7 @@ void PhAgentNode::runJob() {
       } else if (onRequest) {
         observed += ": not shown; read_observations reads it";
       } else {
-        observed += ": " + observedValue(o.value).dump();
+        observed += ": " + observedValue(o.value).toJson();
       }
       if (const double s = unchangedFor(o, t); s >= kStaleAfter)
         observed += " (unchanged for " + ago(s) + ")";

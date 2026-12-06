@@ -3,13 +3,12 @@
 #include "ai/PhAgentAttachment.hpp"
 #include "ai/PhToolCatalog.hpp"
 #include "reflection/PhApi.hpp"
+#include "serialization/PhArchive.hpp"
 
 #include <functional>
 #include <memory>
 #include <string>
 #include <vector>
-
-#include <nlohmann/json.hpp>
 
 class PhChatModel;
 
@@ -29,14 +28,14 @@ struct PhAgentEvent {
     Error
   };
   Type type = Type::AssistantText;
-  std::string text;          // AssistantText/Delta body / Error message
-  std::string toolId;        // ToolCall / ToolResult; pairs the two
-  std::string toolName;      // ToolCall / ToolResult
-  nlohmann::json toolArgs;   // ToolCall
-  nlohmann::json toolResult; // ToolResult result / Retrieval hits
-  bool toolError = false;    // ToolResult
-  int contextTokens = 0;     // Usage: what the model read for its last reply
-  int outputTokens = 0;      // Usage: what it wrote this turn
+  std::string text;       // AssistantText/Delta body / Error message
+  std::string toolId;     // ToolCall / ToolResult; pairs the two
+  std::string toolName;   // ToolCall / ToolResult
+  PhArchive toolArgs;     // ToolCall
+  PhArchive toolResult;   // ToolResult result / Retrieval hits
+  bool toolError = false; // ToolResult
+  int contextTokens = 0;  // Usage: what the model read for its last reply
+  int outputTokens = 0;   // Usage: what it wrote this turn
 
   static PhAgentEvent error(std::string message) {
     PhAgentEvent e;
@@ -68,7 +67,7 @@ struct PhAgentTools {
 struct PhAgentToolUse {
   std::string id;
   std::string name;
-  nlohmann::json args;
+  PhArchive args;
 };
 
 // What PhAgentSession drives, made by PhChatModel::createAgent(): the
@@ -113,6 +112,6 @@ public:
 
   // What it takes to continue the conversation in a later process. Null when
   // the backend keeps no context worth restoring.
-  virtual nlohmann::json saveState() const = 0;
-  virtual void restoreState(const nlohmann::json &state) = 0;
+  virtual PhArchive saveState() const = 0;
+  virtual void restoreState(const PhArchive &state) = 0;
 };

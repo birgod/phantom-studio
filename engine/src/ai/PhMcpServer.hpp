@@ -2,14 +2,13 @@
 
 #include "core/PhSubsystem.hpp"
 #include "reflection/PhApi.hpp"
+#include "serialization/PhArchive.hpp"
 
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
 #include <vector>
-
-#include <nlohmann/json.hpp>
 
 class PhToolCatalog;
 class PhRpcTransport;
@@ -82,15 +81,15 @@ public:
   // may wait for a person, and the dispatcher's thread is the one that person
   // is clicking on. `call` returns the MCP result ({ content, isError }).
   struct AgentTool {
-    nlohmann::json spec; // { name, description, inputSchema }
-    std::function<nlohmann::json(const nlohmann::json &arguments)> call;
+    PhArchive spec; // { name, description, inputSchema }
+    std::function<PhArchive(const PhArchive &arguments)> call;
   };
   // Runs in place of a tool call, the catalog's and the agent's own alike
   // (approval, transcript events). execute returns the MCP result and must
   // only be called synchronously.
-  using ToolCallHandler = std::function<nlohmann::json(
-      const std::string &name, const nlohmann::json &arguments,
-      const std::function<nlohmann::json()> &execute)>;
+  using ToolCallHandler = std::function<PhArchive(
+      const std::string &name, const PhArchive &arguments,
+      const std::function<PhArchive()> &execute)>;
   struct AgentHooks {
     std::vector<AgentTool> tools;
     ToolCallHandler toolCall; // null = calls run as they come
@@ -103,8 +102,8 @@ public:
 
   // A tool's answer as MCP content: content blocks it made itself (an image)
   // pass through, anything else is its JSON as text.
-  static nlohmann::json toolResult(const nlohmann::json &result);
-  static nlohmann::json toolError(const std::string &message);
+  static PhArchive toolResult(const PhArchive &result);
+  static PhArchive toolError(const std::string &message);
 
   // Begin serving MCP over a transport (takes ownership); starts the reader
   // loop on a background thread. Replaces any current stream session.

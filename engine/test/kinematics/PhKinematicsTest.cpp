@@ -542,19 +542,19 @@ TEST(PhCreateIkTargetCommand, IsMadeByNameAsTheCardMenuMakesIt) {
   std::string why;
   auto command = phCreateCommand(
       "CreateIkTargetCommand",
-      {{"args", nlohmann::json::array({arm.ik->getId()})}}, &why);
+      PhArchive::object({{"args", PhArchive::array({arm.ik->getId()})}}), &why);
   ASSERT_NE(command, nullptr) << why;
   command->execute();
   EXPECT_NE(arm.ik->getTarget().get(), nullptr);
   // A second one does not take the first one's name.
   auto again = phCreateCommand(
       "CreateIkTargetCommand",
-      {{"args", nlohmann::json::array({arm.ik->getId()})}}, &why);
+      PhArchive::object({{"args", PhArchive::array({arm.ik->getId()})}}), &why);
   ASSERT_NE(again, nullptr) << why;
   again->execute();
   EXPECT_EQ(arm.ik->getTarget().get()->getName(), "Tip Target (1)");
   EXPECT_EQ(command->getName(), "Create IK Target");
-  EXPECT_EQ(phCreateCommand("NoSuchCommand", nlohmann::json::object(), &why),
+  EXPECT_EQ(phCreateCommand("NoSuchCommand", PhArchive::object(), &why),
             nullptr);
 }
 

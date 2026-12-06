@@ -69,8 +69,10 @@ public:
     r.promptTokens = 50;
     r.message.role = PhAiRole::Assistant;
     if (!answeredTool && lastUser.starts_with("edit")) {
-      r.message.toolCalls = nlohmann::json::array(
-          {{{"id", "c1"}, {"name", "mock_edit"}, {"arguments", {}}}});
+      r.message.toolCalls = PhArchive::array(
+          {PhArchive::object({{"id", "c1"},
+                              {"name", "mock_edit"},
+                              {"arguments", PhArchive::object()}})});
     } else {
       r.message.content = "re: " + lastUser;
     }
@@ -87,8 +89,8 @@ struct Fixture {
   Fixture() {
     providers.add(provider);
     mcp.catalog().add(
-        {"mock_edit", "", nlohmann::json{{"type", "object"}},
-         [](const nlohmann::json &) { return nlohmann::json{{"ok", true}}; }});
+        {"mock_edit", "", PhArchive::object({{"type", "object"}}),
+         [](const PhArchive &) { return PhArchive::object({{"ok", true}}); }});
   }
 
   std::unique_ptr<PhAgentSession> session() {
@@ -130,10 +132,11 @@ TEST(PhAgentTranscript, AResultFinishesTheCallItAnswers) {
 
 TEST(PhAgentTranscript, RoundTripsThroughJson) {
   PhAgentTranscript t;
-  t.addUser("hi", nlohmann::json::array({{{"id", "n1"}, {"name", "Cube"}}}));
+  t.addUser("hi", PhArchive::array(
+                      {PhArchive::object({{"id", "n1"}, {"name", "Cube"}})}));
   PhAgentEvent call =
       toolEvent(PhAgentEvent::Type::ToolCall, "a", "object_set");
-  call.toolArgs = {{"object", "n1"}};
+  call.toolArgs = PhArchive::object({{"object", "n1"}});
   t.apply(call);
   PhAgentEvent result = toolEvent(PhAgentEvent::Type::ToolResult, "a", "");
   result.toolResult = true;
@@ -144,7 +147,7 @@ TEST(PhAgentTranscript, RoundTripsThroughJson) {
   t.apply(usage);
 
   const PhAgentTranscript back =
-      PhAgentTranscript::fromJson(nlohmann::json::parse(t.toJson().dump()));
+      PhAgentTranscript::fromJson(PhArchive::fromJson(t.toJson().toJson()));
   ASSERT_EQ(back.entries().size(), 2u);
   EXPECT_EQ(back.entries()[0].context[0]["name"], "Cube");
   EXPECT_EQ(back.entries()[1].toolArgs["object"], "n1");
@@ -174,8 +177,8 @@ TEST(PhAgentSession, ReportsEveryEntryAndTellsTheAgentTheContext) {
   Fixture f;
   auto session = f.session();
   std::vector<std::pair<size_t, PhAgentEntry::Kind>> seen;
-  const nlohmann::json context = nlohmann::json::array(
-      {{{"id", "n1"}, {"name", "Cube"}, {"type", "Node3d"}, {"scene", "s1"}}});
+  const PhArchive context = PhArchive::array({PhArchive::object(
+      {{"id", "n1"}, {"name", "Cube"}, {"type", "Node3d"}, {"scene", "s1"}})});
   session->send("what is this?", context,
                 [&](size_t index, const PhAgentEntry &entry) {
                   seen.emplace_back(index, entry.kind);
@@ -281,8 +284,10 @@ TEST(PhAgentSession, RunsTheAgentTheProviderCreates) {
     }
     void cancel() override {}
     void reset() override {}
-    nlohmann::json saveState() const override { return {{"turns", 1}}; }
-    void restoreState(const nlohmann::json &) override {}
+    PhArchive saveState() const override {
+      return PhArchive::object({{"turns", 1}});
+    }
+    void restoreState(const PhArchive &) override {}
   };
   class AgentProvider : public PhAiProvider {
   public:
@@ -456,12 +461,12 @@ TEST(PhAgentSession, CarriesAttachmentsAndRemembersThem) {
 
   const auto entries = session->transcript().entries();
   ASSERT_FALSE(entries.empty());
-  ASSERT_TRUE(entries[0].attachments.is_array());
+  ASSERT_TRUE(entries[0].attachments.isArray());
   EXPECT_EQ(entries[0].attachments[0]["name"], "shot.png");
-  EXPECT_FALSE(entries[0].attachments[0].contains("base64"));
+  EXPECT_FALSE(entries[0].attachments[0].has("base64"));
 
   const auto reloaded = PhAgentTranscript::fromJson(
-      nlohmann::json::parse(session->transcript().toJson().dump()));
+      PhArchive::fromJson(session->transcript().toJson().toJson()));
   EXPECT_EQ(reloaded.entries()[0].attachments[0]["name"], "shot.png");
 }
 
@@ -543,9 +548,13 @@ public:
     r.ok = true;
     r.message.role = PhAiRole::Assistant;
     if (calls == 1) {
-      r.message.toolCalls = nlohmann::json::array(
-          {{{"id", "a"}, {"name", "mock_edit"}, {"arguments", {}}},
-           {{"id", "b"}, {"name", "mock_edit"}, {"arguments", {}}}});
+      r.message.toolCalls = PhArchive::array(
+          {PhArchive::object({{"id", "a"},
+                              {"name", "mock_edit"},
+                              {"arguments", PhArchive::object()}}),
+           PhArchive::object({{"id", "b"},
+                              {"name", "mock_edit"},
+                              {"arguments", PhArchive::object()}})});
     } else {
       r.message.content = "done";
     }
@@ -569,10 +578,10 @@ TEST(PhAgentSession, OneTurnIsOneUndoStep) {
   auto provider = std::make_shared<EditsTwiceProvider>();
   providers.add(provider);
   int edits = 0;
-  mcp.catalog().add({"mock_edit", "", nlohmann::json{{"type", "object"}},
-                     [&](const nlohmann::json &) {
+  mcp.catalog().add({"mock_edit", "", PhArchive::object({{"type", "object"}}),
+                     [&](const PhArchive &) {
                        commands->execute(std::make_unique<Scribble>(&edits));
-                       return nlohmann::json{{"ok", true}};
+                       return PhArchive::object({{"ok", true}});
                      }});
 
   PhAgentSession session;

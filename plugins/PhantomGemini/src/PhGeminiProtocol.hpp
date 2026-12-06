@@ -9,9 +9,9 @@
 #include <vector>
 
 namespace PhGeminiProtocol {
-nlohmann::json buildRequest(const PhAiRequest &request,
-                            const std::string &defaultModel);
-PhAiResponse readResponse(const nlohmann::json &response);
+PhArchive buildRequest(const PhAiRequest &request,
+                       const std::string &defaultModel);
+PhAiResponse readResponse(const PhArchive &response);
 std::string modelSlug(const std::string &line);
 
 // Speech to text through generateContent: the recording inline, with the
@@ -23,11 +23,11 @@ struct Transcription {
   std::string prompt;
 };
 // The path (it names the model) and the body.
-std::pair<std::string, nlohmann::json>
+std::pair<std::string, PhArchive>
 buildTranscription(std::span<const float> samples, int sampleRate,
                    const Transcription &transcription,
                    const std::string &defaultModel);
-PhAiResponse readTranscription(const nlohmann::json &response);
+PhAiResponse readTranscription(const PhArchive &response);
 
 // Text to speech through the Interactions API: one sentence a request, the
 // voice a prebuilt one, how to say it a speech_metadata style. The models
@@ -40,10 +40,10 @@ struct Speech {
 };
 std::vector<std::string> speechModels();
 std::vector<PhAiVoice> speechVoices();
-nlohmann::json buildSpeech(const Speech &speech);
+PhArchive buildSpeech(const Speech &speech);
 // The audio a response carries (the last audio of its model output), mono:
 // a WAV unless it says it is raw 16-bit PCM. False, saying why, when there is
 // none.
-bool readSpeech(const nlohmann::json &response, std::vector<float> &samples,
+bool readSpeech(const PhArchive &response, std::vector<float> &samples,
                 int &sampleRate, std::string &error);
 } // namespace PhGeminiProtocol

@@ -2864,11 +2864,14 @@ void PhPropertyModel::runWorkflowCommand(const QString &command,
   if (!hasWorkflow() || targetId.isEmpty())
     return;
   std::string why;
-  if (!phExecuteCommand(command.toStdString(),
-                        {{"args", nlohmann::json::array(
-                                      {{{"$ref", _resource->getId()}},
-                                       {{"$ref", targetId.toStdString()}}})}},
-                        &why))
+  if (!phExecuteCommand(
+          command.toStdString(),
+          PhArchive::object(
+              {{"args",
+                PhArchive::array(
+                    {PhArchive::object({{"$ref", _resource->getId()}}),
+                     PhArchive::object({{"$ref", targetId.toStdString()}})})}}),
+          &why))
     PH_LOG_WARN("{}: {}", command.toStdString(), why);
 }
 
@@ -5869,7 +5872,9 @@ void PhPropertyModel::setComponentCommand(int index,
       index, [command](PhObject *component) -> std::unique_ptr<PhCommand> {
         std::string why;
         auto made = phCreateCommand(
-            command, {{"args", nlohmann::json::array({component->getId()})}},
+            command,
+            PhArchive::object(
+                {{"args", PhArchive::array({component->getId()})}}),
             &why);
         if (!made)
           PH_LOG_WARN("{}: {}", command, why);

@@ -643,8 +643,8 @@ TEST_F(PhCalibrationFixture, AWorkflowGoesStepByStepAndRemembersItsCamera) {
   std::string why;
   auto made = phCreateCommand(
       "ApplyLensCalibrationCommand",
-      {{"args",
-        nlohmann::json::array({calibrator->getId(), component->getId()})}},
+      PhArchive::object({{"args", PhArchive::array({calibrator->getId(),
+                                                    component->getId()})}}),
       &why);
   ASSERT_TRUE(made) << why;
   made->execute();

@@ -9,10 +9,8 @@
 #include <fstream>
 #include <unordered_map>
 
-#include <nlohmann/json.hpp>
-
 namespace {
-using Json = nlohmann::json;
+using Json = PhArchive;
 namespace fs = std::filesystem;
 
 // How AGY names the server our plugin folder declares: <plugin>_<server>.
@@ -58,7 +56,8 @@ void PhAntigravityAgent::reset() {
 Json PhAntigravityAgent::saveState() const {
   if (_sessionId.empty())
     return nullptr;
-  Json state = {{"sessionId", _sessionId}, {"outputTokens", _outputTokens}};
+  Json state = Json::object(
+      {{"sessionId", _sessionId}, {"outputTokens", _outputTokens}});
   if (!_contextId.empty())
     state["contextId"] = _contextId;
   return state;
@@ -67,16 +66,16 @@ Json PhAntigravityAgent::saveState() const {
 void PhAntigravityAgent::restoreState(const Json &state) {
   stopProcess();
   clearContext();
-  const auto context = state.is_object()
+  const auto context = state.isObject()
                            ? state.value("contextId", std::string())
                            : std::string();
   // It names a folder that gets deleted, so only what we would have made.
   if (!context.empty() && context.size() <= 64 &&
       context.find_first_not_of("0123456789abcdefABCDEF-") == std::string::npos)
     _contextId = context;
-  _sessionId = state.is_object() ? state.value("sessionId", std::string())
-                                 : std::string();
-  _outputTokens = state.is_object() ? state.value("outputTokens", 0) : 0;
+  _sessionId = state.isObject() ? state.value("sessionId", std::string())
+                                : std::string();
+  _outputTokens = state.isObject() ? state.value("outputTokens", 0) : 0;
   _contextTokens = 0;
 }
 
@@ -118,17 +117,21 @@ void PhAntigravityAgent::runTurn(const PhAgentTurn &turn,
       fs::create_directories(plugin);
       auto write = [](const fs::path &path, const Json &json) {
         std::ofstream file(path);
-        file << json.dump();
+        file << json.toJson();
         file.close();
         if (!file)
           throw std::runtime_error("cannot write " + path.string());
       };
-      write(plugin / "plugin.json", {{"name", kMcpServerName},
-                                     {"description", "Phantom Studio tools"}});
-      write(plugin / "mcp_config.json",
-            {{"mcpServers",
-              {{kMcpServerName,
-                {{"serverUrl", mcpUrl()}, {"headers", mcpHeaders()}}}}}});
+      write(plugin / "plugin.json",
+            Json::object({{"name", kMcpServerName},
+                          {"description", "Phantom Studio tools"}}));
+      write(
+          plugin / "mcp_config.json",
+          Json::object(
+              {{"mcpServers",
+                Json::object({{kMcpServerName,
+                               Json::object({{"serverUrl", mcpUrl()},
+                                             {"headers", mcpHeaders()}})}})}}));
       args.insert(args.end(), {"--add-dir", root.string()});
     } catch (const std::exception &error) {
       stopProcess();
@@ -154,7 +157,9 @@ void PhAntigravityAgent::runTurn(const PhAgentTurn &turn,
   const std::string prompt =
       systemPrompt().empty() ? message : systemPrompt() + "\n\n" + message;
   if (!proc->writeLine(
-          Json{{"event", "user"}, {"message", {{"content", prompt}}}}.dump())) {
+          Json::object({{"event", "user"},
+                        {"message", Json::object({{"content", prompt}})}})
+              .toJson())) {
     stopProcess();
     if (!cancelled())
       emit(PhAgentEvent::error("failed to send message to Antigravity CLI"));
@@ -169,119 +174,126 @@ void PhAntigravityAgent::runTurn(const PhAgentTurn &turn,
   std::unordered_map<int, PhAgentEvent> toolSteps;
   std::string diagnostics;
   std::string line;
+  // An event that is JSON but not the shape the CLI writes ends the turn.
+  const auto invalid = [&](const std::string &why) {
+    failed = true;
+    emit(PhAgentEvent::error("invalid Antigravity event: " + why));
+  };
   while (proc->readLine(line)) {
     if (cancelled())
       break;
-    const Json event = Json::parse(line, nullptr, false);
-    if (!event.is_object()) {
+    const Json event = Json::fromJson(line);
+    if (!event.isObject()) {
       appendDiagnosticLine(diagnostics, line);
       continue;
     }
-    try {
-      const auto type = event.value("event", std::string());
-      if (type == "init") {
-        _sessionId = event.value("conversation_id", _sessionId);
-      } else if (type == "step_update") {
-        const auto &step = event.at("step_update");
-        const auto kind = step.value("step_type", std::string());
-        if (kind == "agent_response") {
-          PhAgentEvent delta;
-          delta.type = PhAgentEvent::Type::AssistantDelta;
-          delta.text = step.value("text_delta", std::string());
-          if (!delta.text.empty()) {
-            streamed = true;
-            emit(delta);
-          }
-          if (step.contains("usage") && step["usage"].is_object()) {
-            const auto &usage = step["usage"];
-            _contextTokens = usage.value("input_tokens", 0) +
-                             usage.value("cache_read_tokens", 0);
-          }
-        } else if (kind == "tool" && step.contains("tool_info")) {
-          const auto &info = step.at("tool_info");
-          const auto name = info.value("name", step.value("tool_name", "tool"));
-          // Phantom's own calls were reported as they reached the MCP server.
-          if (hasMcp && name == "call_mcp_tool" &&
-              info.contains("parameters") && info["parameters"].is_object() &&
-              info["parameters"].value("ServerName", std::string()) ==
-                  kServerName)
-            continue;
-          const int index = step.at("step_index").get<int>();
-          auto [it, inserted] = toolSteps.try_emplace(index);
-          auto &tool = it->second;
-          if (inserted) {
-            tool.type = PhAgentEvent::Type::ToolCall;
-            tool.toolId = _sessionId + ":" + std::to_string(index);
-            tool.toolName = name;
-            tool.toolArgs = info.value("parameters", Json::object());
-            emit(tool);
-          }
-          const auto state = step.value("state", std::string());
-          if ((state == "DONE" || state == "ERROR" || state == "CANCELED") &&
-              tool.type != PhAgentEvent::Type::ToolResult) {
-            tool.type = PhAgentEvent::Type::ToolResult;
-            tool.toolError = state != "DONE" || (info.contains("error") &&
-                                                 !info["error"].is_null());
-            tool.toolResult = tool.toolError ? info.value("error", Json(state))
-                                             : info.value("output", Json());
-            emit(tool);
-          }
-        }
-      } else if (type == "result") {
-        const auto &result = event.at("result");
-        const auto session = result.value("conversation_id", std::string());
-        if (!session.empty())
-          _sessionId = session;
-        if (result.value("status", std::string()) != "SUCCESS") {
-          failed = true;
-          emit(PhAgentEvent::error(result.value(
-              "error", "Antigravity run ended with status " +
-                           result.value("status", std::string("missing")))));
-          continue;
-        }
-        if (result.contains("denied_actions") &&
-            result["denied_actions"].is_array() &&
-            !result["denied_actions"].empty()) {
-          failed = true;
-          std::string message =
-              "Antigravity CLI could not obtain tool permission: " +
-              result["denied_actions"].dump();
-          for (const auto &action : result["denied_actions"])
-            if (action.value("action", std::string()) == "mcp") {
-              message += ". For Phantom MCP, add mcp(" + kServerName +
-                         "/*) to permissions.allow in "
-                         "~/.gemini/antigravity-cli/settings.json. "
-                         "Phantom still asks before edits.";
-              break;
-            }
-          emit(PhAgentEvent::error(message));
-          continue;
-        }
-        if (!streamed) {
-          PhAgentEvent text;
-          text.type = PhAgentEvent::Type::AssistantText;
-          text.text = result.value("response", std::string());
-          if (!text.text.empty())
-            emit(text);
-        }
-        if (result.contains("usage") && result["usage"].is_object()) {
-          const auto &usage = result["usage"];
-          const int output = usage.value("output_tokens", 0);
-          PhAgentEvent counts;
-          counts.type = PhAgentEvent::Type::Usage;
-          // Result counters are cumulative over the resumed conversation.
-          counts.contextTokens = _contextTokens;
-          counts.outputTokens = std::max(0, output - _outputTokens);
-          _outputTokens = output;
-          emit(counts);
-        }
-        done = true;
+    const auto type = event.value("event", std::string());
+    if (type == "init") {
+      _sessionId = event.value("conversation_id", _sessionId);
+    } else if (type == "step_update") {
+      const Json &step = event["step_update"];
+      if (!step.isObject()) {
+        invalid("step_update is not an object");
+        break;
       }
-    } catch (const Json::exception &error) {
-      failed = true;
-      emit(PhAgentEvent::error(std::string("invalid Antigravity event: ") +
-                               error.what()));
-      break;
+      const auto kind = step.value("step_type", std::string());
+      if (kind == "agent_response") {
+        PhAgentEvent delta;
+        delta.type = PhAgentEvent::Type::AssistantDelta;
+        delta.text = step.value("text_delta", std::string());
+        if (!delta.text.empty()) {
+          streamed = true;
+          emit(delta);
+        }
+        if (step["usage"].isObject()) {
+          const auto &usage = step["usage"];
+          _contextTokens = usage.value("input_tokens", 0) +
+                           usage.value("cache_read_tokens", 0);
+        }
+      } else if (kind == "tool" && step.has("tool_info")) {
+        const Json &info = step["tool_info"];
+        const auto name = info.value("name", step.value("tool_name", "tool"));
+        // Phantom's own calls were reported as they reached the MCP server.
+        if (hasMcp && name == "call_mcp_tool" &&
+            info["parameters"].value("ServerName", std::string()) ==
+                kServerName)
+          continue;
+        if (!step["step_index"].isInt()) {
+          invalid("a tool step without a step_index");
+          break;
+        }
+        const int index = step["step_index"].as<int>();
+        auto [it, inserted] = toolSteps.try_emplace(index);
+        auto &tool = it->second;
+        if (inserted) {
+          tool.type = PhAgentEvent::Type::ToolCall;
+          tool.toolId = _sessionId + ":" + std::to_string(index);
+          tool.toolName = name;
+          tool.toolArgs = info.value("parameters", Json::object());
+          emit(tool);
+        }
+        const auto state = step.value("state", std::string());
+        if ((state == "DONE" || state == "ERROR" || state == "CANCELED") &&
+            tool.type != PhAgentEvent::Type::ToolResult) {
+          tool.type = PhAgentEvent::Type::ToolResult;
+          tool.toolError = state != "DONE" || !info["error"].isNull();
+          tool.toolResult = tool.toolError ? info.value("error", Json(state))
+                                           : info.value("output", Json());
+          emit(tool);
+        }
+      }
+    } else if (type == "result") {
+      const Json &result = event["result"];
+      if (!result.isObject()) {
+        invalid("result is not an object");
+        break;
+      }
+      const auto session = result.value("conversation_id", std::string());
+      if (!session.empty())
+        _sessionId = session;
+      if (result.value("status", std::string()) != "SUCCESS") {
+        failed = true;
+        emit(PhAgentEvent::error(result.value(
+            "error", "Antigravity run ended with status " +
+                         result.value("status", std::string("missing")))));
+        continue;
+      }
+      if (result["denied_actions"].isArray() &&
+          !result["denied_actions"].empty()) {
+        failed = true;
+        std::string message =
+            "Antigravity CLI could not obtain tool permission: " +
+            result["denied_actions"].toJson();
+        for (const auto &action : result["denied_actions"].elements())
+          if (action.value("action", std::string()) == "mcp") {
+            message += ". For Phantom MCP, add mcp(" + kServerName +
+                       "/*) to permissions.allow in "
+                       "~/.gemini/antigravity-cli/settings.json. "
+                       "Phantom still asks before edits.";
+            break;
+          }
+        emit(PhAgentEvent::error(message));
+        continue;
+      }
+      if (!streamed) {
+        PhAgentEvent text;
+        text.type = PhAgentEvent::Type::AssistantText;
+        text.text = result.value("response", std::string());
+        if (!text.text.empty())
+          emit(text);
+      }
+      if (result["usage"].isObject()) {
+        const auto &usage = result["usage"];
+        const int output = usage.value("output_tokens", 0);
+        PhAgentEvent counts;
+        counts.type = PhAgentEvent::Type::Usage;
+        // Result counters are cumulative over the resumed conversation.
+        counts.contextTokens = _contextTokens;
+        counts.outputTokens = std::max(0, output - _outputTokens);
+        _outputTokens = output;
+        emit(counts);
+      }
+      done = true;
     }
   }
   if (failed)

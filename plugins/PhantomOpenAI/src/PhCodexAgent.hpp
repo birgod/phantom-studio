@@ -16,6 +16,6 @@ public:
   void runTurn(const PhAgentTurn &turn, const EventCallback &callback) override;
   void reset() override { stopProcess(); }
 
-  nlohmann::json saveState() const override { return nullptr; }
-  void restoreState(const nlohmann::json &) override {}
+  PhArchive saveState() const override { return nullptr; }
+  void restoreState(const PhArchive &) override {}
 };

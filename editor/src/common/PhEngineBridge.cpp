@@ -12,8 +12,9 @@
 #include <QJsonDocument>
 #include <QJsonValue>
 #include <QMetaObject>
+#include <utility>
 
-using Json = nlohmann::json;
+using Json = PhArchive;
 
 namespace {
 
@@ -21,13 +22,12 @@ Json toJson(const QVariant &value) {
   const QByteArray text =
       QJsonDocument(QJsonArray{QJsonValue::fromVariant(value)})
           .toJson(QJsonDocument::Compact);
-  Json wrapped = Json::parse(text.constData(), nullptr, false);
-  return wrapped.is_discarded() ? Json() : wrapped[0];
+  const Json wrapped = Json::fromJson(text.toStdString());
+  return wrapped[0];
 }
 
 QVariant fromJson(const Json &value) {
-  const std::string text =
-      Json::array({value}).dump(-1, ' ', false, Json::error_handler_t::replace);
+  const std::string text = Json::array({value}).toJson();
   return QJsonDocument::fromJson(QByteArray::fromStdString(text))
       .array()
       .at(0)
@@ -44,34 +44,35 @@ QVariantMap targetOf(const QVariant &target) {
 // ...] } with { $image: { attached: n } } where each stood). QML shows them by
 // URL instead, so each goes back where it stood as a data: URL.
 void putBack(Json &value, const Json &images) {
-  if (value.is_object()) {
-    if (auto image = value.find("$image");
-        image != value.end() && image->contains("attached")) {
-      const size_t index = image->value("attached", size_t(0));
+  if (value.isObject()) {
+    if (const Json *marker = value.find("$image");
+        marker && marker->has("attached")) {
+      Json &image = value["$image"];
+      const size_t index = image.value("attached", size_t(0));
       if (index >= 1 && index < images.size()) {
         const Json &block = images[index];
-        (*image)["url"] = "data:" + block.value("mimeType", std::string()) +
-                          ";base64," + block.value("data", std::string());
+        image["url"] = "data:" + block.value("mimeType", std::string()) +
+                       ";base64," + block.value("data", std::string());
       }
-      image->erase("attached");
+      image.remove("attached");
       return;
     }
-    for (auto &[key, each] : value.items())
+    for (auto &[key, each] : value.members())
       putBack(each, images);
-  } else if (value.is_array()) {
-    for (auto &each : value)
+  } else if (value.isArray()) {
+    for (auto &each : value.elements())
       putBack(each, images);
   }
 }
 
 Json withImagesInPlace(Json result) {
-  if (!result.is_object() || !result.contains("content") ||
-      !result["content"].is_array() || result["content"].empty())
+  const Json &content = std::as_const(result)["content"];
+  if (!content.isArray() || content.empty())
     return result;
-  const Json &content = result["content"];
-  Json value = Json::parse(content[0].value("text", std::string("null")),
-                           nullptr, false);
-  if (value.is_discarded())
+  bool ok = false;
+  Json value =
+      Json::fromJson(content[0].value("text", std::string("null")), &ok);
+  if (!ok)
     return result;
   putBack(value, content);
   return value;

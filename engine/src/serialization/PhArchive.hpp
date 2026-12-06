@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <limits>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -54,6 +55,9 @@ public:
   PhArchive(std::string value) : _value(std::move(value)) {}
   PhArchive(std::string_view value) : _value(std::string(value)) {}
   PhArchive(const char *value) : _value(std::string(value)) {}
+  // Braces are not an object: say object(). Without this, {{"key", "value"}}
+  // would build a std::string from two unrelated pointers.
+  PhArchive(std::initializer_list<Member>) = delete;
 
   static PhArchive object();
   static PhArchive array();
@@ -63,6 +67,10 @@ public:
   // Object and array are always said, never guessed from the braces' shape.
   static PhArchive object(std::initializer_list<Member> members);
   static PhArchive array(std::initializer_list<PhArchive> elements);
+  // An array of a range's elements, each made a PhArchive as above
+  // (std::vector<std::string>, a tensor's shape, ...).
+  template <std::ranges::input_range R>
+  static PhArchive arrayOf(const R &range);
 
   Type type() const;
   bool isNull() const { return type() == Type::Null; }
@@ -82,9 +90,11 @@ public:
 
   // The same, by type: bool, any integer, float, double or std::string. def
   // when this node holds nothing T is read from (as the asX above decide).
+  // As a PhArchive it is a copy of the node, whatever it holds.
   template <typename T> T as(T def = T{}) const;
   // Member `key` as T. def when there is no such member, when it is null, or
   // when it holds nothing T is read from. Never throws, never inserts.
+  // value(key, PhArchive::object()) is the member, or an empty object.
   template <typename T> T value(const std::string &key, T def) const;
   std::string value(const std::string &key, const char *def) const {
     return value<std::string>(key, def);
@@ -99,8 +109,11 @@ public:
   const PhArchive *find(const std::string &key) const;
   bool has(const std::string &key) const;
   void remove(const std::string &key);
-  std::vector<Member> &members();
-  const std::vector<Member> &members() const;
+  // Not on a temporary: `for (x : f().members())` would read a node already
+  // destroyed. Keep the node in a variable first.
+  std::vector<Member> &members() &;
+  const std::vector<Member> &members() const &;
+  void members() const && = delete;
 
   // Array access. push() turns this node into an array on first write, and so
   // does indexing a mutable node, which fills up to the index with nulls. On a
@@ -108,8 +121,9 @@ public:
   void push(PhArchive node);
   PhArchive &operator[](size_t index);
   const PhArchive &operator[](size_t index) const;
-  std::vector<PhArchive> &elements();
-  const std::vector<PhArchive> &elements() const;
+  std::vector<PhArchive> &elements() &;
+  const std::vector<PhArchive> &elements() const &;
+  void elements() const && = delete; // as members()
   // Members of an object, elements of an array; 0 for a scalar.
   size_t size() const;
   bool empty() const { return size() == 0; }
@@ -162,6 +176,8 @@ template <typename T> T PhArchive::as(T def) const {
     return static_cast<T>(asInt(static_cast<int64_t>(def)));
   } else if constexpr (std::is_floating_point_v<T>) {
     return static_cast<T>(asDouble(static_cast<double>(def)));
+  } else if constexpr (std::is_same_v<T, PhArchive>) {
+    return *this; // any node is one
   } else {
     static_assert(std::is_same_v<T, std::string>,
                   "PhArchive::as reads bool, integers, floating point and "
@@ -170,8 +186,15 @@ template <typename T> T PhArchive::as(T def) const {
   }
 }
 
-template <typename T>
-T PhArchive::value(const std::string &key, T def) const {
+template <std::ranges::input_range R>
+PhArchive PhArchive::arrayOf(const R &range) {
+  PhArchive a = array();
+  for (const auto &item : range)
+    a.push(PhArchive(item));
+  return a;
+}
+
+template <typename T> T PhArchive::value(const std::string &key, T def) const {
   const PhArchive *member = find(key);
   if (!member || member->isNull())
     return def;

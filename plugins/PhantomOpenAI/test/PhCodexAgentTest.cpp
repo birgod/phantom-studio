@@ -17,7 +17,7 @@
 #include <gtest/gtest.h>
 
 namespace {
-using Json = nlohmann::json;
+using Json = PhArchive;
 namespace fs = std::filesystem;
 
 // The interpreter the build found, where it found one (ph_test_use_python):
@@ -43,7 +43,7 @@ mcp = config['mcp_servers']['phantom']
 assert mcp['required'] and mcp['default_tools_approval_mode'] == 'approve'
 assert mcp['tool_timeout_sec'] >= 600
 assert os.environ['PHANTOM_MCP_TOKEN'] not in '\n'.join(args)
-headers = {k: os.environ[v] for k, v in mcp['env_http_headers'].items()}
+headers = {k: os.environ[v] for k, v in mcp['env_http_headers'].members()}
 headers['Authorization'] = 'Bearer ' + os.environ[mcp['bearer_token_env_var']]
 headers['Content-Type'] = 'application/json'
 def rpc(method, params, n):
@@ -85,20 +85,22 @@ protected:
   void SetUp() override {
     fs::create_directories(directory);
     server.setAuthToken("test-token-with-quote-\"-and-backslash-\\");
-    const Json schema = {{"type", "object"},
-                         {"properties", {{"value", {{"type", "integer"}}}}},
-                         {"required", Json::array({"value"})}};
+    const Json schema = Json::object(
+        {{"type", "object"},
+         {"properties",
+          Json::object({{"value", Json::object({{"type", "integer"}})}})},
+         {"required", Json::array({"value"})}});
     server.catalog().add({"read_probe", "Read the test value", schema,
                           [&](const Json &) {
                             ++reads;
-                            return Json{{"value", 0}};
+                            return Json::object({{"value", 0}});
                           },
                           true});
     server.catalog().add(
         {"write_probe", "Write the test value", schema, [&](const Json &args) {
            ++writes;
            EXPECT_EQ(args["value"], 2);
-           return Json{{"value", 2}};
+           return Json::object({{"value", 2}});
          }});
     agent.setMcpServer(&server);
     agent.setWorkingDirectory(directory.string());
@@ -222,74 +224,82 @@ TEST_F(PhCodexMcp, DISABLED_InstalledCodexUsesAuthenticatedPhantomTools) {
   std::atomic<int> requests = 0;
   model.post("/responses", [&](const PhHttpServer::Request &request,
                                PhHttpServer::Reply &reply) {
-    const auto body = Json::parse(request.body);
+    const auto body = Json::fromJson(request.body);
     const int step = requests++;
     EXPECT_LE(step, 4);
     if (step > 1) {
       bool found = false;
-      for (const auto &input : body["input"]) {
+      for (const auto &input : body["input"].elements()) {
         if (input.value("type", std::string()) != "function_call_output" ||
             input.value("call_id", std::string()) !=
                 "call_" + std::to_string(step - 1))
           continue;
         found = true;
         if (step == 3)
-          EXPECT_NE(input["output"].dump().find("rejected"), std::string::npos);
+          EXPECT_NE(input["output"].toJson().find("rejected"),
+                    std::string::npos);
         else
-          EXPECT_NE(input["output"].dump().find("value"), std::string::npos);
+          EXPECT_NE(input["output"].toJson().find("value"), std::string::npos);
       }
       EXPECT_TRUE(found);
     }
     Json item;
     if (step == 0) {
-      item = {{"type", "tool_search_call"},
-              {"execution", "client"},
-              {"call_id", "search_0"},
-              {"status", "completed"},
-              {"arguments",
-               {{"query", "+phantom read_probe write_probe"}, {"limit", 2}}}};
+      item = Json::object(
+          {{"type", "tool_search_call"},
+           {"execution", "client"},
+           {"call_id", "search_0"},
+           {"status", "completed"},
+           {"arguments",
+            Json::object({{"query", "+phantom read_probe write_probe"},
+                          {"limit", 2}})}});
     } else if (step < 4) {
       const std::string name = step == 1 ? "read_probe" : "write_probe";
-      item = {{"type", "function_call"},
-              {"id", "fc_" + std::to_string(step)},
-              {"call_id", "call_" + std::to_string(step)},
-              {"name", name},
-              {"namespace", "mcp__phantom"},
-              {"arguments", Json{{"value", step - 1}}.dump()},
-              {"status", "completed"}};
+      item = Json::object(
+          {{"type", "function_call"},
+           {"id", "fc_" + std::to_string(step)},
+           {"call_id", "call_" + std::to_string(step)},
+           {"name", name},
+           {"namespace", "mcp__phantom"},
+           {"arguments", Json::object({{"value", step - 1}}).toJson()},
+           {"status", "completed"}});
     } else {
-      item = {{"type", "message"},
-              {"id", "msg_final"},
-              {"role", "assistant"},
-              {"status", "completed"},
-              {"content", Json::array({{{"type", "output_text"},
-                                        {"text", "Finished"},
-                                        {"annotations", Json::array()}}})}};
+      item = Json::object(
+          {{"type", "message"},
+           {"id", "msg_final"},
+           {"role", "assistant"},
+           {"status", "completed"},
+           {"content",
+            Json::array({Json::object({{"type", "output_text"},
+                                       {"text", "Finished"},
+                                       {"annotations", Json::array()}})})}});
     }
-    Json response = {{"id", "resp_" + std::to_string(step)},
-                     {"object", "response"},
-                     {"status", "completed"},
-                     {"output", Json::array({item})},
-                     {"usage",
-                      {{"input_tokens", 100},
-                       {"output_tokens", 20},
-                       {"total_tokens", 120},
-                       {"input_tokens_details", {{"cached_tokens", 0}}}}}};
+    Json response = Json::object(
+        {{"id", "resp_" + std::to_string(step)},
+         {"object", "response"},
+         {"status", "completed"},
+         {"output", Json::array({item})},
+         {"usage", Json::object({{"input_tokens", 100},
+                                 {"output_tokens", 20},
+                                 {"total_tokens", 120},
+                                 {"input_tokens_details",
+                                  Json::object({{"cached_tokens", 0}})}})}});
     const auto event = [](const Json &value) {
-      return "data: " + value.dump() + "\n\n";
+      return "data: " + value.toJson() + "\n\n";
     };
-    reply.set(
-        200,
-        event({{"type", "response.created"},
-               {"response", {{"id", response["id"]}}}}) +
-            event({{"type", "response.output_item.added"},
-                   {"output_index", 0},
-                   {"item", item}}) +
-            event({{"type", "response.output_item.done"},
-                   {"output_index", 0},
-                   {"item", item}}) +
-            event({{"type", "response.completed"}, {"response", response}}),
-        "text/event-stream");
+    reply.set(200,
+              event(Json::object(
+                  {{"type", "response.created"},
+                   {"response", Json::object({{"id", response["id"]}})}})) +
+                  event(Json::object({{"type", "response.output_item.added"},
+                                      {"output_index", 0},
+                                      {"item", item}})) +
+                  event(Json::object({{"type", "response.output_item.done"},
+                                      {"output_index", 0},
+                                      {"item", item}})) +
+                  event(Json::object({{"type", "response.completed"},
+                                      {"response", response}})),
+              "text/event-stream");
   });
   ASSERT_TRUE(model.start(PhEndpoint(PhIpAddress::loopback(), 0)));
   const std::string url = "http://127.0.0.1:" + std::to_string(model.port());

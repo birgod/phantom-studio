@@ -28,7 +28,6 @@
 
 #include <Eigen/Dense>
 #include <gtest/gtest.h>
-#include <nlohmann/json.hpp>
 
 // Relating one thing to another, against answers known beforehand.
 namespace {
@@ -559,8 +558,8 @@ TEST(PhCalibrationCommands, EveryCardCommandCanBeMadeByName) {
     std::string name;
     while (words >> name) {
       std::string why;
-      const nlohmann::json params = {
-          {"kwargs", {{"component", camera->getId()}}}};
+      const PhArchive params = PhArchive::object(
+          {{"kwargs", PhArchive::object({{"component", camera->getId()}})}});
       EXPECT_NE(phCreateCommand(name, params, &why), nullptr)
           << type->getName() << " names " << name << ": " << why;
       ++commands;
@@ -617,9 +616,10 @@ TEST(PhCalibrationCommands, EveryWorkflowCommandCanBeMadeByName) {
           << type->getName() << " / " << step.name;
       for (const std::string &command : step.commands) {
         std::string why;
-        const nlohmann::json params = {
-            {"args", nlohmann::json::array({{{"$ref", tool->getId()}},
-                                            {{"$ref", camera->getId()}}})}};
+        const PhArchive params = PhArchive::object(
+            {{"args", PhArchive::array(
+                          {PhArchive::object({{"$ref", tool->getId()}}),
+                           PhArchive::object({{"$ref", camera->getId()}})})}});
         EXPECT_NE(phCreateCommand(command, params, &why), nullptr)
             << type->getName() << " names " << command << ": " << why;
         ++commands;

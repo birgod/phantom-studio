@@ -3782,10 +3782,11 @@ TEST_F(PhantomPythonTest, AScriptReachesASceneRunningOnItsOwnThread) {
   PhToolCatalog catalog;
   catalog.installReflectionTools();
   auto run = [&](const std::string &code) {
-    return catalog.call("object_call",
-                        {{"subsystem", "ScriptingServer"},
-                         {"method", "runString"},
-                         {"args", nlohmann::json::array({code, "python"})}});
+    return catalog.call(
+        "object_call",
+        PhArchive::object({{"subsystem", "ScriptingServer"},
+                           {"method", "runString"},
+                           {"args", PhArchive::array({code, "python"})}}));
   };
 
   const auto made = run("from PhantomEngine import PhEngine\n"
@@ -3798,10 +3799,10 @@ TEST_F(PhantomPythonTest, AScriptReachesASceneRunningOnItsOwnThread) {
                         "    node.name = 'FromScript %d' % i\n"
                         "print('made', node.name)\n"
                         "node.id\n");
-  ASSERT_TRUE(made.value("success", false)) << made.dump();
+  ASSERT_TRUE(made.value("success", false)) << made.toJson();
   EXPECT_NE(made.value("output", std::string()).find("made FromScript 49"),
             std::string::npos)
-      << made.dump();
+      << made.toJson();
 
   std::string childId;
   runtime->runTaskSync([&](PhScene &) {
@@ -3810,15 +3811,15 @@ TEST_F(PhantomPythonTest, AScriptReachesASceneRunningOnItsOwnThread) {
         childId = each->getId();
   });
   ASSERT_FALSE(childId.empty());
-  EXPECT_EQ(made["value"], childId);
+  EXPECT_EQ(made["value"].asString(), childId);
 
   // What the script defined is there for the next one.
   const auto again = run("node.name\n");
-  ASSERT_TRUE(again.value("success", false)) << again.dump();
-  EXPECT_EQ(again["value"], "FromScript 49");
+  ASSERT_TRUE(again.value("success", false)) << again.toJson();
+  EXPECT_EQ(again["value"].asString(), "FromScript 49");
 
   const auto broken = run("raise ValueError('no')\n");
-  EXPECT_FALSE(broken.value("success", true)) << broken.dump();
+  EXPECT_FALSE(broken.value("success", true)) << broken.toJson();
 
   runtime->setThreaded(false);
   scenes->unregisterScene(path);

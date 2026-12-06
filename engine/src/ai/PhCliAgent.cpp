@@ -9,7 +9,7 @@
 #include <algorithm>
 #include <filesystem>
 
-using Json = nlohmann::json;
+using Json = PhArchive;
 
 struct PhCliAgent::TurnEvents::State {
   std::mutex mutex;
@@ -136,10 +136,11 @@ PhCliAgent::registerMcpAgent(std::vector<PhMcpServer::AgentTool> protocolTools,
   hooks.tools = std::move(protocolTools);
   for (const auto &own : _tools.own) {
     PhMcpServer::AgentTool tool;
-    tool.spec = {{"name", own.name},
-                 {"description", own.description},
-                 {"inputSchema", own.inputSchema.is_null() ? Json::object()
-                                                           : own.inputSchema}};
+    tool.spec = Json::object(
+        {{"name", own.name},
+         {"description", own.description},
+         {"inputSchema",
+          own.inputSchema.isNull() ? Json::object() : own.inputSchema}});
     tool.call = [handler = own.handler](const Json &args) {
       try {
         return PhMcpServer::toolResult(handler(args));
@@ -199,10 +200,12 @@ PhCliAgent::approvingToolCalls(EventCallback emit) {
     const Json result =
         allowed && open->load()
             ? execute()
-            : Json{{"content",
-                    {{{"type", "text"},
-                      {"text", "Tool rejected or cancelled by user"}}}},
-                   {"isError", true}};
+            : Json::object(
+                  {{"content",
+                    Json::array({Json::object(
+                        {{"type", "text"},
+                         {"text", "Tool rejected or cancelled by user"}})})},
+                   {"isError", true}});
     event.type = PhAgentEvent::Type::ToolResult;
     event.toolResult = result;
     event.toolError = result.value("isError", false);

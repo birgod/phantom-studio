@@ -1,13 +1,12 @@
 #pragma once
 
 #include "reflection/PhApi.hpp"
+#include "serialization/PhArchive.hpp"
 
 #include <functional>
 #include <memory>
 #include <string>
 #include <vector>
-
-#include <nlohmann/json.hpp>
 
 // A registry of callable tools, expressed in MCP shape (name + description +
 // JSON-Schema input). The single tool surface shared by the MCP server (for
@@ -15,7 +14,7 @@
 // throw to signal execution failure.
 class PH_API PhToolCatalog {
 public:
-  using Json = nlohmann::json;
+  using Json = PhArchive;
   using Handler = std::function<Json(const Json &args)>;
 
   struct Tool {

@@ -5,17 +5,18 @@
 
 #include <algorithm>
 #include <fstream>
-
-#include <nlohmann/json.hpp>
+#include <iterator>
 
 namespace fs = std::filesystem;
 
 namespace {
-nlohmann::json readJson(const fs::path &path) {
-  std::ifstream in(path);
+PhArchive readJson(const fs::path &path) {
+  std::ifstream in(path, std::ios::binary);
   if (!in)
-    return nullptr;
-  return nlohmann::json::parse(in, nullptr, false);
+    return {};
+  const std::string text{std::istreambuf_iterator<char>(in),
+                         std::istreambuf_iterator<char>()};
+  return PhArchive::fromJson(text);
 }
 } // namespace
 
@@ -39,8 +40,8 @@ std::vector<PhAgentSessionInfo> PhAgentSessionStore::list() const {
   for (const auto &file : fs::directory_iterator(_directory, ec)) {
     if (file.path().extension() != ".json")
       continue;
-    const nlohmann::json json = readJson(file.path());
-    if (!json.is_object())
+    const PhArchive json = readJson(file.path());
+    if (!json.isObject())
       continue;
     sessions.push_back({json.value("id", file.path().stem().string()),
                         json.value("title", std::string()),
@@ -55,8 +56,8 @@ PhAgentSessionStore::load(const std::string &id) const {
   const fs::path path = pathFor(id);
   if (path.empty())
     return nullptr;
-  const nlohmann::json json = readJson(path);
-  return json.is_object() ? PhAgentSession::fromJson(json) : nullptr;
+  const PhArchive json = readJson(path);
+  return json.isObject() ? PhAgentSession::fromJson(json) : nullptr;
 }
 
 bool PhAgentSessionStore::save(const PhAgentSession &session) const {
@@ -71,7 +72,7 @@ bool PhAgentSessionStore::save(const PhAgentSession &session) const {
     std::ofstream out(temporary, std::ios::trunc);
     if (!out)
       return false;
-    out << session.toJson().dump(1);
+    out << session.toJson().toJson(1);
     if (!out)
       return false;
   }

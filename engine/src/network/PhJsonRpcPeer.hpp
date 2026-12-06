@@ -2,12 +2,11 @@
 
 #include "network/PhRpcTransport.hpp"
 #include "reflection/PhApi.hpp"
+#include "serialization/PhArchive.hpp"
 
 #include <functional>
 #include <memory>
 #include <string>
-
-#include <nlohmann/json.hpp>
 
 // A bidirectional JSON-RPC 2.0 endpoint over a transport. Acts as both client
 // (call/notify) and server (registered method/notification handlers) at once,
@@ -15,7 +14,7 @@
 // style tooling on top of stdio, HTTP, or WebSocket.
 class PH_API PhJsonRpcPeer {
 public:
-  using Json = nlohmann::json;
+  using Json = PhArchive;
 
   // Thrown by a method handler to return a JSON-RPC error.
   struct Error {

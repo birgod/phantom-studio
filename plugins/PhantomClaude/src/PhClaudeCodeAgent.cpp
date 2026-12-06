@@ -9,10 +9,8 @@
 #include <filesystem>
 #include <fstream>
 
-#include <nlohmann/json.hpp>
-
 namespace {
-using Json = nlohmann::json;
+using Json = PhArchive;
 
 constexpr const char *kApprovalToolName = "approve_tool_use";
 
@@ -37,16 +35,18 @@ PhMcpServer::AgentTool approvalTool(PhAgentBackend::ApprovalCallback approval,
                                     std::vector<std::string> reads,
                                     const PhToolCatalog *catalog) {
   PhMcpServer::AgentTool tool;
-  tool.spec = {
-      {"name", kApprovalToolName},
-      {"description", "Ask the Phantom Studio user whether a tool may run."},
-      {"inputSchema",
-       {{"type", "object"},
-        {"properties",
-         {{"tool_name", {{"type", "string"}}},
-          {"input", {{"type", "object"}}},
-          {"tool_use_id", {{"type", "string"}}}}},
-        {"required", Json::array({"tool_name", "input"})}}}};
+  tool.spec = Json::object(
+      {{"name", kApprovalToolName},
+       {"description", "Ask the Phantom Studio user whether a tool may run."},
+       {"inputSchema",
+        Json::object(
+            {{"type", "object"},
+             {"properties",
+              Json::object(
+                  {{"tool_name", Json::object({{"type", "string"}})},
+                   {"input", Json::object({{"type", "object"}})},
+                   {"tool_use_id", Json::object({{"type", "string"}})}})},
+             {"required", Json::array({"tool_name", "input"})}})}});
   // A call that only reads is let through here: the CLI's allow list goes by
   // tool name, and object_call both reads and edits.
   tool.call = [approval = std::move(approval), reads = std::move(reads),
@@ -58,11 +58,13 @@ PhMcpServer::AgentTool approvalTool(PhAgentBackend::ApprovalCallback approval,
         (catalog && catalog->isReadOnly(name, input)) ||
         approval({args.value("tool_use_id", std::string()), name, input});
     const Json decision =
-        allowed ? Json{{"behavior", "allow"}, {"updatedInput", input}}
-                : Json{{"behavior", "deny"},
-                       {"message", "The user rejected this tool."}};
-    return Json{{"content", {{{"type", "text"}, {"text", decision.dump()}}}},
-                {"isError", false}};
+        allowed ? Json::object({{"behavior", "allow"}, {"updatedInput", input}})
+                : Json::object({{"behavior", "deny"},
+                                {"message", "The user rejected this tool."}});
+    return Json::object(
+        {{"content", Json::array({Json::object(
+                         {{"type", "text"}, {"text", decision.toJson()}})})},
+         {"isError", false}});
   };
   return tool;
 }
@@ -125,13 +127,13 @@ void PhClaudeCodeAgent::reset() {
 Json PhClaudeCodeAgent::saveState() const {
   if (_sessionId.empty())
     return nullptr;
-  return {{"sessionId", _sessionId}};
+  return Json::object({{"sessionId", _sessionId}});
 }
 
 void PhClaudeCodeAgent::restoreState(const Json &state) {
   stopProcess();
-  _sessionId = state.is_object() ? state.value("sessionId", std::string())
-                                 : std::string();
+  _sessionId = state.isObject() ? state.value("sessionId", std::string())
+                                : std::string();
 }
 
 bool PhClaudeCodeAgent::ensureProcess() {
@@ -176,11 +178,13 @@ bool PhClaudeCodeAgent::ensureProcess() {
          ("phantom-mcp-" + std::to_string(reinterpret_cast<uintptr_t>(this)) +
           ".json"))
             .string();
-    const Json config = {
-        {"mcpServers",
-         {{kMcpServerName,
-           {{"type", "http"}, {"url", mcpUrl()}, {"headers", mcpHeaders()}}}}}};
-    std::ofstream(_mcpConfigPath) << config.dump();
+    const Json config = Json::object(
+        {{"mcpServers",
+          Json::object(
+              {{kMcpServerName, Json::object({{"type", "http"},
+                                              {"url", mcpUrl()},
+                                              {"headers", mcpHeaders()}})}})}});
+    std::ofstream(_mcpConfigPath) << config.toJson();
 
     args.insert(args.end(), {"--strict-mcp-config", "--mcp-config",
                              _mcpConfigPath, "--allowedTools", allowedTools});
@@ -220,28 +224,29 @@ void PhClaudeCodeAgent::runTurn(const PhAgentTurn &turn,
   if (!proc)
     return; // cancelled while starting
 
-  Json content = Json::array(
-      {{{"type", "text"},
-        {"text", turn.message + phAgentAttachmentsAsText(turn.attachments)}}});
+  Json content = Json::array({Json::object(
+      {{"type", "text"},
+       {"text", turn.message + phAgentAttachmentsAsText(turn.attachments)}})});
   for (const auto &attachment : turn.attachments) {
     if (attachment.kind == PhAgentAttachment::Kind::Image)
-      content.push_back({{"type", "image"},
-                         {"source",
-                          {{"type", "base64"},
-                           {"media_type", attachment.mimeType},
-                           {"data", attachment.base64}}}});
+      content.push(Json::object(
+          {{"type", "image"},
+           {"source", Json::object({{"type", "base64"},
+                                    {"media_type", attachment.mimeType},
+                                    {"data", attachment.base64}})}}));
     else if (attachment.kind == PhAgentAttachment::Kind::Document)
-      content.push_back({{"type", "document"},
-                         {"title", attachment.name},
-                         {"source",
-                          {{"type", "base64"},
-                           {"media_type", attachment.mimeType},
-                           {"data", attachment.base64}}}});
+      content.push(Json::object(
+          {{"type", "document"},
+           {"title", attachment.name},
+           {"source", Json::object({{"type", "base64"},
+                                    {"media_type", attachment.mimeType},
+                                    {"data", attachment.base64}})}}));
   }
-  const Json envelope = {
-      {"type", "user"},
-      {"message", {{"role", "user"}, {"content", std::move(content)}}}};
-  if (!proc->writeLine(envelope.dump())) {
+  const Json envelope = Json::object(
+      {{"type", "user"},
+       {"message",
+        Json::object({{"role", "user"}, {"content", std::move(content)}})}});
+  if (!proc->writeLine(envelope.toJson())) {
     if (!cancelled())
       emit(PhAgentEvent::error("failed to send message to Claude Code"));
     return;
@@ -255,8 +260,9 @@ void PhClaudeCodeAgent::runTurn(const PhAgentTurn &turn,
   while (proc->readLine(line)) {
     if (line.empty())
       continue;
-    const Json j = Json::parse(line, nullptr, false);
-    if (j.is_discarded())
+    bool ok = false;
+    const Json j = Json::fromJson(line, &ok);
+    if (!ok)
       continue;
     const std::string type = j.value("type", std::string());
 
@@ -288,7 +294,7 @@ void PhClaudeCodeAgent::runTurn(const PhAgentTurn &turn,
         contextTokens = usage.value("input_tokens", 0) +
                         usage.value("cache_read_input_tokens", 0) +
                         usage.value("cache_creation_input_tokens", 0);
-      for (const auto &b : msg.value("content", Json::array())) {
+      for (const auto &b : msg["content"].elements()) {
         const std::string bt = b.value("type", std::string());
         if (bt == "text" && !streamedText) {
           PhAgentEvent e;
@@ -308,7 +314,7 @@ void PhClaudeCodeAgent::runTurn(const PhAgentTurn &turn,
       }
     } else if (type == "user") {
       const Json msg = j.value("message", Json::object());
-      for (const auto &b : msg.value("content", Json::array())) {
+      for (const auto &b : msg["content"].elements()) {
         if (b.value("type", std::string()) != "tool_result")
           continue;
         PhAgentEvent e;

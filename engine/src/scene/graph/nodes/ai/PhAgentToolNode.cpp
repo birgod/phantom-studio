@@ -12,7 +12,7 @@
 #include <algorithm>
 
 namespace {
-using Json = nlohmann::json;
+using Json = PhArchive;
 
 constexpr const char *kFixedOutputs[] = {"called", "call", "arguments"};
 
@@ -33,15 +33,15 @@ std::pair<std::string, std::string> splitParameter(const std::string &line) {
 // An argument on its port: a number, a flag, text -- anything else as its JSON
 // text, which the receiver reads.
 PhVariant variantOf(const Json &value) {
-  if (value.is_boolean())
-    return PhVariant(value.get<bool>());
-  if (value.is_number())
-    return PhVariant(value.get<double>());
-  if (value.is_string())
-    return PhVariant(value.get<std::string>());
-  if (value.is_null())
+  if (value.isBool())
+    return PhVariant(value.asBool());
+  if (value.isNumber())
+    return PhVariant(value.asDouble());
+  if (value.isString())
+    return PhVariant(value.asString());
+  if (value.isNull())
     return PhVariant();
-  return PhVariant(value.dump());
+  return PhVariant(value.toJson());
 }
 
 bool isWired(const PhGraphNode &node, const PhGraphPort *port) {
@@ -161,17 +161,17 @@ void PhAgentToolNode::process() {
   _impl->current = call->id;
   for (const auto &[name, about] : state.parameters)
     if (auto *port = findOutput(name))
-      port->setValue(call->arguments.contains(name)
+      port->setValue(call->arguments.has(name)
                          ? variantOf(call->arguments[name])
                          : PhVariant());
   if (auto *arguments = findOutput("arguments"))
-    arguments->setValue(PhVariant(call->arguments.dump()));
+    arguments->setValue(PhVariant(call->arguments.toJson()));
   if (auto *port = findOutput("call"))
     port->setValue(PhVariant(std::to_string(call->id)));
   trigger("called");
   // Nothing will answer: the call has done what it does by firing.
   if (!isWired(*this, findOutput("call")))
-    state.answer(call->id, Json{{"done", true}});
+    state.answer(call->id, Json::object({{"done", true}}));
 }
 
 PhAgentToolResultNode::PhAgentToolResultNode() {
@@ -206,12 +206,13 @@ void PhAgentToolResultNode::process() {
   if (auto image = result.getAs<PhImage>()) {
     std::string error;
     if (auto picture = PhAgentAttachment::fromImage(*image, "result", error))
-      answer = {{"content",
-                 {{{"type", "image"},
-                   {"mimeType", picture->mimeType},
-                   {"data", picture->base64}}}}};
+      answer = Json::object(
+          {{"content",
+            Json::array({Json::object({{"type", "image"},
+                                       {"mimeType", picture->mimeType},
+                                       {"data", picture->base64}})})}});
     else
-      answer = Json{{"error", error}};
+      answer = Json::object({{"error", error}});
   } else {
     answer = PhReflectionRpc::toJson(result);
   }

@@ -50,20 +50,17 @@ private:
 };
 
 // Every id the arguments could be naming: { "$ref": id } and plain strings.
-std::vector<std::string> referencedIds(const nlohmann::json &args) {
+std::vector<std::string> referencedIds(const PhArchive &args) {
   std::vector<std::string> ids;
-  const auto walk = [&ids](const auto &self,
-                           const nlohmann::json &value) -> void {
-    if (value.is_object()) {
-      if (auto it = value.find("$ref"); it != value.end() && it->is_string())
-        ids.push_back(it->get<std::string>());
-      for (const auto &[key, item] : value.items())
+  const auto walk = [&ids](const auto &self, const PhArchive &value) -> void {
+    if (value.isObject()) {
+      for (const auto &[key, item] : value.members())
+        self(self, item); // { "$ref": id } is reached as its string
+    } else if (value.isArray()) {
+      for (const auto &item : value.elements())
         self(self, item);
-    } else if (value.is_array()) {
-      for (const auto &item : value)
-        self(self, item);
-    } else if (value.is_string()) {
-      ids.push_back(value.get<std::string>());
+    } else if (value.isString()) {
+      ids.push_back(value.asString());
     }
   };
   walk(walk, args);
@@ -83,7 +80,7 @@ std::unique_ptr<PhCommand> phAdoptCommand(const PhTypeInfo &type,
 }
 
 std::unique_ptr<PhCommand> phCreateCommand(const std::string &typeName,
-                                           const nlohmann::json &params,
+                                           const PhArchive &params,
                                            std::string *diagnostic) {
   PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("Command");
@@ -106,7 +103,7 @@ std::unique_ptr<PhCommand> phCreateCommand(const std::string &typeName,
   return command;
 }
 
-bool phExecuteCommand(const std::string &typeName, const nlohmann::json &params,
+bool phExecuteCommand(const std::string &typeName, const PhArchive &params,
                       std::string *diagnostic) {
   // The command names what it acts on, so its arguments say which scene's
   // thread it has to run on.

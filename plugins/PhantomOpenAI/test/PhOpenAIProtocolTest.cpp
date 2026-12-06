@@ -30,39 +30,42 @@ std::string wavBytes(const float *samples, size_t frames, int channels,
   return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
 }
 
-using Json = nlohmann::json;
+using Json = PhArchive;
 
 Json textItem(const std::string &text) {
-  return {{"type", "message"},
-          {"id", "msg_1"},
-          {"role", "assistant"},
-          {"status", "completed"},
-          {"content", Json::array({{{"type", "output_text"},
-                                    {"text", text},
-                                    {"annotations", Json::array()}}})}};
+  return Json::object(
+      {{"type", "message"},
+       {"id", "msg_1"},
+       {"role", "assistant"},
+       {"status", "completed"},
+       {"content",
+        Json::array({Json::object({{"type", "output_text"},
+                                   {"text", text},
+                                   {"annotations", Json::array()}})})}});
 }
 
 Json reasoningItem() {
-  return {{"type", "reasoning"},
-          {"id", "rs_1"},
-          {"summary", Json::array()},
-          {"encrypted_content", "opaque"}};
+  return Json::object({{"type", "reasoning"},
+                       {"id", "rs_1"},
+                       {"summary", Json::array()},
+                       {"encrypted_content", "opaque"}});
 }
 
 Json functionItem() {
-  return {{"type", "function_call"},
-          {"id", "fc_1"},
-          {"call_id", "call_1"},
-          {"name", "render"},
-          {"arguments", R"({"width":640})"},
-          {"status", "completed"}};
+  return Json::object({{"type", "function_call"},
+                       {"id", "fc_1"},
+                       {"call_id", "call_1"},
+                       {"name", "render"},
+                       {"arguments", R"({"width":640})"},
+                       {"status", "completed"}});
 }
 
 Json completed(Json output) {
-  return {{"status", "completed"},
-          {"error", nullptr},
-          {"output", std::move(output)},
-          {"usage", {{"input_tokens", 42}, {"output_tokens", 17}}}};
+  return Json::object(
+      {{"status", "completed"},
+       {"error", nullptr},
+       {"output", std::move(output)},
+       {"usage", Json::object({{"input_tokens", 42}, {"output_tokens", 17}})}});
 }
 
 class ScriptedOpenAIProvider : public PhOpenAIProvider {
@@ -86,12 +89,14 @@ TEST(PhOpenAIProtocol, SendsDocumentsAndImagesWithTheirContentTypes) {
   const auto body = PhOpenAIProtocol::buildRequest(request, "test-model");
   const auto &content = body["input"][0]["content"];
   ASSERT_EQ(content.size(), 3u);
-  EXPECT_EQ(content[0],
-            (Json{{"type", "input_file"},
-                  {"filename", "diagram.pdf"},
-                  {"file_data", "data:application/pdf;base64,cGRm"}}));
-  EXPECT_EQ(content[1], (Json{{"type", "input_image"},
-                              {"image_url", "data:image/png;base64,cG5n"}}));
+  EXPECT_EQ(
+      content[0],
+      (Json::object({{"type", "input_file"},
+                     {"filename", "diagram.pdf"},
+                     {"file_data", "data:application/pdf;base64,cGRm"}})));
+  EXPECT_EQ(content[1],
+            (Json::object({{"type", "input_image"},
+                           {"image_url", "data:image/png;base64,cG5n"}})));
   EXPECT_EQ(content[2]["text"], user.content);
   EXPECT_TRUE(PhOpenAIProvider().supportsDocuments());
 }
@@ -124,15 +129,16 @@ TEST(PhOpenAIProtocol, UsesApiDefaultsAndPreservesExplicitRequestOptions) {
   EXPECT_EQ(body["model"], "configured-model");
   EXPECT_EQ(body["instructions"], "First\nSecond");
   ASSERT_EQ(body["input"].size(), 1u);
-  EXPECT_FALSE(body.contains("temperature"));
-  EXPECT_FALSE(body.contains("max_output_tokens"));
+  EXPECT_FALSE(body.has("temperature"));
+  EXPECT_FALSE(body.has("max_output_tokens"));
   EXPECT_EQ(body["store"], false);
   EXPECT_EQ(body["include"], Json::array({"reasoning.encrypted_content"}));
 
   request.model = "requested-model";
   request.temperature = 0.5f;
   request.maxTokens = 4096;
-  request.tools.push_back({"render", "Render a scene", {{"type", "object"}}});
+  request.tools.push_back(
+      {"render", "Render a scene", Json::object({{"type", "object"}})});
   body = PhOpenAIProtocol::buildRequest(request, "configured-model");
   EXPECT_EQ(body["model"], "requested-model");
   EXPECT_EQ(body["temperature"], 0.5);
@@ -145,7 +151,7 @@ TEST(PhOpenAIProtocol, ReplaysAllOutputInOrderAfterSerialization) {
   for (bool withCall : {false, true}) {
     Json output = Json::array({reasoningItem(), textItem("Looking at it")});
     if (withCall)
-      output.push_back(functionItem());
+      output.push(functionItem());
     const auto response = PhOpenAIProtocol::readResponse(completed(output));
     ASSERT_TRUE(response.ok) << response.errorMessage;
     EXPECT_EQ(response.message.content, "Looking at it");
@@ -156,11 +162,11 @@ TEST(PhOpenAIProtocol, ReplaysAllOutputInOrderAfterSerialization) {
       ASSERT_EQ(response.message.toolCalls.size(), 1u);
       EXPECT_EQ(response.message.toolCalls[0]["id"], "call_1");
       EXPECT_EQ(response.message.toolCalls[0]["arguments"],
-                (Json{{"width", 640}}));
+                (Json::object({{"width", 640}})));
     }
     PhAiRequest next;
     next.messages.push_back(phAiMessageFromJson(
-        Json::parse(phAiMessageToJson(response.message).dump())));
+        Json::fromJson(phAiMessageToJson(response.message).toJson())));
     EXPECT_EQ(PhOpenAIProtocol::buildRequest(next, "test-model")["input"],
               output);
   }
@@ -168,9 +174,10 @@ TEST(PhOpenAIProtocol, ReplaysAllOutputInOrderAfterSerialization) {
 
 TEST(PhOpenAIProtocol, BuildsProviderNeutralAssistantToolCalls) {
   PhAiMessage assistant{PhAiRole::Assistant, "Rendering"};
-  assistant.toolCalls = Json::array({{{"id", "call_1"},
-                                      {"name", "render"},
-                                      {"arguments", {{"width", 640}}}}});
+  assistant.toolCalls = Json::array(
+      {Json::object({{"id", "call_1"},
+                     {"name", "render"},
+                     {"arguments", Json::object({{"width", 640}})}})});
   PhAiRequest request;
   request.messages.push_back(assistant);
   const auto input =
@@ -178,8 +185,8 @@ TEST(PhOpenAIProtocol, BuildsProviderNeutralAssistantToolCalls) {
   ASSERT_EQ(input.size(), 2u);
   EXPECT_EQ(input[0]["content"], "Rendering");
   EXPECT_EQ(input[1]["type"], "function_call");
-  EXPECT_EQ(Json::parse(input[1]["arguments"].get<std::string>()),
-            (Json{{"width", 640}}));
+  EXPECT_EQ(Json::fromJson(input[1]["arguments"].asString()),
+            (Json::object({{"width", 640}})));
 }
 
 TEST(PhOpenAIProtocol, RejectsIncompleteAndFailedResponsesBeforeExposingCalls) {
@@ -187,29 +194,32 @@ TEST(PhOpenAIProtocol, RejectsIncompleteAndFailedResponsesBeforeExposingCalls) {
        {"incomplete", "failed", "cancelled", "in_progress", "queued"}) {
     auto json = completed(Json::array({functionItem()}));
     json["status"] = status;
-    json["incomplete_details"] = {{"reason", "max_output_tokens"}};
+    json["incomplete_details"] =
+        Json::object({{"reason", "max_output_tokens"}});
     const auto response = PhOpenAIProtocol::readResponse(json);
     EXPECT_FALSE(response.ok);
     EXPECT_TRUE(response.message.toolCalls.empty());
     EXPECT_NE(response.errorMessage.find(status), std::string::npos);
   }
   const auto response = PhOpenAIProtocol::readResponse(
-      {{"status", "failed"}, {"error", {{"message", "server error"}}}});
+      Json::object({{"status", "failed"},
+                    {"error", Json::object({{"message", "server error"}})}}));
   EXPECT_FALSE(response.ok);
   EXPECT_NE(response.errorMessage.find("server error"), std::string::npos);
 }
 
 TEST(PhOpenAIProtocol, ReportsRefusalAndMalformedResponses) {
   auto refusal = textItem("");
-  refusal["content"] =
-      Json::array({{{"type", "refusal"}, {"refusal", "Cannot assist"}}});
+  refusal["content"] = Json::array(
+      {Json::object({{"type", "refusal"}, {"refusal", "Cannot assist"}})});
   const auto response =
       PhOpenAIProtocol::readResponse(completed(Json::array({refusal})));
   EXPECT_FALSE(response.ok);
   EXPECT_NE(response.errorMessage.find("Cannot assist"), std::string::npos);
-  for (const auto &json : {Json(), Json::array(), Json{{"status", "completed"}},
-                           completed(Json::array()), completed(Json::object()),
-                           completed(Json::array({reasoningItem()}))}) {
+  for (const auto &json :
+       {Json(), Json::array(), Json::object({{"status", "completed"}}),
+        completed(Json::array()), completed(Json::object()),
+        completed(Json::array({reasoningItem()}))}) {
     const auto invalid = PhOpenAIProtocol::readResponse(json);
     EXPECT_FALSE(invalid.ok);
     EXPECT_FALSE(invalid.errorMessage.empty());
@@ -238,19 +248,18 @@ TEST(PhOpenAIProtocol, AgentLoopCarriesPdfToolImagesAndRestoredReasoning) {
                          completed(Json::array({textItem("Done")})),
                          completed(Json::array({textItem("Continued")}))};
   providers.add(provider);
-  catalog.add({"render",
-               "Render a scene",
-               {{"type", "object"}},
-               [](const Json &args) {
-                 EXPECT_EQ(args["width"], 640);
-                 return Json{
-                     {"content",
-                      Json::array({{{"type", "text"}, {"text", "Scene view"}},
-                                   {{"type", "image"},
-                                    {"mimeType", "image/png"},
-                                    {"data", "cG5n"}}})}};
-               },
-               true});
+  catalog.add(
+      {"render", "Render a scene", Json::object({{"type", "object"}}),
+       [](const Json &args) {
+         EXPECT_EQ(args["width"], 640);
+         return Json::object(
+             {{"content", Json::array({Json::object({{"type", "text"},
+                                                     {"text", "Scene view"}}),
+                                       Json::object({{"type", "image"},
+                                                     {"mimeType", "image/png"},
+                                                     {"data", "cG5n"}})})}});
+       },
+       true});
   PhApiAgent agent(catalog);
   agent.setChatModel(phChatModel(server.getDefaultProvider(), {}));
   ASSERT_TRUE(agent.acceptsDocuments());
@@ -279,7 +288,7 @@ TEST(PhOpenAIProtocol, AgentLoopCarriesPdfToolImagesAndRestoredReasoning) {
 
   PhApiAgent resumed(catalog);
   resumed.setChatModel(phChatModel(server.getDefaultProvider(), {}));
-  resumed.restoreState(Json::parse(agent.saveState().dump()));
+  resumed.restoreState(Json::fromJson(agent.saveState().toJson()));
   resumed.runTurn("Continue", checkEvent);
   ASSERT_EQ(provider->requests.size(), 3u);
   const auto &restored = provider->requests[2]["input"];
@@ -310,11 +319,12 @@ TEST(PhOpenAIProtocol, SendsSpeechAsAFormWithTheRecordingInIt) {
 
   EXPECT_FALSE(PhOpenAIProtocol::buildTranscription({}, 16000, request, "XYZ"));
 
-  const PhAiResponse heard =
-      PhOpenAIProtocol::readTranscription({{"text", "konnichiwa"}});
+  const PhAiResponse heard = PhOpenAIProtocol::readTranscription(
+      Json::object({{"text", "konnichiwa"}}));
   ASSERT_TRUE(heard.ok);
   EXPECT_EQ(heard.message.content, "konnichiwa");
-  EXPECT_FALSE(PhOpenAIProtocol::readTranscription({{"error", "x"}}).ok);
+  EXPECT_FALSE(
+      PhOpenAIProtocol::readTranscription(Json::object({{"error", "x"}})).ok);
 }
 
 // Text to speech: raw PCM, the default model and its best voice, and
@@ -327,19 +337,19 @@ TEST(PhOpenAIProtocolTest, AsksForSpeechAsRawPcm) {
   EXPECT_EQ(body["voice"], "marin");
   EXPECT_EQ(body["input"], "Hello there.");
   EXPECT_EQ(body["response_format"], "pcm");
-  EXPECT_FALSE(body.contains("speed")); // the voice's own
-  EXPECT_FALSE(body.contains("instructions"));
+  EXPECT_FALSE(body.has("speed")); // the voice's own
+  EXPECT_FALSE(body.has("instructions"));
 
   request.instructions = "cheerfully";
   request.speed = 9.0f;
   body = PhOpenAIProtocol::buildSpeech(request);
   EXPECT_EQ(body["instructions"], "cheerfully");
-  EXPECT_FLOAT_EQ(body["speed"].get<float>(), 4.0f); // as far as it goes
+  EXPECT_FLOAT_EQ(body["speed"].as<float>(), 4.0f); // as far as it goes
 
   request.model = "tts-1";
   body = PhOpenAIProtocol::buildSpeech(request);
-  EXPECT_FALSE(body.contains("instructions")); // tts-1 does not take them
-  EXPECT_EQ(body["voice"], "alloy");           // nor has marin
+  EXPECT_FALSE(body.has("instructions")); // tts-1 does not take them
+  EXPECT_EQ(body["voice"], "alloy");      // nor has marin
 }
 
 TEST(PhOpenAIProtocolTest, EachSpeechModelHasItsVoices) {
@@ -363,7 +373,7 @@ TEST(PhOpenAISpeech, StreamsWhatTheServerSays) {
   Json asked;
   server.post("/v1/audio/speech", [&](const PhHttpServer::Request &request,
                                       PhHttpServer::Reply &reply) {
-    asked = Json::parse(request.body, nullptr, false);
+    asked = Json::fromJson(request.body);
     if (asked.value("voice", std::string()) == "nobody") {
       reply.set(400, R"({"error": {"message": "Invalid voice"}})",
                 "application/json");

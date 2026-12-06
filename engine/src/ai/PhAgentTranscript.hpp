@@ -2,11 +2,10 @@
 
 #include "ai/PhAgentBackend.hpp"
 #include "reflection/PhApi.hpp"
+#include "serialization/PhArchive.hpp"
 
 #include <string>
 #include <vector>
-
-#include <nlohmann/json.hpp>
 
 // One row of a conversation as a person reads it. A tool call and its result
 // are one entry: the result finishes the call it answers.
@@ -17,14 +16,14 @@ struct PhAgentEntry {
   Kind kind = Kind::Notice;
   std::string text;
   // User: what the editor attached ([{ id, name, type, scene }]).
-  nlohmann::json context;
+  PhArchive context;
   // User: the files and assets put in with the message (never their bytes).
-  nlohmann::json attachments;
+  PhArchive attachments;
   // Tool
   std::string toolId;
   std::string toolName;
-  nlohmann::json toolArgs;
-  nlohmann::json toolResult;
+  PhArchive toolArgs;
+  PhArchive toolResult;
   ToolStatus toolStatus = ToolStatus::Running;
 };
 
@@ -37,8 +36,8 @@ public:
   const std::vector<PhAgentEntry> &entries() const { return _entries; }
   bool empty() const { return _entries.empty(); }
 
-  size_t addUser(const std::string &text, const nlohmann::json &context,
-                 const nlohmann::json &attachments = {});
+  size_t addUser(const std::string &text, const PhArchive &context,
+                 const PhArchive &attachments = {});
   size_t addNotice(const std::string &text);
 
   // Returns the index of the entry the event created or changed, or -1 when
@@ -53,8 +52,8 @@ public:
   int contextTokens() const { return _contextTokens; }
   int outputTokens() const { return _outputTokens; }
 
-  nlohmann::json toJson() const;
-  static PhAgentTranscript fromJson(const nlohmann::json &json);
+  PhArchive toJson() const;
+  static PhAgentTranscript fromJson(const PhArchive &json);
 
 private:
   std::vector<PhAgentEntry> _entries;

@@ -52,8 +52,8 @@ public:
   void cancel() override;
   void reset() override;
 
-  nlohmann::json saveState() const override;
-  void restoreState(const nlohmann::json &state) override;
+  PhArchive saveState() const override;
+  void restoreState(const PhArchive &state) override;
 
   const std::vector<PhAiMessage> &history() const;
 };

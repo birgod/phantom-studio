@@ -10,20 +10,20 @@
 #include <utility>
 
 namespace {
-using Json = nlohmann::json;
+using Json = PhArchive;
 
 Json content(const PhAiMessage &message) {
   Json parts = Json::array();
   if (!message.content.empty())
-    parts.push_back({{"type", "text"}, {"text", message.content}});
+    parts.push(Json::object({{"type", "text"}, {"text", message.content}}));
   for (const auto &image : message.images)
-    parts.push_back({{"type", "image"},
-                     {"mime_type", image.mimeType},
-                     {"data", image.base64}});
+    parts.push(Json::object({{"type", "image"},
+                             {"mime_type", image.mimeType},
+                             {"data", image.base64}}));
   for (const auto &document : message.documents)
-    parts.push_back({{"type", "document"},
-                     {"mime_type", document.mimeType},
-                     {"data", document.base64}});
+    parts.push(Json::object({{"type", "document"},
+                             {"mime_type", document.mimeType},
+                             {"data", document.base64}}));
   return parts;
 }
 } // namespace
@@ -39,38 +39,37 @@ Json PhGeminiProtocol::buildRequest(const PhAiRequest &request,
         instructions += '\n';
       instructions += message.content;
     } else if (message.role == PhAiRole::Tool) {
-      input.push_back({{"type", "function_result"},
-                       {"name", calls.at(message.toolCallId)},
-                       {"call_id", message.toolCallId},
-                       {"result", content(message)}});
+      input.push(Json::object({{"type", "function_result"},
+                               {"name", calls.at(message.toolCallId)},
+                               {"call_id", message.toolCallId},
+                               {"result", content(message)}}));
     } else if (message.role == PhAiRole::Assistant) {
-      if (message.toolCalls.is_array())
-        for (const auto &call : message.toolCalls)
-          calls[call.at("id").get<std::string>()] =
-              call.at("name").get<std::string>();
+      for (const auto &call : message.toolCalls.elements())
+        calls[call["id"].asString()] = call["name"].asString();
       // Thought signatures and every generated step must return unchanged.
-      if (message.providerContent.is_array() &&
+      if (message.providerContent.isArray() &&
           !message.providerContent.empty()) {
-        for (const auto &step : message.providerContent)
-          input.push_back(step);
+        for (const auto &step : message.providerContent.elements())
+          input.push(step);
       } else {
         if (!message.content.empty())
-          input.push_back(
-              {{"type", "model_output"}, {"content", content(message)}});
-        if (message.toolCalls.is_array())
-          for (const auto &call : message.toolCalls)
-            input.push_back({{"type", "function_call"},
-                             {"id", call.at("id")},
-                             {"name", call.at("name")},
-                             {"arguments", call.at("arguments")}});
+          input.push(Json::object(
+              {{"type", "model_output"}, {"content", content(message)}}));
+        for (const auto &call : message.toolCalls.elements())
+          input.push(Json::object({{"type", "function_call"},
+                                   {"id", call["id"]},
+                                   {"name", call["name"]},
+                                   {"arguments", call["arguments"]}}));
       }
     } else {
-      input.push_back({{"type", "user_input"}, {"content", content(message)}});
+      input.push(Json::object(
+          {{"type", "user_input"}, {"content", content(message)}}));
     }
   }
-  Json body = {{"model", request.model.empty() ? defaultModel : request.model},
-               {"store", false},
-               {"input", std::move(input)}};
+  Json body = Json::object(
+      {{"model", request.model.empty() ? defaultModel : request.model},
+       {"store", false},
+       {"input", std::move(input)}});
   if (!instructions.empty())
     body["system_instruction"] = instructions;
   Json generation = Json::object();
@@ -83,74 +82,72 @@ Json PhGeminiProtocol::buildRequest(const PhAiRequest &request,
   if (!request.tools.empty()) {
     body["tools"] = Json::array();
     for (const auto &tool : request.tools)
-      body["tools"].push_back({{"type", "function"},
-                               {"name", tool.name},
-                               {"description", tool.description},
-                               {"parameters", tool.inputSchema.is_object()
-                                                  ? tool.inputSchema
-                                                  : Json{{"type", "object"}}}});
+      body["tools"].push(Json::object(
+          {{"type", "function"},
+           {"name", tool.name},
+           {"description", tool.description},
+           {"parameters", tool.inputSchema.isObject()
+                              ? tool.inputSchema
+                              : Json::object({{"type", "object"}})}}));
   }
   return body;
 }
 
 PhAiResponse PhGeminiProtocol::readResponse(const Json &response) {
   PhAiResponse out;
-  try {
-    if (response.contains("error") && !response["error"].is_null()) {
-      out.errorMessage =
-          "Gemini: " + response["error"].value("message", "request failed");
-      return out;
-    }
-    const auto status = response.value("status", std::string());
-    if (status != "completed" && status != "requires_action") {
-      out.errorMessage =
-          "Gemini response " + (status.empty() ? "missing status" : status);
-      return out;
-    }
-    const auto &steps = response.at("steps");
-    if (!steps.is_array()) {
-      out.errorMessage = "invalid Gemini response steps";
-      return out;
-    }
-    PhAiMessage message;
-    message.role = PhAiRole::Assistant;
-    message.providerContent = steps;
-    Json calls = Json::array();
-    for (const auto &step : steps) {
-      const auto type = step.value("type", std::string());
-      if (type == "model_output") {
-        for (const auto &part : step.at("content"))
-          if (part.value("type", std::string()) == "text")
-            message.content += part.at("text").get<std::string>();
-      } else if (type == "function_call") {
-        const auto id = step.at("id").get<std::string>();
-        const auto name = step.at("name").get<std::string>();
-        const auto &args = step.at("arguments");
-        if (id.empty() || name.empty() || !args.is_object()) {
-          out.errorMessage = "invalid Gemini function call";
-          return out;
-        }
-        calls.push_back({{"id", id}, {"name", name}, {"arguments", args}});
-      }
-    }
-    if ((message.content.empty() && calls.empty()) ||
-        (status == "requires_action" && calls.empty())) {
-      out.errorMessage =
-          "Gemini returned no text or function calls for this status";
-      return out;
-    }
-    if (response.contains("usage") && response["usage"].is_object()) {
-      out.promptTokens = response["usage"].value("total_input_tokens", 0);
-      out.completionTokens = response["usage"].value("total_output_tokens", 0) +
-                             response["usage"].value("total_thought_tokens", 0);
-    }
-    if (!calls.empty())
-      message.toolCalls = std::move(calls);
-    out.message = std::move(message);
-    out.ok = true;
-  } catch (const Json::exception &error) {
-    out.errorMessage = std::string("invalid Gemini response: ") + error.what();
+  if (!response["error"].isNull()) {
+    out.errorMessage =
+        "Gemini: " + response["error"].value("message", "request failed");
+    return out;
   }
+  const auto status = response.value("status", std::string());
+  if (status != "completed" && status != "requires_action") {
+    out.errorMessage =
+        "Gemini response " + (status.empty() ? "missing status" : status);
+    return out;
+  }
+  const Json &steps = response["steps"];
+  if (!steps.isArray()) {
+    out.errorMessage = "invalid Gemini response steps";
+    return out;
+  }
+  PhAiMessage message;
+  message.role = PhAiRole::Assistant;
+  message.providerContent = steps;
+  Json calls = Json::array();
+  for (const auto &step : steps.elements()) {
+    const auto type = step.value("type", std::string());
+    if (type == "model_output") {
+      for (const auto &part : step["content"].elements())
+        if (part.value("type", std::string()) == "text")
+          message.content += part["text"].asString();
+    } else if (type == "function_call") {
+      const std::string id = step["id"].asString();
+      const std::string name = step["name"].asString();
+      const Json &args = step["arguments"];
+      if (id.empty() || name.empty() || !args.isObject()) {
+        out.errorMessage = "invalid Gemini function call";
+        return out;
+      }
+      calls.push(
+          Json::object({{"id", id}, {"name", name}, {"arguments", args}}));
+    }
+  }
+  if ((message.content.empty() && calls.empty()) ||
+      (status == "requires_action" && calls.empty())) {
+    out.errorMessage =
+        "Gemini returned no text or function calls for this status";
+    return out;
+  }
+  if (response["usage"].isObject()) {
+    out.promptTokens = response["usage"].value("total_input_tokens", 0);
+    out.completionTokens = response["usage"].value("total_output_tokens", 0) +
+                           response["usage"].value("total_thought_tokens", 0);
+  }
+  if (!calls.empty())
+    message.toolCalls = std::move(calls);
+  out.message = std::move(message);
+  out.ok = true;
   return out;
 }
 
@@ -167,7 +164,7 @@ std::string PhGeminiProtocol::modelSlug(const std::string &line) {
   return slug;
 }
 
-std::pair<std::string, nlohmann::json> PhGeminiProtocol::buildTranscription(
+std::pair<std::string, PhArchive> PhGeminiProtocol::buildTranscription(
     std::span<const float> samples, int sampleRate,
     const Transcription &request, const std::string &defaultModel) {
   std::string instruction =
@@ -184,31 +181,29 @@ std::pair<std::string, nlohmann::json> PhGeminiProtocol::buildTranscription(
   PhEncodeAudio({samples.data(), samples.size(), 1, std::max(1, sampleRate)},
                 "wav", bytes);
   const std::string wav = phBase64Encode(bytes.data(), bytes.size());
-  nlohmann::json body = {
-      {"contents",
-       nlohmann::json::array(
-           {{{"parts", nlohmann::json::array({{{"text", instruction}},
-                                              {{"inline_data",
-                                                {{"mime_type", "audio/wav"},
-                                                 {"data", wav}}}}})}}})}};
+  PhArchive body = Json::object(
+      {{"contents",
+        PhArchive::array({Json::object(
+            {{"parts",
+              PhArchive::array(
+                  {Json::object({{"text", instruction}}),
+                   Json::object({{"inline_data",
+                                  Json::object({{"mime_type", "audio/wav"},
+                                                {"data", wav}})}})})}})})}});
   return {"/v1beta/models/" + model + ":generateContent", std::move(body)};
 }
 
-PhAiResponse
-PhGeminiProtocol::readTranscription(const nlohmann::json &response) {
+PhAiResponse PhGeminiProtocol::readTranscription(const PhArchive &response) {
   PhAiResponse out;
-  const auto candidates = response.is_object()
-                              ? response.value("candidates", nlohmann::json())
-                              : nlohmann::json();
-  if (!candidates.is_array() || candidates.empty()) {
+  const PhArchive &candidates = response["candidates"];
+  if (!candidates.isArray() || candidates.empty()) {
     out.errorMessage = "unexpected transcription response";
     return out;
   }
   std::string text;
-  const auto content = candidates[0].value("content", nlohmann::json::object());
-  for (const auto &part : content.value("parts", nlohmann::json::array()))
-    if (part.contains("text") && part["text"].is_string())
-      text += part["text"].get<std::string>();
+  for (const auto &part : candidates[0]["content"]["parts"].elements())
+    if (part["text"].isString())
+      text += part["text"].asString();
   out.ok = true;
   out.message.role = PhAiRole::Assistant;
   out.message.content = std::move(text);
@@ -235,43 +230,43 @@ std::vector<PhAiVoice> PhGeminiProtocol::speechVoices() {
 }
 
 Json PhGeminiProtocol::buildSpeech(const Speech &request) {
-  Json text = {{"type", "text"}, {"text", request.text}};
+  Json text = Json::object({{"type", "text"}, {"text", request.text}});
   // How to say it is not part of what is said: the text is read verbatim.
   if (!request.instructions.empty())
-    text["annotations"] = Json::array(
-        {{{"type", "speech_metadata"}, {"style", request.instructions}}});
-  return {
-      {"model", request.model.empty() ? speechModels().front() : request.model},
-      {"input", Json::array({{{"type", "user_input"},
-                              {"content", Json::array({text})}}})},
-      {"response_format", {{"type", "audio"}}},
-      {"generation_config",
-       {{"speech_config",
-         Json::array(
-             {{{"voice", request.voice.empty() ? speechVoices().front().id
-                                               : request.voice}}})}}}};
+    text["annotations"] = Json::array({Json::object(
+        {{"type", "speech_metadata"}, {"style", request.instructions}})});
+  return Json::object(
+      {{"model",
+        request.model.empty() ? speechModels().front() : request.model},
+       {"input",
+        Json::array({Json::object(
+            {{"type", "user_input"}, {"content", Json::array({text})}})})},
+       {"response_format", Json::object({{"type", "audio"}})},
+       {"generation_config",
+        Json::object(
+            {{"speech_config",
+              Json::array({Json::object(
+                  {{"voice", request.voice.empty() ? speechVoices().front().id
+                                                   : request.voice}})})}})}});
 }
 
 bool PhGeminiProtocol::readSpeech(const Json &response,
                                   std::vector<float> &samples, int &sampleRate,
                                   std::string &error) {
   const Json *audio = nullptr;
-  if (response.is_object() && response.contains("steps") &&
-      response["steps"].is_array())
-    for (const auto &step : response["steps"]) {
-      if (step.value("type", std::string()) != "model_output" ||
-          !step.contains("content") || !step["content"].is_array())
-        continue;
-      for (const auto &content : step["content"])
-        if (content.value("type", std::string()) == "audio" &&
-            content.contains("data") && content["data"].is_string())
-          audio = &content;
-    }
+  for (const auto &step : response["steps"].elements()) {
+    if (step.value("type", std::string()) != "model_output")
+      continue;
+    for (const auto &content : step["content"].elements())
+      if (content.value("type", std::string()) == "audio" &&
+          content["data"].isString())
+        audio = &content;
+  }
   if (!audio) {
     error = "the response carries no audio";
     return false;
   }
-  const auto bytes = phBase64Decode((*audio)["data"].get<std::string>());
+  const auto bytes = phBase64Decode((*audio)["data"].asString());
   if (!bytes) {
     error = "the audio is not base64";
     return false;

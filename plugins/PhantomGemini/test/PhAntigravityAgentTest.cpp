@@ -16,7 +16,7 @@
 
 #if !defined(_WIN32)
 namespace {
-using Json = nlohmann::json;
+using Json = PhArchive;
 namespace fs = std::filesystem;
 
 class PhAntigravity : public ::testing::Test {
@@ -38,19 +38,21 @@ protected:
   void setupMcp() {
     server = std::make_unique<PhMcpServer>();
     server->setAuthToken("fixture-token");
-    const Json schema = {{"type", "object"},
-                         {"properties", {{"value", {{"type", "integer"}}}}}};
+    const Json schema = Json::object(
+        {{"type", "object"},
+         {"properties",
+          Json::object({{"value", Json::object({{"type", "integer"}})}})}});
     server->catalog().add({"read_probe", "Read fixture", schema,
                            [&](const Json &) {
                              ++reads;
-                             return Json{{"value", 0}};
+                             return Json::object({{"value", 0}});
                            },
                            true});
     server->catalog().add(
         {"write_probe", "Write fixture", schema, [&](const Json &args) {
            ++writes;
            EXPECT_EQ(args["value"], 2);
-           return Json{{"value", 2}};
+           return Json::object({{"value", 2}});
          }});
     agent.setMcpServer(server.get());
     agent.setApprovalCallback([&](const PhAgentToolUse &use) {
@@ -133,7 +135,7 @@ emit('result', result=dict(status='SUCCESS', conversation_id='session-7', respon
   EXPECT_EQ(events[2].outputTokens, 10);
   const auto state = agent.saveState();
   agent.reset();
-  EXPECT_TRUE(agent.saveState().is_null());
+  EXPECT_TRUE(agent.saveState().isNull());
   agent.restoreState(state);
   run("--literal");
   ASSERT_EQ(count(PhAgentEvent::Type::Error), 0);
@@ -164,10 +166,12 @@ TEST_F(PhAntigravity, FailureStatusCannotBecomeSuccessEvenWithZeroExit) {
   for (const auto *status :
        {"ERROR", "CANCELED", "INTERRUPTED", "INVALID", "WAITING"}) {
     script("json.loads(sys.stdin.readline())\nprint(" +
-           Json(Json{{"event", "result"},
-                     {"result", {{"status", status}, {"error", "failed turn"}}}}
-                    .dump())
-               .dump() +
+           Json(Json::object(
+                    {{"event", "result"},
+                     {"result", Json::object({{"status", status},
+                                              {"error", "failed turn"}})}})
+                    .toJson())
+               .toJson() +
            ")\n");
     run();
     ASSERT_EQ(count(PhAgentEvent::Type::Error), 1) << status;
@@ -179,8 +183,9 @@ TEST_F(PhAntigravity, FailureStatusCannotBecomeSuccessEvenWithZeroExit) {
 TEST_F(PhAntigravity, ReportsMalformedAndTruncatedStreams) {
   for (const auto &output :
        {std::string("diagnostic only"),
-        Json{{"event", "step_update"}, {"step_update", 123}}.dump()}) {
-    script("json.loads(sys.stdin.readline())\nprint(" + Json(output).dump() +
+        Json::object({{"event", "step_update"}, {"step_update", 123}})
+            .toJson()}) {
+    script("json.loads(sys.stdin.readline())\nprint(" + Json(output).toJson() +
            ")\n");
     run();
     EXPECT_EQ(count(PhAgentEvent::Type::Error), 1);
@@ -259,7 +264,7 @@ print(json.dumps(dict(event='result',result=dict(status='SUCCESS',conversation_i
 )PY");
   run();
   checkMcp();
-  const auto context = agent.saveState().at("contextId").get<std::string>();
+  const auto context = agent.saveState()["contextId"].asString();
   const auto path = fs::temp_directory_path() / ("phantom-agy-" + context);
   ASSERT_TRUE(fs::exists(path));
   agent.reset();
@@ -278,38 +283,43 @@ TEST_F(PhAntigravity, DISABLED_InstalledCliUsesAuthenticatedMcpAndResumes) {
     const int step = title ? -1 : requests++;
     Json parts = Json::array();
     if (step >= 0 && step < 3) {
-      parts.push_back(
+      parts.push(Json::object(
           {{"functionCall",
-            {{"name", "call_mcp_tool"},
-             {"args",
-              {{"ServerName", "phantom_phantom"},
-               {"ToolName", step == 0 ? "read_probe" : "write_probe"},
-               {"Arguments", {{"value", step}}},
-               {"toolSummary", "Fixture check"},
-               {"toolAction", "Checking fixture"}}}}}});
+            Json::object(
+                {{"name", "call_mcp_tool"},
+                 {"args",
+                  Json::object(
+                      {{"ServerName", "phantom_phantom"},
+                       {"ToolName", step == 0 ? "read_probe" : "write_probe"},
+                       {"Arguments", Json::object({{"value", step}})},
+                       {"toolSummary", "Fixture check"},
+                       {"toolAction", "Checking fixture"}})}})}}));
     } else {
-      parts.push_back({{"text", "Fixture complete"}});
+      parts.push(Json::object({{"text", "Fixture complete"}}));
     }
     if (step == 2)
       EXPECT_NE(request.body.find("rejected"), std::string::npos);
-    const Json response = {
-        {"candidates",
-         Json::array({{{"content", {{"role", "model"}, {"parts", parts}}},
-                       {"finishReason", "STOP"},
-                       {"index", 0}}})},
-        {"usageMetadata",
-         {{"promptTokenCount", 100},
-          {"candidatesTokenCount", 10},
-          {"totalTokenCount", 110}}}};
-    reply.set(200, "data: " + response.dump() + "\n\n", "text/event-stream");
+    const Json response = Json::object(
+        {{"candidates",
+          Json::array({Json::object(
+              {{"content", Json::object({{"role", "model"}, {"parts", parts}})},
+               {"finishReason", "STOP"},
+               {"index", 0}})})},
+         {"usageMetadata", Json::object({{"promptTokenCount", 100},
+                                         {"candidatesTokenCount", 10},
+                                         {"totalTokenCount", 110}})}});
+    reply.set(200, "data: " + response.toJson() + "\n\n", "text/event-stream");
   });
   ASSERT_TRUE(model.start(PhEndpoint(PhIpAddress::loopback(), 0)));
   const auto profile = directory / "profile";
   fs::create_directories(profile / "antigravity-cli");
-  std::ofstream(profile / "antigravity-cli/settings.json") << Json{
-      {"modelProvider", "gemini"},
-      {"permissions",
-       {{"allow", Json::array({"mcp(phantom_phantom/*)"})}}}}.dump();
+  std::ofstream(profile / "antigravity-cli/settings.json")
+      << Json::object(
+             {{"modelProvider", "gemini"},
+              {"permissions",
+               Json::object(
+                   {{"allow", Json::array({"mcp(phantom_phantom/*)"})}})}})
+             .toJson();
   script(R"PY(
 import os,pathlib
 root=pathlib.Path(__file__).parent

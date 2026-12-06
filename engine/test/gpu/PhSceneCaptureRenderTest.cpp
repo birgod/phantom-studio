@@ -180,23 +180,24 @@ TEST_F(PhSceneCaptureRender, TheSceneServerShowsASceneToATool) {
 
   PhToolCatalog catalog;
   catalog.installReflectionTools();
-  nlohmann::json request = {{"sceneId", sceneId}, {"size", 320}};
-  request["position"] = {{"x", 0.0}, {"y", 0.0}, {"z", 5.0}};
+  PhArchive request = PhArchive::object({{"sceneId", sceneId}, {"size", 320}});
+  request["position"] = PhArchive::object({{"x", 0.0}, {"y", 0.0}, {"z", 5.0}});
   const auto result =
-      catalog.call("object_call", {{"subsystem", "SceneServer"},
-                                   {"method", "capture"},
-                                   {"args", nlohmann::json::array({request})}});
+      catalog.call("object_call",
+                   PhArchive::object({{"subsystem", "SceneServer"},
+                                      {"method", "capture"},
+                                      {"args", PhArchive::array({request})}}));
   scenes->unregisterScene(path);
 
-  ASSERT_TRUE(result.contains("content")) << result.dump();
-  ASSERT_EQ(result["content"].size(), 2u) << result.dump();
+  ASSERT_TRUE(result.has("content")) << result.toJson();
+  ASSERT_EQ(result["content"].size(), 2u) << result.toJson();
   const auto info =
-      nlohmann::json::parse(result["content"][0].value("text", "{}"));
-  EXPECT_EQ(info["source"], "free") << info.dump();
-  EXPECT_EQ(info["projection"], "perspective") << info.dump();
-  EXPECT_EQ(info["position"]["z"], 5.0) << info.dump();
-  EXPECT_EQ(info["image"]["$image"]["attached"], 1) << info.dump();
-  EXPECT_EQ(info["image"]["$image"]["width"], 320) << info.dump();
+      PhArchive::fromJson(result["content"][0].value("text", "{}"));
+  EXPECT_EQ(info["source"], "free") << info.toJson();
+  EXPECT_EQ(info["projection"], "perspective") << info.toJson();
+  EXPECT_EQ(info["position"]["z"], 5.0) << info.toJson();
+  EXPECT_EQ(info["image"]["$image"]["attached"], 1) << info.toJson();
+  EXPECT_EQ(info["image"]["$image"]["width"], 320) << info.toJson();
   const auto &image = result["content"][1];
   EXPECT_EQ(image["type"], "image");
   EXPECT_EQ(image["mimeType"], "image/png");
@@ -252,7 +253,8 @@ TEST_F(PhSceneCaptureRender, TwoDShowsARegionOrOneCanvas) {
 // A free 2D scene (a camera's picture with a detector on it, say) is seen the
 // same three ways: a world region, one of its cameras, or the editor's view --
 // which is read, never moved.
-TEST_F(PhSceneCaptureRender, AFreeTwoDSceneShowsARegionACameraOrTheEditorsView) {
+TEST_F(PhSceneCaptureRender,
+       AFreeTwoDSceneShowsARegionACameraOrTheEditorsView) {
   PhScene2d scene;
   // A red unit square at x 0.5..1.5, y -0.5..0.5: right of the origin.
   PhImage square(50, 50, PhPixelFormat::RGBA8);

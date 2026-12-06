@@ -1,6 +1,7 @@
 #pragma once
 
 #include "reflection/PhVariant.hpp"
+#include "serialization/PhArchive.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -15,8 +16,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-
-#include <nlohmann/json.hpp>
 
 // What an Agent node shares with the nodes wired to its `agent` output
 // (Observation, Action, Agent Tool). The agent's turn runs off the graph
@@ -43,22 +42,23 @@ inline std::string phAgentKey(const std::string &name) {
 }
 
 // The JSON Schema of a value of that type, for the tool that sets it.
-inline nlohmann::json phAgentValueSchema(PhAgentValueType type) {
+inline PhArchive phAgentValueSchema(PhAgentValueType type) {
   switch (type) {
   case PhAgentValueType::Number:
-    return {{"type", "number"}};
+    return PhArchive::object({{"type", "number"}});
   case PhAgentValueType::Integer:
-    return {{"type", "integer"}};
+    return PhArchive::object({{"type", "integer"}});
   case PhAgentValueType::Bool:
-    return {{"type", "boolean"}};
+    return PhArchive::object({{"type", "boolean"}});
   case PhAgentValueType::Text:
-    return {{"type", "string"}};
+    return PhArchive::object({{"type", "string"}});
   case PhAgentValueType::Json:
-    return nlohmann::json::object();
+    return PhArchive::object();
   case PhAgentValueType::Pulse:
-    return {{"type", "boolean"}, {"description", "true fires it"}};
+    return PhArchive::object(
+        {{"type", "boolean"}, {"description", "true fires it"}});
   }
-  return nlohmann::json::object();
+  return PhArchive::object();
 }
 
 // When an observation is put in front of the agent.
@@ -85,9 +85,9 @@ struct PhAgentActionState {
   std::string key;
   std::string description;
   PhAgentValueType type = PhAgentValueType::Number;
-  std::optional<nlohmann::json> pending;
+  std::optional<PhArchive> pending;
   bool resetPending = false; // back to the default (the agent failed)
-  nlohmann::json current;    // what is on the port, as JSON
+  PhArchive current;         // what is on the port, as JSON
 };
 
 // A tool made of graph: an Agent Tool node fires `called`, the graph runs, a
@@ -96,7 +96,7 @@ struct PhAgentActionState {
 struct PhAgentToolState {
   struct Call {
     uint64_t id = 0;
-    nlohmann::json arguments;
+    PhArchive arguments;
   };
 
   std::mutex mutex;
@@ -109,13 +109,13 @@ struct PhAgentToolState {
   std::vector<uint64_t> inFlight; // fired, not yet answered
   // What has come back, by call id. An empty optional is a call that was
   // given up on (the graph stopped).
-  std::vector<std::pair<uint64_t, std::optional<nlohmann::json>>> answers;
+  std::vector<std::pair<uint64_t, std::optional<PhArchive>>> answers;
   uint64_t nextId = 1;
   bool stopped = false;
 
   // On the agent's thread: fire the tool and wait for its answer. Throws when
   // none comes in time, or the graph stops.
-  nlohmann::json call(const nlohmann::json &arguments) {
+  PhArchive call(const PhArchive &arguments) {
     std::unique_lock lock(mutex);
     if (stopped)
       throw std::runtime_error("the graph is not running");
@@ -128,7 +128,7 @@ struct PhAgentToolState {
     for (;;) {
       for (auto it = answers.begin(); it != answers.end(); ++it)
         if (it->first == id) {
-          std::optional<nlohmann::json> result = std::move(it->second);
+          std::optional<PhArchive> result = std::move(it->second);
           answers.erase(it);
           if (!result)
             throw std::runtime_error("the graph stopped");
@@ -152,7 +152,7 @@ struct PhAgentToolState {
     return call;
   }
   // False when nobody is waiting for that call any more.
-  bool answer(uint64_t id, std::optional<nlohmann::json> result) {
+  bool answer(uint64_t id, std::optional<PhArchive> result) {
     {
       std::lock_guard lock(mutex);
       if (std::erase(inFlight, id) == 0)

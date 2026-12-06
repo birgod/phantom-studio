@@ -16,9 +16,8 @@
 #include <thread>
 
 #include <gtest/gtest.h>
-#include <nlohmann/json.hpp>
 
-using Json = nlohmann::json;
+using Json = PhArchive;
 
 namespace {
 
@@ -48,6 +47,28 @@ std::string loopbackUrl(uint16_t port) {
   return "http://127.0.0.1:" + std::to_string(port);
 }
 
+// A JSON-RPC request; with no id, a notification.
+Json request(const char *method, Json params = Json(), Json id = 1) {
+  Json message = Json::object({{"jsonrpc", "2.0"}});
+  if (!id.isNull())
+    message["id"] = std::move(id);
+  message["method"] = method;
+  if (!params.isNull())
+    message["params"] = std::move(params);
+  return message;
+}
+
+Json toolCall(const std::string &name, Json arguments) {
+  return Json::object({{"name", name}, {"arguments", std::move(arguments)}});
+}
+
+Json textResult(const char *text, bool isError) {
+  return Json::object(
+      {{"content",
+        Json::array({Json::object({{"type", "text"}, {"text", text}})})},
+       {"isError", isError}});
+}
+
 struct McpHttpFixture : ::testing::Test {
   PhMcpServer server;
   std::shared_ptr<HttpWidget> widget;
@@ -64,44 +85,36 @@ struct McpHttpFixture : ::testing::Test {
 
   Json rpc(const Json &message) {
     PhHttpClient client(loopbackUrl(server.httpPort()));
-    auto res = client.post("/mcp", message.dump(), "application/json");
+    auto res = client.post("/mcp", message.toJson(), "application/json");
     EXPECT_EQ(res.status, 200) << res.body;
-    return Json::parse(res.body);
+    return Json::fromJson(res.body);
   }
 };
 
 } // namespace
 
 TEST_F(McpHttpFixture, InitializeOverHttp) {
-  Json res = rpc({{"jsonrpc", "2.0"},
-                  {"id", 1},
-                  {"method", "initialize"},
-                  {"params", {{"protocolVersion", "2025-06-18"}}}});
-  ASSERT_TRUE(res.contains("result")) << res.dump();
+  const Json res = rpc(
+      request("initialize", Json::object({{"protocolVersion", "2025-06-18"}})));
+  ASSERT_TRUE(res.has("result")) << res.toJson();
   EXPECT_EQ(res["result"]["serverInfo"]["name"], "PhantomStudio");
 }
 
 TEST_F(McpHttpFixture, ToolsListOverHttp) {
-  Json res = rpc({{"jsonrpc", "2.0"},
-                  {"id", 2},
-                  {"method", "tools/list"},
-                  {"params", {}}});
-  ASSERT_TRUE(res.contains("result")) << res.dump();
+  const Json res = rpc(request("tools/list", Json::object(), 2));
+  ASSERT_TRUE(res.has("result")) << res.toJson();
   EXPECT_FALSE(res["result"]["tools"].empty());
 }
 
 TEST_F(McpHttpFixture, ToolsCallMutatesLiveObject) {
-  Json res = rpc({{"jsonrpc", "2.0"},
-                  {"id", 3},
-                  {"method", "tools/call"},
-                  {"params",
-                   {{"name", "object_set"},
-                    {"arguments",
-                     {{"object", widget->getId()},
-                      {"property", "value"},
-                      {"value", 99}}}}}});
-  ASSERT_TRUE(res.contains("result")) << res.dump();
-  EXPECT_FALSE(res["result"]["isError"].get<bool>());
+  const Json res = rpc(
+      request("tools/call",
+              toolCall("object_set", Json::object({{"object", widget->getId()},
+                                                   {"property", "value"},
+                                                   {"value", 99}})),
+              3));
+  ASSERT_TRUE(res.has("result")) << res.toJson();
+  EXPECT_FALSE(res["result"]["isError"].asBool());
   EXPECT_EQ(widget->value, 99);
 }
 
@@ -113,17 +126,14 @@ TEST_F(McpHttpFixture, DispatcherRunsToolOnDesignatedThread) {
     task(); // synchronous
   });
   server.catalog().add({"thread_probe", "Report the thread it runs on.",
-                        Json{{"type", "object"}}, [&](const Json &) {
+                        Json::object({{"type", "object"}}), [&](const Json &) {
                           toolThread = std::this_thread::get_id();
-                          return Json{{"ok", true}};
+                          return Json::object({{"ok", true}});
                         }});
 
-  Json res = rpc(
-      {{"jsonrpc", "2.0"},
-       {"id", 4},
-       {"method", "tools/call"},
-       {"params", {{"name", "thread_probe"}, {"arguments", Json::object()}}}});
-  ASSERT_TRUE(res.contains("result")) << res.dump();
+  const Json res =
+      rpc(request("tools/call", toolCall("thread_probe", Json::object()), 4));
+  ASSERT_TRUE(res.has("result")) << res.toJson();
   EXPECT_EQ(toolThread, dispatchThread);
 }
 
@@ -147,30 +157,24 @@ TEST_F(McpHttpFixture, AuthTokenEnforced) {
 TEST_F(McpHttpFixture, ToolAllowlistFilters) {
   server.setToolAllowlist({"object_get"});
 
-  Json list = rpc({{"jsonrpc", "2.0"},
-                   {"id", 1},
-                   {"method", "tools/list"},
-                   {"params", {}}});
-  ASSERT_TRUE(list.contains("result")) << list.dump();
+  const Json list = rpc(request("tools/list", Json::object()));
+  ASSERT_TRUE(list.has("result")) << list.toJson();
   EXPECT_EQ(list["result"]["tools"].size(), 1u);
   EXPECT_EQ(list["result"]["tools"][0]["name"], "object_get");
 
   // A registered-but-disallowed tool is rejected as unknown.
-  Json call = rpc({{"jsonrpc", "2.0"},
-                   {"id", 2},
-                   {"method", "tools/call"},
-                   {"params",
-                    {{"name", "object_call"},
-                     {"arguments", {{"object", "x"}, {"method", "y"}}}}}});
-  ASSERT_TRUE(call.contains("error")) << call.dump();
-  EXPECT_EQ(call["error"]["code"].get<int>(), PhJsonRpcPeer::kMethodNotFound);
+  const Json call = rpc(request(
+      "tools/call",
+      toolCall("object_call", Json::object({{"object", "x"}, {"method", "y"}})),
+      2));
+  ASSERT_TRUE(call.has("error")) << call.toJson();
+  EXPECT_EQ(call["error"]["code"].as<int>(), PhJsonRpcPeer::kMethodNotFound);
 }
 
 TEST_F(McpHttpFixture, NotificationGetsNoResultBody) {
   PhHttpClient client(loopbackUrl(server.httpPort()));
   auto res = client.post(
-      "/mcp",
-      Json{{"jsonrpc", "2.0"}, {"method", "notifications/initialized"}}.dump(),
+      "/mcp", request("notifications/initialized", Json(), Json()).toJson(),
       "application/json");
   EXPECT_EQ(res.status, 202);
   EXPECT_TRUE(res.body.empty());
@@ -187,38 +191,36 @@ TEST_F(McpHttpFixture, AgentToolsAnswerOnlyTheAgentThatRegistered) {
   });
   Json received;
   PhMcpServer::AgentTool tool;
-  tool.spec = {{"name", "agent_probe"},
-               {"description", ""},
-               {"inputSchema", {{"type", "object"}}}};
+  tool.spec =
+      Json::object({{"name", "agent_probe"},
+                    {"description", ""},
+                    {"inputSchema", Json::object({{"type", "object"}})}});
   tool.call = [&](const Json &args) {
     received = args;
-    return Json{{"content", {{{"type", "text"}, {"text", "answered"}}}},
-                {"isError", false}};
+    return textResult("answered", false);
   };
   server.registerAgent("agent-1", {{tool}, {}});
 
   PhHttpClient client(loopbackUrl(server.httpPort()));
   auto post = [&](const Json &message, PhHttpClient::Headers headers) {
-    auto res = client.post("/mcp", message.dump(), "application/json", headers);
+    auto res =
+        client.post("/mcp", message.toJson(), "application/json", headers);
     EXPECT_EQ(res.status, 200) << res.body;
-    return Json::parse(res.body);
+    return Json::fromJson(res.body);
   };
   auto listsProbe = [](const Json &res) {
-    for (const auto &tool : res["result"]["tools"])
+    for (const auto &tool : res["result"]["tools"].elements())
       if (tool["name"] == "agent_probe")
         return true;
     return false;
   };
-  const Json list = {{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/list"}};
-  const Json call = {
-      {"jsonrpc", "2.0"},
-      {"id", 2},
-      {"method", "tools/call"},
-      {"params", {{"name", "agent_probe"}, {"arguments", {{"x", 1}}}}}};
+  const Json list = request("tools/list");
+  const Json call = request(
+      "tools/call", toolCall("agent_probe", Json::object({{"x", 1}})), 2);
 
   EXPECT_FALSE(listsProbe(post(list, {})));
   EXPECT_TRUE(listsProbe(post(list, {{"x-phantom-agent", "agent-1"}})));
-  EXPECT_TRUE(post(call, {}).contains("error"));
+  EXPECT_TRUE(post(call, {}).has("error"));
 
   const Json answer = post(call, {{"x-phantom-agent", "agent-1"}});
   EXPECT_EQ(answer["result"]["content"][0]["text"], "answered");
@@ -226,14 +228,16 @@ TEST_F(McpHttpFixture, AgentToolsAnswerOnlyTheAgentThatRegistered) {
   EXPECT_EQ(dispatched, 0);
 
   server.unregisterAgent("agent-1");
-  EXPECT_TRUE(post(list, {{"x-phantom-agent", "agent-1"}}).contains("error"));
+  EXPECT_TRUE(post(list, {{"x-phantom-agent", "agent-1"}}).has("error"));
 }
 
 // An agent that is only given its own tools does not see the catalog, and
 // cannot call into it by name either.
 TEST_F(McpHttpFixture, AnAgentWithoutTheCatalogSeesOnlyItsOwnTools) {
   PhMcpServer::AgentTool tool;
-  tool.spec = {{"name", "own_probe"}, {"inputSchema", {{"type", "object"}}}};
+  tool.spec =
+      Json::object({{"name", "own_probe"},
+                    {"inputSchema", Json::object({{"type", "object"}})}});
   tool.call = [](const Json &) { return PhMcpServer::toolResult(Json(1)); };
   PhMcpServer::AgentHooks hooks;
   hooks.tools = {tool};
@@ -243,21 +247,17 @@ TEST_F(McpHttpFixture, AnAgentWithoutTheCatalogSeesOnlyItsOwnTools) {
   PhHttpClient client(loopbackUrl(server.httpPort()));
   const PhHttpClient::Headers agent = {{PhMcpServer::kAgentHeader, "own-only"}};
   auto post = [&](const Json &message) {
-    auto res = client.post("/mcp", message.dump(), "application/json", agent);
+    auto res = client.post("/mcp", message.toJson(), "application/json", agent);
     EXPECT_EQ(res.status, 200) << res.body;
-    return Json::parse(res.body);
+    return Json::fromJson(res.body);
   };
-  const Json list =
-      post({{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/list"}});
+  const Json list = post(request("tools/list"));
   ASSERT_EQ(list["result"]["tools"].size(), 1u);
   EXPECT_EQ(list["result"]["tools"][0]["name"], "own_probe");
-  const Json call = post({{"jsonrpc", "2.0"},
-                          {"id", 2},
-                          {"method", "tools/call"},
-                          {"params",
-                           {{"name", "object_get"},
-                            {"arguments", {{"object", widget->getId()}}}}}});
-  EXPECT_TRUE(call.contains("error")) << call.dump();
+  const Json call = post(request(
+      "tools/call",
+      toolCall("object_get", Json::object({{"object", widget->getId()}})), 2));
+  EXPECT_TRUE(call.has("error")) << call.toJson();
   server.unregisterAgent("own-only");
 }
 
@@ -268,44 +268,38 @@ TEST_F(McpHttpFixture, ToolCallGateRunsBeforeDispatcherAndExpiresWithAgent) {
     ++dispatched;
     execute();
   });
-  server.registerAgent(
-      "cli-agent",
-      {{},
-       [&](const std::string &name, const Json &args,
-           const std::function<Json()> &execute) {
-         EXPECT_EQ(name, "object_set");
-         EXPECT_EQ(args["value"], 99);
-         if (allow)
-           return execute();
-         return Json{{"content", {{{"type", "text"}, {"text", "rejected"}}}},
-                     {"isError", true}};
-       }});
+  server.registerAgent("cli-agent",
+                       {{},
+                        [&](const std::string &name, const Json &args,
+                            const std::function<Json()> &execute) {
+                          EXPECT_EQ(name, "object_set");
+                          EXPECT_EQ(args["value"], 99);
+                          if (allow)
+                            return execute();
+                          return textResult("rejected", true);
+                        }});
   PhHttpClient client(loopbackUrl(server.httpPort()));
-  const Json request = {{"jsonrpc", "2.0"},
-                        {"id", 1},
-                        {"method", "tools/call"},
-                        {"params",
-                         {{"name", "object_set"},
-                          {"arguments",
-                           {{"object", widget->getId()},
-                            {"property", "value"},
-                            {"value", 99}}}}}};
+  const Json message =
+      request("tools/call",
+              toolCall("object_set", Json::object({{"object", widget->getId()},
+                                                   {"property", "value"},
+                                                   {"value", 99}})));
   const auto call = [&] {
     const auto response =
-        client.post("/mcp", request.dump(), "application/json",
+        client.post("/mcp", message.toJson(), "application/json",
                     {{PhMcpServer::kAgentHeader, "cli-agent"}});
     EXPECT_EQ(response.status, 200);
-    return Json::parse(response.body);
+    return Json::fromJson(response.body);
   };
-  EXPECT_TRUE(call()["result"]["isError"]);
+  EXPECT_TRUE(call()["result"]["isError"].asBool());
   EXPECT_EQ(dispatched, 0);
   EXPECT_EQ(widget->value, 0);
   allow = true;
-  EXPECT_FALSE(call()["result"]["isError"]);
+  EXPECT_FALSE(call()["result"]["isError"].asBool());
   EXPECT_EQ(dispatched, 1);
   EXPECT_EQ(widget->value, 99);
   server.unregisterAgent("cli-agent");
-  EXPECT_TRUE(call().contains("error"));
+  EXPECT_TRUE(call().has("error"));
   EXPECT_EQ(dispatched, 1);
 }
 
@@ -317,12 +311,9 @@ TEST_F(McpHttpFixture, AnEndpointThatOnlyLooksRefusesEdits) {
   server.setAccess({false, false});
   const auto names = [&] {
     std::vector<std::string> out;
-    const Json reply = rpc({{"jsonrpc", "2.0"},
-                            {"id", 10},
-                            {"method", "tools/list"},
-                            {"params", {}}});
-    for (const auto &tool : reply["result"]["tools"])
-      out.push_back(tool["name"]);
+    const Json reply = rpc(request("tools/list", Json::object(), 10));
+    for (const auto &tool : reply["result"]["tools"].elements())
+      out.push_back(tool["name"].asString());
     return out;
   };
   const auto listed = names();
@@ -334,26 +325,27 @@ TEST_F(McpHttpFixture, AnEndpointThatOnlyLooksRefusesEdits) {
   EXPECT_FALSE(has("command_execute"));
 
   const auto call = [&](const std::string &tool, const Json &arguments) {
-    return rpc(
-        {{"jsonrpc", "2.0"},
-         {"id", 11},
-         {"method", "tools/call"},
-         {"params", {{"name", tool}, {"arguments", arguments}}}})["result"];
+    const Json reply =
+        rpc(request("tools/call", toolCall(tool, arguments), 11));
+    return reply["result"];
   };
-  Json set =
-      call("object_set",
-           {{"object", widget->getId()}, {"property", "value"}, {"value", 99}});
-  EXPECT_TRUE(set["isError"].get<bool>()) << set.dump();
-  EXPECT_NE(set.dump().find("not allowed"), std::string::npos) << set.dump();
+  const Json set = call("object_set", Json::object({{"object", widget->getId()},
+                                                    {"property", "value"},
+                                                    {"value", 99}}));
+  EXPECT_TRUE(set["isError"].asBool()) << set.toJson();
+  EXPECT_NE(set.toJson().find("not allowed"), std::string::npos)
+      << set.toJson();
   EXPECT_EQ(widget->value, 5);
-  Json get =
-      call("object_get", {{"object", widget->getId()}, {"property", "value"}});
-  EXPECT_FALSE(get["isError"].get<bool>()) << get.dump();
+  const Json get =
+      call("object_get",
+           Json::object({{"object", widget->getId()}, {"property", "value"}}));
+  EXPECT_FALSE(get["isError"].asBool()) << get.toJson();
 
-  const Json method = {{"object", widget->getId()}, {"method", "poke"}};
-  EXPECT_NE(call("object_call", method).dump().find("not allowed"),
+  const Json method =
+      Json::object({{"object", widget->getId()}, {"method", "poke"}});
+  EXPECT_NE(call("object_call", method).toJson().find("not allowed"),
             std::string::npos);
   server.setAccess({true, false});
-  EXPECT_EQ(call("object_call", method).dump().find("not allowed"),
+  EXPECT_EQ(call("object_call", method).toJson().find("not allowed"),
             std::string::npos);
 }

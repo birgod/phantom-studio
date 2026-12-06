@@ -1,10 +1,9 @@
 #include "PhClaudeCodeSignIn.hpp"
 
 #include <os/PhProcess.hpp>
+#include <serialization/PhArchive.hpp>
 
 #include <regex>
-
-#include <nlohmann/json.hpp>
 
 PhClaudeCodeSignIn::PhClaudeCodeSignIn(std::string program)
     : _program(std::move(program)) {}
@@ -19,8 +18,8 @@ PhAiSignIn::Status PhClaudeCodeSignIn::status() {
   bool answered = false;
   std::string line;
   while (proc.readLine(line)) {
-    const auto j = nlohmann::json::parse(line, nullptr, false);
-    if (!j.is_object())
+    const PhArchive j = PhArchive::fromJson(line);
+    if (!j.isObject())
       continue;
     answered = true;
     status.signedIn = j.value("loggedIn", false);

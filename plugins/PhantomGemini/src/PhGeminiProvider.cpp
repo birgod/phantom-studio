@@ -13,12 +13,10 @@
 #include <exception>
 #include <vector>
 
-#include <nlohmann/json.hpp>
-
 namespace {
 constexpr const char *kEmbeddingModel = "gemini-embedding-2";
 
-using Json = nlohmann::json;
+using Json = PhArchive;
 
 std::vector<std::string> readAntigravityModels() {
   PhProcess proc;
@@ -78,7 +76,7 @@ PhAiResponse PhGeminiProvider::complete(const PhAiRequest &request) {
   client.setConnectionTimeout(10);
   client.setReadTimeout(600);
   const PhHttpClient::Response resp =
-      client.post("/v1beta/interactions", body.dump(), "application/json",
+      client.post("/v1beta/interactions", body.toJson(), "application/json",
                   {{"x-goog-api-key", key}});
 
   if (!resp.ok()) {
@@ -87,7 +85,7 @@ PhAiResponse PhGeminiProvider::complete(const PhAiRequest &request) {
     return out;
   }
 
-  return PhGeminiProtocol::readResponse(Json::parse(resp.body, nullptr, false));
+  return PhGeminiProtocol::readResponse(Json::fromJson(resp.body));
 }
 
 std::vector<float> PhGeminiProvider::embed(const std::string &text) {
@@ -96,32 +94,29 @@ std::vector<float> PhGeminiProvider::embed(const std::string &text) {
     return {};
 
   Json body;
-  body["content"] = {{"parts", Json::array({{{"text", text}}})}};
+  body["content"] =
+      Json::object({{"parts", Json::array({Json::object({{"text", text}})})}});
 
   PhHttpClient client("https://generativelanguage.googleapis.com");
   client.setConnectionTimeout(10);
   client.setReadTimeout(120);
   const PhHttpClient::Response resp = client.post(
       std::string("/v1beta/models/") + kEmbeddingModel + ":embedContent",
-      body.dump(), "application/json", {{"x-goog-api-key", key}});
+      body.toJson(), "application/json", {{"x-goog-api-key", key}});
   if (!resp.ok())
     return {};
 
-  const Json j = Json::parse(resp.body, nullptr, false);
-  if (!j.is_object() || !j.contains("embedding") || !j["embedding"].is_object())
-    return {};
-
-  const Json &values =
-      j.value("embedding", Json::object()).value("values", Json::array());
-  if (!values.is_array())
+  const Json j = Json::fromJson(resp.body);
+  const Json &values = j["embedding"]["values"];
+  if (!values.isArray())
     return {};
 
   std::vector<float> out;
   out.reserve(values.size());
-  for (const auto &v : values) {
-    if (!v.is_number())
+  for (const auto &v : values.elements()) {
+    if (!v.isNumber())
       return {};
-    out.push_back(v.get<float>());
+    out.push_back(v.as<float>());
   }
   return out;
 }

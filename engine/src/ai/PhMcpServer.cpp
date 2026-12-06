@@ -102,11 +102,11 @@ struct PhMcpServer::Impl {
     p.setMethod("initialize", [](const Json &params) -> Json {
       const std::string version =
           params.value("protocolVersion", kDefaultProtocolVersion);
-      return Json{
-          {"protocolVersion", version},
-          {"capabilities", {{"tools", Json::object()}}},
-          {"serverInfo",
-           {{"name", "PhantomStudio"}, {"version", PhVersion::version()}}}};
+      return Json::object(
+          {{"protocolVersion", version},
+           {"capabilities", Json::object({{"tools", Json::object()}})},
+           {"serverInfo", Json::object({{"name", "PhantomStudio"},
+                                        {"version", PhVersion::version()}})}});
     });
 
     // Client handshake completion; nothing to do.
@@ -119,19 +119,23 @@ struct PhMcpServer::Impl {
       Json tools = Json::array();
       if (agent)
         for (const auto &tool : agent->tools)
-          tools.push_back(tool.spec);
-      if (!agent || agent->catalog)
-        for (auto &tool : catalog.listJson())
+          tools.push(tool.spec);
+      if (!agent || agent->catalog) {
+        // Kept by name: a range-for over listJson().elements() would read a
+        // temporary already gone.
+        Json listed = catalog.listJson();
+        for (auto &tool : listed.elements())
           if (const std::string name = tool.value("name", std::string());
               toolAllowed(name) && (agent || accessLists(name)))
-            tools.push_back(tool);
-      return Json{{"tools", tools}};
+            tools.push(std::move(tool));
+      }
+      return Json::object({{"tools", std::move(tools)}});
     });
 
     p.setMethod("tools/call", [this](const Json &params) -> Json {
       const std::string name = params.value("name", std::string());
       const Json args =
-          params.contains("arguments") ? params["arguments"] : Json::object();
+          params.has("arguments") ? params["arguments"] : Json::object();
       const auto agent = agentForRequest();
       std::function<Json()> execute;
       if (agent)
@@ -328,17 +332,20 @@ void PhMcpServer::registerAgent(const std::string &agent, AgentHooks hooks) {
 
 PhJsonRpcPeer::Json PhMcpServer::toolResult(const PhJsonRpcPeer::Json &result) {
   using Json = PhJsonRpcPeer::Json;
-  if (result.is_object() && result.contains("content") &&
-      result["content"].is_array())
-    return Json{{"content", result["content"]}, {"isError", false}};
-  return Json{{"content", {{{"type", "text"}, {"text", result.dump()}}}},
-              {"isError", false}};
+  if (result.isObject() && result["content"].isArray())
+    return Json::object({{"content", result["content"]}, {"isError", false}});
+  return Json::object(
+      {{"content", Json::array({Json::object(
+                       {{"type", "text"}, {"text", result.toJson()}})})},
+       {"isError", false}});
 }
 
 PhJsonRpcPeer::Json PhMcpServer::toolError(const std::string &message) {
   using Json = PhJsonRpcPeer::Json;
-  return Json{{"content", {{{"type", "text"}, {"text", message}}}},
-              {"isError", true}};
+  return Json::object(
+      {{"content",
+        Json::array({Json::object({{"type", "text"}, {"text", message}})})},
+       {"isError", true}});
 }
 
 void PhMcpServer::unregisterAgent(const std::string &agent) {

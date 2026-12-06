@@ -1,10 +1,9 @@
 #pragma once
 
 #include "reflection/PhApi.hpp"
+#include "serialization/PhArchive.hpp"
 
 #include <functional>
-
-#include <nlohmann/json.hpp>
 
 class PhImage;
 class PhJsonRpcPeer;
@@ -45,7 +44,7 @@ class PhVariant;
 // shape and statistics, { "$tensor": { shape, dtype, min, max, mean, first } }.
 class PH_API PhReflectionRpc {
 public:
-  using Json = nlohmann::json;
+  using Json = PhArchive;
 
   static void install(PhJsonRpcPeer &peer);
 

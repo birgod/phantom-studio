@@ -9,7 +9,7 @@
 #include <utility>
 
 namespace {
-using Json = nlohmann::json;
+using Json = PhArchive;
 
 const char *portTypeFor(PhAgentValueType type) {
   switch (type) {
@@ -29,18 +29,19 @@ const char *portTypeFor(PhAgentValueType type) {
 
 // The default as written in the panel: JSON when it reads as JSON, else text.
 Json parseDefault(const std::string &text) {
-  const Json parsed = Json::parse(text, nullptr, false);
-  return parsed.is_discarded() ? Json(text) : parsed;
+  bool ok = false;
+  Json parsed = Json::fromJson(text, &ok);
+  return ok ? parsed : Json(text);
 }
 
 double numberOf(const Json &value) {
-  if (value.is_number())
-    return value.get<double>();
-  if (value.is_boolean())
-    return value.get<bool>() ? 1.0 : 0.0;
-  if (value.is_string()) {
+  if (value.isNumber())
+    return value.asDouble();
+  if (value.isBool())
+    return value.asBool() ? 1.0 : 0.0;
+  if (value.isString()) {
     try {
-      return std::stod(value.get<std::string>());
+      return std::stod(value.asString());
     } catch (...) {
     }
   }
@@ -56,16 +57,15 @@ PhVariant variantOf(PhAgentValueType type, const Json &value) {
   case PhAgentValueType::Integer:
     return PhVariant(static_cast<int64_t>(std::llround(numberOf(value))));
   case PhAgentValueType::Bool:
-    if (value.is_string()) {
-      const auto text = value.get<std::string>();
+    if (value.isString()) {
+      const auto text = value.asString();
       return PhVariant(text == "true" || text == "1");
     }
     return PhVariant(numberOf(value) != 0.0);
   case PhAgentValueType::Text:
-    return PhVariant(value.is_string() ? value.get<std::string>()
-                                       : value.dump());
+    return PhVariant(value.isString() ? value.asString() : value.toJson());
   case PhAgentValueType::Json:
-    return PhVariant(value.dump());
+    return PhVariant(value.toJson());
   case PhAgentValueType::Pulse:
     return PhVariant();
   }

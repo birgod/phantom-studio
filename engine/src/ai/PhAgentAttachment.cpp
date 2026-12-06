@@ -194,9 +194,9 @@ PhAgentAttachment PhAgentAttachment::fromAsset(const std::string &assetId,
   return attachment;
 }
 
-nlohmann::json PhAgentAttachment::describe() const {
-  nlohmann::json json = {{"kind", phAgentAttachmentKindName(kind)},
-                         {"name", name}};
+PhArchive PhAgentAttachment::describe() const {
+  PhArchive json = PhArchive::object(
+      {{"kind", phAgentAttachmentKindName(kind)}, {"name", name}});
   if (bytes > 0)
     json["bytes"] = bytes;
   if (!assetId.empty())

@@ -33,14 +33,16 @@ struct PhApiAgent::Impl {
       specs.push_back({tool.name, tool.description, tool.inputSchema});
     if (!tools.catalog)
       return specs;
-    for (const auto &tool : catalog.listJson()) {
+    const PhArchive listed = catalog.listJson();
+    for (const auto &tool : listed.elements()) {
       const std::string name = tool.value("name", std::string());
       if (ownTool(name))
         continue;
       PhAiToolSpec spec;
       spec.name = name;
       spec.description = tool.value("description", std::string());
-      spec.inputSchema = tool.value("inputSchema", nlohmann::json::object());
+      spec.inputSchema = tool["inputSchema"].isObject() ? tool["inputSchema"]
+                                                        : PhArchive::object();
       specs.push_back(std::move(spec));
     }
     return specs;
@@ -53,15 +55,14 @@ struct PhApiAgent::Impl {
     return nullptr;
   }
 
-  bool isReadOnly(const std::string &name, const nlohmann::json &args) const {
+  bool isReadOnly(const std::string &name, const PhArchive &args) const {
     if (const auto *tool = ownTool(name))
       return tool->readOnly || (tool->readOnlyWhen && tool->readOnlyWhen(args));
     return catalog.isReadOnly(name, args);
   }
 
   // Throws for a tool this conversation does not have.
-  nlohmann::json call(const std::string &name,
-                      const nlohmann::json &args) const {
+  PhArchive call(const std::string &name, const PhArchive &args) const {
     if (const auto *tool = ownTool(name))
       return tool->handler(args);
     if (!tools.catalog)
@@ -101,7 +102,7 @@ struct PhApiAgent::Impl {
 
   // Every tool call needs an answer in the history, or the provider rejects
   // the next request.
-  void answerRemaining(const nlohmann::json &calls, size_t from,
+  void answerRemaining(const PhArchive &calls, size_t from,
                        const std::string &reason) {
     for (size_t i = from; i < calls.size(); ++i) {
       PhAiMessage result;
@@ -117,13 +118,12 @@ namespace {
 // A tool that answers in MCP content blocks (an image it rendered, say) hands
 // the provider its text as text and its images as images; anything else is
 // its JSON.
-void setToolResultContent(PhAiMessage &message, const nlohmann::json &result) {
-  if (!result.is_object() || !result.contains("content") ||
-      !result["content"].is_array()) {
-    message.content = result.dump();
+void setToolResultContent(PhAiMessage &message, const PhArchive &result) {
+  if (!result.isObject() || !result["content"].isArray()) {
+    message.content = result.toJson();
     return;
   }
-  for (const auto &block : result["content"]) {
+  for (const auto &block : result["content"].elements()) {
     const std::string type = block.value("type", std::string());
     if (type == "image")
       message.images.push_back({block.value("mimeType", std::string()),
@@ -174,16 +174,19 @@ void PhApiAgent::cancel() { _impl->cancelled.store(true); }
 
 void PhApiAgent::reset() { _impl->history.clear(); }
 
-nlohmann::json PhApiAgent::saveState() const {
-  nlohmann::json messages = nlohmann::json::array();
+PhArchive PhApiAgent::saveState() const {
+  PhArchive messages = PhArchive::array();
   for (const auto &message : _impl->history)
-    messages.push_back(phAiMessageToJson(message));
-  return {{"history", std::move(messages)}};
+    messages.push(phAiMessageToJson(message));
+  return PhArchive::object({{"history", std::move(messages)}});
 }
 
-void PhApiAgent::restoreState(const nlohmann::json &state) {
+void PhApiAgent::restoreState(const PhArchive &state) {
   _impl->history.clear();
-  for (const auto &message : state.value("history", nlohmann::json::array()))
+  const PhArchive &messages = state["history"];
+  if (!messages.isArray())
+    return;
+  for (const auto &message : messages.elements())
     _impl->history.push_back(phAiMessageFromJson(message));
 }
 
@@ -230,11 +233,11 @@ void PhApiAgent::runTurn(const PhAgentTurn &turn,
       retrievalContext =
           "Relevant context from the knowledge base. Use it when "
           "it helps answer the user; ignore it otherwise.\n";
-      nlohmann::json hitsJson = nlohmann::json::array();
+      PhArchive hitsJson = PhArchive::array();
       for (const auto &h : hits) {
         retrievalContext += "- " + h.text + "\n";
-        hitsJson.push_back(
-            {{"id", h.id}, {"text", h.text}, {"score", h.score}});
+        hitsJson.push(PhArchive::object(
+            {{"id", h.id}, {"text", h.text}, {"score", h.score}}));
       }
       PhAgentEvent r;
       r.type = PhAgentEvent::Type::Retrieval;
@@ -303,8 +306,8 @@ void PhApiAgent::runTurn(const PhAgentTurn &turn,
 
     outputTokens += response.completionTokens;
     _impl->history.push_back(response.message);
-    const nlohmann::json &calls = response.message.toolCalls;
-    const bool hasCalls = calls.is_array() && !calls.empty();
+    const PhArchive &calls = response.message.toolCalls;
+    const bool hasCalls = calls.isArray() && !calls.empty();
 
     if (_impl->cancelled.load()) {
       if (hasCalls)
@@ -331,10 +334,11 @@ void PhApiAgent::runTurn(const PhAgentTurn &turn,
         _impl->answerRemaining(calls, i, "cancelled by user");
         return;
       }
-      const auto &call = calls[i];
+      const PhArchive &call = std::as_const(calls)[i];
+      const PhArchive &arguments = call["arguments"];
       const PhAgentToolUse use{
           call.value("id", std::string()), call.value("name", std::string()),
-          call.value("arguments", nlohmann::json::object())};
+          arguments.isNull() ? PhArchive::object() : arguments};
 
       PhAgentEvent callEvent;
       callEvent.type = PhAgentEvent::Type::ToolCall;
@@ -363,7 +367,7 @@ void PhApiAgent::runTurn(const PhAgentTurn &turn,
       }
 
       try {
-        const nlohmann::json result = _impl->call(use.name, use.args);
+        const PhArchive result = _impl->call(use.name, use.args);
         setToolResultContent(toolResult, result);
         resultEvent.toolResult = result;
       } catch (const std::exception &e) {

@@ -14,7 +14,6 @@
 #include <vector>
 
 #include <gtest/gtest.h>
-#include <nlohmann/json.hpp>
 
 namespace {
 
@@ -40,14 +39,14 @@ public:
     r.ok = true;
     r.message.role = PhAiRole::Assistant;
     if (calls == 1) {
-      nlohmann::json args;
+      PhArchive args;
       args["text"] = "hi";
-      nlohmann::json call;
+      PhArchive call;
       call["id"] = "t1";
       call["name"] = "mock_echo";
       call["arguments"] = args;
-      r.message.toolCalls = nlohmann::json::array();
-      r.message.toolCalls.push_back(call);
+      r.message.toolCalls = PhArchive::array();
+      r.message.toolCalls.push(call);
     } else {
       r.message.content = "done";
     }
@@ -103,7 +102,7 @@ TEST(PhApiAgent, InjectsRetrievedContext) {
   session.setKnowledgeBase(&kb, 1);
 
   bool sawRetrieval = false;
-  nlohmann::json retrievalHits;
+  PhArchive retrievalHits;
   session.runTurn("where is the cat?", [&](const PhAgentEvent &e) {
     if (e.type == PhAgentEvent::Type::Retrieval) {
       sawRetrieval = true;
@@ -112,7 +111,7 @@ TEST(PhApiAgent, InjectsRetrievedContext) {
   });
 
   EXPECT_TRUE(sawRetrieval); // retrieval event fired
-  ASSERT_TRUE(retrievalHits.is_array());
+  ASSERT_TRUE(retrievalHits.isArray());
   ASSERT_EQ(retrievalHits.size(), 1u);
   EXPECT_EQ(retrievalHits[0].value("id", std::string()), "c");
   // The retrieved document reached the provider inside the system message.
@@ -145,8 +144,8 @@ TEST(PhApiAgent, ToolUseLoop) {
   auto mock = std::make_shared<MockToolProvider>();
   providers.add(mock);
   catalog.add({"mock_echo", "Echo the text back.",
-               nlohmann::json{{"type", "object"}}, [](const nlohmann::json &a) {
-                 nlohmann::json o;
+               PhArchive::object({{"type", "object"}}), [](const PhArchive &a) {
+                 PhArchive o;
                  o["echoed"] = a.value("text", std::string());
                  return o;
                }});
@@ -156,7 +155,7 @@ TEST(PhApiAgent, ToolUseLoop) {
 
   std::vector<PhAgentEvent::Type> types;
   std::string toolCalled, finalText;
-  nlohmann::json toolResult;
+  PhArchive toolResult;
   session.runTurn("please echo hi", [&](const PhAgentEvent &e) {
     types.push_back(e.type);
     if (e.type == PhAgentEvent::Type::AssistantText)
@@ -184,9 +183,9 @@ TEST(PhApiAgent, ApprovalRejectSkipsTool) {
   providers.add(std::make_shared<MockToolProvider>());
   bool toolRan = false;
   catalog.add({"mock_echo", "Echo the text back.",
-               nlohmann::json{{"type", "object"}}, [&](const nlohmann::json &) {
+               PhArchive::object({{"type", "object"}}), [&](const PhArchive &) {
                  toolRan = true;
-                 return nlohmann::json{{"ok", true}};
+                 return PhArchive::object({{"ok", true}});
                }});
 
   PhApiAgent session(catalog);
@@ -215,10 +214,10 @@ TEST(PhApiAgent, ReadOnlyToolsBypassApproval) {
   providers.add(std::make_shared<MockToolProvider>());
   bool toolRan = false;
   PhToolCatalog::Tool tool{"mock_echo", "Echo the text back.",
-                           nlohmann::json{{"type", "object"}},
-                           [&](const nlohmann::json &) {
+                           PhArchive::object({{"type", "object"}}),
+                           [&](const PhArchive &) {
                              toolRan = true;
-                             return nlohmann::json{{"ok", true}};
+                             return PhArchive::object({{"ok", true}});
                            }};
   tool.readOnly = true;
   catalog.add(tool);
@@ -253,8 +252,8 @@ TEST(PhApiAgent, PairsToolResultsWithTheirCall) {
   PhAiServer server;
   PhToolCatalog catalog;
   providers.add(std::make_shared<MockToolProvider>());
-  catalog.add({"mock_echo", "", nlohmann::json{{"type", "object"}},
-               [](const nlohmann::json &) { return nlohmann::json{}; }});
+  catalog.add({"mock_echo", "", PhArchive::object({{"type", "object"}}),
+               [](const PhArchive &) { return PhArchive(); }});
 
   PhApiAgent agent(catalog);
   agent.setChatModel(phChatModel(server.getDefaultProvider(), {}));
@@ -278,10 +277,10 @@ TEST(PhApiAgent, CancelAnswersEveryCallAndStops) {
   auto mock = std::make_shared<MockToolProvider>();
   providers.add(mock);
   bool toolRan = false;
-  catalog.add({"mock_echo", "", nlohmann::json{{"type", "object"}},
-               [&](const nlohmann::json &) {
+  catalog.add({"mock_echo", "", PhArchive::object({{"type", "object"}}),
+               [&](const PhArchive &) {
                  toolRan = true;
-                 return nlohmann::json{};
+                 return PhArchive();
                }});
 
   PhApiAgent agent(catalog);
@@ -308,13 +307,13 @@ TEST(PhApiAgent, HistorySurvivesSaveAndRestore) {
   PhAiServer server;
   PhToolCatalog catalog;
   providers.add(std::make_shared<MockToolProvider>());
-  catalog.add({"mock_echo", "", nlohmann::json{{"type", "object"}},
-               [](const nlohmann::json &) { return nlohmann::json{}; }});
+  catalog.add({"mock_echo", "", PhArchive::object({{"type", "object"}}),
+               [](const PhArchive &) { return PhArchive(); }});
 
   PhApiAgent first(catalog);
   first.setChatModel(phChatModel(server.getDefaultProvider(), {}));
   first.runTurn("echo", nullptr);
-  const nlohmann::json state = nlohmann::json::parse(first.saveState().dump());
+  const PhArchive state = PhArchive::fromJson(first.saveState().toJson());
 
   PhApiAgent second(catalog);
   second.setChatModel(phChatModel(server.getDefaultProvider(), {}));
@@ -325,10 +324,10 @@ TEST(PhApiAgent, HistorySurvivesSaveAndRestore) {
 
   // What a provider needs replayed verbatim survives too.
   PhAiMessage message{PhAiRole::Assistant, "hi"};
-  message.providerContent = nlohmann::json::array(
-      {{{"type", "thinking"}, {"thinking", ""}, {"signature", "sig"}}});
+  message.providerContent = PhArchive::array({PhArchive::object(
+      {{"type", "thinking"}, {"thinking", ""}, {"signature", "sig"}})});
   const PhAiMessage back = phAiMessageFromJson(
-      nlohmann::json::parse(phAiMessageToJson(message).dump()));
+      PhArchive::fromJson(phAiMessageToJson(message).toJson()));
   EXPECT_EQ(back.providerContent, message.providerContent);
 }
 
@@ -390,15 +389,17 @@ TEST(PhApiAgent, ToolImagesReachTheProviderAsImages) {
   PhToolCatalog catalog;
   auto provider = std::make_shared<ImageReader>();
   providers.add(provider);
-  catalog.add({"mock_echo", "", nlohmann::json{{"type", "object"}},
-               [](const nlohmann::json &) {
-                 return nlohmann::json{
-                     {"content",
-                      {{{"type", "text"}, {"text", "mapping"}},
-                       {{"type", "image"},
-                        {"data", "iVBORw0"},
-                        {"mimeType", "image/png"}}}}};
-               }});
+  catalog.add(
+      {"mock_echo", "", PhArchive::object({{"type", "object"}}),
+       [](const PhArchive &) {
+         return PhArchive::object(
+             {{"content",
+               PhArchive::array(
+                   {PhArchive::object({{"type", "text"}, {"text", "mapping"}}),
+                    PhArchive::object({{"type", "image"},
+                                       {"data", "iVBORw0"},
+                                       {"mimeType", "image/png"}})})}});
+       }});
 
   PhApiAgent agent(catalog);
   agent.setChatModel(phChatModel(server.getDefaultProvider(), {}));

@@ -1,12 +1,11 @@
 #pragma once
 
 #include "reflection/PhApi.hpp"
+#include "serialization/PhArchive.hpp"
 
 #include <optional>
 #include <string>
 #include <vector>
-
-#include <nlohmann/json.hpp>
 
 class PhImage;
 
@@ -47,7 +46,7 @@ struct PH_API PhAgentAttachment {
                                      const std::string &name);
 
   // What the transcript keeps: enough to show a chip, never the bytes.
-  nlohmann::json describe() const;
+  PhArchive describe() const;
 };
 
 PH_API const char *phAgentAttachmentKindName(PhAgentAttachment::Kind kind);

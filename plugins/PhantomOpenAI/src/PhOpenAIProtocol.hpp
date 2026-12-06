@@ -9,9 +9,9 @@
 #include <vector>
 
 namespace PhOpenAIProtocol {
-nlohmann::json buildRequest(const PhAiRequest &request,
-                            const std::string &defaultModel);
-PhAiResponse readResponse(const nlohmann::json &response);
+PhArchive buildRequest(const PhAiRequest &request,
+                       const std::string &defaultModel);
+PhAiResponse readResponse(const PhArchive &response);
 
 // Speech to text (/v1/audio/transcriptions). `language` (ISO-639-1, empty =
 // let the model tell) and `prompt` (words to expect) are hints.
@@ -32,7 +32,7 @@ std::optional<Form> buildTranscription(std::span<const float> samples,
                                        int sampleRate,
                                        const Transcription &transcription,
                                        const std::string &boundary);
-PhAiResponse readTranscription(const nlohmann::json &response);
+PhAiResponse readTranscription(const PhArchive &response);
 
 // Text to speech (/v1/audio/speech), asked for as raw 16-bit PCM: mono at
 // 24 kHz, streamed as it is made. `instructions` says how in words.
@@ -51,7 +51,7 @@ std::vector<std::string> speechModels();
 std::vector<PhAiVoice> speechVoices(const std::string &model);
 // Instructions only go to a model that takes them; speed only when it is
 // not the voice's own.
-nlohmann::json buildSpeech(const Speech &speech);
+PhArchive buildSpeech(const Speech &speech);
 // What an error's body says: its error.message, or the body itself.
 std::string readError(const std::string &body);
 } // namespace PhOpenAIProtocol

@@ -8,12 +8,12 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
-#include <nlohmann/json.hpp>
 
 // POSIX-only (PhProcess is a stub on Windows).
 #if !defined(_WIN32)
@@ -160,7 +160,7 @@ TEST(PhClaudeCodeAgent, ResumesTheSavedConversation) {
   const std::string program = writeStreamingClaude();
   PhClaudeCodeAgent agent;
   agent.setProgram(program);
-  agent.restoreState({{"sessionId", "s-7"}});
+  agent.restoreState(PhArchive::object({{"sessionId", "s-7"}}));
   agent.setModel("opus");
   agent.runTurn("hi", nullptr);
 
@@ -279,15 +279,15 @@ TEST(PhClaudeCodeAgent, SendsAttachmentsWithTheMessage) {
   std::ifstream in(program + ".input");
   std::string line;
   std::getline(in, line);
-  const auto sent = nlohmann::json::parse(line, nullptr, false);
-  ASSERT_FALSE(sent.is_discarded()) << line;
-  const auto content = sent["message"]["content"];
+  bool ok = false;
+  const PhArchive sent = PhArchive::fromJson(line, &ok);
+  ASSERT_TRUE(ok) << line;
+  const PhArchive &content = sent["message"]["content"];
   ASSERT_EQ(content.size(), 3u);
   EXPECT_EQ(content[0]["type"], "text");
-  EXPECT_NE(content[0]["text"].get<std::string>().find("remember the milk"),
+  EXPECT_NE(content[0]["text"].asString().find("remember the milk"),
             std::string::npos);
-  EXPECT_NE(content[0]["text"].get<std::string>().find("notes.txt"),
-            std::string::npos);
+  EXPECT_NE(content[0]["text"].asString().find("notes.txt"), std::string::npos);
   EXPECT_EQ(content[1]["type"], "image");
   EXPECT_EQ(content[1]["source"]["media_type"], "image/png");
   EXPECT_EQ(content[1]["source"]["data"], "iVBORw0");
@@ -302,10 +302,10 @@ TEST(PhClaudeCodeAgent, SendsAttachmentsWithTheMessage) {
 TEST(PhClaudeCodeAgent, ServesItsPermissionPromptToItsOwnRequests) {
   const std::string program = writeStreamingClaude();
   PhMcpServer server;
-  using Json = nlohmann::json;
-  server.catalog().add({"read_probe", "", Json{{"type", "object"}},
+  using Json = PhArchive;
+  server.catalog().add({"read_probe", "", Json::object({{"type", "object"}}),
                         [](const Json &) { return Json::object(); }, true});
-  server.catalog().add({"write_probe", "", Json{{"type", "object"}},
+  server.catalog().add({"write_probe", "", Json::object({{"type", "object"}}),
                         [](const Json &) { return Json::object(); }});
 
   PhClaudeCodeAgent agent;
@@ -327,42 +327,48 @@ TEST(PhClaudeCodeAgent, ServesItsPermissionPromptToItsOwnRequests) {
             "mcp__phantom__approve_tool_use");
   EXPECT_EQ(after("--allowedTools"), "mcp__phantom__read_probe");
   std::ifstream configFile(after("--mcp-config"));
-  const Json config = Json::parse(configFile, nullptr, false);
-  ASSERT_FALSE(config.is_discarded());
-  const Json phantom = config["mcpServers"]["phantom"];
+  const std::string configText{std::istreambuf_iterator<char>(configFile), {}};
+  bool ok = false;
+  const Json config = Json::fromJson(configText, &ok);
+  ASSERT_TRUE(ok) << configText;
+  const Json &phantom = config["mcpServers"]["phantom"];
 
   PhHttpClient client("http://127.0.0.1:" + std::to_string(server.httpPort()));
   PhHttpClient::Headers headers;
-  for (const auto &[name, value] : phantom["headers"].items())
-    headers.emplace_back(name, value.get<std::string>());
+  for (const auto &[name, value] : phantom["headers"].members())
+    headers.emplace_back(name, value.asString());
   auto post = [&](const Json &message, const PhHttpClient::Headers &with) {
-    auto res = client.post("/mcp", message.dump(), "application/json", with);
+    auto res = client.post("/mcp", message.toJson(), "application/json", with);
     EXPECT_EQ(res.status, 200) << res.body;
-    return Json::parse(res.body, nullptr, false);
+    return Json::fromJson(res.body);
   };
   auto listsPrompt = [](const Json &res) {
-    for (const auto &tool : res["result"]["tools"])
+    for (const auto &tool : res["result"]["tools"].elements())
       if (tool["name"] == "approve_tool_use")
         return true;
     return false;
   };
-  const Json list = {{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/list"}};
+  const Json list =
+      Json::object({{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/list"}});
   EXPECT_FALSE(listsPrompt(post(list, {})));
   EXPECT_TRUE(listsPrompt(post(list, headers)));
 
   auto decide = [&](const std::string &tool) {
-    const Json call = post({{"jsonrpc", "2.0"},
-                            {"id", 2},
-                            {"method", "tools/call"},
-                            {"params",
-                             {{"name", "approve_tool_use"},
-                              {"arguments",
-                               {{"tool_name", tool},
-                                {"input", Json::object()},
-                                {"tool_use_id", "tu"}}}}}},
-                           headers);
-    return Json::parse(
-        call["result"]["content"][0]["text"].get<std::string>())["behavior"];
+    const Json call =
+        post(Json::object(
+                 {{"jsonrpc", "2.0"},
+                  {"id", 2},
+                  {"method", "tools/call"},
+                  {"params",
+                   Json::object({{"name", "approve_tool_use"},
+                                 {"arguments",
+                                  Json::object({{"tool_name", tool},
+                                                {"input", Json::object()},
+                                                {"tool_use_id", "tu"}})}})}}),
+             headers);
+    const Json decision =
+        Json::fromJson(call["result"]["content"][0]["text"].asString());
+    return decision["behavior"];
   };
   EXPECT_EQ(decide("mcp__phantom__read_probe"), "allow");
   EXPECT_EQ(decide("mcp__phantom__write_probe"), "deny");

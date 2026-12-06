@@ -118,11 +118,11 @@ TEST(PhLlamaProviderTest, ToolRequestRuns) {
 
   // If the model emitted a tool call, it must be well-formed for the agent
   // loop.
-  if (res.message.toolCalls.is_array() && !res.message.toolCalls.empty()) {
+  if (res.message.toolCalls.isArray() && !res.message.toolCalls.empty()) {
     const auto &call = res.message.toolCalls[0];
     EXPECT_FALSE(call.value("name", std::string()).empty());
-    EXPECT_TRUE(call.contains("arguments"));
-    EXPECT_TRUE(call.contains("id"));
+    EXPECT_TRUE(call.has("arguments"));
+    EXPECT_TRUE(call.has("id"));
   }
 }
 

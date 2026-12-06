@@ -3,13 +3,12 @@
 #include "ai/PhAgentBackend.hpp"
 #include "ai/PhAgentTranscript.hpp"
 #include "reflection/PhApi.hpp"
+#include "serialization/PhArchive.hpp"
 
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
-
-#include <nlohmann/json.hpp>
 
 class PhAiServer;
 class PhChatModel;
@@ -80,10 +79,10 @@ public:
   // Blocking; call on a worker thread. `context` is what the editor attaches
   // ([{ id, name, type, scene }]); it is shown as chips and told to the agent.
   // `attachments` are the files, images and assets put in with the message.
-  void send(const std::string &text, const nlohmann::json &context,
+  void send(const std::string &text, const PhArchive &context,
             const std::vector<PhAgentAttachment> &attachments,
             const EntryCallback &callback);
-  void send(const std::string &text, const nlohmann::json &context,
+  void send(const std::string &text, const PhArchive &context,
             const EntryCallback &callback) {
     send(text, context, {}, callback);
   }
@@ -91,6 +90,6 @@ public:
   // returned before the session is destroyed.
   void cancel();
 
-  nlohmann::json toJson() const;
-  static std::unique_ptr<PhAgentSession> fromJson(const nlohmann::json &json);
+  PhArchive toJson() const;
+  static std::unique_ptr<PhAgentSession> fromJson(const PhArchive &json);
 };

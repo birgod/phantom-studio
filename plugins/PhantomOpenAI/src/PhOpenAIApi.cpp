@@ -7,9 +7,7 @@
 
 #include <cstdlib>
 
-#include <nlohmann/json.hpp>
-
-using Json = nlohmann::json;
+using Json = PhArchive;
 
 namespace {
 constexpr const char *kOpenAiUrl = "https://api.openai.com";
@@ -68,8 +66,7 @@ PhOpenAIApi::transcribe(std::span<const float> samples, int sampleRate,
                        (resp.body.empty() ? "" : ": " + resp.body);
     return out;
   }
-  return PhOpenAIProtocol::readTranscription(
-      Json::parse(resp.body, nullptr, false));
+  return PhOpenAIProtocol::readTranscription(Json::fromJson(resp.body));
 }
 
 PhAiResponse
@@ -87,7 +84,7 @@ PhOpenAIApi::speak(const PhOpenAIProtocol::Speech &speech,
   std::vector<float> samples;
   std::string error;
   const int status = http.postStream(
-      "/v1/audio/speech", PhOpenAIProtocol::buildSpeech(speech).dump(),
+      "/v1/audio/speech", PhOpenAIProtocol::buildSpeech(speech).toJson(),
       "application/json",
       [&](const char *data, size_t size) {
         samples.clear();

@@ -12,7 +12,7 @@
 #include <mutex>
 
 namespace {
-using Json = nlohmann::json;
+using Json = PhArchive;
 
 constexpr size_t kTitleLength = 60;
 
@@ -34,10 +34,10 @@ std::string titleFrom(const std::string &text) {
 }
 
 std::string withContext(const std::string &text, const Json &context) {
-  if (!context.is_array() || context.empty())
+  if (!context.isArray() || context.empty())
     return text;
   std::string out = text + "\n\n<editor-context>\nSelected in the editor:\n";
-  for (const auto &item : context) {
+  for (const auto &item : context.elements()) {
     out += "- " + item.value("name", std::string()) + " (" +
            item.value("type", std::string()) +
            ") id=" + item.value("id", std::string());
@@ -135,7 +135,7 @@ struct PhAgentSession::Impl {
       const bool switched = !backendProvider.empty() ||
                             (!savedProvider.empty() && savedProvider != name);
       backendProvider = name;
-      if (savedProvider == name && !savedState.is_null())
+      if (savedProvider == name && !savedState.isNull())
         backend->restoreState(savedState);
       else if (switched && hasUserEntries()) {
         const size_t index =
@@ -271,7 +271,7 @@ bool PhAgentSession::remembersHistory() const {
     return true;
   const std::string named =
       _impl->chatModel ? _impl->chatModel->name() : _impl->provider;
-  return !_impl->savedState.is_null() &&
+  return !_impl->savedState.isNull() &&
          (named.empty() || named == _impl->savedProvider);
 }
 
@@ -292,7 +292,7 @@ void PhAgentSession::send(const std::string &text, const Json &context,
     std::lock_guard lock(_impl->mutex);
     Json described = Json::array();
     for (const auto &attachment : attachments)
-      described.push_back(attachment.describe());
+      described.push(attachment.describe());
     const size_t user = _impl->transcript.addUser(
         text, context, described.empty() ? Json() : described);
     pending.emplace_back(user, _impl->transcript.entries()[user]);
@@ -395,15 +395,16 @@ void PhAgentSession::cancel() {
 
 Json PhAgentSession::toJson() const {
   std::lock_guard lock(_impl->mutex);
-  return {{"id", _impl->id},
-          {"title", _impl->title},
-          {"provider", _impl->provider},
-          {"model", _impl->model},
-          {"createdAt", _impl->createdAt},
-          {"updatedAt", _impl->updatedAt},
-          {"backend",
-           {{"provider", _impl->savedProvider}, {"state", _impl->savedState}}},
-          {"transcript", _impl->transcript.toJson()}};
+  return Json::object(
+      {{"id", _impl->id},
+       {"title", _impl->title},
+       {"provider", _impl->provider},
+       {"model", _impl->model},
+       {"createdAt", _impl->createdAt},
+       {"updatedAt", _impl->updatedAt},
+       {"backend", Json::object({{"provider", _impl->savedProvider},
+                                 {"state", _impl->savedState}})},
+       {"transcript", _impl->transcript.toJson()}});
 }
 
 std::unique_ptr<PhAgentSession> PhAgentSession::fromJson(const Json &json) {
@@ -415,10 +416,9 @@ std::unique_ptr<PhAgentSession> PhAgentSession::fromJson(const Json &json) {
   impl.model = json.value("model", std::string());
   impl.createdAt = json.value("createdAt", impl.createdAt);
   impl.updatedAt = json.value("updatedAt", impl.updatedAt);
-  const Json backend = json.value("backend", Json::object());
+  const Json &backend = json["backend"];
   impl.savedProvider = backend.value("provider", std::string());
-  impl.savedState = backend.value("state", Json());
-  impl.transcript =
-      PhAgentTranscript::fromJson(json.value("transcript", Json::object()));
+  impl.savedState = backend["state"];
+  impl.transcript = PhAgentTranscript::fromJson(json["transcript"]);
   return session;
 }

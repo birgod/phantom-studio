@@ -4,10 +4,13 @@
 #include "reflection/PhVariant.hpp"
 
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
 #include <map>
 #include <memory>
 #include <string>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -32,8 +35,9 @@ TEST(PhArchiveTest, BuildsADocumentInOneExpression) {
   EXPECT_TRUE(doc["enabled"].isBool());
   EXPECT_TRUE(doc["note"].isNull());
   EXPECT_TRUE(doc.has("note"));
-  EXPECT_EQ(doc.toJson(), R"({"type":"object","required":["path","mode"],)"
-                          R"("count":3,"ratio":1.5,"enabled":true,"note":null})");
+  EXPECT_EQ(doc.toJson(),
+            R"({"type":"object","required":["path","mode"],)"
+            R"("count":3,"ratio":1.5,"enabled":true,"note":null})");
 }
 
 // Members keep the order the text has them in, so what is parsed and dumped
@@ -48,9 +52,8 @@ TEST(PhArchiveTest, JsonKeepsMemberOrder) {
   EXPECT_EQ(doc.members()[1].first, "alpha");
   EXPECT_EQ(doc.toJson(), text);
 
-  const PhArchive reparsed =
-      PhArchive::parse(doc.dump(PhArchive::Format::JSON),
-                       PhArchive::Format::JSON, &ok);
+  const PhArchive reparsed = PhArchive::parse(doc.dump(PhArchive::Format::JSON),
+                                              PhArchive::Format::JSON, &ok);
   ASSERT_TRUE(ok);
   EXPECT_EQ(reparsed, doc);
 }
@@ -69,8 +72,7 @@ TEST(PhArchiveTest, MalformedJsonIsNullAndNotOk) {
   EXPECT_TRUE(PhArchive::fromJson("null", &ok).isNull());
   EXPECT_TRUE(ok);
 
-  EXPECT_TRUE(
-      PhArchive::parse("[1,", PhArchive::Format::JSON, &ok).isNull());
+  EXPECT_TRUE(PhArchive::parse("[1,", PhArchive::Format::JSON, &ok).isNull());
   EXPECT_FALSE(ok);
 }
 
@@ -137,6 +139,36 @@ TEST(PhArchiveTest, ValueReadsTypedWithADefault) {
   // A whole number reads as a real, and a real as a (truncated) integer.
   EXPECT_DOUBLE_EQ(doc["count"].as<double>(), 7.0);
   EXPECT_EQ(doc["scale"].as<int>(), 0);
+}
+
+// A node as the default: the member whatever it holds, else the default.
+TEST(PhArchiveTest, ValueReadsANodeWithADefault) {
+  const PhArchive doc = PhArchive::object(
+      {{"input", PhArchive::object({{"x", 1}})}, {"nothing", nullptr}});
+
+  EXPECT_EQ(doc.value("input", PhArchive::object()),
+            PhArchive::object({{"x", 1}}));
+  EXPECT_EQ(doc.value("missing", PhArchive::object()), PhArchive::object());
+  EXPECT_EQ(doc.value("nothing", PhArchive::array()), PhArchive::array());
+}
+
+template <typename T>
+concept hasElements = requires { std::declval<T>().elements(); };
+template <typename T>
+concept hasMembers = requires { std::declval<T>().members(); };
+
+// What would compile into a bug does not compile: braces that only look like
+// an object, and a walk over a node that is gone before the walk begins.
+TEST(PhArchiveTest, MisleadingUsesDoNotCompile) {
+  static_assert(
+      !std::is_constructible_v<PhArchive,
+                               std::initializer_list<PhArchive::Member>>);
+  static_assert(!std::is_convertible_v<std::initializer_list<PhArchive::Member>,
+                                       PhArchive>);
+  static_assert(!hasElements<PhArchive>); // a temporary
+  static_assert(!hasMembers<const PhArchive>);
+  static_assert(hasElements<PhArchive &>);
+  static_assert(hasMembers<const PhArchive &>);
 }
 
 TEST(PhArchiveTest, EveryIntegerWidthIsAnInt) {
@@ -214,8 +246,8 @@ TEST(PhArchiveTest, FromVariantReadsReflectedContainers) {
       PhVariant(std::make_shared<std::vector<int>>(std::vector<int>{3, 1, 2})));
   EXPECT_EQ(list, PhArchive::array({3, 1, 2}));
 
-  const PhArchive map =
-      PhArchive::fromVariant(PhVariant(std::make_shared<std::map<std::string, int>>(
+  const PhArchive map = PhArchive::fromVariant(
+      PhVariant(std::make_shared<std::map<std::string, int>>(
           std::map<std::string, int>{{"a", 1}, {"b", 2}})));
   EXPECT_EQ(map, PhArchive::object({{"a", 1}, {"b", 2}}));
 }
@@ -228,9 +260,8 @@ struct Unreflected {
 
 // What is neither a value nor a container is the caller's to put in words.
 TEST(PhArchiveTest, FromVariantLeavesOtherObjectsNull) {
-  EXPECT_TRUE(
-      PhArchive::fromVariant(PhVariant(std::make_shared<Unreflected>()))
-          .isNull());
+  EXPECT_TRUE(PhArchive::fromVariant(PhVariant(std::make_shared<Unreflected>()))
+                  .isNull());
 }
 
 // A list that holds itself stops instead of recursing for ever.

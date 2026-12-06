@@ -87,12 +87,13 @@ bool PhToolCatalog::isReadOnly(const std::string &name,
 PhToolCatalog::Json PhToolCatalog::listJson() const {
   Json list = Json::array();
   for (const auto &[name, tool] : _impl->tools) {
-    list.push_back(
+    list.push(Json::object(
         {{"name", tool.name},
          {"description", tool.description},
-         {"inputSchema", tool.inputSchema.is_null() ? Json{{"type", "object"}}
-                                                    : tool.inputSchema},
-         {"annotations", {{"readOnlyHint", tool.readOnly}}}});
+         {"inputSchema", tool.inputSchema.isNull()
+                             ? Json::object({{"type", "object"}})
+                             : tool.inputSchema},
+         {"annotations", Json::object({{"readOnlyHint", tool.readOnly}})}}));
   }
   return list;
 }
@@ -102,7 +103,7 @@ PhToolCatalog::Json PhToolCatalog::call(const std::string &name,
   const Tool *tool = find(name);
   if (!tool)
     throw std::out_of_range("unknown tool: " + name);
-  return tool->handler(args.is_null() ? Json::object() : args);
+  return tool->handler(args.isNull() ? Json::object() : args);
 }
 
 namespace {
@@ -117,15 +118,19 @@ template <typename Fn> auto reflect(Fn &&fn) -> decltype(fn()) {
   }
 }
 
+// { "type": <type> }: the schema of one plain value.
+PhToolCatalog::Json typed(const char *type) {
+  return PhToolCatalog::Json::object({{"type", type}});
+}
+
 PhToolCatalog::Json objectSchema(std::vector<const char *> required) {
   using Json = PhToolCatalog::Json;
   Json props = Json::object();
   for (const char *name : required)
-    props[name] = {{"type", "string"}};
-  Json req = Json::array();
-  for (const char *name : required)
-    req.push_back(name);
-  return Json{{"type", "object"}, {"properties", props}, {"required", req}};
+    props[name] = typed("string");
+  return Json::object({{"type", "object"},
+                       {"properties", std::move(props)},
+                       {"required", Json::arrayOf(required)}});
 }
 
 // What the object_* tools act on: { object: <id> }, { subsystem: <name> } or
@@ -133,9 +138,9 @@ PhToolCatalog::Json objectSchema(std::vector<const char *> required) {
 PhToolCatalog::Json targetSchema(std::vector<const char *> required) {
   using Json = PhToolCatalog::Json;
   Json schema = objectSchema(std::move(required));
-  schema["properties"]["object"] = {{"type", "string"}};
-  schema["properties"]["subsystem"] = {{"type", "string"}};
-  schema["properties"]["settings"] = {{"type", "string"}};
+  schema["properties"]["object"] = typed("string");
+  schema["properties"]["subsystem"] = typed("string");
+  schema["properties"]["settings"] = typed("string");
   return schema;
 }
 
@@ -157,22 +162,23 @@ PhToolCatalog::Json withImages(const std::function<PhToolCatalog::Json()> &fn) {
   {
     PhReflectionRpc::ScopedImageSink sink([&images](const PhImage &image) {
       Json encoded = PhReflectionRpc::encodeImage(image, kLongestImageSide);
-      images.push_back({{"type", "image"},
-                        {"data", std::move(encoded["data"])},
-                        {"mimeType", encoded["mimeType"]}});
-      return Json{{"$image",
-                   {{"attached", images.size()},
-                    {"width", encoded["width"]},
-                    {"height", encoded["height"]}}}};
+      images.push(Json::object({{"type", "image"},
+                                {"data", std::move(encoded["data"])},
+                                {"mimeType", encoded["mimeType"]}}));
+      return Json::object(
+          {{"$image", Json::object({{"attached", images.size()},
+                                    {"width", encoded["width"]},
+                                    {"height", encoded["height"]}})}});
     });
     result = reflect(fn);
   }
   if (images.empty())
     return result;
-  Json content = Json::array({{{"type", "text"}, {"text", result.dump()}}});
-  for (auto &image : images)
-    content.push_back(std::move(image));
-  return {{"content", std::move(content)}};
+  Json content = Json::array(
+      {Json::object({{"type", "text"}, {"text", result.toJson()}})});
+  for (auto &image : images.elements())
+    content.push(std::move(image));
+  return Json::object({{"content", std::move(content)}});
 }
 
 // Run a reflection helper on the thread that owns the params' "object": when
@@ -254,7 +260,11 @@ void rethrowAsRuntimeError(std::exception_ptr error) {
 // (phPropertyEdited). A subsystem or a settings section is written directly.
 PhToolCatalog::Json setProperty(const PhToolCatalog::Json &args) {
   const std::string objectId = args.value("object", std::string());
-  const std::string propName = args.at("property").get<std::string>();
+  const std::string propName = args.value("property", std::string());
+  if (propName.empty())
+    throw std::runtime_error("'property' must be a property name");
+  if (!args.has("value"))
+    throw std::runtime_error("missing 'value'");
   auto *commands = PhEngine::getInstance().findSubsystem<PhCommandServer>();
   std::shared_ptr<PhSceneRuntime> runtime;
   if (auto *server = sceneServer(); server && !objectId.empty())
@@ -265,7 +275,7 @@ PhToolCatalog::Json setProperty(const PhToolCatalog::Json &args) {
       return reflect([&] { return PhReflectionRpc::setProperty(args); });
     PhPropertyEditSession session;
     session.apply(commands, resource, propName,
-                  valueFor(*resource, propName, args.at("value")));
+                  valueFor(*resource, propName, args["value"]));
     return true;
   }
 
@@ -284,7 +294,7 @@ PhToolCatalog::Json setProperty(const PhToolCatalog::Json &args) {
       }
       PhPropertyEditSession session;
       session.apply(commands, target, propName,
-                    valueFor(*target, propName, args.at("value")));
+                    valueFor(*target, propName, args["value"]));
       applied = true;
     } catch (...) {
       error = std::current_exception();
@@ -304,7 +314,7 @@ PhToolCatalog::Json setProperties(const PhToolCatalog::Json &args) {
   std::shared_ptr<PhSceneRuntime> runtime;
   if (auto *server = sceneServer(); server && !objectId.empty())
     runtime = server->findRuntimeForObject(objectId);
-  if (!args.contains("values") || !args["values"].is_object())
+  if (!args["values"].isObject())
     throw std::runtime_error("'values' must be an object");
   auto *commands = PhEngine::getInstance().findSubsystem<PhCommandServer>();
 
@@ -314,10 +324,9 @@ PhToolCatalog::Json setProperties(const PhToolCatalog::Json &args) {
       return reflect([&] { return PhReflectionRpc::setProperties(args); });
     PhCommandGroupScope group(commands, args["values"].size(),
                               "Set properties");
-    for (auto it = args["values"].begin(); it != args["values"].end(); ++it) {
+    for (const auto &[name, value] : args["values"].members()) {
       PhPropertyEditSession session;
-      session.apply(commands, resource, it.key(),
-                    valueFor(*resource, it.key(), it.value()));
+      session.apply(commands, resource, name, valueFor(*resource, name, value));
     }
     return true;
   }
@@ -331,8 +340,8 @@ PhToolCatalog::Json setProperties(const PhToolCatalog::Json &args) {
       if (!target)
         return;
       if (auto *so = dynamic_cast<PhSceneObject *>(target))
-        for (auto it = args["values"].begin(); it != args["values"].end(); ++it)
-          if (so->isPropertyLocked(it.key())) {
+        for (const auto &[name, value] : args["values"].members())
+          if (so->isPropertyLocked(name)) {
             locked = true;
             return;
           }
@@ -340,11 +349,9 @@ PhToolCatalog::Json setProperties(const PhToolCatalog::Json &args) {
       if (commands)
         commands->beginGroup("Set properties");
       try {
-        for (auto it = args["values"].begin(); it != args["values"].end();
-             ++it) {
+        for (const auto &[name, value] : args["values"].members()) {
           PhPropertyEditSession session;
-          session.apply(commands, target, it.key(),
-                        valueFor(*target, it.key(), it.value()));
+          session.apply(commands, target, name, valueFor(*target, name, value));
         }
         if (commands)
           commands->endGroup();
@@ -376,10 +383,10 @@ void PhToolCatalog::installReflectionTools() {
        "constructibleOnly, includeAbstract, includeEnums.",
        [] {
          Json schema = objectSchema({});
-         schema["properties"]["base"] = {{"type", "string"}};
-         schema["properties"]["constructibleOnly"] = {{"type", "boolean"}};
-         schema["properties"]["includeAbstract"] = {{"type", "boolean"}};
-         schema["properties"]["includeEnums"] = {{"type", "boolean"}};
+         schema["properties"]["base"] = typed("string");
+         schema["properties"]["constructibleOnly"] = typed("boolean");
+         schema["properties"]["includeAbstract"] = typed("boolean");
+         schema["properties"]["includeEnums"] = typed("boolean");
          return schema;
        }(),
        [](const Json &args) {
@@ -388,7 +395,7 @@ void PhToolCatalog::installReflectionTools() {
        true});
 
   add({"engine_list_enums", "List all reflected engine enum names.",
-       Json{{"type", "object"}, {"properties", Json::object()}},
+       Json::object({{"type", "object"}, {"properties", Json::object()}}),
        [](const Json &) {
          return reflect([] { return PhReflectionRpc::listEnums(); });
        },
@@ -442,8 +449,8 @@ void PhToolCatalog::installReflectionTools() {
        "returned -- a whole settings section in one call.",
        [] {
          Json schema = targetSchema({});
-         schema["properties"]["properties"] = {{"type", "array"},
-                                               {"items", {{"type", "string"}}}};
+         schema["properties"]["properties"] =
+             Json::object({{"type", "array"}, {"items", typed("string")}});
          return schema;
        }(),
        [](const Json &args) {
@@ -460,7 +467,7 @@ void PhToolCatalog::installReflectionTools() {
        [] {
          Json schema = targetSchema({"property"});
          schema["properties"]["value"] = Json::object();
-         schema["required"].push_back("value");
+         schema["required"].push("value");
          return schema;
        }(),
        [](const Json &args) { return setProperty(args); }});
@@ -470,7 +477,7 @@ void PhToolCatalog::installReflectionTools() {
        "{ settings }); one undo step for scene objects.",
        [] {
          Json schema = targetSchema({"values"});
-         schema["properties"]["values"] = {{"type", "object"}};
+         schema["properties"]["values"] = typed("object");
          return schema;
        }(),
        [](const Json &args) { return setProperties(args); }});
@@ -480,7 +487,7 @@ void PhToolCatalog::installReflectionTools() {
   add({"engine_list_modules",
        "List reflected module names. Modules hold constants and free functions "
        "that belong to no type, plus the types declared in them.",
-       Json{{"type", "object"}, {"properties", Json::object()}},
+       Json::object({{"type", "object"}, {"properties", Json::object()}}),
        [](const Json &) {
          return reflect([] { return PhReflectionRpc::listModules(); });
        },
@@ -509,8 +516,8 @@ void PhToolCatalog::installReflectionTools() {
        "ML.backendNames. Params: { module, function, args:[], kwargs:{} }.",
        [] {
          Json schema = objectSchema({"module", "function"});
-         schema["properties"]["args"] = {{"type", "array"}};
-         schema["properties"]["kwargs"] = {{"type", "object"}};
+         schema["properties"]["args"] = typed("array");
+         schema["properties"]["kwargs"] = typed("object");
          return schema;
        }(),
        [](const Json &args) {
@@ -530,9 +537,9 @@ void PhToolCatalog::installReflectionTools() {
        "kwargs:{} }. object_describe shows what a target offers.",
        [] {
          Json schema = targetSchema({"method"});
-         schema["properties"]["type"] = {{"type", "string"}};
-         schema["properties"]["args"] = {{"type", "array"}};
-         schema["properties"]["kwargs"] = {{"type", "object"}};
+         schema["properties"]["type"] = typed("string");
+         schema["properties"]["args"] = typed("array");
+         schema["properties"]["kwargs"] = typed("object");
          return schema;
        }(),
        [](const Json &args) {
@@ -550,9 +557,9 @@ void PhToolCatalog::installReflectionTools() {
        "object_events. Params: { object|subsystem, signal }.",
        [] {
          Json schema = objectSchema({"signal"});
-         schema["properties"]["object"] = {{"type", "string"}};
-         schema["properties"]["subsystem"] = {{"type", "string"}};
-         schema["properties"]["signal"] = {{"type", "string"}};
+         schema["properties"]["object"] = typed("string");
+         schema["properties"]["subsystem"] = typed("string");
+         schema["properties"]["signal"] = typed("string");
          return schema;
        }(),
        [](const Json &args) {
@@ -568,8 +575,8 @@ void PhToolCatalog::installReflectionTools() {
        "{ watch, wait_ms? }.",
        [] {
          Json schema = objectSchema({"watch"});
-         schema["properties"]["watch"] = {{"type", "string"}};
-         schema["properties"]["wait_ms"] = {{"type", "integer"}};
+         schema["properties"]["watch"] = typed("string");
+         schema["properties"]["wait_ms"] = typed("integer");
          return schema;
        }(),
        [](const Json &args) {
@@ -582,7 +589,7 @@ void PhToolCatalog::installReflectionTools() {
   add({"object_unwatch", "Stop a watch. Params: { watch }.",
        [] {
          Json schema = objectSchema({"watch"});
-         schema["properties"]["watch"] = {{"type", "string"}};
+         schema["properties"]["watch"] = typed("string");
          return schema;
        }(),
        [](const Json &args) {
@@ -603,14 +610,13 @@ void PhToolCatalog::installCommandTools() {
        "DeleteNodeCommand { node }.",
        [] {
          Json schema = objectSchema({"type"});
-         schema["properties"]["args"] = {{"type", "array"}};
-         schema["properties"]["kwargs"] = {{"type", "object"}};
+         schema["properties"]["args"] = typed("array");
+         schema["properties"]["kwargs"] = typed("object");
          return schema;
        }(),
        [](const Json &args) -> Json {
          std::string error;
-         if (!phExecuteCommand(args.at("type").get<std::string>(), args,
-                               &error))
+         if (!phExecuteCommand(args.value("type", std::string()), args, &error))
            throw std::runtime_error(error);
          return true;
        }});

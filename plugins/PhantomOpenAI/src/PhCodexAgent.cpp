@@ -3,10 +3,8 @@
 #include <ai/PhAgentAttachment.hpp>
 #include <os/PhProcess.hpp>
 
-#include <nlohmann/json.hpp>
-
 namespace {
-using Json = nlohmann::json;
+using Json = PhArchive;
 
 void appendDiagnosticLine(std::string &diagnostics, const std::string &line) {
   if (line.empty() || diagnostics.size() > 4096)
@@ -38,7 +36,7 @@ void PhCodexAgent::runTurn(const PhAgentTurn &turn,
   if (!url.empty()) {
     const std::string &agent = registerMcpAgent({}, approvingToolCalls(emit));
     std::string config = "mcp_servers." + std::string(kMcpServerName) +
-                         "={url=" + Json(url).dump() +
+                         "={url=" + Json(url).toJson() +
                          ",enabled=true,required=true,tool_timeout_sec=600,"
                          "default_tools_approval_mode=\"approve\","
                          "env_http_headers={\"" +
@@ -56,7 +54,7 @@ void PhCodexAgent::runTurn(const PhAgentTurn &turn,
     args.insert(args.end(), {"--model", model()});
   if (!systemPrompt().empty())
     args.insert(args.end(), {"-c", "developer_instructions=" +
-                                       Json(systemPrompt()).dump()});
+                                       Json(systemPrompt()).toJson()});
   args.push_back("-");
 
   if (!startProcess(args, env)) {
@@ -84,16 +82,14 @@ void PhCodexAgent::runTurn(const PhAgentTurn &turn,
       break;
     if (line.empty())
       continue;
-    const Json j = Json::parse(line, nullptr, false);
-    if (!j.is_object()) {
+    const Json j = Json::fromJson(line);
+    if (!j.isObject()) {
       appendDiagnosticLine(diagnostics, line);
       continue;
     }
 
     const std::string type = j.value("type", std::string());
-    const Json item = j.contains("item") && j["item"].is_object()
-                          ? j["item"]
-                          : Json::object();
+    const Json item = j["item"].isObject() ? j["item"] : Json::object();
     const std::string itemType = item.value("type", std::string());
 
     // Phantom's own calls were reported as they reached the MCP server.
@@ -115,14 +111,14 @@ void PhCodexAgent::runTurn(const PhAgentTurn &turn,
       e.toolId = item.value("id", std::string());
       e.toolName = item.value(
           "tool", item.value("name", item.value("tool_name", "tool")));
-      if (e.toolName == "tool" && item.contains("server"))
+      if (e.toolName == "tool" && item.has("server"))
         e.toolName = item.value("server", std::string()) + ".tool";
       e.toolArgs = item.value("arguments",
                               item.value("args", item.value("input", Json())));
       e.toolResult = item.value(
           "result", item.value("output", item.value("text", Json())));
       e.toolError =
-          (e.toolResult.is_object() && e.toolResult.value("isError", false)) ||
+          (e.toolResult.isObject() && e.toolResult.value("isError", false)) ||
           item.value("is_error", false) ||
           item.value("status", std::string()) == "failed";
       emit(e);
@@ -130,12 +126,12 @@ void PhCodexAgent::runTurn(const PhAgentTurn &turn,
       failed = failed || type == "turn.failed";
       const Json error = j.value("error", Json());
       emit(PhAgentEvent::error(j.value(
-          "message", error.is_object()
+          "message", error.isObject()
                          ? error.value("message", std::string("Codex error"))
-                     : error.is_string() ? error.get<std::string>()
-                                         : std::string("Codex error"))));
+                     : error.isString() ? error.asString()
+                                        : std::string("Codex error"))));
     } else if (type == "turn.completed") {
-      if (j.contains("usage") && j["usage"].is_object()) {
+      if (j["usage"].isObject()) {
         PhAgentEvent usage;
         usage.type = PhAgentEvent::Type::Usage;
         usage.contextTokens = j["usage"].value("input_tokens", 0);

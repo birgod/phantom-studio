@@ -13,8 +13,6 @@
 #include <cstdlib>
 #include <vector>
 
-#include <nlohmann/json.hpp>
-
 namespace {
 constexpr const char *kDefaultModel = "gpt-5.5";
 
@@ -26,7 +24,7 @@ std::string configuredModel() {
 }
 constexpr const char *kEmbeddingModel = "text-embedding-3-small";
 
-using Json = nlohmann::json;
+using Json = PhArchive;
 
 std::string lastUserText(const PhAiRequest &request) {
   for (auto it = request.messages.rbegin(); it != request.messages.rend(); ++it)
@@ -49,34 +47,35 @@ std::vector<std::string> readCodexAppServerModels() {
   if (!proc.start(PhCodexAgent::kProgram, {"app-server"}))
     return {};
 
-  const Json initialize = {
-      {"jsonrpc", "2.0"},
-      {"id", 1},
-      {"method", "initialize"},
-      {"params",
-       {{"clientInfo", {{"name", "PhantomStudio"}, {"version", "0"}}},
-        {"protocolVersion", "2025-06-18"},
-        {"capabilities", Json::object()}}}};
-  const Json initialized = {{"jsonrpc", "2.0"},
-                            {"method", "initialized"},
-                            {"params", Json::object()}};
-  const Json list = {{"jsonrpc", "2.0"},
-                     {"id", 2},
-                     {"method", "model/list"},
-                     {"params", Json::object()}};
+  const Json initialize = Json::object(
+      {{"jsonrpc", "2.0"},
+       {"id", 1},
+       {"method", "initialize"},
+       {"params",
+        Json::object({{"clientInfo", Json::object({{"name", "PhantomStudio"},
+                                                   {"version", "0"}})},
+                      {"protocolVersion", "2025-06-18"},
+                      {"capabilities", Json::object()}})}});
+  const Json initialized = Json::object({{"jsonrpc", "2.0"},
+                                         {"method", "initialized"},
+                                         {"params", Json::object()}});
+  const Json list = Json::object({{"jsonrpc", "2.0"},
+                                  {"id", 2},
+                                  {"method", "model/list"},
+                                  {"params", Json::object()}});
 
-  proc.writeLine(initialize.dump());
-  proc.writeLine(initialized.dump());
-  proc.writeLine(list.dump());
+  proc.writeLine(initialize.toJson());
+  proc.writeLine(initialized.toJson());
+  proc.writeLine(list.toJson());
 
   std::vector<std::string> models;
   std::string line;
   while (proc.readLine(line)) {
-    const Json j = Json::parse(line, nullptr, false);
-    if (j.is_discarded() || j.value("id", 0) != 2)
+    bool ok = false;
+    const Json j = Json::fromJson(line, &ok);
+    if (!ok || j.value("id", 0) != 2)
       continue;
-    for (const auto &item :
-         j.value("result", Json::object()).value("data", Json::array())) {
+    for (const auto &item : j["result"]["data"].elements()) {
       if (item.value("hidden", false))
         continue;
       const std::string model = item.value("model", item.value("id", ""));
@@ -102,12 +101,13 @@ std::vector<std::string> PhOpenAIProvider::modelNames() const {
   if (!resp.ok())
     return {configuredModel()};
 
-  const Json j = Json::parse(resp.body, nullptr, false);
-  if (j.is_discarded())
+  bool ok = false;
+  const Json j = Json::fromJson(resp.body, &ok);
+  if (!ok)
     return {configuredModel()};
 
   std::vector<std::string> models;
-  for (const auto &item : j.value("data", Json::array())) {
+  for (const auto &item : j["data"].elements()) {
     const std::string id = item.value("id", std::string());
     if (!id.empty())
       models.push_back(id);
@@ -128,7 +128,7 @@ PhAiResponse PhOpenAIProvider::complete(const PhAiRequest &request) {
 
   PhHttpClient client = PhOpenAIApi::client(key, 10, 600);
   const PhHttpClient::Response resp =
-      client.post("/v1/responses", body.dump(), "application/json");
+      client.post("/v1/responses", body.toJson(), "application/json");
 
   if (!resp.ok()) {
     out.errorMessage = "HTTP " + std::to_string(resp.status) +
@@ -136,7 +136,7 @@ PhAiResponse PhOpenAIProvider::complete(const PhAiRequest &request) {
     return out;
   }
 
-  return PhOpenAIProtocol::readResponse(Json::parse(resp.body, nullptr, false));
+  return PhOpenAIProtocol::readResponse(Json::fromJson(resp.body));
 }
 
 std::vector<float> PhOpenAIProvider::embed(const std::string &text) {
@@ -150,25 +150,23 @@ std::vector<float> PhOpenAIProvider::embed(const std::string &text) {
 
   PhHttpClient client = PhOpenAIApi::client(key, 10, 120);
   const PhHttpClient::Response resp =
-      client.post("/v1/embeddings", body.dump(), "application/json");
+      client.post("/v1/embeddings", body.toJson(), "application/json");
   if (!resp.ok())
     return {};
 
-  const Json j = Json::parse(resp.body, nullptr, false);
-  if (j.is_discarded())
+  bool ok = false;
+  const Json j = Json::fromJson(resp.body, &ok);
+  if (!ok)
     return {};
 
-  const Json &data = j.value("data", Json::array());
-  if (!data.is_array() || data.empty())
-    return {};
-  const Json &vec = data[0].value("embedding", Json::array());
-  if (!vec.is_array())
+  const Json &vec = j["data"][0]["embedding"];
+  if (!vec.isArray())
     return {};
 
   std::vector<float> out;
   out.reserve(vec.size());
-  for (const auto &v : vec)
-    out.push_back(v.get<float>());
+  for (const auto &v : vec.elements())
+    out.push_back(v.as<float>());
   return out;
 }
 

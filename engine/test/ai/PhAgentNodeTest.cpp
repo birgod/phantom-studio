@@ -42,7 +42,7 @@
 #include <gtest/gtest.h>
 
 namespace {
-using Json = nlohmann::json;
+using Json = PhArchive;
 
 // Answers each request with the next of its replies (the last repeats), and
 // keeps what it was asked.
@@ -83,8 +83,8 @@ PhAiResponse say(const std::string &text) {
 
 PhAiResponse callTool(const std::string &name, const Json &args) {
   PhAiResponse r = say("");
-  r.message.toolCalls =
-      Json::array({{{"id", "c-" + name}, {"name", name}, {"arguments", args}}});
+  r.message.toolCalls = Json::array({Json::object(
+      {{"id", "c-" + name}, {"name", name}, {"arguments", args}})});
   return r;
 }
 
@@ -171,10 +171,10 @@ protected:
       engine.getSubsystem<PhMcpServer>().initialize();
     }
     engine.getSubsystem<PhMcpServer>().catalog().add(
-        {"mock_edit", "Edits something", Json{{"type", "object"}},
+        {"mock_edit", "Edits something", Json::object({{"type", "object"}}),
          [this](const Json &) {
            ++edits;
-           return Json{{"ok", true}};
+           return Json::object({{"ok", true}});
          }});
     PhTestProviders::server().add(provider);
     agent = add<PhAgentNode>();
@@ -302,8 +302,9 @@ TEST_F(AgentGraph, SeesItsObservationsAndDrivesItsActions) {
   temperature->findInput("value")->setValue(PhVariant(31.5));
 
   provider->replies = {[](const PhAiRequest &) {
-                         return callTool("set_outputs",
-                                         {{"fan", 0.8}, {"alarm", true}});
+                         return callTool(
+                             "set_outputs",
+                             Json::object({{"fan", 0.8}, {"alarm", true}}));
                        },
                        [](const PhAiRequest &) { return say("cooling down"); }};
   agent->setToolAccess(PhAgentToolAccess::None);
@@ -339,12 +340,14 @@ TEST_F(AgentGraph, CallsAPieceOfGraphAndHearsItsAnswer) {
   wire(tool, "call", result, "call");
   wire(tool, "word", result, "result");
 
-  provider->replies = {
-      [](const PhAiRequest &) { return callTool("echo", {{"word", "hello"}}); },
-      [](const PhAiRequest &request) {
-        const auto *answer = lastToolResult(request);
-        return say(answer ? answer->content : "no answer");
-      }};
+  provider->replies = {[](const PhAiRequest &) {
+                         return callTool("echo",
+                                         Json::object({{"word", "hello"}}));
+                       },
+                       [](const PhAiRequest &request) {
+                         const auto *answer = lastToolResult(request);
+                         return say(answer ? answer->content : "no answer");
+                       }};
   startGraph();
   fire();
   ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 1; }));
@@ -521,14 +524,14 @@ TEST_F(AgentGraph, ATimedOutRunFailsAndPutsItsActionsBack) {
   motor->setName("motor");
   motor->setDefaultValue("0");
   wire(agent, "agent", motor, "agent");
-  provider->replies = {[](const PhAiRequest &) {
-                         return callTool("set_outputs", {{"motor", 1}});
-                       },
-                       [](const PhAiRequest &) {
-                         std::this_thread::sleep_for(
-                             std::chrono::milliseconds(400));
-                         return say("too late");
-                       }};
+  provider->replies = {
+      [](const PhAiRequest &) {
+        return callTool("set_outputs", Json::object({{"motor", 1}}));
+      },
+      [](const PhAiRequest &) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(400));
+        return say("too late");
+      }};
   agent->setTimeout(0.2);
   agent->setOnFailure(PhAgentFailureAction::Reset);
   startGraph();
@@ -547,7 +550,8 @@ TEST_F(AgentGraph, AnActionWithHoldGoesBackWhenNotSetAgain) {
   motor->setHold(0.1);
   wire(agent, "agent", motor, "agent");
   provider->replies = {[](const PhAiRequest &) {
-                         return callTool("set_outputs", {{"motor", 5}});
+                         return callTool("set_outputs",
+                                         Json::object({{"motor", 5}}));
                        },
                        [](const PhAiRequest &) { return say("set"); }};
   startGraph();
@@ -937,7 +941,7 @@ TEST_F(AgentGraph, APictureOnRequestIsSeenOnlyWhenAskedFor) {
   provider->replies = {[](const PhAiRequest &) {
                          return callTool(
                              "read_observations",
-                             Json{{"names", Json::array({"front"})}});
+                             Json::object({{"names", Json::array({"front"})}}));
                        },
                        [](const PhAiRequest &) { return say("looked"); }};
   agent->setToolAccess(PhAgentToolAccess::None);

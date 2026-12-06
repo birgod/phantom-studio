@@ -7,28 +7,23 @@ namespace {
 constexpr qsizetype kMaxResultLength = 20000;
 constexpr qsizetype kSummaryLength = 80;
 
-QString fromJson(const nlohmann::json &json, int indent = 2) {
-  if (json.is_null())
+QString fromJson(const PhArchive &json, int indent = 2) {
+  if (json.isNull())
     return {};
-  if (json.is_string())
-    return QString::fromStdString(json.get<std::string>());
-  return QString::fromStdString(
-      json.dump(indent, ' ', false, nlohmann::json::error_handler_t::replace));
+  if (json.isString())
+    return QString::fromStdString(json.asString());
+  return QString::fromStdString(json.toJson(indent));
 }
 
 // A result is often JSON that travelled as text; show it as JSON.
-QString resultText(const nlohmann::json &input) {
+QString resultText(const PhArchive &input) {
   QString text;
   // MCP content blocks, bare or under "content".
-  const nlohmann::json &result = input.is_object() &&
-                                         input.contains("content") &&
-                                         input["content"].is_array()
-                                     ? input["content"]
-                                     : input;
-  if (result.is_array() && !result.empty() && result[0].is_object() &&
-      result[0].contains("type")) {
+  const PhArchive &result =
+      input["content"].isArray() ? input["content"] : input;
+  if (result.isArray() && result[0].isObject() && result[0].has("type")) {
     QStringList parts;
-    for (const auto &block : result) {
+    for (const auto &block : result.elements()) {
       const std::string type = block.value("type", std::string());
       parts << (type == "text"
                     ? QString::fromStdString(block.value("text", std::string()))
@@ -38,8 +33,9 @@ QString resultText(const nlohmann::json &input) {
   } else {
     text = fromJson(result);
   }
-  const auto parsed = nlohmann::json::parse(text.toStdString(), nullptr, false);
-  if (!parsed.is_discarded() && parsed.is_structured())
+  bool ok = false;
+  const PhArchive parsed = PhArchive::fromJson(text.toStdString(), &ok);
+  if (ok && (parsed.isObject() || parsed.isArray()))
     text = fromJson(parsed);
   if (text.size() > kMaxResultLength)
     text = text.left(kMaxResultLength) + QStringLiteral("\n…");
@@ -99,23 +95,20 @@ QVariant PhAgentTranscriptModel::data(const QModelIndex &index,
     return linkObjects(QString::fromStdString(entry.text));
   case ContextRole: {
     QVariantList chips;
-    if (entry.context.is_array())
-      for (const auto &item : entry.context)
-        chips << QVariantMap{
-            {"id", QString::fromStdString(item.value("id", std::string()))},
-            {"name", QString::fromStdString(item.value("name", std::string()))},
-            {"type",
-             QString::fromStdString(item.value("type", std::string()))}};
+    for (const auto &item : entry.context.elements())
+      chips << QVariantMap{
+          {"id", QString::fromStdString(item.value("id", std::string()))},
+          {"name", QString::fromStdString(item.value("name", std::string()))},
+          {"type", QString::fromStdString(item.value("type", std::string()))}};
     return chips;
   }
   case AttachmentsRole: {
     QVariantList chips;
-    if (entry.attachments.is_array())
-      for (const auto &item : entry.attachments)
-        chips << QVariantMap{
-            {"kind", QString::fromStdString(item.value("kind", std::string()))},
-            {"name", QString::fromStdString(item.value("name", std::string()))},
-            {"bytes", static_cast<double>(item.value("bytes", 0))}};
+    for (const auto &item : entry.attachments.elements())
+      chips << QVariantMap{
+          {"kind", QString::fromStdString(item.value("kind", std::string()))},
+          {"name", QString::fromStdString(item.value("name", std::string()))},
+          {"bytes", static_cast<double>(item.value("bytes", 0))}};
     return chips;
   }
   case ToolIdRole:
@@ -125,7 +118,7 @@ QVariant PhAgentTranscriptModel::data(const QModelIndex &index,
   case ToolSummaryRole:
     return summarize(entry);
   case ToolArgsRole:
-    return entry.toolArgs.is_object() && entry.toolArgs.empty()
+    return entry.toolArgs.isObject() && entry.toolArgs.empty()
                ? QString()
                : fromJson(entry.toolArgs);
   case ToolResultRole:
@@ -217,15 +210,15 @@ QString PhAgentTranscriptModel::linkObjects(const QString &markdown) const {
 }
 
 QString PhAgentTranscriptModel::summarize(const PhAgentEntry &entry) const {
-  if (entry.kind != PhAgentEntry::Kind::Tool || !entry.toolArgs.is_object())
+  if (entry.kind != PhAgentEntry::Kind::Tool || !entry.toolArgs.isObject())
     return {};
   // The arguments that say what the tool acts on, named where possible.
   QStringList parts;
-  for (const auto &[key, value] : entry.toolArgs.items()) {
-    if (!value.is_string() && !value.is_number() && !value.is_boolean())
+  for (const auto &[key, value] : entry.toolArgs.members()) {
+    if (!value.isString() && !value.isNumber() && !value.isBool())
       continue;
     QString text = fromJson(value, -1);
-    if (value.is_string() && _namer)
+    if (value.isString() && _namer)
       if (const QString name = _namer(text); !name.isEmpty())
         text = name;
     parts << text;

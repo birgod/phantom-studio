@@ -94,14 +94,13 @@ toChatMessages(const std::vector<PhAiMessage> &messages) {
     common_chat_msg cm;
     cm.role = roleName(m.role);
     cm.content = m.content;
-    if (m.role == PhAiRole::Assistant && m.toolCalls.is_array()) {
-      for (const auto &tc : m.toolCalls) {
+    if (m.role == PhAiRole::Assistant) {
+      for (const auto &tc : m.toolCalls.elements()) {
         common_chat_tool_call c;
         c.name = tc.value("name", std::string());
         c.id = tc.value("id", std::string());
-        const nlohmann::json args =
-            tc.value("arguments", nlohmann::json::object());
-        c.arguments = args.is_string() ? args.get<std::string>() : args.dump();
+        const PhArchive args = tc.value("arguments", PhArchive::object());
+        c.arguments = args.isString() ? args.asString() : args.toJson();
         cm.tool_calls.push_back(std::move(c));
       }
     }
@@ -120,7 +119,7 @@ toChatTools(const std::vector<PhAiToolSpec> &tools) {
     common_chat_tool ct;
     ct.name = t.name;
     ct.description = t.description;
-    ct.parameters = t.inputSchema.is_null() ? "{}" : t.inputSchema.dump();
+    ct.parameters = t.inputSchema.isNull() ? "{}" : t.inputSchema.toJson();
     out.push_back(std::move(ct));
   }
   return out;
@@ -374,17 +373,17 @@ PhAiResponse PhLlamaProvider::complete(const PhAiRequest &request,
 
     if (!parsed.tool_calls.empty()) {
       response.message.content = parsed.content;
-      nlohmann::json calls = nlohmann::json::array();
+      PhArchive calls = PhArchive::array();
       int i = 0;
       for (const auto &tc : parsed.tool_calls) {
-        nlohmann::json args = nlohmann::json::parse(tc.arguments, nullptr,
-                                                    /*allow_exceptions=*/false);
-        if (args.is_discarded())
+        bool ok = false;
+        PhArchive args = PhArchive::fromJson(tc.arguments, &ok);
+        if (!ok)
           args = tc.arguments;
-        calls.push_back(
+        calls.push(PhArchive::object(
             {{"id", tc.id.empty() ? "call_" + std::to_string(i) : tc.id},
              {"name", tc.name},
-             {"arguments", args}});
+             {"arguments", std::move(args)}}));
         ++i;
       }
       response.message.toolCalls = std::move(calls);

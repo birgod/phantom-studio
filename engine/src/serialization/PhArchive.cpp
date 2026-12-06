@@ -131,13 +131,13 @@ void PhArchive::remove(const std::string &key) {
     std::erase_if(*members, [&](const Member &m) { return m.first == key; });
 }
 
-std::vector<PhArchive::Member> &PhArchive::members() {
+std::vector<PhArchive::Member> &PhArchive::members() & {
   if (!std::holds_alternative<std::vector<Member>>(_value))
     _value = std::vector<Member>{};
   return std::get<std::vector<Member>>(_value);
 }
 
-const std::vector<PhArchive::Member> &PhArchive::members() const {
+const std::vector<PhArchive::Member> &PhArchive::members() const & {
   static const std::vector<Member> empty;
   if (auto *m = std::get_if<std::vector<Member>>(&_value))
     return *m;
@@ -162,13 +162,13 @@ const PhArchive &PhArchive::operator[](size_t index) const {
   return index < items.size() ? items[index] : nullArchive();
 }
 
-std::vector<PhArchive> &PhArchive::elements() {
+std::vector<PhArchive> &PhArchive::elements() & {
   if (!std::holds_alternative<std::vector<PhArchive>>(_value))
     _value = std::vector<PhArchive>{};
   return std::get<std::vector<PhArchive>>(_value);
 }
 
-const std::vector<PhArchive> &PhArchive::elements() const {
+const std::vector<PhArchive> &PhArchive::elements() const & {
   static const std::vector<PhArchive> empty;
   if (auto *e = std::get_if<std::vector<PhArchive>>(&_value))
     return *e;
@@ -251,8 +251,7 @@ PhArchive fromNlohmann(const Json &j) {
 }
 
 std::string dumpJson(const PhArchive &a, int indent) {
-  return toNlohmann(a).dump(indent, ' ', false,
-                            Json::error_handler_t::replace);
+  return toNlohmann(a).dump(indent, ' ', false, Json::error_handler_t::replace);
 }
 
 // Untyped values, both ways. The depth guards against a list that holds
@@ -299,9 +298,8 @@ PhArchive archiveOf(const PhVariant &value, int depth) {
   if (container->getType() == PhContainerType::Associative) {
     PhArchive a = PhArchive::object();
     for (const PhVariant &key : container->getKeys(ptr))
-      a.members().emplace_back(key.toString(),
-                               archiveOf(container->getValue(ptr, key),
-                                         depth + 1));
+      a.members().emplace_back(
+          key.toString(), archiveOf(container->getValue(ptr, key), depth + 1));
     return a;
   }
   PhArchive a = PhArchive::array();

@@ -97,10 +97,9 @@ bool PhLspClient::start(const QString &command, const QString &projectRoot,
         const QString path =
             uriToPath(QString::fromStdString(params.value("uri", "")));
         QVariantList out;
-        for (const Json &item : params.value("diagnostics", Json::array())) {
-          const Json range = item.value("range", Json::object());
-          const Json start = range.value("start", Json::object());
-          const Json end = range.value("end", Json::object());
+        for (const Json &item : params["diagnostics"].elements()) {
+          const Json &start = item["range"]["start"];
+          const Json &end = item["range"]["end"];
           QVariantMap entry;
           entry["line"] = start.value("line", 0);
           entry["character"] = start.value("character", 0);
@@ -123,10 +122,10 @@ bool PhLspClient::start(const QString &command, const QString &projectRoot,
   // members. Empty objects are the right answer here: the real settings are in
   // the project's pyrightconfig.json, which the server reads itself.
   _impl->peer->setMethod("workspace/configuration", [](const Json &params) {
-    const Json items = params.value("items", Json::array());
+    const Json &items = params["items"];
     Json response = Json::array();
     for (size_t i = 0; i < std::max<size_t>(items.size(), 1); ++i)
-      response.push_back(Json::object());
+      response.push(Json::object());
     return response;
   });
   _impl->peer->setMethod("client/registerCapability",
@@ -137,18 +136,25 @@ bool PhLspClient::start(const QString &command, const QString &projectRoot,
   _impl->peer->start();
 
   const std::string rootUri = pathToUri(projectRoot).toStdString();
-  Json initialize = {
-      {"processId", nullptr},
-      {"rootUri", rootUri},
-      // Both halves matter: the folder tells the server where the project is,
-      // and the capability is what makes it ask for configuration at all.
-      {"workspaceFolders",
-       Json::array({{{"uri", rootUri}, {"name", "project"}}})},
-      {"capabilities",
-       {{"workspace", {{"configuration", true}, {"workspaceFolders", true}}},
-        {"textDocument",
-         {{"completion", {{"completionItem", {{"snippetSupport", false}}}}},
-          {"publishDiagnostics", {{"relatedInformation", false}}}}}}}};
+  Json initialize = Json::object(
+      {{"processId", nullptr},
+       {"rootUri", rootUri},
+       // Both halves matter: the folder tells the server where the project is,
+       // and the capability is what makes it ask for configuration at all.
+       {"workspaceFolders",
+        Json::array({Json::object({{"uri", rootUri}, {"name", "project"}})})},
+       {"capabilities",
+        Json::object(
+            {{"workspace", Json::object({{"configuration", true},
+                                         {"workspaceFolders", true}})},
+             {"textDocument",
+              Json::object(
+                  {{"completion",
+                    Json::object(
+                        {{"completionItem",
+                          Json::object({{"snippetSupport", false}})}})},
+                   {"publishDiagnostics",
+                    Json::object({{"relatedInformation", false}})}})}})}});
 
   const auto result = _impl->peer->call("initialize", initialize, 15000);
   if (!result.ok) {
@@ -193,12 +199,13 @@ void PhLspClient::openDocument(const QString &path, const QString &languageId,
   if (!isRunning())
     return;
   _impl->versions[path] = 1;
-  _impl->peer->notify("textDocument/didOpen",
-                      {{"textDocument",
-                        {{"uri", pathToUri(path).toStdString()},
-                         {"languageId", languageId.toStdString()},
-                         {"version", 1},
-                         {"text", text.toStdString()}}}});
+  _impl->peer->notify(
+      "textDocument/didOpen",
+      Json::object({{"textDocument",
+                     Json::object({{"uri", pathToUri(path).toStdString()},
+                                   {"languageId", languageId.toStdString()},
+                                   {"version", 1},
+                                   {"text", text.toStdString()}})}}));
 }
 
 void PhLspClient::changeDocument(const QString &path, const QString &text) {
@@ -209,9 +216,12 @@ void PhLspClient::changeDocument(const QString &path, const QString &text) {
   // size a script asset is. Incremental only pays off on very large documents.
   _impl->peer->notify(
       "textDocument/didChange",
-      {{"textDocument",
-        {{"uri", pathToUri(path).toStdString()}, {"version", version}}},
-       {"contentChanges", Json::array({{{"text", text.toStdString()}}})}});
+      Json::object(
+          {{"textDocument",
+            Json::object({{"uri", pathToUri(path).toStdString()},
+                          {"version", version}})},
+           {"contentChanges",
+            Json::array({Json::object({{"text", text.toStdString()}})})}}));
 }
 
 void PhLspClient::closeDocument(const QString &path) {
@@ -220,7 +230,8 @@ void PhLspClient::closeDocument(const QString &path) {
   _impl->versions.erase(path);
   _impl->peer->notify(
       "textDocument/didClose",
-      {{"textDocument", {{"uri", pathToUri(path).toStdString()}}}});
+      Json::object({{"textDocument",
+                     Json::object({{"uri", pathToUri(path).toStdString()}})}}));
 }
 
 QVariantList PhLspClient::complete(const QString &path, int line,
@@ -231,18 +242,19 @@ QVariantList PhLspClient::complete(const QString &path, int line,
 
   const auto result = _impl->peer->call(
       "textDocument/completion",
-      {{"textDocument", {{"uri", pathToUri(path).toStdString()}}},
-       {"position", {{"line", line}, {"character", character}}}},
+      Json::object({{"textDocument",
+                     Json::object({{"uri", pathToUri(path).toStdString()}})},
+                    {"position", Json::object({{"line", line},
+                                               {"character", character}})}}),
       3000);
   if (!result.ok)
     return items;
 
   // The reply is either a bare array or {isIncomplete, items}.
   const Json &value = result.result;
-  const Json list =
-      value.is_array() ? value : value.value("items", Json::array());
+  const Json &list = value.isArray() ? value : value["items"];
 
-  for (const Json &item : list) {
+  for (const Json &item : list.elements()) {
     QVariantMap entry;
     const std::string label = item.value("label", std::string());
     entry["display"] = QString::fromStdString(label);

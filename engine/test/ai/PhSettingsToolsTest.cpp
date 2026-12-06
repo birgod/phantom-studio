@@ -31,7 +31,7 @@ public:
 };
 
 Json sectionNamed(const Json &sections, const std::string &name) {
-  for (const auto &section : sections)
+  for (const auto &section : sections.elements())
     if (section.value("section", std::string{}) == name)
       return section;
   return {};
@@ -82,19 +82,20 @@ protected:
   }
 
   Json get(const std::string &section, const std::string &property) {
-    return _catalog.call("object_get",
-                         Json{{"settings", section}, {"property", property}});
+    return _catalog.call("object_get", Json::object({{"settings", section},
+                                                     {"property", property}}));
   }
 
   Json getAll(const std::string &section) {
-    return _catalog.call("object_get_many", Json{{"settings", section}});
+    return _catalog.call("object_get_many",
+                         Json::object({{"settings", section}}));
   }
 
   Json set(const std::string &section, const std::string &property,
            const Json &value) {
-    return _catalog.call(
-        "object_set",
-        Json{{"settings", section}, {"property", property}, {"value", value}});
+    return _catalog.call("object_set", Json::object({{"settings", section},
+                                                     {"property", property},
+                                                     {"value", value}}));
   }
 
   PhToolCatalog _catalog;
@@ -102,34 +103,34 @@ protected:
 };
 
 TEST_F(PhSettingsToolsTest, ListsSectionsWithScopeAndDomain) {
-  const Json sections =
-      _catalog.call("object_call", Json{{"subsystem", "SettingsServer"},
-                                        {"method", "sections"}});
-  ASSERT_TRUE(sections.is_array()) << sections.dump();
+  const Json sections = _catalog.call(
+      "object_call",
+      Json::object({{"subsystem", "SettingsServer"}, {"method", "sections"}}));
+  ASSERT_TRUE(sections.isArray()) << sections.toJson();
 
   const Json section = sectionNamed(sections, "ToolTestSettings");
-  ASSERT_FALSE(section.is_null()) << "a registered section must be listed";
+  ASSERT_FALSE(section.isNull()) << "a registered section must be listed";
   EXPECT_EQ(section["scope"], "User");
   EXPECT_EQ(section["domain"], "Runtime");
   EXPECT_EQ(section["description"], "Settings the tool tests drive.");
 
   bool sawSecretFlag = false;
-  for (const auto &property : section["properties"])
+  for (const auto &property : section["properties"].elements())
     if (property["name"] == "apiKey")
-      sawSecretFlag = property["secret"].get<bool>();
+      sawSecretFlag = property["secret"].asBool();
   EXPECT_TRUE(sawSecretFlag) << "the listing must say which values are secrets";
 
   // Reading the listing never asks for approval.
-  EXPECT_TRUE(
-      _catalog.isReadOnly("object_call", Json{{"subsystem", "SettingsServer"},
-                                              {"method", "sections"}}));
+  EXPECT_TRUE(_catalog.isReadOnly(
+      "object_call",
+      Json::object({{"subsystem", "SettingsServer"}, {"method", "sections"}})));
 }
 
 TEST_F(PhSettingsToolsTest, GetsValues) {
   PhSettingsServer::section<ToolTestSettings>()->quality = 5;
 
   const Json all = getAll("ToolTestSettings");
-  EXPECT_EQ(all["quality"], 5) << all.dump();
+  EXPECT_EQ(all["quality"], 5) << all.toJson();
   EXPECT_EQ(all["verbose"], false);
 
   EXPECT_EQ(get("ToolTestSettings", "quality"), 5);
@@ -141,7 +142,7 @@ TEST_F(PhSettingsToolsTest, NeverRevealsASecret) {
   const Json values = getAll("ToolTestSettings");
   EXPECT_EQ(values["apiKey"], "<set>")
       << "a secret reports only that it is configured";
-  EXPECT_EQ(values.dump().find("sk-do-not-leak"), std::string::npos);
+  EXPECT_EQ(values.toJson().find("sk-do-not-leak"), std::string::npos);
   EXPECT_EQ(get("ToolTestSettings", "apiKey"), "<set>");
 
   PhSettingsServer::section<ToolTestSettings>()->apiKey.clear();
@@ -161,9 +162,9 @@ TEST_F(PhSettingsToolsTest, SetsValues) {
   EXPECT_EQ(get("ToolTestSettings", "quality"), 9);
 
   // Writing a section is never waved through, whatever the method marks say.
-  EXPECT_FALSE(
-      _catalog.isReadOnly("object_set", Json{{"settings", "ToolTestSettings"},
-                                             {"property", "quality"}}));
+  EXPECT_FALSE(_catalog.isReadOnly(
+      "object_set", Json::object({{"settings", "ToolTestSettings"},
+                                  {"property", "quality"}})));
 }
 
 TEST_F(PhSettingsToolsTest, RefusesReadOnlyAndUnknownNames) {
@@ -177,16 +178,17 @@ TEST_F(PhSettingsToolsTest, RefusesReadOnlyAndUnknownNames) {
 // A section stays out of the object registry: it is reached by being named,
 // never by sweeping what the engine holds.
 TEST_F(PhSettingsToolsTest, ASectionIsNotAnObject) {
-  EXPECT_THROW(_catalog.call("object_get", Json{{"object", "ToolTestSettings"},
-                                                {"property", "quality"}}),
-               std::runtime_error);
+  EXPECT_THROW(
+      _catalog.call("object_get", Json::object({{"object", "ToolTestSettings"},
+                                                {"property", "quality"}})),
+      std::runtime_error);
 
-  const Json described =
-      _catalog.call("object_describe", Json{{"settings", "ToolTestSettings"}});
+  const Json described = _catalog.call(
+      "object_describe", Json::object({{"settings", "ToolTestSettings"}}));
   bool sawQuality = false;
-  for (const auto &property : described["properties"])
+  for (const auto &property : described["properties"].elements())
     sawQuality |= property.value("name", std::string()) == "quality";
-  EXPECT_TRUE(sawQuality) << described.dump();
+  EXPECT_TRUE(sawQuality) << described.toJson();
 }
 
 } // namespace

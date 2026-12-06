@@ -6,9 +6,7 @@
 
 #include <cstdlib>
 
-#include <nlohmann/json.hpp>
-
-using Json = nlohmann::json;
+using Json = PhArchive;
 
 namespace {
 constexpr const char *kDefaultModel = "gemini-3.8-flash";
@@ -63,13 +61,12 @@ PhGeminiApi::transcribe(std::span<const float> samples, int sampleRate,
       samples, sampleRate, transcription, defaultModel());
   PhHttpClient http = client();
   const PhHttpClient::Response resp = http.post(
-      path, body.dump(), "application/json", {{"x-goog-api-key", apiKey}});
+      path, body.toJson(), "application/json", {{"x-goog-api-key", apiKey}});
   if (!resp.ok()) {
     out.errorMessage = failure(resp);
     return out;
   }
-  return PhGeminiProtocol::readTranscription(
-      Json::parse(resp.body, nullptr, false));
+  return PhGeminiProtocol::readTranscription(Json::fromJson(resp.body));
 }
 
 PhAiResponse
@@ -83,7 +80,7 @@ PhGeminiApi::speak(const PhGeminiProtocol::Speech &speech,
   }
   PhHttpClient http = client();
   const PhHttpClient::Response resp = http.post(
-      "/v1beta/interactions", PhGeminiProtocol::buildSpeech(speech).dump(),
+      "/v1beta/interactions", PhGeminiProtocol::buildSpeech(speech).toJson(),
       "application/json", {{"x-goog-api-key", apiKey}});
   if (!resp.ok()) {
     out.errorMessage = failure(resp);
@@ -91,8 +88,8 @@ PhGeminiApi::speak(const PhGeminiProtocol::Speech &speech,
   }
   std::vector<float> samples;
   int sampleRate = 0;
-  if (!PhGeminiProtocol::readSpeech(Json::parse(resp.body, nullptr, false),
-                                    samples, sampleRate, out.errorMessage))
+  if (!PhGeminiProtocol::readSpeech(Json::fromJson(resp.body), samples,
+                                    sampleRate, out.errorMessage))
     return out;
   out.ok = true;
   if (onAudio && !samples.empty())

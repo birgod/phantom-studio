@@ -266,15 +266,15 @@ void PhAgentModel::send(const QString &text) {
   _session->setModel(_model.toStdString());
   _session->setSystemPrompt(system);
 
-  nlohmann::json context;
+  PhArchive context;
   refreshSelectionChip();
   for (const QVariant &value : _selectionChip.value("objects").toList()) {
     const QVariantMap object = value.toMap();
-    context.push_back(
+    context.push(PhArchive::object(
         {{"id", object.value("id").toString().toStdString()},
          {"name", object.value("name").toString().toStdString()},
          {"type", object.value("type").toString().toStdString()},
-         {"scene", object.value("scene").toString().toStdString()}});
+         {"scene", object.value("scene").toString().toStdString()}}));
   }
 
   {

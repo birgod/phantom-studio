@@ -3,7 +3,7 @@
 #include <array>
 
 namespace {
-using Json = nlohmann::json;
+using Json = PhArchive;
 
 constexpr std::array kKindNames{"user",      "assistant", "tool",
                                 "retrieval", "notice",    "error"};
@@ -22,14 +22,13 @@ Enum enumFromName(const std::array<const char *, N> &names,
 // base64.
 Json withoutImageData(Json result) {
   auto strip = [](Json &blocks) {
-    if (!blocks.is_array())
+    if (!blocks.isArray())
       return;
-    for (auto &block : blocks)
-      if (block.is_object() && block.value("type", std::string()) == "image" &&
-          block.contains("data"))
-        block.erase("data");
+    for (auto &block : blocks.elements())
+      if (block.value("type", std::string()) == "image")
+        block.remove("data");
   };
-  if (result.is_object() && result.contains("content"))
+  if (result.isObject() && result.has("content"))
     strip(result["content"]);
   strip(result);
   return result;
@@ -162,11 +161,11 @@ std::vector<size_t> PhAgentTranscript::endTurn() {
 Json PhAgentTranscript::toJson() const {
   Json entries = Json::array();
   for (const auto &entry : _entries) {
-    Json json = {{"kind", phAgentEntryKindName(entry.kind)},
-                 {"text", entry.text}};
-    if (!entry.context.is_null())
+    Json json = Json::object(
+        {{"kind", phAgentEntryKindName(entry.kind)}, {"text", entry.text}});
+    if (!entry.context.isNull())
       json["context"] = entry.context;
-    if (!entry.attachments.is_null())
+    if (!entry.attachments.isNull())
       json["attachments"] = entry.attachments;
     if (entry.kind == PhAgentEntry::Kind::Tool) {
       json["toolId"] = entry.toolId;
@@ -177,30 +176,26 @@ Json PhAgentTranscript::toJson() const {
     } else if (entry.kind == PhAgentEntry::Kind::Retrieval) {
       json["toolResult"] = entry.toolResult;
     }
-    entries.push_back(std::move(json));
+    entries.push(std::move(json));
   }
-  return {{"entries", std::move(entries)},
-          {"contextTokens", _contextTokens},
-          {"outputTokens", _outputTokens}};
+  return Json::object({{"entries", std::move(entries)},
+                       {"contextTokens", _contextTokens},
+                       {"outputTokens", _outputTokens}});
 }
 
 PhAgentTranscript PhAgentTranscript::fromJson(const Json &json) {
   PhAgentTranscript transcript;
-  for (const auto &item : json.value("entries", Json::array())) {
+  for (const auto &item : json["entries"].elements()) {
     PhAgentEntry entry;
     entry.kind = enumFromName(kKindNames, item.value("kind", std::string()),
                               PhAgentEntry::Kind::Notice);
     entry.text = item.value("text", std::string());
-    if (item.contains("context"))
-      entry.context = item["context"];
-    if (item.contains("attachments"))
-      entry.attachments = item["attachments"];
+    entry.context = item["context"];
+    entry.attachments = item["attachments"];
     entry.toolId = item.value("toolId", std::string());
     entry.toolName = item.value("toolName", std::string());
-    if (item.contains("toolArgs"))
-      entry.toolArgs = item["toolArgs"];
-    if (item.contains("toolResult"))
-      entry.toolResult = item["toolResult"];
+    entry.toolArgs = item["toolArgs"];
+    entry.toolResult = item["toolResult"];
     entry.toolStatus =
         enumFromName(kStatusNames, item.value("toolStatus", std::string()),
                      PhAgentEntry::ToolStatus::Failed);

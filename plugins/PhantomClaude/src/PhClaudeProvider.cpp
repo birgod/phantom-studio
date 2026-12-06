@@ -11,8 +11,6 @@
 #include <string>
 #include <vector>
 
-#include <nlohmann/json.hpp>
-
 namespace {
 constexpr const char *kDefaultModel = "claude-opus-5";
 constexpr const char *kAnthropicVersion = "2023-06-01";
@@ -42,7 +40,7 @@ std::string configuredModel() {
   return kDefaultModel;
 }
 
-using Json = nlohmann::json;
+using Json = PhArchive;
 
 // Translate the provider-neutral history into Anthropic's messages array,
 // grouping consecutive tool results into one user message of tool_result
@@ -53,7 +51,8 @@ Json buildMessages(const PhAiRequest &request, std::string &system) {
 
   auto flush = [&] {
     if (!pendingToolResults.empty()) {
-      messages.push_back({{"role", "user"}, {"content", pendingToolResults}});
+      messages.push(
+          Json::object({{"role", "user"}, {"content", pendingToolResults}}));
       pendingToolResults = Json::array();
     }
   };
@@ -71,62 +70,64 @@ Json buildMessages(const PhAiRequest &request, std::string &system) {
         // What the tool drew, so the model sees it rather than reads base64.
         content = Json::array();
         if (!m.content.empty())
-          content.push_back({{"type", "text"}, {"text", m.content}});
+          content.push(Json::object({{"type", "text"}, {"text", m.content}}));
         for (const auto &img : m.images)
-          content.push_back({{"type", "image"},
-                             {"source",
-                              {{"type", "base64"},
-                               {"media_type", img.mimeType},
-                               {"data", img.base64}}}});
+          content.push(Json::object(
+              {{"type", "image"},
+               {"source", Json::object({{"type", "base64"},
+                                        {"media_type", img.mimeType},
+                                        {"data", img.base64}})}}));
       }
-      pendingToolResults.push_back({{"type", "tool_result"},
-                                    {"tool_use_id", m.toolCallId},
-                                    {"content", content}});
+      pendingToolResults.push(Json::object({{"type", "tool_result"},
+                                            {"tool_use_id", m.toolCallId},
+                                            {"content", content}}));
       continue;
     }
 
     flush();
 
-    if (m.role == PhAiRole::Assistant && m.providerContent.is_array() &&
+    if (m.role == PhAiRole::Assistant && m.providerContent.isArray() &&
         !m.providerContent.empty()) {
       // As Claude sent it: thinking blocks must come back unchanged.
-      messages.push_back(
-          {{"role", "assistant"}, {"content", m.providerContent}});
-    } else if (m.role == PhAiRole::Assistant && m.toolCalls.is_array() &&
+      messages.push(Json::object(
+          {{"role", "assistant"}, {"content", m.providerContent}}));
+    } else if (m.role == PhAiRole::Assistant && m.toolCalls.isArray() &&
                !m.toolCalls.empty()) {
       Json content = Json::array();
       if (!m.content.empty())
-        content.push_back({{"type", "text"}, {"text", m.content}});
-      for (const auto &call : m.toolCalls)
-        content.push_back({{"type", "tool_use"},
-                           {"id", call.value("id", std::string())},
-                           {"name", call.value("name", std::string())},
-                           {"input", call.value("arguments", Json::object())}});
-      messages.push_back({{"role", "assistant"}, {"content", content}});
+        content.push(Json::object({{"type", "text"}, {"text", m.content}}));
+      for (const auto &call : m.toolCalls.elements())
+        content.push(
+            Json::object({{"type", "tool_use"},
+                          {"id", call.value("id", std::string())},
+                          {"name", call.value("name", std::string())},
+                          {"input", call.value("arguments", Json::object())}}));
+      messages.push(
+          Json::object({{"role", "assistant"}, {"content", content}}));
     } else if (!m.images.empty() || !m.documents.empty()) {
       const char *role = m.role == PhAiRole::Assistant ? "assistant" : "user";
       Json content = Json::array();
       // Documents first: the API reads a PDF ahead of the text that asks
       // about it.
       for (const auto &doc : m.documents)
-        content.push_back({{"type", "document"},
-                           {"title", doc.name},
-                           {"source",
-                            {{"type", "base64"},
-                             {"media_type", doc.mimeType},
-                             {"data", doc.base64}}}});
+        content.push(
+            Json::object({{"type", "document"},
+                          {"title", doc.name},
+                          {"source", Json::object({{"type", "base64"},
+                                                   {"media_type", doc.mimeType},
+                                                   {"data", doc.base64}})}}));
       for (const auto &img : m.images)
-        content.push_back({{"type", "image"},
-                           {"source",
-                            {{"type", "base64"},
-                             {"media_type", img.mimeType},
-                             {"data", img.base64}}}});
+        content.push(
+            Json::object({{"type", "image"},
+                          {"source", Json::object({{"type", "base64"},
+                                                   {"media_type", img.mimeType},
+                                                   {"data", img.base64}})}}));
       if (!m.content.empty())
-        content.push_back({{"type", "text"}, {"text", m.content}});
-      messages.push_back({{"role", role}, {"content", content}});
+        content.push(Json::object({{"type", "text"}, {"text", m.content}}));
+      messages.push(Json::object({{"role", role}, {"content", content}}));
     } else {
       const char *role = m.role == PhAiRole::Assistant ? "assistant" : "user";
-      messages.push_back({{"role", role}, {"content", m.content}});
+      messages.push(Json::object({{"role", role}, {"content", m.content}}));
     }
   }
 
@@ -175,11 +176,10 @@ std::vector<std::string> PhClaudeProvider::modelNames() const {
     const PhHttpClient::Response resp = client.get(
         "/v1/models?limit=1000" + (after.empty() ? "" : "&after_id=" + after),
         {{"x-api-key", key}, {"anthropic-version", kAnthropicVersion}});
-    const Json page =
-        resp.status == 200 ? Json::parse(resp.body, nullptr, false) : Json();
-    if (!page.is_object())
+    const Json page = resp.status == 200 ? Json::fromJson(resp.body) : Json();
+    if (!page.isObject())
       return kKnownModels;
-    for (const auto &model : page.value("data", Json::array()))
+    for (const auto &model : page["data"].elements())
       models.push_back(model.value("id", std::string()));
     after = page.value("has_more", false) ? page.value("last_id", std::string())
                                           : std::string();
@@ -216,11 +216,12 @@ PhAiResponse PhClaudeProvider::complete(const PhAiRequest &request) {
   if (!request.tools.empty()) {
     Json tools = Json::array();
     for (const auto &spec : request.tools)
-      tools.push_back({{"name", spec.name},
-                       {"description", spec.description},
-                       {"input_schema", spec.inputSchema.is_object()
-                                            ? spec.inputSchema
-                                            : Json{{"type", "object"}}}});
+      tools.push(Json::object(
+          {{"name", spec.name},
+           {"description", spec.description},
+           {"input_schema", spec.inputSchema.isObject()
+                                ? spec.inputSchema
+                                : Json::object({{"type", "object"}})}}));
     body["tools"] = tools;
   }
 
@@ -228,7 +229,7 @@ PhAiResponse PhClaudeProvider::complete(const PhAiRequest &request) {
   client.setConnectionTimeout(10);
   client.setReadTimeout(600);
   const PhHttpClient::Response resp =
-      client.post("/v1/messages", body.dump(), "application/json",
+      client.post("/v1/messages", body.toJson(), "application/json",
                   {{"x-api-key", key},
                    {"anthropic-version", kAnthropicVersion},
                    {"anthropic-beta", kFallbackBeta}});
@@ -239,8 +240,9 @@ PhAiResponse PhClaudeProvider::complete(const PhAiRequest &request) {
     return out;
   }
 
-  const Json j = Json::parse(resp.body, nullptr, false);
-  if (j.is_discarded()) {
+  bool ok = false;
+  const Json j = Json::fromJson(resp.body, &ok);
+  if (!ok) {
     out.errorMessage = "invalid response body";
     return out;
   }
@@ -248,25 +250,24 @@ PhAiResponse PhClaudeProvider::complete(const PhAiRequest &request) {
   if (j.value("stop_reason", std::string()) == "refusal") {
     const Json details = j.value("stop_details", Json::object());
     out.errorMessage = "Claude declined the request" +
-                       (details.value("explanation", Json()).is_string()
-                            ? ": " + details["explanation"].get<std::string>()
+                       (details.value("explanation", Json()).isString()
+                            ? ": " + details["explanation"].asString()
                             : std::string());
     return out;
   }
 
   std::string text;
   Json toolCalls = Json::array();
-  if (j.contains("content") && j["content"].is_array())
-    for (const auto &block : j["content"]) {
-      const std::string type = block.value("type", std::string());
-      if (type == "text")
-        text += block.value("text", std::string());
-      else if (type == "tool_use")
-        toolCalls.push_back(
-            {{"id", block.value("id", std::string())},
-             {"name", block.value("name", std::string())},
-             {"arguments", block.value("input", Json::object())}});
-    }
+  for (const auto &block : j["content"].elements()) {
+    const std::string type = block.value("type", std::string());
+    if (type == "text")
+      text += block.value("text", std::string());
+    else if (type == "tool_use")
+      toolCalls.push(
+          Json::object({{"id", block.value("id", std::string())},
+                        {"name", block.value("name", std::string())},
+                        {"arguments", block.value("input", Json::object())}}));
+  }
 
   out.ok = true;
   out.message.role = PhAiRole::Assistant;
@@ -274,7 +275,7 @@ PhAiResponse PhClaudeProvider::complete(const PhAiRequest &request) {
   out.message.providerContent = j.value("content", Json::array());
   if (!toolCalls.empty())
     out.message.toolCalls = toolCalls;
-  if (j.contains("usage")) {
+  if (j.has("usage")) {
     out.promptTokens = j["usage"].value("input_tokens", 0);
     out.completionTokens = j["usage"].value("output_tokens", 0);
   }

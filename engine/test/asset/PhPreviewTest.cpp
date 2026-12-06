@@ -370,53 +370,56 @@ TEST(PhAssetObjectTool, ReadsAnUnopenedModelAndTheEnginesServices) {
 
   // Not opened above: reading it opens it.
   const auto resources = catalog.call(
-      "object_get", {{"object", model.id}, {"property", "resources"}});
-  ASSERT_TRUE(resources.is_array()) << resources.dump();
+      "object_get",
+      PhArchive::object({{"object", model.id}, {"property", "resources"}}));
+  ASSERT_TRUE(resources.isArray()) << resources.toJson();
   std::string meshId;
-  for (const auto &entry : resources)
+  for (const auto &entry : resources.elements())
     if (entry.value("typeName", std::string()) == "Mesh3dResource")
       meshId = entry.value("id", std::string());
   // The id a mesh reference takes: the container's, then the local one.
-  ASSERT_EQ(meshId.rfind(model.id + "#", 0), 0u) << resources.dump();
+  ASSERT_EQ(meshId.rfind(model.id + "#", 0), 0u) << resources.toJson();
 
-  const auto bounds =
-      catalog.call("object_get", {{"object", meshId}, {"property", "bounds"}});
-  EXPECT_FLOAT_EQ(bounds["size"]["x"].get<float>(), 2.0f) << bounds.dump();
-  EXPECT_FLOAT_EQ(bounds["size"]["z"].get<float>(), 2.0f);
+  const auto bounds = catalog.call(
+      "object_get",
+      PhArchive::object({{"object", meshId}, {"property", "bounds"}}));
+  EXPECT_FLOAT_EQ(bounds["size"]["x"].as<float>(), 2.0f) << bounds.toJson();
+  EXPECT_FLOAT_EQ(bounds["size"]["z"].as<float>(), 2.0f);
 
   const auto plugins = catalog.call(
-      "object_call", {{"subsystem", "PluginServer"}, {"method", "plugins"}});
-  ASSERT_TRUE(plugins.is_array()) << plugins.dump();
+      "object_call", PhArchive::object({{"subsystem", "PluginServer"},
+                                        {"method", "plugins"}}));
+  ASSERT_TRUE(plugins.isArray()) << plugins.toJson();
   if (!plugins.empty()) {
     const std::string id = plugins[0].value("id", std::string());
-    EXPECT_TRUE(plugins[0]["state"].is_string()) << plugins[0].dump();
-    const auto info =
-        catalog.call("object_call", {{"subsystem", "PluginServer"},
-                                     {"method", "pluginInfo"},
-                                     {"args", {id}}});
-    EXPECT_EQ(info.value("id", std::string()), id) << info.dump();
+    EXPECT_TRUE(plugins[0]["state"].isString()) << plugins[0].toJson();
+    const auto info = catalog.call(
+        "object_call", PhArchive::object({{"subsystem", "PluginServer"},
+                                          {"method", "pluginInfo"},
+                                          {"args", PhArchive::array({id})}}));
+    EXPECT_EQ(info.value("id", std::string()), id) << info.toJson();
   }
 
-  const auto providers =
-      catalog.call("engine_call_function",
-                   {{"module", "Physics"}, {"function", "providers"}});
-  ASSERT_TRUE(providers.is_array()) << providers.dump();
-  for (const auto &provider : providers) {
-    EXPECT_TRUE(provider["name"].is_string()) << provider.dump();
-    EXPECT_TRUE(provider["features"].is_array()) << provider.dump();
+  const auto providers = catalog.call(
+      "engine_call_function",
+      PhArchive::object({{"module", "Physics"}, {"function", "providers"}}));
+  ASSERT_TRUE(providers.isArray()) << providers.toJson();
+  for (const auto &provider : providers.elements()) {
+    EXPECT_TRUE(provider["name"].isString()) << provider.toJson();
+    EXPECT_TRUE(provider["features"].isArray()) << provider.toJson();
   }
 
   // Sound devices answer the same way: one record each, carrying the id the
   // output-device setting takes. Empty on a machine with no sound card.
-  const auto outputs =
-      catalog.call("object_call", {{"subsystem", "AudioServer"},
-                                   {"method", "getOutputDevices"}});
-  ASSERT_TRUE(outputs.is_array()) << outputs.dump();
-  for (const auto &device : outputs) {
-    EXPECT_FALSE(device.value("id", std::string()).empty()) << device.dump();
-    EXPECT_TRUE(device["name"].is_string()) << device.dump();
-    EXPECT_TRUE(device["channels"].is_number()) << device.dump();
-    EXPECT_TRUE(device["isDefault"].is_boolean()) << device.dump();
+  const auto outputs = catalog.call(
+      "object_call", PhArchive::object({{"subsystem", "AudioServer"},
+                                        {"method", "getOutputDevices"}}));
+  ASSERT_TRUE(outputs.isArray()) << outputs.toJson();
+  for (const auto &device : outputs.elements()) {
+    EXPECT_FALSE(device.value("id", std::string()).empty()) << device.toJson();
+    EXPECT_TRUE(device["name"].isString()) << device.toJson();
+    EXPECT_TRUE(device["channels"].isNumber()) << device.toJson();
+    EXPECT_TRUE(device["isDefault"].isBool()) << device.toJson();
   }
 
   fs::remove_all(dir);
@@ -609,27 +612,30 @@ TEST(PhAssetThumbnailTool, ReturnsImageContent) {
 
   // The asset server lists the registered asset, reached by name.
   const auto list = catalog.call(
-      "object_call", {{"subsystem", "AssetServer"}, {"method", "allAssets"}});
-  ASSERT_TRUE(list.is_array()) << list.dump();
+      "object_call", PhArchive::object({{"subsystem", "AssetServer"},
+                                        {"method", "allAssets"}}));
+  ASSERT_TRUE(list.isArray()) << list.toJson();
   bool found = false;
-  for (const auto &a : list)
+  for (const auto &a : list.elements())
     if (a.value("id", std::string()) == asset.id)
       found = true;
-  EXPECT_TRUE(found) << list.dump();
+  EXPECT_TRUE(found) << list.toJson();
 
   // The preview by id → the JSON marks where the image stood, and the image
   // follows as its own block.
   const auto result = catalog.call(
-      "object_call", {{"subsystem", "PreviewServer"},
-                      {"method", "thumbnail"},
-                      {"kwargs", {{"asset", asset.id}, {"size", 64}}}});
-  ASSERT_TRUE(result.contains("content") && result["content"].is_array())
-      << result.dump();
+      "object_call",
+      PhArchive::object({{"subsystem", "PreviewServer"},
+                         {"method", "thumbnail"},
+                         {"kwargs", PhArchive::object({{"asset", asset.id},
+                                                       {"size", 64}})}}));
+  ASSERT_TRUE(result.has("content") && result["content"].isArray())
+      << result.toJson();
   ASSERT_EQ(result["content"].size(), 2u);
   const auto text =
-      nlohmann::json::parse(result["content"][0].value("text", "{}"));
-  EXPECT_EQ(text["$image"]["attached"], 1) << text.dump();
-  EXPECT_GT(text["$image"].value("width", 0), 0) << text.dump();
+      PhArchive::fromJson(result["content"][0].value("text", "{}"));
+  EXPECT_EQ(text["$image"]["attached"], 1) << text.toJson();
+  EXPECT_GT(text["$image"].value("width", 0), 0) << text.toJson();
   const auto &block = result["content"][1];
   EXPECT_EQ(block.value("type", std::string()), "image");
   EXPECT_EQ(block.value("mimeType", std::string()), "image/png");

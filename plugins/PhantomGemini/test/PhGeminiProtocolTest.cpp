@@ -18,20 +18,21 @@ std::string wavBytes(const float *samples, size_t frames, int channels,
   return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
 }
 
-using Json = nlohmann::json;
+using Json = PhArchive;
 
 Json toolResponse() {
-  return {{"status", "requires_action"},
-          {"steps", Json::array({{{"type", "thought"},
-                                  {"signature", "opaque-signature"}},
-                                 {{"type", "function_call"},
-                                  {"id", "call1"},
-                                  {"name", "inspect"},
-                                  {"arguments", {{"value", 3}}}}})},
-          {"usage",
-           {{"total_input_tokens", 120},
-            {"total_output_tokens", 40},
-            {"total_thought_tokens", 5}}}};
+  return Json::object(
+      {{"status", "requires_action"},
+       {"steps", Json::array({Json::object({{"type", "thought"},
+                                            {"signature", "opaque-signature"}}),
+                              Json::object({{"type", "function_call"},
+                                            {"id", "call1"},
+                                            {"name", "inspect"},
+                                            {"arguments",
+                                             Json::object({{"value", 3}})}})})},
+       {"usage", Json::object({{"total_input_tokens", 120},
+                               {"total_output_tokens", 40},
+                               {"total_thought_tokens", 5}})}});
 }
 } // namespace
 
@@ -55,7 +56,7 @@ TEST(PhGeminiProtocol, ReplaysSignedStepsAndKeepsNextUserTurn) {
   const auto body = PhGeminiProtocol::buildRequest(request, "configured-model");
   EXPECT_EQ(body["model"], "configured-model");
   EXPECT_EQ(body["store"], false);
-  EXPECT_FALSE(body.contains("previous_interaction_id"));
+  EXPECT_FALSE(body.has("previous_interaction_id"));
   EXPECT_EQ(body["system_instruction"], "Use tools");
   const auto &input = body["input"];
   ASSERT_EQ(input.size(), 6);
@@ -70,13 +71,15 @@ TEST(PhGeminiProtocol, ReplaysSignedStepsAndKeepsNextUserTurn) {
 }
 
 TEST(PhGeminiProtocol, PreservesTextOnlyResponseSteps) {
-  Json response = {
-      {"status", "completed"},
-      {"steps",
-       Json::array({{{"type", "thought"}, {"signature", "signed"}},
-                    {{"type", "model_output"},
-                     {"content", Json::array({{{"type", "text"},
-                                               {"text", "answer"}}})}}})}};
+  Json response = Json::object(
+      {{"status", "completed"},
+       {"steps",
+        Json::array(
+            {Json::object({{"type", "thought"}, {"signature", "signed"}}),
+             Json::object({{"type", "model_output"},
+                           {"content", Json::array({Json::object(
+                                           {{"type", "text"},
+                                            {"text", "answer"}})})}})})}});
   const auto reply = PhGeminiProtocol::readResponse(response);
   ASSERT_TRUE(reply.ok);
   EXPECT_EQ(reply.message.content, "answer");
@@ -98,7 +101,7 @@ TEST(PhGeminiProtocol, SendsImagesDocumentsAndExplicitGenerationSettings) {
   message.documents.push_back({"application/pdf", "pdf-data", "plan.pdf"});
   request.messages.push_back(message);
   request.tools.push_back(
-      {"inspect", "Inspect an object", {{"type", "object"}}});
+      {"inspect", "Inspect an object", Json::object({{"type", "object"}})});
   auto body = PhGeminiProtocol::buildRequest(request, "default-model");
   EXPECT_EQ(body["model"], "chosen-model");
   EXPECT_EQ(body["input"][0]["content"][1]["data"], "image-data");
@@ -110,17 +113,17 @@ TEST(PhGeminiProtocol, SendsImagesDocumentsAndExplicitGenerationSettings) {
   request.maxTokens = 0;
   request.temperature = 1.0f;
   EXPECT_FALSE(PhGeminiProtocol::buildRequest(request, "default")
-                   .contains("generation_config"));
+                   .has("generation_config"));
   EXPECT_TRUE(PhGeminiProvider().supportsDocuments());
   EXPECT_FALSE(PhAntigravityProvider().supportsVision());
 }
 
 TEST(PhGeminiProtocol, PairsParallelToolResultsByCallId) {
   auto response = toolResponse();
-  response["steps"].push_back({{"type", "function_call"},
-                               {"id", "call2"},
-                               {"name", "second"},
-                               {"arguments", Json::object()}});
+  response["steps"].push(Json::object({{"type", "function_call"},
+                                       {"id", "call2"},
+                                       {"name", "second"},
+                                       {"arguments", Json::object()}}));
   const auto reply = PhGeminiProtocol::readResponse(response);
   ASSERT_TRUE(reply.ok);
   PhAiMessage first{PhAiRole::Tool, "one"}, second{PhAiRole::Tool, "two"};
@@ -134,17 +137,16 @@ TEST(PhGeminiProtocol, PairsParallelToolResultsByCallId) {
 }
 
 TEST(PhGeminiProtocol, RejectsFailedEmptyAndMalformedResponses) {
-  for (const Json &response :
-       std::vector<Json>{nullptr,
-                         Json::array(),
-                         {{"status", "failed"}},
-                         {{"status", "cancelled"}},
-                         {{"status", "in_progress"}},
-                         {{"error", {{"message", "quota exceeded"}}}},
-                         {{"status", "completed"}, {"steps", Json::array()}},
-                         {{"status", "completed"}, {"steps", "invalid"}}}) {
+  for (const Json &response : std::vector<Json>{
+           nullptr, Json::array(), Json::object({{"status", "failed"}}),
+           Json::object({{"status", "cancelled"}}),
+           Json::object({{"status", "in_progress"}}),
+           Json::object(
+               {{"error", Json::object({{"message", "quota exceeded"}})}}),
+           Json::object({{"status", "completed"}, {"steps", Json::array()}}),
+           Json::object({{"status", "completed"}, {"steps", "invalid"}})}) {
     const auto reply = PhGeminiProtocol::readResponse(response);
-    EXPECT_FALSE(reply.ok) << response.dump();
+    EXPECT_FALSE(reply.ok) << response.toJson();
     EXPECT_FALSE(reply.errorMessage.empty());
   }
   auto response = toolResponse();
@@ -178,18 +180,20 @@ TEST(PhGeminiProtocol, TranscribesThroughGenerateContent) {
   EXPECT_EQ(path, "/v1beta/models/gemini-x:generateContent");
   const auto &parts = body["contents"][0]["parts"];
   ASSERT_EQ(parts.size(), 2u);
-  EXPECT_NE(parts[0]["text"].get<std::string>().find("It is in ja."),
+  EXPECT_NE(parts[0]["text"].asString().find("It is in ja."),
             std::string::npos);
   EXPECT_EQ(parts[1]["inline_data"]["mime_type"], "audio/wav");
   // A WAV: "RIFF" is "UklGR" in Base64.
-  EXPECT_EQ(
-      parts[1]["inline_data"]["data"].get<std::string>().rfind("UklGR", 0), 0u);
+  EXPECT_EQ(parts[1]["inline_data"]["data"].asString().rfind("UklGR", 0), 0u);
 
-  const Json reply = {
-      {"candidates",
-       Json::array({{{"content",
-                      {{"parts", Json::array({{{"text", "konni"}},
-                                              {{"text", "chiwa"}}})}}}}})}};
+  const Json reply = Json::object(
+      {{"candidates",
+        Json::array({Json::object(
+            {{"content",
+              Json::object(
+                  {{"parts",
+                    Json::array({Json::object({{"text", "konni"}}),
+                                 Json::object({{"text", "chiwa"}})})}})}})})}});
   const PhAiResponse heard = PhGeminiProtocol::readTranscription(reply);
   ASSERT_TRUE(heard.ok);
   EXPECT_EQ(heard.message.content, "konnichiwa");
@@ -207,7 +211,7 @@ TEST(PhGeminiProtocolTest, AsksForSpeechInAVoice) {
   EXPECT_EQ(body["generation_config"]["speech_config"][0]["voice"], "Kore");
   const auto &text = body["input"][0]["content"][0];
   EXPECT_EQ(text["text"], "Have a wonderful day!");
-  EXPECT_FALSE(text.contains("annotations"));
+  EXPECT_FALSE(text.has("annotations"));
 
   request.voice = "Puck";
   request.instructions = "cheerful and friendly";
@@ -235,15 +239,17 @@ TEST(PhGeminiSpeechNodes, OfferTheModelsAndVoices) {
 
 namespace {
 Json speechReply(const std::string &bytes, const std::string &mime = {}) {
-  Json audio = {
-      {"type", "audio"},
-      {"data", phBase64Encode(reinterpret_cast<const uint8_t *>(bytes.data()),
-                              bytes.size())}};
+  Json audio = Json::object(
+      {{"type", "audio"},
+       {"data", phBase64Encode(reinterpret_cast<const uint8_t *>(bytes.data()),
+                               bytes.size())}});
   if (!mime.empty())
     audio["mime_type"] = mime;
-  return {{"steps", Json::array({{{"type", "user_input"}},
-                                 {{"type", "model_output"},
-                                  {"content", Json::array({audio})}}})}};
+  return Json::object(
+      {{"steps",
+        Json::array({Json::object({{"type", "user_input"}}),
+                     Json::object({{"type", "model_output"},
+                                   {"content", Json::array({audio})}})})}});
 }
 } // namespace
 
