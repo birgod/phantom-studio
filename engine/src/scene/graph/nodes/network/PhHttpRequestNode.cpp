@@ -8,19 +8,22 @@
 #include <string>
 #include <utility>
 
+#include <nlohmann/json.hpp>
+
 namespace {
 
-// Split "http://host:port/path?query" into base ("http://host:port") and path.
-std::pair<std::string, std::string> splitUrl(const std::string &url) {
-  const size_t schemeEnd = url.find("://");
-  if (schemeEnd == std::string::npos) {
-    return {url, "/"};
-  }
-  const size_t pathStart = url.find('/', schemeEnd + 3);
-  if (pathStart == std::string::npos) {
-    return {url, "/"};
-  }
-  return {url.substr(0, pathStart), url.substr(pathStart)};
+// {"X-Key": "v", "X-Count": 3} -> its pairs; anything else, none.
+PhHttpClient::Headers headersOf(const std::string &json) {
+  PhHttpClient::Headers headers;
+  if (json.empty())
+    return headers;
+  const auto parsed = nlohmann::json::parse(json, nullptr, false);
+  if (!parsed.is_object())
+    return headers;
+  for (const auto &[name, value] : parsed.items())
+    headers.emplace_back(name, value.is_string() ? value.get<std::string>()
+                                                 : value.dump());
+  return headers;
 }
 
 } // namespace
@@ -36,6 +39,7 @@ struct PhHttpRequestNode::Impl {
   Method jobMethod = Method::Get;
   std::string jobBody;
   std::string jobContentType;
+  PhHttpClient::Headers jobHeaders;
 
   // Result written by runJob(), moved to published fields in publishResult().
   int resultStatus = 0;
@@ -54,6 +58,7 @@ PhHttpRequestNode::PhHttpRequestNode() : _impl(std::make_unique<Impl>()) {
   addExecInput("trigger");
   addInput("body", "string");
   addInput("url", "string");
+  addInput("headers", "string");
   addOutput("status", "number");
   addOutput("response", "string");
   addExecOutput("done");
@@ -112,19 +117,43 @@ bool PhHttpRequestNode::prepareJob() {
   _impl->jobUrl = url.empty() ? _impl->url : url;
   _impl->jobMethod = _impl->method;
   _impl->jobContentType = _impl->contentType;
-  _impl->jobBody = ins.size() > 1 ? ins[1]->value().toString() : "";
+  // An input nothing is wired to holds no value, which toString() writes as
+  // a word.
+  const auto textOn = [&](size_t i) {
+    const PhVariant value = ins.size() > i ? ins[i]->value() : PhVariant();
+    return value.isString() ? value.toString() : std::string();
+  };
+  _impl->jobBody = textOn(1);
+  _impl->jobHeaders = headersOf(textOn(3));
   return true;
 }
 
 void PhHttpRequestNode::runJob() {
-  const auto [base, path] = splitUrl(_impl->jobUrl);
+  const auto [base, path] = phSplitUrl(_impl->jobUrl);
   PhHttpClient client(base);
   client.setConnectionTimeout(5);
   client.setReadTimeout(10);
-  const PhHttpClient::Response result =
-      _impl->jobMethod == Method::Post
-          ? client.post(path, _impl->jobBody, _impl->jobContentType)
-          : client.get(path);
+  const auto &body = _impl->jobBody;
+  const auto &type = _impl->jobContentType;
+  const auto &headers = _impl->jobHeaders;
+  PhHttpClient::Response result;
+  switch (_impl->jobMethod) {
+  case Method::Get:
+    result = client.get(path, headers);
+    break;
+  case Method::Post:
+    result = client.post(path, body, type, headers);
+    break;
+  case Method::Put:
+    result = client.put(path, body, type, headers);
+    break;
+  case Method::Patch:
+    result = client.patch(path, body, type, headers);
+    break;
+  case Method::Delete:
+    result = client.del(path, headers);
+    break;
+  }
   _impl->resultStatus = result.status;
   _impl->resultBody = result.body;
 }
@@ -158,6 +187,9 @@ PH_REGISTRATION {
       .begin_enum<PhHttpRequestNode::Method>("HttpMethod")
       .value("GET", PhHttpRequestNode::Method::Get)
       .value("POST", PhHttpRequestNode::Method::Post)
+      .value("PUT", PhHttpRequestNode::Method::Put)
+      .value("PATCH", PhHttpRequestNode::Method::Patch)
+      .value("DELETE", PhHttpRequestNode::Method::Delete)
       .end_enum()
       .property(
           "url", [](const PhHttpRequestNode &n) { return n.url(); },

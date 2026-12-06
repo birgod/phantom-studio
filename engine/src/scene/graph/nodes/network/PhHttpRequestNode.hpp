@@ -7,16 +7,17 @@
 #include <string>
 
 // Performs an HTTP(S) request when executed. The blocking request runs off the
-// graph thread. Inputs: "trigger" (exec), "body" (POST payload), "url" (when
-// not empty, instead of the property: a URL made per request). Outputs:
-// "status" (int), "response" (body), "done" and "failed" (exec).
+// graph thread. Inputs: "trigger" (exec), "body" (what POST, PUT and PATCH
+// send), "url" (when not empty, instead of the property: a URL made per
+// request), "headers" (a JSON object of more headers). Outputs: "status"
+// (int), "response" (body), "done" and "failed" (exec).
 class PH_API PhHttpRequestNode : public PhAsyncGraphNode {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
 public:
-  enum class Method { Get, Post };
+  enum class Method { Get, Post, Put, Patch, Delete };
 
   PhHttpRequestNode();
   ~PhHttpRequestNode() override;

@@ -19,11 +19,13 @@ public:
   struct Response {
     int status = 0; // 0 indicates a transport-level failure
     std::string body;
+    // Why no answer came, when status is 0 ("Connection", "Read").
+    std::string error;
     std::unordered_map<std::string, std::string> headers;
 
     bool ok() const { return status >= 200 && status < 300; }
-    // Exported on its own: a nested type's members are not, by the class's
-    // PH_API.
+    // Any case: a proxy may have lowered it. Exported on its own: a nested
+    // type's members are not, by the class's PH_API.
     PH_API std::string header(const std::string &key) const;
   };
 
@@ -51,6 +53,9 @@ public:
   Response put(const std::string &path, const std::string &body,
                const std::string &contentType = "application/json",
                const Headers &headers = {});
+  Response patch(const std::string &path, const std::string &body,
+                 const std::string &contentType = "application/json",
+                 const Headers &headers = {});
   Response del(const std::string &path, const Headers &headers = {});
 
   // Streaming GET (chunked / Server-Sent Events). onData returns false to
@@ -72,3 +77,6 @@ private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 };
+
+// "https://host:port/path?query" -> {"https://host:port", "/path?query"}.
+PH_API std::pair<std::string, std::string> phSplitUrl(const std::string &url);

@@ -2330,6 +2330,27 @@ type Resource.WebhookReceiverResource : DeviceResource
   property tolerance: int [s]
   property trustProxy: bool
   signal received(WebhookDelivery)
+type Resource.WebhookSenderResource : DeviceResource
+  constructor()
+  method send(body: string) -> string
+  method sendText(text: string) -> string
+  method test() -> string
+  property algorithm: HmacAlgorithm
+  property contentType: string
+  property credential: string
+  property encoding: DigestEncoding
+  property format: WebhookFormat
+  property headers: Map<string, string>
+  property prefix: string
+  property queueLimit: int
+  property retries: int
+  property retryDelay: double [s]
+  property scheme: WebhookScheme
+  property signatureHeader: string
+  property timeout: double [s]
+  property tokenHeader: string
+  property url: string
+  property urlSecret: string
 type Resource.WindowOutputResource : OutputResource
   constructor()
   method getScreenOptions() -> string
@@ -3851,8 +3872,8 @@ type SceneGraph.FlowStatsNode : GraphNode
   property trigger: float
 type SceneGraph.FormatTextNode : GraphNode
   constructor()
+  property encode: TextEncoding
   property format: string
-  property urlEncode: bool
 type SceneGraph.ForwardKinematicsNode : KinematicsNode
   constructor()
 type SceneGraph.FundamentalMatrixNode : GraphNode
@@ -4587,6 +4608,9 @@ type SceneGraph.WebhookReceiveNode : GraphNode
   constructor()
   property events: List<string>
   property webhook: Ref<WebhookReceiverResource>
+type SceneGraph.WebhookSendNode : GraphNode
+  constructor()
+  property webhook: Ref<WebhookSenderResource>
 type Scripting.ConsoleEntry
   constructor()
   property diagnostic: string
@@ -4808,7 +4832,7 @@ enum GpuTextureUsage: None=0 Sampler=1 ColorTarget=2 DepthStencilTarget=4 Graphi
 enum GraphPortDirection: Input=0 Output=1
 enum GraphPortKind: Data=0 Exec=1
 enum HmacAlgorithm: Sha256=0 Sha1=1 Sha512=2
-enum HttpMethod: GET=0 POST=1
+enum HttpMethod: GET=0 POST=1 PUT=2 PATCH=3 DELETE=4
 enum HumanoidBone: Hips=0 Spine=1 Chest=2 UpperChest=3 Neck=4 Head=5 LeftEye=6 RightEye=7 Jaw=8 LeftUpperLeg=9 LeftLowerLeg=10 LeftFoot=11 LeftToes=12 RightUpperLeg=13 RightLowerLeg=14 RightFoot=15 RightToes=16 LeftShoulder=17 LeftUpperArm=18 LeftLowerArm=19 LeftHand=20 RightShoulder=21 RightUpperArm=22 RightLowerArm=23 RightHand=24 LeftThumbMetacarpal=25 LeftThumbProximal=26 LeftThumbDistal=27 LeftIndexProximal=28 LeftIndexIntermediate=29 LeftIndexDistal=30 LeftMiddleProximal=31 LeftMiddleIntermediate=32 LeftMiddleDistal=33 LeftRingProximal=34 LeftRingIntermediate=35 LeftRingDistal=36 LeftLittleProximal=37 LeftLittleIntermediate=38 LeftLittleDistal=39 RightThumbMetacarpal=40 RightThumbProximal=41 RightThumbDistal=42 RightIndexProximal=43 RightIndexIntermediate=44 RightIndexDistal=45 RightMiddleProximal=46 RightMiddleIntermediate=47 RightMiddleDistal=48 RightRingProximal=49 RightRingIntermediate=50 RightRingDistal=51 RightLittleProximal=52 RightLittleIntermediate=53 RightLittleDistal=54
 enum ImageBlendMode: Normal=0 Add=1 Multiply=2 Screen=3
 enum InputScope: View=0 Application=1 System=2
@@ -4902,6 +4926,7 @@ enum TensorLayout: NCHW=1 NHWC=2
 enum TestPatternArea: All=0 TopLeft=1 TopRight=2 BottomLeft=3 BottomRight=4
 enum TestPatternKind: Black=0 White=1 GrayCode=2 CircleGrid=3 Color=4 Crosshair=5
 enum TextAlign: Left=0 Center=1 Right=2
+enum TextEncoding: None=0 Url=1 Json=2
 enum TextureFilter: Nearest=0 Linear=1
 enum TextureWrap: Repeat=0 ClampToEdge=1 MirroredRepeat=2
 enum TimecodeGeneratorSource: Internal=0 TimeOfDay=1 Transport=2 Timecode=3
@@ -4918,6 +4943,7 @@ enum VoiceActivityMode: Voice=0 Hold=1
 enum VoxelPoint: Centroid=0 Centre=1
 enum WarpMode: Keystone=0 Warp=1
 enum WarpScanFit: CameraView=0 ModelUv=1
+enum WebhookFormat: Json=0 Slack=1 Discord=2
 enum WebhookReply: Immediately=0 FromGraph=1
 enum WebhookScheme: None=0 Token=1 Hmac=2 StandardWebhooks=3 GitHub=4 Slack=5 Stripe=6 Line=7 Shopify=8
 enum WorkflowState: NotReady=0 Ready=1 Done=2
@@ -5239,6 +5265,7 @@ node GraphInterfaceNode
 node GroupNode
 node HttpRequestNode
   input body: string
+  input headers: string
   input trigger: exec
   input url: string
   output done: exec
@@ -6004,4 +6031,14 @@ node WebhookReceiveNode
   output id: string
   output query: string
   output received: exec
+  output waiting: number
+node WebhookSendNode
+  input body: string
+  input text: string
+  input trigger: exec
+  output done: exec
+  output error: string
+  output failed: exec
+  output response: string
+  output status: number
   output waiting: number

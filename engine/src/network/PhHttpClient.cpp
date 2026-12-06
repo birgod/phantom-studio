@@ -1,5 +1,8 @@
 #include "network/PhHttpClient.hpp"
 
+#include <algorithm>
+#include <cctype>
+
 #include <httplib.h>
 
 namespace {
@@ -16,6 +19,7 @@ httplib::Headers merged(const httplib::Headers &defaults,
 PhHttpClient::Response fromResult(const httplib::Result &res) {
   PhHttpClient::Response r;
   if (!res) {
+    r.error = httplib::to_string(res.error());
     return r;
   }
   r.status = res->status;
@@ -29,8 +33,26 @@ PhHttpClient::Response fromResult(const httplib::Result &res) {
 } // namespace
 
 std::string PhHttpClient::Response::header(const std::string &key) const {
-  auto it = headers.find(key);
-  return it == headers.end() ? std::string() : it->second;
+  if (auto it = headers.find(key); it != headers.end())
+    return it->second;
+  for (const auto &[name, value] : headers) {
+    if (name.size() == key.size() &&
+        std::equal(name.begin(), name.end(), key.begin(), [](char a, char b) {
+          return std::tolower(static_cast<unsigned char>(a)) ==
+                 std::tolower(static_cast<unsigned char>(b));
+        }))
+      return value;
+  }
+  return {};
+}
+
+std::pair<std::string, std::string> phSplitUrl(const std::string &url) {
+  const size_t schemeEnd = url.find("://");
+  const size_t pathStart =
+      url.find('/', schemeEnd == std::string::npos ? 0 : schemeEnd + 3);
+  if (pathStart == std::string::npos)
+    return {url, "/"};
+  return {url.substr(0, pathStart), url.substr(pathStart)};
 }
 
 struct PhHttpClient::Impl {
@@ -94,6 +116,14 @@ PhHttpClient::Response PhHttpClient::put(const std::string &path,
                                          const Headers &headers) {
   return fromResult(_impl->client.Put(path, merged(_impl->defaults, headers),
                                       body, contentType));
+}
+
+PhHttpClient::Response PhHttpClient::patch(const std::string &path,
+                                           const std::string &body,
+                                           const std::string &contentType,
+                                           const Headers &headers) {
+  return fromResult(_impl->client.Patch(path, merged(_impl->defaults, headers),
+                                        body, contentType));
 }
 
 PhHttpClient::Response PhHttpClient::del(const std::string &path,

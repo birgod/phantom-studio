@@ -11,6 +11,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -57,6 +58,11 @@ struct HttpFixture : ::testing::Test {
                             PhHttpServer::Reply &reply) {
       reply.set(200, req.body, "text/plain");
     });
+    server.put("/item", [](const PhHttpServer::Request &req,
+                           PhHttpServer::Reply &reply) {
+      reply.set(200, "put " + req.body + " " + req.header("X-Key"),
+                "text/plain");
+    });
     server.get("/fail",
                [](const PhHttpServer::Request &, PhHttpServer::Reply &reply) {
                  reply.set(500, "fail", "text/plain");
@@ -101,6 +107,24 @@ TEST_F(HttpFixture, GetReturnsResponse) {
   EXPECT_TRUE(node.getOutputs()[3]->isExec());
   EXPECT_FALSE(node.getOutputs()[3]->value().isValid());
 
+  node.stop();
+}
+
+TEST_F(HttpFixture, PutSendsItsBodyAndHeaders) {
+  PhHttpRequestNode node;
+  node.setUrl(base + "/item");
+  node.setMethod(PhHttpRequestNode::Method::Put);
+  node.start();
+  node.findInput("body")->setValue(PhVariant(std::string("v")));
+  node.findInput("headers")->setValue(
+      PhVariant(std::string(R"({"X-Key": "k1"})")));
+  node.findInput("trigger")->receivePulse(PhVariant(1));
+  for (int i = 0; i < 300 && donePulseOf(node) == 0; ++i) {
+    node.process();
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  EXPECT_EQ(statusOf(node), 200);
+  EXPECT_EQ(responseOf(node), "put v k1");
   node.stop();
 }
 
@@ -200,7 +224,7 @@ TEST(PhHttpRequestNode, TheUrlInputStandsInForTheProperty) {
 
   PhFormatTextNode url;
   url.setFormat(base + "/api/insertAction?type={a}&category={b}&count={c}");
-  url.setUrlEncode(true);
+  url.setEncode(PhTextEncoding::Url);
   PhHttpRequestNode request;
   request.setUrl(base + "/nowhere");
   request.start();
@@ -236,7 +260,7 @@ TEST(PhFormatTextNode, PutsTheValuesInThePattern) {
   node.process();
   EXPECT_EQ(node.findOutput("text")->value().toString(),
             "a car went in&out 3 times {literally} {e}");
-  node.setUrlEncode(true);
+  node.setEncode(PhTextEncoding::Url);
   node.process();
   EXPECT_EQ(node.findOutput("text")->value().toString(),
             "a%20car went in%26out 3 times {literally} {e}");
@@ -244,6 +268,25 @@ TEST(PhFormatTextNode, PutsTheValuesInThePattern) {
   node.process();
   EXPECT_NE(node.findOutput("text")->value().toString().find("2.5"),
             std::string::npos);
+}
+
+TEST(PhFormatTextNode, JsonWritesEachValueAsJson) {
+  PhFormatTextNode node;
+  node.setFormat(
+      R"({"zone": {a}, "count": {b}, "at": {"open": {c}, "none": {d}}})");
+  node.setEncode(PhTextEncoding::Json);
+  node.findInput("a")->setValue(PhVariant(std::string("Hall \"A\"\n")));
+  node.findInput("b")->setValue(PhVariant(3.0));
+  node.findInput("c")->setValue(PhVariant(true));
+  node.process();
+  EXPECT_EQ(
+      node.findOutput("text")->value().toString(),
+      R"({"zone": "Hall \"A\"\n", "count": 3, "at": {"open": true, "none": null}})");
+  node.findInput("b")->setValue(PhVariant(std::nan("")));
+  node.process();
+  EXPECT_NE(
+      node.findOutput("text")->value().toString().find(R"("count": null)"),
+      std::string::npos);
 }
 
 // ── Streamed responses ─────────────────────────────────────────────────────

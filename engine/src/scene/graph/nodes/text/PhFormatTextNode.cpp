@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <format>
 
+#include <nlohmann/json.hpp>
+
 namespace {
 
 constexpr const char *kInputs[] = {"a", "b", "c", "d"};
@@ -24,15 +26,38 @@ std::string textOf(const PhVariant &value) {
   return value.toString();
 }
 
+std::string jsonOf(const PhVariant &value) {
+  if (!value.isValid() || value.isNull())
+    return "null";
+  if (value.isBool())
+    return value.toBool() ? "true" : "false";
+  if (value.isNumeric())
+    return std::isfinite(value.toReal()) ? textOf(value) : "null";
+  return nlohmann::json(value.toString())
+      .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+}
+
+std::string encoded(const PhVariant &value, PhTextEncoding encode) {
+  switch (encode) {
+  case PhTextEncoding::Url:
+    return phUrlEncode(textOf(value));
+  case PhTextEncoding::Json:
+    return jsonOf(value);
+  default:
+    return textOf(value);
+  }
+}
+
 } // namespace
 
 std::string phFormatText(
     const std::string &pattern,
-    const std::function<bool(const std::string &, std::string &)> &values) {
+    const std::function<bool(const std::string &, std::string &)> &values,
+    bool escapes) {
   std::string out;
   for (size_t i = 0; i < pattern.size(); ++i) {
     const char c = pattern[i];
-    if ((c == '{' || c == '}') && i + 1 < pattern.size() &&
+    if (escapes && (c == '{' || c == '}') && i + 1 < pattern.size() &&
         pattern[i + 1] == c) {
       out += c;
       ++i;
@@ -72,7 +97,7 @@ std::string phUrlEncode(const std::string &text) {
 
 struct PhFormatTextNode::Impl {
   std::string format;
-  bool urlEncode = false;
+  PhTextEncoding encode = PhTextEncoding::None;
 };
 
 PhFormatTextNode::PhFormatTextNode() : _impl(std::make_unique<Impl>()) {
@@ -92,30 +117,36 @@ void PhFormatTextNode::setFormat(const std::string &format) {
   _impl->format = format;
   notifyPropertyChanged("format");
 }
-bool PhFormatTextNode::getUrlEncode() const { return _impl->urlEncode; }
-void PhFormatTextNode::setUrlEncode(bool encode) {
-  if (_impl->urlEncode == encode)
+PhTextEncoding PhFormatTextNode::getEncode() const { return _impl->encode; }
+void PhFormatTextNode::setEncode(PhTextEncoding encode) {
+  if (_impl->encode == encode)
     return;
-  _impl->urlEncode = encode;
-  notifyPropertyChanged("urlEncode");
+  _impl->encode = encode;
+  notifyPropertyChanged("encode");
 }
 
 void PhFormatTextNode::process() {
   const std::string text = phFormatText(
-      _impl->format, [&](const std::string &name, std::string &value) {
+      _impl->format,
+      [&](const std::string &name, std::string &value) {
         for (const char *input : kInputs)
           if (name == input) {
-            value = textOf(findInput(input)->value());
-            if (_impl->urlEncode)
-              value = phUrlEncode(value);
+            value = encoded(findInput(input)->value(), _impl->encode);
             return true;
           }
         return false;
-      });
+      },
+      _impl->encode != PhTextEncoding::Json);
   findOutput("text")->setValue(text);
 }
 
 PH_REGISTRATION {
+  PhEnum<PhTextEncoding>("TextEncoding")
+      .module("SceneGraph")
+      .value("None", PhTextEncoding::None)
+      .value("Url", PhTextEncoding::Url)
+      .value("Json", PhTextEncoding::Json);
+
   PhType<PhFormatTextNode>("FormatTextNode")
       .module("SceneGraph")
       .constructor<>()
@@ -126,9 +157,11 @@ PH_REGISTRATION {
                 &PhFormatTextNode::setFormat)
       .meta(PhMeta::Description,
             "The text, with {a} {b} {c} {d} where the inputs' values go; {{ "
-            "and }} are braces.")
-      .property("urlEncode", &PhFormatTextNode::getUrlEncode,
-                &PhFormatTextNode::setUrlEncode)
+            "and }} are braces, except in Json, whose braces are its own.")
+      .property("encode", &PhFormatTextNode::getEncode,
+                &PhFormatTextNode::setEncode)
       .meta(PhMeta::Description,
-            "Percent-encode each value first: for values put into a URL.");
+            "How each value is written: Url percent-encodes it, for a URL; "
+            "Json writes it as a JSON value (a text quoted, a number as it "
+            "is), for a body to send.");
 }
