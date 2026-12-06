@@ -2,16 +2,30 @@
 
 #include "reflection/PhApi.hpp"
 
+#include <concepts>
 #include <cstdint>
+#include <initializer_list>
+#include <limits>
 #include <string>
+#include <string_view>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
+
+class PhVariant;
 
 // Format-neutral document tree. Reflection and scene graphs serialize into a
 // PhArchive; the concrete on-disk format (TOML/JSON/YAML/XML) is selected only
 // at dump()/parse() time. This is the single intermediate representation: each
 // format implements one read and one write conversion, nothing more.
+//
+// It is also the engine's JSON value. What crosses the engine's API as JSON --
+// a tool's arguments, a provider's message, a request body -- is one of these,
+// so code outside the engine needs no JSON library of its own to speak it.
+// toJson() and fromJson() are the JSON shorthands. Objects keep their members
+// in the order they were written or parsed, and a lookup walks them: these are
+// documents of tens of members, not tables of thousands.
 class PH_API PhArchive {
 public:
   enum class Type { Null, Bool, Int, Double, String, Array, Object };
@@ -20,14 +34,35 @@ public:
   using Member = std::pair<std::string, PhArchive>;
 
   PhArchive() = default;
+  PhArchive(std::nullptr_t) {}
   PhArchive(bool value) : _value(value) {}
-  PhArchive(int64_t value) : _value(value) {}
+  // Every integer is held as an int64_t. An unsigned one past INT64_MAX, which
+  // JSON can carry and int64_t cannot, is kept as a double -- approximate, as
+  // in most JSON readers -- rather than wrapped around to a negative.
+  template <std::integral T>
+    requires(!std::same_as<T, bool>)
+  PhArchive(T value) {
+    if constexpr (std::is_unsigned_v<T> && sizeof(T) >= sizeof(int64_t)) {
+      if (value > static_cast<T>(std::numeric_limits<int64_t>::max())) {
+        _value = static_cast<double>(value);
+        return;
+      }
+    }
+    _value = static_cast<int64_t>(value);
+  }
   PhArchive(double value) : _value(value) {}
   PhArchive(std::string value) : _value(std::move(value)) {}
+  PhArchive(std::string_view value) : _value(std::string(value)) {}
   PhArchive(const char *value) : _value(std::string(value)) {}
 
   static PhArchive object();
   static PhArchive array();
+  // A whole document in one expression:
+  //   PhArchive::object({{"type", "object"},
+  //                      {"required", PhArchive::array({"path"})}})
+  // Object and array are always said, never guessed from the braces' shape.
+  static PhArchive object(std::initializer_list<Member> members);
+  static PhArchive array(std::initializer_list<PhArchive> elements);
 
   Type type() const;
   bool isNull() const { return type() == Type::Null; }
@@ -45,26 +80,63 @@ public:
   double asDouble(double def = 0.0) const;
   std::string asString(std::string def = {}) const;
 
+  // The same, by type: bool, any integer, float, double or std::string. def
+  // when this node holds nothing T is read from (as the asX above decide).
+  template <typename T> T as(T def = T{}) const;
+  // Member `key` as T. def when there is no such member, when it is null, or
+  // when it holds nothing T is read from. Never throws, never inserts.
+  template <typename T> T value(const std::string &key, T def) const;
+  std::string value(const std::string &key, const char *def) const {
+    return value<std::string>(key, def);
+  }
+
   // Object access. operator[] turns this node into an object on first write
-  // and returns a mutable reference to the (possibly new) member.
+  // and returns a mutable reference to the (possibly new) member. On a const
+  // node it only reads: the member, or a null node when there is none, so a
+  // path reads through in one expression (message["usage"]["input_tokens"]).
   PhArchive &operator[](const std::string &key);
+  const PhArchive &operator[](const std::string &key) const;
   const PhArchive *find(const std::string &key) const;
   bool has(const std::string &key) const;
   void remove(const std::string &key);
   std::vector<Member> &members();
   const std::vector<Member> &members() const;
 
-  // Array access. push() turns this node into an array on first write.
+  // Array access. push() turns this node into an array on first write, and so
+  // does indexing a mutable node, which fills up to the index with nulls. On a
+  // const node an index past the end reads as null.
   void push(PhArchive node);
+  PhArchive &operator[](size_t index);
+  const PhArchive &operator[](size_t index) const;
   std::vector<PhArchive> &elements();
   const std::vector<PhArchive> &elements() const;
+  // Members of an object, elements of an array; 0 for a scalar.
   size_t size() const;
+  bool empty() const { return size() == 0; }
 
   // Serialization. ok (if provided) reports parse success.
   std::string dump(Format format) const;
   static PhArchive parse(const std::string &text, Format format,
                          bool *ok = nullptr);
   static Format inferFormat(const std::string &path);
+
+  // JSON text: on one line when indent is negative (what goes over a wire),
+  // pretty-printed with that many spaces otherwise. Text that is not UTF-8 is
+  // written with U+FFFD in place of the bad bytes rather than refused.
+  std::string toJson(int indent = -1) const;
+  // Null on malformed text, with ok (if provided) false.
+  static PhArchive fromJson(std::string_view text, bool *ok = nullptr);
+
+  // Untyped bridge to reflection values. Null, bool, integer, real and string
+  // map to themselves (null to a null PhVariant); an array to a
+  // std::vector<PhVariant>, an object to a std::map<std::string, PhVariant>,
+  // which orders the keys.
+  PhVariant toVariant() const;
+  // The reverse. Any reflected container is read as well: a sequence or a set
+  // as an array, an associative one as an object keyed by its keys' text.
+  // Anything else -- an object reference, an image -- is null: what that is
+  // in a document is for the caller to say.
+  static PhArchive fromVariant(const PhVariant &value);
 
   // Same tree: same types and values, objects in the same member order.
   bool operator==(const PhArchive &) const = default;
@@ -74,3 +146,34 @@ private:
                              std::vector<PhArchive>, std::vector<Member>>;
   Value _value;
 };
+
+template <typename T> T PhArchive::as(T def) const {
+  if constexpr (std::is_same_v<T, bool>) {
+    return asBool(def);
+  } else if constexpr (std::is_integral_v<T>) {
+    // A double here may be an unsigned too large for int64_t (see above).
+    if constexpr (std::is_unsigned_v<T> && sizeof(T) >= sizeof(int64_t)) {
+      if (const double *d = std::get_if<double>(&_value);
+          d && *d >= 9223372036854775808.0) // 2^63
+        return *d >= 18446744073709551616.0 // 2^64
+                   ? std::numeric_limits<T>::max()
+                   : static_cast<T>(*d);
+    }
+    return static_cast<T>(asInt(static_cast<int64_t>(def)));
+  } else if constexpr (std::is_floating_point_v<T>) {
+    return static_cast<T>(asDouble(static_cast<double>(def)));
+  } else {
+    static_assert(std::is_same_v<T, std::string>,
+                  "PhArchive::as reads bool, integers, floating point and "
+                  "std::string");
+    return asString(std::move(def));
+  }
+}
+
+template <typename T>
+T PhArchive::value(const std::string &key, T def) const {
+  const PhArchive *member = find(key);
+  if (!member || member->isNull())
+    return def;
+  return member->as<T>(std::move(def));
+}

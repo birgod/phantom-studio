@@ -1,11 +1,27 @@
 #include "serialization/PhArchive.hpp"
 
+#include "reflection/PhContainerInfo.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "reflection/PhVariant.hpp"
+
+#include <map>
+#include <memory>
 #include <sstream>
 
 #include <nlohmann/json.hpp>
 #include <pugixml.hpp>
 #include <toml++/toml.hpp>
 #include <yaml-cpp/yaml.h>
+
+namespace {
+
+const PhArchive &nullArchive() {
+  static const PhArchive null;
+  return null;
+}
+
+} // namespace
 
 PhArchive PhArchive::object() {
   PhArchive a;
@@ -16,6 +32,18 @@ PhArchive PhArchive::object() {
 PhArchive PhArchive::array() {
   PhArchive a;
   a._value = std::vector<PhArchive>{};
+  return a;
+}
+
+PhArchive PhArchive::object(std::initializer_list<Member> members) {
+  PhArchive a;
+  a._value = std::vector<Member>(members);
+  return a;
+}
+
+PhArchive PhArchive::array(std::initializer_list<PhArchive> elements) {
+  PhArchive a;
+  a._value = std::vector<PhArchive>(elements);
   return a;
 }
 
@@ -81,6 +109,11 @@ PhArchive &PhArchive::operator[](const std::string &key) {
   return members.back().second;
 }
 
+const PhArchive &PhArchive::operator[](const std::string &key) const {
+  const PhArchive *member = find(key);
+  return member ? *member : nullArchive();
+}
+
 const PhArchive *PhArchive::find(const std::string &key) const {
   if (auto *members = std::get_if<std::vector<Member>>(&_value))
     for (const auto &m : *members)
@@ -117,6 +150,18 @@ void PhArchive::push(PhArchive node) {
   std::get<std::vector<PhArchive>>(_value).push_back(std::move(node));
 }
 
+PhArchive &PhArchive::operator[](size_t index) {
+  std::vector<PhArchive> &items = elements();
+  if (index >= items.size())
+    items.resize(index + 1);
+  return items[index];
+}
+
+const PhArchive &PhArchive::operator[](size_t index) const {
+  const std::vector<PhArchive> &items = elements();
+  return index < items.size() ? items[index] : nullArchive();
+}
+
 std::vector<PhArchive> &PhArchive::elements() {
   if (!std::holds_alternative<std::vector<PhArchive>>(_value))
     _value = std::vector<PhArchive>{};
@@ -141,7 +186,12 @@ size_t PhArchive::size() const {
 namespace {
 
 // ---- JSON ----
-nlohmann::json toJson(const PhArchive &a) {
+// ordered_json, so members come out in the order the archive holds them and
+// come in in the order the text has them: a parsed archive compares equal to
+// the one that was dumped, and a schema's properties stay in their order.
+using Json = nlohmann::ordered_json;
+
+Json toNlohmann(const PhArchive &a) {
   switch (a.type()) {
   case PhArchive::Type::Bool:
     return a.asBool();
@@ -152,15 +202,15 @@ nlohmann::json toJson(const PhArchive &a) {
   case PhArchive::Type::String:
     return a.asString();
   case PhArchive::Type::Array: {
-    nlohmann::json arr = nlohmann::json::array();
+    Json arr = Json::array();
     for (const auto &e : a.elements())
-      arr.push_back(toJson(e));
+      arr.push_back(toNlohmann(e));
     return arr;
   }
   case PhArchive::Type::Object: {
-    nlohmann::json obj = nlohmann::json::object();
+    Json obj = Json::object();
     for (const auto &[k, v] : a.members())
-      obj[k] = toJson(v);
+      obj[k] = toNlohmann(v);
     return obj;
   }
   default:
@@ -168,28 +218,96 @@ nlohmann::json toJson(const PhArchive &a) {
   }
 }
 
-PhArchive fromJson(const nlohmann::json &j) {
-  if (j.is_boolean())
+PhArchive fromNlohmann(const Json &j) {
+  switch (j.type()) {
+  case Json::value_t::boolean:
     return PhArchive(j.get<bool>());
-  if (j.is_number_integer() || j.is_number_unsigned())
+  case Json::value_t::number_integer:
     return PhArchive(j.get<int64_t>());
-  if (j.is_number_float())
+  case Json::value_t::number_unsigned:
+    return PhArchive(j.get<uint64_t>());
+  case Json::value_t::number_float:
     return PhArchive(j.get<double>());
-  if (j.is_string())
+  case Json::value_t::string:
     return PhArchive(j.get<std::string>());
-  if (j.is_array()) {
+  case Json::value_t::array: {
     PhArchive a = PhArchive::array();
+    a.elements().reserve(j.size());
     for (const auto &e : j)
-      a.push(fromJson(e));
+      a.push(fromNlohmann(e));
     return a;
   }
-  if (j.is_object()) {
+  case Json::value_t::object: {
     PhArchive a = PhArchive::object();
+    auto &members = a.members();
+    members.reserve(j.size());
     for (auto it = j.begin(); it != j.end(); ++it)
-      a[it.key()] = fromJson(it.value());
+      members.emplace_back(it.key(), fromNlohmann(it.value()));
     return a;
   }
-  return PhArchive{};
+  default:
+    return PhArchive{};
+  }
+}
+
+std::string dumpJson(const PhArchive &a, int indent) {
+  return toNlohmann(a).dump(indent, ' ', false,
+                            Json::error_handler_t::replace);
+}
+
+// Untyped values, both ways. The depth guards against a list that holds
+// itself, which a shared std::vector<PhVariant> can.
+constexpr int kMaxVariantDepth = 64;
+
+PhArchive archiveOf(const PhVariant &value, int depth) {
+  if (!value.isValid() || value.isNull() || depth > kMaxVariantDepth)
+    return {};
+  if (value.isBool())
+    return value.toBool();
+  if (value.isUInt64())
+    return value.toUInt64();
+  if (value.isInteger())
+    return value.toInt64();
+  if (value.isReal())
+    return value.toDouble();
+  if (value.isString())
+    return value.toString();
+  if (!value.isObjectRef() && !value.isRawRef())
+    return {};
+
+  if (auto values = value.getAs<std::vector<PhVariant>>()) {
+    PhArchive a = PhArchive::array();
+    a.elements().reserve(values->size());
+    for (const auto &item : *values)
+      a.push(archiveOf(item, depth + 1));
+    return a;
+  }
+  if (auto values = value.getAs<std::map<std::string, PhVariant>>()) {
+    PhArchive a = PhArchive::object();
+    for (const auto &[key, item] : *values)
+      a.members().emplace_back(key, archiveOf(item, depth + 1));
+    return a;
+  }
+
+  PhTypeInfo *type = PhTypeRegistry::getType(&value.getTypeInfo());
+  void *ptr = value.getRawPtr();
+  if (!ptr)
+    ptr = value.getObjectRef().get();
+  if (!type || !ptr || !type->isContainer())
+    return {};
+  const PhContainerInfo *container = type->getContainerInfo();
+  if (container->getType() == PhContainerType::Associative) {
+    PhArchive a = PhArchive::object();
+    for (const PhVariant &key : container->getKeys(ptr))
+      a.members().emplace_back(key.toString(),
+                               archiveOf(container->getValue(ptr, key),
+                                         depth + 1));
+    return a;
+  }
+  PhArchive a = PhArchive::array();
+  for (const PhVariant &item : container->toVector(ptr))
+    a.push(archiveOf(item, depth + 1));
+  return a;
 }
 
 // ---- YAML ----
@@ -479,7 +597,7 @@ PhArchive fromXml(const pugi::xml_node &elem) {
 std::string PhArchive::dump(Format format) const {
   switch (format) {
   case Format::JSON:
-    return toJson(*this).dump(2);
+    return dumpJson(*this, 2);
   case Format::YAML:
     return YAML::Dump(toYaml(*this));
   case Format::XML: {
@@ -505,8 +623,7 @@ PhArchive PhArchive::parse(const std::string &text, Format format, bool *ok) {
     PhArchive result;
     switch (format) {
     case Format::JSON:
-      result = fromJson(nlohmann::json::parse(text));
-      break;
+      return fromJson(text, ok);
     case Format::YAML:
       result = fromYaml(YAML::Load(text));
       break;
@@ -528,6 +645,50 @@ PhArchive PhArchive::parse(const std::string &text, Format format, bool *ok) {
   } catch (...) {
     return PhArchive{};
   }
+}
+
+std::string PhArchive::toJson(int indent) const {
+  return dumpJson(*this, indent);
+}
+
+PhArchive PhArchive::fromJson(std::string_view text, bool *ok) {
+  Json parsed = Json::parse(text.begin(), text.end(), nullptr, false);
+  const bool parsedOk = !parsed.is_discarded();
+  if (ok)
+    *ok = parsedOk;
+  return parsedOk ? fromNlohmann(parsed) : PhArchive{};
+}
+
+PhVariant PhArchive::toVariant() const {
+  switch (type()) {
+  case Type::Bool:
+    return PhVariant(asBool());
+  case Type::Int:
+    return PhVariant(asInt());
+  case Type::Double:
+    return PhVariant(asDouble());
+  case Type::String:
+    return PhVariant(asString());
+  case Type::Array: {
+    auto values = std::make_shared<std::vector<PhVariant>>();
+    values->reserve(size());
+    for (const auto &e : elements())
+      values->push_back(e.toVariant());
+    return PhVariant(std::move(values));
+  }
+  case Type::Object: {
+    auto values = std::make_shared<std::map<std::string, PhVariant>>();
+    for (const auto &[k, v] : members())
+      (*values)[k] = v.toVariant();
+    return PhVariant(std::move(values));
+  }
+  default:
+    return PhVariant(nullptr);
+  }
+}
+
+PhArchive PhArchive::fromVariant(const PhVariant &value) {
+  return archiveOf(value, 0);
 }
 
 PhArchive::Format PhArchive::inferFormat(const std::string &path) {

@@ -1,0 +1,243 @@
+#include "serialization/PhArchive.hpp"
+
+#include "reflection/PhCallableBuilder.hpp"
+#include "reflection/PhVariant.hpp"
+
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+// A document is built in one expression, object and array said outright.
+TEST(PhArchiveTest, BuildsADocumentInOneExpression) {
+  const PhArchive doc = PhArchive::object({
+      {"type", "object"},
+      {"required", PhArchive::array({"path", "mode"})},
+      {"count", 3},
+      {"ratio", 1.5},
+      {"enabled", true},
+      {"note", nullptr},
+  });
+
+  ASSERT_TRUE(doc.isObject());
+  EXPECT_EQ(doc["type"], "object");
+  EXPECT_EQ(doc["required"].size(), 2u);
+  EXPECT_EQ(doc["required"][1], "mode");
+  EXPECT_TRUE(doc["count"].isInt());
+  EXPECT_TRUE(doc["ratio"].isDouble());
+  EXPECT_TRUE(doc["enabled"].isBool());
+  EXPECT_TRUE(doc["note"].isNull());
+  EXPECT_TRUE(doc.has("note"));
+  EXPECT_EQ(doc.toJson(), R"({"type":"object","required":["path","mode"],)"
+                          R"("count":3,"ratio":1.5,"enabled":true,"note":null})");
+}
+
+// Members keep the order the text has them in, so what is parsed and dumped
+// again is the same text, and the same tree.
+TEST(PhArchiveTest, JsonKeepsMemberOrder) {
+  const std::string text = R"({"zeta":1,"alpha":{"b":true,"a":[1,2.5,"x"]}})";
+  bool ok = false;
+  const PhArchive doc = PhArchive::fromJson(text, &ok);
+  ASSERT_TRUE(ok);
+  ASSERT_EQ(doc.members().size(), 2u);
+  EXPECT_EQ(doc.members()[0].first, "zeta");
+  EXPECT_EQ(doc.members()[1].first, "alpha");
+  EXPECT_EQ(doc.toJson(), text);
+
+  const PhArchive reparsed =
+      PhArchive::parse(doc.dump(PhArchive::Format::JSON),
+                       PhArchive::Format::JSON, &ok);
+  ASSERT_TRUE(ok);
+  EXPECT_EQ(reparsed, doc);
+}
+
+TEST(PhArchiveTest, JsonIndentPrettyPrints) {
+  const PhArchive doc = PhArchive::object({{"a", 1}});
+  EXPECT_EQ(doc.toJson(2), "{\n  \"a\": 1\n}");
+}
+
+TEST(PhArchiveTest, MalformedJsonIsNullAndNotOk) {
+  bool ok = true;
+  EXPECT_TRUE(PhArchive::fromJson("{\"a\":", &ok).isNull());
+  EXPECT_FALSE(ok);
+
+  // The literal null is a document, not a failure.
+  EXPECT_TRUE(PhArchive::fromJson("null", &ok).isNull());
+  EXPECT_TRUE(ok);
+
+  EXPECT_TRUE(
+      PhArchive::parse("[1,", PhArchive::Format::JSON, &ok).isNull());
+  EXPECT_FALSE(ok);
+}
+
+// Text that is not UTF-8 -- a model's output cut mid-character, say -- is
+// written with U+FFFD rather than refused.
+TEST(PhArchiveTest, BadUtf8IsReplacedNotThrown) {
+  const PhArchive doc = PhArchive::object({{"text", std::string("ok\xff")}});
+  std::string json;
+  EXPECT_NO_THROW(json = doc.toJson());
+  EXPECT_EQ(json, "{\"text\":\"ok\xEF\xBF\xBD\"}");
+}
+
+// Reading a const document never inserts: a path that is not there reads as
+// null all the way down.
+TEST(PhArchiveTest, ConstReadsNeverInsert) {
+  const PhArchive doc = PhArchive::object({{"usage", PhArchive::object({
+                                                         {"input", 12},
+                                                     })}});
+  EXPECT_EQ(doc["usage"]["input"].asInt(), 12);
+  EXPECT_TRUE(doc["usage"]["output"].isNull());
+  EXPECT_TRUE(doc["missing"]["deeper"].isNull());
+  EXPECT_TRUE(doc["usage"][5].isNull());
+  EXPECT_EQ(doc.size(), 1u);
+  EXPECT_EQ(doc["usage"].size(), 1u);
+}
+
+// Indexing a mutable node fills up to the index with nulls, as JSON
+// writers expect.
+TEST(PhArchiveTest, MutableIndexGrowsTheArray) {
+  PhArchive list;
+  list[2] = 5;
+  ASSERT_TRUE(list.isArray());
+  ASSERT_EQ(list.size(), 3u);
+  EXPECT_TRUE(list[0].isNull());
+  EXPECT_TRUE(list[1].isNull());
+  EXPECT_EQ(list[2].asInt(), 5);
+  EXPECT_FALSE(list.empty());
+  EXPECT_TRUE(PhArchive::array().empty());
+}
+
+TEST(PhArchiveTest, ValueReadsTypedWithADefault) {
+  const PhArchive doc = PhArchive::object({
+      {"name", "lamp"},
+      {"count", 7},
+      {"scale", 0.5},
+      {"on", true},
+      {"nothing", nullptr},
+  });
+
+  EXPECT_EQ(doc.value("name", "unnamed"), "lamp");
+  EXPECT_EQ(doc.value("count", 0), 7);
+  EXPECT_DOUBLE_EQ(doc.value("scale", 1.0), 0.5);
+  EXPECT_FLOAT_EQ(doc.value("scale", 1.0f), 0.5f);
+  EXPECT_TRUE(doc.value("on", false));
+  EXPECT_EQ(doc.value<uint8_t>("count", 0), 7);
+  EXPECT_EQ(doc.value<std::string>("name", {}), "lamp");
+
+  // Missing, null and the wrong type all read as the default.
+  EXPECT_EQ(doc.value("missing", "fallback"), "fallback");
+  EXPECT_EQ(doc.value("nothing", 42), 42);
+  EXPECT_EQ(doc.value("name", 42), 42);
+  EXPECT_EQ(doc.value("count", "text"), "text");
+
+  // A whole number reads as a real, and a real as a (truncated) integer.
+  EXPECT_DOUBLE_EQ(doc["count"].as<double>(), 7.0);
+  EXPECT_EQ(doc["scale"].as<int>(), 0);
+}
+
+TEST(PhArchiveTest, EveryIntegerWidthIsAnInt) {
+  EXPECT_TRUE(PhArchive(int8_t{-3}).isInt());
+  EXPECT_TRUE(PhArchive(uint16_t{3}).isInt());
+  EXPECT_TRUE(PhArchive(3).isInt());
+  EXPECT_TRUE(PhArchive(3L).isInt());
+  EXPECT_TRUE(PhArchive(size_t{3}).isInt());
+  EXPECT_EQ(PhArchive(int8_t{-3}).asInt(), -3);
+  EXPECT_TRUE(PhArchive(1.5f).isDouble());
+  EXPECT_TRUE(PhArchive(true).isBool());
+}
+
+// An unsigned past INT64_MAX is kept, as a double, instead of wrapping to a
+// negative.
+TEST(PhArchiveTest, LargeUnsignedIsKeptAsADouble) {
+  constexpr uint64_t kTop = uint64_t{1} << 63;
+  const PhArchive top(kTop);
+  EXPECT_TRUE(top.isDouble());
+  EXPECT_GT(top.asDouble(), 0.0);
+  EXPECT_EQ(top.as<uint64_t>(), kTop);
+
+  const PhArchive max = PhArchive::fromJson("18446744073709551615");
+  EXPECT_TRUE(max.isDouble());
+  EXPECT_EQ(max.as<uint64_t>(), std::numeric_limits<uint64_t>::max());
+
+  const PhArchive fits = PhArchive::fromJson("9223372036854775807");
+  EXPECT_TRUE(fits.isInt());
+  EXPECT_EQ(fits.asInt(), std::numeric_limits<int64_t>::max());
+}
+
+TEST(PhArchiveTest, ToVariantGivesUntypedValues) {
+  const PhArchive doc = PhArchive::object({
+      {"list", PhArchive::array({1, "two"})},
+      {"n", 4},
+      {"none", nullptr},
+  });
+
+  const PhVariant value = doc.toVariant();
+  auto map = value.getAs<std::map<std::string, PhVariant>>();
+  ASSERT_TRUE(map);
+  ASSERT_EQ(map->size(), 3u);
+  EXPECT_EQ(map->at("n").toInt64(), 4);
+  EXPECT_TRUE(map->at("none").isNull());
+
+  auto list = map->at("list").getAs<std::vector<PhVariant>>();
+  ASSERT_TRUE(list);
+  ASSERT_EQ(list->size(), 2u);
+  EXPECT_EQ((*list)[0].toInt64(), 1);
+  EXPECT_EQ((*list)[1].toString(), "two");
+
+  // Back again: the same tree (keys were already in the map's order).
+  EXPECT_EQ(PhArchive::fromVariant(value), doc);
+}
+
+TEST(PhArchiveTest, FromVariantReadsScalars) {
+  EXPECT_TRUE(PhArchive::fromVariant(PhVariant()).isNull());
+  EXPECT_TRUE(PhArchive::fromVariant(PhVariant(nullptr)).isNull());
+  EXPECT_EQ(PhArchive::fromVariant(PhVariant(true)), true);
+  EXPECT_EQ(PhArchive::fromVariant(PhVariant(int32_t{-9})), -9);
+  EXPECT_EQ(PhArchive::fromVariant(PhVariant(uint8_t{9})), 9);
+  EXPECT_EQ(PhArchive::fromVariant(PhVariant(2.5f)), 2.5);
+  EXPECT_EQ(PhArchive::fromVariant(PhVariant("text")), "text");
+  EXPECT_TRUE(
+      PhArchive::fromVariant(PhVariant(std::numeric_limits<uint64_t>::max()))
+          .isDouble());
+}
+
+// Any reflected container reads as an array or an object.
+TEST(PhArchiveTest, FromVariantReadsReflectedContainers) {
+  PhReflectionDetail::ensureContainerRegistered<std::vector<int>>();
+  PhReflectionDetail::ensureContainerRegistered<std::map<std::string, int>>();
+
+  const PhArchive list = PhArchive::fromVariant(
+      PhVariant(std::make_shared<std::vector<int>>(std::vector<int>{3, 1, 2})));
+  EXPECT_EQ(list, PhArchive::array({3, 1, 2}));
+
+  const PhArchive map =
+      PhArchive::fromVariant(PhVariant(std::make_shared<std::map<std::string, int>>(
+          std::map<std::string, int>{{"a", 1}, {"b", 2}})));
+  EXPECT_EQ(map, PhArchive::object({{"a", 1}, {"b", 2}}));
+}
+
+namespace {
+struct Unreflected {
+  int value = 0;
+};
+} // namespace
+
+// What is neither a value nor a container is the caller's to put in words.
+TEST(PhArchiveTest, FromVariantLeavesOtherObjectsNull) {
+  EXPECT_TRUE(
+      PhArchive::fromVariant(PhVariant(std::make_shared<Unreflected>()))
+          .isNull());
+}
+
+// A list that holds itself stops instead of recursing for ever.
+TEST(PhArchiveTest, FromVariantStopsOnACycle) {
+  auto list = std::make_shared<std::vector<PhVariant>>();
+  list->push_back(PhVariant(list));
+  const PhArchive archive = PhArchive::fromVariant(PhVariant(list));
+  EXPECT_TRUE(archive.isArray());
+  list->clear(); // break the cycle so the list is freed
+}
