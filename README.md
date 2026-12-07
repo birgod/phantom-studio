@@ -6,6 +6,8 @@ on their own together with LLMs. Beyond robotics, it applies to projection
 mapping, live production and AR, art installations, industrial operations and
 other fields.
 
+![Phantom Studio](docs/images/screenshot.png)
+
 ## Platforms
 
 - Windows x64
