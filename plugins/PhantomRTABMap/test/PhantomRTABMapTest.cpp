@@ -839,3 +839,41 @@ TEST(PhantomRTABMap, AWalkWhileBlindIsCarriedByTheLegs) {
   const float turned = std::atan2(moved(0, 2), moved(2, 2)) * 57.2958f;
   EXPECT_NEAR(turned, 30.0f, 3.0f);
 }
+
+// With legs, the map is in their frame: its first pose is where they have the
+// camera, and it stays there while the camera stands still -- a camera tilted
+// down maps a level floor.
+TEST(PhantomRTABMap, WithLegsTheMapStartsInTheirFrame) {
+  PhRtabmapSlamProvider provider;
+  std::string error;
+  PhSlamSettings settings;
+  settings.maxDepth = 6.0f;
+  auto session = provider.createSession(settings, error);
+  ASSERT_TRUE(session) << error;
+
+  // Their frame is turned and tilted against the room's: a pitch of 15
+  // degrees as well as a turn.
+  PhMatrix4f tilt = PhMatrix4f::Identity();
+  const float pitch = 15.0f * std::numbers::pi_v<float> / 180.0f;
+  tilt(1, 1) = std::cos(pitch);
+  tilt(1, 2) = -std::sin(pitch);
+  tilt(2, 1) = std::sin(pitch);
+  tilt(2, 2) = std::cos(pitch);
+  const PhMatrix4f odometryOrigin = poseAt(3.0f, -0.4f, 7.0f, 40.0f) * tilt;
+  const PhMatrix4f truth = poseAt(0.0f, 1.2f, -1.0f, 0.0f);
+  const PhMatrix4f legs = odometryOrigin * truth;
+  int64_t now = 1'000'000'000;
+  PhSlamResult result;
+  for (int i = 0; i < 10; ++i) {
+    now += 33'333'333;
+    PhSlamFrame frame = frameAt(truth, now);
+    frame.odometry = legs;
+    ASSERT_TRUE(session->process(frame, result, error)) << error;
+  }
+  EXPECT_TRUE(result.tracking);
+  for (int r = 0; r < 3; ++r) {
+    EXPECT_NEAR(result.pose(r, 3), legs(r, 3), 0.02f) << "axis " << r;
+    for (int c = 0; c < 3; ++c)
+      EXPECT_NEAR(result.pose(r, c), legs(r, c), 0.01f) << r << ", " << c;
+  }
+}

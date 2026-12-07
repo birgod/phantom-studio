@@ -14,6 +14,7 @@
 #include <resource/ml/PhModelResource.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -303,11 +304,13 @@ TEST(PhSlamResource, PublishesWhereTheCameraIsAndTheMap) {
 
 // The legs' odometry as the camera had it when each picture was taken: the
 // base's pose between the two samples around that instant, and the camera
-// where it is mounted on the base.
+// where it is mounted on the base. The map waits for a second of it first:
+// odometry that has just started has not settled.
 TEST(PhSlamResource, HandsOnWhereTheLegsHadTheCamera) {
   PhTestProviders providers;
   auto provider = std::make_shared<TruthSlamProvider>();
-  for (int i = 0; i < 4; ++i)
+  // A pose a millisecond, past the second waited for.
+  for (int i = 0; i < 1005; ++i)
     provider->path.push_back(poseAt(0.0f, 1.0f, 0.0f, 0.0f));
   providers.add<PhSlamProvider>(provider);
 
@@ -328,11 +331,28 @@ TEST(PhSlamResource, HandsOnWhereTheLegsHadTheCamera) {
     base.position = PhVector3f(static_cast<float>(0.1 * ms), 0.0f, 0.0f);
     legs->odometry->publish(base);
   };
-  for (int i = 0; i < 4; ++i) {
-    walk(i + 0.5);
-    walk(i + 1.5);
+  // A picture as the legs begin: not mapped, a second is waited for.
+  walk(0.5);
+  walk(1.5);
+  {
     PhDepthFrame frame;
-    frame.stamp.hostTimeNs = int64_t{i + 1} * 1'000'000;
+    frame.stamp.hostTimeNs = 1'000'000;
+    frame.depth = depthFrom(provider->path[0]);
+    frame.intrinsics = intrinsics();
+    camera->depth->publish(std::move(frame));
+  }
+  ASSERT_TRUE(waitFor([&] {
+    return slam.getStatus().message.find("Waiting for the odometry") !=
+           std::string::npos;
+  })) << slam.getStatus().message;
+  EXPECT_EQ(pose->frameCount(), 0u);
+
+  constexpr double kSecond = 1000.0; // ms
+  for (int i = 0; i < 4; ++i) {
+    walk(kSecond + i + 0.5);
+    walk(kSecond + i + 1.5);
+    PhDepthFrame frame;
+    frame.stamp.hostTimeNs = static_cast<int64_t>((kSecond + i + 1) * 1e6);
     frame.depth = depthFrom(provider->path[i]);
     frame.intrinsics = intrinsics();
     const uint64_t before = pose->frameCount();
@@ -348,7 +368,7 @@ TEST(PhSlamResource, HandsOnWhereTheLegsHadTheCamera) {
   for (int i = 0; i < 4; ++i) {
     ASSERT_TRUE(seen[i]) << i;
     const PhMatrix4f &at = *seen[i];
-    EXPECT_NEAR(at(0, 3), 0.1f * (i + 1), 1e-4f) << i;
+    EXPECT_NEAR(at(0, 3), 0.1f * (kSecond + i + 1), 1e-3f) << i;
     EXPECT_NEAR(at(1, 3), 0.3f, 1e-5f);
     EXPECT_NEAR(at(2, 3), 0.2f, 1e-5f);
     // Tilted down: its forward points below the horizon.
@@ -923,4 +943,77 @@ TEST(PhSlamResource, TheChairIsAnObjectInTheMap) {
   EXPECT_NEAR(chair.position.z(), 1.0f, 0.1f);
   EXPECT_NEAR(chair.height, 0.9f, 0.15f);
   slam.disable();
+}
+
+namespace {
+
+// A 5 m square of free floor about the origin, 5 cm cells, with `marked`
+// cells set to `value`: (x from, x to, z from, z to) in metres.
+PhOccupancyGridFrame floorWith(std::vector<std::array<float, 4>> marked,
+                               int8_t value = 100) {
+  PhOccupancyGridFrame grid;
+  grid.width = grid.height = 100;
+  grid.cellSize = 0.05f;
+  grid.originX = grid.originZ = -2.5f;
+  grid.cells.assign(100 * 100, 0);
+  for (const auto &[x0, x1, z0, z1] : marked)
+    for (int j = 0; j < grid.height; ++j)
+      for (int i = 0; i < grid.width; ++i) {
+        const float x = grid.originX + (i + 0.5f) * grid.cellSize;
+        const float z = grid.originZ + (j + 0.5f) * grid.cellSize;
+        if (x > x0 && x < x1 && z > z0 && z < z1)
+          grid.cells[j * grid.width + i] = value;
+      }
+  return grid;
+}
+
+} // namespace
+
+// A box a metre ahead of a 30 x 20 cm robot: 85 cm of room ahead, none of it
+// taken anywhere else; turned to face +x, the box is on its left.
+TEST(PhClearance, MeasuresTheRoomEachWayFromTheFootprint) {
+  const auto grid = floorWith({{-0.05f, 0.05f, 1.0f, 1.05f}});
+  const PhClearance facing =
+      phClearance(grid, {0.0f, 0.0f}, {0.0f, 1.0f}, 0.3f, 0.2f, 2.0f);
+  EXPECT_NEAR(facing.ahead, 0.85f, 1e-4f);
+  EXPECT_NEAR(facing.nearest, 0.85f, 1e-4f);
+  EXPECT_FLOAT_EQ(facing.behind, 2.0f);
+  EXPECT_FLOAT_EQ(facing.left, 2.0f);
+  EXPECT_FLOAT_EQ(facing.right, 2.0f);
+  EXPECT_EQ(facing.inside, 0);
+
+  const PhClearance turned =
+      phClearance(grid, {0.0f, 0.0f}, {2.0f, 0.0f}, 0.3f, 0.2f, 2.0f);
+  EXPECT_NEAR(turned.left, 0.9f, 1e-4f);
+  EXPECT_FLOAT_EQ(turned.ahead, 2.0f);
+  EXPECT_FLOAT_EQ(turned.right, 2.0f);
+
+  // Beside the lane ahead, it is only the nearest.
+  const auto aside = floorWith({{0.4f, 0.5f, 1.0f, 1.05f}});
+  const PhClearance passing =
+      phClearance(aside, {0.0f, 0.0f}, {0.0f, 1.0f}, 0.3f, 0.2f, 2.0f);
+  EXPECT_FLOAT_EQ(passing.ahead, 2.0f);
+  EXPECT_LT(passing.nearest, 1.0f);
+}
+
+// Something under the robot is counted, not taken as in every way.
+TEST(PhClearance, ACellUnderTheFootprintIsInside) {
+  const auto grid = floorWith({{-0.05f, 0.05f, -0.05f, 0.05f}});
+  const PhClearance room =
+      phClearance(grid, {0.0f, 0.0f}, {0.0f, 1.0f}, 0.3f, 0.2f, 1.0f);
+  EXPECT_GT(room.inside, 0);
+  EXPECT_FLOAT_EQ(room.ahead, 1.0f);
+  EXPECT_FLOAT_EQ(room.behind, 1.0f);
+}
+
+// Floor never seen is in the way only when asked.
+TEST(PhClearance, UnknownCellsBlockWhenAsked) {
+  const auto grid = floorWith({{-1.0f, 1.0f, 0.5f, 0.55f}}, -1);
+  EXPECT_FLOAT_EQ(
+      phClearance(grid, {0.0f, 0.0f}, {0.0f, 1.0f}, 0.3f, 0.2f, 2.0f).ahead,
+      2.0f);
+  EXPECT_NEAR(
+      phClearance(grid, {0.0f, 0.0f}, {0.0f, 1.0f}, 0.3f, 0.2f, 2.0f, true)
+          .ahead,
+      0.35f, 1e-4f);
 }

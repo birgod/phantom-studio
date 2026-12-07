@@ -116,6 +116,7 @@ struct PhRobotSupervisorResource::Impl {
   std::vector<Coupled> coupled;
   float commandTimeout = 0.5f;
   float staleTimeout = 0.1f;
+  int missedFrames = 3;
   float warnTemperature = 55.0f;
   float maxTemperature = 65.0f;
   int cells = 3;
@@ -236,18 +237,35 @@ private:
       }
       const float age = (now - frame->stamp.hostTimeNs) * 1e-9f;
       float timeout;
+      int allowed;
       {
         std::lock_guard<std::mutex> lock(impl.mutex);
         timeout = impl.staleTimeout;
+        allowed = std::max(0, impl.missedFrames);
       }
       if (age > timeout)
         stale.push_back(std::format("{} ({:.0f} ms)", name, age * 1000.0f));
       size_t offered = 0;
       for (const auto &actuator : device->getActuators())
         offered += actuator ? 1 : 0;
-      if (frame->joints.size() < offered)
-        stale.push_back(std::format("{} ({} of {} joints)", name,
-                                    frame->joints.size(), offered));
+      // A frame short of a joint is a servo that did not answer that cycle;
+      // the bus is gone when it keeps on. Every frame is counted, also those
+      // published between two turns.
+      Missing &missing = _missing[device.get()];
+      const uint64_t count = sensor->frameCount();
+      if (count < missing.seen)
+        missing = {};
+      auto fresh = sensor->since(missing.seen);
+      fresh.resize(std::min<size_t>(fresh.size(), count - missing.seen));
+      int worst = missing.inARow;
+      for (const auto &one : fresh) {
+        missing.inARow = one->joints.size() < offered ? missing.inARow + 1 : 0;
+        worst = std::max(worst, missing.inARow);
+      }
+      missing.seen = count;
+      if (worst > allowed)
+        stale.push_back(std::format("{} (a joint missing {} frames in a row)",
+                                    name, worst));
       for (const PhJointState &joint : frame->joints) {
         merged.joints.push_back(joint);
         if (joint.fault)
@@ -439,6 +457,13 @@ private:
   bool _released = false;
   PhGravityEstimate _attitude;
   int64_t _imuNs = 0; // the IMU sample it last took
+  // Per device: the joint-state frames looked at, and how many of the last
+  // ones in a row were short of a joint.
+  struct Missing {
+    uint64_t seen = 0;
+    int inARow = 0;
+  };
+  std::map<const PhSensorSourceResource *, Missing> _missing;
 };
 
 } // namespace
@@ -620,6 +645,7 @@ void PhRobotSupervisorResource::setCoupledLimits(const std::string &limits) {
 PH_SUPERVISOR_VALUE(float, HoldSpeed, holdSpeed)
 PH_SUPERVISOR_VALUE(float, CommandTimeout, commandTimeout)
 PH_SUPERVISOR_VALUE(float, StaleTimeout, staleTimeout)
+PH_SUPERVISOR_VALUE(int, MissedFrames, missedFrames)
 PH_SUPERVISOR_VALUE(float, WarnTemperature, warnTemperature)
 PH_SUPERVISOR_VALUE(float, MaxTemperature, maxTemperature)
 PH_SUPERVISOR_VALUE(int, Cells, cells)
@@ -725,6 +751,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Seconds a device's joint states may be old before it counts as "
             "gone, which damps the robot.")
+      .property("missedFrames", &PhRobotSupervisorResource::getMissedFrames,
+                &PhRobotSupervisorResource::setMissedFrames)
+      .meta(PhMeta::Description,
+            "Joint-state frames in a row a device may send short of a joint "
+            "(a servo that did not answer) before it counts as gone, which "
+            "damps the robot. 0: the first one does.")
       .property("warnTemperature",
                 &PhRobotSupervisorResource::getWarnTemperature,
                 &PhRobotSupervisorResource::setWarnTemperature)

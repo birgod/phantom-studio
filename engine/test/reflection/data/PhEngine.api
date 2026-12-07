@@ -2026,6 +2026,7 @@ type Resource.RobotSupervisorResource : ProcessorResource
   property maxTilt: float [deg]
   property maxVoltage: float
   property minCellVoltage: float
+  property missedFrames: int
   property mode: RobotSupervisorMode [transient]
   property staleTimeout: float
   property standingUp: bool [transient]
@@ -2963,6 +2964,28 @@ type Scene3d.CameraComponent3d : Component3d
   property targetTexture: Ref<RenderTextureResource>
   property withoutLens: bool [readonly] [transient]
   property zoom: float
+type Scene3d.ClearanceComponent3d : Component3d
+  constructor()
+  method getGridSensorListStr() -> string
+  method getPoseSensorListStr() -> string
+  property ahead: float [m] [readonly] [transient]
+  property behind: float [m] [readonly] [transient]
+  property gridSensor: string
+  property inside: int [readonly] [transient]
+  property left: float [m] [readonly] [transient]
+  property length: float [m]
+  property nearest: float [m] [readonly] [transient]
+  property poseOnRobot: Vector3f [m]
+  property poseOnRobotRotation: Vector3f [deg]
+  property poseSensor: string
+  property poseTimeout: float [s]
+  property range: float [m]
+  property right: float [m] [readonly] [transient]
+  property source: Ref<SensorSourceResource>
+  property status: Diagnostic [readonly] [transient]
+  property unknownBlocks: bool
+  property valid: bool [readonly] [transient]
+  property width: float [m]
 type Scene3d.ColliderComponent3d : Component3d
   constructor()
   property contactMargin: float

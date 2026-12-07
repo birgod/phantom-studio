@@ -2,6 +2,7 @@
 
 #include "core/PhVoxelGrid.hpp"
 #include "device/sensor/PhSensors.hpp"
+#include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <cstdint>
@@ -88,3 +89,27 @@ phFindFloorHeight(const PhVoxelGrid &grid,
 // the floor is not known and cannot be found.
 PH_API PhOccupancyGridFrame phOccupancyGrid(const PhVoxelGrid &grid,
                                             const PhOccupancyOptions &options);
+
+// The room a robot has on the grid's floor: how far its footprint -- a
+// `length` (along `forward`) by `width` rectangle about `at` -- goes each way
+// before it reaches an occupied cell, up to `range`. `at` and `forward` are
+// on the floor (the scene's x and z; `forward` need not be unit length).
+// Ahead and behind look along the footprint's width, left and right along its
+// length; `nearest` is the closest occupied cell in any direction from the
+// footprint's edge. Cells are squares: a cell's edge counts, not its centre.
+// A cell already inside the footprint (`inside`: a map that drifted, or
+// something that touches the robot) is not in any one direction. Unknown
+// cells are in the way when `unknownBlocks`; past the grid's edges nothing is.
+struct PhClearance {
+  float ahead = 0.0f;
+  float behind = 0.0f;
+  float left = 0.0f;
+  float right = 0.0f;
+  float nearest = 0.0f;
+  int inside = 0;
+};
+
+PH_API PhClearance phClearance(const PhOccupancyGridFrame &grid,
+                               const PhVector2f &at, const PhVector2f &forward,
+                               float length, float width, float range,
+                               bool unknownBlocks = false);

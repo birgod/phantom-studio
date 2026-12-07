@@ -38,6 +38,9 @@ namespace {
 
 // How often the map goes out at most: it is the whole map each time.
 constexpr int64_t kMapEveryNs = 500'000'000;
+// How long odometry has to have been coming before a map is placed in its
+// frame.
+constexpr int64_t kOdometrySettleNs = 1'000'000'000;
 // A provider's surface (Poisson) takes seconds for a room (5 s for a map of
 // 120 000 points): made again no sooner than this after the last was done,
 // from the map as it was then, so it does not take a core for good.
@@ -204,6 +207,10 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
   PhSlamMap built;
   PhSlamSettings running;
   uint64_t seen = 0, imuSeen = 0, graph = 0, mapSent = 0;
+  // The session has had a frame: with legs, the map was placed in their frame.
+  // When their poses began to come (host time; 0: not yet).
+  bool placed = false;
+  int64_t odometrySince = 0;
   int64_t lastMapNs = 0;
   int64_t lastRoomNs = 0;
   uint64_t roomSent = 0;
@@ -554,6 +561,8 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
                             ? std::string()
                             : PhFilePath::resolveString(settings.mapFile);
       session = phCreateSlamSession(opening, error);
+      placed = false;
+      odometrySince = 0;
       if (!session) {
         owner->status().report(PhDiagnostic::error(error));
         owner->waitWorker(stop, std::chrono::seconds(1));
@@ -635,6 +644,21 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
         }
         frame.odometry = at * mount;
       }
+    // With legs, the map starts in their frame, at their pose: until they
+    // have one, a frame would start it at the camera instead (tilted as the
+    // camera is), so it waits -- and for a second more, as the attitude of
+    // odometry that has just started is not to be trusted yet (it settles
+    // from its first samples), and the map keeps the tilt it starts with.
+    if (odometry && !placed) {
+      if (frame.odometry && !odometrySince)
+        odometrySince = sample->stamp.hostTimeNs;
+      if (!frame.odometry ||
+          sample->stamp.hostTimeNs - odometrySince < kOdometrySettleNs) {
+        owner->status().report(PhDiagnostic::info("Waiting for the odometry."));
+        continue;
+      }
+    }
+    placed = true;
 
     PhSlamResult result;
     std::string error;
@@ -948,8 +972,9 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Where the robot's legs or wheels say it is: a ROS Device with "
             "its Odometry topic, or anything with a Pose sensor. Used to "
-            "guess each step and to carry on where the camera sees nothing. "
-            "Empty: none.")
+            "guess each step and to carry on where the camera sees nothing, "
+            "and the map starts in its frame (level, where it has the "
+            "camera). Empty: none, and the map starts at the camera.")
       .property(
           "odometrySensor",
           [](const PhSlamResource &r) { return r.getOdometrySensor(); },
@@ -1073,8 +1098,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description,
             "The floor's height in the map, in metres, when it is not found: "
-            "the map starts where the camera did, so this is minus the "
-            "camera's height over the floor then.")
+            "without odometry the map starts where the camera did, so this "
+            "is minus the camera's height over the floor then.")
       .readonly_property("keyframeCount", &PhSlamResource::getKeyframeCount)
       .meta(PhMeta::Transient, true)
       .readonly_property("tracking", &PhSlamResource::isTracking)

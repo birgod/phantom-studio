@@ -31,8 +31,8 @@ enum class PhRobotSupervisorMode {
 //
 // While it runs it watches, every cycle:
 //   - the joint states of each device that reports them: a sample older than
-//     `staleTimeout`, or a joint missing from one, means the bus is gone ->
-//     Damp;
+//     `staleTimeout`, or more than `missedFrames` samples in a row missing a
+//     joint, means the bus is gone -> Damp;
 //   - a joint's fault bits (an overloaded servo the bus stopped commanding) ->
 //     Hold, then Damp once there;
 //   - temperature over `maxTemperature`, or the supply under `minCellVoltage`
@@ -88,6 +88,8 @@ public:
   void setCommandTimeout(float seconds);
   float getStaleTimeout() const;
   void setStaleTimeout(float seconds);
+  int getMissedFrames() const;
+  void setMissedFrames(int frames);
   float getWarnTemperature() const;
   void setWarnTemperature(float celsius);
   float getMaxTemperature() const;

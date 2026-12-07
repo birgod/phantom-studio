@@ -329,7 +329,7 @@ PH_REGISTRATION {
       .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .type_meta(PhMeta::PresetCategory, "Physics")
+      .type_meta(PhMeta::PresetCategory, "Kinematics")
       .type_meta(PhMeta::Unique, true)
       .type_meta(PhMeta::Description,
                  "Where a walking robot has gone, from its joints and its "

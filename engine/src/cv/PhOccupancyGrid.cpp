@@ -161,3 +161,56 @@ PhOccupancyGridFrame phOccupancyGrid(const PhVoxelGrid &grid,
   }
   return frame;
 }
+
+PhClearance phClearance(const PhOccupancyGridFrame &grid, const PhVector2f &at,
+                        const PhVector2f &forward, float length, float width,
+                        float range, bool unknownBlocks) {
+  range = std::max(0.0f, range);
+  PhClearance room;
+  room.ahead = room.behind = room.left = room.right = room.nearest = range;
+  const float norm = forward.norm();
+  if (grid.cells.empty() || grid.cellSize <= 0.0f || norm <= 0.0f)
+    return room;
+  const PhVector2f ahead = forward / norm;
+  const PhVector2f right(ahead.y(), -ahead.x()); // scene x right, z forward
+  const float halfL = 0.5f * std::max(0.0f, length);
+  const float halfW = 0.5f * std::max(0.0f, width);
+  const float half = 0.5f * grid.cellSize;
+
+  // The cells within reach: the footprint's circle grown by the range.
+  const float reach = range + std::hypot(halfL, halfW) + grid.cellSize;
+  const auto cellOf = [&](float v, float origin) {
+    return static_cast<int>(std::floor((v - origin) / grid.cellSize));
+  };
+  const int i0 = std::max(0, cellOf(at.x() - reach, grid.originX));
+  const int i1 = std::min(grid.width - 1, cellOf(at.x() + reach, grid.originX));
+  const int j0 = std::max(0, cellOf(at.y() - reach, grid.originZ));
+  const int j1 =
+      std::min(grid.height - 1, cellOf(at.y() + reach, grid.originZ));
+  for (int j = j0; j <= j1; ++j)
+    for (int i = i0; i <= i1; ++i) {
+      const int8_t cell = grid.at(i, j);
+      if (!(cell > 0 || (unknownBlocks && cell < 0)))
+        continue;
+      const PhVector2f centre(grid.originX + (i + 0.5f) * grid.cellSize,
+                              grid.originZ + (j + 0.5f) * grid.cellSize);
+      const PhVector2f d = centre - at;
+      const float f = d.dot(ahead), r = d.dot(right);
+      // How far past the footprint's sides the cell's nearest edge is.
+      const float outL = std::abs(f) - halfL - half;
+      const float outW = std::abs(r) - halfW - half;
+      if (outL < 0.0f && outW < 0.0f) {
+        ++room.inside;
+        continue;
+      }
+      room.nearest = std::min(
+          room.nearest, std::hypot(std::max(outL, 0.0f), std::max(outW, 0.0f)));
+      if (outW < 0.0f) // in the lane the footprint sweeps going ahead/back
+        (f > 0.0f ? room.ahead : room.behind) =
+            std::min(f > 0.0f ? room.ahead : room.behind, outL);
+      if (outL < 0.0f) // in the lane it sweeps going left/right
+        (r > 0.0f ? room.right : room.left) =
+            std::min(r > 0.0f ? room.right : room.left, outW);
+    }
+  return room;
+}

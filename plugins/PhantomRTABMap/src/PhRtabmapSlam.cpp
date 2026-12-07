@@ -270,6 +270,14 @@ public:
       return false;
     }
     const double stamp = static_cast<double>(frame.timeNs) * 1e-9;
+    // With legs, the map is theirs: it starts where they have the camera,
+    // level as their IMU has it -- not at the camera's own first pose, which
+    // on a camera tilted down would tilt the map and its floor with it.
+    if (!_started) {
+      _started = true;
+      if (frame.odometry)
+        _odometry->reset(fromScene(*frame.odometry));
+    }
     feedImu(frame);
     PhSlamFrame seen = frame;
     if (auto masked = depthWhereColored(*frame.depth, *frame.color))
@@ -553,6 +561,7 @@ private:
   // The legs' pose for the camera (PhSlamFrame::odometry, ROS axes): at the
   // frame before, at the last good one, and how far they went while lost.
   Transform _legsBefore;
+  bool _started = false; // the first frame placed the map
   Transform _legsAtGood;
   std::optional<double> _legsGap;
   double _bridgedSince = 0.0;

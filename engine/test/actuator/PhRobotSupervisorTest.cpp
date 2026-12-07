@@ -40,7 +40,15 @@ public:
         if (alive) {
           PhJointStateFrame frame;
           frame.stamp.hostTimeNs = PhFrameStamp::now();
-          for (const auto &actuator : getActuators()) {
+          // A frame short of its last joint while `shortFrames` counts down: a
+          // servo that did not answer.
+          const bool dropLast = shortFrames > 0;
+          if (dropLast)
+            --shortFrames;
+          const auto actuators = getActuators();
+          for (const auto &actuator : actuators) {
+            if (dropLast && actuator == actuators.back())
+              break;
             PhJointState joint;
             joint.name = actuator->name();
             joint.position = actuator->feedback();
@@ -61,7 +69,8 @@ public:
       std::make_shared<PhJointStateSensor>("Joints", 8);
   std::atomic<bool> alive{true};
   std::atomic<float> temperature{30.0f};
-  std::string faulty; // set before a test looks
+  std::atomic<int> shortFrames{0}; // frames to send without the last joint
+  std::string faulty;              // set before a test looks
 
 private:
   std::jthread _feeder;
@@ -222,6 +231,38 @@ TEST(PhRobotSupervisor, ASilentBusAndAnEstopDamp) {
       eventually([&] { return rig.inner("RL_hip_joint")->released(); }));
   EXPECT_TRUE(s.clearTrip());
   EXPECT_EQ(s.getMode(), PhRobotSupervisorMode::Hold);
+}
+
+// A servo that misses a reply or a few is not a bus that is gone: up to
+// `missedFrames` short frames in a row pass; more damp the robot.
+TEST(PhRobotSupervisor, AFewMissedRepliesAreNotALostBus) {
+  Rig rig;
+  auto &s = rig.supervisor;
+  ASSERT_TRUE(rig.ready());
+  s.setCommandTimeout(0.0f);
+  s.setMode(PhRobotSupervisorMode::Active);
+  EXPECT_EQ(s.getMissedFrames(), 3);
+
+  for (int round = 0; round < 5; ++round) {
+    rig.front->shortFrames = 3;
+    ASSERT_TRUE(eventually([&] { return rig.front->shortFrames == 0; }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+  }
+  EXPECT_EQ(s.getTrip(), "");
+  EXPECT_EQ(s.getMode(), PhRobotSupervisorMode::Active);
+
+  rig.front->shortFrames = 4;
+  ASSERT_TRUE(eventually([&] { return !s.getTrip().empty(); }));
+  EXPECT_NE(s.getTrip().find("frames in a row"), std::string::npos)
+      << s.getTrip();
+  EXPECT_EQ(s.getMode(), PhRobotSupervisorMode::Damp);
+  // Whole frames again: the cause is gone, the trip can be cleared.
+  EXPECT_TRUE(eventually([&] { return s.clearTrip(); }));
+
+  s.setMissedFrames(0);
+  s.setMode(PhRobotSupervisorMode::Active);
+  rig.front->shortFrames = 1;
+  ASSERT_TRUE(eventually([&] { return !s.getTrip().empty(); }));
 }
 
 namespace {
