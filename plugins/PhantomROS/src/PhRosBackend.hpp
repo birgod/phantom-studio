@@ -30,8 +30,8 @@ struct PhRosConfig {
   int domainId = -1;
   // Phantom Studio's own node: the one every topic of a device is read by.
   std::string nodeName = "phantom_studio";
-  // Where ROS's own log lines go. The bridge cannot write to the engine's log
-  // itself: the ROS include path carries another spdlog than the engine's.
+  // Where ROS's own log lines go: the plugin says how they reach the
+  // engine's log.
   std::function<void(PhRosLogLevel, const std::string &)> log;
 };
 

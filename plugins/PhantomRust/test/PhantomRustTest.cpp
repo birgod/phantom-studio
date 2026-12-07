@@ -15,7 +15,6 @@
 #include <random>
 
 #include <gtest/gtest.h>
-#include <spdlog/sinks/base_sink.h>
 
 namespace fs = std::filesystem;
 
@@ -51,7 +50,7 @@ int lineOf(const std::string &code, const std::string &needle) {
 }
 
 // Keeps where each message said it came from.
-class PlaceProbe : public spdlog::sinks::base_sink<std::mutex> {
+class PlaceProbe : public PhLog::Sink {
 public:
   struct Entry {
     std::string text;
@@ -60,19 +59,18 @@ public:
   };
 
   std::vector<Entry> entries() {
-    std::lock_guard lock(mutex_);
+    std::lock_guard lock(_mutex);
     return _entries;
   }
 
-protected:
-  void sink_it_(const spdlog::details::log_msg &msg) override {
-    _entries.push_back({std::string(msg.payload.data(), msg.payload.size()),
-                        msg.source.filename ? msg.source.filename : "",
-                        msg.source.line});
+  void write(const PhLog::Record &record) override {
+    std::lock_guard lock(_mutex);
+    _entries.push_back(
+        {std::string(record.message), std::string(record.file), record.line});
   }
-  void flush_() override {}
 
 private:
+  std::mutex _mutex;
   std::vector<Entry> _entries;
 };
 

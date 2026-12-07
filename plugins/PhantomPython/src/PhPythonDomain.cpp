@@ -90,12 +90,10 @@ void logScriptError(
     std::source_location caller = std::source_location::current()) {
   const ScriptPlace place = scriptPlaceOf(e, sourceFile);
   if (!place.file.empty())
-    PhLog::logAt(spdlog::level::err, place.file, place.line, message);
+    PhLog::logAt(PhLog::Level::Error, place.file, place.line, message);
   else
-    PhLog::get().log(spdlog::source_loc{caller.file_name(),
-                                        static_cast<int>(caller.line()),
-                                        caller.function_name()},
-                     spdlog::level::err, message);
+    PhLog::logAt(PhLog::Level::Error, caller.file_name(),
+                 static_cast<int>(caller.line()), message);
 }
 
 // A user class is "scriptable" when some class in its MRO is one of the

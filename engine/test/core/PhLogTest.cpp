@@ -1,29 +1,41 @@
 #include "core/PhLog.hpp"
 
+#include <chrono>
+#include <memory>
 #include <mutex>
+#include <string>
 
 #include <gtest/gtest.h>
-#include <spdlog/sinks/base_sink.h>
 
 namespace {
 
 struct CapturedMessage {
+  PhLog::Level level = PhLog::Level::Info;
   std::string file;
   int line = 0;
   std::string text;
+  std::chrono::system_clock::time_point time;
 };
 
-class CaptureSink : public spdlog::sinks::base_sink<std::mutex> {
+class CaptureSink : public PhLog::Sink {
 public:
-  CapturedMessage last;
-
-protected:
-  void sink_it_(const spdlog::details::log_msg &msg) override {
-    last.file = msg.source.filename ? msg.source.filename : "";
-    last.line = msg.source.line;
-    last.text.assign(msg.payload.data(), msg.payload.size());
+  CapturedMessage last() {
+    std::lock_guard lock(_mutex);
+    return _last;
   }
-  void flush_() override {}
+
+  void write(const PhLog::Record &record) override {
+    std::lock_guard lock(_mutex);
+    _last.level = record.level;
+    _last.file = std::string(record.file);
+    _last.line = record.line;
+    _last.text = std::string(record.message);
+    _last.time = record.time;
+  }
+
+private:
+  std::mutex _mutex;
+  CapturedMessage _last;
 };
 
 } // namespace
@@ -32,24 +44,72 @@ TEST(PhLogTest, MacrosCarryTheCallingLine) {
   auto sink = std::make_shared<CaptureSink>();
   PhLog::addSink(sink);
 
+  const auto before = std::chrono::system_clock::now();
   const int line = __LINE__ + 1;
   PH_LOG_WARN("value {}", 42);
 
-  EXPECT_EQ(sink->last.text, "value 42");
-  EXPECT_EQ(sink->last.line, line);
-  EXPECT_NE(sink->last.file.find("PhLogTest.cpp"), std::string::npos);
+  EXPECT_EQ(sink->last().text, "value 42");
+  EXPECT_EQ(sink->last().level, PhLog::Level::Warn);
+  EXPECT_EQ(sink->last().line, line);
+  EXPECT_NE(sink->last().file.find("PhLogTest.cpp"), std::string::npos);
+  EXPECT_GE(sink->last().time, before);
 }
 
 TEST(PhLogTest, LogAtCarriesTheGivenPlace) {
   auto sink = std::make_shared<CaptureSink>();
   PhLog::addSink(sink);
 
-  PhLog::logAt(spdlog::level::err, "/project/assets/scripts/Spinner.py", 12,
+  PhLog::logAt(PhLog::Level::Error, "/project/assets/scripts/Spinner.py", 12,
                "boom");
 
-  EXPECT_EQ(sink->last.text, "boom");
-  EXPECT_EQ(sink->last.file, "/project/assets/scripts/Spinner.py");
-  EXPECT_EQ(sink->last.line, 12);
+  EXPECT_EQ(sink->last().text, "boom");
+  EXPECT_EQ(sink->last().level, PhLog::Level::Error);
+  EXPECT_EQ(sink->last().file, "/project/assets/scripts/Spinner.py");
+  EXPECT_EQ(sink->last().line, 12);
+
+  // No place at all: nothing for the Log panel to open.
+  PhLog::logAt(PhLog::Level::Info, nullptr, 7, "nowhere");
+  EXPECT_EQ(sink->last().text, "nowhere");
+  EXPECT_EQ(sink->last().file, "");
+  EXPECT_EQ(sink->last().line, 0);
+}
+
+// A message with no arguments is not a format: its braces are its own, as
+// they were when spdlog took the call.
+TEST(PhLogTest, AMessageWithoutArgumentsIsTakenAsItIs) {
+  auto sink = std::make_shared<CaptureSink>();
+  PhLog::addSink(sink);
+
+  PH_LOG_INFO("{\"key\": 1} {{}}");
+  EXPECT_EQ(sink->last().text, "{\"key\": 1} {{}}");
+
+  const std::string built = "built {} at runtime";
+  PH_LOG_INFO(built);
+  EXPECT_EQ(sink->last().text, built);
+
+  PH_LOG_INFO("escaped {{}} with {}", 1);
+  EXPECT_EQ(sink->last().text, "escaped {} with 1");
+}
+
+// A width is an argument, so only the run can refuse it -- and a log call is
+// never what throws.
+TEST(PhLogTest, AMessageThatCannotBeFormattedIsStillLogged) {
+  auto sink = std::make_shared<CaptureSink>();
+  PhLog::addSink(sink);
+
+  const int width = -1;
+  EXPECT_NO_THROW(PH_LOG_WARN("padded {:{}}", 7, width));
+  EXPECT_NE(sink->last().text.find("could not format"), std::string::npos)
+      << sink->last().text;
+  EXPECT_NE(sink->last().text.find("padded {:{}}"), std::string::npos);
+  EXPECT_EQ(sink->last().level, PhLog::Level::Warn);
+}
+
+TEST(PhLogTest, LevelsAreNamedAsTheLogFileNamesThem) {
+  EXPECT_EQ(PhLog::levelName(PhLog::Level::Trace), "trace");
+  EXPECT_EQ(PhLog::levelName(PhLog::Level::Warn), "warning");
+  EXPECT_EQ(PhLog::levelName(PhLog::Level::Error), "error");
+  EXPECT_EQ(PhLog::levelName(PhLog::Level::Critical), "critical");
 }
 
 TEST(PhLogTest, CategoryFollowsModuleNaming) {

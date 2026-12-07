@@ -508,7 +508,7 @@ void PhScriptingServer::reportCompile(const std::string &languageName,
             projectWide ? std::format("{}: {}", languageName, item.message)
                         : std::format("{} does not compile:\n{}", described,
                                       item.message);
-        PhLog::logAt(item.warning ? spdlog::level::warn : spdlog::level::err,
+        PhLog::logAt(item.warning ? PhLog::Level::Warn : PhLog::Level::Error,
                      item.file, item.line, message);
       }
     } else if (projectWide) {

@@ -199,7 +199,7 @@ bool PhRustDomain::prepareBuild(bool wait) {
   // each, at the line it is about.
   if (!built.diagnostics.empty()) {
     for (const PhScriptDiagnostic &item : built.diagnostics)
-      PhLog::logAt(spdlog::level::warn, item.file, item.line,
+      PhLog::logAt(PhLog::Level::Warn, item.file, item.line,
                    "Rust: " + item.message);
   } else if (!built.diagnostic.empty()) {
     PH_LOG_WARN("Rust scripts built with warnings:\n{}", built.diagnostic);

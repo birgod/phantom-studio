@@ -15,8 +15,6 @@
 #include <QWidget>
 #include <algorithm>
 
-#include <spdlog/spdlog.h>
-
 PhLogPanelModel::PhLogPanelModel(QObject *parent) : QAbstractListModel(parent) {
   // Severity tints come from the theme, and the view caches them per row, so
   // re-emit them when the theme changes.
@@ -338,9 +336,9 @@ void PhLogPanelModel::showCategoryMenu() {
 }
 
 PhLogPanelModel::Bucket PhLogPanelModel::bucketOf(int level) {
-  if (level >= SPDLOG_LEVEL_ERROR)
+  if (level >= static_cast<int>(PhLog::Level::Error))
     return Error;
-  if (level == SPDLOG_LEVEL_WARN)
+  if (level == static_cast<int>(PhLog::Level::Warn))
     return Warning;
   return Info;
 }
@@ -477,8 +475,8 @@ QString PhLogPanelModel::formatRows(bool withPrefix, bool selectedOnly) const {
       lines << e.message;
       continue;
     }
-    const auto level = spdlog::level::to_string_view(
-        static_cast<spdlog::level::level_enum>(e.level));
+    const std::string_view level =
+        PhLog::levelName(static_cast<PhLog::Level>(e.level));
     QString line = QStringLiteral("%1 [%2]").arg(
         entry(row.last).time, QString::fromUtf8(level.data(), level.size()));
     if (!e.category.isEmpty())
@@ -518,20 +516,20 @@ void PhLogPanelModel::persist() {
 
 QColor PhLogPanelModel::colorForLevel(int level) {
   const char *token = "log.info";
-  switch (level) {
-  case SPDLOG_LEVEL_TRACE:
+  switch (static_cast<PhLog::Level>(level)) {
+  case PhLog::Level::Trace:
     token = "log.trace";
     break;
-  case SPDLOG_LEVEL_DEBUG:
+  case PhLog::Level::Debug:
     token = "log.debug";
     break;
-  case SPDLOG_LEVEL_WARN:
+  case PhLog::Level::Warn:
     token = "log.warn";
     break;
-  case SPDLOG_LEVEL_ERROR:
+  case PhLog::Level::Error:
     token = "log.error";
     break;
-  case SPDLOG_LEVEL_CRITICAL:
+  case PhLog::Level::Critical:
     token = "log.critical";
     break;
   default:

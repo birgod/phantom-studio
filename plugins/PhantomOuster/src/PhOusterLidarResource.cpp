@@ -17,10 +17,10 @@
 #include <optional>
 #include <thread>
 
-#include <ouster/core/lidar_frame.h>
-#include <ouster/core/packet.h>
 #include <ouster/core/lidar_config.h>
+#include <ouster/core/lidar_frame.h>
 #include <ouster/core/lidar_info.h>
+#include <ouster/core/packet.h>
 #include <ouster/core/xyzlut.h>
 #include <ouster/pcap/pcap_packet_source.h>
 #include <ouster/sensor/sensor_packet_source.h>
@@ -28,24 +28,6 @@
 namespace os = ouster::sdk;
 
 namespace {
-
-// The SDK carries its own, older spdlog, compiled into its static libraries
-// under the same names as the engine's. PH_LOG_* would instantiate the
-// engine's spdlog templates in this module, and the linker would keep one
-// definition of each between the two -- formatting a message threw bad_alloc.
-// So this module formats with std::format and hands the line to the engine's
-// exported logAt, instantiating no spdlog code at all.
-template <typename... Args>
-void ousterLog(spdlog::level::level_enum level, const char *file, int line,
-               std::format_string<Args...> format, Args &&...args) {
-  PhLog::logAt(level, file, line,
-               std::format(format, std::forward<Args>(args)...));
-}
-
-#define OUSTER_LOG_INFO(...)                                                   \
-  ousterLog(spdlog::level::info, __FILE__, __LINE__, __VA_ARGS__)
-#define OUSTER_LOG_WARN(...)                                                   \
-  ousterLog(spdlog::level::warn, __FILE__, __LINE__, __VA_ARGS__)
 
 using Clock = std::chrono::steady_clock;
 
@@ -216,8 +198,7 @@ private:
           file, [&](os::pcap::PcapPacketSourceOptions &options) {
             // Without one named, the SDK looks beside the capture.
             if (metadata)
-              options.sensor_info =
-                  std::vector<os::core::LidarInfo>{*metadata};
+              options.sensor_info = std::vector<os::core::LidarInfo>{*metadata};
           });
       if (_capture->sensor_info().empty()) {
         why = _config.capturePath + " has no metadata beside it";
@@ -306,8 +287,7 @@ private:
         }
         if (*_iterator == _capture->end()) {
           if (!_config.captureRepeat) {
-            OUSTER_LOG_INFO("ouster: {} played to the end",
-                            _config.capturePath);
+            PH_LOG_INFO("ouster: {} played to the end", _config.capturePath);
             _finished = true;
             return true;
           }
@@ -498,9 +478,9 @@ PhOusterLidarResource::openLidar(const PhLidarConfig &common,
   if (!session)
     return nullptr;
   const os::core::LidarInfo &info = session->info();
-  OUSTER_LOG_INFO("ouster: {} is a {} ({}, {}x{})", sourceOf(config),
-                  info.prod_line, info.sn, info.format.columns_per_frame,
-                  info.format.pixels_per_column);
+  PH_LOG_INFO("ouster: {} is a {} ({}, {}x{})", sourceOf(config),
+              info.prod_line, info.sn, info.format.columns_per_frame,
+              info.format.pixels_per_column);
   {
     std::lock_guard<std::mutex> lock(_impl->mutex);
     _impl->productLine = info.prod_line;
@@ -544,7 +524,7 @@ void PhOusterLidarResource::setLidarMode(const std::string &mode) {
   // The SDK's parser takes any "WxH"; the sensors have these.
   if (!mode.empty() &&
       std::ranges::find(kLidarModes, mode) == std::end(kLidarModes)) {
-    OUSTER_LOG_WARN("ouster: '{}' is not a lidar mode", mode);
+    PH_LOG_WARN("ouster: '{}' is not a lidar mode", mode);
     return;
   }
   if (_impl->assign(&Config::lidarMode, mode))

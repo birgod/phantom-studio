@@ -365,10 +365,10 @@ void apiLogAt(int32_t level, const char *file, int32_t line,
               const char *message) {
   if (!message)
     return;
-  const spdlog::level::level_enum severity = level == 0   ? spdlog::level::debug
-                                             : level == 2 ? spdlog::level::warn
-                                             : level == 3 ? spdlog::level::err
-                                                          : spdlog::level::info;
+  const PhLog::Level severity = level == 0   ? PhLog::Level::Debug
+                                : level == 2 ? PhLog::Level::Warn
+                                : level == 3 ? PhLog::Level::Error
+                                             : PhLog::Level::Info;
   PhLog::logAt(severity, file ? file : "", line,
                std::string("DotNet: ") + message);
 }

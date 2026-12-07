@@ -234,8 +234,10 @@ endif()
 target_link_libraries(PhEngine
     PUBLIC
         Eigen3::Eigen
-        spdlog::spdlog
     PRIVATE
+        # What writes the log is PhLog's business: PhLog.hpp formats with
+        # std::format and hands sinks its own Record.
+        spdlog::spdlog
         # The document formats are PhArchive's to speak: no engine header
         # names one of these, so nothing outside the engine reaches them. A
         # plugin that needs a format's own API (URDF's XML) links it itself.

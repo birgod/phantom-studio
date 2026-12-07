@@ -3,19 +3,17 @@
 #include <core/PhLog.hpp>
 
 #include <memory>
-#include <mutex>
 #include <string>
 #include <vector>
-
-#include <spdlog/sinks/base_sink.h>
 
 // Reads what actually reached the log, rather than a stand-in for it.
 //
 // Shared because two suites want it: one checks what a script printed, the
-// other what the engine said about compiling it.
+// other what the engine said about compiling it. Both log from the test's own
+// thread and read after the call returns.
 namespace {
 
-class CapturingSink : public spdlog::sinks::base_sink<std::mutex> {
+class CapturingSink : public PhLog::Sink {
 public:
   std::vector<std::string> lines;
 
@@ -31,11 +29,9 @@ public:
     return false;
   }
 
-protected:
-  void sink_it_(const spdlog::details::log_msg &msg) override {
-    lines.emplace_back(msg.payload.data(), msg.payload.size());
+  void write(const PhLog::Record &record) override {
+    lines.emplace_back(record.message);
   }
-  void flush_() override {}
 };
 
 inline std::shared_ptr<CapturingSink> installSink() {

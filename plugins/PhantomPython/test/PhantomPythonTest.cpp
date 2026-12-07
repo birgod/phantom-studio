@@ -43,7 +43,6 @@
 #include <vector>
 
 #include <gtest/gtest.h>
-#include <spdlog/sinks/base_sink.h>
 
 namespace {
 
@@ -108,20 +107,20 @@ void registerPythonBindingProbe() {
 }
 
 // Reads what actually reached the log rather than standing in for it.
-class PhPythonLogProbe : public spdlog::sinks::base_sink<std::mutex> {
+class PhPythonLogProbe : public PhLog::Sink {
 public:
   bool sawLine(const std::string &text) {
-    std::lock_guard lock(mutex_);
+    std::lock_guard lock(_mutex);
     return std::ranges::find(_lines, text) != _lines.end();
   }
 
-protected:
-  void sink_it_(const spdlog::details::log_msg &msg) override {
-    _lines.emplace_back(msg.payload.data(), msg.payload.size());
+  void write(const PhLog::Record &record) override {
+    std::lock_guard lock(_mutex);
+    _lines.emplace_back(record.message);
   }
-  void flush_() override {}
 
 private:
+  std::mutex _mutex;
   std::vector<std::string> _lines;
 };
 
@@ -185,7 +184,7 @@ TEST_F(PhantomPythonTest, PrintReachesTheEngineLog) {
 namespace {
 
 // Keeps where each message said it came from.
-class PhPythonPlaceProbe : public spdlog::sinks::base_sink<std::mutex> {
+class PhPythonPlaceProbe : public PhLog::Sink {
 public:
   struct Entry {
     std::string text;
@@ -194,19 +193,18 @@ public:
   };
 
   std::vector<Entry> entries() {
-    std::lock_guard lock(mutex_);
+    std::lock_guard lock(_mutex);
     return _entries;
   }
 
-protected:
-  void sink_it_(const spdlog::details::log_msg &msg) override {
-    _entries.push_back({std::string(msg.payload.data(), msg.payload.size()),
-                        msg.source.filename ? msg.source.filename : "",
-                        msg.source.line});
+  void write(const PhLog::Record &record) override {
+    std::lock_guard lock(_mutex);
+    _entries.push_back(
+        {std::string(record.message), std::string(record.file), record.line});
   }
-  void flush_() override {}
 
 private:
+  std::mutex _mutex;
   std::vector<Entry> _entries;
 };
 

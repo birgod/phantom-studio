@@ -82,17 +82,16 @@ int runInsteadIfAsked(int argc, char *argv[]) {
 // running the editor sees them.
 void routeQtMessagesToTheLog(QtMsgType type, const QMessageLogContext &context,
                              const QString &message) {
-  const auto level = type == QtDebugMsg      ? spdlog::level::debug
-                     : type == QtInfoMsg     ? spdlog::level::info
-                     : type == QtWarningMsg  ? spdlog::level::warn
-                     : type == QtCriticalMsg ? spdlog::level::err
-                                             : spdlog::level::critical;
+  const auto level = type == QtDebugMsg      ? PhLog::Level::Debug
+                     : type == QtInfoMsg     ? PhLog::Level::Info
+                     : type == QtWarningMsg  ? PhLog::Level::Warn
+                     : type == QtCriticalMsg ? PhLog::Level::Error
+                                             : PhLog::Level::Critical;
   // A QML warning names the .qml file and line it came from; that is where the
   // reader has to go, so the entry points there rather than at this function.
-  if (context.file)
-    PhLog::logAt(level, context.file, context.line, message.toStdString());
-  else
-    PhLog::get().log(level, "{}", message.toStdString());
+  // Without one the entry names no place: this function is not where it is.
+  PhLog::logAt(level, context.file, context.file ? context.line : 0,
+               message.toStdString());
   if (type == QtFatalMsg)
     abort();
 }

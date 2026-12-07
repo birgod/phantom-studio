@@ -1,26 +1,23 @@
 #pragma once
 
 #include "log/PhLogPanelModel.hpp"
+#include <core/PhLog.hpp>
 
 #include <QMetaObject>
 #include <QPointer>
 #include <QString>
 #include <chrono>
 #include <ctime>
-#include <mutex>
 
-#include <spdlog/sinks/base_sink.h>
-
-class PhQtLogSink : public spdlog::sinks::base_sink<std::mutex> {
+class PhQtLogSink : public PhLog::Sink {
 public:
   explicit PhQtLogSink(PhLogPanelModel *model) : _model(model) {}
 
-protected:
-  void sink_it_(const spdlog::details::log_msg &msg) override {
+  void write(const PhLog::Record &record) override {
     if (!_model)
       return;
 
-    const std::time_t t = std::chrono::system_clock::to_time_t(msg.time);
+    const std::time_t t = std::chrono::system_clock::to_time_t(record.time);
     std::tm tm{};
 #ifdef _WIN32
     localtime_s(&tm, &t);
@@ -32,19 +29,17 @@ protected:
 
     const QString time = QString::fromLatin1(timeBuf);
     const QString text = QString::fromUtf8(
-        msg.payload.data(), static_cast<int>(msg.payload.size()));
-    const int level = static_cast<int>(msg.level);
+        record.message.data(), static_cast<int>(record.message.size()));
+    const int level = static_cast<int>(record.level);
     // Borrowed from the caller, so copied before the call returns.
-    const QString file =
-        msg.source.empty() ? QString() : QString::fromUtf8(msg.source.filename);
+    const QString file = QString::fromUtf8(
+        record.file.data(), static_cast<int>(record.file.size()));
 
     QMetaObject::invokeMethod(_model, "appendEntry", Qt::QueuedConnection,
                               Q_ARG(int, level), Q_ARG(QString, time),
                               Q_ARG(QString, text), Q_ARG(QString, file),
-                              Q_ARG(int, msg.source.line));
+                              Q_ARG(int, record.line));
   }
-
-  void flush_() override {}
 
 private:
   QPointer<PhLogPanelModel> _model;
