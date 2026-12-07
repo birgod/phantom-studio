@@ -10,6 +10,7 @@
 #include <string>
 
 class PhSensorSourceResource;
+struct PhOccupancyGridFrame;
 
 // How much room a robot has on the floor, each way: what an obstacle stop
 // slows and stops by. Reads a map's occupancy grid and where the map has the
@@ -24,10 +25,12 @@ class PhSensorSourceResource;
 //
 // With a `depthSource` -- the camera the pose tracks, a SLAM asset's own --
 // what it has seen within `liveRange` over the last `liveMemory` seconds is
-// laid over the grid first (PhLiveOccupancy, on the floor the depth sees,
-// phFloorFromPoints): the map is rebuilt from keyframes about once a second
-// and never clears what went away, the depth frame is a fifteenth of a second
-// old. `obstacleLow` and `obstacleHigh` are the SLAM asset's.
+// laid over the grid first (PhLiveOccupancy): the map is rebuilt from
+// keyframes about once a second and never clears what went away, the depth
+// frame is a fifteenth of a second old. Heights are taken from the plane the
+// depth's floor lies on (phFloorPlane), not the pose's up: a SLAM pose's tilt
+// is a few degrees off after a turn, which lifts the far floor into the way.
+// `obstacleLow` and `obstacleHigh` are the SLAM asset's.
 //
 // It measures only: a behavior reads `ahead`, `behind`, `left`, `right`,
 // `nearest` and `turn` and limits its commands. Not `valid` while there is no
@@ -114,6 +117,14 @@ public:
   int getLiveFreed() const;
   bool isValid() const;
   PhDiagnostic getStatus() const;
+
+  // What it measured on last -- the grid, with what the depth saw lately
+  // laid over it -- and where the base was on it: its position and heading
+  // on the floor (the scene's x and z). Null while not valid. A navigator on
+  // the same node plans on it.
+  std::shared_ptr<const PhOccupancyGridFrame> getGrid() const;
+  PhVector2f getBasePosition() const;
+  PhVector2f getBaseHeading() const;
 
 protected:
   void onStart() override;

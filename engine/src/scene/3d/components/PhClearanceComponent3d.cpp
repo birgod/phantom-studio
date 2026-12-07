@@ -2,6 +2,7 @@
 
 #include "core/PhFrameStamp.hpp"
 #include "core/PhPointCloud.hpp"
+#include "cv/PhObjects3d.hpp"
 #include "cv/PhOccupancyGrid.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "device/sensor/PhSensors.hpp"
@@ -19,6 +20,8 @@ namespace {
 // Every fourth pixel each way: at the D435i's 424 x 240, about 6,000 points,
 // 2 cm apart at 1.5 m -- under a grid cell.
 constexpr int kDepthStride = 4;
+// The floor the depth sees is taken within this of the map's, metres.
+constexpr float kFloorSearch = 0.15f;
 } // namespace
 
 struct PhClearanceComponent3d::Impl {
@@ -34,6 +37,7 @@ struct PhClearanceComponent3d::Impl {
   int64_t lastDepthNs = -1;
   float floor = 0.0f;
   bool floorSeen = false;
+  float floorTilt = 0.0f; // degrees, the floor plane as the pose puts it
   PhVector3f poseOnRobot = PhVector3f::Zero();
   PhVector3f poseOnRobotRotation = PhVector3f::Zero();
   float length = 0.3f;
@@ -43,6 +47,9 @@ struct PhClearanceComponent3d::Impl {
   float poseTimeout = 0.5f;
 
   PhClearance room;
+  std::shared_ptr<const PhOccupancyGridFrame> measured;
+  PhVector2f basePosition = PhVector2f(0.0f, 0.0f);
+  PhVector2f baseHeading = PhVector2f(0.0f, 1.0f);
   PhLiveCells liveCells;
   bool live = false;
   bool valid = false;
@@ -53,6 +60,7 @@ struct PhClearanceComponent3d::Impl {
     live = false;
     liveCells = PhLiveCells{};
     room = PhClearance{};
+    measured.reset();
     status.report(std::move(why));
   }
 };
@@ -193,6 +201,19 @@ PhDiagnostic PhClearanceComponent3d::getStatus() const {
   return _impl->status.get();
 }
 
+std::shared_ptr<const PhOccupancyGridFrame>
+PhClearanceComponent3d::getGrid() const {
+  return _impl->measured;
+}
+
+PhVector2f PhClearanceComponent3d::getBasePosition() const {
+  return _impl->basePosition;
+}
+
+PhVector2f PhClearanceComponent3d::getBaseHeading() const {
+  return _impl->baseHeading;
+}
+
 void PhClearanceComponent3d::onStart() {
   _impl->memory.clear();
   _impl->lastDepthNs = -1;
@@ -234,8 +255,7 @@ void PhClearanceComponent3d::onUpdate(double) {
         "The base faces straight up or down: no heading on the floor."));
 
   // What the camera has seen lately, over the map.
-  const PhOccupancyGridFrame *seen = grid.get();
-  PhOccupancyGridFrame overlaid;
+  std::shared_ptr<const PhOccupancyGridFrame> seen = grid;
   impl.live = false;
   impl.liveCells = PhLiveCells{};
   std::string liveText;
@@ -269,22 +289,47 @@ void PhClearanceComponent3d::onUpdate(double) {
         PhOccupancyOptions options;
         options.obstacleLow = impl.obstacleLow;
         options.obstacleHigh = impl.obstacleHigh;
-        // The floor as the camera sees it now: the map's is found from
-        // voxels and can be a few centimetres off.
-        const auto floor = phFloorFromPoints(points, grid->floorY);
-        impl.floorSeen = floor.has_value();
-        impl.floor = floor.value_or(grid->floorY);
-        impl.memory.add(points, impl.floor, grid->cellSize, options,
-                        depth->stamp.hostTimeNs);
+        // The floor as the camera sees it now. The map's is found from
+        // voxels and can be a few centimetres off, and the pose's tilt a
+        // few degrees after a turn -- 8 cm at the depth's 1.5 m, enough to
+        // put the far floor in the way. Heights are taken from the plane
+        // the floor's points lie on, put at the map's floor.
+        impl.floorSeen = false;
+        impl.floorTilt = 0.0f;
+        impl.floor = grid->floorY;
+        bool levelled = false;
+        if (const auto plane = phFloorPlane(points)) {
+          const PhVector3f &n = plane->normal;
+          const PhVector3f at = pose->position;
+          const float under =
+              (plane->distance - n.x() * at.x() - n.z() * at.z()) / n.y();
+          if (std::abs(under - grid->floorY) <= kFloorSearch) {
+            impl.floorSeen = levelled = true;
+            impl.floor = under;
+            impl.floorTilt = std::acos(std::clamp(n.y(), -1.0f, 1.0f)) *
+                             180.0f / std::numbers::pi_v<float>;
+            for (PhVector3f &p : points)
+              p.y() = grid->floorY + n.dot(p) - plane->distance;
+          }
+        }
+        if (!impl.floorSeen) {
+          const auto floor = phFloorFromPoints(points, grid->floorY);
+          impl.floorSeen = floor.has_value();
+          impl.floor = floor.value_or(grid->floorY);
+        }
+        impl.memory.add(points, levelled ? grid->floorY : impl.floor,
+                        grid->cellSize, options, depth->stamp.hostTimeNs);
       }
       liveText = std::format("; floor at {:.2f} m{}", impl.floor,
                              impl.floorSeen ? "" : " (the map's)");
+      if (impl.floorTilt >= 0.05f)
+        liveText += std::format(", tilted {:.1f} deg", impl.floorTilt);
     }
     const int64_t since = now - static_cast<int64_t>(impl.liveMemory * 1e9f);
     impl.memory.forget(since);
-    overlaid = *grid;
-    impl.liveCells = impl.memory.overlay(overlaid, since);
-    seen = &overlaid;
+    auto overlaid = std::make_shared<PhOccupancyGridFrame>(*grid);
+    impl.liveCells = impl.memory.overlay(*overlaid, since);
+    seen = std::move(overlaid);
     liveText += std::format("; seen lately: {} cells in the way, {} cleared",
                             impl.liveCells.occupied, impl.liveCells.freed);
   }
@@ -292,6 +337,9 @@ void PhClearanceComponent3d::onUpdate(double) {
   impl.room =
       phClearance(*seen, {base.x(), base.z()}, {forward.x(), forward.z()},
                   impl.length, impl.width, impl.range, impl.unknownBlocks);
+  impl.measured = seen;
+  impl.basePosition = PhVector2f(base.x(), base.z());
+  impl.baseHeading = PhVector2f(forward.x(), forward.z()).normalized();
   impl.valid = true;
   std::string text = std::format(
       "Ahead {:.2f} m, behind {:.2f} m, left {:.2f} m, right {:.2f} m, turn "

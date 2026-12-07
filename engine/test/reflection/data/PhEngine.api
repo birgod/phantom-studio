@@ -3236,6 +3236,37 @@ type Scene3d.MotionRecorderComponent3d : Component3d
   property path: string
   property recording: bool [transient]
   property status: Diagnostic [readonly] [transient]
+type Scene3d.NavigatorComponent3d : Component3d
+  constructor()
+  method navigateTo(arg0: Vector3f) -> void
+  method stop() -> void
+  property active: bool [transient]
+  property arrive: float [m]
+  property comfort: float [m]
+  property commandX: float [m/s] [readonly] [transient]
+  property commandY: float [m/s] [readonly] [transient]
+  property commandYaw: float [rad/s] [readonly] [transient]
+  property goal: Vector3f [m]
+  property goalReach: float [m]
+  property lookahead: float [m]
+  property minSpeed: float [m/s]
+  property nearCost: float
+  property path: List<Vector3f> [readonly] [transient]
+  property pathLength: float [m] [readonly] [transient]
+  property plans: int [readonly] [transient]
+  property radius: float [m]
+  property remaining: float [m] [readonly] [transient]
+  property replanPeriod: float [s]
+  property sideGain: float
+  property slowDown: float [m]
+  property speed: float [m/s]
+  property state: NavigationState [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
+  property turnInPlace: float [rad]
+  property unknownBlocks: bool
+  property unknownCost: float
+  property yawGain: float [1/s]
+  property yawRate: float [rad/s]
 type Scene3d.Node3d : SceneNode [scriptable]
   constructor()
   constructor(arg0: string)
@@ -5011,6 +5042,7 @@ enum MlDevice: Auto=0 Cpu=1 Cuda=2 Metal=3 DirectML=4
 enum MonoDepthValues: Relative=0 Metres=1
 enum MouseButton: Left=0 Right=1 Middle=2 Back=3 Forward=4
 enum MsaaMode: Auto=0 Off=1 X2=2 X4=3 X8=4
+enum NavigationState: Idle=0 Waiting=1 Going=2 Arrived=3 NoPath=4
 enum NodeFlag [flags]: EditorOnly=1 HiddenInHierarchy=2 NotSerializable=4 NotSelectable=8
 enum NoiseType: White=0 Value=1 Perlin=2 Cellular=3
 enum OAuth2Grant: AuthorizationCode=0 ClientCredentials=1
