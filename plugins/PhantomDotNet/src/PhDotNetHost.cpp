@@ -6,16 +6,20 @@
 #include <vector>
 
 #include <coreclr_delegates.h>
-#include <dlfcn.h>
 #include <hostfxr.h>
 #include <nethost.h>
+
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
 
 namespace {
 
 // hostfxr speaks the platform's native character type: char on POSIX, wchar_t
 // on Windows.
 #if defined(_WIN32)
-#include <windows.h>
 using HostString = std::wstring;
 HostString toHostString(const std::string &text) {
   const int size =

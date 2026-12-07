@@ -39,9 +39,12 @@ add_custom_command(
 add_custom_target(PhantomDotNetManaged ALL
                   DEPENDS ${PH_DOTNET_MANAGED_DIR}/PhantomDotNet.dll)
 
+# libnethost on Windows is the import library of nethost.dll (MIT), which sits
+# beside it in the host pack and is vendored from there: a DLL has no rpath.
 ph_add_plugin(DotNet
     LINK ${DOTNET_HOST_LIBRARY}
-    INCLUDE ${DOTNET_HOST_INCLUDE_DIR})
+    INCLUDE ${DOTNET_HOST_INCLUDE_DIR}
+    RUNTIME_DIRS ${DOTNET_HOST_INCLUDE_DIR})
 
 add_dependencies(PhantomDotNet PhantomDotNetManaged)
 

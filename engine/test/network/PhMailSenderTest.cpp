@@ -651,8 +651,11 @@ TEST(PhMailSenderReal, SendsAMailAClientCanRead) {
   message.subject = "ご来場ありがとうございました";
   message.text = "本日の写真を添付します。\n";
   message.html = "<p>本日の<b>写真</b>を添付します。</p>";
-  message.attachments.push_back(
-      {"写真.jpg", "image/jpeg", std::string("\xFF\xD8\xFF\xE0fake", 8), ""});
+  message.attachments.push_back({"写真.jpg", "image/jpeg",
+                                 std::string("\xFF\xD8\xFF\xE0"
+                                             "fake",
+                                             8),
+                                 ""});
   auto future = mailer->submit(std::move(message));
   const auto outcome = outcomeOf(future);
   EXPECT_TRUE(outcome.ok) << outcome.error;

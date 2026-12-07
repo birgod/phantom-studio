@@ -58,8 +58,15 @@ function(ph_vrm_physics_test BACKEND PLUGIN PROVIDER)
     # A backend's flags (Jolt's alignment define) may not match the shared
     # precompiled header.
     set_target_properties(${NAME} PROPERTIES PH_NO_SHARED_PCH ON)
+    # The backend's sources too, with what its module links: a plugin module
+    # on Windows exports nothing to link against. Linking the module itself
+    # still brings its usage requirements (Jolt's defines and flags).
+    file(GLOB _ph_backend_sources CONFIGURE_DEPENDS
+         ${CMAKE_SOURCE_DIR}/plugins/${PLUGIN}/src/*.cpp)
+    target_sources(${NAME} PRIVATE ${_ph_backend_sources})
     target_link_libraries(${NAME} PRIVATE
-        ${PLUGIN} PhEngine GTest::gtest GTest::gtest_main)
+        ${PLUGIN} $<TARGET_PROPERTY:${PLUGIN},LINK_LIBRARIES>
+        PhEngine GTest::gtest GTest::gtest_main)
     set_target_properties(${NAME} PROPERTIES
         LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
         RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"

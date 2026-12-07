@@ -15,7 +15,9 @@ if(PH_USE_CONAN)
     ph_conan_install()
 endif()
 
-find_package(mujoco CONFIG REQUIRED)
+# Global: the VRM plugin's physics tests compile this backend's provider and
+# link what it links, from their own directory.
+find_package(mujoco CONFIG REQUIRED GLOBAL)
 # pugixml::pugixml is the engine's (found there, globally): see its CMakeLists.
 
 # mujoco is a shared library: on Windows its DLL is vendored from the package's

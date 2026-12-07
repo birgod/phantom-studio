@@ -135,6 +135,11 @@ target_link_libraries(PhantomROSBridge PRIVATE
     rosidl_typesupport_introspection_cpp::rosidl_typesupport_introspection_cpp
     ${sensor_msgs_TARGETS}
     ${nav_msgs_TARGETS})
+# rclcpp's and the messages' templates put more sections in one object than
+# MSVC allows by default.
+if(MSVC)
+    target_compile_options(PhantomROSBridge PRIVATE /bigobj)
+endif()
 set_target_properties(PhantomROSBridge PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${_ph_ros_bundle_bin}"
     RUNTIME_OUTPUT_DIRECTORY "${_ph_ros_bundle_bin}"

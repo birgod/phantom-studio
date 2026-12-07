@@ -40,14 +40,39 @@ list(APPEND _dotnet_roots /usr/share/dotnet /usr/local/share/dotnet
                           "$ENV{HOME}/.dotnet")
 list(REMOVE_DUPLICATES _dotnet_roots)
 
+# The host pack of the machine being built for: an SDK on Windows carries the
+# x64, x86 and arm64 packs side by side, and linking another one's libnethost
+# leaves get_hostfxr_path unresolved.
+if(WIN32)
+    set(_dotnet_os win)
+elseif(APPLE)
+    set(_dotnet_os osx)
+else()
+    set(_dotnet_os linux)
+endif()
+set(_dotnet_processor "${CMAKE_SYSTEM_PROCESSOR}")
+if(APPLE AND CMAKE_OSX_ARCHITECTURES)
+    list(GET CMAKE_OSX_ARCHITECTURES 0 _dotnet_processor)
+endif()
+string(TOLOWER "${_dotnet_processor}" _dotnet_processor)
+if(_dotnet_processor MATCHES "^(arm64|aarch64)$")
+    set(_dotnet_arch arm64)
+elseif(CMAKE_SIZEOF_VOID_P EQUAL 4)
+    set(_dotnet_arch x86)
+else()
+    set(_dotnet_arch x64)
+endif()
+set(_dotnet_rid "${_dotnet_os}-${_dotnet_arch}")
+
 foreach(_root IN LISTS _dotnet_roots)
-    file(GLOB _host_packs "${_root}/packs/Microsoft.NETCore.App.Host.*/*")
+    file(GLOB _host_packs
+         "${_root}/packs/Microsoft.NETCore.App.Host.${_dotnet_rid}/*")
     # Newest version first: the target framework is the latest, so the host
     # pack should match it.
     list(SORT _host_packs COMPARE NATURAL)
     list(REVERSE _host_packs)
     foreach(_pack IN LISTS _host_packs)
-        file(GLOB _native "${_pack}/runtimes/*/native")
+        file(GLOB _native "${_pack}/runtimes/${_dotnet_rid}/native")
         foreach(_dir IN LISTS _native)
             if(EXISTS "${_dir}/nethost.h" AND EXISTS "${_dir}/hostfxr.h")
                 find_library(DOTNET_HOST_LIBRARY nethost PATHS "${_dir}"
@@ -73,5 +98,6 @@ if(DOTNET_HOST_FOUND)
     message(STATUS "DotNet hosting API: ${DOTNET_HOST_INCLUDE_DIR} "
                    "(${DOTNET_HOST_VERSION})")
 else()
-    message(STATUS "DotNet hosting API not found; the DotNet plugin is skipped")
+    message(STATUS "DotNet hosting API for ${_dotnet_rid} not found; the "
+                   "DotNet plugin is skipped")
 endif()

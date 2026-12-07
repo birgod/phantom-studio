@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cmath>
+#include <numbers>
 
 #include <gtest/gtest.h>
 
@@ -76,7 +77,8 @@ TEST(PhLegOdometry, TrottingForwardIsCountedByTheStandingFeet) {
       const double landAt = kSpeed * (t - phase * kHalf + kHalf) +
                             kStance[leg].x() + kSpeed * kHalf / 2;
       world[leg].x() = liftOff[leg].x() + phase * (landAt - liftOff[leg].x());
-      world[leg].z() = kStance[leg].z() + kLift * std::sin(M_PI * phase);
+      world[leg].z() =
+          kStance[leg].z() + kLift * std::sin(std::numbers::pi * phase);
     }
     pair = now;
     still(odometry);

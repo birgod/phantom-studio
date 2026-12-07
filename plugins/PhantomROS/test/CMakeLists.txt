@@ -41,6 +41,11 @@ if(TARGET PhantomROSBridge)
     # mapping the built bridge.
     target_link_libraries(PhantomROSTest PRIVATE ${sensor_msgs_TARGETS}
                                                  ${nav_msgs_TARGETS})
+    # The bridge's conversions bring the messages' templates, past MSVC's
+    # default count of sections in one object.
+    if(MSVC)
+        target_compile_options(PhantomROSTest PRIVATE /bigobj)
+    endif()
     # The targets name ROS's libraries (their Python bindings too); with only
     # their headers used, none is kept.
     if(UNIX AND NOT APPLE)

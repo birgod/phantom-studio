@@ -19,7 +19,7 @@ class PhScene3d;
 class PhNode3d;
 class PhCameraComponent3d;
 
-class PhScene3dView : public PhSceneView {
+class PH_EDITOR_API PhScene3dView : public PhSceneView {
   Q_OBJECT
   QML_NAMED_ELEMENT(PhScene3dView)
   Q_PROPERTY(
