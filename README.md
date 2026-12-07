@@ -47,7 +47,7 @@ Requirements:
 - Python 3.11 or later
 
 ```sh
-git clone --recursive https://github.com/frontline-engineering/phantom-studio.git
+git clone --recursive https://github.com/birgod/phantom-studio.git
 cd phantom-studio
 conan profile detect
 cmake -B build -DCMAKE_BUILD_TYPE=Release
