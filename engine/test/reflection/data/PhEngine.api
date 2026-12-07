@@ -2165,6 +2165,8 @@ type Resource.ShadowCatcherMaterial3dResource : SurfaceMaterial3dResource
   property shadowStrength: float
 type Resource.SimulatedCameraResource : DeviceResource
   constructor()
+type Resource.SimulatedDepthCameraResource : DeviceResource
+  constructor()
 type Resource.SimulatedImuResource : DeviceResource
   constructor()
 type Resource.Skin3dResource : Resource
@@ -3407,6 +3409,8 @@ type Scene3d.SimulatedCameraComponent3d : Component3d
   method getSensorListStr() -> string
   property device: Ref<SensorSourceResource>
   property frameCount: int [readonly] [transient]
+  property maxRange: float [m]
+  property minRange: float [m]
   property rate: float
   property sensor: string
   property status: Diagnostic [readonly] [transient]

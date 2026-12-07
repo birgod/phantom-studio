@@ -1,9 +1,11 @@
 #include "scene/3d/components/PhSimulatedCameraComponent3d.hpp"
 
+#include "core/PhFrameStamp.hpp"
 #include "core/PhImage.hpp"
+#include "device/depthcamera/PhDepthCamera.hpp"
 #include "device/sensor/PhSensors.hpp"
-#include "render/PhPostProcessChain.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhPostProcessChain.hpp"
 #include "resource/device/PhSensorSourceResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
@@ -22,6 +24,8 @@ struct PhSimulatedCameraComponent3d::Impl {
   PhRef<PhSensorSourceResource> device;
   std::string sensor;
   float rate = 15.0f;
+  float minRange = 0.1f;
+  float maxRange = 10.0f;
   int frames = 0;
   Clock::time_point last;
   std::unique_ptr<PhScene3dRenderer> renderer;
@@ -76,6 +80,30 @@ void PhSimulatedCameraComponent3d::setRate(float hz) {
   notifyPropertyChanged("rate");
 }
 
+float PhSimulatedCameraComponent3d::getMinRange() const {
+  return _impl->minRange;
+}
+
+void PhSimulatedCameraComponent3d::setMinRange(float metres) {
+  metres = std::max(0.0f, metres);
+  if (_impl->minRange == metres)
+    return;
+  _impl->minRange = metres;
+  notifyPropertyChanged("minRange");
+}
+
+float PhSimulatedCameraComponent3d::getMaxRange() const {
+  return _impl->maxRange;
+}
+
+void PhSimulatedCameraComponent3d::setMaxRange(float metres) {
+  metres = std::max(0.0f, metres);
+  if (_impl->maxRange == metres)
+    return;
+  _impl->maxRange = metres;
+  notifyPropertyChanged("maxRange");
+}
+
 int PhSimulatedCameraComponent3d::getFrameCount() const {
   return _impl->frames;
 }
@@ -97,10 +125,9 @@ void PhSimulatedCameraComponent3d::onUpdateContent() {
         "The device is not simulated: its frames are its own."));
   const auto sensor = device->find<PhCameraSensor>(impl.sensor);
   if (!sensor)
-    return impl.report(PhDiagnostic::warning("The device has no camera " +
-                                             (impl.sensor.empty()
-                                                  ? std::string("sensor.")
-                                                  : impl.sensor + ".")));
+    return impl.report(PhDiagnostic::warning(
+        "The device has no camera " +
+        (impl.sensor.empty() ? std::string("sensor.") : impl.sensor + ".")));
   auto *camera = node->getComponent<PhCameraComponent3d>();
   auto *scene = dynamic_cast<PhScene3d *>(node->getScene());
   if (!camera || !scene)
@@ -126,6 +153,9 @@ void PhSimulatedCameraComponent3d::onUpdateContent() {
     renderer.setSize(size.x(), size.y());
   // What the camera saw at the pose the scene is in now: no frame behind.
   renderer.setPipelinedReadback(false);
+  // A depth camera's depth, when the device has one to fill.
+  const auto depthSensor = device->find<PhDepthSensor>();
+  renderer.setDepthReadback(depthSensor != nullptr);
   renderer.postProcess().setFxaaEnabled(camera->usesFxaa());
 
   // ⚠️ No GPU lock here: the runtime holds PhSceneRuntime::gpuRenderMutex()
@@ -140,17 +170,46 @@ void PhSimulatedCameraComponent3d::onUpdateContent() {
   if (!image)
     return impl.report(PhDiagnostic::warning("The scene did not render."));
 
+  // The depth, as metres within the working range; none outside it.
+  std::shared_ptr<PhImage> depth;
+  if (depthSensor)
+    if (const PhImage *drawn = renderer.depthImage();
+        drawn && drawn->isValid()) {
+      depth = std::make_shared<PhImage>(drawn->width(), drawn->height(),
+                                        drawn->format());
+      std::memcpy(depth->data(), drawn->data(), drawn->totalBytes());
+      auto *metres = reinterpret_cast<float *>(depth->data());
+      const size_t count = size_t(depth->width()) * size_t(depth->height());
+      for (size_t i = 0; i < count; ++i)
+        if (metres[i] < impl.minRange || metres[i] > impl.maxRange)
+          metres[i] = 0.0f;
+    }
+
   PhCameraFrame frame;
-  frame.image = std::move(image);
+  frame.stamp.hostTimeNs = PhFrameStamp::now();
+  frame.image = image;
   frame.intrinsics = camera->getIntrinsics().resized(size.x(), size.y());
   if (!camera->bendsPicture())
     frame.intrinsics.distortion = PhLensDistortion::None;
+  if (depth) {
+    PhDepthFrame measured;
+    measured.stamp = frame.stamp;
+    measured.depth = std::move(depth);
+    measured.color = image;
+    measured.intrinsics = frame.intrinsics;
+    measured.minRange = impl.minRange;
+    measured.maxRange = impl.maxRange;
+    depthSensor->publish(std::move(measured));
+  }
   sensor->publish(std::move(frame));
   ++impl.frames;
-  impl.report(PhDiagnostic::ok(std::to_string(size.x()) + "x" +
-                               std::to_string(size.y()) + " at " +
-                               std::to_string(static_cast<int>(impl.rate)) +
-                               " fps"));
+  std::string what = std::to_string(size.x()) + "x" + std::to_string(size.y()) +
+                     " at " + std::to_string(static_cast<int>(impl.rate)) +
+                     " fps";
+  if (depthSensor)
+    what += camera->bendsPicture() ? ", no depth through a bending lens"
+                                   : " with depth";
+  impl.report(PhDiagnostic::ok(what));
 }
 
 PH_REGISTRATION {
@@ -179,6 +238,19 @@ PH_REGISTRATION {
       .property("rate", &PhSimulatedCameraComponent3d::getRate,
                 &PhSimulatedCameraComponent3d::setRate)
       .meta(PhMeta::Description, "Frames a second.")
+      .property("minRange", &PhSimulatedCameraComponent3d::getMinRange,
+                &PhSimulatedCameraComponent3d::setMinRange)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Description,
+            "A depth device's working range, near end: nearer is no reading.")
+      .property("maxRange", &PhSimulatedCameraComponent3d::getMaxRange,
+                &PhSimulatedCameraComponent3d::setMaxRange)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Description,
+            "A depth device's working range, far end: farther is no "
+            "reading. The camera's far plane has to reach it.")
       .readonly_property("frameCount",
                          &PhSimulatedCameraComponent3d::getFrameCount)
       .meta(PhMeta::Transient, true)

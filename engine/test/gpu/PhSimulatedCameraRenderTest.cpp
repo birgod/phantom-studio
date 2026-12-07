@@ -2,10 +2,12 @@
 #include <core/PhColor.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
+#include <device/depthcamera/PhDepthCamera.hpp>
 #include <device/sensor/PhSensors.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhUnlitMaterial3dResource.hpp>
 #include <resource/device/PhSimulatedCameraResource.hpp>
+#include <resource/device/PhSimulatedDepthCameraResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
@@ -16,8 +18,8 @@
 
 #include <chrono>
 #include <cmath>
-#include <mutex>
 #include <memory>
+#include <mutex>
 #include <numbers>
 
 #include <gtest/gtest.h>
@@ -53,13 +55,13 @@ void updateContent(PhScene3d &scene) {
   scene.updateContent();
 }
 
-// A red square on the left of the camera's view, nothing on the right.
-struct Stage {
+// A red square on the right of the camera's view, 3 m in front of it,
+// nothing on the left.
+template <typename Device = PhSimulatedCameraResource> struct Stage {
   PhScene3d scene;
   std::shared_ptr<PhMesh3dResource> quad;
   PhSimulatedCameraComponent3d *film = nullptr;
-  std::shared_ptr<PhSimulatedCameraResource> device =
-      std::make_shared<PhSimulatedCameraResource>();
+  std::shared_ptr<Device> device = std::make_shared<Device>();
 
   Stage() {
     quad = std::make_shared<PhMesh3dResource>(
@@ -86,9 +88,8 @@ struct Stage {
     camera->setPerspective(50.0f, 0.1f, 100.0f);
     eye->addComponent(camera);
     auto component = std::make_shared<PhSimulatedCameraComponent3d>();
-    component->setDevice(
-        PhRef<PhSensorSourceResource>(std::shared_ptr<PhSensorSourceResource>(
-            device)));
+    component->setDevice(PhRef<PhSensorSourceResource>(
+        std::shared_ptr<PhSensorSourceResource>(device)));
     component->setRate(1000.0f);
     film = component.get();
     eye->addComponent(std::move(component));
@@ -98,7 +99,7 @@ struct Stage {
 } // namespace
 
 TEST_F(PhSimulatedCameraRender, FilmsWhatTheNodesCameraSeesWhileItIsRead) {
-  Stage stage;
+  Stage<> stage;
   const auto sensor = stage.device->find<PhCameraSensor>();
   ASSERT_TRUE(sensor);
   EXPECT_TRUE(stage.device->isSimulated());
@@ -111,8 +112,7 @@ TEST_F(PhSimulatedCameraRender, FilmsWhatTheNodesCameraSeesWhileItIsRead) {
   stage.device->enable();
   ASSERT_TRUE(stage.device->isStreaming());
   updateContent(stage.scene);
-  ASSERT_EQ(stage.film->getFrameCount(), 1)
-      << stage.film->getStatus().message;
+  ASSERT_EQ(stage.film->getFrameCount(), 1) << stage.film->getStatus().message;
   const auto frame = sensor->latest();
   ASSERT_TRUE(frame && frame->image);
   ASSERT_EQ(frame->image->width(), 96);
@@ -133,6 +133,47 @@ TEST_F(PhSimulatedCameraRender, FilmsWhatTheNodesCameraSeesWhileItIsRead) {
   EXPECT_NEAR(k.fy, 32.0f / std::tan(25.0f * std::numbers::pi_v<float> / 180),
               0.05f);
   EXPECT_NEAR(k.cx, 47.5f, 0.6f);
+
+  stage.device->disable();
+}
+
+// A depth camera's frames: the distance along the view where the square is,
+// no reading where nothing is, on the colour's grid with its intrinsics.
+TEST_F(PhSimulatedCameraRender, MeasuresDepthWhenTheDeviceHasADepthSensor) {
+  Stage<PhSimulatedDepthCameraResource> stage;
+  const auto color = stage.device->find<PhCameraSensor>("Color");
+  const auto depth = stage.device->find<PhDepthSensor>("Depth");
+  ASSERT_TRUE(color && depth);
+
+  stage.scene.load();
+  stage.device->enable();
+  updateContent(stage.scene);
+  ASSERT_EQ(stage.film->getFrameCount(), 1) << stage.film->getStatus().message;
+  const auto frame = depth->latest();
+  ASSERT_TRUE(frame && frame->depth) << stage.film->getStatus().message;
+  ASSERT_EQ(frame->depth->format(), PhImage::Format::R32F);
+  ASSERT_EQ(frame->depth->width(), 96);
+  ASSERT_EQ(frame->depth->height(), 64);
+  EXPECT_EQ(frame->color, color->latest()->image);
+  EXPECT_EQ(frame->intrinsics.fx, color->latest()->intrinsics.fx);
+
+  const auto at = [&](int x, int y) {
+    return reinterpret_cast<const float *>(
+        frame->depth->data())[size_t(y) * frame->depth->width() + x];
+  };
+  EXPECT_NEAR(at(66, 32), 3.0f, 0.01f); // the square, 3 m along the view
+  EXPECT_EQ(at(30, 32), 0.0f);          // nothing there
+  EXPECT_EQ(frame->color->getPixel(66, 32).r > 0.5f, true);
+
+  // Farther than the working range is no reading.
+  stage.film->setMaxRange(2.0f);
+  updateContent(stage.scene);
+  const auto far = depth->latest();
+  ASSERT_TRUE(far && far->depth);
+  EXPECT_EQ(
+      reinterpret_cast<const float *>(far->depth->data())[size_t(32) * 96 + 66],
+      0.0f);
+  EXPECT_EQ(far->maxRange, 2.0f);
 
   stage.device->disable();
 }

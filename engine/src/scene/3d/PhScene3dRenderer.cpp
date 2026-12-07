@@ -1,9 +1,13 @@
 #include "scene/3d/PhScene3dRenderer.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhLog.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuPipeline.hpp"
+#include "gpu/PhGpuSampler.hpp"
 #include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuShader.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "render/PhLensWarp.hpp"
 #include "render/PhPostProcessChain.hpp"
@@ -46,6 +50,85 @@ std::unique_ptr<PhGpuTexture> newSceneTarget(PhGpuDevice &device, int width,
   return target;
 }
 
+// The pass that turns the depth buffer into metres (depth_metres.frag.hlsl).
+// Cached for the whole process, as it has no per-renderer state; dropped at
+// device teardown, since the cache outlives the device it belongs to.
+struct MetresCache {
+  std::unique_ptr<PhGpuShader> shader;
+  std::unique_ptr<PhGpuPipeline> pipeline;
+  std::unique_ptr<PhGpuSampler> sampler;
+  PhGpuServer *teardownServer = nullptr;
+};
+
+MetresCache &metresCache() {
+  static MetresCache cache;
+  return cache;
+}
+
+MetresCache *ensureMetres() {
+  auto &cache = metresCache();
+  if (cache.pipeline && cache.pipeline->isValid())
+    return &cache;
+
+  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->getDevice())
+    return nullptr;
+  auto *device = gs->getDevice();
+  if (cache.teardownServer != gs) {
+    cache.teardownServer = gs;
+    gs->addDeviceTeardownHandler([] {
+      auto &cache = metresCache();
+      cache.pipeline.reset();
+      cache.shader.reset();
+      cache.sampler.reset();
+      cache.teardownServer = nullptr;
+    });
+  }
+
+  auto shader = device->newShader();
+  if (!shader->loadVertexBytecodeFromFile("exe://shader/fullscreen.vert.spv") ||
+      !shader->loadFragmentBytecodeFromFile(
+          "exe://shader/depth_metres.frag.spv")) {
+    PH_LOG_ERROR("PhScene3dRenderer: failed to load the depth shaders");
+    return nullptr;
+  }
+  shader->setVertexUniformBufferCount(0);
+  shader->setFragmentSamplerCount(1);
+  shader->setFragmentUniformBufferCount(1);
+  if (!shader->create() || !shader->isValid())
+    return nullptr;
+
+  PhGpuGraphicsPipelineDesc desc;
+  desc.shader = shader.get();
+  desc.topology = PhGpuPrimitiveTopology::TriangleList;
+  desc.colorAttachmentFormats = {PhGpuTextureFormat::R32F};
+  desc.sampleCount = PhGpuSampleCount::Count1;
+  desc.depthTestEnable = false;
+  desc.depthWriteEnable = false;
+  auto pipeline = device->newPipeline();
+  pipeline->setDescriptor(desc);
+  if (!pipeline->create()) {
+    PH_LOG_ERROR("PhScene3dRenderer: depth pipeline create failed");
+    return nullptr;
+  }
+
+  // Nearest: one depth texel to one output texel, never a blend of a near
+  // surface and the one behind it.
+  auto sampler = device->newSampler();
+  sampler->setMinFilter(PhGpuSamplerFilter::Nearest);
+  sampler->setMagFilter(PhGpuSamplerFilter::Nearest);
+  sampler->setAddressModeU(PhGpuSamplerAddressMode::ClampToEdge);
+  sampler->setAddressModeV(PhGpuSamplerAddressMode::ClampToEdge);
+  sampler->setAddressModeW(PhGpuSamplerAddressMode::ClampToEdge);
+  if (!sampler->create())
+    return nullptr;
+
+  cache.shader = std::move(shader);
+  cache.pipeline = std::move(pipeline);
+  cache.sampler = std::move(sampler);
+  return &cache;
+}
+
 } // namespace
 
 struct PhScene3dRenderer::Impl {
@@ -66,13 +149,74 @@ struct PhScene3dRenderer::Impl {
   bool pipelinedReadback = false;
   // Where the picture goes instead of being read back (setSharedTarget).
   PhGpuTexture *sharedTarget = nullptr;
+  // Depth read back as metres (setDepthReadback): drawn into metresTarget
+  // this frame, then read into cpuDepth.
+  bool depthReadback = false;
+  bool depthDrawn = false;
+  bool depthValid = false;
+  std::unique_ptr<PhGpuTexture> metresTarget;
+  PhImage cpuDepth;
 
-  // The frame is drawn: hand it to whoever shares it, or read it back.
+  // The depth buffer as metres along the view, into metresTarget. Before the
+  // overlay pass, which does not keep the depth.
+  bool drawMetres(PhGpuCommandBuffer &commandBuffer,
+                  const PhMatrix4f &projection) {
+    MetresCache *cache = ensureMetres();
+    if (!cache)
+      return false;
+    if (!metresTarget || int(metresTarget->width()) != width ||
+        int(metresTarget->height()) != height) {
+      auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
+      auto target =
+          gs && gs->getDevice() ? gs->getDevice()->newTexture() : nullptr;
+      if (!target)
+        return false;
+      target->setType(PhGpuTextureType::Texture2D);
+      target->setFormat(PhGpuTextureFormat::R32F);
+      target->setUsage(PhGpuTextureUsage::ColorTarget);
+      target->setSize(width, height);
+      target->setMipLevels(1);
+      if (!target->create())
+        return false;
+      metresTarget = std::move(target);
+      cpuDepth.resize(width, height, PhImage::Format::R32F);
+    }
+
+    PhGpuColorTargetInfo target{};
+    target.texture = metresTarget.get();
+    target.clear = true;
+    target.store = true;
+    if (!commandBuffer.beginRenderPass(&target, 1))
+      return false;
+    commandBuffer.bindGraphicsPipeline(*cache->pipeline);
+    commandBuffer.bindFragmentSampler(0, *depthTarget, *cache->sampler);
+    const float depthToView[4] = {projection(2, 2), projection(2, 3),
+                                  projection(3, 2), projection(3, 3)};
+    commandBuffer.pushFragmentUniformData(
+        0, PhByteArray(reinterpret_cast<const uint8_t *>(depthToView),
+                       sizeof(depthToView)));
+    commandBuffer.draw(3);
+    commandBuffer.endRenderPass();
+    return true;
+  }
+
+  // The frame is drawn: hand it to whoever shares it, or read it back. The
+  // depth after it, on a command buffer of its own (a download submits).
   bool finish(PhGpuCommandBuffer &commandBuffer) {
-    if (sharedTarget)
-      return sharedTarget->copyFrom(commandBuffer, *displayTarget);
-    return displayTarget->download(commandBuffer, cpuImage.data(),
-                                   pipelinedReadback);
+    const bool done =
+        sharedTarget ? sharedTarget->copyFrom(commandBuffer, *displayTarget)
+                     : displayTarget->download(commandBuffer, cpuImage.data(),
+                                               pipelinedReadback);
+    if (depthDrawn) {
+      depthDrawn = false;
+      auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
+      auto depthBuffer = gs && gs->getDevice()
+                             ? gs->getDevice()->acquireCommandBuffer()
+                             : nullptr;
+      depthValid = depthBuffer && depthBuffer->isValid() &&
+                   metresTarget->download(*depthBuffer, cpuDepth.data(), false);
+    }
+    return done;
   }
 };
 
@@ -82,6 +226,20 @@ PhScene3dRenderer::~PhScene3dRenderer() = default;
 
 void PhScene3dRenderer::setPipelinedReadback(bool on) {
   _impl->pipelinedReadback = on;
+}
+
+void PhScene3dRenderer::setDepthReadback(bool on) {
+  _impl->depthReadback = on;
+  if (!on) {
+    _impl->metresTarget.reset();
+    _impl->cpuDepth.clear();
+    _impl->depthValid = false;
+  }
+}
+
+const PhImage *PhScene3dRenderer::depthImage() const {
+  return _impl->depthValid && _impl->cpuDepth.isValid() ? &_impl->cpuDepth
+                                                        : nullptr;
 }
 
 void PhScene3dRenderer::setSharedTarget(PhGpuTexture *target) {
@@ -96,7 +254,10 @@ void PhScene3dRenderer::setSize(int width, int height) {
   _impl->sceneTarget.reset();
   _impl->displayTarget.reset();
   _impl->depthTarget.reset();
+  _impl->metresTarget.reset();
   _impl->cpuImage.clear();
+  _impl->cpuDepth.clear();
+  _impl->depthValid = false;
   _impl->width = 0;
   _impl->height = 0;
 
@@ -214,6 +375,8 @@ bool PhScene3dRenderer::render(PhScene3d &scene, PhCameraComponent3d &camera) {
 // exist here.
 bool PhScene3dRenderer::render(PhScene3d &scene,
                                PhPanoramicCameraComponent3d &camera) {
+  _impl->depthValid = false;
+  _impl->depthDrawn = false;
   if (!isReady())
     return false;
 
@@ -251,6 +414,8 @@ bool PhScene3dRenderer::renderEditor(
 bool PhScene3dRenderer::renderImpl(
     PhScene3d &scene, PhCameraComponent3d *camera,
     const std::vector<PhNode3d *> *selectedNodes) {
+  _impl->depthValid = false;
+  _impl->depthDrawn = false;
   if (!isReady()) {
     return false;
   }
@@ -372,6 +537,9 @@ bool PhScene3dRenderer::renderImpl(
                                  warp ? nullptr : &depth)) {
     return false;
   }
+  // What a depth camera would measure, while the depth is still there.
+  if (_impl->depthReadback && !warp && !selectedNodes)
+    _impl->depthDrawn = _impl->drawMetres(*commandBuffer, depth.projection);
 
   // Pass 2: the grid, gizmos and other overlays, in display colour, still
   // depth-tested against the geometry from pass 1.

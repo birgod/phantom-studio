@@ -82,6 +82,15 @@ public:
   // RGBA8 image data after a successful render()
   const PhImage *image() const;
 
+  // Also read back the depth, as a depth camera would measure it:
+  // depthImage() after each render(scene, camera) -- not a panorama, not the
+  // editor's view, not through a lens that bends the picture. Read back at
+  // once, whether or not the picture is pipelined.
+  void setDepthReadback(bool on);
+  // R32F: metres along the camera's view (scene units taken as metres), 0
+  // where nothing was drawn. Null when the last render read back no depth.
+  const PhImage *depthImage() const;
+
 private:
   bool renderImpl(PhScene3d &scene, PhCameraComponent3d *camera,
                   const std::vector<PhNode3d *> *selectedNodes);
