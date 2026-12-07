@@ -59,7 +59,5 @@ PH_API std::string phFormatText(
     const std::function<bool(const std::string &, std::string &)> &values,
     bool escapes = true);
 
-// Percent-encoded for a URL's query (RFC 3986: all but A-Z a-z 0-9 - . _ ~).
-PH_API std::string phUrlEncode(const std::string &text);
 // Text for HTML: & < > " ' as entities, each line break as <br>.
 PH_API std::string phHtmlEscape(const std::string &text);

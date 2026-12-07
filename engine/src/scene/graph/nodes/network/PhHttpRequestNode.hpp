@@ -1,10 +1,13 @@
 #pragma once
 
+#include "core/PhRef.hpp"
 #include "reflection/PhApi.hpp"
 #include "scene/graph/PhAsyncGraphNode.hpp"
 
 #include <memory>
 #include <string>
+
+class PhOAuth2Resource;
 
 // Performs an HTTP(S) request when executed. The blocking request runs off the
 // graph thread. Inputs: "trigger" (exec), "body" (what POST, PUT and PATCH
@@ -28,6 +31,8 @@ public:
   void setMethod(Method method);
   const std::string &contentType() const;
   void setContentType(const std::string &contentType);
+  PhRef<PhOAuth2Resource> oauth() const;
+  void setOAuth(PhRef<PhOAuth2Resource> oauth);
 
 protected:
   bool prepareJob() override;

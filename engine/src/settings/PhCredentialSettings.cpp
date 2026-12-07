@@ -43,6 +43,22 @@ PH_REGISTRATION {
             "PH_SECRET_<NAME>) wins.");
 }
 
+void phSetSecret(const std::string &name, const std::string &value) {
+  PhEngine::getInstance().post([name, value] {
+    auto *settings = PhSettingsServer::section<PhCredentialSettings>();
+    if (!settings)
+      return;
+    settings->secrets[name] = value;
+    // A server of its own (a test's) is not the engine's: nothing to save.
+    if (auto *server =
+            PhEngine::getInstance().findSubsystem<PhSettingsServer>()) {
+      server->notifyChanged(PhTypeRegistry::getType<PhCredentialSettings>(),
+                            "secrets");
+      server->saveScope(PhSettingsScope::User);
+    }
+  });
+}
+
 std::string phNoSecretMessage(const std::string &name) {
   return std::format("No secret '{}' on this machine: set it in the settings "
                      "(Credentials) or give --secret {}=...",

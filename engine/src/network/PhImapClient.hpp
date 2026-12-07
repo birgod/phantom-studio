@@ -22,6 +22,8 @@ public:
     PhTlsStream::ClientTls tls;
     std::string user;
     std::string password;
+    // OAuth2 (XOAUTH2) with this token instead of the password.
+    std::string accessToken;
     std::chrono::milliseconds timeout{30000};
   };
 
@@ -107,6 +109,11 @@ private:
   Result answered(const Response &done, const std::string &doing);
   Result lost(const std::string &doing);
   Result authenticate();
+  // AUTHENTICATE `mechanism` with its initial response: false when the
+  // connection went. A challenge after the response (XOAUTH2's why) is
+  // answered empty, so the server ends with its NO.
+  bool sasl(const std::string &mechanism, const std::string &token,
+            Response &done);
   bool capabilities();
 
   Settings _settings;

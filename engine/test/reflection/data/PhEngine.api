@@ -799,6 +799,12 @@ type Math.Vector4i
   property y: int
   property z: int
 type Network.NetworkServer : Subsystem
+  method requestOpenUrl(arg0: string, arg1: string) -> void [internal]
+  signal openUrlRequested(OpenUrlRequest)
+type Network.OpenUrlRequest
+  constructor()
+  property reason: string
+  property url: string
 type Network.WebhookDelivery
   constructor()
   property body: string
@@ -1531,6 +1537,7 @@ type Resource.MailSenderResource : DeviceResource
   property host: string
   property maxPerHour: int
   property maxPerMinute: int
+  property oauth: Ref<OAuth2Resource>
   property port: int
   property preset: MailPreset
   property queueLimit: int
@@ -1552,6 +1559,7 @@ type Resource.MailboxResource : DeviceResource
   property host: string
   property maxSize: int [B]
   property moveTo: string
+  property oauth: Ref<OAuth2Resource>
   property pollInterval: double [s]
   property port: int
   property preset: MailboxPreset
@@ -1669,6 +1677,22 @@ type Resource.MultiCameraCalibratorResource : WorkflowResource
   property viewCount: int [readonly] [transient]
   property viewErrors: List<double> [readonly] [transient]
   property views: List<CameraGroupView>
+type Resource.OAuth2Resource : Resource
+  constructor()
+  method authorize() -> string
+  method cancelAuthorization() -> void
+  method test() -> string
+  property authorizeUrl: string
+  property clientId: string
+  property clientSecret: string
+  property credential: string
+  property grant: OAuth2Grant
+  property provider: OAuth2Provider
+  property scopes: List<string>
+  property status: Diagnostic [readonly] [transient]
+  property tenant: string
+  property tokenUrl: string
+  property user: string
 type Resource.ObjectTrackerResource : ProcessorResource
   constructor()
   method clearBackground() -> void
@@ -2392,6 +2416,7 @@ type Resource.WebhookSenderResource : DeviceResource
   property encoding: DigestEncoding
   property format: WebhookFormat
   property headers: Map<string, string>
+  property oauth: Ref<OAuth2Resource>
   property prefix: string
   property queueLimit: int
   property retries: int
@@ -4055,6 +4080,7 @@ type SceneGraph.HttpRequestNode : AsyncGraphNode
   constructor()
   property contentType: string
   property method: HttpMethod
+  property oauth: Ref<OAuth2Resource>
   property url: string
 type SceneGraph.HttpServerNode : GraphNode
   constructor()
@@ -4923,6 +4949,8 @@ enum MouseButton: Left=0 Right=1 Middle=2 Back=3 Forward=4
 enum MsaaMode: Auto=0 Off=1 X2=2 X4=3 X8=4
 enum NodeFlag [flags]: EditorOnly=1 HiddenInHierarchy=2 NotSerializable=4 NotSelectable=8
 enum NoiseType: White=0 Value=1 Perlin=2 Cellular=3
+enum OAuth2Grant: AuthorizationCode=0 ClientCredentials=1
+enum OAuth2Provider: Custom=0 Google=1 Microsoft=2
 enum ObjectMotion: Moving=0 Settling=1 Stopped=2
 enum OutputSignal: Picture=0 Fill=1 UnshapedFill=2 Key=3
 enum PanoramicProjectorBlendMode: Normal=0 Additive=1 Multiply=2

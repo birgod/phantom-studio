@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/PhRef.hpp"
 #include "network/PhWebhookSignature.hpp"
 #include "reflection/PhApi.hpp"
 #include "resource/device/PhDeviceResource.hpp"
@@ -8,6 +9,8 @@
 #include <map>
 #include <memory>
 #include <string>
+
+class PhOAuth2Resource;
 
 // What a text becomes, for a service that wants its own shape.
 enum class PhWebhookFormat {
@@ -56,6 +59,8 @@ public:
   void setScheme(PhWebhookScheme scheme);
   std::string getCredential() const;
   void setCredential(const std::string &credential);
+  PhRef<PhOAuth2Resource> getOAuth() const;
+  void setOAuth(PhRef<PhOAuth2Resource> oauth);
   std::string getTokenHeader() const;
   void setTokenHeader(const std::string &header);
   std::string getSignatureHeader() const;

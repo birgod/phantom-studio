@@ -36,6 +36,13 @@ public:
   std::vector<std::string> mechanisms = {"PLAIN", "LOGIN"};
   std::string user = "lobby@example.com";
   std::string password = "secret";
+  // The OAuth2 token XOAUTH2 takes (offered when in mechanisms).
+  std::string accessToken = "good-token";
+  // The tokens XOAUTH2 was given, in turn.
+  std::vector<std::string> tokensGiven() {
+    std::lock_guard lock(_tokensMutex);
+    return _tokens;
+  }
   // The code AUTH is refused with.
   int refusalCode = 535;
   // Recipients refused, with the reply ("550 5.1.1 No such user").
@@ -89,6 +96,8 @@ public:
   }
 
 private:
+  std::mutex _tokensMutex;
+  std::vector<std::string> _tokens;
   void run(std::stop_token stop) {
     while (!stop.stop_requested()) {
       if (!_listener.waitReadable(std::chrono::milliseconds(50)))
@@ -214,6 +223,26 @@ private:
     if (words.size() >= 3 && upper(words[1]) == "PLAIN") {
       ok = decoded(words[2]) ==
            std::string(1, '\0') + user + std::string(1, '\0') + password;
+    } else if (words.size() >= 3 && upper(words[1]) == "XOAUTH2") {
+      const std::string given = decoded(words[2]);
+      const std::string prefix = "user=" + user +
+                                 "\x01"
+                                 "auth=Bearer ";
+      std::string token;
+      if (given.starts_with(prefix) && given.ends_with("\x01\x01"))
+        token = given.substr(prefix.size(), given.size() - prefix.size() - 2);
+      {
+        std::lock_guard lock(_tokensMutex);
+        _tokens.push_back(token);
+      }
+      ok = !token.empty() && token == accessToken;
+      if (!ok) {
+        // As Gmail: why, as a challenge the client ends with an empty line.
+        say("334 " + phBase64Encode(R"({"status":"401","schemes":"Bearer"})"));
+        std::string empty;
+        if (!stream.readLine(empty, 5s))
+          return;
+      }
     } else if (words.size() >= 2 && upper(words[1]) == "LOGIN") {
       std::string given;
       say("334 VXNlcm5hbWU6");

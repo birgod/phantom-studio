@@ -1,5 +1,6 @@
 #include "network/PhNetworkServer.hpp"
 
+#include "PhEngine.hpp"
 #include "core/PhLog.hpp"
 #include "network/PhIpAddress.hpp"
 #include "network/PhSocketPlatform.hpp"
@@ -23,6 +24,7 @@ struct PhNetworkServer::Impl {
 
   std::mutex mutex;
   std::unordered_map<PhSocket::Handle, Entry> entries;
+  PhSignal<PhOpenUrlRequest> openUrlRequested;
   std::jthread thread;
   std::atomic<bool> running{false};
 
@@ -228,8 +230,39 @@ void PhNetworkServer::drainUdp(uint16_t port) {
   }
 }
 
+void PhNetworkServer::requestOpenUrl(std::string url, std::string reason) {
+  PhEngine::getInstance().post(
+      [this, request = PhOpenUrlRequest{std::move(url), std::move(reason)}] {
+        if (_impl->openUrlRequested.empty())
+          PH_LOG_INFO("{}: open {} in a browser on this machine",
+                      request.reason, request.url);
+        else
+          _impl->openUrlRequested.notify(request);
+      });
+}
+
+PhSignal<PhOpenUrlRequest> &PhNetworkServer::openUrlRequested() {
+  return _impl->openUrlRequested;
+}
+
 PH_REGISTRATION {
+  PhType<PhOpenUrlRequest>("OpenUrlRequest")
+      .module("Network")
+      .constructor<>()
+      .property("url", &PhOpenUrlRequest::url)
+      .meta(PhMeta::Description, "The page to open.")
+      .property("reason", &PhOpenUrlRequest::reason)
+      .meta(PhMeta::Description, "What it is for, for the person.");
+
   PhType<PhNetworkServer>("NetworkServer")
       .module("Network")
-      .base_class<PhSubsystem>();
+      .base_class<PhSubsystem>()
+      // A page to open in the person's browser (a sign-in), on the main
+      // thread.
+      .signal("openUrlRequested", &PhNetworkServer::openUrlRequested)
+      .method("requestOpenUrl", &PhNetworkServer::requestOpenUrl)
+      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Description,
+            "Asks the front end to open a page in the person's browser; with "
+            "nobody listening it is logged.");
 }

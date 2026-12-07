@@ -2,6 +2,7 @@
 
 #include "core/PhBase64.hpp"
 #include "core/PhString.hpp"
+#include "network/PhOAuth2.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -320,6 +321,35 @@ PhImapClient::Result PhImapClient::lost(const std::string &doing) {
   return result;
 }
 
+bool PhImapClient::sasl(const std::string &mechanism, const std::string &token,
+                        Response &done) {
+  // With SASL-IR the response rides on the command; else it follows the
+  // server's first "+".
+  const bool inline_ = has("SASL-IR");
+  const std::string tag = std::format("A{}", ++_tag);
+  if (!_stream.write(tag + " AUTHENTICATE " + mechanism +
+                         (inline_ ? " " + token : std::string()) + "\r\n",
+                     _settings.timeout))
+    return false;
+  bool sent = inline_;
+  Response response;
+  while (readResponse(response, _settings.timeout)) {
+    if (response.text.starts_with("+")) {
+      if (!_stream.write((sent ? std::string() : token) + "\r\n",
+                         _settings.timeout))
+        return false;
+      sent = true;
+    } else if (response.text.starts_with(tag + " ")) {
+      done = std::move(response);
+      done.text.erase(0, tag.size() + 1);
+      return true;
+    } else {
+      noteUntagged(response);
+    }
+  }
+  return false;
+}
+
 bool PhImapClient::capabilities() {
   Response done;
   return command("CAPABILITY", done) && upper(done.text).starts_with("OK");
@@ -416,36 +446,22 @@ PhImapClient::Result PhImapClient::authenticate() {
     result.authFailed = !result.temporary;
     return result;
   };
-  if (has("AUTH=PLAIN")) {
-    const std::string token =
-        phBase64Encode(std::string(1, '\0') + _settings.user +
-                       std::string(1, '\0') + _settings.password);
-    if (has("SASL-IR")) {
-      if (!command("AUTHENTICATE PLAIN " + token, done))
-        return lost("did not answer the login");
-    } else {
-      // The token after the server's "+": not a command of its own.
-      const std::string tag = std::format("A{}", ++_tag);
-      if (!_stream.write(tag + " AUTHENTICATE PLAIN\r\n", _settings.timeout))
-        return lost("went away");
-      Response response;
-      bool finished = false;
-      while (readResponse(response, _settings.timeout)) {
-        if (response.text.starts_with("+")) {
-          if (!_stream.write(token + "\r\n", _settings.timeout))
-            return lost("went away");
-        } else if (response.text.starts_with(tag + " ")) {
-          done = std::move(response);
-          done.text.erase(0, tag.size() + 1);
-          finished = true;
-          break;
-        } else {
-          noteUntagged(response);
-        }
-      }
-      if (!finished)
-        return lost("did not answer the login");
+  if (!_settings.accessToken.empty()) {
+    if (!has("AUTH=XOAUTH2")) {
+      Result result;
+      result.error =
+          std::format("{} takes no OAuth2 login here.", _settings.host);
+      return result;
     }
+    if (!sasl("XOAUTH2", phXOAuth2(_settings.user, _settings.accessToken),
+              done))
+      return lost("did not answer the login");
+  } else if (has("AUTH=PLAIN")) {
+    if (!sasl("PLAIN",
+              phBase64Encode(std::string(1, '\0') + _settings.user +
+                             std::string(1, '\0') + _settings.password),
+              done))
+      return lost("did not answer the login");
   } else if (has("LOGINDISABLED")) {
     Result result;
     result.error =

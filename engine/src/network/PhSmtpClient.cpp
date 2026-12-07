@@ -2,6 +2,7 @@
 
 #include "core/PhBase64.hpp"
 #include "core/PhString.hpp"
+#include "network/PhOAuth2.hpp"
 
 #include <algorithm>
 #include <format>
@@ -187,7 +188,25 @@ PhSmtpClient::Result PhSmtpClient::authenticate() {
     result.temporary = result.temporary && !result.authFailed;
     return result;
   };
-  if (offers("PLAIN")) {
+  if (!_settings.accessToken.empty()) {
+    if (!offers("XOAUTH2")) {
+      Result result;
+      result.error = std::format(
+          "{} takes no OAuth2 login (it offers {}).", _settings.host,
+          mechanisms.empty() ? std::string("none") : joined(mechanisms));
+      return result;
+    }
+    if (!command("AUTH XOAUTH2 " +
+                     phXOAuth2(_settings.user, _settings.accessToken),
+                 reply))
+      return lost("did not answer the login");
+    // A refusal comes first as a challenge holding why; an empty line ends
+    // it with the 535.
+    if (reply.code == 334 && !command("", reply))
+      return lost("did not answer the login");
+    if (reply.code != 235)
+      return refused("the login");
+  } else if (offers("PLAIN")) {
     const std::string token =
         phBase64Encode(std::string(1, '\0') + _settings.user +
                        std::string(1, '\0') + _settings.password);

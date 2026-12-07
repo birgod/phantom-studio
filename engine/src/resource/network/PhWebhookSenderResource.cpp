@@ -5,6 +5,7 @@
 #include "network/PhRetry.hpp"
 #include "network/PhTls.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/network/PhOAuth2Resource.hpp"
 #include "settings/PhCredentialSettings.hpp"
 
 #include <algorithm>
@@ -33,6 +34,8 @@ struct Settings {
   std::string urlSecret;
   PhWebhookAuth auth; // its secret is filled in when it opens
   std::string credential;
+  // An Authorization: Bearer from its tokens on every call.
+  std::shared_ptr<PhOAuth2Resource> oauth;
   PhWebhookFormat format = PhWebhookFormat::Json;
   std::string contentType = "application/json";
   std::map<std::string, std::string> headers;
@@ -224,14 +227,57 @@ public:
   }
 
 private:
-  void attempt(Message &message) {
-    ++message.attempts;
+  // The token the call carries: false, with the call answered or put off,
+  // when the OAuth2 asset has none to give.
+  bool bearer(Message &message, std::string &token) {
+    const PhOAuth2Result result = _settings.oauth->accessToken();
+    if (result.ok) {
+      token = result.token.accessToken;
+      return true;
+    }
+    if (result.temporary &&
+        message.attempts <= std::max(_settings.retries, 0)) {
+      _nextAttempt = Clock::now() +
+                     phBackoff(std::chrono::milliseconds(static_cast<int64_t>(
+                                   _settings.retryDelay * 1000.0)),
+                               message.attempts, kLongestDelay);
+      std::lock_guard lock(_impl.queueMutex);
+      message.sending = false;
+      _status.warning(result.error, {"test"});
+      return false;
+    }
+    PhWebhookOutcome outcome;
+    outcome.error = result.error;
+    outcome.attempts = message.attempts;
+    _status.error(result.error);
+    PH_LOG_WARN("Webhook: {}", result.error);
+    finish(std::move(outcome));
+    return false;
+  }
+
+  PhHttpClient::Response post(Message &message, const std::string &token) {
     PhHttpClient::Headers headers;
     for (auto &header : phWebhookSignatureHeaders(_settings.auth, message.body,
                                                   message.id, unixSeconds()))
       headers.push_back(std::move(header));
-    const PhHttpClient::Response response =
-        _client.post(_path, message.body, _settings.contentType, headers);
+    if (!token.empty())
+      headers.emplace_back("Authorization", "Bearer " + token);
+    return _client.post(_path, message.body, _settings.contentType, headers);
+  }
+
+  void attempt(Message &message) {
+    ++message.attempts;
+    std::string token;
+    if (_settings.oauth && !bearer(message, token))
+      return;
+    PhHttpClient::Response response = post(message, token);
+    if (response.status == 401 && _settings.oauth) {
+      // It may have ended early or been revoked: once more with a new one.
+      _settings.oauth->invalidate(token);
+      const PhOAuth2Result again = _settings.oauth->accessToken();
+      if (again.ok && again.token.accessToken != token)
+        response = post(message, again.token.accessToken);
+    }
 
     if (response.ok()) {
       PhWebhookOutcome outcome;
@@ -263,7 +309,12 @@ private:
     outcome.status = response.status;
     outcome.response = response.body;
     outcome.attempts = message.attempts;
-    if (response.status == 401 || response.status == 403) {
+    if ((response.status == 401 || response.status == 403) && _settings.oauth) {
+      outcome.error = std::format("{} {}: check what '{}' signs in as and "
+                                  "its scopes.",
+                                  _host, answer, _settings.oauth->getName());
+      _status.error(outcome.error, {"test"});
+    } else if (response.status == 401 || response.status == 403) {
       outcome.error = std::format("{} {}: check the secret '{}'.", _host,
                                   answer, _settings.credential);
       _status.error(outcome.error, {"test"});
@@ -479,6 +530,22 @@ PH_WEBHOOK_TEXT(getUrlSecret, setUrlSecret, urlSecret, "urlSecret")
 PH_WEBHOOK_SETTING(PhWebhookScheme, PhWebhookScheme, getScheme, setScheme,
                    auth.scheme, "scheme")
 PH_WEBHOOK_TEXT(getCredential, setCredential, credential, "credential")
+
+PhRef<PhOAuth2Resource> PhWebhookSenderResource::getOAuth() const {
+  std::lock_guard lock(_impl->settingsMutex);
+  return _impl->settings.oauth;
+}
+void PhWebhookSenderResource::setOAuth(PhRef<PhOAuth2Resource> oauth) {
+  {
+    std::lock_guard lock(_impl->settingsMutex);
+    if (_impl->settings.oauth == oauth.shared())
+      return;
+    _impl->settings.oauth = oauth.shared();
+  }
+  _impl->clearRefusal();
+  restartDriver();
+  notifyPropertyChanged("oauth");
+}
 PH_WEBHOOK_TEXT(getTokenHeader, setTokenHeader, auth.tokenHeader, "tokenHeader")
 PH_WEBHOOK_TEXT(getSignatureHeader, setSignatureHeader, auth.signatureHeader,
                 "signatureHeader")
@@ -545,6 +612,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The name of the secret it signs with, which this machine's "
             "settings (Credentials) or the launch (--secret name=...) give.")
+      .property("oauth", &PhWebhookSenderResource::getOAuth,
+                &PhWebhookSenderResource::setOAuth)
+      .meta(PhMeta::Description,
+            "An OAuth2 asset whose token goes with every call (Authorization: "
+            "Bearer), for an API that takes those. A 401 asks it for a new "
+            "one once.")
       .property("tokenHeader", &PhWebhookSenderResource::getTokenHeader,
                 &PhWebhookSenderResource::setTokenHeader)
       .meta(PhMeta::EditorVisibleWhen, "scheme")

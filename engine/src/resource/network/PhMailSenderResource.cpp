@@ -7,6 +7,7 @@
 #include "network/PhRetry.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/network/PhOAuth2Resource.hpp"
 #include "settings/PhCredentialSettings.hpp"
 
 #include <algorithm>
@@ -88,6 +89,8 @@ struct Settings {
   bool verifyCertificate = true;
   std::string user;
   std::string credential;
+  // Logs in with its tokens (XOAUTH2) rather than the credential.
+  std::shared_ptr<PhOAuth2Resource> oauth;
   std::string from;
   std::string replyTo;
   std::vector<std::string> allowedRecipients;
@@ -116,7 +119,9 @@ struct Settings {
   }
   std::string loginUser() const {
     const Server *server = serverOf(preset);
-    return server && *server->user ? server->user : user;
+    if (server && *server->user)
+      return server->user;
+    return user.empty() && oauth ? oauth->getUser() : user;
   }
   // The address it sends as: `from`, else the user when that is one.
   PhMailAddress sender() const {
@@ -365,7 +370,7 @@ public:
     if (message)
       attempt(*message);
     // Refused for good: closed until a setting changes or Test.
-    return !_refused;
+    return !_refused && !_closed;
   }
 
 private:
@@ -389,6 +394,28 @@ private:
   // A new connection, with the secret as it is now: one fixed since a
   // refusal is used without opening the asset again.
   PhSmtpClient::Result connect() {
+    if (_settings.oauth) {
+      const PhOAuth2Result token = _settings.oauth->accessToken();
+      if (!token.ok) {
+        PhSmtpClient::Result failed;
+        failed.error = token.error;
+        failed.temporary = token.temporary;
+        _signedOut = !token.temporary;
+        return failed;
+      }
+      _smtp.accessToken = token.token.accessToken;
+      PhSmtpClient::Result opened = _client.open(_smtp);
+      if (!opened.ok && opened.authFailed) {
+        // It may have ended early or been revoked: once more with a new one.
+        _settings.oauth->invalidate(token.token.accessToken);
+        const PhOAuth2Result again = _settings.oauth->accessToken();
+        if (again.ok && again.token.accessToken != token.token.accessToken) {
+          _smtp.accessToken = again.token.accessToken;
+          opened = _client.open(_smtp);
+        }
+      }
+      return opened;
+    }
     if (!_settings.credential.empty() && !_smtp.user.empty()) {
       const auto secret = phSecret(_settings.credential);
       if (!secret) {
@@ -451,11 +478,25 @@ private:
 
   void failed(Message &message, const PhSmtpClient::Result &result,
               bool opening) {
+    if (std::exchange(_signedOut, false)) {
+      // Waits for the OAuth2 asset's sign-in, which no setting here changes:
+      // closed, and opened again once it is signed in.
+      _status.error(result.error);
+      _impl.answerWaiting(result.error, false);
+      _closed = true;
+      return;
+    }
     if (result.authFailed || (opening && !result.temporary)) {
       // Not something a later try fixes: everything waiting fails with it,
       // and so does what comes, until a setting changes or test().
       std::string why = result.error;
-      if (result.authFailed) {
+      if (result.authFailed && _settings.oauth) {
+        why = std::format("{} refused the OAuth2 login ({}): {} -- check "
+                          "that '{}' signs in as {} and asks for the mail "
+                          "scopes.",
+                          _smtp.host, result.code, result.reply,
+                          _settings.oauth->getName(), _smtp.user);
+      } else if (result.authFailed) {
         const Server *server = serverOf(_settings.preset);
         why = std::format("{} refused the login ({}): {} -- check the secret "
                           "'{}'{}.",
@@ -524,6 +565,9 @@ private:
   bool _reported = false;
   std::function<void(const std::string &)> _refuse;
   bool _refused = false;
+  // The OAuth2 asset has no token to give until a person signs in.
+  bool _signedOut = false;
+  bool _closed = false;
 };
 
 } // namespace
@@ -567,7 +611,23 @@ PhMailSenderResource::openDriver(std::string &why) {
         "Security None sends the password and the mail in the clear: only "
         "for a server on this machine. Choose Tls or StartTls for {}.",
         smtp.host));
-  if (!smtp.user.empty()) {
+  if (s.oauth) {
+    if (smtp.user.empty())
+      return waitFor("Give the user: the account the OAuth2 sign-in is for.");
+    const PhOAuth2Result token = s.oauth->accessToken();
+    if (token.temporary) {
+      why = token.error;
+      return nullptr;
+    }
+    if (!token.ok) {
+      // Asked again each retryInterval: the OAuth2 asset answers at once
+      // until a person signs in.
+      status().error(token.error);
+      _impl->answerWaiting(token.error, true);
+      return nullptr;
+    }
+    smtp.accessToken = token.token.accessToken;
+  } else if (!smtp.user.empty()) {
     if (s.credential.empty())
       return waitFor(std::format("Name its secret (credential): the password, "
                                  "app password or API key of {}.",
@@ -793,6 +853,22 @@ PH_MAIL_SETTING(bool, bool, getVerifyCertificate, setVerifyCertificate,
                 verifyCertificate, "verifyCertificate")
 PH_MAIL_TEXT(getUser, setUser, user, "user")
 PH_MAIL_TEXT(getCredential, setCredential, credential, "credential")
+
+PhRef<PhOAuth2Resource> PhMailSenderResource::getOAuth() const {
+  std::lock_guard lock(_impl->settingsMutex);
+  return _impl->settings.oauth;
+}
+void PhMailSenderResource::setOAuth(PhRef<PhOAuth2Resource> oauth) {
+  {
+    std::lock_guard lock(_impl->settingsMutex);
+    if (_impl->settings.oauth == oauth.shared())
+      return;
+    _impl->settings.oauth = oauth.shared();
+  }
+  _impl->clearRefusal();
+  restartDriver();
+  notifyPropertyChanged("oauth");
+}
 PH_MAIL_TEXT(getFrom, setFrom, from, "from")
 PH_MAIL_TEXT(getReplyTo, setReplyTo, replyTo, "replyTo")
 PH_MAIL_SETTING(Patterns, const Patterns &, getAllowedRecipients,
@@ -892,6 +968,12 @@ PH_REGISTRATION {
             "password, an API key), which this machine's settings "
             "(Credentials) or the launch (--secret name=...) give. After "
             "fixing a refused one, press Test.")
+      .property("oauth", &PhMailSenderResource::getOAuth,
+                &PhMailSenderResource::setOAuth)
+      .meta(PhMeta::Description,
+            "An OAuth2 asset to log in with (XOAUTH2) instead of the "
+            "credential: what Microsoft 365 wants, and Gmail without an app "
+            "password. user defaults to the OAuth2 asset's.")
       .property("from", &PhMailSenderResource::getFrom,
                 &PhMailSenderResource::setFrom)
       .meta(PhMeta::Description,

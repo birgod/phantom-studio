@@ -2,6 +2,7 @@
 
 #include "network/PhHttpClient.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/network/PhOAuth2Resource.hpp"
 #include "scene/graph/PhGraphPort.hpp"
 
 #include <cstdint>
@@ -33,6 +34,7 @@ struct PhHttpRequestNode::Impl {
   std::string url = "http://127.0.0.1:8080/";
   Method method = Method::Get;
   std::string contentType = "application/json";
+  PhRef<PhOAuth2Resource> oauth;
 
   // Snapshot taken in prepareJob(), consumed by runJob() on the worker.
   std::string jobUrl;
@@ -40,6 +42,7 @@ struct PhHttpRequestNode::Impl {
   std::string jobBody;
   std::string jobContentType;
   PhHttpClient::Headers jobHeaders;
+  std::shared_ptr<PhOAuth2Resource> jobOAuth;
 
   // Result written by runJob(), moved to published fields in publishResult().
   int resultStatus = 0;
@@ -98,6 +101,16 @@ void PhHttpRequestNode::setContentType(const std::string &contentType) {
   notifyPropertyChanged("contentType");
 }
 
+PhRef<PhOAuth2Resource> PhHttpRequestNode::oauth() const {
+  return _impl->oauth.shared();
+}
+void PhHttpRequestNode::setOAuth(PhRef<PhOAuth2Resource> oauth) {
+  if (_impl->oauth.shared() == oauth.shared())
+    return;
+  _impl->oauth = oauth.shared();
+  notifyPropertyChanged("oauth");
+}
+
 void PhHttpRequestNode::onAsyncReset() {
   _impl->status = 0;
   _impl->response.clear();
@@ -125,6 +138,7 @@ bool PhHttpRequestNode::prepareJob() {
   };
   _impl->jobBody = textOn(1);
   _impl->jobHeaders = headersOf(textOn(3));
+  _impl->jobOAuth = _impl->oauth.shared();
   return true;
 }
 
@@ -135,24 +149,50 @@ void PhHttpRequestNode::runJob() {
   client.setReadTimeout(10);
   const auto &body = _impl->jobBody;
   const auto &type = _impl->jobContentType;
-  const auto &headers = _impl->jobHeaders;
+  const auto send = [&](const std::string &token) {
+    PhHttpClient::Headers headers = _impl->jobHeaders;
+    if (!token.empty())
+      headers.emplace_back("Authorization", "Bearer " + token);
+    PhHttpClient::Response result;
+    switch (_impl->jobMethod) {
+    case Method::Get:
+      result = client.get(path, headers);
+      break;
+    case Method::Post:
+      result = client.post(path, body, type, headers);
+      break;
+    case Method::Put:
+      result = client.put(path, body, type, headers);
+      break;
+    case Method::Patch:
+      result = client.patch(path, body, type, headers);
+      break;
+    case Method::Delete:
+      result = client.del(path, headers);
+      break;
+    }
+    return result;
+  };
+
   PhHttpClient::Response result;
-  switch (_impl->jobMethod) {
-  case Method::Get:
-    result = client.get(path, headers);
-    break;
-  case Method::Post:
-    result = client.post(path, body, type, headers);
-    break;
-  case Method::Put:
-    result = client.put(path, body, type, headers);
-    break;
-  case Method::Patch:
-    result = client.patch(path, body, type, headers);
-    break;
-  case Method::Delete:
-    result = client.del(path, headers);
-    break;
+  if (const auto &oauth = _impl->jobOAuth) {
+    const PhOAuth2Result token = oauth->accessToken();
+    if (!token.ok) {
+      // Not sent: what the OAuth2 asset says is the response.
+      _impl->resultStatus = 0;
+      _impl->resultBody = token.error;
+      return;
+    }
+    result = send(token.token.accessToken);
+    if (result.status == 401) {
+      // It may have ended early or been revoked: once more with a new one.
+      oauth->invalidate(token.token.accessToken);
+      const PhOAuth2Result again = oauth->accessToken();
+      if (again.ok && again.token.accessToken != token.token.accessToken)
+        result = send(again.token.accessToken);
+    }
+  } else {
+    result = send({});
   }
   _impl->resultStatus = result.status;
   _impl->resultBody = result.body;
@@ -208,5 +248,12 @@ PH_REGISTRATION {
           [](const PhHttpRequestNode &n) { return n.contentType(); },
           [](PhHttpRequestNode &n, const std::string &v) {
             n.setContentType(v);
-          });
+          })
+      .property("oauth", &PhHttpRequestNode::oauth,
+                &PhHttpRequestNode::setOAuth)
+      .meta(PhMeta::Description,
+            "An OAuth2 asset whose token goes with the request "
+            "(Authorization: Bearer). A 401 asks it for a new one once; with "
+            "no token to give, the request is not sent and response says "
+            "why.");
 }

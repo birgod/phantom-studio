@@ -15,6 +15,7 @@
 #include "history/PhCommandHistoryModel.hpp"
 #include "log/PhLogPanelModel.hpp"
 #include "log/PhQtLogSink.hpp"
+#include "network/PhNetworkServer.hpp"
 #include "outliner/PhOutlinerModel.hpp"
 #include "property/PhPropertyModel.hpp"
 #include "sceneflow/PhSceneFlowModel.hpp"
@@ -536,6 +537,13 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
             },
             Qt::QueuedConnection);
       });
+  // Heard on the main thread already (PhNetworkServer posts it).
+  _openUrlCallback =
+      engine.getSubsystem<PhNetworkServer>().openUrlRequested().connect(
+          [](const PhOpenUrlRequest &request) {
+            QDesktopServices::openUrl(
+                QUrl(QString::fromStdString(request.url)));
+          });
   // What holds something its file does not is marked where it is shown: a
   // scene on its tab, an asset in the browser, anything in the title.
   // A scene played or stopped by anyone -- a script, a remote tool -- shows as
@@ -916,6 +924,8 @@ PhMainWindow::~PhMainWindow() {
     ss->modifiedChanged().disconnect(_sceneModifiedCallback);
     ss->stateChanged().disconnect(_sceneStateCallback);
   }
+  if (auto *ns = PhEditor::engine().findSubsystem<PhNetworkServer>())
+    ns->openUrlRequested().disconnect(_openUrlCallback);
   if (auto *as = PhEditor::engine().findSubsystem<PhAssetServer>()) {
     as->modifiedChanged().disconnect(_assetModifiedCallback);
     as->changed().disconnect(_assetChangedCallback);

@@ -339,6 +339,8 @@ private:
   // Unsaved state, as the engine tells it (PhSceneServer / PhAssetServer).
   uint64_t _sceneModifiedCallback = 0;
   uint64_t _sceneStateCallback = 0;
+  // A page the engine asks to show in the browser (an OAuth2 sign-in).
+  uint64_t _openUrlCallback = 0;
   uint64_t _assetModifiedCallback = 0;
   // Assets imported by something other than the browser (a script, a remote
   // tool, a plugin): the browser looks again, once per burst.

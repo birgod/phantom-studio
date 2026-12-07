@@ -1,5 +1,6 @@
 #include "scene/graph/nodes/text/PhFormatTextNode.hpp"
 
+#include "network/PhUrl.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/graph/PhGraphPort.hpp"
 
@@ -110,23 +111,6 @@ std::string phFormatText(
       }
     }
     out += c;
-  }
-  return out;
-}
-
-std::string phUrlEncode(const std::string &text) {
-  std::string out;
-  for (const char ch : text) {
-    const auto c = static_cast<unsigned char>(ch);
-    if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-        (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' ||
-        c == '~') {
-      out += static_cast<char>(c);
-    } else {
-      char hex[4];
-      std::snprintf(hex, sizeof hex, "%%%02X", c);
-      out += hex;
-    }
   }
   return out;
 }

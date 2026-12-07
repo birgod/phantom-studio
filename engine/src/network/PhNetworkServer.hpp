@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/PhSignal.hpp"
 #include "core/PhSubsystem.hpp"
 #include "network/PhEndpoint.hpp"
 #include "network/PhSocket.hpp"
@@ -9,6 +10,13 @@
 #include <functional>
 #include <memory>
 #include <string>
+
+// A page to open in the person's browser: a sign-in.
+struct PH_API PhOpenUrlRequest {
+  std::string url;
+  // For the person: what it is for ("Sign in to Google for 'Lobby mail'").
+  std::string reason;
+};
 
 // Engine subsystem for networking. Owns platform network init and a background
 // poller that delivers socket-readiness callbacks, so UDP listeners and accept
@@ -38,6 +46,12 @@ public:
 
   UdpSubscription subscribeUdp(uint16_t port, DatagramCallback callback);
   void unsubscribeUdp(UdpSubscription subscription);
+
+  // Asks the front end to open `url` in the person's browser (the editor
+  // does); with nobody listening, it is logged for a person to open. Any
+  // thread: heard on the main thread.
+  void requestOpenUrl(std::string url, std::string reason);
+  PhSignal<PhOpenUrlRequest> &openUrlRequested();
 
 private:
   void drainUdp(uint16_t port);

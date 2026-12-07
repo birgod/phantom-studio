@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PhInboxes.hpp"
+#include "core/PhRef.hpp"
 #include "core/PhSignal.hpp"
 #include "network/PhMimeMessage.hpp"
 #include "network/PhSmtpClient.hpp"
@@ -69,6 +70,7 @@ struct PhMailFilter {
 };
 
 class PhMailListener;
+class PhOAuth2Resource;
 using PhMailInboxes =
     PhInboxes<std::shared_ptr<const PhReceivedMail>, PhMailFilter>;
 
@@ -108,6 +110,8 @@ public:
   void setUser(const std::string &user);
   std::string getCredential() const;
   void setCredential(const std::string &credential);
+  PhRef<PhOAuth2Resource> getOAuth() const;
+  void setOAuth(PhRef<PhOAuth2Resource> oauth);
   std::string getFolder() const;
   void setFolder(const std::string &folder);
   PhMailTake getTake() const;

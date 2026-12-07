@@ -8,6 +8,7 @@
 #include "network/PhIpAddress.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/network/PhOAuth2Resource.hpp"
 #include "settings/PhCredentialSettings.hpp"
 
 #include <algorithm>
@@ -63,6 +64,8 @@ const Server *serverOf(PhMailboxPreset preset) {
 }
 
 struct Settings {
+  // Logs in with its tokens (XOAUTH2) rather than the credential.
+  std::shared_ptr<PhOAuth2Resource> oauth;
   PhMailboxPreset preset = PhMailboxPreset::Custom;
   std::string host;
   int port = 993;
@@ -86,6 +89,7 @@ struct Settings {
 // for the person) or a setting that cannot work (`error`).
 struct Prepared {
   PhImapClient::Settings imap;
+  std::shared_ptr<PhOAuth2Resource> oauth;
   std::string step;
   std::string error;
 };
@@ -103,7 +107,8 @@ Prepared prepare(const Settings &s) {
       static_cast<uint16_t>(std::clamp(server ? 993 : s.port, 1, 65535));
   imap.security = server ? PhMailSecurity::Tls : s.security;
   imap.tls.verify = server != nullptr || s.verifyCertificate;
-  imap.user = s.user;
+  imap.user = s.user.empty() && s.oauth ? s.oauth->getUser() : s.user;
+  out.oauth = s.oauth;
   imap.timeout = std::chrono::milliseconds(
       static_cast<int64_t>(std::max(s.timeout, 1.0) * 1000.0));
   if (imap.security == PhMailSecurity::None &&
@@ -118,18 +123,19 @@ Prepared prepare(const Settings &s) {
     out.step = "Give the user it logs in as.";
     return out;
   }
-  if (s.credential.empty()) {
+  if (s.oauth) {
+    // Its token is asked for by open(), each connection.
+  } else if (s.credential.empty()) {
     out.step = std::format("Name its secret (credential): the password or "
                            "app password of {}.",
                            imap.user);
     return out;
-  }
-  const auto secret = phSecret(s.credential);
-  if (!secret) {
+  } else if (const auto secret = phSecret(s.credential)) {
+    imap.password = *secret;
+  } else {
     out.error = phNoSecretMessage(s.credential);
     return out;
   }
-  imap.password = *secret;
   if (s.folder.empty())
     out.step = "Give the folder to watch (INBOX).";
   else if (s.afterTaking == PhMailAfterTaking::Move && s.moveTo.empty())
@@ -138,9 +144,43 @@ Prepared prepare(const Settings &s) {
 }
 
 // Why a login or a certificate failed, said so a person can fix it.
+// Logs in as prepared: with an OAuth2 token, once more with a new one when
+// the server refuses it (it may have ended early). `signedOut` when the
+// OAuth2 asset has no token to give until a person signs in.
+PhImapClient::Result open(PhImapClient &client, Prepared &prepared,
+                          bool &signedOut) {
+  signedOut = false;
+  if (!prepared.oauth)
+    return client.open(prepared.imap);
+  const PhOAuth2Result token = prepared.oauth->accessToken();
+  if (!token.ok) {
+    PhImapClient::Result failed;
+    failed.error = token.error;
+    failed.temporary = token.temporary;
+    signedOut = !token.temporary;
+    return failed;
+  }
+  prepared.imap.accessToken = token.token.accessToken;
+  PhImapClient::Result opened = client.open(prepared.imap);
+  if (!opened.ok && opened.authFailed) {
+    prepared.oauth->invalidate(token.token.accessToken);
+    const PhOAuth2Result again = prepared.oauth->accessToken();
+    if (again.ok && again.token.accessToken != token.token.accessToken) {
+      prepared.imap.accessToken = again.token.accessToken;
+      opened = client.open(prepared.imap);
+    }
+  }
+  return opened;
+}
+
 std::string refusal(const Settings &s, const PhImapClient::Result &result) {
   if (!result.authFailed)
     return result.error;
+  if (s.oauth)
+    return std::format("{} -- check that '{}' signs in as {} and asks for "
+                       "the mail scopes.",
+                       result.error, s.oauth->getName(),
+                       s.user.empty() ? s.oauth->getUser() : s.user);
   const Server *server = serverOf(s.preset);
   return std::format("{} -- check the secret '{}'{}.", result.error,
                      s.credential,
@@ -526,9 +566,16 @@ PhMailboxResource::openDriver(std::string &why) {
     std::lock_guard lock(_impl->mutex);
     _impl->active = nullptr;
   };
-  PhImapClient::Result result = client->open(prepared.imap);
+  bool signedOut = false;
+  PhImapClient::Result result = open(*client, prepared, signedOut);
   if (!result.ok) {
     letGo();
+    if (signedOut) {
+      // Asked again each retryInterval: the OAuth2 asset answers at once
+      // until a person signs in.
+      status().error(result.error);
+      return nullptr;
+    }
     if (result.authFailed || !result.temporary) {
       refuseUntilChanged(refusal(s, result), {"test"});
       return nullptr;
@@ -608,7 +655,9 @@ std::string PhMailboxResource::test() {
     return answer(prepared.step.empty() ? prepared.error : prepared.step);
 
   PhImapClient client;
-  PhImapClient::Result result = client.open(prepared.imap);
+  Prepared opened = prepared;
+  bool signedOut = false;
+  PhImapClient::Result result = open(client, opened, signedOut);
   if (!result.ok) {
     return answer(refusal(s, result));
   }
@@ -670,6 +719,21 @@ PH_MAILBOX_SETTING(bool, bool, getVerifyCertificate, setVerifyCertificate,
                    verifyCertificate, "verifyCertificate")
 PH_MAILBOX_TEXT(getUser, setUser, user, "user")
 PH_MAILBOX_TEXT(getCredential, setCredential, credential, "credential")
+
+PhRef<PhOAuth2Resource> PhMailboxResource::getOAuth() const {
+  std::lock_guard lock(_impl->settingsMutex);
+  return _impl->settings.oauth;
+}
+void PhMailboxResource::setOAuth(PhRef<PhOAuth2Resource> oauth) {
+  {
+    std::lock_guard lock(_impl->settingsMutex);
+    if (_impl->settings.oauth == oauth.shared())
+      return;
+    _impl->settings.oauth = oauth.shared();
+  }
+  restartDriver();
+  notifyPropertyChanged("oauth");
+}
 PH_MAILBOX_TEXT(getFolder, setFolder, folder, "folder")
 PH_MAILBOX_SETTING(PhMailTake, PhMailTake, getTake, setTake, take, "take")
 PH_MAILBOX_SETTING(PhMailAfterTaking, PhMailAfterTaking, getAfterTaking,
@@ -789,6 +853,12 @@ PH_REGISTRATION {
             "password), which this machine's settings (Credentials) or the "
             "launch (--secret name=...) give. A Mail Sender may name the "
             "same one. After fixing a refused one, press Test.")
+      .property("oauth", &PhMailboxResource::getOAuth,
+                &PhMailboxResource::setOAuth)
+      .meta(PhMeta::Description,
+            "An OAuth2 asset to log in with (XOAUTH2) instead of the "
+            "credential: what Microsoft 365 wants, and Gmail without an app "
+            "password. user defaults to the OAuth2 asset's.")
       .property("folder", &PhMailboxResource::getFolder,
                 &PhMailboxResource::setFolder)
       .meta(PhMeta::Description,

@@ -40,6 +40,9 @@ public:
   bool idle = true;
   bool moves = true;
   bool plain = true; // AUTH=PLAIN with SASL-IR; else LOGIN only
+  // XOAUTH2 offered (with PLAIN), taking this token.
+  bool xoauth2 = false;
+  std::string accessToken = "good-token";
   uint32_t uidValidity = 1;
   // Folders the server has; INBOX always.
   std::set<std::string> folders = {"INBOX"};
@@ -153,6 +156,8 @@ private:
       out += " STARTTLS";
     if (!loggedIn && plain)
       out += " AUTH=PLAIN SASL-IR";
+    if (!loggedIn && xoauth2)
+      out += plain ? " AUTH=XOAUTH2" : " AUTH=XOAUTH2 SASL-IR";
     if (loggedIn) {
       if (idle)
         out += " IDLE";
@@ -210,9 +215,23 @@ private:
           if (!stream.readLine(token, 5s))
             return;
         }
+        const bool oauth = words.size() >= 3 && upper(words[2]) == "XOAUTH2";
         const std::string expected =
-            std::string(1, '\0') + user + std::string(1, '\0') + password;
-        if (phBase64Decode(token).value_or("") == expected) {
+            oauth
+                ? "user=" + user +
+                      "\x01"
+                      "auth=Bearer " +
+                      accessToken + "\x01\x01"
+                : std::string(1, '\0') + user + std::string(1, '\0') + password;
+        const bool right = phBase64Decode(token).value_or("") == expected;
+        if (oauth && !right) {
+          // As Gmail: why, as a challenge the client ends with an empty line.
+          say(stream, "+ " + phBase64Encode(R"({"status":"401"})"));
+          std::string empty;
+          if (!stream.readLine(empty, 5s))
+            return;
+        }
+        if (right) {
           loggedIn = true;
           ok("logged in");
         } else {

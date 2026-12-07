@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/PhRef.hpp"
 #include "network/PhMimeMessage.hpp"
 #include "network/PhSmtpClient.hpp"
 #include "reflection/PhApi.hpp"
@@ -10,6 +11,8 @@
 #include <optional>
 #include <string>
 #include <vector>
+
+class PhOAuth2Resource;
 
 // A mail service whose SMTP settings are known, so only the user and the
 // secret are asked for. Custom gives them by hand (Amazon SES, a company's
@@ -73,6 +76,8 @@ public:
   void setUser(const std::string &user);
   std::string getCredential() const;
   void setCredential(const std::string &credential);
+  PhRef<PhOAuth2Resource> getOAuth() const;
+  void setOAuth(PhRef<PhOAuth2Resource> oauth);
   std::string getFrom() const;
   void setFrom(const std::string &from);
   std::string getReplyTo() const;

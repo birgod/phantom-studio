@@ -30,6 +30,8 @@ public:
     // No user: no AUTH (a relay that knows this machine).
     std::string user;
     std::string password;
+    // OAuth2 (XOAUTH2) with this token instead of the password.
+    std::string accessToken;
     std::chrono::milliseconds timeout{30000};
     // The name given in EHLO.
     std::string clientName = "localhost";
