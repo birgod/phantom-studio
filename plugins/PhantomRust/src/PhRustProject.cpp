@@ -123,7 +123,19 @@ PhRustProject::PhRustProject(std::string cargo, std::string projectRoot,
 }
 
 std::string PhRustProject::stagedPathFor(const std::string &moduleId) const {
-  return (fs::path(_buildRoot) / "src" / (moduleId + ".rs")).string();
+  // Module ids carry a scheme -- "embedded:<owner>", "asset:<id>" -- and a
+  // colon in a Windows file name writes an alternate stream of a file named
+  // after the scheme: no .rs anyone can list, so it was neither swept nor seen
+  // to change. What Windows refuses in a name is replaced, on every platform;
+  // the module tree mangles the same characters to '_' anyway, so the module
+  // a script names does not move.
+  std::string name = moduleId;
+  for (char &c : name) {
+    if (c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' ||
+        c == '|')
+      c = '_';
+  }
+  return (fs::path(_buildRoot) / "src" / (name + ".rs")).string();
 }
 
 bool PhRustProject::stageSource(const std::string &moduleId,

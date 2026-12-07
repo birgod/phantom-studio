@@ -92,6 +92,12 @@ public:
   // from, which is every other kind of asset.
   bool forgetScriptAsset(const std::string &assetId);
 
+  // Drop this language's embedded modules whose object is gone, with the
+  // classes they defined. Installed on every domain as its orphan sweeper (see
+  // PhScriptDomain::setOrphanSweeper); public so it can be tested on its own.
+  // Returns how many were dropped.
+  size_t forgetOrphanedModules(const std::string &languageName);
+
   // Make the source's class known and return its reflected type, without
   // running anything. This is what a scene that is loaded but not playing gets:
   // enough to show and serialize the object, nothing that executes.

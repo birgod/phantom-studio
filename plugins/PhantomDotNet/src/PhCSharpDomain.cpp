@@ -157,6 +157,11 @@ bool PhCSharpDomain::prepareBuild(bool wait) {
     return true;
 
   if (!_building.valid()) {
+    // Scripts of objects that are gone leave before the file list is decided.
+    // Here and not when the object went: this is a build anyway, and an object
+    // that comes back -- a stop, a revert -- before the next one costs nothing.
+    sweepOrphanedModules();
+
     // The engine API this project compiles against, refreshed on the calling
     // thread before the compiler starts. Here rather than at project load
     // because this is the one moment the answer is known to be needed and the
@@ -248,13 +253,15 @@ bool PhCSharpDomain::unloadModule(const std::string &moduleId) {
     return entry.second == moduleId;
   });
   _project.unstageSource(moduleId);
+  if (_stagingModuleId == moduleId)
+    _stagingModuleId.clear();
 
-  // The remaining scripts still have to compile without it.
+  // The remaining scripts still have to compile without it -- in the next
+  // build, not one of its own: the orphan sweep calls this from inside
+  // prepareBuild(), and nothing needs the assembly without it sooner. Unloaded
+  // through the server, its classes are undefined already, so what the old
+  // assembly still holds of it is unreachable.
   _dirty = true;
-  prepareBuild(true);
-  if (!_lastDiagnostic.empty())
-    PH_LOG_WARN("DotNet: rebuilding after unloading {} failed\n{}", moduleId,
-                _lastDiagnostic);
   return true;
 }
 

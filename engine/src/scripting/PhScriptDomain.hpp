@@ -95,6 +95,24 @@ public:
     return _moduleResolver ? _moduleResolver(name) : std::nullopt;
   }
 
+  // Drops the modules that belong to nothing any more -- an embedded script
+  // whose object is gone -- through the server, which knows which objects are
+  // alive and owns the classes those modules defined.
+  //
+  // A compiled language calls it just before a build starts, and only then.
+  // Unloading when the object is destroyed would cost a build on every stop,
+  // revert and scene switch, where the same objects come straight back; at the
+  // moment a build is happening anyway, leaving the dead ones out costs
+  // nothing, and leaving them in is what lets a deleted object's class collide
+  // with a new one of the same name.
+  void setOrphanSweeper(std::function<void()> sweeper) {
+    _orphanSweeper = std::move(sweeper);
+  }
+  void sweepOrphanedModules() {
+    if (_orphanSweeper)
+      _orphanSweeper();
+  }
+
   // Compile (or recompile) a module. Reloading is the same call with the same
   // id: a failure must leave the previously loaded module in place, so a typo
   // never takes the scene down with it.
@@ -131,6 +149,10 @@ public:
   // rebuild objects that are already new. An interpreter reloads a module at a
   // time and never invalidates anything it did not touch.
   virtual bool takeInstancesInvalidated() { return false; }
+
+  // Forget a module. A compiled language leaves it out of the next build
+  // rather than building now: the orphan sweep unloads from inside
+  // prepareBuild(), and a build of its own there would start another sweep.
   virtual bool unloadModule(const std::string &moduleId) = 0;
   virtual std::vector<std::string> moduleIds() const = 0;
   virtual std::vector<PhScriptClass>
@@ -148,4 +170,5 @@ public:
 
 private:
   ModuleResolver _moduleResolver;
+  std::function<void()> _orphanSweeper;
 };
