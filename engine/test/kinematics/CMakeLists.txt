@@ -57,3 +57,15 @@ set_target_properties(PhFullBodyIkTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhFullBodyIkTest)
+
+add_executable(PhLegOdometryTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLegOdometryTest.cpp)
+
+target_link_libraries(PhLegOdometryTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhLegOdometryTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhLegOdometryTest)

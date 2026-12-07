@@ -1719,6 +1719,8 @@ type Resource.ObjectTrackerResource : ProcessorResource
   property stopTime: float
   property trackDistance: float
   property zones: List<Ref<TrackingZoneResource>>
+type Resource.OdometryResource : DeviceResource
+  constructor()
 type Resource.OpticalFlowResource : ProcessorResource
   constructor()
   method methodChoices() -> string [reads]
@@ -3122,6 +3124,24 @@ type Scene3d.JointCouplingComponent3d : Component3d
   property jointB: Ref<JointComponent3d>
   property polycoef: List<float>
   property settings: Ref<PhysicsSettingsResource>
+type Scene3d.LegOdometryComponent3d : Component3d
+  constructor()
+  method getImuSensorListStr() -> string
+  method reset() -> void
+  property baseLink: string
+  property contactBand: double [m]
+  property device: Ref<SensorSourceResource>
+  property feet: string
+  property footRadius: double [m]
+  property imu: Ref<SensorSourceResource>
+  property imuSensor: string
+  property output: Ref<SensorSourceResource>
+  property position: Vector3f [m] [readonly] [transient]
+  property slipSpeed: double [m/s]
+  property stance: int [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
+  property travelled: double [m] [readonly] [transient]
+  property yaw: double [deg] [readonly] [transient]
 type Scene3d.LightComponent3d : LightSource3d
   constructor()
   property castShadows: bool
