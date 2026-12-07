@@ -70,8 +70,7 @@ std::string skinnedArm() {
   append<float>(bin, {0, 0, 0, 0, 0, 0, 0, 1, 0}); // Reach: the tip up, 272
   append<float>(bin, {0, 1}); // Reach's weight, nothing to all       308 8
   const std::string uri =
-      "data:application/octet-stream;base64," +
-      phBase64Encode(reinterpret_cast<const uint8_t *>(bin.data()), bin.size());
+      "data:application/octet-stream;base64," + phBase64Encode(bin);
   return R"({
   "asset": {"version": "2.0"},
   "scene": 0,

@@ -18,3 +18,5 @@ public:
 // The secret called `name`: given at launch (PhEngineConfig) first, then this
 // machine's settings. Null when neither has it, or with no engine.
 PH_API std::optional<std::string> phSecret(const std::string &name);
+// What an asset says when phSecret(name) has nothing: where to give it.
+PH_API std::string phNoSecretMessage(const std::string &name);

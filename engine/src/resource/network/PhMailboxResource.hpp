@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/PhInboxes.hpp"
 #include "core/PhSignal.hpp"
 #include "network/PhMimeMessage.hpp"
 #include "network/PhSmtpClient.hpp"
@@ -68,6 +69,8 @@ struct PhMailFilter {
 };
 
 class PhMailListener;
+using PhMailInboxes =
+    PhInboxes<std::shared_ptr<const PhReceivedMail>, PhMailFilter>;
 
 // A mailbox on an IMAP server, as a project asset: while something uses it,
 // it watches a folder (IDLE where the server has it, else every
@@ -150,10 +153,8 @@ protected:
 
 class PH_API PhMailListener {
 public:
-  struct Inbox;
-
   PhMailListener(std::shared_ptr<PhMailboxResource::Impl> impl,
-                 std::shared_ptr<Inbox> inbox);
+                 std::shared_ptr<PhMailInboxes::Inbox> inbox);
   ~PhMailListener();
   PhMailListener(const PhMailListener &) = delete;
   PhMailListener &operator=(const PhMailListener &) = delete;
@@ -163,5 +164,5 @@ public:
 
 private:
   std::shared_ptr<PhMailboxResource::Impl> _impl;
-  std::shared_ptr<Inbox> _inbox;
+  std::shared_ptr<PhMailInboxes::Inbox> _inbox;
 };

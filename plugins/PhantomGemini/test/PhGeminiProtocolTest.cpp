@@ -239,10 +239,8 @@ TEST(PhGeminiSpeechNodes, OfferTheModelsAndVoices) {
 
 namespace {
 Json speechReply(const std::string &bytes, const std::string &mime = {}) {
-  Json audio = Json::object(
-      {{"type", "audio"},
-       {"data", phBase64Encode(reinterpret_cast<const uint8_t *>(bytes.data()),
-                               bytes.size())}});
+  Json audio =
+      Json::object({{"type", "audio"}, {"data", phBase64Encode(bytes)}});
   if (!mime.empty())
     audio["mime_type"] = mime;
   return Json::object(

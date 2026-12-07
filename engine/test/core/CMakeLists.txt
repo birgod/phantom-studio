@@ -256,3 +256,15 @@ set_target_properties(PhCharsetTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhCharsetTest)
+
+add_executable(PhInboxesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhInboxesTest.cpp)
+
+target_link_libraries(PhInboxesTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhInboxesTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhInboxesTest)

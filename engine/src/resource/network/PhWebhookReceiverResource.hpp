@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/PhInboxes.hpp"
 #include "core/PhSignal.hpp"
 #include "network/PhWebhook.hpp"
 #include "reflection/PhApi.hpp"
@@ -119,18 +120,21 @@ private:
   std::shared_ptr<State> _state;
 };
 
+struct PhWebhookTaken {
+  PhWebhookDelivery delivery;
+  // Null unless the asset replies FromGraph.
+  std::shared_ptr<PhWebhookPendingReply> reply;
+};
+
+// By the events each listener wants (all when empty).
+using PhWebhookInboxes = PhInboxes<PhWebhookTaken, std::vector<std::string>>;
+
 class PH_API PhWebhookListener {
 public:
-  struct Inbox;
-
-  struct Taken {
-    PhWebhookDelivery delivery;
-    // Null unless the asset replies FromGraph.
-    std::shared_ptr<PhWebhookPendingReply> reply;
-  };
+  using Taken = PhWebhookTaken;
 
   PhWebhookListener(std::shared_ptr<PhWebhookReceiverResource::Impl> impl,
-                    std::shared_ptr<Inbox> inbox);
+                    std::shared_ptr<PhWebhookInboxes::Inbox> inbox);
   ~PhWebhookListener();
   PhWebhookListener(const PhWebhookListener &) = delete;
   PhWebhookListener &operator=(const PhWebhookListener &) = delete;
@@ -140,5 +144,5 @@ public:
 
 private:
   std::shared_ptr<PhWebhookReceiverResource::Impl> _impl;
-  std::shared_ptr<Inbox> _inbox;
+  std::shared_ptr<PhWebhookInboxes::Inbox> _inbox;
 };

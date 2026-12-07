@@ -131,13 +131,6 @@ bool makeUserCopy(const std::filesystem::path &original,
 
 } // namespace
 
-struct PhDatabaseListener::Inbox {
-  std::string channel;
-  mutable std::mutex mutex;
-  std::deque<PhSqlNotification> arrived;
-  std::string error;
-};
-
 struct PhDatabaseResource::Impl {
   mutable std::mutex settingsMutex; // the strings below
   std::string driver;
@@ -166,9 +159,11 @@ struct PhDatabaseResource::Impl {
 
   // Who listens to which channel. A change bumps the generation, which the
   // driver compares with what its connection listens to.
-  std::mutex listenMutex;
-  std::vector<std::shared_ptr<PhDatabaseListener::Inbox>> inboxes;
+  PhSqlInboxes inboxes;
   std::atomic<uint64_t> listenGeneration{1};
+  // Why the connection cannot listen (a database without notifications).
+  mutable std::mutex listenMutex;
+  std::string listenError;
 
   // What knownTables / knownColumns answer, and the thread that looks it up.
   std::mutex schemaMutex;
@@ -364,23 +359,16 @@ private:
     const uint64_t generation = _impl.listenGeneration;
     if (generation == _listened)
       return true;
-    std::vector<std::string> channels;
-    {
-      std::lock_guard lock(_impl.listenMutex);
-      for (const auto &inbox : _impl.inboxes)
-        if (std::ranges::find(channels, inbox->channel) == channels.end())
-          channels.push_back(inbox->channel);
-    }
+    std::vector<std::string> channels = _impl.inboxes.filters();
+    std::ranges::sort(channels);
+    channels.erase(std::ranges::unique(channels).begin(), channels.end());
     PhSqlError error;
     const bool ok = _connection->listen(channels, error);
     _listened = generation;
     _listening = ok && !channels.empty();
     {
       std::lock_guard lock(_impl.listenMutex);
-      for (const auto &inbox : _impl.inboxes) {
-        std::lock_guard inboxLock(inbox->mutex);
-        inbox->error = ok ? std::string() : error.message;
-      }
+      _impl.listenError = ok ? std::string() : error.message;
     }
     return ok || !error.connectionLost || lost(error);
   }
@@ -392,16 +380,11 @@ private:
       return !error.connectionLost || lost(error);
     if (arrived.empty())
       return true;
-    std::lock_guard lock(_impl.listenMutex);
-    for (auto &notification : arrived)
-      for (const auto &inbox : _impl.inboxes)
-        if (inbox->channel == notification.channel) {
-          std::lock_guard inboxLock(inbox->mutex);
-          // Nobody taking them is no reason to grow without end.
-          if (inbox->arrived.size() >= kInboxLimit)
-            inbox->arrived.pop_front();
-          inbox->arrived.push_back(notification);
-        }
+    for (const auto &notification : arrived)
+      _impl.inboxes.deliver(notification, kInboxLimit,
+                            [](const std::string &channel, const auto &item) {
+                              return channel == item.channel;
+                            });
     return true;
   }
 
@@ -624,10 +607,7 @@ PhDatabaseResource::connect(std::string &why) {
   if (!credential.empty()) {
     const auto password = phSecret(credential);
     if (!password) {
-      status().error(std::format(
-          "No password for '{}' on this machine: set it in the settings "
-          "(Credentials) or give --secret {}=...",
-          credential, credential));
+      status().error(phNoSecretMessage(credential));
       return nullptr;
     }
     info.password = *password;
@@ -823,16 +803,10 @@ void lookUpSchema(PhDatabaseResource &resource, PhDatabaseResource::Impl &impl,
 
 std::unique_ptr<PhDatabaseListener>
 PhDatabaseResource::listen(std::string channel) {
-  auto inbox = std::make_shared<PhDatabaseListener::Inbox>();
-  inbox->channel = std::move(channel);
-  if (inbox->channel.empty()) {
-    inbox->error = "No channel: name the channel to listen to.";
-    return std::make_unique<PhDatabaseListener>(_impl, std::move(inbox));
-  }
-  {
-    std::lock_guard lock(_impl->listenMutex);
-    _impl->inboxes.push_back(inbox);
-  }
+  if (channel.empty())
+    return std::make_unique<PhDatabaseListener>(
+        _impl, nullptr, "No channel: name the channel to listen to.");
+  auto inbox = _impl->inboxes.open(std::move(channel));
   ++_impl->listenGeneration;
   _impl->queueChanged.notify_all();
   return std::make_unique<PhDatabaseListener>(_impl, std::move(inbox));
@@ -840,30 +814,27 @@ PhDatabaseResource::listen(std::string channel) {
 
 PhDatabaseListener::PhDatabaseListener(
     std::shared_ptr<PhDatabaseResource::Impl> impl,
-    std::shared_ptr<Inbox> inbox)
-    : _impl(std::move(impl)), _inbox(std::move(inbox)) {}
+    std::shared_ptr<PhSqlInboxes::Inbox> inbox, std::string error)
+    : _impl(std::move(impl)), _inbox(std::move(inbox)),
+      _error(std::move(error)) {}
 
 PhDatabaseListener::~PhDatabaseListener() {
-  {
-    std::lock_guard lock(_impl->listenMutex);
-    std::erase(_impl->inboxes, _inbox);
-  }
+  if (!_inbox)
+    return;
+  _impl->inboxes.close(_inbox);
   ++_impl->listenGeneration;
   _impl->queueChanged.notify_all();
 }
 
 std::vector<PhSqlNotification> PhDatabaseListener::take() {
-  std::lock_guard lock(_inbox->mutex);
-  std::vector<PhSqlNotification> taken(
-      std::make_move_iterator(_inbox->arrived.begin()),
-      std::make_move_iterator(_inbox->arrived.end()));
-  _inbox->arrived.clear();
-  return taken;
+  return _inbox ? _inbox->take() : std::vector<PhSqlNotification>{};
 }
 
 std::string PhDatabaseListener::error() const {
-  std::lock_guard lock(_inbox->mutex);
-  return _inbox->error;
+  if (!_error.empty())
+    return _error;
+  std::lock_guard lock(_impl->listenMutex);
+  return _impl->listenError;
 }
 
 std::vector<std::string> PhDatabaseResource::knownTables() {

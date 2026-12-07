@@ -73,9 +73,7 @@ void append(std::string &bytes, std::initializer_list<T> values) {
 }
 
 std::string dataUri(const std::string &bytes) {
-  return "data:application/octet-stream;base64," +
-         phBase64Encode(reinterpret_cast<const uint8_t *>(bytes.data()),
-                        bytes.size());
+  return "data:application/octet-stream;base64," + phBase64Encode(bytes);
 }
 
 bool decode(const std::string &path, Ph3dDecodeResult &out) {

@@ -195,8 +195,18 @@ protected:
   // applyLiveSettingsSoon(). On the device's thread.
   virtual void applyLiveSettings(Driver &driver) { (void)driver; }
 
-  // A setting that changes what is opened: open it again, at once.
+  // A setting that changes what is opened: open it again, at once. It also
+  // ends a refusal (refuseUntilChanged).
   void restartDriver();
+  // A refusal no try fixes -- a password refused, a certificate not trusted:
+  // said on status() with `actions` and logged once, and not opened again
+  // until restartDriver() (a setting changed, or a person pressed Test).
+  // Tried every retryInterval, a server would lock the account. From
+  // openDriver, a driver or any thread; a driver returns false after it.
+  void refuseUntilChanged(const std::string &why,
+                          std::vector<std::string> actions = {});
+  // Why it waits for a change, or empty.
+  std::string refusedUntilChanged() const;
   // A setting applyLiveSettings() applies.
   void applyLiveSettingsSoon();
   // The device's thread stops; a derived type's destructor calls this first.

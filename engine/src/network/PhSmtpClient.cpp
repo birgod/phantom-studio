@@ -19,11 +19,6 @@ std::string joined(const std::vector<std::string> &items) {
   return out;
 }
 
-std::string base64(std::string_view text) {
-  return phBase64Encode(reinterpret_cast<const uint8_t *>(text.data()),
-                        text.size());
-}
-
 // A value that goes on a command line: CR and LF would end the command and
 // start one of the sender's choosing.
 std::string oneLine(std::string_view value) {
@@ -193,8 +188,9 @@ PhSmtpClient::Result PhSmtpClient::authenticate() {
     return result;
   };
   if (offers("PLAIN")) {
-    const std::string token = base64(std::string(1, '\0') + _settings.user +
-                                     std::string(1, '\0') + _settings.password);
+    const std::string token =
+        phBase64Encode(std::string(1, '\0') + _settings.user +
+                       std::string(1, '\0') + _settings.password);
     if (!command("AUTH PLAIN " + token, reply))
       return lost("did not answer the login");
     if (reply.code != 235)
@@ -204,11 +200,11 @@ PhSmtpClient::Result PhSmtpClient::authenticate() {
       return lost("did not answer the login");
     if (reply.code != 334)
       return refused("the login");
-    if (!command(base64(_settings.user), reply))
+    if (!command(phBase64Encode(_settings.user), reply))
       return lost("did not answer the login");
     if (reply.code != 334)
       return refused("the user name");
-    if (!command(base64(_settings.password), reply))
+    if (!command(phBase64Encode(_settings.password), reply))
       return lost("did not answer the login");
     if (reply.code != 235)
       return refused("the password");

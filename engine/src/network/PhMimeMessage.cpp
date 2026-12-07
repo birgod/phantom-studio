@@ -68,8 +68,7 @@ int hexValue(char c) {
 // ---------------------------------------------------------------- encoding
 
 std::string base64Lines(std::string_view data) {
-  const std::string flat = phBase64Encode(
-      reinterpret_cast<const uint8_t *>(data.data()), data.size());
+  const std::string flat = phBase64Encode(data);
   std::string out;
   out.reserve(flat.size() + flat.size() / kLineLength * 2 + 2);
   for (size_t i = 0; i < flat.size(); i += kLineLength) {

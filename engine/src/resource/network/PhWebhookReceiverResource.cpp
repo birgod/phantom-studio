@@ -2,6 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhRecentLog.hpp"
 #include "network/PhHttpRouter.hpp"
 #include "network/PhIpAddress.hpp"
 #include "os/PhFilePath.hpp"
@@ -23,8 +24,7 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-// What recent() keeps, and of each body.
-constexpr size_t kRecent = 20;
+// Of each body, what recent() keeps.
 constexpr size_t kRecentBody = 4096;
 // Ids remembered to know a resend by.
 constexpr size_t kSeen = 1000;
@@ -36,11 +36,6 @@ PhHttpServer::Reply json(int status, std::string body) {
   PhHttpServer::Reply reply;
   reply.set(status, std::move(body), "application/json");
   return reply;
-}
-
-bool isLoopback(const std::string &address) {
-  return address.starts_with("127.") || address == "::1" ||
-         address == "localhost";
 }
 
 int64_t unixNs() {
@@ -123,16 +118,6 @@ bool PhWebhookPendingReply::isOpen() const {
   return !_state->closed && !_state->reply;
 }
 
-struct PhWebhookListener::Inbox {
-  std::vector<std::string> events;
-  std::mutex mutex;
-  std::deque<Taken> arrived;
-
-  bool wants(const std::string &event) const {
-    return events.empty() || std::ranges::find(events, event) != events.end();
-  }
-};
-
 struct PhWebhookReceiverResource::Impl {
   mutable std::mutex settingsMutex;
   Settings settings;
@@ -143,25 +128,19 @@ struct PhWebhookReceiverResource::Impl {
   std::atomic<bool> accepting{false};
   std::atomic<int> waiting{0};
 
+  PhWebhookInboxes inboxes;
+  PhRecentLog recent;
+
   mutable std::mutex mutex; // all below
-  std::vector<std::weak_ptr<PhWebhookListener::Inbox>> inboxes;
-  std::deque<std::string> recent;
   std::deque<std::string> seenOrder;
   std::unordered_set<std::string> seen;
   std::vector<std::shared_ptr<PhWebhookPendingReply::State>> pending;
   int refused = 0;
-  int dropped = 0;
   std::string url;
 
   Settings snapshot() const {
     std::lock_guard lock(settingsMutex);
     return settings;
-  }
-
-  void remember(std::string entry) {
-    recent.push_back(std::move(entry));
-    while (recent.size() > kRecent)
-      recent.pop_front();
   }
 
   // A resend has the id of one taken already.
@@ -183,16 +162,12 @@ struct PhWebhookReceiverResource::Impl {
     {
       std::lock_guard lock(mutex);
       count = ++refused;
-      rememberRefusal(why, delivery);
     }
+    recent.addRefused(phWebhookDeliveryJson(delivery, kRecentBody), why);
     status->warning(
         std::format("Listening at {}; {} refused: {} (last from {})", url,
                     count, why, delivery.from));
   }
-
-  // A refused call, with why, for recent().
-  void rememberRefusal(const std::string &why,
-                       const PhWebhookDelivery &delivery);
 
   // Ends what waits for an answer, with 503.
   void closeAll() {
@@ -208,17 +183,6 @@ struct PhWebhookReceiverResource::Impl {
   void serve(const Settings &s, const PhHttpServer::Request &request,
              PhHttpServer::Reply &reply, const std::shared_ptr<Impl> &self);
 };
-
-void PhWebhookReceiverResource::Impl::rememberRefusal(
-    const std::string &why, const PhWebhookDelivery &delivery) {
-  std::string entry = phWebhookDeliveryJson(delivery, kRecentBody);
-  // {"...": ...} -> {"refused": "why", "...": ...}
-  std::string quoted;
-  for (const char c : why)
-    quoted += c == '"' || c == '\\' ? std::string("\\") + c : std::string(1, c);
-  entry.insert(1, std::format("\"refused\":\"{}\",", quoted));
-  remember(std::move(entry));
-}
 
 void PhWebhookReceiverResource::Impl::serve(
     const Settings &s, const PhHttpServer::Request &request,
@@ -262,8 +226,8 @@ void PhWebhookReceiverResource::Impl::serve(
   const auto answer = state ? std::make_shared<PhWebhookPendingReply>(state)
                             : std::shared_ptr<PhWebhookPendingReply>();
 
-  int taken = 0;
-  std::vector<std::shared_ptr<PhWebhookPendingReply>> overflowed;
+  size_t taken = 0;
+  std::vector<PhWebhookTaken> overflowed;
   {
     std::lock_guard lock(mutex);
     if (seenBefore(delivery.id)) {
@@ -272,31 +236,25 @@ void PhWebhookReceiverResource::Impl::serve(
       reply = json(200, R"({"ok":true,"duplicate":true})");
       return;
     }
-    remember(phWebhookDeliveryJson(delivery, kRecentBody));
-    std::erase_if(inboxes, [](const auto &weak) { return weak.expired(); });
-    for (const auto &weak : inboxes) {
-      const auto inbox = weak.lock();
-      if (!inbox || !inbox->wants(delivery.event))
-        continue;
-      std::lock_guard inboxLock(inbox->mutex);
-      inbox->arrived.push_back({delivery, answer});
-      while (inbox->arrived.size() > static_cast<size_t>(s.queueLimit)) {
-        if (inbox->arrived.front().reply)
-          overflowed.push_back(inbox->arrived.front().reply);
-        inbox->arrived.pop_front();
-        ++dropped;
-      }
-      ++taken;
-    }
+    recent.add(phWebhookDeliveryJson(delivery, kRecentBody));
+    taken = inboxes.deliver(
+        {delivery, answer}, static_cast<size_t>(s.queueLimit),
+        [](const std::vector<std::string> &events, const PhWebhookTaken &item) {
+          return events.empty() ||
+                 std::ranges::find(events, item.delivery.event) != events.end();
+        },
+        &overflowed);
     if (state && taken > 0)
       pending.push_back(state);
   }
   for (const auto &late : overflowed)
-    late->answer(503, R"({"error":"too many waiting"})", "application/json");
+    if (late.reply)
+      late.reply->answer(503, R"({"error":"too many waiting"})",
+                         "application/json");
   if (!overflowed.empty())
     status->warning(std::format("Listening at {}; {} dropped: nothing took "
                                 "them in time (queueLimit)",
-                                url, dropped));
+                                url, inboxes.dropped()));
 
   if (!receivedSignal.empty()) {
     PhEngine::getInstance().post(
@@ -362,23 +320,13 @@ private:
 
 PhWebhookListener::PhWebhookListener(
     std::shared_ptr<PhWebhookReceiverResource::Impl> impl,
-    std::shared_ptr<Inbox> inbox)
+    std::shared_ptr<PhWebhookInboxes::Inbox> inbox)
     : _impl(std::move(impl)), _inbox(std::move(inbox)) {}
 
-PhWebhookListener::~PhWebhookListener() {
-  std::lock_guard lock(_impl->mutex);
-  std::erase_if(_impl->inboxes, [&](const auto &weak) {
-    const auto inbox = weak.lock();
-    return !inbox || inbox == _inbox;
-  });
-}
+PhWebhookListener::~PhWebhookListener() { _impl->inboxes.close(_inbox); }
 
 std::vector<PhWebhookListener::Taken> PhWebhookListener::take() {
-  std::lock_guard lock(_inbox->mutex);
-  std::vector<Taken> taken(std::make_move_iterator(_inbox->arrived.begin()),
-                           std::make_move_iterator(_inbox->arrived.end()));
-  _inbox->arrived.clear();
-  return taken;
+  return _inbox->take();
 }
 
 PhWebhookReceiverResource::PhWebhookReceiverResource()
@@ -403,13 +351,11 @@ PhWebhookReceiverResource::openDriver(std::string &why) {
     }
     const auto secret = phSecret(s.credential);
     if (!secret) {
-      why = std::format("No secret '{}' on this machine: set it in the "
-                        "settings (Credentials) or give --secret {}=...",
-                        s.credential, s.credential);
+      why = phNoSecretMessage(s.credential);
       return nullptr;
     }
     s.auth.secret = *secret;
-  } else if (!isLoopback(s.address)) {
+  } else if (!PhIpAddress::isLoopbackHost(s.address)) {
     why = "Reachable from other machines but checks nothing: choose a "
           "scheme (a Token at least), or listen on 127.0.0.1.";
     return nullptr;
@@ -429,7 +375,6 @@ PhWebhookReceiverResource::openDriver(std::string &why) {
     std::lock_guard lock(_impl->mutex);
     _impl->url = urlOf(s);
     _impl->refused = 0;
-    _impl->dropped = 0;
   }
   _impl->accepting = true;
   auto served = std::make_shared<Settings>(std::move(s));
@@ -458,25 +403,13 @@ std::string PhWebhookReceiverResource::url() const {
 }
 
 std::string PhWebhookReceiverResource::recent() const {
-  std::lock_guard lock(_impl->mutex);
-  std::string out = "[";
-  for (const auto &entry : _impl->recent) {
-    if (out.size() > 1)
-      out += ',';
-    out += entry;
-  }
-  return out + "]";
+  return _impl->recent.toJson();
 }
 
 std::unique_ptr<PhWebhookListener>
 PhWebhookReceiverResource::listen(std::vector<std::string> events) {
-  auto inbox = std::make_shared<PhWebhookListener::Inbox>();
-  inbox->events = std::move(events);
-  {
-    std::lock_guard lock(_impl->mutex);
-    _impl->inboxes.push_back(inbox);
-  }
-  return std::make_unique<PhWebhookListener>(_impl, std::move(inbox));
+  return std::make_unique<PhWebhookListener>(
+      _impl, _impl->inboxes.open(std::move(events)));
 }
 
 PhSignal<PhWebhookDelivery> &PhWebhookReceiverResource::received() {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ai/PhVectorIndex.hpp"
+#include "core/PhInboxes.hpp"
 #include "db/PhSql.hpp"
 #include "reflection/PhApi.hpp"
 #include "resource/device/PhDeviceResource.hpp"
@@ -143,12 +144,15 @@ private:
   std::unique_ptr<Driver> connect(std::string &why);
 };
 
+// By channel.
+using PhSqlInboxes = PhInboxes<PhSqlNotification, std::string>;
+
 class PH_API PhDatabaseListener {
 public:
-  struct Inbox;
-
+  // `inbox` null with `error`: one that cannot listen.
   PhDatabaseListener(std::shared_ptr<PhDatabaseResource::Impl> impl,
-                     std::shared_ptr<Inbox> inbox);
+                     std::shared_ptr<PhSqlInboxes::Inbox> inbox,
+                     std::string error = {});
   ~PhDatabaseListener();
   PhDatabaseListener(const PhDatabaseListener &) = delete;
   PhDatabaseListener &operator=(const PhDatabaseListener &) = delete;
@@ -161,7 +165,8 @@ public:
 
 private:
   std::shared_ptr<PhDatabaseResource::Impl> _impl;
-  std::shared_ptr<Inbox> _inbox;
+  std::shared_ptr<PhSqlInboxes::Inbox> _inbox;
+  std::string _error;
 };
 
 // A PhVectorIndex kept in a table of a Database asset, which the database

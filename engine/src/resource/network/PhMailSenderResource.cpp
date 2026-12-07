@@ -3,17 +3,19 @@
 #include "core/PhBase64.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhString.hpp"
+#include "network/PhIpAddress.hpp"
+#include "network/PhRetry.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
 #include "settings/PhCredentialSettings.hpp"
 
 #include <algorithm>
 #include <chrono>
-#include <cmath>
 #include <condition_variable>
 #include <deque>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <mutex>
 #include <utility>
 
@@ -24,7 +26,7 @@ namespace {
 using Clock = std::chrono::steady_clock;
 
 // Our own waits double up to this.
-constexpr double kLongestDelay = 300.0;
+constexpr std::chrono::minutes kLongestDelay{5};
 // A connection left with nothing to send is closed: servers close theirs
 // after a few minutes anyway.
 constexpr std::chrono::seconds kIdleClose{60};
@@ -126,10 +128,6 @@ struct Settings {
   }
 };
 
-bool isLoopback(const std::string &host) {
-  return host == "localhost" || host == "::1" || host.starts_with("127.");
-}
-
 PhMailOutcome failure(std::string why) {
   PhMailOutcome outcome;
   outcome.error = std::move(why);
@@ -178,10 +176,6 @@ struct PhMailSenderResource::Impl {
   // Why it cannot send until it opens or the settings change: what is sent
   // meanwhile fails with it at once.
   std::string refused;
-  // A refusal no try fixes (the login, the certificate): kept until a
-  // setting changes or test() asks again, so a wrong password is not tried
-  // over and over (a server locks an account for that).
-  std::string configRefusal;
   // When the last messages went, for the limits: the last hour's.
   std::deque<Clock::time_point> sent;
   // The connection in use, stopped by onDisable.
@@ -192,7 +186,9 @@ struct PhMailSenderResource::Impl {
     return settings;
   }
 
-  std::future<PhMailOutcome> push(PhMailMessage message) {
+  // `held`: the asset's refusal until a setting changes (refuseUntilChanged).
+  std::future<PhMailOutcome> push(PhMailMessage message,
+                                  const std::string &held) {
     std::promise<PhMailOutcome> refusedAtOnce;
     auto answer = [&](std::string why) {
       refusedAtOnce.set_value(failure(std::move(why)));
@@ -243,8 +239,8 @@ struct PhMailSenderResource::Impl {
       if (!accepting)
         return answer("The mail sender is not in use: nothing that uses it is "
                       "running.");
-      if (!configRefusal.empty())
-        return answer(configRefusal);
+      if (!held.empty())
+        return answer(held);
       if (!refused.empty())
         return answer(refused);
       queue.push_back(queued);
@@ -277,21 +273,13 @@ struct PhMailSenderResource::Impl {
       message->promise.set_value(failure(why));
   }
 
-  void clearRefusal(bool configToo) {
+  void clearRefusal() {
     std::lock_guard lock(queueMutex);
     refused.clear();
-    if (configToo)
-      configRefusal.clear();
   }
 };
 
 namespace {
-
-std::string noSecret(const std::string &name) {
-  return std::format("No secret '{}' on this machine: set it in the settings "
-                     "(Credentials) or give --secret {}=...",
-                     name, name);
-}
 
 // Sends what waits, in turn, on the asset's thread, over one connection kept
 // while there is more. The one at the front is tried until it is taken or
@@ -299,9 +287,11 @@ std::string noSecret(const std::string &name) {
 class SenderDriver final : public PhDeviceResource::Driver {
 public:
   SenderDriver(PhMailSenderResource::Impl &impl, PhStatus &status,
-               Settings settings, PhSmtpClient::Settings smtp)
+               Settings settings, PhSmtpClient::Settings smtp,
+               std::function<void(const std::string &)> refuse)
       : _impl(impl), _status(status), _settings(std::move(settings)),
-        _smtp(std::move(smtp)), _sender(_settings.sender().address) {
+        _smtp(std::move(smtp)), _sender(_settings.sender().address),
+        _refuse(std::move(refuse)) {
     std::lock_guard lock(_impl.queueMutex);
     _impl.active = &_client;
   }
@@ -374,7 +364,8 @@ public:
     }
     if (message)
       attempt(*message);
-    return true;
+    // Refused for good: closed until a setting changes or Test.
+    return !_refused;
   }
 
 private:
@@ -402,7 +393,7 @@ private:
       const auto secret = phSecret(_settings.credential);
       if (!secret) {
         PhSmtpClient::Result missing;
-        missing.error = noSecret(_settings.credential);
+        missing.error = phNoSecretMessage(_settings.credential);
         return missing;
       }
       _smtp.password = *secret;
@@ -475,22 +466,17 @@ private:
                                 "the account's)"
                               : "");
       }
-      {
-        std::lock_guard lock(_impl.queueMutex);
-        _impl.configRefusal = why;
-      }
-      _status.error(why, {"test"});
-      PH_LOG_ERROR("Mail: {}", why);
+      _refuse(why);
+      _refused = true;
       _impl.answerWaiting(why, false);
       return;
     }
     if (result.temporary &&
         message.attempts <= std::max(_settings.retries, 0)) {
-      const double wait =
-          std::min(_settings.retryDelay * std::pow(2.0, message.attempts - 1),
-                   std::max(kLongestDelay, _settings.retryDelay));
-      _nextAttempt = Clock::now() + std::chrono::duration_cast<Clock::duration>(
-                                        std::chrono::duration<double>(wait));
+      _nextAttempt = Clock::now() +
+                     phBackoff(std::chrono::milliseconds(static_cast<int64_t>(
+                                   _settings.retryDelay * 1000.0)),
+                               message.attempts, kLongestDelay);
       std::lock_guard lock(_impl.queueMutex);
       message.sending = false;
       _status.warning(
@@ -536,6 +522,8 @@ private:
   Clock::time_point _nextAttempt{};
   Clock::time_point _lastUsed{};
   bool _reported = false;
+  std::function<void(const std::string &)> _refuse;
+  bool _refused = false;
 };
 
 } // namespace
@@ -573,7 +561,8 @@ PhMailSenderResource::openDriver(std::string &why) {
   smtp.user = s.loginUser();
   smtp.timeout = std::chrono::milliseconds(
       static_cast<int64_t>(std::max(s.timeout, 1.0) * 1000.0));
-  if (smtp.security == PhMailSecurity::None && !isLoopback(smtp.host))
+  if (smtp.security == PhMailSecurity::None &&
+      !PhIpAddress::isLoopbackHost(smtp.host))
     return refuse(std::format(
         "Security None sends the password and the mail in the clear: only "
         "for a server on this machine. Choose Tls or StartTls for {}.",
@@ -585,25 +574,16 @@ PhMailSenderResource::openDriver(std::string &why) {
                                  smtp.user));
     const auto secret = phSecret(s.credential);
     if (!secret)
-      return refuse(noSecret(s.credential));
+      return refuse(phNoSecretMessage(s.credential));
     smtp.password = *secret;
   }
   if (s.sender().address.empty())
     return waitFor("Give from: the address it sends as.");
 
-  std::string kept;
-  {
-    std::lock_guard lock(_impl->queueMutex);
-    kept = _impl->configRefusal;
-  }
-  if (!kept.empty()) {
-    // Said already, when it was refused: not again every retry.
-    status().error(kept, {"test"});
-    _impl->answerWaiting(kept, true);
-    return nullptr;
-  }
-  _impl->clearRefusal(false);
-  return std::make_unique<SenderDriver>(*_impl, status(), s, smtp);
+  _impl->clearRefusal();
+  return std::make_unique<SenderDriver>(
+      *_impl, status(), s, smtp,
+      [this](const std::string &why) { refuseUntilChanged(why, {"test"}); });
 }
 
 std::chrono::milliseconds PhMailSenderResource::retryInterval() const {
@@ -635,7 +615,7 @@ void PhMailSenderResource::onDisable() {
 }
 
 std::future<PhMailOutcome> PhMailSenderResource::submit(PhMailMessage message) {
-  return _impl->push(std::move(message));
+  return _impl->push(std::move(message), refusedUntilChanged());
 }
 
 std::optional<PhMailAttachment>
@@ -765,11 +745,8 @@ std::string PhMailSenderResource::sendMessage(const std::string &json) {
 
 std::string PhMailSenderResource::test() {
   // Asked by a person who may have fixed the secret: a refused login is
-  // tried again (the secret is read for each connection).
-  {
-    std::lock_guard lock(_impl->queueMutex);
-    _impl->configRefusal.clear();
-  }
+  // tried again.
+  restartDriver();
   const PhMailAddress self = _impl->snapshot().sender();
   if (self.address.empty())
     return toJson(failure("Give from: the address it sends as (the test goes "
@@ -796,7 +773,7 @@ std::string PhMailSenderResource::test() {
         return;                                                                \
       _impl->settings.field = value;                                           \
     }                                                                          \
-    _impl->clearRefusal(true);                                                 \
+    _impl->clearRefusal();                                                     \
     restartDriver();                                                           \
     notifyPropertyChanged(name);                                               \
   }

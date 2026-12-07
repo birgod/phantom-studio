@@ -85,3 +85,8 @@ std::optional<std::string> phBase64Decode(std::string_view text) {
   }
   return out;
 }
+
+std::string phBase64Encode(std::string_view bytes) {
+  return phBase64Encode(reinterpret_cast<const uint8_t *>(bytes.data()),
+                        bytes.size());
+}

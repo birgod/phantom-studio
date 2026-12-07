@@ -2,6 +2,8 @@
 
 #include "network/PhSocketPlatform.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <cstring>
 
 PhIpAddress::PhIpAddress() = default;
@@ -80,6 +82,34 @@ PhIpAddress PhIpAddress::loopback(Family family) {
 PhIpAddress PhIpAddress::any(Family family) {
   uint8_t zero[16] = {};
   return fromBytes(family == Family::IPv6 ? Family::IPv6 : Family::IPv4, zero);
+}
+
+bool PhIpAddress::isLoopback() const {
+  if (_family == Family::IPv4)
+    return _bytes[0] == 127;
+  if (_family != Family::IPv6)
+    return false;
+  // ::1
+  if (std::all_of(_bytes.begin(), _bytes.begin() + 15,
+                  [](uint8_t b) { return b == 0; }) &&
+      _bytes[15] == 1)
+    return true;
+  // ::ffff:127.x.x.x
+  return std::all_of(_bytes.begin(), _bytes.begin() + 10,
+                     [](uint8_t b) { return b == 0; }) &&
+         _bytes[10] == 0xFF && _bytes[11] == 0xFF && _bytes[12] == 127;
+}
+
+bool PhIpAddress::isLoopbackHost(std::string_view host) {
+  std::string name(host);
+  for (auto &c : name)
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  if (name.size() > 2 && name.front() == '[' && name.back() == ']')
+    name = name.substr(1, name.size() - 2);
+  if (name == "localhost" || name.ends_with(".localhost"))
+    return true;
+  const auto address = fromString(name);
+  return address && address->isLoopback();
 }
 
 bool PhIpAddress::operator==(const PhIpAddress &other) const {

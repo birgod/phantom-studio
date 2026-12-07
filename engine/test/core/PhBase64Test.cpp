@@ -5,9 +5,7 @@
 #include <gtest/gtest.h>
 
 namespace {
-std::string enc(const std::string &s) {
-  return phBase64Encode(reinterpret_cast<const uint8_t *>(s.data()), s.size());
-}
+std::string enc(const std::string &s) { return phBase64Encode(s); }
 } // namespace
 
 TEST(PhBase64Test, Rfc4648Vectors) {

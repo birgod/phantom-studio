@@ -2,8 +2,10 @@
 
 #include "PhEngine.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhRecentLog.hpp"
 #include "core/PhString.hpp"
 #include "network/PhImapClient.hpp"
+#include "network/PhIpAddress.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
 #include "settings/PhCredentialSettings.hpp"
@@ -12,7 +14,6 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
-#include <deque>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -26,8 +27,7 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-// What recent() keeps, and of each text.
-constexpr size_t kRecent = 20;
+// Of each text, what recent() keeps.
 constexpr size_t kRecentText = 4096;
 // Taken in one go before it looks again: a full inbox does not keep it from
 // noticing that it should stop.
@@ -82,16 +82,6 @@ struct Settings {
   double timeout = 30.0;
 };
 
-bool isLoopback(const std::string &host) {
-  return host == "localhost" || host == "::1" || host.starts_with("127.");
-}
-
-std::string noSecret(const std::string &name) {
-  return std::format("No secret '{}' on this machine: set it in the settings "
-                     "(Credentials) or give --secret {}=...",
-                     name, name);
-}
-
 // What connecting needs, or what is missing: a step still to take (`step`,
 // for the person) or a setting that cannot work (`error`).
 struct Prepared {
@@ -116,7 +106,8 @@ Prepared prepare(const Settings &s) {
   imap.user = s.user;
   imap.timeout = std::chrono::milliseconds(
       static_cast<int64_t>(std::max(s.timeout, 1.0) * 1000.0));
-  if (imap.security == PhMailSecurity::None && !isLoopback(imap.host)) {
+  if (imap.security == PhMailSecurity::None &&
+      !PhIpAddress::isLoopbackHost(imap.host)) {
     out.error = std::format(
         "Security None sends the password and the mail in the clear: only "
         "for a server on this machine. Choose Tls or StartTls for {}.",
@@ -135,7 +126,7 @@ Prepared prepare(const Settings &s) {
   }
   const auto secret = phSecret(s.credential);
   if (!secret) {
-    out.error = noSecret(s.credential);
+    out.error = phNoSecretMessage(s.credential);
     return out;
   }
   imap.password = *secret;
@@ -224,25 +215,15 @@ bool PhMailFilter::wants(const PhReceivedMail &mail) const {
                  .find(PhString::toLower(subjectContains)) != std::string::npos;
 }
 
-struct PhMailListener::Inbox {
-  PhMailFilter filter;
-  std::mutex mutex;
-  std::deque<std::shared_ptr<const PhReceivedMail>> arrived;
-};
-
 struct PhMailboxResource::Impl {
   mutable std::mutex settingsMutex;
   Settings settings;
   PhSignal<PhReceivedMail> receivedSignal;
 
+  PhMailInboxes inboxes;
+  PhRecentLog recent;
+
   mutable std::mutex mutex; // all below
-  std::vector<std::weak_ptr<PhMailListener::Inbox>> inboxes;
-  std::deque<std::string> recent;
-  int dropped = 0;
-  // A refusal no try fixes (the login, the certificate): kept until a
-  // setting changes or test() asks again, so a wrong password is not tried
-  // over and over (a server locks an account for that).
-  std::string configRefusal;
   // Where it got to, kept while the connection comes and goes: what it took
   // is not taken again, and with New what came meanwhile is not lost. For
   // the folder of `stateKey`, while its UIDVALIDITY stays.
@@ -257,12 +238,6 @@ struct PhMailboxResource::Impl {
   Settings snapshot() const {
     std::lock_guard lock(settingsMutex);
     return settings;
-  }
-
-  void remember(std::string entry) {
-    recent.push_back(std::move(entry));
-    while (recent.size() > kRecent)
-      recent.pop_front();
   }
 };
 
@@ -410,13 +385,8 @@ private:
         !phMailAddressMatches(_settings.allowedSenders,
                               mail->message.from.address)) {
       // Left as it is, for a person to see.
-      auto entry = nlohmann::json::parse(mail->json(kRecentText));
-      entry["refused"] = "Not in allowedSenders: left in the folder.";
-      {
-        std::lock_guard lock(_impl->mutex);
-        _impl->remember(entry.dump(-1, ' ', false,
-                                   nlohmann::json::error_handler_t::replace));
-      }
+      _impl->recent.addRefused(mail->json(kRecentText),
+                               "Not in allowedSenders: left in the folder.");
       PH_LOG_INFO("Mail: left a message from {} (not in allowedSenders)",
                   mail->message.from.address);
       setLastUid(uid);
@@ -485,25 +455,12 @@ private:
 
   void deliver(const std::shared_ptr<PhReceivedMail> &mail) {
     const auto limit = static_cast<size_t>(std::max(_settings.queueLimit, 1));
-    int dropped = 0;
-    {
-      std::lock_guard lock(_impl->mutex);
-      _impl->remember(mail->json(kRecentText));
-      std::erase_if(_impl->inboxes,
-                    [](const auto &weak) { return weak.expired(); });
-      for (const auto &weak : _impl->inboxes) {
-        const auto inbox = weak.lock();
-        if (!inbox || !inbox->filter.wants(*mail))
-          continue;
-        std::lock_guard inboxLock(inbox->mutex);
-        inbox->arrived.push_back(mail);
-        while (inbox->arrived.size() > limit) {
-          inbox->arrived.pop_front();
-          ++_impl->dropped;
-        }
-      }
-      dropped = _impl->dropped;
-    }
+    _impl->recent.add(mail->json(kRecentText));
+    _impl->inboxes.deliver(mail, limit,
+                           [&](const PhMailFilter &filter, const auto &item) {
+                             return filter.wants(*item);
+                           });
+    const size_t dropped = _impl->inboxes.dropped();
     if (dropped > _dropped) {
       _dropped = dropped;
       _status.warning(std::format("{}; {} dropped: nothing took them in time "
@@ -528,29 +485,19 @@ private:
   bool _check = true;
   Clock::time_point _idleSince{};
   Clock::time_point _nextPoll{};
-  int _dropped = 0;
+  size_t _dropped = 0;
 };
 
 } // namespace
 
 PhMailListener::PhMailListener(std::shared_ptr<PhMailboxResource::Impl> impl,
-                               std::shared_ptr<Inbox> inbox)
+                               std::shared_ptr<PhMailInboxes::Inbox> inbox)
     : _impl(std::move(impl)), _inbox(std::move(inbox)) {}
 
-PhMailListener::~PhMailListener() {
-  std::lock_guard lock(_impl->mutex);
-  std::erase_if(_impl->inboxes, [&](const auto &weak) {
-    const auto inbox = weak.lock();
-    return !inbox || inbox == _inbox;
-  });
-}
+PhMailListener::~PhMailListener() { _impl->inboxes.close(_inbox); }
 
 std::vector<std::shared_ptr<const PhReceivedMail>> PhMailListener::take() {
-  std::lock_guard lock(_inbox->mutex);
-  std::vector<std::shared_ptr<const PhReceivedMail>> taken(
-      _inbox->arrived.begin(), _inbox->arrived.end());
-  _inbox->arrived.clear();
-  return taken;
+  return _inbox->take();
 }
 
 PhMailboxResource::PhMailboxResource() : _impl(std::make_shared<Impl>()) {}
@@ -569,15 +516,6 @@ PhMailboxResource::openDriver(std::string &why) {
     why = prepared.error;
     return nullptr;
   }
-  {
-    std::lock_guard lock(_impl->mutex);
-    if (!_impl->configRefusal.empty()) {
-      // Said already, when it was refused: not again every retry.
-      status().error(_impl->configRefusal, {"test"});
-      return nullptr;
-    }
-  }
-
   auto client = std::make_unique<PhImapClient>();
   {
     std::lock_guard lock(_impl->mutex);
@@ -592,13 +530,7 @@ PhMailboxResource::openDriver(std::string &why) {
   if (!result.ok) {
     letGo();
     if (result.authFailed || !result.temporary) {
-      const std::string kept = refusal(s, result);
-      {
-        std::lock_guard lock(_impl->mutex);
-        _impl->configRefusal = kept;
-      }
-      status().error(kept, {"test"});
-      PH_LOG_ERROR("Mail: {}", kept);
+      refuseUntilChanged(refusal(s, result), {"test"});
       return nullptr;
     }
     why = result.error;
@@ -661,22 +593,9 @@ void PhMailboxResource::onDisable() {
   PhDeviceResource::onDisable();
 }
 
-std::string PhMailboxResource::recent() const {
-  std::lock_guard lock(_impl->mutex);
-  std::string out = "[";
-  for (const auto &entry : _impl->recent) {
-    if (out.size() > 1)
-      out += ',';
-    out += entry;
-  }
-  return out + "]";
-}
+std::string PhMailboxResource::recent() const { return _impl->recent.toJson(); }
 
 std::string PhMailboxResource::test() {
-  {
-    std::lock_guard lock(_impl->mutex);
-    _impl->configRefusal.clear();
-  }
   const Settings s = _impl->snapshot();
   nlohmann::json out = {{"ok", false}};
   const auto answer = [&](const std::string &why) {
@@ -691,10 +610,6 @@ std::string PhMailboxResource::test() {
   PhImapClient client;
   PhImapClient::Result result = client.open(prepared.imap);
   if (!result.ok) {
-    if (result.authFailed || !result.temporary) {
-      std::lock_guard lock(_impl->mutex);
-      _impl->configRefusal = refusal(s, result);
-    }
     return answer(refusal(s, result));
   }
   PhImapClient::Folder folder;
@@ -708,19 +623,14 @@ std::string PhMailboxResource::test() {
   out["unseen"] = unseen.size();
   out["idle"] = client.has("IDLE");
   client.close();
-  // A driver waiting out a refusal tries now.
+  // A driver held by a refusal tries now.
   restartDriver();
   return answer("");
 }
 
 std::unique_ptr<PhMailListener> PhMailboxResource::listen(PhMailFilter filter) {
-  auto inbox = std::make_shared<PhMailListener::Inbox>();
-  inbox->filter = std::move(filter);
-  {
-    std::lock_guard lock(_impl->mutex);
-    _impl->inboxes.push_back(inbox);
-  }
-  return std::make_unique<PhMailListener>(_impl, std::move(inbox));
+  return std::make_unique<PhMailListener>(
+      _impl, _impl->inboxes.open(std::move(filter)));
 }
 
 PhSignal<PhReceivedMail> &PhMailboxResource::received() {
@@ -740,10 +650,6 @@ PhSignal<PhReceivedMail> &PhMailboxResource::received() {
       if (_impl->settings.field == value)                                      \
         return;                                                                \
       _impl->settings.field = value;                                           \
-    }                                                                          \
-    {                                                                          \
-      std::lock_guard lock(_impl->mutex);                                      \
-      _impl->configRefusal.clear();                                            \
     }                                                                          \
     restartDriver();                                                           \
     notifyPropertyChanged(name);                                               \

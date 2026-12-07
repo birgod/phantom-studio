@@ -282,9 +282,7 @@ void PhMcpServer::applySettings() {
   const bool wanted = runtime ? settings->inRuntime : settings->inEditor;
   const auto address = PhIpAddress::fromString(settings->address);
   // Unreadable ("localhost") is served on loopback, as serveHttp does.
-  const bool loopback =
-      !address || address->toString().starts_with("127.") ||
-      *address == PhIpAddress::loopback(PhIpAddress::Family::IPv6);
+  const bool loopback = !address || address->isLoopback();
 
   setAuthToken(settings->token);
   setToolAllowlist(settings->tools);

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // An IP address (IPv4 or IPv6) stored as network-order bytes. The socket layer
@@ -28,6 +29,11 @@ public:
 
   Family family() const { return _family; }
   bool isValid() const { return _family != Family::Unknown; }
+  // 127.0.0.0/8, ::1, or an IPv4 loopback mapped into IPv6.
+  bool isLoopback() const;
+  // Whether `host` names this machine only: "localhost" or a loopback
+  // address. A name that resolves to one is not looked up.
+  static bool isLoopbackHost(std::string_view host);
   std::string toString() const;
 
   const std::array<uint8_t, 16> &bytes() const { return _bytes; }

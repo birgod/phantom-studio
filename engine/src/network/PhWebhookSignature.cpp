@@ -44,10 +44,8 @@ std::optional<std::string> hexDecode(std::string_view text) {
 }
 
 std::string encode(PhDigestEncoding encoding, std::string_view bytes) {
-  return encoding == PhDigestEncoding::Hex
-             ? phHexEncode(bytes)
-             : phBase64Encode(reinterpret_cast<const uint8_t *>(bytes.data()),
-                              bytes.size());
+  return encoding == PhDigestEncoding::Hex ? phHexEncode(bytes)
+                                           : phBase64Encode(bytes);
 }
 
 std::optional<std::string> decode(PhDigestEncoding encoding,

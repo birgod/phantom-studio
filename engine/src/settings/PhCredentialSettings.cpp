@@ -5,6 +5,8 @@
 #include "settings/PhSettingsServer.hpp"
 #include "PhEngineConfig.hpp"
 
+#include <format>
+
 std::optional<std::string> phSecret(const std::string &name) {
   if (name.empty())
     return std::nullopt;
@@ -39,4 +41,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Secrets by name. One given at launch (--secret name=..., or "
             "PH_SECRET_<NAME>) wins.");
+}
+
+std::string phNoSecretMessage(const std::string &name) {
+  return std::format("No secret '{}' on this machine: set it in the settings "
+                     "(Credentials) or give --secret {}=...",
+                     name, name);
 }

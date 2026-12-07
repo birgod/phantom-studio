@@ -35,6 +35,9 @@ struct PhSensorSourceResource::Impl {
   std::atomic<uint64_t> revision{0};
   std::atomic<uint64_t> liveRevision{0};
   std::atomic<bool> noDriver{false};
+  // refuseUntilChanged's reason, until restartDriver.
+  mutable std::mutex refusalMutex;
+  std::string refusal;
 };
 
 namespace {
@@ -322,8 +325,34 @@ PhSensorSourceResource::openDriver(std::string &) {
 }
 
 void PhSensorSourceResource::restartDriver() {
+  {
+    std::lock_guard lock(_impl->refusalMutex);
+    _impl->refusal.clear();
+  }
   ++_impl->revision;
   wakeWorker();
+}
+
+void PhSensorSourceResource::refuseUntilChanged(
+    const std::string &why, std::vector<std::string> actions) {
+  bool said;
+  {
+    std::lock_guard lock(_impl->refusalMutex);
+    said = _impl->refusal == why;
+    _impl->refusal = why;
+  }
+  status().error(why, std::move(actions));
+  if (!said)
+    PH_LOG_ERROR("{}: {}",
+                 getName().empty()
+                     ? (getTypeInfo() ? getTypeInfo()->getName() : "")
+                     : getName(),
+                 why);
+}
+
+std::string PhSensorSourceResource::refusedUntilChanged() const {
+  std::lock_guard lock(_impl->refusalMutex);
+  return _impl->refusal;
 }
 
 void PhSensorSourceResource::applyLiveSettingsSoon() {
@@ -407,7 +436,9 @@ void PhSensorSourceResource::runDriver(std::stop_token stop) {
       if (!driver && _impl->noDriver)
         return; // nothing of its own to run
       if (!driver) {
-        if (!why.empty())
+        if (!refusedUntilChanged().empty())
+          nextAttempt = Clock::time_point::max(); // until restartDriver
+        else if (!why.empty())
           fail(why);
         else // it said for itself what it is waiting for
           nextAttempt = Clock::now() + retryInterval();
@@ -447,6 +478,10 @@ void PhSensorSourceResource::runDriver(std::stop_token stop) {
       // A reason the driver reported as it failed stands.
       const std::string what = driver->describe();
       close();
+      if (!refusedUntilChanged().empty()) {
+        nextAttempt = Clock::time_point::max(); // until restartDriver
+        continue;
+      }
       if (why.empty())
         why = status().severity() == PhSeverity::Error
                   ? status().message()

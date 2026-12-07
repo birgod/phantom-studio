@@ -16,11 +16,6 @@ constexpr size_t kLongestLine = 1024 * 1024;
 // takes longer than one answer.
 constexpr uint64_t kSlowestBytesPerSecond = 64 * 1024;
 
-std::string base64(std::string_view text) {
-  return phBase64Encode(reinterpret_cast<const uint8_t *>(text.data()),
-                        text.size());
-}
-
 std::string upper(std::string_view text) {
   std::string out(text);
   for (auto &c : out)
@@ -422,8 +417,9 @@ PhImapClient::Result PhImapClient::authenticate() {
     return result;
   };
   if (has("AUTH=PLAIN")) {
-    const std::string token = base64(std::string(1, '\0') + _settings.user +
-                                     std::string(1, '\0') + _settings.password);
+    const std::string token =
+        phBase64Encode(std::string(1, '\0') + _settings.user +
+                       std::string(1, '\0') + _settings.password);
     if (has("SASL-IR")) {
       if (!command("AUTHENTICATE PLAIN " + token, done))
         return lost("did not answer the login");

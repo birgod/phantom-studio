@@ -2,13 +2,13 @@
 
 #include "core/PhLog.hpp"
 #include "network/PhHttpClient.hpp"
+#include "network/PhRetry.hpp"
 #include "network/PhTls.hpp"
 #include "reflection/PhReflection.hpp"
 #include "settings/PhCredentialSettings.hpp"
 
 #include <algorithm>
 #include <chrono>
-#include <cmath>
 #include <condition_variable>
 #include <cstdlib>
 #include <deque>
@@ -24,9 +24,9 @@ namespace {
 using Clock = std::chrono::steady_clock;
 
 // A wait the other end asks for (Retry-After) is kept to this.
-constexpr double kLongestWait = 300.0;
+constexpr std::chrono::minutes kLongestWait{5};
 // Our own waits double up to this.
-constexpr double kLongestDelay = 60.0;
+constexpr std::chrono::minutes kLongestDelay{1};
 
 struct Settings {
   std::string url;
@@ -250,9 +250,7 @@ private:
             : std::format("answers {}", response.status);
     if (retryable(response.status) &&
         message.attempts <= std::max(_settings.retries, 0)) {
-      const double wait = waitBefore(message.attempts, response);
-      _nextAttempt = Clock::now() + std::chrono::duration_cast<Clock::duration>(
-                                        std::chrono::duration<double>(wait));
+      _nextAttempt = Clock::now() + waitBefore(message.attempts, response);
       std::lock_guard lock(_impl.queueMutex);
       message.sending = false;
       _status.warning(
@@ -283,18 +281,14 @@ private:
     finish(std::move(outcome));
   }
 
-  // Seconds before the next try: what the other end asks for, else 1, 2, 4...
-  // times retryDelay.
-  double waitBefore(int attempts, const PhHttpClient::Response &response) {
-    const std::string asked = response.header("Retry-After");
-    if (!asked.empty()) {
-      char *end = nullptr;
-      const double seconds = std::strtod(asked.c_str(), &end);
-      if (end != asked.c_str() && seconds >= 0.0)
-        return std::min(seconds, kLongestWait);
-    }
-    return std::min(_settings.retryDelay * std::pow(2.0, attempts - 1),
-                    std::max(kLongestDelay, _settings.retryDelay));
+  // What the other end asks for, else 1, 2, 4... times retryDelay.
+  std::chrono::milliseconds
+  waitBefore(int attempts, const PhHttpClient::Response &response) const {
+    if (const auto asked = phRetryAfter(response.header("Retry-After")))
+      return std::min<std::chrono::milliseconds>(*asked, kLongestWait);
+    return phBackoff(std::chrono::milliseconds(
+                         static_cast<int64_t>(_settings.retryDelay * 1000.0)),
+                     attempts, kLongestDelay);
   }
 
   void finish(PhWebhookOutcome outcome) {
@@ -344,9 +338,7 @@ PhWebhookSenderResource::openDriver(std::string &why) {
   if (!s.urlSecret.empty()) {
     const auto secret = phSecret(s.urlSecret);
     if (!secret) {
-      why = std::format("No secret '{}' on this machine: set it in the "
-                        "settings (Credentials) or give --secret {}=...",
-                        s.urlSecret, s.urlSecret);
+      why = phNoSecretMessage(s.urlSecret);
       _impl->answerWaiting(why, true);
       return nullptr;
     }
@@ -370,9 +362,7 @@ PhWebhookSenderResource::openDriver(std::string &why) {
                      "Or choose the scheme None.");
     const auto secret = phSecret(s.credential);
     if (!secret) {
-      why = std::format("No secret '{}' on this machine: set it in the "
-                        "settings (Credentials) or give --secret {}=...",
-                        s.credential, s.credential);
+      why = phNoSecretMessage(s.credential);
       _impl->answerWaiting(why, true);
       return nullptr;
     }
@@ -436,7 +426,9 @@ std::string PhWebhookSenderResource::send(const std::string &body) {
   // Every try, and the waits between them at their longest.
   double longest = 5.0;
   for (int i = 0; i <= std::max(s.retries, 0); ++i)
-    longest += s.timeout + (i > 0 ? kLongestWait : 0.0);
+    longest +=
+        s.timeout +
+        (i > 0 ? std::chrono::duration<double>(kLongestWait).count() : 0.0);
   enable();
   auto future = submit(body);
   PhWebhookOutcome outcome;
