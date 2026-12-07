@@ -78,6 +78,26 @@ TEST(PhProcess, TerminatingAGroupEndsItsGrandchildren) {
   proc.wait();
 }
 
+// A line is the text without its terminator, whichever one the program wrote:
+// every Windows tool ends lines with "\r\n", and the '\r' used to come back as
+// the line's last character. Both readers, since they split separately.
+TEST(PhProcess, ALineEndsBeforeACarriageReturn) {
+  PhProcess proc;
+#if defined(_WIN32)
+  // cmd's echo writes "\r\n"; the second has no space before &&, or it would
+  // be part of the text.
+  ASSERT_TRUE(proc.start("cmd", {"/d", "/c", "echo one&& echo two"}));
+#else
+  ASSERT_TRUE(proc.start("sh", {"-c", "printf 'one\\r\\ntwo\\r\\n'"}));
+#endif
+  std::string line;
+  ASSERT_TRUE(proc.readLine(line));
+  EXPECT_EQ(line, "one");
+  ASSERT_TRUE(proc.readLineFor(line, std::chrono::seconds(10)));
+  EXPECT_EQ(line, "two");
+  proc.wait();
+}
+
 // Only a running process can be asked to stop.
 TEST(PhProcess, NothingRunningIsNotInterrupted) {
   PhProcess proc;

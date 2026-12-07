@@ -922,15 +922,18 @@ TEST_F(RosRuntimeTest, PublisherSendsObjectsAsDetectionsAndMarkers) {
 
   std::mutex mutex;
   std::optional<PhRosValue> detections, markers;
-  std::string error;
+  // vision_msgs is not part of every install -- the Windows binary release has
+  // none -- and the publisher sends the markers without it, so they are still
+  // checked; only the detections wait for an install that has the type.
+  std::string withoutDetections;
   auto onDetections = backend->subscribeMessage(
       "/ph_ros_objects_test/objects", "vision_msgs/msg/Detection3DArray",
       [&](PhRosValue message) {
         std::lock_guard lock(mutex);
         detections = std::move(message);
       },
-      error);
-  ASSERT_TRUE(onDetections) << error;
+      withoutDetections);
+  std::string error;
   auto onMarkers = backend->subscribeMessage(
       "/ph_ros_objects_test/objects_markers",
       "visualization_msgs/msg/MarkerArray",
@@ -957,7 +960,7 @@ TEST_F(RosRuntimeTest, PublisherSendsObjectsAsDetectionsAndMarkers) {
     changes->objects->publish(frame);
     {
       std::lock_guard lock(mutex);
-      if (detections && markers)
+      if ((detections || !onDetections) && markers)
         break;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -966,6 +969,22 @@ TEST_F(RosRuntimeTest, PublisherSendsObjectsAsDetectionsAndMarkers) {
   publisher.setPublishing(false);
 
   std::lock_guard lock(mutex);
+  ASSERT_TRUE(markers) << status;
+  const PhRosValue *drawn = markers->field("markers");
+  ASSERT_TRUE(drawn);
+  ASSERT_EQ(drawn->items.size(), 3u);
+  EXPECT_EQ(drawn->items[0].field("action")->asDouble(), 3.0);
+  EXPECT_EQ(drawn->items[1].field("type")->asDouble(), 1.0);
+  EXPECT_NEAR(drawn->items[1].field("scale")->field("z")->asDouble(), 0.5,
+              1e-6);
+  EXPECT_EQ(drawn->items[2].field("text")->text, "added 3");
+
+  if (!onDetections) {
+    // Only a missing package is a reason; anything else is a failure.
+    ASSERT_NE(withoutDetections.find("no installed package"), std::string::npos)
+        << withoutDetections;
+    GTEST_SKIP() << "markers checked; detections not: " << withoutDetections;
+  }
   ASSERT_TRUE(detections) << status;
   const PhRosValue *list = detections->field("detections");
   ASSERT_TRUE(list);
@@ -984,16 +1003,6 @@ TEST_F(RosRuntimeTest, PublisherSendsObjectsAsDetectionsAndMarkers) {
   EXPECT_NEAR(centre->field("y")->asDouble(), -1.0, 1e-6);
   EXPECT_NEAR(centre->field("z")->asDouble(), 0.25, 1e-6);
   EXPECT_NEAR(bbox->field("size")->field("x")->asDouble(), 0.6, 1e-6);
-
-  ASSERT_TRUE(markers) << status;
-  const PhRosValue *drawn = markers->field("markers");
-  ASSERT_TRUE(drawn);
-  ASSERT_EQ(drawn->items.size(), 3u);
-  EXPECT_EQ(drawn->items[0].field("action")->asDouble(), 3.0);
-  EXPECT_EQ(drawn->items[1].field("type")->asDouble(), 1.0);
-  EXPECT_NEAR(drawn->items[1].field("scale")->field("z")->asDouble(), 0.5,
-              1e-6);
-  EXPECT_EQ(drawn->items[2].field("text")->text, "added 3");
 }
 
 // A robot's odometry topic becomes the device's Odometry sensor, in a scene's

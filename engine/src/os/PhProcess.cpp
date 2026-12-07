@@ -1,5 +1,23 @@
 #include "os/PhProcess.hpp"
 
+#include <string>
+
+namespace {
+// The first whole line of what has been read so far, taken out of it without
+// its terminator -- "\n", or the "\r\n" Windows tools end lines with. Left in,
+// the '\r' was part of every line a caller saw, and anything that looked at a
+// line's last character (a "[project]" suffix, an appended log) got it wrong.
+bool takeLine(std::string &buffer, std::string &out) {
+  const size_t nl = buffer.find('\n');
+  if (nl == std::string::npos)
+    return false;
+  const size_t end = nl > 0 && buffer[nl - 1] == '\r' ? nl - 1 : nl;
+  out = buffer.substr(0, end);
+  buffer.erase(0, nl + 1);
+  return true;
+}
+} // namespace
+
 #if defined(_WIN32)
 #include <algorithm>
 #include <chrono>
@@ -246,12 +264,8 @@ bool PhProcess::readLine(std::string &out) {
   if (!_impl->outRead)
     return false;
   for (;;) {
-    const size_t nl = _impl->buf.find('\n');
-    if (nl != std::string::npos) {
-      out = _impl->buf.substr(0, nl);
-      _impl->buf.erase(0, nl + 1);
+    if (takeLine(_impl->buf, out))
       return true;
-    }
     char chunk[4096];
     DWORD n = 0;
     if (!ReadFile(_impl->outRead, chunk, sizeof(chunk), &n, nullptr) ||
@@ -287,14 +301,7 @@ bool PhProcess::readLineFor(std::string &out,
   if (!_impl->outRead)
     return false;
 
-  auto popLine = [&]() -> bool {
-    const size_t nl = _impl->buf.find('\n');
-    if (nl == std::string::npos)
-      return false;
-    out = _impl->buf.substr(0, nl);
-    _impl->buf.erase(0, nl + 1);
-    return true;
-  };
+  auto popLine = [&]() -> bool { return takeLine(_impl->buf, out); };
   if (popLine())
     return true;
 
@@ -610,12 +617,8 @@ bool PhProcess::readLine(std::string &out) {
   if (_impl->outFd < 0)
     return false;
   for (;;) {
-    const size_t nl = _impl->buf.find('\n');
-    if (nl != std::string::npos) {
-      out = _impl->buf.substr(0, nl);
-      _impl->buf.erase(0, nl + 1);
+    if (takeLine(_impl->buf, out))
       return true;
-    }
     char chunk[4096];
     const ssize_t n = ::read(_impl->outFd, chunk, sizeof(chunk));
     if (n > 0) {
@@ -653,14 +656,7 @@ bool PhProcess::readLineFor(std::string &out,
   if (_impl->outFd < 0)
     return false;
 
-  auto popLine = [&]() -> bool {
-    const size_t nl = _impl->buf.find('\n');
-    if (nl == std::string::npos)
-      return false;
-    out = _impl->buf.substr(0, nl);
-    _impl->buf.erase(0, nl + 1);
-    return true;
-  };
+  auto popLine = [&]() -> bool { return takeLine(_impl->buf, out); };
   if (popLine())
     return true;
 

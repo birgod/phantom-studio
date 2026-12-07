@@ -1,5 +1,11 @@
+# The plugin's sources too: a plugin module on Windows exports nothing but its
+# entry point. Linking the module below still builds it first.
+file(GLOB PH_BULLET_PLUGIN_SOURCES CONFIGURE_DEPENDS
+     ${CMAKE_CURRENT_SOURCE_DIR}/../src/*.cpp)
+
 add_executable(PhantomBulletTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomBulletTest.cpp
+    ${PH_BULLET_PLUGIN_SOURCES}
 )
 
 target_include_directories(PhantomBulletTest PRIVATE

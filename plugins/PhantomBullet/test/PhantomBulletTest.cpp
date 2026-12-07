@@ -3,15 +3,23 @@
 #include <core/PhProvided.hpp>
 #include <physics/PhPhysicsProvider.hpp>
 #include <physics/PhPhysicsWorld.hpp>
-#include "PhBulletPlugin.hpp"
 #include "PhBulletProvider.hpp"
+#include <plugin/PhPlugin.hpp>
 #include "PhTestProviders.hpp"
 
 #include <array>
 #include <cmath>
+#include <memory>
 #include <numbers>
 
 #include <gtest/gtest.h>
+
+// The plugin as the plugin server makes it, through the module's entry points.
+// Its header defines them (PH_REGISTER_PLUGIN), and the plugin's sources are
+// compiled into this test, so including the header here would define them
+// twice.
+PH_PLUGIN_EXPORT PhPlugin *createPlugin();
+PH_PLUGIN_EXPORT void destroyPlugin(PhPlugin *plugin);
 
 namespace {
 PhPhysicsSceneSnapshot makeFallingBoxSnapshot() {
@@ -340,16 +348,18 @@ TEST(PhantomBulletWorldTest,
 // plugin server takes it away before the plugin's finalize().
 TEST(PhantomBulletPluginTest, AddsItsBackendWhichGoesWithIt) {
   auto &providers = PhTestProviders::server();
-  PhBulletPlugin plugin;
+  const std::unique_ptr<PhPlugin, void (*)(PhPlugin *)> plugin(createPlugin(),
+                                                               destroyPlugin);
+  ASSERT_NE(plugin, nullptr);
   {
     PhProvided::Scope scope("Bullet");
-    EXPECT_TRUE(plugin.initialize());
+    EXPECT_TRUE(plugin->initialize());
   }
   EXPECT_NE(providers.find<PhPhysicsProvider>("bullet"), nullptr);
   EXPECT_EQ(providers.getOwner("physics", "bullet"), "Bullet");
 
   providers.removeAllOf("Bullet");
-  plugin.finalize();
+  plugin->finalize();
   EXPECT_EQ(providers.find<PhPhysicsProvider>("bullet"), nullptr);
 
   PhEngine::getInstance().finalize();

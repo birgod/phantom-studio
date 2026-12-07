@@ -34,21 +34,29 @@ target_link_libraries(PhantomMujocoTest PRIVATE
 # contain.
 add_dependencies(PhantomMujocoTest PhantomMujoco)
 
-if(TARGET PhantomBullet)
-    target_include_directories(PhantomMujocoTest PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/../../PhantomBullet/src
-    )
-    target_link_libraries(PhantomMujocoTest PRIVATE PhantomBullet)
-    target_compile_definitions(PhantomMujocoTest PRIVATE PH_TEST_BULLET=1)
-endif()
-
-if(TARGET PhantomJolt)
-    target_include_directories(PhantomMujocoTest PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/../../PhantomJolt/src
-    )
-    target_link_libraries(PhantomMujocoTest PRIVATE PhantomJolt)
-    target_compile_definitions(PhantomMujocoTest PRIVATE PH_TEST_JOLT=1)
-endif()
+# The other backends, compared against: their sources and what their modules
+# link, as for this plugin's own -- a plugin module on Windows exports nothing
+# to link against. Linking the module still brings its usage requirements
+# (Jolt's alignment define and SSE4.2 flag). The packages are GLOBAL in their
+# plugins so their targets resolve here.
+foreach(PH_BACKEND Bullet Jolt)
+    if(NOT TARGET Phantom${PH_BACKEND})
+        continue()
+    endif()
+    set(PH_BACKEND_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../Phantom${PH_BACKEND})
+    file(GLOB PH_BACKEND_SOURCES CONFIGURE_DEPENDS ${PH_BACKEND_DIR}/src/*.cpp)
+    # Not the plugin class: its header defines the module's entry points
+    # (PH_REGISTER_PLUGIN), which this plugin's own sources define already.
+    list(FILTER PH_BACKEND_SOURCES EXCLUDE REGEX "Plugin\\.cpp$")
+    target_sources(PhantomMujocoTest PRIVATE ${PH_BACKEND_SOURCES})
+    target_include_directories(PhantomMujocoTest PRIVATE ${PH_BACKEND_DIR}/src)
+    target_link_libraries(PhantomMujocoTest PRIVATE
+        Phantom${PH_BACKEND}
+        $<TARGET_PROPERTY:Phantom${PH_BACKEND},LINK_LIBRARIES>)
+    string(TOUPPER ${PH_BACKEND} PH_BACKEND_UPPER)
+    target_compile_definitions(PhantomMujocoTest PRIVATE
+        PH_TEST_${PH_BACKEND_UPPER}=1)
+endforeach()
 
 set_target_properties(PhantomMujocoTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"

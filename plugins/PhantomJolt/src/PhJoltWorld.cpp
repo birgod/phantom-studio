@@ -50,6 +50,11 @@
 #include <Jolt/Physics/SoftBody/SoftBodySharedSettings.h>
 #include <Jolt/RegisterTypes.h>
 // clang-format on
+#if defined(JPH_USE_SSE)
+#include <xmmintrin.h>
+#elif defined(_MSC_VER)
+#include <float.h>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -556,11 +561,26 @@ struct PhJoltWorld::Impl {
 
   explicit Impl(const PhPhysicsWorldDesc &worldDesc)
       : runtime(), desc(worldDesc), tempAllocator(cTempAllocatorSize),
-        jobSystem(
-            JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers,
-            std::max(1, static_cast<int>(std::thread::hardware_concurrency()) -
-                            1)),
         contactSink(*this) {
+    // Jolt built with MSVC unmasks divide-by-zero and invalid-operation traps
+    // on its worker threads (FLOATING_POINT_EXCEPTIONS_ENABLED, on by default
+    // there and only there): a development aid that makes a NaN from a
+    // degenerate model end the process -- on Windows, while the same model
+    // runs on everywhere else. Masked again before a worker takes its first
+    // job, so
+    // they compute as every other thread does. Set before Init(), which is
+    // what starts the workers.
+    jobSystem.SetThreadInitFunction([](int) {
+#if defined(JPH_USE_SSE)
+      _mm_setcsr(_mm_getcsr() | _MM_MASK_MASK);
+#elif defined(_MSC_VER)
+      unsigned int ignored = 0;
+      _controlfp_s(&ignored, _MCW_EM, _MCW_EM);
+#endif
+    });
+    jobSystem.Init(
+        JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers,
+        std::max(1, static_cast<int>(std::thread::hardware_concurrency()) - 1));
     physics.Init(cMaxBodies, cNumBodyMutexes, cMaxBodyPairs,
                  cMaxContactConstraints, broadPhaseLayer,
                  objectVsBroadPhaseFilter, objectPairFilter);

@@ -296,10 +296,6 @@ PhCSharpProject::BuildResult PhCSharpProject::build() {
   std::vector<std::string> everything;
   std::string line;
   while (process.readLine(line)) {
-    // The tool ends its lines with CRLF on Windows, and the '\r' left behind
-    // would hide the "]" the project suffix is recognised by.
-    if (!line.empty() && line.back() == '\r')
-      line.pop_back();
     if (line.empty())
       continue;
     everything.push_back(line);
