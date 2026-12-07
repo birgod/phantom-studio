@@ -76,6 +76,36 @@ TEST(PhArchiveTest, MalformedJsonIsNullAndNotOk) {
   EXPECT_FALSE(ok);
 }
 
+// What is wrong with a document that does not parse is said, for a person
+// (a plugin's manifest, a theme): in every format, and nothing when it parses.
+TEST(PhArchiveTest, ParseSaysWhatIsWrong) {
+  bool ok = true;
+  std::string error;
+  EXPECT_TRUE(
+      PhArchive::parse("a = 1\nb = = 2\n", PhArchive::Format::TOML, &ok, &error)
+          .isNull());
+  EXPECT_FALSE(ok);
+  EXPECT_NE(error.find("line 2"), std::string::npos) << error;
+
+  for (const auto &[text, format] :
+       {std::pair{"[1,", PhArchive::Format::JSON},
+        std::pair{"<a><b></a>", PhArchive::Format::XML},
+        std::pair{"a: [1,", PhArchive::Format::YAML}}) {
+    error.clear();
+    PhArchive::parse(text, format, &ok, &error);
+    EXPECT_FALSE(ok) << text;
+    EXPECT_FALSE(error.empty()) << text;
+  }
+
+  const PhArchive read =
+      PhArchive::parse("[panel]\nqml = \"Panel.qml\"\nkinds = [\"a\", \"b\"]\n",
+                       PhArchive::Format::TOML, &ok, &error);
+  EXPECT_TRUE(ok);
+  EXPECT_TRUE(error.empty()) << error;
+  EXPECT_EQ(read["panel"]["qml"], "Panel.qml");
+  EXPECT_EQ(read["panel"]["kinds"].size(), 2u);
+}
+
 // Text that is not UTF-8 -- a model's output cut mid-character, say -- is
 // written with U+FFFD rather than refused.
 TEST(PhArchiveTest, BadUtf8IsReplacedNotThrown) {

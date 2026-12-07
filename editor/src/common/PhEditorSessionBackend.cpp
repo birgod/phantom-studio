@@ -4,12 +4,12 @@
 #include <os/PhAtomicFile.hpp>
 #include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
+#include <serialization/PhArchive.hpp>
 
 #include <algorithm>
 #include <cctype>
-#include <sstream>
-
-#include <toml++/toml.hpp>
+#include <string>
+#include <vector>
 
 std::string PhEditorSessionBackend::savedScenePath(const std::string &path) {
   return PhFilePath::shorten(path);
@@ -55,143 +55,134 @@ bool PhEditorSessionBackend::load(PhEditorSession &cfg,
     return false;
   }
 
-  try {
-    auto tbl = toml::parse(text);
-
-    if (auto *scenes = tbl["scenes"].as_table()) {
-      if (auto *arr = (*scenes)["open"].as_array()) {
-        cfg.scenes.open.clear();
-        for (auto &el : *arr)
-          if (auto v = el.value<std::string>())
-            cfg.scenes.open.push_back(scenePathFromSaved(*v));
-      }
-      if (auto v = (*scenes)["active"].value<std::string>())
-        cfg.scenes.active = scenePathFromSaved(*v);
-      if (auto *arr = (*scenes)["expanded"].as_array()) {
-        cfg.scenes.expanded.clear();
-        for (auto &el : *arr)
-          if (auto v = el.value<std::string>())
-            cfg.scenes.expanded.push_back(*v);
-      }
-      if (auto *arr = (*scenes)["views"].as_array()) {
-        cfg.scenes.views.clear();
-        for (auto &el : *arr)
-          if (auto *t = el.as_table()) {
-            PhSceneViewState view;
-            if (auto v = (*t)["scene"].value<std::string>())
-              view.scene = scenePathFromSaved(*v);
-            if (auto v = (*t)["kind"].value<std::string>())
-              view.kind = *v;
-            if (auto *pos = (*t)["position"].as_array())
-              for (size_t i = 0; i < 3 && i < pos->size(); ++i)
-                if (auto v = (*pos)[i].value<double>())
-                  view.position[i] = static_cast<float>(*v);
-            if (auto *tgt = (*t)["target"].as_array())
-              for (size_t i = 0; i < 3 && i < tgt->size(); ++i)
-                if (auto v = (*tgt)[i].value<double>())
-                  view.target[i] = static_cast<float>(*v);
-            if (auto *off = (*t)["offset"].as_array())
-              for (size_t i = 0; i < 2 && i < off->size(); ++i)
-                if (auto v = (*off)[i].value<double>())
-                  view.offset[i] = static_cast<float>(*v);
-            if (auto v = (*t)["zoom"].value<double>())
-              view.zoom = static_cast<float>(*v);
-            if (auto v = (*t)["orthographic"].value<bool>())
-              view.orthographic = *v;
-            if (!view.scene.empty())
-              cfg.scenes.views.push_back(std::move(view));
-          }
-      }
-    }
-
-    if (auto *assets = tbl["assets"].as_table()) {
-      cfg.assets.treeStateSaved = true;
-      if (auto *arr = (*assets)["expanded"].as_array()) {
-        cfg.assets.expanded.clear();
-        for (auto &el : *arr)
-          if (auto v = el.value<std::string>())
-            cfg.assets.expanded.push_back(*v);
-      }
-    }
-
-    if (auto *layout = tbl["layout"].as_table()) {
-      if (auto v = (*layout)["current"].value<std::string>())
-        cfg.layout.current = *v;
-      if (auto *arr = (*layout)["templates"].as_array()) {
-        cfg.layout.templates.clear();
-        for (auto &el : *arr)
-          if (auto *t = el.as_table()) {
-            PhLayoutTemplateConfig tpl;
-            if (auto v = (*t)["name"].value<std::string>())
-              tpl.name = *v;
-            if (auto v = (*t)["state"].value<std::string>())
-              tpl.state = *v;
-            if (!tpl.name.empty())
-              cfg.layout.templates.push_back(std::move(tpl));
-          }
-      }
-    }
-
-    return true;
-  } catch (const toml::parse_error &error) {
-    putAside(std::string(error.description()));
+  bool ok = false;
+  std::string error;
+  const PhArchive tbl =
+      PhArchive::parse(text, PhArchive::Format::TOML, &ok, &error);
+  if (!ok) {
+    putAside(error);
     return false;
-  } catch (...) {
+  }
+  if (!tbl.isObject()) {
     putAside("it is not a session");
     return false;
   }
+
+  // The strings of an array, anything else in it skipped.
+  const auto strings = [](const PhArchive &array) {
+    std::vector<std::string> out;
+    for (const PhArchive &each : array.elements())
+      if (each.isString())
+        out.push_back(each.asString());
+    return out;
+  };
+  // The numbers of an array into 	o, as many as fit; what is not a number
+  // is left as it was.
+  const auto numbers = [](const PhArchive &array, auto &to) {
+    const auto &elements = array.elements();
+    for (size_t i = 0; i < to.size() && i < elements.size(); ++i)
+      if (elements[i].isNumber())
+        to[i] = static_cast<float>(elements[i].asDouble());
+  };
+
+  if (const PhArchive &scenes = tbl["scenes"]; scenes.isObject()) {
+    if (scenes["open"].isArray()) {
+      cfg.scenes.open.clear();
+      for (const std::string &saved : strings(scenes["open"]))
+        cfg.scenes.open.push_back(scenePathFromSaved(saved));
+    }
+    if (scenes["active"].isString())
+      cfg.scenes.active = scenePathFromSaved(scenes["active"].asString());
+    if (scenes["expanded"].isArray())
+      cfg.scenes.expanded = strings(scenes["expanded"]);
+    if (scenes["views"].isArray()) {
+      cfg.scenes.views.clear();
+      for (const PhArchive &t : scenes["views"].elements()) {
+        if (!t.isObject())
+          continue;
+        PhSceneViewState view;
+        if (t["scene"].isString())
+          view.scene = scenePathFromSaved(t["scene"].asString());
+        if (t["kind"].isString())
+          view.kind = t["kind"].asString();
+        numbers(t["position"], view.position);
+        numbers(t["target"], view.target);
+        numbers(t["offset"], view.offset);
+        if (t["zoom"].isNumber())
+          view.zoom = static_cast<float>(t["zoom"].asDouble());
+        if (t["orthographic"].isBool())
+          view.orthographic = t["orthographic"].asBool();
+        if (!view.scene.empty())
+          cfg.scenes.views.push_back(std::move(view));
+      }
+    }
+  }
+
+  if (const PhArchive &assets = tbl["assets"]; assets.isObject()) {
+    cfg.assets.treeStateSaved = true;
+    if (assets["expanded"].isArray())
+      cfg.assets.expanded = strings(assets["expanded"]);
+  }
+
+  if (const PhArchive &layout = tbl["layout"]; layout.isObject()) {
+    if (layout["current"].isString())
+      cfg.layout.current = layout["current"].asString();
+    if (layout["templates"].isArray()) {
+      cfg.layout.templates.clear();
+      for (const PhArchive &t : layout["templates"].elements()) {
+        if (!t.isObject())
+          continue;
+        PhLayoutTemplateConfig tpl;
+        tpl.name = t.value("name", "");
+        tpl.state = t.value("state", "");
+        if (!tpl.name.empty())
+          cfg.layout.templates.push_back(std::move(tpl));
+      }
+    }
+  }
+
+  return true;
 }
 
 bool PhEditorSessionBackend::save(const PhEditorSession &cfg,
                                   const std::string &path) {
-  toml::table tbl;
-
-  toml::array openScenes;
+  PhArchive sceneViews = PhArchive::array();
+  for (const auto &view : cfg.scenes.views) {
+    PhArchive t = PhArchive::object(
+        {{"scene", savedScenePath(view.scene)}, {"kind", view.kind}});
+    if (view.kind == "3d") {
+      t["position"] = PhArchive::arrayOf(view.position);
+      t["target"] = PhArchive::arrayOf(view.target);
+      t["orthographic"] = view.orthographic;
+    } else {
+      t["offset"] = PhArchive::arrayOf(view.offset);
+      t["zoom"] = view.zoom;
+    }
+    sceneViews.push(std::move(t));
+  }
+  std::vector<std::string> openScenes;
   for (const auto &s : cfg.scenes.open)
     openScenes.push_back(savedScenePath(s));
-  toml::array expandedKeys;
-  for (const auto &s : cfg.scenes.expanded)
-    expandedKeys.push_back(s);
-  toml::array sceneViews;
-  for (const auto &view : cfg.scenes.views) {
-    toml::table t{{"scene", savedScenePath(view.scene)}, {"kind", view.kind}};
-    if (view.kind == "3d") {
-      t.insert_or_assign(
-          "position",
-          toml::array{view.position[0], view.position[1], view.position[2]});
-      t.insert_or_assign("target", toml::array{view.target[0], view.target[1],
-                                               view.target[2]});
-      t.insert_or_assign("orthographic", view.orthographic);
-    } else {
-      t.insert_or_assign("offset", toml::array{view.offset[0], view.offset[1]});
-      t.insert_or_assign("zoom", view.zoom);
-    }
-    sceneViews.push_back(std::move(t));
-  }
-  tbl.insert_or_assign(
-      "scenes", toml::table{{"open", std::move(openScenes)},
-                            {"active", savedScenePath(cfg.scenes.active)},
-                            {"expanded", std::move(expandedKeys)},
-                            {"views", std::move(sceneViews)}});
 
-  toml::array expandedAssets;
-  for (const auto &path : cfg.assets.expanded)
-    expandedAssets.push_back(path);
-  tbl.insert_or_assign("assets",
-                       toml::table{{"expanded", std::move(expandedAssets)}});
-
-  toml::array layoutTemplates;
+  PhArchive layoutTemplates = PhArchive::array();
   for (const auto &t : cfg.layout.templates)
-    layoutTemplates.push_back(
-        toml::table{{"name", t.name}, {"state", t.state}});
-  tbl.insert_or_assign("layout",
-                       toml::table{{"current", cfg.layout.current},
-                                   {"templates", std::move(layoutTemplates)}});
+    layoutTemplates.push(
+        PhArchive::object({{"name", t.name}, {"state", t.state}}));
 
-  std::ostringstream ss;
-  ss << tbl;
+  const PhArchive tbl = PhArchive::object(
+      {{"scenes", PhArchive::object(
+                      {{"open", PhArchive::arrayOf(openScenes)},
+                       {"active", savedScenePath(cfg.scenes.active)},
+                       {"expanded", PhArchive::arrayOf(cfg.scenes.expanded)},
+                       {"views", std::move(sceneViews)}})},
+       {"assets", PhArchive::object(
+                      {{"expanded", PhArchive::arrayOf(cfg.assets.expanded)}})},
+       {"layout",
+        PhArchive::object({{"current", cfg.layout.current},
+                           {"templates", std::move(layoutTemplates)}})}});
 
   // Whole or not at all: it is written on every launch and every tab switch,
   // so a power cut is bound to land on a write sooner or later.
-  return phWriteFileAtomically(path, ss.str(), /*text=*/true);
+  return phWriteFileAtomically(path, tbl.dump(PhArchive::Format::TOML),
+                               /*text=*/true);
 }

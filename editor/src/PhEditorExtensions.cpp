@@ -5,12 +5,11 @@
 #include <PhEngine.hpp>
 #include <core/PhLog.hpp>
 #include <plugin/PhPluginServer.hpp>
+#include <serialization/PhArchive.hpp>
 
 #include <QLibrary>
 #include <QUrl>
 #include <filesystem>
-
-#include <toml++/toml.hpp>
 
 namespace {
 
@@ -72,14 +71,15 @@ void PhEditorExtensions::loadPlugin(PhEditor &editor, const std::string &plugin,
                                     const std::string &name,
                                     const std::string &bundleDir,
                                     const std::string &text) {
-  toml::table table;
-  try {
-    table = toml::parse(text);
-  } catch (const toml::parse_error &e) {
-    note(plugin, "extensions", "editor", "", e.what());
+  bool ok = false;
+  std::string error;
+  const PhArchive table =
+      PhArchive::parse(text, PhArchive::Format::TOML, &ok, &error);
+  if (!ok) {
+    note(plugin, "extensions", "editor", "", error);
     return;
   }
-  const std::string api = table["api"].value_or(std::string());
+  const std::string api = table.value("api", "");
   if (api != std::to_string(PH_EDITOR_API_EPOCH)) {
     note(plugin, "extensions", "editor", "",
          "built for editor API '" + api + "', this editor has '" +
@@ -88,31 +88,27 @@ void PhEditorExtensions::loadPlugin(PhEditor &editor, const std::string &plugin,
   }
   const std::filesystem::path bundle = std::filesystem::path(bundleDir);
 
-  if (const auto *panels = table["panels"].as_array())
-    for (const auto &each : *panels) {
-      const auto *panel = each.as_table();
-      if (!panel)
-        continue;
-      const std::string qml = (*panel)["qml"].value_or(std::string());
-      PhPanelDescriptor desc;
-      desc.id =
-          QString::fromStdString(plugin + "." + (*panel)["id"].value_or(qml));
-      desc.title = QString::fromStdString((*panel)["title"].value_or(name));
-      desc.icon = QString::fromStdString((*panel)["icon"].value_or(""));
-      desc.area = areaOf((*panel)["area"].value_or(std::string("Right")));
-      desc.qmlUrl = fileUrl(bundleDir, qml);
-      if (qml.empty() || !std::filesystem::exists(bundle / qml)) {
-        note(plugin, "panel", desc.id.toStdString(), qml, "no such file");
-        continue;
-      }
-      note(plugin, "panel", desc.id.toStdString(), qml);
-      editor.registerPanel(desc);
+  for (const PhArchive &panel : table["panels"].elements()) {
+    if (!panel.isObject())
+      continue;
+    const std::string qml = panel.value("qml", "");
+    PhPanelDescriptor desc;
+    desc.id = QString::fromStdString(plugin + "." + panel.value("id", qml));
+    desc.title = QString::fromStdString(panel.value("title", name));
+    desc.icon = QString::fromStdString(panel.value("icon", ""));
+    desc.area = areaOf(panel.value("area", "Right"));
+    desc.qmlUrl = fileUrl(bundleDir, qml);
+    if (qml.empty() || !std::filesystem::exists(bundle / qml)) {
+      note(plugin, "panel", desc.id.toStdString(), qml, "no such file");
+      continue;
     }
+    note(plugin, "panel", desc.id.toStdString(), qml);
+    editor.registerPanel(desc);
+  }
 
-  if (const auto *widgets = table["widgets"].as_table())
-    for (const auto &[key, file] : *widgets) {
-      const std::string widget(key.str());
-      const std::string qml = file.value_or(std::string());
+  if (const PhArchive &widgets = table["widgets"]; widgets.isObject())
+    for (const auto &[widget, file] : widgets.members()) {
+      const std::string qml = file.asString();
       const QString name = QString::fromStdString(widget);
       if (qml.empty() || !std::filesystem::exists(bundle / qml))
         note(plugin, "widget", widget, qml, "no such file");
@@ -125,10 +121,9 @@ void PhEditorExtensions::loadPlugin(PhEditor &editor, const std::string &plugin,
       }
     }
 
-  if (const auto *modules = table["module"].as_table())
-    if (const auto path =
-            (*modules)[PhPluginManifest::platformTag()].value<std::string>())
-      loadModule(editor, plugin, (bundle / *path).string());
+  if (const PhArchive &path = table["module"][PhPluginManifest::platformTag()];
+      path.isString())
+    loadModule(editor, plugin, (bundle / path.asString()).string());
 }
 
 void PhEditorExtensions::loadModule(PhEditor &editor, const std::string &plugin,

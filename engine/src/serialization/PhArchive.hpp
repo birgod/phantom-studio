@@ -128,10 +128,12 @@ public:
   size_t size() const;
   bool empty() const { return size() == 0; }
 
-  // Serialization. ok (if provided) reports parse success.
+  // Serialization. ok (if provided) reports parse success; error (if
+  // provided) says what is wrong with text that does not parse, and where,
+  // for a person to read (empty when it parses).
   std::string dump(Format format) const;
   static PhArchive parse(const std::string &text, Format format,
-                         bool *ok = nullptr);
+                         bool *ok = nullptr, std::string *error = nullptr);
   static Format inferFormat(const std::string &path);
 
   // JSON text: on one line when indent is negative (what goes over a wire),

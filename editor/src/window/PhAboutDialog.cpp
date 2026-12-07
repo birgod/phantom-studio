@@ -7,6 +7,7 @@
 #include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
 #include <plugin/PhPluginServer.hpp>
+#include <serialization/PhArchive.hpp>
 
 #include <QDialog>
 #include <QFile>
@@ -14,8 +15,6 @@
 #include <QQuickWidget>
 #include <QUrl>
 #include <QVBoxLayout>
-
-#include <toml++/toml.hpp>
 
 QString PhAboutModel::name() const {
   return QString::fromStdString(PhVersion::name());
@@ -61,29 +60,20 @@ QList<LicenseEntry> collectEngineLicenses() {
   if (!file.open(PhFile::ReadOnly | PhFile::Text))
     return entries;
 
-  try {
-    const auto table = toml::parse(file.readAll());
-    const auto *licenses = table["license"].as_array();
-    if (!licenses)
-      return entries;
-    for (const auto &node : *licenses) {
-      const auto *item = node.as_table();
-      if (!item)
-        continue;
-      LicenseEntry entry;
-      entry.component = QString::fromStdString(
-          (*item)["component"].value_or(std::string{"Engine"}));
-      entry.name =
-          QString::fromStdString((*item)["name"].value_or(std::string{}));
-      entry.spdx =
-          QString::fromStdString((*item)["spdx"].value_or(std::string{}));
-      const auto path = (*item)["file"].value_or(std::string{});
-      if (!path.empty())
-        entry.file = root + "/" + QString::fromStdString(path);
-      entries.append(entry);
-    }
-  } catch (const std::exception &) {
-    // A damaged index costs the list, not the dialog.
+  // A damaged index costs the list, not the dialog.
+  const PhArchive table =
+      PhArchive::parse(file.readAll(), PhArchive::Format::TOML);
+  for (const PhArchive &item : table["license"].elements()) {
+    if (!item.isObject())
+      continue;
+    LicenseEntry entry;
+    entry.component = QString::fromStdString(item.value("component", "Engine"));
+    entry.name = QString::fromStdString(item.value("name", ""));
+    entry.spdx = QString::fromStdString(item.value("spdx", ""));
+    const std::string path = item.value("file", "");
+    if (!path.empty())
+      entry.file = root + "/" + QString::fromStdString(path);
+    entries.append(entry);
   }
   return entries;
 }

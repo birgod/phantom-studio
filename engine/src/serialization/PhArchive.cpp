@@ -666,21 +666,43 @@ std::string PhArchive::dump(Format format) const {
   }
 }
 
-PhArchive PhArchive::parse(const std::string &text, Format format, bool *ok) {
+PhArchive PhArchive::parse(const std::string &text, Format format, bool *ok,
+                           std::string *error) {
   if (ok)
     *ok = false;
+  if (error)
+    error->clear();
+  const auto fail = [error](std::string why) {
+    if (error)
+      *error = std::move(why);
+    return PhArchive{};
+  };
   try {
     PhArchive result;
     switch (format) {
-    case Format::JSON:
-      return fromJson(text, ok);
+    case Format::JSON: {
+      const Json parsed = Json::parse(text, nullptr, false);
+      if (parsed.is_discarded()) {
+        // Parsed again, throwing, only to say why.
+        try {
+          (void)Json::parse(text);
+        } catch (const Json::parse_error &e) {
+          return fail(e.what());
+        }
+        return fail("not JSON");
+      }
+      result = fromNlohmann(parsed);
+      break;
+    }
     case Format::YAML:
       result = fromYaml(YAML::Load(text));
       break;
     case Format::XML: {
       pugi::xml_document doc;
-      if (!doc.load_string(text.c_str()))
-        return PhArchive{};
+      const pugi::xml_parse_result parsed = doc.load_string(text.c_str());
+      if (!parsed)
+        return fail(std::string(parsed.description()) + " at offset " +
+                    std::to_string(parsed.offset));
       result = fromXml(doc.document_element());
       break;
     }
@@ -692,8 +714,15 @@ PhArchive PhArchive::parse(const std::string &text, Format format, bool *ok) {
     if (ok)
       *ok = true;
     return result;
+  } catch (const toml::parse_error &e) {
+    const auto &at = e.source().begin;
+    return fail(std::string(e.description()) + " (line " +
+                std::to_string(at.line) + ", column " +
+                std::to_string(at.column) + ")");
+  } catch (const std::exception &e) {
+    return fail(e.what());
   } catch (...) {
-    return PhArchive{};
+    return fail("unreadable");
   }
 }
 

@@ -16,7 +16,7 @@ if(PH_USE_CONAN)
 endif()
 
 find_package(mujoco CONFIG REQUIRED)
-find_package(pugixml CONFIG REQUIRED)
+# pugixml::pugixml is the engine's (found there, globally): see its CMakeLists.
 
 # mujoco is a shared library: on Windows its DLL is vendored from the package's
 # bin, which nothing else would point the bundling step at.

@@ -2,20 +2,19 @@
 
 #include "reflection/PhReflection.hpp"
 #include <PhEngine.hpp>
+#include <core/PhLog.hpp>
 #include <plugin/PhPluginServer.hpp>
 #include <scripting/PhScriptingServer.hpp>
+#include <serialization/PhArchive.hpp>
+#include <settings/PhSettingsServer.hpp>
 #include "PhPythonBindings.hpp"
 #include "PhPythonLanguage.hpp"
 #include "PhPythonRuntime.hpp"
 #include "PhPythonSettings.hpp"
-#include <core/PhLog.hpp>
-#include <settings/PhSettingsServer.hpp>
 
 #include <filesystem>
 #include <memory>
 #include <vector>
-
-#include <toml++/toml.hpp>
 
 struct PhPythonPlugin::Impl {
   std::shared_ptr<PhPythonLanguage> language;
@@ -49,19 +48,18 @@ std::vector<std::string> collectSitePackages() {
     if (extension.empty())
       continue;
 
-    try {
-      const auto table = toml::parse(extension);
-      const auto relative = table["site_packages"].value_or(std::string{});
-      if (relative.empty())
-        continue;
+    // A malformed extension table is that plugin's problem, not a reason to
+    // leave the interpreter without the payloads that did parse.
+    const PhArchive table =
+        PhArchive::parse(extension, PhArchive::Format::TOML);
+    const std::string relative = table.value("site_packages", "");
+    if (relative.empty())
+      continue;
 
-      const auto directory = std::filesystem::path(info.bundleDir) / relative;
-      if (std::filesystem::is_directory(directory))
-        paths.push_back(directory.string());
-    } catch (const std::exception &) {
-      // A malformed extension table is that plugin's problem, not a reason to
-      // leave the interpreter without the payloads that did parse.
-    }
+    const auto directory = std::filesystem::path(info.bundleDir) / relative;
+    std::error_code ec;
+    if (std::filesystem::is_directory(directory, ec))
+      paths.push_back(directory.string());
   }
   return paths;
 }

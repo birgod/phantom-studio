@@ -13,6 +13,7 @@ target_include_directories(PhantomROSTest PRIVATE
 
 target_link_libraries(PhantomROSTest PRIVATE
     PhEngine
+    pugixml::pugixml
     GTest::gtest
     GTest::gtest_main
 )

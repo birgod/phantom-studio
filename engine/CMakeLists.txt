@@ -20,7 +20,11 @@ find_package(TinyGLTF REQUIRED CONFIG)
 find_package(tomlplusplus REQUIRED CONFIG)
 find_package(nlohmann_json REQUIRED CONFIG)
 find_package(yaml-cpp REQUIRED CONFIG)
-find_package(pugixml REQUIRED CONFIG)
+# Global: the plugins that read XML themselves (URDF, MJCF) link this one. A
+# find_package of their own would read the generated config at the top of the
+# build tree, which every plugin's conan install rewrites -- by the time they
+# look, it may describe another version, or one with nothing to link.
+find_package(pugixml REQUIRED CONFIG GLOBAL)
 find_package(freetype REQUIRED CONFIG)
 find_package(Fontconfig REQUIRED CONFIG)
 find_package(spdlog REQUIRED CONFIG)
@@ -230,14 +234,15 @@ endif()
 target_link_libraries(PhEngine
     PUBLIC
         Eigen3::Eigen
+        spdlog::spdlog
+    PRIVATE
+        # The document formats are PhArchive's to speak: no engine header
+        # names one of these, so nothing outside the engine reaches them. A
+        # plugin that needs a format's own API (URDF's XML) links it itself.
+        nlohmann_json::nlohmann_json
         tomlplusplus::tomlplusplus
         yaml-cpp::yaml-cpp
         pugixml::pugixml
-        spdlog::spdlog
-    PRIVATE
-        # JSON is PhArchive's to speak: no engine header names nlohmann, so
-        # nothing outside the engine reaches it.
-        nlohmann_json::nlohmann_json
         SDL3::SDL3
         libyuv::libyuv
         ${JPEG_TARGET}

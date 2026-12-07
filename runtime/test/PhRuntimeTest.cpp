@@ -12,6 +12,7 @@
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
 #include <serialization/PhArchive.hpp>
+#include <serialization/PhArchiveFile.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include <PhProject.hpp>
 
@@ -25,7 +26,6 @@
 #include <vector>
 
 #include <gtest/gtest.h>
-#include <toml++/toml.hpp>
 
 // The runtime as a process: it plays what the project opens at launch until it
 // is told to stop, and says by its exit code why it did not.
@@ -354,12 +354,13 @@ TEST_F(PhRuntimeTest, AnExportRunsOnItsOwnWithWhatTheProjectUses) {
   EXPECT_TRUE(fs::exists(out / "LICENSE"));
 
   // The plugins shipped are the report's, each with its reasons.
-  const auto report = toml::parse_file(PhFilePath::toUtf8(out / "export.toml"));
+  const auto report = PhArchiveFile::read(
+      PhFilePath::toUtf8(out / "export.toml"), PhArchive::Format::TOML);
+  ASSERT_TRUE(report);
   std::vector<std::string> shipped;
-  for (const auto &plugin : *report["plugins"].as_array()) {
-    const auto &table = *plugin.as_table();
-    shipped.push_back(table["id"].value_or(std::string()));
-    EXPECT_GT(table["reasons"].as_array()->size(), 0u);
+  for (const PhArchive &plugin : (*report)["plugins"].elements()) {
+    shipped.push_back(plugin.value("id", ""));
+    EXPECT_GT(plugin["reasons"].size(), 0u);
   }
   size_t bundles = 0;
   if (fs::exists(out / "plugins"))
@@ -373,10 +374,12 @@ TEST_F(PhRuntimeTest, AnExportRunsOnItsOwnWithWhatTheProjectUses) {
 
   // The picture came in, and its asset says it is the project's now.
   EXPECT_TRUE(fs::exists(out / "project" / "assets" / "picture.png"));
-  const auto asset = toml::parse_file(
-      PhFilePath::toUtf8(out / "project" / "assets" / "picture.asset"));
-  EXPECT_EQ(asset["mode"].value_or(std::string()), "Copy");
-  EXPECT_EQ(asset["source"].value_or(std::string()), "assets://picture.png");
+  const auto asset = PhArchiveFile::read(
+      PhFilePath::toUtf8(out / "project" / "assets" / "picture.asset"),
+      PhArchive::Format::TOML);
+  ASSERT_TRUE(asset);
+  EXPECT_EQ(asset->value("mode", ""), "Copy");
+  EXPECT_EQ(asset->value("source", ""), "assets://picture.png");
 
   // Moved away from where it was made, it still runs: nothing in it points
   // back at the project or at this build.

@@ -41,7 +41,8 @@ if(NOT PH_ROS_ROOT OR NOT EXISTS "${PH_ROS_ROOT}/share/rclcpp")
         "PhantomROS: no ROS 2 installation found -- URDF robots import, ROS "
         "nodes do not run. Set PH_ROS_ROOT to its prefix (the folder holding "
         "local_setup.bat / setup.bash) to build them.")
-    ph_add_plugin(ROS NO_VENDOR_DEPS)
+    # URDF is XML: pugixml::pugixml is the engine's (found there, globally).
+    ph_add_plugin(ROS NO_VENDOR_DEPS LINK pugixml::pugixml)
     return()
 endif()
 file(TO_CMAKE_PATH "${PH_ROS_ROOT}" PH_ROS_ROOT_CMAKE)
@@ -164,8 +165,9 @@ if(NOT WIN32)
     endif()
 endif()
 
-# ROS's libraries are the installation's, never copied into the bundle.
-ph_add_plugin(ROS NO_VENDOR_DEPS)
+# ROS's libraries are the installation's, never copied into the bundle. URDF
+# is XML: pugixml::pugixml is the engine's (found there, globally).
+ph_add_plugin(ROS NO_VENDOR_DEPS LINK pugixml::pugixml)
 add_dependencies(PhantomROS PhantomROSBridge)
 target_compile_definitions(PhantomROS PRIVATE
     PH_ROS_BUILD_ROOT="${PH_ROS_ROOT_CMAKE}")

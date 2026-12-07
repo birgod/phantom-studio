@@ -1,5 +1,7 @@
 #include "theme/PhTheme.hpp"
 
+#include <serialization/PhArchive.hpp>
+
 #include <QApplication>
 #include <QDir>
 #include <QFile>
@@ -10,30 +12,37 @@
 #include <QtGlobal>
 #include <string>
 
-#include <toml++/toml.hpp>
-
 namespace {
 
 constexpr const char *kDefaultTheme = "dark";
 constexpr const char *kBundleDir = ":/themes";
 
-QVariant tomlToVariant(const toml::node &node) {
-  if (auto *tbl = node.as_table()) {
+QVariant toVariant(const PhArchive &node) {
+  switch (node.type()) {
+  case PhArchive::Type::Object: {
     QVariantMap map;
-    for (const auto &[key, value] : *tbl)
-      map.insert(QString::fromUtf8(key.data(), qsizetype(key.length())),
-                 tomlToVariant(value));
+    for (const auto &[key, value] : node.members())
+      map.insert(QString::fromStdString(key), toVariant(value));
     return map;
   }
-  if (auto *v = node.as_string())
-    return QString::fromStdString(v->get());
-  if (auto *v = node.as_integer())
-    return qlonglong(v->get());
-  if (auto *v = node.as_floating_point())
-    return v->get();
-  if (auto *v = node.as_boolean())
-    return v->get();
-  return {};
+  case PhArchive::Type::Array: {
+    // Ordered ramps (color.timeline.kinds).
+    QVariantList list;
+    for (const PhArchive &value : node.elements())
+      list.append(toVariant(value));
+    return list;
+  }
+  case PhArchive::Type::String:
+    return QString::fromStdString(node.asString());
+  case PhArchive::Type::Int:
+    return qlonglong(node.asInt());
+  case PhArchive::Type::Double:
+    return node.asDouble();
+  case PhArchive::Type::Bool:
+    return node.asBool();
+  default:
+    return {};
+  }
 }
 
 // Deep merge: sub-tables merge key-by-key, everything else overwrites.
@@ -168,18 +177,17 @@ bool PhTheme::readInto(const QString &id, QVariantMap &palette,
   if (!found)
     return false;
 
-  toml::table tbl;
-  try {
-    tbl = toml::parse(text);
-  } catch (const toml::parse_error &e) {
-    qWarning("[PhTheme] %s.toml: %s", qPrintable(id),
-             std::string(e.description()).c_str());
+  bool ok = false;
+  std::string error;
+  const PhArchive tbl =
+      PhArchive::parse(text, PhArchive::Format::TOML, &ok, &error);
+  if (!ok) {
+    qWarning("[PhTheme] %s.toml: %s", qPrintable(id), error.c_str());
     return false;
   }
 
   const auto section = [&tbl](const char *key) {
-    auto *node = tbl.get(key);
-    return node ? tomlToVariant(*node).toMap() : QVariantMap{};
+    return toVariant(tbl[key]).toMap();
   };
 
   mergeInto(meta, section("theme"));
