@@ -347,9 +347,10 @@ QVariantMap candidatesOf(PhScene &scene) {
 // animation adapter takes (a vector, a colour, a rotation, a flag) or a plain
 // number. Bookkeeping rows a person would never animate are left out.
 QVariantList animatableOf(PhObject *obj) {
+  // 32- and 64-bit integers by the names reflection gives them
+  // (PhTypeTraits::integerName): int64_t is "long" on every platform.
   static const std::set<std::string> numbers = {
-      "float",    "double",   "int",          "int32_t",  "int64_t",
-      "uint32_t", "uint64_t", "unsigned int", "long long"};
+      "float", "double", "int", "unsigned int", "long", "unsigned long"};
   static const std::set<std::string> skipped = {
       "id",    "runtimeId", "typeName",        "name",   "locked", "flags",
       "layer", "eulerHint", "transformLocked", "loaded", "started"};

@@ -1610,6 +1610,39 @@ TEST(PhTypeNameTest, DemangledBasicTypes) {
   EXPECT_FALSE(looksMangled(PhTypeTraits::typeNameOf<std::string>()));
 }
 
+// The generated APIs key on these names, so they cannot be the compiler's:
+// MSVC named int64_t "__int64", and the Rust API it generated did not compile.
+TEST(PhTypeNameTest, IntegersAreNamedBySizeOnEveryPlatform) {
+  EXPECT_EQ(PhTypeTraits::typeNameOf<int8_t>(), "signed char");
+  EXPECT_EQ(PhTypeTraits::typeNameOf<uint8_t>(), "unsigned char");
+  EXPECT_EQ(PhTypeTraits::typeNameOf<int16_t>(), "short");
+  EXPECT_EQ(PhTypeTraits::typeNameOf<uint16_t>(), "unsigned short");
+  EXPECT_EQ(PhTypeTraits::typeNameOf<int32_t>(), "int");
+  EXPECT_EQ(PhTypeTraits::typeNameOf<uint32_t>(), "unsigned int");
+  EXPECT_EQ(PhTypeTraits::typeNameOf<int64_t>(), "long");
+  EXPECT_EQ(PhTypeTraits::typeNameOf<uint64_t>(), "unsigned long");
+  EXPECT_EQ(PhTypeTraits::typeNameOf<long long>(), "long");
+  EXPECT_EQ(PhTypeTraits::typeNameOf<size_t>(), "unsigned long");
+  // char is text, not a number.
+  EXPECT_EQ(PhTypeTraits::typeNameOf<char>(), "char");
+
+  // Known only at run time, the same answer; none for what is no integer.
+  EXPECT_EQ(PhTypeTraits::integerName(typeid(int64_t)), "long");
+  EXPECT_EQ(PhTypeTraits::integerName(typeid(unsigned short)),
+            "unsigned short");
+  EXPECT_EQ(PhTypeTraits::integerName(typeid(char)), "");
+  EXPECT_EQ(PhTypeTraits::integerName(typeid(bool)), "");
+  EXPECT_EQ(PhTypeTraits::integerName(typeid(float)), "");
+
+  // As the registry holds them.
+  const PhTypeInfo *int64 = PhTypeRegistry::getType<int64_t>();
+  ASSERT_NE(int64, nullptr);
+  EXPECT_EQ(int64->getName(), "long");
+  EXPECT_EQ(PhTypeRegistry::getTypeByName("long"), int64);
+  EXPECT_EQ(PhTypeRegistry::getTypeByName("unsigned long"),
+            PhTypeRegistry::getType<uint64_t>());
+}
+
 TEST(PhTypeNameTest, DemangledUserTypes) {
   EXPECT_FALSE(looksMangled(PhTypeTraits::typeNameOf<NamedPoint>()));
   EXPECT_FALSE(looksMangled(PhTypeTraits::typeNameOf<NamedTransform>()));

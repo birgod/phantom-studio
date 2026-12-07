@@ -42,14 +42,16 @@ std::string PhScriptStubGenerator::pythonAnnotation(const PhTypeInfo *type) {
     return "Any";
 
   const std::string &name = type->getName();
+  // Integers by the names reflection gives them (PhTypeTraits::integerName).
   static const std::map<std::string, std::string> primitives = {
-      {"bool", "bool"},    {"char", "str"},          {"int8_t", "int"},
-      {"int16_t", "int"},  {"int32_t", "int"},       {"int64_t", "int"},
-      {"uint8_t", "int"},  {"uint16_t", "int"},      {"uint32_t", "int"},
-      {"uint64_t", "int"}, {"int", "int"},           {"unsigned int", "int"},
-      {"long", "int"},     {"unsigned long", "int"}, {"float", "float"},
-      {"double", "float"}, {"std::string", "str"},   {"string", "str"},
-      {"Variant", "Any"},  {"void", "None"},
+      {"bool", "bool"},       {"char", "str"},
+      {"signed char", "int"}, {"unsigned char", "int"},
+      {"short", "int"},       {"unsigned short", "int"},
+      {"int", "int"},         {"unsigned int", "int"},
+      {"long", "int"},        {"unsigned long", "int"},
+      {"float", "float"},     {"double", "float"},
+      {"std::string", "str"}, {"string", "str"},
+      {"Variant", "Any"},     {"void", "None"},
   };
   if (auto it = primitives.find(name); it != primitives.end())
     return it->second;
@@ -751,17 +753,14 @@ struct CSharpType {
 };
 
 CSharpType csharpType(PhTypeInfo *type) {
+  // Integers by the names reflection gives them (PhTypeTraits::integerName).
   static const std::map<std::string, CSharpType> primitives = {
       {"bool", {"bool", "global::PhantomEngine.DotNet.Value.ToBool"}},
       {"char", {"string", "global::PhantomEngine.DotNet.Value.ToText"}},
-      {"int8_t", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
-      {"int16_t", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
-      {"int32_t", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
-      {"int64_t", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
-      {"uint8_t", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
-      {"uint16_t", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
-      {"uint32_t", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
-      {"uint64_t", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
+      {"signed char", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
+      {"unsigned char", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
+      {"short", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
+      {"unsigned short", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
       {"int", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
       {"unsigned int", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
       {"long", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
@@ -1332,17 +1331,14 @@ struct RustType {
 };
 
 RustType rustType(PhTypeInfo *type) {
+  // Integers by the names reflection gives them (PhTypeTraits::integerName).
   static const std::map<std::string, std::string> primitives = {
       {"bool", "bool"},
       {"char", "String"},
-      {"int8_t", "i64"},
-      {"int16_t", "i64"},
-      {"int32_t", "i64"},
-      {"int64_t", "i64"},
-      {"uint8_t", "i64"},
-      {"uint16_t", "i64"},
-      {"uint32_t", "i64"},
-      {"uint64_t", "i64"},
+      {"signed char", "i64"},
+      {"unsigned char", "i64"},
+      {"short", "i64"},
+      {"unsigned short", "i64"},
       {"int", "i64"},
       {"unsigned int", "i64"},
       {"long", "i64"},

@@ -1,6 +1,9 @@
 #pragma once
 
+#include "reflection/PhApi.hpp"
+
 #include <cctype>
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -47,6 +50,14 @@ inline std::string demangle(const char *mangledName) {
 #endif
 }
 
+// A type's compiler name, demangled as above. ⚠️ Asked of the engine, never
+// of type_info::name() outside it: MSVC's name() keeps the text it makes in a
+// list belonging to the module that called it, and stores the pointer in the
+// type_info itself. The Python plugin asked it of the engine's typeid(char);
+// once the plugin was unloaded (PhEngine::finalize), that type_info pointed at
+// freed memory, and the next name() on it -- from anywhere -- read it.
+PH_API std::string nameOf(const std::type_info &type);
+
 // The reflected name of a C++ type: its own name without the vendor prefix.
 //
 // `PhComponent3d` is registered, serialized and imported as `Component3d`. The
@@ -64,8 +75,59 @@ inline std::string reflectedName(std::string name) {
   return name;
 }
 
+// The integer types, char aside: char is text, and typeid tells it apart from
+// both of its signed forms.
+template <typename T>
+concept Integer =
+    std::is_same_v<T, signed char> || std::is_same_v<T, unsigned char> ||
+    std::is_same_v<T, short> || std::is_same_v<T, unsigned short> ||
+    std::is_same_v<T, int> || std::is_same_v<T, unsigned int> ||
+    std::is_same_v<T, long> || std::is_same_v<T, unsigned long> ||
+    std::is_same_v<T, long long> || std::is_same_v<T, unsigned long long>;
+
+// An integer named the same on every platform: by its size and sign, as Linux
+// and macOS on 64 bits spell it -- int8_t is signed char, int16_t short,
+// int32_t int, int64_t long, each with "unsigned " for its unsigned twin. The
+// compiler's own name differs (MSVC says __int64, and its long is 32 bits),
+// and what reflection names a type is what every binding, generated API and
+// saved snapshot reads. Two types of one size share the name: MSVC's long is
+// an int, Linux's long long a long.
+template <Integer T> std::string integerName() {
+  const char *const names[] = {"char", "short", "int", "long"};
+  const size_t rank = sizeof(T) == 1   ? 0
+                      : sizeof(T) == 2 ? 1
+                      : sizeof(T) == 4 ? 2
+                                       : 3;
+  return std::string(std::is_signed_v<T> ? (rank == 0 ? "signed " : "")
+                                         : "unsigned ") +
+         names[rank];
+}
+
+// The same for a type known only at run time; empty when it is no integer.
+inline std::string integerName(const std::type_info &id) {
+  std::string name;
+  const auto one = [&]<Integer T>() {
+    if (name.empty() && id == typeid(T))
+      name = integerName<T>();
+  };
+  one.template operator()<signed char>();
+  one.template operator()<unsigned char>();
+  one.template operator()<short>();
+  one.template operator()<unsigned short>();
+  one.template operator()<int>();
+  one.template operator()<unsigned int>();
+  one.template operator()<long>();
+  one.template operator()<unsigned long>();
+  one.template operator()<long long>();
+  one.template operator()<unsigned long long>();
+  return name;
+}
+
 template <typename T> inline std::string typeNameOf() {
-  return reflectedName(demangle(typeid(T).name()));
+  if constexpr (Integer<T>)
+    return integerName<T>();
+  else
+    return reflectedName(nameOf(typeid(T)));
 }
 
 // Concept to identify smart-pointer-like types that have an ::element_type.

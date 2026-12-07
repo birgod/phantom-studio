@@ -623,7 +623,12 @@ Json callOnType(const Json &params) {
 std::string reflectedTypeName(PhTypeInfo *type, const std::type_info *typeId) {
   if (type)
     return type->getName();
-  return typeId ? PhTypeTraits::demangle(typeId->name()) : std::string{};
+  if (!typeId)
+    return {};
+  if (std::string integer = PhTypeTraits::integerName(*typeId);
+      !integer.empty())
+    return integer;
+  return PhTypeTraits::demangle(typeId->name());
 }
 
 Json enumJson(const PhEnumInfo &enumInfo) {

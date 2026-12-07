@@ -13,6 +13,7 @@
 #include "reflection/PhSignalInfo.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
+#include "reflection/PhTypeTraits.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -33,34 +34,6 @@ bool wanted(const PhModuleInfo *module,
          std::ranges::find(modules, module->getName()) != modules.end();
 }
 
-// An integer named the same on every platform: by its size and sign, as Linux
-// and macOS on 64 bits spell it (int64_t is long, size_t unsigned long). The
-// compiler's own name differs -- MSVC says __int64 and its long is 32 bits --
-// and the snapshot is one file for every platform. Empty for anything else.
-template <typename... Ts> std::string integerName(const std::type_info &id) {
-  std::string name;
-  const auto one = [&]<typename T>() {
-    if (!name.empty() || id != typeid(T))
-      return;
-    const char *const names[] = {"char", "short", "int", "long"};
-    const size_t rank = sizeof(T) == 1   ? 0
-                        : sizeof(T) == 2 ? 1
-                        : sizeof(T) == 4 ? 2
-                                         : 3;
-    name = std::string(std::is_signed_v<T> ? (rank == 0 ? "signed " : "")
-                                           : "unsigned ") +
-           names[rank];
-  };
-  (one.template operator()<Ts>(), ...);
-  return name;
-}
-
-std::string integerName(const std::type_info &id) {
-  return integerName<signed char, unsigned char, short, unsigned short, int,
-                     unsigned int, long, unsigned long, long long,
-                     unsigned long long>(id);
-}
-
 std::vector<PhTypeInfo *> typesOf(const std::vector<std::string> &modules) {
   std::vector<PhTypeInfo *> types;
   for (PhTypeInfo *type : PhTypeRegistry::getAllTypes())
@@ -77,7 +50,7 @@ std::string typeOf(const std::type_info *id) {
   // char -- text, as the bindings already take it.
   if (*id == typeid(char))
     return "string";
-  if (std::string integer = integerName(*id); !integer.empty())
+  if (std::string integer = PhTypeTraits::integerName(*id); !integer.empty())
     return integer;
   if (auto *enumInfo = PhTypeRegistry::getEnumInfo(id))
     return enumInfo->getName();
@@ -157,7 +130,8 @@ bool isAngle(const PhPropertyInfo &property) {
 std::string phApiTypeName(const PhTypeInfo *type) {
   if (!type)
     return "?";
-  if (std::string integer = integerName(type->getTypeInfo()); !integer.empty())
+  if (std::string integer = PhTypeTraits::integerName(type->getTypeInfo());
+      !integer.empty())
     return integer;
   const std::string &name = type->getName();
   if (type->isContainer()) {

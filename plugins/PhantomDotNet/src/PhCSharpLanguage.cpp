@@ -23,12 +23,15 @@ const std::string kExtension = ".cs";
 // API itself; what a starting file needs is the same answer for the handful of
 // types a lifecycle hook passes.
 std::string csharpTypeOf(const PhTypeInfo *type) {
+  // Integers by the names reflection gives them (PhTypeTraits::integerName).
   static const std::map<std::string, std::string> primitives = {
-      {"bool", "bool"},     {"int8_t", "long"},        {"int16_t", "long"},
-      {"int32_t", "long"},  {"int64_t", "long"},       {"uint8_t", "long"},
-      {"uint16_t", "long"}, {"uint32_t", "long"},      {"uint64_t", "long"},
-      {"int", "long"},      {"long", "long"},          {"float", "double"},
-      {"double", "double"}, {"std::string", "string"}, {"string", "string"},
+      {"bool", "bool"},           {"signed char", "long"},
+      {"unsigned char", "long"},  {"short", "long"},
+      {"unsigned short", "long"}, {"int", "long"},
+      {"unsigned int", "long"},   {"long", "long"},
+      {"unsigned long", "long"},  {"float", "double"},
+      {"double", "double"},       {"std::string", "string"},
+      {"string", "string"},
   };
   if (!type)
     return "void";

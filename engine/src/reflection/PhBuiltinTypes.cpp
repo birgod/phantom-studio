@@ -14,9 +14,11 @@
 // property -- the majority of all properties -- and consumers have to guess
 // from a missing pointer what the property actually is.
 //
-// They are registered under their demangled name ("int", "float", ...), which
-// is the name bindings already fell back to, so nothing observes a change other
-// than the pointer no longer being null. Kind is Primitive, so binding layers
+// They are registered under their demangled name ("float", "double", ...),
+// which is the name bindings already fell back to, so nothing observes a change
+// other than the pointer no longer being null. An integer is named by its size
+// instead (PhTypeTraits::integerName), the same on every compiler: int64_t is
+// "long" on Windows too, never "__int64". Kind is Primitive, so binding layers
 // that enumerate types can skip them.
 namespace {
 

@@ -29,12 +29,11 @@ namespace {
 std::string portDataTypeOf(const PhTypeInfo *type) {
   if (!type)
     return "any";
+  // Integers by the names reflection gives them (PhTypeTraits::integerName).
   static const std::map<std::string, std::string> words = {
       {"bool", "bool"},          {"char", "string"},
-      {"int8_t", "number"},      {"int16_t", "number"},
-      {"int32_t", "number"},     {"int64_t", "number"},
-      {"uint8_t", "number"},     {"uint16_t", "number"},
-      {"uint32_t", "number"},    {"uint64_t", "number"},
+      {"signed char", "number"}, {"unsigned char", "number"},
+      {"short", "number"},       {"unsigned short", "number"},
       {"int", "number"},         {"unsigned int", "number"},
       {"long", "number"},        {"unsigned long", "number"},
       {"float", "number"},       {"double", "number"},

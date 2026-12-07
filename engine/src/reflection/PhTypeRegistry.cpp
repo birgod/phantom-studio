@@ -62,7 +62,12 @@ PhTypeInfo *PhTypeRegistry::registerTypeImpl(const std::type_info &typeInfo,
   auto *ptr = typeInfoObj.get();
 
   impl.typesByIndex[typeIndex] = std::move(typeInfoObj);
-  impl.typesByName.emplace(std::string(name), ptr);
+  // A name held by a type only reached is the declared one's: two C++ types
+  // can share a name (PhTypeTraits::integerName gives MSVC's long the name
+  // int), and which registers first is unspecified.
+  if (auto [named, added] = impl.typesByName.emplace(std::string(name), ptr);
+      !added && !provisional && impl.provisional.contains(named->second))
+    named->second = ptr;
   if (provisional)
     impl.provisional.insert(ptr);
 

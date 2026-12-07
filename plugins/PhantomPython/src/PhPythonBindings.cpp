@@ -1,5 +1,4 @@
 #include "PhPythonBindings.hpp"
-#include "PhPythonRuntime.hpp"
 
 #include "reflection/PhModuleInfo.hpp"
 #include <command/property/PhSetPropertyCommand.hpp>
@@ -13,12 +12,14 @@
 #include <reflection/PhType.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
+#include <reflection/PhTypeTraits.hpp>
 #include <reflection/PhVariant.hpp>
 #include <scripting/PhScriptClass.hpp>
 #include <scripting/PhScriptHandle.hpp>
 #include <scripting/PhScriptNaming.hpp>
 #include <scripting/PhScriptOutput.hpp>
 #include <scripting/PhScriptTypes.hpp>
+#include "PhPythonRuntime.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -831,7 +832,9 @@ std::string reflectedTypeName(const std::type_info *type) {
   // lookup covers every declared type.
   if (auto *typeInfo = PhTypeRegistry::getType(type))
     return typeInfo->getName();
-  return type->name();
+  // Through the engine, never type->name() here: on MSVC that leaves the
+  // engine's type_info pointing into this module once it is unloaded.
+  return PhTypeTraits::nameOf(*type);
 }
 
 std::string lowerText(std::string text) {
