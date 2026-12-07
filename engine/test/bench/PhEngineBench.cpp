@@ -110,6 +110,24 @@ int main(int argc, char **argv) {
         [&] { PhImageOps::convert(rgba, PhPixelFormat::R8); });
   bench("convert NV12 -> RGBA 1080p", 15,
         [&] { PhImageOps::convert(nv12, PhPixelFormat::RGBA8); });
+  {
+    // What a card's UHD signal costs every frame, in and out.
+    constexpr int kWidth = 3840, kHeight = 2160;
+    PhImage uyvy(kWidth / 2, kHeight, PhPixelFormat::BGRA8); // 4 bytes a pair
+    PhImage bgra(kWidth, kHeight, PhPixelFormat::BGRA8);
+    fill(uyvy);
+    fill(bgra);
+    std::vector<uint8_t> out(static_cast<size_t>(kWidth) * kHeight * 4);
+    const PhYuvEncoding bt709{PhYuvMatrix::BT709, false};
+    benchEachTarget("convert UYVY -> BGRA 2160p", 7, [&] {
+      phConvertUyvyToBgra(uyvy.data(), kWidth * 2, out.data(), kWidth * 4,
+                          kWidth, kHeight, bt709);
+    });
+    benchEachTarget("convert BGRA -> UYVY 2160p", 7, [&] {
+      phConvertBgraToUyvy(bgra.data(), kWidth * 4, out.data(), kWidth * 2,
+                          kWidth, kHeight, bt709);
+    });
+  }
   benchEachTarget("blend normal 1080p", 7, [&] {
     PhImageOps::blend(rgba, over, BlendMode::Normal, 0.5f);
   });

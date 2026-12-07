@@ -248,6 +248,11 @@ struct PhDeckLinkOutputTarget::Impl {
       std::lock_guard lock(convertedMutex);
       convertedPixels.resize(convertedBytes);
     }
+    // BT.601 for standard definition and BT.709 above, as the mode's own
+    // colorspace is; SDI and HDMI YCbCr are video range.
+    PhYuvEncoding encoding;
+    encoding.matrix = phGuessYuvMatrix(signalWidth, signalHeight);
+    encoding.fullRange = false;
     while (!stop.stop_requested()) {
       int w = 0;
       int h = 0;
@@ -259,7 +264,8 @@ struct PhDeckLinkOutputTarget::Impl {
       }
       if (!pixels || w != signalWidth || h != signalHeight)
         continue;
-      if (!phConvertBgraToUyvy(pixels, w * 4, staging.data(), rowBytes, w, h))
+      if (!phConvertBgraToUyvy(pixels, w * 4, staging.data(), rowBytes, w, h,
+                               encoding))
         continue;
 
       std::lock_guard lock(convertedMutex);

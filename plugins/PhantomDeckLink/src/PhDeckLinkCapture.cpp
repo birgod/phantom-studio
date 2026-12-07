@@ -385,7 +385,8 @@ struct PhDeckLinkCapture::Impl {
         const long rowBytes = frame.GetRowBytes();
         const auto *source = static_cast<const uint8_t *>(bytes);
         if (frame.GetPixelFormat() == bmdFormat8BitYUV) {
-          filled = convertUYVY(source, rowBytes, width, height, pixels);
+          filled = convertUYVY(source, rowBytes, width, height,
+                               yuvEncodingOf(frame, width, height), pixels);
         } else if (frame.GetPixelFormat() == bmdFormat8BitBGRA) {
           for (long y = 0; y < height; ++y)
             std::copy_n(source + y * rowBytes,
@@ -445,13 +446,39 @@ struct PhDeckLinkCapture::Impl {
   // On the CPU because this is already a CPU copy; a GPU resolve pass (the
   // shape PhYCoCgResolver uses) is the answer if this ever costs too much.
   static bool convertUYVY(const uint8_t *source, long rowBytes, long width,
-                          long height, uint8_t *destination) {
+                          long height, const PhYuvEncoding &encoding,
+                          uint8_t *destination) {
     // SIMD conversion matters on input: unlike output, every captured YUV
     // frame must become the engine's BGRA texture before it can be published.
     return phConvertUyvyToBgra(source, static_cast<int>(rowBytes), destination,
                                static_cast<int>(width * 4),
                                static_cast<int>(width),
-                               static_cast<int>(height));
+                               static_cast<int>(height), encoding);
+  }
+
+  // The signal's matrix. Standard definition is BT.601. Above it the frame's
+  // metadata says, where the driver has it from the signal (BT.2020 for HDR
+  // and wide-gamut sources), and BT.709 is what is left.
+  static PhYuvEncoding yuvEncodingOf(IDeckLinkVideoInputFrame &frame,
+                                     long width, long height) {
+    PhYuvEncoding encoding;
+    encoding.fullRange = false;
+    encoding.matrix =
+        phGuessYuvMatrix(static_cast<int>(width), static_cast<int>(height));
+    if (encoding.matrix == PhYuvMatrix::BT601)
+      return encoding;
+    IDeckLinkVideoFrameMetadataExtensions *metadata = nullptr;
+    if (frame.QueryInterface(IID_IDeckLinkVideoFrameMetadataExtensions,
+                             reinterpret_cast<void **>(&metadata)) != S_OK ||
+        !metadata)
+      return encoding;
+    int64_t colorspace = 0;
+    if (metadata->GetInt(bmdDeckLinkFrameMetadataColorspace, &colorspace) ==
+            S_OK &&
+        colorspace == bmdColorspaceRec2020)
+      encoding.matrix = PhYuvMatrix::BT2020;
+    phDeckLinkRelease(metadata);
+    return encoding;
   }
 
   void takeAudio(IDeckLinkAudioInputPacket &packet) {

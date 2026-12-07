@@ -1,5 +1,6 @@
 #include "media/PhAvbFrame.hpp"
 
+#include "core/PhYuvConversion.hpp"
 #include "video/PhVideoFramePool.hpp"
 
 #include <cstring>
@@ -17,9 +18,7 @@ PhYuvEncoding phAvbYuvEncoding(const avb_video_frame &frame) {
     encoding.matrix = PhYuvMatrix::BT2020;
     break;
   default:
-    encoding.matrix = frame.width > 1024 || frame.height >= 600
-                          ? PhYuvMatrix::BT709
-                          : PhYuvMatrix::BT601;
+    encoding.matrix = phGuessYuvMatrix(frame.width, frame.height);
     break;
   }
   encoding.fullRange = frame.color_range == AVB_COLOR_RANGE_FULL;

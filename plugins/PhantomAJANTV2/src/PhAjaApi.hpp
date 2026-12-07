@@ -1,5 +1,7 @@
 #pragma once
 
+#include <core/PhImage.hpp>
+
 #include <string>
 #include <vector>
 
@@ -74,6 +76,25 @@ std::string phAjaInputPixelFormatOptions(const std::string &deviceReference,
 std::string phAjaPixelFormatOptions(const std::string &deviceReference,
                                     NTV2Channel channel);
 NTV2FrameBufferFormat phAjaOutputFormatFromString(const std::string &name);
+
+// How a signal's YCbCr maps to RGB: BT.601 in standard definition, BT.709
+// above it, unless an SDI input's VPID names BT.2020 (UHDTV). Video range:
+// SDI and the cards' frame buffers carry no other.
+PhYuvEncoding
+phAjaYuvEncoding(NTV2VideoFormat format,
+                 NTV2VPIDColorimetry colorimetry = NTV2_VPID_Color_Unknown);
+// What an SDI input's VPID says of its colorimetry, or Unknown when there is
+// no VPID to read (HDMI, older signals).
+NTV2VPIDColorimetry phAjaInputColorimetry(CNTV2Card &card,
+                                          NTV2InputSource source);
+// The matrix for the card's own converter (CSC), used when a frame buffer is
+// RGB and the wire YCbCr. It has BT.601 and BT.709 only.
+NTV2ColorSpaceMatrixType phAjaCscMatrix(NTV2VideoFormat format);
+// Point a channel's CSC at `format`'s matrix, with the frame buffer's RGB at
+// full range (0-255 is black to white), as the compositor's is. The card
+// otherwise keeps whatever the last application left there.
+void phAjaConfigureCsc(CNTV2Card &card, NTV2Channel channel,
+                       NTV2VideoFormat format);
 
 // Physical SDI/HDMI connectors exposed by the selected playback device.
 std::string phAjaOutputDestinationOptions(const std::string &deviceReference);

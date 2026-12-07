@@ -91,8 +91,9 @@ TEST(PhantomAJANTV2Formats, ConvertsBlackBgraToPackedYuv10) {
     bgra[alpha] = 255;
 
   PhAjaVideoConverter converter;
-  ASSERT_TRUE(
-      converter.prepare(width, height, stride, stride, NTV2_FBF_10BIT_YCBCR));
+  ASSERT_TRUE(converter.prepare(width, height, stride, stride,
+                                NTV2_FBF_10BIT_YCBCR,
+                                phAjaYuvEncoding(NTV2_FORMAT_1080p_5994_A)));
   ASSERT_TRUE(converter.convert(bgra.data()));
 
   std::vector<UWord> unpacked(static_cast<size_t>(width) * 2);
@@ -115,8 +116,8 @@ TEST(PhantomAJANTV2Formats, PadsPackedYuv10RowsToCompleteV210Groups) {
     bgra[alpha] = 255;
 
   PhAjaVideoConverter converter;
-  ASSERT_TRUE(
-      converter.prepare(width, 1, stride, stride, NTV2_FBF_10BIT_YCBCR));
+  ASSERT_TRUE(converter.prepare(width, 1, stride, stride, NTV2_FBF_10BIT_YCBCR,
+                                phAjaYuvEncoding(NTV2_FORMAT_1080p_5994_A)));
   ASSERT_TRUE(converter.convert(bgra.data()));
 
   std::vector<UWord> unpacked(static_cast<size_t>(paddedWidth) * 2);
@@ -128,6 +129,52 @@ TEST(PhantomAJANTV2Formats, PadsPackedYuv10RowsToCompleteV210Groups) {
     EXPECT_EQ(unpacked[sample + 2], 512);
     EXPECT_EQ(unpacked[sample + 3], 64);
   }
+}
+
+// Standard definition is BT.601, everything above BT.709, and an SDI input
+// whose VPID says UHDTV is BT.2020; always at video range.
+TEST(PhantomAJANTV2Formats, YuvMatrixFollowsTheSignal) {
+  EXPECT_EQ(phAjaYuvEncoding(NTV2_FORMAT_525_5994).matrix, PhYuvMatrix::BT601);
+  EXPECT_EQ(phAjaYuvEncoding(NTV2_FORMAT_625_5000).matrix, PhYuvMatrix::BT601);
+  EXPECT_EQ(phAjaYuvEncoding(NTV2_FORMAT_720p_5994).matrix, PhYuvMatrix::BT709);
+  EXPECT_EQ(phAjaYuvEncoding(NTV2_FORMAT_1080p_5994_A).matrix,
+            PhYuvMatrix::BT709);
+  EXPECT_EQ(phAjaYuvEncoding(NTV2_FORMAT_3840x2160p_5994).matrix,
+            PhYuvMatrix::BT709);
+  EXPECT_EQ(phAjaYuvEncoding(NTV2_FORMAT_3840x2160p_5994, NTV2_VPID_Color_UHDTV)
+                .matrix,
+            PhYuvMatrix::BT2020);
+  EXPECT_EQ(
+      phAjaYuvEncoding(NTV2_FORMAT_1080p_5994_A, NTV2_VPID_Color_Rec709).matrix,
+      PhYuvMatrix::BT709);
+  // Standard definition carries no colorimetry worth believing.
+  EXPECT_EQ(
+      phAjaYuvEncoding(NTV2_FORMAT_525_5994, NTV2_VPID_Color_UHDTV).matrix,
+      PhYuvMatrix::BT601);
+  EXPECT_FALSE(phAjaYuvEncoding(NTV2_FORMAT_1080p_5994_A).fullRange);
+
+  EXPECT_EQ(phAjaCscMatrix(NTV2_FORMAT_525_5994), NTV2_Rec601Matrix);
+  EXPECT_EQ(phAjaCscMatrix(NTV2_FORMAT_1080p_5994_A), NTV2_Rec709Matrix);
+  EXPECT_EQ(phAjaCscMatrix(NTV2_FORMAT_3840x2160p_5994), NTV2_Rec709Matrix);
+}
+
+// HD output is BT.709: the converter writes 709's red, not 601's.
+TEST(PhantomAJANTV2Formats, ConvertsHdRedWithBt709) {
+  constexpr int width = 8;
+  constexpr int stride = width * 2;
+  std::vector<uint8_t> bgra(static_cast<size_t>(width) * 4, 0);
+  for (size_t pixel = 0; pixel < bgra.size(); pixel += 4) {
+    bgra[pixel + 2] = 255; // red
+    bgra[pixel + 3] = 255;
+  }
+  PhAjaVideoConverter converter;
+  ASSERT_TRUE(converter.prepare(width, 1, stride, stride, NTV2_FBF_8BIT_YCBCR,
+                                phAjaYuvEncoding(NTV2_FORMAT_1080p_5994_A)));
+  ASSERT_TRUE(converter.convert(bgra.data()));
+  const auto *uyvy = reinterpret_cast<const uint8_t *>(converter.data());
+  EXPECT_NEAR(uyvy[0], 102, 1); // Cb
+  EXPECT_NEAR(uyvy[1], 63, 1);  // Y
+  EXPECT_NEAR(uyvy[2], 240, 1); // Cr
 }
 
 TEST(PhantomAJANTV2Formats, OutputDestinationNamesRoundTrip) {

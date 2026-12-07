@@ -11,6 +11,11 @@
 // the same matrix and range: the ones the image carries in yuvEncoding().
 PH_API bool phConvertYuvImage(const PhImage &source, PhImage &destination);
 
+// The matrix of a picture whose signal does not name one: BT.601 for
+// standard definition, BT.709 above it. What decoders and cards assume;
+// BT.2020 is never guessed, only signalled.
+PH_API PhYuvMatrix phGuessYuvMatrix(int width, int height);
+
 // Rows of packed pixels as a video card hands them over or takes them, so a
 // capture or output plugin needs no converter of its own. SIMD where the CPU
 // has it: every frame of a UHD signal goes through these.
@@ -18,17 +23,23 @@ PH_API bool phConvertYuvImage(const PhImage &source, PhImage &destination);
 // Byte orders are as they lie in memory. BGRA is PhPixelFormat::BGRA8:
 // B, G, R, A. UYVY is 8-bit 4:2:2, Cb Y0 Cr Y1 for each two pixels:
 // DeckLink's 8BitYUV, AJA's 8-bit YCbCr. ARGB is A, R, G, B: DeckLink's
-// 8BitARGB. The YUV ones use BT.601 at video range -- what both plugins have
-// always used, whatever the signal says.
+// 8BitARGB.
+//
+// The YUV ones take the signal's matrix and range, with the same
+// coefficients as the GPU resolve (PhYuvResolver). Going to UYVY, the two
+// pixels of a pair share the average of their chroma; an odd width's last
+// pair repeats its one pixel.
 //
 // Strides are in bytes and may pad a row. False, with nothing written, when
 // an argument cannot describe a picture (null, empty, a stride too short).
 PH_API bool phConvertUyvyToBgra(const uint8_t *source, int sourceStride,
                                 uint8_t *destination, int destinationStride,
-                                int width, int height);
+                                int width, int height,
+                                const PhYuvEncoding &encoding);
 PH_API bool phConvertBgraToUyvy(const uint8_t *source, int sourceStride,
                                 uint8_t *destination, int destinationStride,
-                                int width, int height);
+                                int width, int height,
+                                const PhYuvEncoding &encoding);
 PH_API bool phConvertArgbToBgra(const uint8_t *source, int sourceStride,
                                 uint8_t *destination, int destinationStride,
                                 int width, int height);

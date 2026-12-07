@@ -9,7 +9,8 @@
 
 bool PhAjaVideoConverter::prepare(int width, int height, int destinationStride,
                                   size_t destinationBytes,
-                                  NTV2FrameBufferFormat format) {
+                                  NTV2FrameBufferFormat format,
+                                  const PhYuvEncoding &encoding) {
   _width = 0;
   _height = 0;
   _destinationStride = 0;
@@ -30,6 +31,7 @@ bool PhAjaVideoConverter::prepare(int width, int height, int destinationStride,
   _height = height;
   _destinationStride = destinationStride;
   _format = format;
+  _encoding = encoding;
   _output.assign(destinationBytes / sizeof(ULWord), 0);
 
   if (format == NTV2_FBF_8BIT_YCBCR)
@@ -64,12 +66,12 @@ bool PhAjaVideoConverter::convert(const uint8_t *bgra) {
   if (_format == NTV2_FBF_8BIT_YCBCR)
     return phConvertBgraToUyvy(bgra, _width * 4,
                                reinterpret_cast<uint8_t *>(_output.data()),
-                               _destinationStride, _width, _height);
+                               _destinationStride, _width, _height, _encoding);
 
   if (_format != NTV2_FBF_10BIT_YCBCR || _yuv8.empty() || _yuv10Line.empty())
     return false;
   if (!phConvertBgraToUyvy(bgra, _width * 4, _yuv8.data(), _width * 2, _width,
-                           _height))
+                           _height, _encoding))
     return false;
 
   for (int row = 0; row < _height; ++row) {

@@ -1,16 +1,14 @@
 #include "core/PhYuvConversion.hpp"
 
+#include "simd/PhSimdYuv.hpp"
+
 #include <algorithm>
 #include <cstdint>
 
 #include <libyuv/convert_argb.h>
-#include <libyuv/convert_from_argb.h>
 
 namespace {
 
-// libyuv names a 32-bit format by the word it makes on a little-endian CPU,
-// so its "ARGB" is B, G, R, A in memory (our BGRA) and its "BGRA" is A, R,
-// G, B (DeckLink's ARGB). Its UYVY is ours.
 bool describesPicture(const uint8_t *source, int sourceStride,
                       const uint8_t *destination, int destinationStride,
                       int width, int height, int sourceBytesPerPixel,
@@ -26,10 +24,99 @@ bool describesPicture(const uint8_t *source, int sourceStride,
          destinationStride >= rowBytes(destinationBytesPerPixel);
 }
 
-// Y'CbCr -> RGB in 16.16 fixed point, range scaling folded in. Written out
-// rather than handed to libyuv: its SIMD tables keep the blue coefficient
-// inside 8 bits, which for BT.709 and BT.2020 clamps it and leaves saturated
-// blue 12-16 steps short. These are the coefficients the GPU resolve uses.
+// The conversions are written out rather than handed to libyuv: its SIMD
+// tables keep the blue coefficient inside 8 bits, which for BT.709 and
+// BT.2020 clamps it and leaves saturated blue 12-16 steps short. These are
+// the coefficients the GPU resolve uses.
+
+// Luma weights of red and blue; green's is what is left.
+struct Weights {
+  double kr, kg, kb;
+};
+
+Weights weightsFor(PhYuvMatrix matrix) {
+  double kr = 0.2126, kb = 0.0722; // BT.709
+  if (matrix == PhYuvMatrix::BT601)
+    kr = 0.299, kb = 0.114;
+  else if (matrix == PhYuvMatrix::BT2020)
+    kr = 0.2627, kb = 0.0593;
+  return {kr, 1.0 - kr - kb, kb};
+}
+
+// Video range spreads luma over 219 steps from 16 and chroma over 224.
+double lumaSpan(const PhYuvEncoding &encoding) {
+  return encoding.fullRange ? 1.0 : 219.0 / 255.0;
+}
+double chromaSpan(const PhYuvEncoding &encoding) {
+  return encoding.fullRange ? 1.0 : 224.0 / 255.0;
+}
+int lumaOffsetOf(const PhYuvEncoding &encoding) {
+  return encoding.fullRange ? 0 : 16;
+}
+
+int fixedPoint(double value, double one) {
+  return static_cast<int>(value * one + (value < 0 ? -0.5 : 0.5));
+}
+int16_t fixedPoint16(double value, double one) {
+  return static_cast<int16_t>(fixedPoint(value, one));
+}
+
+// Y'CbCr -> RGB, range scaling folded in: multiples of the samples less
+// their offsets (luma's 16 or 0, chroma's 128).
+struct DecodeFactors {
+  double luma;
+  double redFromCr;
+  double greenFromCb; // subtracted
+  double greenFromCr; // subtracted
+  double blueFromCb;
+};
+
+DecodeFactors decodeFactorsFor(const PhYuvEncoding &encoding) {
+  const Weights w = weightsFor(encoding.matrix);
+  const double chroma = 1.0 / chromaSpan(encoding);
+  return {1.0 / lumaSpan(encoding), 2.0 * (1.0 - w.kr) * chroma,
+          2.0 * w.kb * (1.0 - w.kb) / w.kg * chroma,
+          2.0 * w.kr * (1.0 - w.kr) / w.kg * chroma,
+          2.0 * (1.0 - w.kb) * chroma};
+}
+
+// The kernels' 16-bit lanes: luma << 7 times luma * 2^14, and chroma << 8
+// times a factor * 2^13, each keep 5 fractional bits. The largest factor,
+// BT.2020's blue at video range, is 2.14: 17546 at that scale.
+PhSimdYuvDecode decodeLanesFor(const PhYuvEncoding &encoding) {
+  const DecodeFactors f = decodeFactorsFor(encoding);
+  return {static_cast<int16_t>(lumaOffsetOf(encoding)),
+          fixedPoint16(f.luma, 16384.0),
+          fixedPoint16(f.redFromCr, 8192.0),
+          fixedPoint16(-f.greenFromCb, 8192.0),
+          fixedPoint16(-f.greenFromCr, 8192.0),
+          fixedPoint16(f.blueFromCb, 8192.0)};
+}
+
+// RGB -> Y'CbCr: Y = kr R + kg G + kb B, Cb = (B - Y) / 2(1 - kb) and
+// Cr = (R - Y) / 2(1 - kr), each scaled to its range; the kernels add the
+// offsets. A channel << 7 times a factor * 2^15 keeps 6 fractional bits, and
+// so does a pair's sum << 6, the sum being twice the pair's average. No
+// factor reaches 1.
+PhSimdYuvEncode encodeLanesFor(const PhYuvEncoding &encoding) {
+  const Weights w = weightsFor(encoding.matrix);
+  const double luma = lumaSpan(encoding);
+  const double cb = chromaSpan(encoding) / (2.0 * (1.0 - w.kb));
+  const double cr = chromaSpan(encoding) / (2.0 * (1.0 - w.kr));
+  constexpr double kOne = 32768.0;
+  return {static_cast<int16_t>(lumaOffsetOf(encoding) * 64 + 32),
+          fixedPoint16(w.kr * luma, kOne),
+          fixedPoint16(w.kg * luma, kOne),
+          fixedPoint16(w.kb * luma, kOne),
+          fixedPoint16(-w.kr * cb, kOne),
+          fixedPoint16(-w.kg * cb, kOne),
+          fixedPoint16((1.0 - w.kb) * cb, kOne),
+          fixedPoint16((1.0 - w.kr) * cr, kOne),
+          fixedPoint16(-w.kg * cr, kOne),
+          fixedPoint16(-w.kb * cr, kOne)};
+}
+
+// The decode in 16.16 fixed point, for NV12 images.
 struct Coefficients {
   int lumaOffset;
   int luma;
@@ -40,28 +127,11 @@ struct Coefficients {
 };
 
 Coefficients coefficientsFor(const PhYuvEncoding &encoding) {
-  double kr = 0.2126, kb = 0.0722; // BT.709
-  if (encoding.matrix == PhYuvMatrix::BT601)
-    kr = 0.299, kb = 0.114;
-  else if (encoding.matrix == PhYuvMatrix::BT2020)
-    kr = 0.2627, kb = 0.0593;
-  const double kg = 1.0 - kr - kb;
-
-  // Video range spreads luma over 219 steps from 16 and chroma over 224.
-  const double lumaScale = encoding.fullRange ? 1.0 : 255.0 / 219.0;
-  const double chromaScale = encoding.fullRange ? 1.0 : 255.0 / 224.0;
-  auto fixed = [](double value) {
-    return static_cast<int>(value * 65536.0 + (value < 0 ? -0.5 : 0.5));
-  };
-
-  Coefficients c{};
-  c.lumaOffset = encoding.fullRange ? 0 : 16;
-  c.luma = fixed(lumaScale);
-  c.redFromCr = fixed(2.0 * (1.0 - kr) * chromaScale);
-  c.greenFromCb = fixed(2.0 * kb * (1.0 - kb) / kg * chromaScale);
-  c.greenFromCr = fixed(2.0 * kr * (1.0 - kr) / kg * chromaScale);
-  c.blueFromCb = fixed(2.0 * (1.0 - kb) * chromaScale);
-  return c;
+  const DecodeFactors f = decodeFactorsFor(encoding);
+  constexpr double kOne = 65536.0;
+  return {lumaOffsetOf(encoding),          fixedPoint(f.luma, kOne),
+          fixedPoint(f.redFromCr, kOne),   fixedPoint(f.greenFromCb, kOne),
+          fixedPoint(f.greenFromCr, kOne), fixedPoint(f.blueFromCb, kOne)};
 }
 
 // Each term of the conversion depends on one 8-bit sample, so it is looked up
@@ -97,6 +167,11 @@ inline void writePixel(uint8_t *out, int luma, int red, int green, int blue) {
 }
 
 } // namespace
+
+PhYuvMatrix phGuessYuvMatrix(int width, int height) {
+  return width > 1024 || height >= 600 ? PhYuvMatrix::BT709
+                                       : PhYuvMatrix::BT601;
+}
 
 bool phConvertYuvImage(const PhImage &source, PhImage &destination) {
   if (!source.isValid() || source.format() != PhPixelFormat::NV12)
@@ -144,25 +219,37 @@ bool phConvertYuvImage(const PhImage &source, PhImage &destination) {
 
 bool phConvertUyvyToBgra(const uint8_t *source, int sourceStride,
                          uint8_t *destination, int destinationStride, int width,
-                         int height) {
-  return describesPicture(source, sourceStride, destination, destinationStride,
-                          width, height, 2, 4) &&
-         libyuv::UYVYToARGB(source, sourceStride, destination,
-                            destinationStride, width, height) == 0;
+                         int height, const PhYuvEncoding &encoding) {
+  if (!describesPicture(source, sourceStride, destination, destinationStride,
+                        width, height, 2, 4))
+    return false;
+  const PhSimdYuvDecode factors = decodeLanesFor(encoding);
+  for (int y = 0; y < height; ++y)
+    phSimdUyvyToBgra(source + static_cast<size_t>(y) * sourceStride,
+                     destination + static_cast<size_t>(y) * destinationStride,
+                     static_cast<size_t>(width), factors);
+  return true;
 }
 
 bool phConvertBgraToUyvy(const uint8_t *source, int sourceStride,
                          uint8_t *destination, int destinationStride, int width,
-                         int height) {
-  return describesPicture(source, sourceStride, destination, destinationStride,
-                          width, height, 4, 2) &&
-         libyuv::ARGBToUYVY(source, sourceStride, destination,
-                            destinationStride, width, height) == 0;
+                         int height, const PhYuvEncoding &encoding) {
+  if (!describesPicture(source, sourceStride, destination, destinationStride,
+                        width, height, 4, 2))
+    return false;
+  const PhSimdYuvEncode factors = encodeLanesFor(encoding);
+  for (int y = 0; y < height; ++y)
+    phSimdBgraToUyvy(source + static_cast<size_t>(y) * sourceStride,
+                     destination + static_cast<size_t>(y) * destinationStride,
+                     static_cast<size_t>(width), factors);
+  return true;
 }
 
 bool phConvertArgbToBgra(const uint8_t *source, int sourceStride,
                          uint8_t *destination, int destinationStride, int width,
                          int height) {
+  // libyuv names a 32-bit format by the word it makes on a little-endian
+  // CPU, so its "BGRA" is A, R, G, B in memory and its "ARGB" is our BGRA.
   return describesPicture(source, sourceStride, destination, destinationStride,
                           width, height, 4, 4) &&
          libyuv::BGRAToARGB(source, sourceStride, destination,

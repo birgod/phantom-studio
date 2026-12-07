@@ -446,6 +446,7 @@ bool PhAjaOutputTarget::open() {
   const NTV2InputXptID destinationInput =
       GetOutputDestInputXpt(_impl->outputDestination);
   if (_impl->pixelFormat == NTV2_FBF_ARGB) {
+    phAjaConfigureCsc(_impl->card, _impl->channel, _impl->videoFormat);
     _impl->card.Connect(
         GetCSCInputXptFromChannel(_impl->channel),
         GetFrameStoreOutputXptFromChannel(_impl->channel, true));
@@ -497,7 +498,8 @@ bool PhAjaOutputTarget::open() {
   if (_impl->pixelFormat != NTV2_FBF_ARGB &&
       !_impl->videoConverter.prepare(
           _impl->width, _impl->height, _impl->deviceStride,
-          descriptor.GetTotalBytes(), _impl->pixelFormat)) {
+          descriptor.GetTotalBytes(), _impl->pixelFormat,
+          phAjaYuvEncoding(_impl->videoFormat))) {
     PH_LOG_ERROR("PhantomAJANTV2: could not prepare {} conversion",
                  pixelFormatName(_impl->pixelFormat));
     close();

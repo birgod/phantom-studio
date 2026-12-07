@@ -31,6 +31,14 @@ const char *pixelFormatName(NTV2FrameBufferFormat format) {
   return "Unknown";
 }
 
+std::string matrixName(PhYuvMatrix matrix) {
+  if (matrix == PhYuvMatrix::BT601)
+    return "BT.601";
+  if (matrix == PhYuvMatrix::BT2020)
+    return "BT.2020";
+  return "BT.709";
+}
+
 NTV2InputSource chooseInputSource(CNTV2Card &card,
                                   const std::string &requestedSource,
                                   int legacyChannel) {
@@ -98,6 +106,8 @@ struct PhAjaCapture::Impl {
   NTV2InputSource inputSource = NTV2_INPUTSOURCE_SDI1;
   NTV2VideoFormat videoFormat = NTV2_FORMAT_UNKNOWN;
   NTV2PixelFormat pixelFormat = NTV2_FBF_INVALID;
+  // The signal's matrix, for a YCbCr frame buffer.
+  PhYuvEncoding yuvEncoding;
   NTV2AudioSystem audioSystem = NTV2_AUDIOSYSTEM_INVALID;
   bool acquired = false;
 
@@ -189,7 +199,7 @@ struct PhAjaCapture::Impl {
     } else {
       converted =
           phConvertUyvyToBgra(transferVideo.data(), sourceStride, destination,
-                              destinationStride, width, height);
+                              destinationStride, width, height, yuvEncoding);
     }
     if (!converted)
       return;
@@ -474,8 +484,12 @@ bool PhAjaCapture::open() {
   const bool frameIsRgb = NTV2_IS_FBF_RGB(_impl->pixelFormat);
   const NTV2OutputXptID sourceOutput =
       GetInputSourceOutputXpt(_impl->inputSource, false, inputIsRgb);
+  _impl->yuvEncoding =
+      phAjaYuvEncoding(_impl->videoFormat,
+                       phAjaInputColorimetry(_impl->card, _impl->inputSource));
   bool routed = false;
   if (inputIsRgb != frameIsRgb) {
+    phAjaConfigureCsc(_impl->card, _impl->channel, _impl->videoFormat);
     routed = _impl->card.Connect(GetCSCInputXptFromChannel(_impl->channel),
                                  sourceOutput) &&
              _impl->card.Connect(
@@ -532,10 +546,19 @@ bool PhAjaCapture::open() {
       std::jthread([impl = _impl.get()](std::stop_token stop) {
         impl->run(std::move(stop));
       });
-  PH_LOG_INFO("PhantomAJANTV2: capturing '{}' {} ({}, {})",
+  // Which matrix makes the picture's RGB, and where.
+  const std::string colour =
+      !frameIsRgb ? matrixName(_impl->yuvEncoding.matrix)
+      : inputIsRgb
+          ? "RGB on the wire"
+          : std::string(phAjaCscMatrix(_impl->videoFormat) == NTV2_Rec601Matrix
+                            ? "BT.601"
+                            : "BT.709") +
+                " on the card";
+  PH_LOG_INFO("PhantomAJANTV2: capturing '{}' {} ({}, {}, {})",
               _impl->resolvedReference,
               phAjaInputSourceToString(_impl->inputSource), _impl->signal,
-              pixelFormatName(_impl->pixelFormat));
+              pixelFormatName(_impl->pixelFormat), colour);
   return true;
 }
 

@@ -6,6 +6,7 @@
 
 #include <ajabase/system/process.h>
 #include <ntv2debug.h>
+#include <ntv2vpid.h>
 
 namespace {
 
@@ -334,6 +335,40 @@ NTV2FrameBufferFormat phAjaOutputFormatFromString(const std::string &name) {
   if (name == "YUV10")
     return NTV2_FBF_10BIT_YCBCR;
   return NTV2_FBF_INVALID;
+}
+
+PhYuvEncoding phAjaYuvEncoding(NTV2VideoFormat format,
+                               NTV2VPIDColorimetry colorimetry) {
+  PhYuvEncoding encoding;
+  encoding.fullRange = false;
+  if (NTV2_IS_SD_VIDEO_FORMAT(format))
+    encoding.matrix = PhYuvMatrix::BT601;
+  else if (colorimetry == NTV2_VPID_Color_UHDTV)
+    encoding.matrix = PhYuvMatrix::BT2020;
+  else
+    encoding.matrix = PhYuvMatrix::BT709;
+  return encoding;
+}
+
+NTV2VPIDColorimetry phAjaInputColorimetry(CNTV2Card &card,
+                                          NTV2InputSource source) {
+  ULWord a = 0, b = 0;
+  if (!NTV2_INPUT_SOURCE_IS_SDI(source) ||
+      !card.ReadSDIInVPID(NTV2InputSourceToChannel(source), a, b))
+    return NTV2_VPID_Color_Unknown;
+  const CNTV2VPID vpid(a);
+  return vpid.IsValid() ? vpid.GetColorimetry() : NTV2_VPID_Color_Unknown;
+}
+
+NTV2ColorSpaceMatrixType phAjaCscMatrix(NTV2VideoFormat format) {
+  return NTV2_IS_SD_VIDEO_FORMAT(format) ? NTV2_Rec601Matrix
+                                         : NTV2_Rec709Matrix;
+}
+
+void phAjaConfigureCsc(CNTV2Card &card, NTV2Channel channel,
+                       NTV2VideoFormat format) {
+  card.SetColorSpaceMatrixSelect(phAjaCscMatrix(format), channel);
+  card.SetColorSpaceRGBBlackRange(NTV2_CSC_RGB_RANGE_FULL, channel);
 }
 
 std::string phAjaOutputDestinationToString(NTV2OutputDestination destination) {
