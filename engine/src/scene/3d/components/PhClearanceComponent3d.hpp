@@ -22,9 +22,16 @@ class PhSensorSourceResource;
 // its camera: the same values as its cameraOnRobot and
 // cameraOnRobotRotation). Directions are the base's own, on the floor.
 //
-// It measures only: a behavior reads `ahead`, `behind`, `left`, `right` and
-// `nearest` and limits its commands. Not `valid` while there is no grid yet or
-// the pose is older than `poseTimeout`.
+// With a `depthSource` -- the camera the pose tracks, a SLAM asset's own --
+// what it has seen within `liveRange` over the last `liveMemory` seconds is
+// laid over the grid first (PhLiveOccupancy, on the floor the depth sees,
+// phFloorFromPoints): the map is rebuilt from keyframes about once a second
+// and never clears what went away, the depth frame is a fifteenth of a second
+// old. `obstacleLow` and `obstacleHigh` are the SLAM asset's.
+//
+// It measures only: a behavior reads `ahead`, `behind`, `left`, `right`,
+// `nearest` and `turn` and limits its commands. Not `valid` while there is no
+// grid yet or the pose is older than `poseTimeout`.
 class PH_API PhClearanceComponent3d : public PhComponent3d {
 private:
   struct Impl;
@@ -46,6 +53,25 @@ public:
   const std::string &getPoseSensor() const;
   void setPoseSensor(const std::string &name);
   std::string getPoseSensorListStr() const;
+
+  // What the tracked camera sees now, and which of its depth sensors (empty:
+  // the first). Empty: the map alone.
+  PhRef<PhSensorSourceResource> getDepthSource() const;
+  void setDepthSource(PhRef<PhSensorSourceResource> source);
+  const std::string &getDepthSensor() const;
+  void setDepthSensor(const std::string &name);
+  std::string getDepthSensorListStr() const;
+  // Over the floor, metres: what is between is in the way, as the map has it.
+  float getObstacleLow() const;
+  void setObstacleLow(float metres);
+  float getObstacleHigh() const;
+  void setObstacleHigh(float metres);
+  // How far the depth is taken, metres along the view.
+  float getLiveRange() const;
+  void setLiveRange(float metres);
+  // Seconds what the depth saw of a cell counts over the map.
+  float getLiveMemory() const;
+  void setLiveMemory(float seconds);
 
   // Where the tracked pose sits on the base, in the base's scene axes (x
   // right, y up, z forward), metres; and how it is turned, degrees as a
@@ -77,8 +103,15 @@ public:
   float getLeft() const;
   float getRight() const;
   float getNearest() const;
+  // Room to turn on the spot: from the footprint's corners' circle.
+  float getTurn() const;
   // Occupied cells under the footprint.
   int getInside() const;
+  // The depth is coming; what it saw lately changed these cells of the map:
+  // in the way where the map had not, free where the map had in the way.
+  bool isLive() const;
+  int getLiveOccupied() const;
+  int getLiveFreed() const;
   bool isValid() const;
   PhDiagnostic getStatus() const;
 

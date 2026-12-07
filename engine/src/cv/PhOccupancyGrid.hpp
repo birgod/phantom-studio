@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
+#include <unordered_map>
 #include <vector>
 
 // Where a robot on the floor can go: the floor cut into square cells, each
@@ -97,6 +99,9 @@ PH_API PhOccupancyGridFrame phOccupancyGrid(const PhVoxelGrid &grid,
 // Ahead and behind look along the footprint's width, left and right along its
 // length; `nearest` is the closest occupied cell in any direction from the
 // footprint's edge. Cells are squares: a cell's edge counts, not its centre.
+// `turn` is the room for turning on the spot: from the circle the footprint
+// sweeps turning about `at` (its corners' circle) to the nearest occupied
+// cell, 0 when one is in it.
 // A cell already inside the footprint (`inside`: a map that drifted, or
 // something that touches the robot) is not in any one direction. Unknown
 // cells are in the way when `unknownBlocks`; past the grid's edges nothing is.
@@ -106,6 +111,7 @@ struct PhClearance {
   float left = 0.0f;
   float right = 0.0f;
   float nearest = 0.0f;
+  float turn = 0.0f;
   int inside = 0;
 };
 
@@ -113,3 +119,66 @@ PH_API PhClearance phClearance(const PhOccupancyGridFrame &grid,
                                const PhVector2f &at, const PhVector2f &forward,
                                float length, float width, float range,
                                bool unknownBlocks = false);
+
+// What a depth camera sees now, laid over a map's grid: a cell where `points`
+// (in the map's axes, y up) show something between `obstacleLow` and
+// `obstacleHigh` over the grid's floor becomes occupied; one where they show
+// only floor (within `floorTolerance` of it) becomes free -- whatever the map
+// had. Cells not seen, and what is above or below those heights, keep the
+// map's value. A map is rebuilt from keyframes now and then and never clears
+// what went away: this is how a robot sees the person who just stepped in
+// front of it, and the floor where they no longer are. One floor height is
+// taken: `floorY` when given (phFloorFromPoints, the floor the camera sees
+// now), else the grid's. Use it near the robot, where a map's tilt does not
+// yet lift the floor into the way. Points past the grid's edges are dropped.
+struct PhLiveCells {
+  int occupied = 0; // cells seen in the way now that the map had not
+  int freed = 0;    // cells the map had in the way, seen free now
+};
+
+PH_API PhLiveCells phOverlayPoints(PhOccupancyGridFrame &grid,
+                                   std::span<const PhVector3f> points,
+                                   const PhOccupancyOptions &options,
+                                   std::optional<float> floorY = std::nullopt);
+
+// The same, remembered: what a depth camera has seen of each cell lately,
+// laid over a map's grid. A camera looking down at the floor ahead does not
+// see the last few decimetres in front of the robot; walking on, the cells
+// there were last seen a moment ago, and that is what counts -- not the map's
+// keyframes of someone who has since gone. The last sight of a cell wins;
+// sights older than what overlay() is asked for are left out. Cells are on
+// the lattice of `cellSize` from the map's origin, so a grid that grows keeps
+// them.
+class PH_API PhLiveOccupancy {
+public:
+  // What `points` show at `timeNs`, judged as phOverlayPoints does over a
+  // floor at `floorY`. A new cellSize forgets what was seen before.
+  void add(std::span<const PhVector3f> points, float floorY, float cellSize,
+           const PhOccupancyOptions &options, int64_t timeNs);
+  // What was seen at `sinceNs` or later, over `grid` (cells past its edges
+  // left out); the cells it changed.
+  PhLiveCells overlay(PhOccupancyGridFrame &grid, int64_t sinceNs) const;
+  // Drops what was seen before `beforeNs`.
+  void forget(int64_t beforeNs);
+  void clear();
+  size_t size() const { return _cells.size(); }
+
+private:
+  struct Seen {
+    bool inTheWay = false;
+    int64_t timeNs = 0;
+  };
+  float _cellSize = 0.0f;
+  std::unordered_map<int64_t, Seen> _cells;
+};
+
+// The floor's height under `points` (y up), as a depth camera looking down
+// sees it: the height most of them share, to the centimetre, within `search`
+// of `near` (a map's floor). A map finds its floor from voxels a few
+// centimetres tall, and a few centimetres off is enough to put the floor
+// itself in the way of an obstacleLow of 4 cm. Empty when less than
+// `minShare` of the points are on one height there (a wall filling the
+// view).
+PH_API std::optional<float>
+phFloorFromPoints(std::span<const PhVector3f> points, float near,
+                  float search = 0.08f, float minShare = 0.1f);

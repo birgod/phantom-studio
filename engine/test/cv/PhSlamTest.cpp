@@ -1017,3 +1017,103 @@ TEST(PhClearance, UnknownCellsBlockWhenAsked) {
           .ahead,
       0.35f, 1e-4f);
 }
+
+// Turning on the spot sweeps the corners' circle: 18 cm for 30 x 20 cm. A box
+// 5 cm beside the robot leaves room to step away, none to turn.
+TEST(PhClearance, TurningNeedsTheCornersCircle) {
+  const auto ahead = floorWith({{-0.05f, 0.05f, 1.0f, 1.05f}});
+  EXPECT_NEAR(
+      phClearance(ahead, {0.0f, 0.0f}, {0.0f, 1.0f}, 0.3f, 0.2f, 2.0f).turn,
+      1.0f - std::hypot(0.15f, 0.1f), 1e-4f);
+
+  const auto beside = floorWith({{0.15f, 0.2f, 0.0f, 0.05f}});
+  const PhClearance room =
+      phClearance(beside, {0.0f, 0.0f}, {0.0f, 1.0f}, 0.3f, 0.2f, 2.0f);
+  EXPECT_NEAR(room.right, 0.05f, 1e-4f);
+  EXPECT_FLOAT_EQ(room.turn, 0.0f);
+}
+
+// The depth seen now wins over the map: someone who stepped in front is in
+// the way, the floor where the map still has a box is free; what is above
+// the robot, and what is not seen, keep the map's value.
+TEST(PhOccupancyGrid, WhatTheDepthSeesNowIsLaidOverTheMap) {
+  auto grid = floorWith({{-0.05f, 0.05f, 1.0f, 1.05f}, // the box that went
+                         {0.5f, 0.55f, 1.0f, 1.05f}}); // a box not looked at
+  PhOccupancyOptions options;
+  options.obstacleLow = 0.04f;
+  options.obstacleHigh = 0.35f;
+  const std::vector<PhVector3f> points = {
+      {0.02f, 0.2f, 0.62f},  // a leg, 0.6 m ahead
+      {0.02f, 0.01f, 1.02f}, // floor where the box was
+      {-0.4f, 1.2f, 0.82f},  // a table top: passed under
+      {-0.4f, 0.0f, 0.82f},  // and the floor under it
+      {9.0f, 0.2f, 0.0f},    // past the grid
+  };
+  const PhLiveCells live = phOverlayPoints(grid, points, options);
+  EXPECT_EQ(live.occupied, 1);
+  EXPECT_EQ(live.freed, 1);
+  const PhClearance room =
+      phClearance(grid, {0.0f, 0.0f}, {0.0f, 1.0f}, 0.3f, 0.2f, 2.0f);
+  EXPECT_NEAR(room.ahead, 0.45f, 1e-4f);
+  EXPECT_LT(room.nearest, 1.0f); // the box not looked at is still there
+  const auto cell = [&](float x, float z) {
+    return grid.at(static_cast<int>((x - grid.originX) / grid.cellSize),
+                   static_cast<int>((z - grid.originZ) / grid.cellSize));
+  };
+  EXPECT_EQ(cell(0.02f, 1.02f), 0);
+  EXPECT_EQ(cell(0.52f, 1.02f), 100);
+  EXPECT_EQ(cell(-0.4f, 0.82f), 0);
+}
+
+// The map's floor a few centimetres low would put the floor itself in the way
+// of a 4 cm obstacleLow; the floor the depth sees now does not.
+TEST(PhOccupancyGrid, TheFloorTheDepthSeesNow) {
+  std::vector<PhVector3f> points;
+  for (int k = 0; k < 400; ++k) // floor, a few millimetres of noise
+    points.emplace_back(0.02f + 0.01f * (k % 20), 0.002f * (k % 3),
+                        0.6f + 0.01f * (k / 20));
+  for (int k = 0; k < 60; ++k) // a box's face, 1.0 m ahead
+    points.emplace_back(0.02f, 0.05f + 0.005f * k, 1.02f);
+
+  const auto floor = phFloorFromPoints(points, -0.04f);
+  ASSERT_TRUE(floor.has_value());
+  EXPECT_NEAR(*floor, 0.002f, 0.003f);
+  EXPECT_FALSE(phFloorFromPoints(points, 0.5f).has_value()); // none there
+
+  PhOccupancyOptions options;
+  options.obstacleLow = 0.04f;
+  options.obstacleHigh = 0.35f;
+  auto low = floorWith({});
+  low.floorY = -0.04f;
+  auto seen = low;
+  const PhLiveCells wrong = phOverlayPoints(low, points, options);
+  const PhLiveCells right = phOverlayPoints(seen, points, options, floor);
+  EXPECT_GT(wrong.occupied, 1); // the floor itself, in the way
+  EXPECT_EQ(right.occupied, 1); // the box only
+}
+
+// The last sight of a cell wins over the map until it is older than asked:
+// someone seen at 1 s and gone at 2 s leaves free floor where the map still
+// has them, also once the camera no longer looks there.
+TEST(PhOccupancyGrid, TheDepthRemembersWhatItSawLately) {
+  PhOccupancyOptions options;
+  options.obstacleLow = 0.04f;
+  options.obstacleHigh = 0.35f;
+  const std::vector<PhVector3f> leg = {{-0.32f, 0.2f, -0.62f}};
+  const std::vector<PhVector3f> floor = {{-0.32f, 0.0f, -0.62f}};
+  PhLiveOccupancy live;
+  live.add(leg, 0.0f, 0.05f, options, 1'000);
+  auto map = floorWith({});
+  EXPECT_EQ(live.overlay(map, 0).occupied, 1);
+
+  live.add(floor, 0.0f, 0.05f, options, 2'000);
+  auto stale = floorWith({{-0.35f, -0.3f, -0.65f, -0.6f}}); // still has them
+  const PhLiveCells cleared = live.overlay(stale, 1'500);
+  EXPECT_EQ(cleared.freed, 1);
+  EXPECT_EQ(stale.at(43, 37), 0);
+
+  auto later = floorWith({{-0.35f, -0.3f, -0.65f, -0.6f}});
+  EXPECT_EQ(live.overlay(later, 2'500).freed, 0); // too old: the map's
+  live.forget(2'500);
+  EXPECT_EQ(live.size(), 0u);
+}

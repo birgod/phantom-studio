@@ -2970,11 +2970,20 @@ type Scene3d.ClearanceComponent3d : Component3d
   method getPoseSensorListStr() -> string
   property ahead: float [m] [readonly] [transient]
   property behind: float [m] [readonly] [transient]
+  property depthSensor: string
+  property depthSource: Ref<SensorSourceResource>
   property gridSensor: string
   property inside: int [readonly] [transient]
   property left: float [m] [readonly] [transient]
   property length: float [m]
+  property live: bool [readonly] [transient]
+  property liveFreed: int [readonly] [transient]
+  property liveMemory: float [s]
+  property liveOccupied: int [readonly] [transient]
+  property liveRange: float [m]
   property nearest: float [m] [readonly] [transient]
+  property obstacleHigh: float [m]
+  property obstacleLow: float [m]
   property poseOnRobot: Vector3f [m]
   property poseOnRobotRotation: Vector3f [deg]
   property poseSensor: string
@@ -2983,6 +2992,7 @@ type Scene3d.ClearanceComponent3d : Component3d
   property right: float [m] [readonly] [transient]
   property source: Ref<SensorSourceResource>
   property status: Diagnostic [readonly] [transient]
+  property turn: float [m] [readonly] [transient]
   property unknownBlocks: bool
   property valid: bool [readonly] [transient]
   property width: float [m]

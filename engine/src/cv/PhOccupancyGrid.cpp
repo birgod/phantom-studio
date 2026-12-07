@@ -167,7 +167,8 @@ PhClearance phClearance(const PhOccupancyGridFrame &grid, const PhVector2f &at,
                         float range, bool unknownBlocks) {
   range = std::max(0.0f, range);
   PhClearance room;
-  room.ahead = room.behind = room.left = room.right = room.nearest = range;
+  room.ahead = room.behind = room.left = room.right = room.nearest = room.turn =
+      range;
   const float norm = forward.norm();
   if (grid.cells.empty() || grid.cellSize <= 0.0f || norm <= 0.0f)
     return room;
@@ -178,7 +179,8 @@ PhClearance phClearance(const PhOccupancyGridFrame &grid, const PhVector2f &at,
   const float half = 0.5f * grid.cellSize;
 
   // The cells within reach: the footprint's circle grown by the range.
-  const float reach = range + std::hypot(halfL, halfW) + grid.cellSize;
+  const float radius = std::hypot(halfL, halfW);
+  const float reach = range + radius + grid.cellSize;
   const auto cellOf = [&](float v, float origin) {
     return static_cast<int>(std::floor((v - origin) / grid.cellSize));
   };
@@ -195,6 +197,11 @@ PhClearance phClearance(const PhOccupancyGridFrame &grid, const PhVector2f &at,
       const PhVector2f centre(grid.originX + (i + 0.5f) * grid.cellSize,
                               grid.originZ + (j + 0.5f) * grid.cellSize);
       const PhVector2f d = centre - at;
+      // Turning on the spot: the cell's nearest point against the corners'
+      // circle.
+      const float near = std::hypot(std::max(std::abs(d.x()) - half, 0.0f),
+                                    std::max(std::abs(d.y()) - half, 0.0f));
+      room.turn = std::min(room.turn, std::max(0.0f, near - radius));
       const float f = d.dot(ahead), r = d.dot(right);
       // How far past the footprint's sides the cell's nearest edge is.
       const float outL = std::abs(f) - halfL - half;
@@ -213,4 +220,113 @@ PhClearance phClearance(const PhOccupancyGridFrame &grid, const PhVector2f &at,
             std::min(r > 0.0f ? room.right : room.left, outW);
     }
   return room;
+}
+
+namespace {
+
+int64_t latticeKey(int i, int j) {
+  return (static_cast<int64_t>(i) << 32) | static_cast<uint32_t>(j);
+}
+
+} // namespace
+
+PhLiveCells phOverlayPoints(PhOccupancyGridFrame &grid,
+                            std::span<const PhVector3f> points,
+                            const PhOccupancyOptions &options,
+                            std::optional<float> floorY) {
+  PhLiveOccupancy live;
+  live.add(points, floorY.value_or(grid.floorY), grid.cellSize, options, 0);
+  return live.overlay(grid, 0);
+}
+
+void PhLiveOccupancy::add(std::span<const PhVector3f> points, float floorY,
+                          float cellSize, const PhOccupancyOptions &options,
+                          int64_t timeNs) {
+  if (cellSize <= 0.0f)
+    return;
+  if (cellSize != _cellSize) {
+    _cells.clear();
+    _cellSize = cellSize;
+  }
+  // What each cell shows in this frame: in the way wins over floor.
+  std::unordered_map<int64_t, bool> frame;
+  for (const PhVector3f &p : points) {
+    const float over = p.y() - floorY;
+    const bool inTheWay =
+        over >= options.obstacleLow && over <= options.obstacleHigh;
+    if (!inTheWay && std::abs(over) > options.floorTolerance)
+      continue;
+    const int64_t key =
+        latticeKey(static_cast<int>(std::floor(p.x() / cellSize)),
+                   static_cast<int>(std::floor(p.z() / cellSize)));
+    auto [at, added] = frame.try_emplace(key, inTheWay);
+    if (!added)
+      at->second = at->second || inTheWay;
+  }
+  for (const auto &[key, inTheWay] : frame)
+    _cells[key] = Seen{inTheWay, timeNs};
+}
+
+PhLiveCells PhLiveOccupancy::overlay(PhOccupancyGridFrame &grid,
+                                     int64_t sinceNs) const {
+  PhLiveCells live;
+  if (grid.cells.empty() || grid.cellSize <= 0.0f || _cellSize <= 0.0f)
+    return live;
+  for (const auto &[key, seen] : _cells) {
+    if (seen.timeNs < sinceNs)
+      continue;
+    const int li = static_cast<int>(key >> 32);
+    const int lj = static_cast<int>(static_cast<int32_t>(key & 0xffffffff));
+    const int i = static_cast<int>(
+        std::floor(((li + 0.5f) * _cellSize - grid.originX) / grid.cellSize));
+    const int j = static_cast<int>(
+        std::floor(((lj + 0.5f) * _cellSize - grid.originZ) / grid.cellSize));
+    if (i < 0 || j < 0 || i >= grid.width || j >= grid.height)
+      continue;
+    int8_t &cell = grid.cells[static_cast<size_t>(j) * grid.width + i];
+    if (seen.inTheWay) {
+      live.occupied += cell <= 0;
+      cell = 100;
+    } else {
+      live.freed += cell > 0;
+      cell = 0;
+    }
+  }
+  return live;
+}
+
+void PhLiveOccupancy::forget(int64_t beforeNs) {
+  std::erase_if(
+      _cells, [&](const auto &item) { return item.second.timeNs < beforeNs; });
+}
+
+void PhLiveOccupancy::clear() { _cells.clear(); }
+
+std::optional<float> phFloorFromPoints(std::span<const PhVector3f> points,
+                                       float near, float search,
+                                       float minShare) {
+  constexpr float kBin = 0.01f;
+  search = std::max(search, kBin);
+  const int bins = static_cast<int>(std::ceil(2.0f * search / kBin));
+  std::vector<int> count(static_cast<size_t>(bins), 0);
+  const auto binOf = [&](float y) {
+    return static_cast<int>(std::floor((y - (near - search)) / kBin));
+  };
+  for (const PhVector3f &p : points)
+    if (const int b = binOf(p.y()); b >= 0 && b < bins)
+      ++count[b];
+  const auto busiest = std::max_element(count.begin(), count.end());
+  if (busiest == count.end() ||
+      *busiest < std::max(1.0f, minShare * static_cast<float>(points.size())))
+    return std::nullopt;
+  // The mean of the points on that centimetre and its two neighbours.
+  const int b = static_cast<int>(busiest - count.begin());
+  double sum = 0.0;
+  int n = 0;
+  for (const PhVector3f &p : points)
+    if (std::abs(binOf(p.y()) - b) <= 1) {
+      sum += p.y();
+      ++n;
+    }
+  return static_cast<float>(sum / n);
 }
