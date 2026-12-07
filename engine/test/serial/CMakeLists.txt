@@ -21,3 +21,15 @@ set_target_properties(PhSerialValuesTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhSerialValuesTest)
+
+add_executable(PhSerialImuTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSerialImuTest.cpp)
+
+target_link_libraries(PhSerialImuTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhSerialImuTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhSerialImuTest)

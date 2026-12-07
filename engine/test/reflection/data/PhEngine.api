@@ -2124,6 +2124,13 @@ type Resource.SensorSourceResource : Resource
   property sensorNames: List<string> [readonly] [transient]
   property serviceNames: List<string> [readonly] [transient]
   property status: Diagnostic [readonly] [transient]
+type Resource.SerialImuResource : DeviceResource
+  constructor()
+  method captureGyroBias() -> bool
+  property axes: string
+  property baud: int
+  property gyroBias: string
+  property port: string
 type Resource.SerialValuesResource : DeviceResource
   constructor()
   method tare() -> bool
