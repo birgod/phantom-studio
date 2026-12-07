@@ -567,9 +567,8 @@ struct PhJoltWorld::Impl {
     // there and only there): a development aid that makes a NaN from a
     // degenerate model end the process -- on Windows, while the same model
     // runs on everywhere else. Masked again before a worker takes its first
-    // job, so
-    // they compute as every other thread does. Set before Init(), which is
-    // what starts the workers.
+    // job, so they compute as every other thread does. Set before Init(),
+    // which is what starts the workers.
     jobSystem.SetThreadInitFunction([](int) {
 #if defined(JPH_USE_SSE)
       _mm_setcsr(_mm_getcsr() | _MM_MASK_MASK);
