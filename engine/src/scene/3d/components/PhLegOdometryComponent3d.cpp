@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <numbers>
 #include <sstream>
 
 namespace {
@@ -195,7 +196,7 @@ PhVector3f PhLegOdometryComponent3d::getPosition() const {
 }
 
 double PhLegOdometryComponent3d::getYaw() const {
-  return _impl->odometry.yaw() * 180.0 / M_PI;
+  return _impl->odometry.yaw() * 180.0 / std::numbers::pi;
 }
 
 int PhLegOdometryComponent3d::getStance() const {

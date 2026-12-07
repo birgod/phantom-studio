@@ -15,3 +15,8 @@ class PhAxisSettings : public PhSettings {
 public:
   std::map<std::string, std::string> passwords;
 };
+
+// The password of `user` on the camera at `host`: the settings' "user@host",
+// then "host", then the PHANTOM_AXIS_PASSWORD environment variable; empty when
+// none has one.
+std::string phAxisPassword(const std::string &user, const std::string &host);

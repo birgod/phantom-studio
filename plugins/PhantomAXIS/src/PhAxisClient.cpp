@@ -123,6 +123,13 @@ int PhAxisClient::stream(
   return status;
 }
 
+std::string PhAxisClient::webSocketSession() {
+  const Reply reply = get("/axis-cgi/wssession.cgi");
+  if (reply.status != 200)
+    return {};
+  return std::string(PhString::trim(reply.body));
+}
+
 std::optional<PhAxisDeviceInfo> PhAxisClient::deviceInfo() {
   const Reply reply =
       post("/axis-cgi/basicdeviceinfo.cgi",

@@ -3,6 +3,9 @@ add_executable(PhantomAXISTest
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhAxisAuth.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhAxisMjpeg.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhAxisClient.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhAxisOptics.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhAxisEvents.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhAxisEventsNode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhAxisSettings.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhAxisCameraResource.cpp
 )

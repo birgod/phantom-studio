@@ -1,23 +1,30 @@
 #include "PhAxisCameraResource.hpp"
 
+#include <core/PhFrameStamp.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhImageOps.hpp>
 #include <core/PhLog.hpp>
+#include <device/actuator/PhActuator.hpp>
 #include <device/sensor/PhSensors.hpp>
 #include <media/PhMediaDecoder.hpp>
 #include <reflection/PhReflection.hpp>
-#include <settings/PhSettingsServer.hpp>
 #include "PhAxisClient.hpp"
 #include "PhAxisMjpeg.hpp"
+#include "PhAxisOptics.hpp"
 #include "PhAxisSettings.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cmath>
-#include <cstdlib>
+#include <condition_variable>
+#include <functional>
 #include <mutex>
 #include <numbers>
+#include <optional>
+#include <thread>
+#include <utility>
 
 namespace {
 
@@ -32,6 +39,32 @@ struct Settings {
   int compression = -1;
   int channel = 1;
   float horizontalFov = 90.0f;
+  // The lens's: not part of what is streamed, so changing them does not open
+  // the stream again.
+  float zoom = 0.0f;
+  bool focusAfterZoom = true;
+};
+
+using Clock = std::chrono::steady_clock;
+
+// How often the lens is read while the asset is in use, and how long a move
+// is waited for before the next request.
+constexpr auto kLensReadInterval = std::chrono::seconds(2);
+constexpr auto kLensSettleLimit = std::chrono::seconds(15);
+constexpr auto kLensPoll = std::chrono::milliseconds(250);
+
+// What the lens is to do next, taken whole by its thread: a newer command for
+// the same ring replaces an older one not yet sent.
+struct LensCommand {
+  std::optional<float> magnification; // absolute, 1 to the longest
+  std::optional<float> zoomLevel;     // 0 to 1, made a magnification there
+  std::optional<float> focus;
+  bool autofocus = false;
+  bool read = false;
+
+  bool empty() const {
+    return !magnification && !zoomLevel && !focus && !autofocus && !read;
+  }
 };
 
 // video.cgi and media.amp take the same parameters.
@@ -76,17 +109,6 @@ std::string rtspUrlOf(const Settings &s, const std::string &password) {
   return url + s.host + ":" + std::to_string(s.rtspPort) + videoUriOf(s);
 }
 
-std::string passwordFor(const std::string &user, const std::string &host) {
-  if (const auto *settings = PhSettingsServer::section<PhAxisSettings>()) {
-    for (const std::string &key : {user + "@" + host, host})
-      if (const auto it = settings->passwords.find(key);
-          it != settings->passwords.end())
-        return it->second;
-  }
-  const char *env = std::getenv("PHANTOM_AXIS_PASSWORD");
-  return env ? env : std::string();
-}
-
 PhCameraIntrinsics intrinsicsOf(int width, int height, float fov) {
   PhCameraIntrinsics k;
   k.width = width;
@@ -115,6 +137,177 @@ struct PhAxisCameraResource::Impl {
   // new one with what is set now.
   std::atomic<uint64_t> generation{0};
 
+  // ── The lens ─────────────────────────────────────────────────────────────
+  std::shared_ptr<PhLensEncoderSensor> lens =
+      std::make_shared<PhLensEncoderSensor>("Lens", 64);
+  std::shared_ptr<PhActuator> zoom =
+      std::make_shared<PhActuator>(PhActuatorType::Level, "Zoom");
+  std::shared_ptr<PhActuator> focus =
+      std::make_shared<PhActuator>(PhActuatorType::Level, "Focus");
+  std::shared_ptr<PhActuator> autoFocus =
+      std::make_shared<PhActuator>(PhActuatorType::Switch, "Auto Focus");
+
+  // What the lens said last (under `mutex`), and whether it has.
+  PhAxisOptics optics;
+  bool lensKnown = false;
+  std::string lensProblem;
+
+  // The lens's thread, started by the first command and kept until the asset
+  // is let go: what to do next, and a wait that a command cuts short.
+  std::mutex lensMutex;
+  std::condition_variable_any lensWake;
+  LensCommand pendingLens;
+  std::jthread lensThread;
+  // While in use the lens is read every few seconds; otherwise only when told.
+  std::atomic<bool> inUse{false};
+
+  void commandLens(const std::function<void(LensCommand &)> &change) {
+    std::lock_guard lock(lensMutex);
+    change(pendingLens);
+    if (!lensThread.joinable())
+      lensThread =
+          std::jthread([this](std::stop_token stop) { runLens(stop); });
+    lensWake.notify_all();
+  }
+
+  void stopLens() {
+    std::jthread thread;
+    {
+      std::lock_guard lock(lensMutex);
+      thread = std::move(lensThread);
+    }
+    if (thread.joinable()) {
+      thread.request_stop();
+      thread.join();
+    }
+  }
+
+  // Waits a moment, unless stopped. False when stopped.
+  bool rest(std::stop_token stop, Clock::duration duration) {
+    std::unique_lock lock(lensMutex);
+    lensWake.wait_for(lock, stop, duration, [] { return false; });
+    return !stop.stop_requested();
+  }
+
+  // Until the lens stops moving (or it has been too long).
+  void settle(std::stop_token stop, PhAxisClient &client, PhAxisOptics &now) {
+    const auto until = Clock::now() + kLensSettleLimit;
+    std::string ignored;
+    do {
+      if (!rest(stop, kLensPoll) ||
+          !PhAxisOpticsControl::read(client, now, ignored))
+        return;
+    } while ((now.zoomMoving || now.focusMoving) && Clock::now() < until);
+  }
+
+  void publishLens(const PhAxisOptics &now) {
+    const float span = now.maxMagnification - 1.0f;
+    const float level =
+        span > 0.0f ? std::clamp((now.magnification - 1.0f) / span, 0.0f, 1.0f)
+                    : 0.0f;
+    PhLensEncoderFrame rings;
+    rings.stamp.hostTimeNs = PhFrameStamp::now();
+    rings.zoom = level;
+    rings.focus = now.focusPosition;
+    lens->publish(std::move(rings));
+    zoom->setFeedback(level);
+    focus->setFeedback(now.focusPosition);
+  }
+
+  void runLens(std::stop_token stop) {
+    std::unique_ptr<PhAxisClient> client;
+    std::string clientFor;
+    bool capable = false; // the client has read what the lens can do
+    std::string logged;
+    auto nextRead = Clock::now();
+    while (!stop.stop_requested()) {
+      LensCommand command;
+      {
+        std::unique_lock lock(lensMutex);
+        lensWake.wait_until(lock, stop, nextRead,
+                            [&] { return !pendingLens.empty(); });
+        if (stop.stop_requested())
+          return;
+        command = std::exchange(pendingLens, LensCommand{});
+      }
+      Settings s;
+      PhAxisOptics now;
+      {
+        std::lock_guard lock(mutex);
+        s = settings;
+        now = optics;
+      }
+      nextRead = Clock::now() + (inUse ? Clock::duration(kLensReadInterval)
+                                       : Clock::duration(std::chrono::hours(1)));
+      if (s.host.empty())
+        continue;
+
+      const std::string key = s.user + "@" + s.host + ":" + std::to_string(s.port);
+      if (!client || key != clientFor) {
+        client = std::make_unique<PhAxisClient>(s.host, s.port, s.user,
+                                                phAxisPassword(s.user, s.host));
+        client->setTimeouts(2, 5);
+        clientFor = key;
+        capable = false;
+      }
+
+      std::string error;
+      bool read = false;
+      if (!capable)
+        capable = PhAxisOpticsControl::readCapabilities(*client, now, error);
+      if (capable) {
+        std::optional<float> magnification = command.magnification;
+        if (command.zoomLevel)
+          magnification = 1.0f + std::clamp(*command.zoomLevel, 0.0f, 1.0f) *
+                                     (now.maxMagnification - 1.0f);
+        bool searchFocus = command.autofocus;
+        if (magnification && !now.zoom) {
+          error = "This camera's lens does not zoom.";
+        } else if (magnification) {
+          const float to =
+              std::clamp(*magnification, 1.0f, now.maxMagnification);
+          // Already there (a connection made again): nothing moves, and the
+          // focus is not searched for again.
+          if (PhAxisOpticsControl::read(*client, now, error) &&
+              std::fabs(now.magnification - to) > 0.005f &&
+              PhAxisOpticsControl::setMagnification(*client, to, error)) {
+            settle(stop, *client, now);
+            searchFocus = searchFocus || s.focusAfterZoom;
+          }
+        }
+        if ((command.focus || searchFocus) && !now.focus && error.empty())
+          error = "This camera's lens does not focus.";
+        if (command.focus && error.empty() &&
+            PhAxisOpticsControl::setFocus(*client, *command.focus, error))
+          settle(stop, *client, now);
+        if (searchFocus && error.empty() &&
+            PhAxisOpticsControl::autofocus(*client, error))
+          settle(stop, *client, now);
+        std::string readError;
+        read = PhAxisOpticsControl::read(*client, now, readError);
+        if (error.empty())
+          error = readError;
+      } else {
+        // Asked again with the next command or read.
+        client.reset();
+      }
+
+      {
+        std::lock_guard lock(mutex);
+        if (capable)
+          optics = now;
+        lensKnown = lensKnown || read;
+        lensProblem = error;
+      }
+      if (read)
+        publishLens(now);
+      if (!error.empty() && error != logged)
+        PH_LOG_WARN("AXIS lens at {}: {}", s.host, error);
+      logged = error;
+    }
+  }
+
+  // ── The picture ──────────────────────────────────────────────────────────
   PhStatus &status() const { return owner->status(); }
 
   // Until stopped, a setting changes, or `seconds` pass.
@@ -156,7 +349,8 @@ struct PhAxisCameraResource::Impl {
     PhMediaDecoder decoder;
     status().info("Opening " + name + "'s H.264 at " + s.host + ":" +
                   std::to_string(s.rtspPort) + "...");
-    if (!decoder.open(rtspUrlOf(s, passwordFor(s.user, s.host)), true, false)) {
+    if (!decoder.open(rtspUrlOf(s, phAxisPassword(s.user, s.host)), true,
+                      false)) {
       status().error("The camera's RTSP stream does not open: " +
                      decoder.lastError());
       owner->setStreaming(false);
@@ -193,7 +387,8 @@ struct PhAxisCameraResource::Impl {
         pause(stop, 1.0);
         continue;
       }
-      PhAxisClient client(s.host, s.port, s.user, passwordFor(s.user, s.host));
+      PhAxisClient client(s.host, s.port, s.user,
+                          phAxisPassword(s.user, s.host));
       // Short, so a camera gone quiet is noticed, and stopping is not held up
       // by a read that waits.
       client.setTimeouts(2, 3);
@@ -217,6 +412,13 @@ struct PhAxisCameraResource::Impl {
           PH_LOG_INFO("AXIS {} at {}: AXIS OS {}", info->model, s.host,
                       info->firmware);
       }
+      // The framing kept with the asset, on every connection: a camera
+      // replaced or reset is put back. Where it already is, nothing moves.
+      if (s.zoom > 0.0f)
+        commandLens([&](LensCommand &c) {
+          c.magnification = s.zoom;
+          c.zoomLevel.reset();
+        });
 
       const std::string name =
           info->model.empty() ? std::string("the camera") : info->model;
@@ -257,21 +459,47 @@ struct PhAxisCameraResource::Impl {
 
 PhAxisCameraResource::PhAxisCameraResource() : _impl(std::make_shared<Impl>()) {
   _impl->owner = this;
-  setSensors({_impl->color});
+  setSensors({_impl->color, _impl->lens});
+  setActuators({_impl->zoom, _impl->focus, _impl->autoFocus});
+  Impl *impl = _impl.get();
+  impl->zoom->setHandler([impl](float level) {
+    impl->commandLens([&](LensCommand &c) {
+      c.zoomLevel = level;
+      c.magnification.reset();
+    });
+  });
+  impl->focus->setHandler([impl](float position) {
+    impl->commandLens([&](LensCommand &c) { c.focus = position; });
+  });
+  impl->autoFocus->setHandler([impl](float on) {
+    if (on > 0.5f)
+      impl->commandLens([](LensCommand &c) { c.autofocus = true; });
+  });
 }
 
-PhAxisCameraResource::~PhAxisCameraResource() { stopWorker(); }
+PhAxisCameraResource::~PhAxisCameraResource() {
+  stopWorker();
+  _impl->stopLens();
+}
 
 void PhAxisCameraResource::onEnable() {
   _impl->frames = 0;
+  _impl->inUse = true;
   startWorker("PhAxisCamera",
               [impl = _impl.get()](std::stop_token stop) { impl->run(stop); });
+  // Where the lens is, read now and every few seconds while in use.
+  _impl->commandLens([](LensCommand &c) { c.read = true; });
   PhDeviceResource::onEnable();
 }
 
 void PhAxisCameraResource::onDisable() {
+  _impl->inUse = false;
   stopWorker();
+  _impl->stopLens();
   setStreaming(false);
+  // What it was told is not what it is doing when it is next used.
+  for (const auto &actuator : getActuators())
+    actuator->reset();
   PhDeviceResource::onDisable();
 }
 
@@ -327,6 +555,64 @@ PH_AXIS_TEXT(getHost, setHost, host, "host")
 PH_AXIS_TEXT(getUser, setUser, user, "user")
 PH_AXIS_TEXT(getResolution, setResolution, resolution, "resolution")
 #undef PH_AXIS_TEXT
+
+float PhAxisCameraResource::getZoom() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->settings.zoom;
+}
+void PhAxisCameraResource::setZoom(float magnification) {
+  // Below 1 is no magnification a lens has: 0 (leave it) or 1 (its widest).
+  magnification = magnification <= 0.0f ? 0.0f : std::max(magnification, 1.0f);
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->settings.zoom == magnification)
+      return;
+    _impl->settings.zoom = magnification;
+  }
+  // Only while in use: loading the asset moves nothing; the next connection
+  // applies it.
+  if (magnification > 0.0f && _impl->inUse)
+    _impl->commandLens([&](LensCommand &c) {
+      c.magnification = magnification;
+      c.zoomLevel.reset();
+    });
+  notifyPropertyChanged("zoom");
+}
+
+bool PhAxisCameraResource::getFocusAfterZoom() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->settings.focusAfterZoom;
+}
+void PhAxisCameraResource::setFocusAfterZoom(bool focus) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->settings.focusAfterZoom == focus)
+      return;
+    _impl->settings.focusAfterZoom = focus;
+  }
+  notifyPropertyChanged("focusAfterZoom");
+}
+
+void PhAxisCameraResource::autofocus() {
+  _impl->commandLens([](LensCommand &c) { c.autofocus = true; });
+}
+
+float PhAxisCameraResource::getMaxZoom() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->lensKnown ? _impl->optics.maxMagnification : 0.0f;
+}
+float PhAxisCameraResource::getCurrentZoom() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->lensKnown ? _impl->optics.magnification : 0.0f;
+}
+float PhAxisCameraResource::getCurrentFocus() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->lensKnown ? _impl->optics.focusPosition : -1.0f;
+}
+std::string PhAxisCameraResource::getLensProblem() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->lensProblem;
+}
 
 std::string PhAxisCameraResource::getModel() const {
   std::lock_guard lock(_impl->mutex);
@@ -416,6 +702,41 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Horizontal field of view in degrees, from the data sheet at the "
             "zoom set: the frames' intrinsics.")
+      .property("zoom", &PhAxisCameraResource::getZoom,
+                &PhAxisCameraResource::setZoom)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Decimals, 2)
+      .meta(PhMeta::Description,
+            "For a motorised lens: the magnification to put it at, 1 (its "
+            "widest) to Max Zoom, whenever the camera is connected -- the "
+            "framing, kept with the project. 0 leaves the lens where it is.")
+      .property("focusAfterZoom", &PhAxisCameraResource::getFocusAfterZoom,
+                &PhAxisCameraResource::setFocusAfterZoom)
+      .meta(PhMeta::Description,
+            "Search for the focus once the zoom has moved.")
+      .method("autofocus", &PhAxisCameraResource::autofocus)
+      .meta(PhMeta::AssetAction, "Autofocus")
+      .meta(PhMeta::Description,
+            "Has the camera search for the focus now (a motorised lens).")
+      .readonly_property("maxZoom", &PhAxisCameraResource::getMaxZoom)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Description,
+            "The lens's longest magnification, once read; 0 until then.")
+      .readonly_property("currentZoom", &PhAxisCameraResource::getCurrentZoom)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Description,
+            "The magnification the lens is at, read every two seconds while "
+            "in use.")
+      .readonly_property("currentFocus", &PhAxisCameraResource::getCurrentFocus)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Description,
+            "The focus, 0 to 1 as the camera counts it; -1 until read.")
+      .readonly_property("lensProblem", &PhAxisCameraResource::getLensProblem)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Description,
+            "Why the last lens request did not go through; empty when it "
+            "did.")
       .readonly_property("model", &PhAxisCameraResource::getModel)
       .readonly_property("firmware", &PhAxisCameraResource::getFirmware)
       .meta(PhMeta::Description, "AXIS OS version, as the camera reports it.")

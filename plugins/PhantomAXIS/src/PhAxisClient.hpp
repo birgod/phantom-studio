@@ -44,6 +44,11 @@ public:
 
   std::optional<PhAxisDeviceInfo> deviceInfo();
 
+  // A token that lets one WebSocket in without answering the challenge
+  // itself (axis-cgi/wssession.cgi), good for 15 seconds; empty when the
+  // camera gives none.
+  std::string webSocketSession();
+
   // Why the camera's authentication cannot be answered; empty when it can.
   const std::string &problem() const { return _problem; }
 

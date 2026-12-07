@@ -3,7 +3,6 @@
 #include <resource/device/PhDeviceResource.hpp>
 
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <string>
 
@@ -23,6 +22,19 @@ enum class PhAxisStream : uint8_t {
 //            (axis-media/media.amp), decoded on the GPU where it can be --
 //            a tenth of the bytes at 1080p, which two cameras over Wi-Fi
 //            want
+//   "Lens"   lens encoder sensor: a motorised lens's zoom (0 at its widest,
+//            1 at its longest) and focus, 0 to 1, read every two seconds
+//            while the asset is in use
+//
+// Actuators, for a camera with a motorised lens (Optics Control; a P1475-LE,
+// not a PTZ dome), named as a PTZ head's are (PhPtzCameraResource):
+//   "Zoom"        Level: 0 its widest, 1 its longest
+//   "Focus"       Level: the focus, 0 to 1, as the camera counts it
+//   "Auto Focus"  Switch: on searches for the focus
+// The asset's own `zoom` is the magnification the camera is put at whenever
+// it is connected -- the framing, kept with the project -- and Autofocus is a
+// button on it. A lens request goes on a thread of its own, so the picture
+// does not wait for the motor.
 //
 // The connection is opened while anything uses the asset, and opened again
 // when it drops: a camera rebooting, a cable pulled. The model and AXIS OS
@@ -74,6 +86,23 @@ public:
 
   float getHorizontalFov() const;
   void setHorizontalFov(float degrees);
+
+  // The magnification to put a motorised lens at, 1 to its longest; 0 leaves
+  // the lens where it is. Applied when it is set and on every connection.
+  float getZoom() const;
+  void setZoom(float magnification);
+  // Whether the focus is searched for once Phantom has moved the zoom.
+  bool getFocusAfterZoom() const;
+  void setFocusAfterZoom(bool focus);
+  // Search for the focus now (the camera's own autofocus).
+  void autofocus();
+  // What the lens says, once read: its longest magnification, where it is,
+  // and its focus (0 to 1). 0 (and -1 for the focus) until it is known.
+  float getMaxZoom() const;
+  float getCurrentZoom() const;
+  float getCurrentFocus() const;
+  // The last lens request's failure, empty when it went through.
+  std::string getLensProblem() const;
 
   // What the camera said it is, once connected.
   std::string getModel() const;
