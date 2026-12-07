@@ -75,6 +75,7 @@ PhAiResponse PhGeminiProvider::complete(const PhAiRequest &request) {
   PhHttpClient client("https://generativelanguage.googleapis.com");
   client.setConnectionTimeout(10);
   client.setReadTimeout(600);
+  phAiHttpDefaults(client, request.stop);
   const PhHttpClient::Response resp =
       client.post("/v1beta/interactions", body.toJson(), "application/json",
                   {{"x-goog-api-key", key}});
@@ -100,6 +101,7 @@ std::vector<float> PhGeminiProvider::embed(const std::string &text) {
   PhHttpClient client("https://generativelanguage.googleapis.com");
   client.setConnectionTimeout(10);
   client.setReadTimeout(120);
+  phAiHttpDefaults(client);
   const PhHttpClient::Response resp = client.post(
       std::string("/v1beta/models/") + kEmbeddingModel + ":embedContent",
       body.toJson(), "application/json", {{"x-goog-api-key", key}});

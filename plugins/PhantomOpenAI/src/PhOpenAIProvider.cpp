@@ -127,6 +127,7 @@ PhAiResponse PhOpenAIProvider::complete(const PhAiRequest &request) {
   const Json body = PhOpenAIProtocol::buildRequest(request, configuredModel());
 
   PhHttpClient client = PhOpenAIApi::client(key, 10, 600);
+  client.setStopToken(request.stop);
   const PhHttpClient::Response resp =
       client.post("/v1/responses", body.toJson(), "application/json");
 

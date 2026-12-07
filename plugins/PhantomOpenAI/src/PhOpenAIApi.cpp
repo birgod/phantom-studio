@@ -1,5 +1,6 @@
 #include "PhOpenAIApi.hpp"
 
+#include <ai/PhAiProvider.hpp>
 #include <audio/PhPcm16Decoder.hpp>
 #include <math/PhRandom.hpp>
 #include <settings/PhSettingsServer.hpp>
@@ -38,6 +39,7 @@ PhHttpClient PhOpenAIApi::client(const std::string &key, int connectSeconds,
   PhHttpClient client(base());
   client.setConnectionTimeout(connectSeconds);
   client.setReadTimeout(readSeconds);
+  phAiHttpDefaults(client);
   if (!key.empty())
     client.setBearerToken(key);
   return client;

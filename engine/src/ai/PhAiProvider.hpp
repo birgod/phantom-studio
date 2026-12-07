@@ -6,13 +6,20 @@
 
 #include <functional>
 #include <memory>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
 
 class PhAgentBackend;
 class PhAiSignIn;
+class PhHttpClient;
 class PhMcpServer;
+
+// What a provider sets on the client it asks a service's HTTP API with: a
+// busy or overloaded answer (429, 529, 5xx) or none is asked again, a few
+// times, as Retry-After says; and `stop` ends the request.
+PH_API void phAiHttpDefaults(PhHttpClient &client, std::stop_token stop = {});
 
 // What a node or panel needs from a provider, to find or offer only those that
 // can.

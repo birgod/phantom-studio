@@ -3,6 +3,7 @@
 #include "reflection/PhApi.hpp"
 #include "serialization/PhArchive.hpp"
 
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -65,6 +66,9 @@ struct PhAiRequest {
   std::vector<PhAiToolSpec> tools;
   float temperature = 1.0f;
   int maxTokens = 0; // 0 = provider default
+  // Asked when the turn is cancelled: the provider ends what is in flight
+  // (phAiHttpDefaults) rather than waiting minutes for a reply no one reads.
+  std::stop_token stop;
 };
 
 // A provider's reply.

@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstddef>
 #include <exception>
+#include <mutex>
 #include <stdexcept>
 #include <utility>
 
@@ -23,6 +24,9 @@ struct PhApiAgent::Impl {
   PhKnowledgeBase *knowledge = nullptr;
   size_t retrieveTopK = 4;
   std::atomic<bool> cancelled{false};
+  // A new one each turn; cancel() asks it, which ends the model's request.
+  std::mutex stopMutex;
+  std::stop_source stop;
 
   explicit Impl(PhToolCatalog &c) : catalog(c) {}
 
@@ -170,7 +174,11 @@ bool PhApiAgent::acceptsDocuments() const {
   return _impl->model && _impl->model->supportsDocuments();
 }
 
-void PhApiAgent::cancel() { _impl->cancelled.store(true); }
+void PhApiAgent::cancel() {
+  std::lock_guard lock(_impl->stopMutex);
+  _impl->cancelled.store(true);
+  _impl->stop.request_stop();
+}
 
 void PhApiAgent::reset() { _impl->history.clear(); }
 
@@ -202,7 +210,13 @@ void PhApiAgent::runTurn(const PhAgentTurn &turn,
     if (callback)
       callback(event);
   };
-  _impl->cancelled.store(false);
+  std::stop_token stop;
+  {
+    std::lock_guard lock(_impl->stopMutex);
+    _impl->cancelled.store(false);
+    _impl->stop = std::stop_source();
+    stop = _impl->stop.get_token();
+  }
 
   const std::shared_ptr<PhChatModel> model = _impl->model;
   if (!model) {
@@ -267,6 +281,7 @@ void PhApiAgent::runTurn(const PhAgentTurn &turn,
     PhAiRequest request;
     request.messages = _impl->history;
     request.tools = tools;
+    request.stop = stop;
     std::string system = _impl->systemPrompt;
     if (!retrievalContext.empty()) {
       if (!system.empty())

@@ -1,5 +1,6 @@
 #include "PhGeminiApi.hpp"
 
+#include <ai/PhAiProvider.hpp>
 #include <network/PhHttpClient.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include "PhGeminiSettings.hpp"
@@ -16,6 +17,7 @@ PhHttpClient client() {
   PhHttpClient http(kApiUrl);
   http.setConnectionTimeout(10);
   http.setReadTimeout(120);
+  phAiHttpDefaults(http);
   return http;
 }
 

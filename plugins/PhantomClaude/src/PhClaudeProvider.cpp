@@ -228,6 +228,7 @@ PhAiResponse PhClaudeProvider::complete(const PhAiRequest &request) {
   PhHttpClient client("https://api.anthropic.com");
   client.setConnectionTimeout(10);
   client.setReadTimeout(600);
+  phAiHttpDefaults(client, request.stop);
   const PhHttpClient::Response resp =
       client.post("/v1/messages", body.toJson(), "application/json",
                   {{"x-api-key", key},

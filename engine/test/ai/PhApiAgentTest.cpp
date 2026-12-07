@@ -9,8 +9,11 @@
 #include "ai/PhToolCatalog.hpp"
 #include "PhTestProviders.hpp"
 
+#include <chrono>
 #include <memory>
+#include <stop_token>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -300,6 +303,43 @@ TEST(PhApiAgent, CancelAnswersEveryCallAndStops) {
   EXPECT_TRUE(toolRan);
   ASSERT_EQ(agent.history().size(), 3u);
   EXPECT_EQ(agent.history().back().role, PhAiRole::Tool);
+}
+
+// Waits for its request to be stopped, as a provider's HTTP request does.
+class StoppedProvider : public PhAiProvider {
+public:
+  std::string name() const override { return "stopped"; }
+
+  PhAiResponse complete(const PhAiRequest &request) override {
+    for (int i = 0; i < 500 && !request.stop.stop_requested(); ++i)
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    PhAiResponse r;
+    r.errorMessage = "Canceled";
+    return r;
+  }
+};
+
+// cancel() from another thread ends the model's request, not only what
+// comes after it.
+TEST(PhApiAgent, CancelEndsTheRequestInFlight) {
+  PhTestProviders providers;
+  PhAiServer server;
+  PhToolCatalog catalog;
+  providers.add(std::make_shared<StoppedProvider>());
+  PhApiAgent agent(catalog);
+  agent.setChatModel(phChatModel(server.getDefaultProvider(), {}));
+  std::thread canceller([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    agent.cancel();
+  });
+  bool errored = false;
+  const auto start = std::chrono::steady_clock::now();
+  agent.runTurn("hello", [&](const PhAgentEvent &e) {
+    errored = errored || e.type == PhAgentEvent::Type::Error;
+  });
+  canceller.join();
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(3));
+  EXPECT_FALSE(errored);
 }
 
 TEST(PhApiAgent, HistorySurvivesSaveAndRestore) {
