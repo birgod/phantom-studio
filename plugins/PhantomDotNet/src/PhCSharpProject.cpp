@@ -34,7 +34,20 @@ PhCSharpProject::PhCSharpProject(std::string dotnetExecutable,
 std::string PhCSharpProject::stagedPathFor(const std::string &moduleId) const {
   // Module ids are project-relative paths, so they nest as directories and two
   // scripts of the same name in different folders stay apart.
-  return (fs::path(_buildRoot) / "src" / (moduleId + ".cs")).string();
+  //
+  // They also carry a scheme -- "embedded:<owner>", "asset:<id>" -- and a colon
+  // in a Windows file name is no file name: "src/embedded:x.cs" is written to
+  // an alternate stream of a file called "embedded", which no glob finds, so
+  // the script compiled into nothing and its class never existed. What Windows
+  // refuses in a name is replaced, on every platform, so a project's staged
+  // tree looks the same wherever it was built.
+  std::string name = moduleId;
+  for (char &c : name) {
+    if (c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' ||
+        c == '|')
+      c = '_';
+  }
+  return (fs::path(_buildRoot) / "src" / (name + ".cs")).string();
 }
 
 bool PhCSharpProject::stageSource(const std::string &moduleId,
@@ -283,6 +296,10 @@ PhCSharpProject::BuildResult PhCSharpProject::build() {
   std::vector<std::string> everything;
   std::string line;
   while (process.readLine(line)) {
+    // The tool ends its lines with CRLF on Windows, and the '\r' left behind
+    // would hide the "]" the project suffix is recognised by.
+    if (!line.empty() && line.back() == '\r')
+      line.pop_back();
     if (line.empty())
       continue;
     everything.push_back(line);

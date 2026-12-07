@@ -58,6 +58,13 @@ void writeScript(const fs::path &path, const std::string &code) {
   file << code;
 }
 
+// Closed again on return: a file still open here cannot be removed on Windows.
+std::string readScript(const fs::path &path) {
+  std::ifstream file(path);
+  return {std::istreambuf_iterator<char>(file),
+          std::istreambuf_iterator<char>()};
+}
+
 const char *kSpinner = R"(using PhantomEngine;
 using PhantomEngine.Scene3d;
 
@@ -109,6 +116,19 @@ protected:
     ASSERT_NE(domain, nullptr);
   }
 
+  // A script kept inside its object stays loaded after the object is gone --
+  // nothing unloads it -- and the whole project compiles into one assembly,
+  // so a class one test declared would collide with the next test's of the
+  // same name. The tests with files unload their own modules; these have no
+  // name to unload by until here.
+  void TearDown() override {
+    if (!domain)
+      return;
+    for (const std::string &moduleId : domain->moduleIds())
+      if (moduleId.starts_with("embedded:"))
+        scripting->unloadModule("csharp", moduleId);
+  }
+
   static fs::path projectRoot;
   PhScriptingServer *scripting = nullptr;
   std::shared_ptr<PhScriptDomain> domain;
@@ -144,9 +164,7 @@ TEST_F(PhantomDotNetTest, CreatesACSharpScriptAsset) {
   const fs::path source = projectRoot / "assets" / "New Script.cs";
   ASSERT_TRUE(fs::exists(source)) << "no .cs file beside the asset";
 
-  std::ifstream file(source);
-  const std::string text((std::istreambuf_iterator<char>(file)),
-                         std::istreambuf_iterator<char>());
+  const std::string text = readScript(source);
   // The asset's name is not a C# identifier, so the template has to make one.
   EXPECT_NE(text.find("public class NewScript : PhComponent3d"),
             std::string::npos)
@@ -193,9 +211,7 @@ TEST_F(PhantomDotNetTest, ANewScriptCompilesForEveryScriptableBase) {
 
     const fs::path source = projectRoot / "assets" / (name + ".cs");
     ASSERT_TRUE(fs::exists(source)) << base;
-    std::ifstream file(source);
-    const std::string text((std::istreambuf_iterator<char>(file)),
-                           std::istreambuf_iterator<char>());
+    const std::string text = readScript(source);
     EXPECT_NE(text.find(" : Ph" + base), std::string::npos) << text;
 
     PhScriptModuleSource module;
