@@ -1,0 +1,60 @@
+name: Bug report
+description: Report something that does not work as expected.
+labels: [bug]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      multiple: true
+      options:
+        - Windows x64
+        - macOS arm64
+        - Linux x64
+        - Linux arm64
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant log output, if any.
+      render: text
+  - type: checkboxes
+    id: guidelines
+    attributes:
+      label: Before submitting
+      options:
+        - label: I have read the [contribution guidelines](https://github.com/birgod/phantom-studio/blob/main/CONTRIBUTING.md).
+          required: true
+        - label: I have searched the existing issues.
+          required: true
