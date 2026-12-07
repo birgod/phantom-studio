@@ -19,9 +19,9 @@ other fields.
 
 | Stage | Goal |
 |---|---|
-| **Alpha (current)** | **Developers accomplish tasks by editing the source code** |
-| Beta | Developers accomplish tasks with scripts and the editor |
-| Production | Dedicated workbenches make each task easy |
+| **Alpha (current)** | **Developers can accomplish tasks by modifying the engine and plugin source code.** |
+| Beta | Developers can accomplish tasks using the editor and scripts. |
+| Production | Non-developers can easily accomplish tasks using dedicated workbenches. |
 
 ## Status
 
