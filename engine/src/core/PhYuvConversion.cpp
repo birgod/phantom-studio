@@ -3,7 +3,28 @@
 #include <algorithm>
 #include <cstdint>
 
+#include <libyuv/convert_argb.h>
+#include <libyuv/convert_from_argb.h>
+
 namespace {
+
+// libyuv names a 32-bit format by the word it makes on a little-endian CPU,
+// so its "ARGB" is B, G, R, A in memory (our BGRA) and its "BGRA" is A, R,
+// G, B (DeckLink's ARGB). Its UYVY is ours.
+bool describesPicture(const uint8_t *source, int sourceStride,
+                      const uint8_t *destination, int destinationStride,
+                      int width, int height, int sourceBytesPerPixel,
+                      int destinationBytesPerPixel) {
+  // UYVY's two pixels share four bytes, so a row is 2 per pixel, rounded up
+  // to the pair.
+  const auto rowBytes = [width](int bytesPerPixel) {
+    return bytesPerPixel == 2 ? (static_cast<int64_t>(width) + 1) / 2 * 4
+                              : static_cast<int64_t>(width) * bytesPerPixel;
+  };
+  return source && destination && width > 0 && height > 0 &&
+         sourceStride >= rowBytes(sourceBytesPerPixel) &&
+         destinationStride >= rowBytes(destinationBytesPerPixel);
+}
 
 // Y'CbCr -> RGB in 16.16 fixed point, range scaling folded in. Written out
 // rather than handed to libyuv: its SIMD tables keep the blue coefficient
@@ -119,4 +140,31 @@ bool phConvertYuvImage(const PhImage &source, PhImage &destination) {
     }
   }
   return true;
+}
+
+bool phConvertUyvyToBgra(const uint8_t *source, int sourceStride,
+                         uint8_t *destination, int destinationStride, int width,
+                         int height) {
+  return describesPicture(source, sourceStride, destination, destinationStride,
+                          width, height, 2, 4) &&
+         libyuv::UYVYToARGB(source, sourceStride, destination,
+                            destinationStride, width, height) == 0;
+}
+
+bool phConvertBgraToUyvy(const uint8_t *source, int sourceStride,
+                         uint8_t *destination, int destinationStride, int width,
+                         int height) {
+  return describesPicture(source, sourceStride, destination, destinationStride,
+                          width, height, 4, 2) &&
+         libyuv::ARGBToUYVY(source, sourceStride, destination,
+                            destinationStride, width, height) == 0;
+}
+
+bool phConvertArgbToBgra(const uint8_t *source, int sourceStride,
+                         uint8_t *destination, int destinationStride, int width,
+                         int height) {
+  return describesPicture(source, sourceStride, destination, destinationStride,
+                          width, height, 4, 4) &&
+         libyuv::BGRAToARGB(source, sourceStride, destination,
+                            destinationStride, width, height) == 0;
 }

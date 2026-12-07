@@ -4,6 +4,7 @@
 #include <core/PhArrivalClock.hpp>
 #include <core/PhFrameStamp.hpp>
 #include <core/PhLog.hpp>
+#include <core/PhYuvConversion.hpp>
 #include <os/PhThread.hpp>
 #include <video/PhVideoFramePool.hpp>
 
@@ -13,8 +14,6 @@
 #include <mutex>
 #include <thread>
 #include <vector>
-
-#include <libyuv/convert_argb.h>
 
 namespace {
 
@@ -189,8 +188,8 @@ struct PhAjaCapture::Impl {
       converted = true;
     } else {
       converted =
-          libyuv::UYVYToARGB(transferVideo.data(), sourceStride, destination,
-                             destinationStride, width, height) == 0;
+          phConvertUyvyToBgra(transferVideo.data(), sourceStride, destination,
+                              destinationStride, width, height);
     }
     if (!converted)
       return;

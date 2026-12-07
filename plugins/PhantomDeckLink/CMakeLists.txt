@@ -6,7 +6,6 @@ list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 
 ph_plugin_begin(DeckLink)
 
-find_package(libyuv REQUIRED CONFIG)
 find_package(DeckLink)
 
 if(NOT DECKLINK_FOUND)
@@ -15,5 +14,5 @@ if(NOT DECKLINK_FOUND)
 endif()
 
 ph_add_plugin(DeckLink
-    LINK    ${DECKLINK_LIBS} libyuv::libyuv
+    LINK    ${DECKLINK_LIBS}
     INCLUDE ${DECKLINK_INCLUDE_DIRS})

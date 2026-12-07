@@ -5,7 +5,6 @@ SDI video and audio capture and output through AJA NTV2 cards.
 ## Dependencies
 
 - AJA NTV2 SDK, libajantv2 (MIT), built from source
-- libyuv (BSD-3-Clause)
 
 ## Build
 

@@ -5,7 +5,6 @@ SDI / HDMI video and audio output through Blackmagic DeckLink cards.
 ## Dependencies
 
 - Blackmagic DeckLink SDK (not via Conan: download it from Blackmagic)
-- libyuv (BSD-3-Clause)
 
 ## Build
 

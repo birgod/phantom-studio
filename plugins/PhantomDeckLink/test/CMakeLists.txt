@@ -15,7 +15,6 @@ target_include_directories(PhantomDeckLinkTest PRIVATE
 target_link_libraries(PhantomDeckLinkTest PRIVATE
     PhEngine
     ${DECKLINK_LIBS}
-    libyuv::libyuv
     GTest::gtest
     GTest::gtest_main
 )

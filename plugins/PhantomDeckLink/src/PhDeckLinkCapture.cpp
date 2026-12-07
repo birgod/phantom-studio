@@ -4,6 +4,7 @@
 #include <core/PhFrameStamp.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhLog.hpp>
+#include <core/PhYuvConversion.hpp>
 #include <video/PhVideoFramePool.hpp>
 
 #include <algorithm>
@@ -12,8 +13,6 @@
 #include <condition_variable>
 #include <mutex>
 #include <optional>
-
-#include <libyuv/convert_argb.h>
 
 namespace {
 // How much audio to hold when nobody is draining it. The card's clock is not
@@ -394,12 +393,11 @@ struct PhDeckLinkCapture::Impl {
                         pixels + y * width * 4);
           filled = true;
         } else if (frame.GetPixelFormat() == bmdFormat8BitARGB) {
-          // DeckLink ARGB is A,R,G,B byte order. In libyuv's little-endian
-          // naming that is BGRA, while PhPixelFormat::BGRA8 is libyuv ARGB.
-          filled = libyuv::BGRAToARGB(source, static_cast<int>(rowBytes),
-                                      pixels, static_cast<int>(width * 4),
-                                      static_cast<int>(width),
-                                      static_cast<int>(height)) == 0;
+          // DeckLink ARGB is A,R,G,B in memory; the engine's frame is BGRA8.
+          filled = phConvertArgbToBgra(source, static_cast<int>(rowBytes),
+                                       pixels, static_cast<int>(width * 4),
+                                       static_cast<int>(width),
+                                       static_cast<int>(height));
         } else if (frame.GetPixelFormat() == bmdFormat10BitRGB) {
           filled = phDeckLinkConvertR210ToBgra(source, rowBytes, width, height,
                                                pixels);
@@ -450,10 +448,10 @@ struct PhDeckLinkCapture::Impl {
                           long height, uint8_t *destination) {
     // SIMD conversion matters on input: unlike output, every captured YUV
     // frame must become the engine's BGRA texture before it can be published.
-    return libyuv::UYVYToARGB(source, static_cast<int>(rowBytes), destination,
-                              static_cast<int>(width * 4),
-                              static_cast<int>(width),
-                              static_cast<int>(height)) == 0;
+    return phConvertUyvyToBgra(source, static_cast<int>(rowBytes), destination,
+                               static_cast<int>(width * 4),
+                               static_cast<int>(width),
+                               static_cast<int>(height));
   }
 
   void takeAudio(IDeckLinkAudioInputPacket &packet) {

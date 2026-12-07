@@ -8,11 +8,11 @@ if(PH_USE_CONAN)
     ph_conan_install()
 endif()
 
-find_package(libyuv REQUIRED CONFIG)
 # libajantv2 (MIT), static and absorbed into this plugin's shared object.
 find_package(ajantv2 CONFIG REQUIRED)
 
-ph_add_plugin(AJANTV2 LINK AJA::ajantv2 libyuv::libyuv)
+# Pixel conversion is the engine's (core/PhYuvConversion.hpp).
+ph_add_plugin(AJANTV2 LINK AJA::ajantv2)
 
 if(WIN32)
     # AJA's Windows headers include windows.h. Do not let its legacy min/max

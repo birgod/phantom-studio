@@ -5,6 +5,7 @@
 #include <audio/device/PhAudioServer.hpp>
 #include <core/PhFrameStamp.hpp>
 #include <core/PhLog.hpp>
+#include <core/PhYuvConversion.hpp>
 #include <device/sensor/PhSensors.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
 #include <gpu/PhGpuDevice.hpp>
@@ -21,8 +22,6 @@
 #include <mutex>
 #include <thread>
 #include <vector>
-
-#include <libyuv/convert_from_argb.h>
 
 namespace {
 
@@ -260,8 +259,7 @@ struct PhDeckLinkOutputTarget::Impl {
       }
       if (!pixels || w != signalWidth || h != signalHeight)
         continue;
-      if (libyuv::ARGBToUYVY(pixels, w * 4, staging.data(), rowBytes, w, h) !=
-          0)
+      if (!phConvertBgraToUyvy(pixels, w * 4, staging.data(), rowBytes, w, h))
         continue;
 
       std::lock_guard lock(convertedMutex);

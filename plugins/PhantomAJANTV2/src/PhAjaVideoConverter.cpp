@@ -1,9 +1,10 @@
 #include "PhAjaVideoConverter.hpp"
 
+#include <core/PhYuvConversion.hpp>
+
 #include <algorithm>
 #include <limits>
 
-#include <libyuv/convert_from_argb.h>
 #include <ntv2utils.h>
 
 bool PhAjaVideoConverter::prepare(int width, int height, int destinationStride,
@@ -61,14 +62,14 @@ bool PhAjaVideoConverter::convert(const uint8_t *bgra) {
     return false;
 
   if (_format == NTV2_FBF_8BIT_YCBCR)
-    return libyuv::ARGBToUYVY(bgra, _width * 4,
-                              reinterpret_cast<uint8_t *>(_output.data()),
-                              _destinationStride, _width, _height) == 0;
+    return phConvertBgraToUyvy(bgra, _width * 4,
+                               reinterpret_cast<uint8_t *>(_output.data()),
+                               _destinationStride, _width, _height);
 
   if (_format != NTV2_FBF_10BIT_YCBCR || _yuv8.empty() || _yuv10Line.empty())
     return false;
-  if (libyuv::ARGBToUYVY(bgra, _width * 4, _yuv8.data(), _width * 2, _width,
-                         _height) != 0)
+  if (!phConvertBgraToUyvy(bgra, _width * 4, _yuv8.data(), _width * 2, _width,
+                           _height))
     return false;
 
   for (int row = 0; row < _height; ++row) {
