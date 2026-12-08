@@ -134,6 +134,29 @@ TEST(PhWhisperRuntime, TranscribesSpeech) {
       << response.message.content;
 }
 
+// Listening only as far as the recording goes (fitContext) hears it as well.
+TEST(PhWhisperRuntime, TranscribesSpeechInItsOwnLength) {
+  const char *model = std::getenv("PHANTOM_WHISPER_MODEL");
+  const char *sample = std::getenv("PHANTOM_WHISPER_SAMPLE");
+  if (!model || !*model || !sample || !*sample)
+    GTEST_SKIP() << "PHANTOM_WHISPER_MODEL / PHANTOM_WHISPER_SAMPLE not set";
+
+  std::vector<float> samples;
+  int rate = 0;
+  ASSERT_TRUE(readWav(sample, samples, rate)) << sample;
+  PhWhisperRuntime whisper;
+  PhWhisperTranscription request;
+  request.model = model;
+  request.language = "en";
+  request.fitContext = true;
+  const PhAiResponse response = whisper.transcribe(samples, rate, request);
+  ASSERT_TRUE(response.ok) << response.errorMessage;
+  EXPECT_NE(lower(response.message.content)
+                .find("ask not what your country can do for you"),
+            std::string::npos)
+      << response.message.content;
+}
+
 // Silero cuts the speech out of a recording padded with silence. Set
 // PHANTOM_WHISPER_VAD_MODEL to ggml-silero-v5.1.2.bin and
 // PHANTOM_WHISPER_SAMPLE as above.

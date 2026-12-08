@@ -23,6 +23,8 @@ public:
   void setLanguage(const std::string &language);
   const std::string &hints() const { return _transcription.prompt; }
   void setHints(const std::string &hints);
+  bool fitContext() const { return _transcription.fitContext; }
+  void setFitContext(bool fit);
 
   std::string modelChoices() const;
 

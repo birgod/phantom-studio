@@ -229,6 +229,20 @@ PhWhisperRuntime::transcribe(std::span<const float> samples, int sampleRate,
   params.detect_language = false;
   params.initial_prompt =
       request.prompt.empty() ? nullptr : request.prompt.c_str();
+  if (request.fitContext) {
+    // The encoder sees 50 frames a second; a second more keeps the end of a
+    // word that runs to the end of the recording. Below about 5 s (256
+    // frames) the decoder repeats itself (a robot's 2 s commands came out
+    // twice).
+    const double seconds =
+        static_cast<double>(audio.size()) / WHISPER_SAMPLE_RATE;
+    params.audio_ctx =
+        std::clamp(static_cast<int>((seconds + 1.0) * 50.0), 256, 1500);
+    // A repeating decode is not tried again hotter (each try a whole decode,
+    // up to five): it is cut at what so short a recording can hold.
+    params.temperature_inc = 0.0f;
+    params.max_tokens = 16 + static_cast<int>(16.0 * seconds);
+  }
 
   if (whisper_full(_impl->context, params, audio.data(),
                    static_cast<int>(audio.size())) != 0) {

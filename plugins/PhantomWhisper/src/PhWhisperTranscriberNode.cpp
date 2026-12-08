@@ -47,6 +47,13 @@ void PhWhisperTranscriberNode::setHints(const std::string &hints) {
   notifyPropertyChanged("hints");
 }
 
+void PhWhisperTranscriberNode::setFitContext(bool fit) {
+  if (_transcription.fitContext == fit)
+    return;
+  _transcription.fitContext = fit;
+  notifyPropertyChanged("fitContext");
+}
+
 std::string PhWhisperTranscriberNode::modelChoices() const {
   return phWhisperModelChoices(
       PhWhisperRuntime::shared()->transcriptionModels());
@@ -90,5 +97,13 @@ PH_REGISTRATION {
             n.setHints(v);
           })
       .meta(PhMeta::Description,
-            "Words to expect -- names, jargon -- so they are spelled right.");
+            "Words to expect -- names, jargon -- so they are spelled right.")
+      .property(
+          "fitContext",
+          [](const PhWhisperTranscriberNode &n) { return n.fitContext(); },
+          [](PhWhisperTranscriberNode &n, bool v) { n.setFitContext(v); })
+      .meta(PhMeta::Description,
+            "Listen only as far as the recording goes, not Whisper's 30 s "
+            "window: short phrases (spoken commands) are transcribed many "
+            "times faster, a little less surely.");
 }

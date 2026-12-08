@@ -16,6 +16,11 @@ struct PhWhisperTranscription {
   std::string model;
   std::string language;
   std::string prompt;
+  // Listens only as far as the recording goes (whisper.cpp's audio_ctx, at
+  // least about 5 s), not the 30 s window the model was trained on, and
+  // decodes once, at most 16 tokens a second: a short phrase is heard several
+  // times faster, a little less surely.
+  bool fitContext = false;
 };
 
 // whisper.cpp on this machine, from ggml model files: Whisper transcribing for
