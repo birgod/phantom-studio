@@ -76,6 +76,8 @@ inline SDL_GPUTextureFormat phToSdlTextureFormat(PhGpuTextureFormat format) {
     return SDL_GPU_TEXTUREFORMAT_BC4_R_UNORM;
   case PhGpuTextureFormat::BC7_RGBA:
     return SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM;
+  case PhGpuTextureFormat::RGB10A2:
+    return SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM;
   default:
     return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
   }
@@ -87,6 +89,10 @@ inline PhGpuTextureFormat phFromSdlTextureFormat(SDL_GPUTextureFormat format) {
     return PhGpuTextureFormat::RGBA8;
   case SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM:
     return PhGpuTextureFormat::BGRA8;
+  case SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM: // an HDR10 swapchain
+    return PhGpuTextureFormat::RGB10A2;
+  case SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT:
+    return PhGpuTextureFormat::RGBA16F;
   default:
     return PhGpuTextureFormat::BGRA8;
   }

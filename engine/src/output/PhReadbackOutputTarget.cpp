@@ -2,6 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "audio/device/PhAudioBus.hpp"
+#include "core/PhLog.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuServer.hpp"
@@ -89,6 +90,11 @@ bool PhReadbackOutputTarget::open() {
     return true;
   if (!openOutput())
     return false;
+  // Frames go out as RGBA8, which carries no HDR signal.
+  if (outputColor() != PhOutputColor::Sdr)
+    PH_LOG_WARN("{} sends SDR: an HDR signal is for outputs that carry one "
+                "(an HDR window, AJA, DeckLink)",
+                describe());
   _impl->start = std::chrono::steady_clock::now();
   _impl->open = true;
   Impl *impl = _impl.get();

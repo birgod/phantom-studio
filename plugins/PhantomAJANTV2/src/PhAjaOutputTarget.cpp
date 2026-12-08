@@ -73,6 +73,10 @@ struct PhAjaOutputTarget::Impl {
   NTV2PixelFormat pixelFormat = NTV2_FBF_INVALID;
   NTV2AudioSystem audioSystem = NTV2_AUDIOSYSTEM_INVALID;
   bool acquired = false;
+  // What the signal carries, from outputColor() at open: SDR, or PQ / HLG on
+  // BT.2020, which goes out as 10-bit YCbCr from a 10-bit surface.
+  PhColorSpace signal;
+  bool hdmiHdr = false; // HDR InfoFrame enabled on an HDMI output
 
   int width = 0;
   int height = 0;
@@ -107,7 +111,9 @@ struct PhAjaOutputTarget::Impl {
     if (surface)
       return true;
     auto texture = device.newTexture();
-    texture->setFormat(PhGpuTextureFormat::BGRA8);
+    // An HDR signal needs all ten bits a channel; BGRA would band it.
+    texture->setFormat(signal.isHdr() ? PhGpuTextureFormat::RGB10A2
+                                      : PhGpuTextureFormat::BGRA8);
     texture->setSize(static_cast<uint32_t>(width),
                      static_cast<uint32_t>(height));
     texture->setUsage(PhGpuTextureUsage::ColorTarget |
@@ -412,6 +418,23 @@ bool PhAjaOutputTarget::open() {
   else
     _impl->pixelFormat =
         phAjaOutputFormatFromString(_impl->requestedPixelFormat);
+  // HDR goes out as 10-bit YCbCr: eight bits band PQ and HLG visibly, and the
+  // card's CSC (the RGB path) knows no BT.2020.
+  _impl->signal = phOutputColorSpace(outputColor());
+  if (_impl->signal.isHdr() && _impl->pixelFormat != NTV2_FBF_10BIT_YCBCR) {
+    if (!canUseYuv10) {
+      PH_LOG_ERROR("PhantomAJANTV2: '{}' output {} cannot send HDR: it has "
+                   "no 10-bit YCbCr frame buffer",
+                   _impl->resolvedReference, _impl->destinationName);
+      close();
+      return false;
+    }
+    if (!automaticOutputFormat)
+      PH_LOG_WARN("PhantomAJANTV2: HDR is sent as YUV10, not as the {} "
+                  "chosen",
+                  _impl->requestedPixelFormat);
+    _impl->pixelFormat = NTV2_FBF_10BIT_YCBCR;
+  }
   const bool outputFormatSupported =
       _impl->card.features().CanDoFrameBufferFormat(_impl->pixelFormat) &&
       (_impl->pixelFormat != NTV2_FBF_ARGB || canUseRgb);
@@ -438,8 +461,39 @@ bool PhAjaOutputTarget::open() {
   _impl->card.DisableChannel(_impl->channel);
   _impl->card.SetVANCMode(NTV2_VANCMODE_OFF, _impl->channel);
   _impl->card.SetVideoFormat(_impl->videoFormat, false, false, _impl->channel);
-  _impl->card.SetFrameBufferFormat(_impl->channel, _impl->pixelFormat);
+  // The VPID the SDI output inserts says what the signal is; a receiver
+  // takes an HDR signal it is not told about for SDR.
+  const NTV2VPIDTransferCharacteristics transfer =
+      _impl->signal.transfer == PhColorTransfer::Pq    ? NTV2_VPID_TC_PQ
+      : _impl->signal.transfer == PhColorTransfer::Hlg ? NTV2_VPID_TC_HLG
+                                                       : NTV2_VPID_TC_SDR_TV;
+  const NTV2VPIDColorimetry colorimetry =
+      _impl->signal.primaries == PhColorPrimaries::BT2020
+          ? NTV2_VPID_Color_UHDTV
+          : NTV2_VPID_Color_Rec709;
+  _impl->card.SetFrameBufferFormat(_impl->channel, _impl->pixelFormat,
+                                   AJA_RETAIL_DEFAULT, transfer, colorimetry,
+                                   NTV2_VPID_Luminance_YCbCr);
   _impl->card.SetReference(NTV2_REFERENCE_FREERUN);
+  // HDMI says it in its HDR InfoFrame instead (CTA-861.3): the EOTF, and a
+  // mastering display of BT.2020 at 1000 cd/m2.
+  if (NTV2_OUTPUT_DEST_IS_HDMI(_impl->outputDestination)) {
+    const NTV2Channel hdmi = NTV2_CHANNEL1;
+    _impl->card.EnableHDMIHDR(false, hdmi);
+    if (_impl->signal.isHdr()) {
+      HDRRegValues metadata;
+      metadata.setBT2020();
+      metadata.maxMasteringLuminance = 1000;
+      metadata.electroOpticalTransferFunction =
+          _impl->signal.transfer == PhColorTransfer::Hlg ? 0x03 : 0x02;
+      _impl->hdmiHdr = _impl->card.SetHDRData(metadata, hdmi) &&
+                       _impl->card.EnableHDMIHDR(true, hdmi);
+      if (!_impl->hdmiHdr)
+        PH_LOG_WARN("PhantomAJANTV2: '{}' takes no HDR InfoFrame on {}; the "
+                    "display may show the signal as SDR",
+                    _impl->resolvedReference, _impl->destinationName);
+    }
+  }
   if (NTV2_OUTPUT_DEST_IS_SDI(_impl->outputDestination))
     _impl->card.SetSDIOutputStandard(
         _impl->channel, GetNTV2StandardFromVideoFormat(_impl->videoFormat));
@@ -492,14 +546,17 @@ bool PhAjaOutputTarget::open() {
       close();
       return false;
     }
+  // Opaque black in the surface's format: BGRA's alpha is its fourth byte,
+  // RGB10A2's the word's top two bits.
   _impl->black.assign(static_cast<size_t>(_impl->width) * _impl->height * 4, 0);
   for (size_t i = 3; i < _impl->black.size(); i += 4)
-    _impl->black[i] = 255;
+    _impl->black[i] = _impl->signal.isHdr() ? 0xC0 : 255;
   if (_impl->pixelFormat != NTV2_FBF_ARGB &&
       !_impl->videoConverter.prepare(
           _impl->width, _impl->height, _impl->deviceStride,
           descriptor.GetTotalBytes(), _impl->pixelFormat,
-          phAjaYuvEncoding(_impl->videoFormat))) {
+          phAjaYuvEncoding(_impl->videoFormat, colorimetry),
+          _impl->signal.isHdr())) {
     PH_LOG_ERROR("PhantomAJANTV2: could not prepare {} conversion",
                  pixelFormatName(_impl->pixelFormat));
     close();
@@ -554,9 +611,12 @@ bool PhAjaOutputTarget::open() {
       std::jthread([impl = _impl.get()](std::stop_token stop) {
         impl->run(std::move(stop));
       });
-  PH_LOG_INFO("PhantomAJANTV2: sending on '{}' {} ({}, {})",
+  PH_LOG_INFO("PhantomAJANTV2: sending on '{}' {} ({}, {}{})",
               _impl->resolvedReference, _impl->destinationName, _impl->modeName,
-              pixelFormatName(_impl->pixelFormat));
+              pixelFormatName(_impl->pixelFormat),
+              !_impl->signal.isHdr()                          ? ""
+              : _impl->signal.transfer == PhColorTransfer::Pq ? ", HDR PQ"
+                                                              : ", HDR HLG");
   return true;
 }
 
@@ -579,6 +639,9 @@ void PhAjaOutputTarget::close() {
   if (_impl->card.IsOpen()) {
     if (_impl->acquired) {
       _impl->card.AutoCirculateStop(_impl->channel);
+      // The next user of the connector starts from SDR, as this one did.
+      if (_impl->hdmiHdr)
+        _impl->card.EnableHDMIHDR(false, NTV2_CHANNEL1);
       for (size_t i = 0; i < _impl->transferVideos.size(); ++i)
         if (_impl->transferVideoLocked[i])
           _impl->card.DMABufferUnlock(_impl->transferVideos[i]);
@@ -595,6 +658,7 @@ void PhAjaOutputTarget::close() {
   _impl->stagingVideo = 1;
   _impl->stagingVideoReady = false;
   _impl->acquired = false;
+  _impl->hdmiHdr = false;
   {
     std::lock_guard lock(_impl->audioMutex);
     _impl->tap = nullptr;
@@ -617,7 +681,8 @@ void PhAjaOutputTarget::present(PhOutputCompositor &compositor,
 
   auto commandBuffer = gpuServer->getDevice()->acquireCommandBuffer();
   if (!commandBuffer || !commandBuffer->isValid() ||
-      !compositor.render(*commandBuffer, *_impl->surface, layers))
+      !compositor.render(*commandBuffer, *_impl->surface, layers,
+                         PhColor(0.0f, 0.0f, 0.0f, 1.0f), _impl->signal))
     return;
   const auto frame = _impl->surface->downloadBorrowed(*commandBuffer);
   if (frame.isValid())
@@ -642,6 +707,9 @@ std::string PhAjaOutputTarget::describe() const {
       "AJA \"" + _impl->resolvedReference + "\" " + _impl->destinationName;
   if (!_impl->modeName.empty())
     result += " — " + _impl->modeName;
+  if (_impl->signal.isHdr())
+    result +=
+        _impl->signal.transfer == PhColorTransfer::Pq ? " HDR PQ" : " HDR HLG";
   return result;
 }
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "reflection/PhApi.hpp"
+#include "render/PhOutputColor.hpp"
 #include "render/PhOutputCompositor.hpp"
 #include "scene/PhFrameRate.hpp"
 
@@ -132,4 +133,15 @@ public:
 
   // Short human-readable description of where this goes (for editor lists).
   virtual std::string describe() const { return "Output"; }
+
+  // What the signal is to carry (PhOutputResource::outputColor), set by the
+  // server between the target being built and opened. A target that can carry
+  // HDR configures its surface and its signal's metadata for it at open() and
+  // passes phOutputColorSpace(outputColor()) to the compositor; one that
+  // cannot sends SDR whatever this says.
+  void setOutputColor(PhOutputColor color) { _outputColor = color; }
+  PhOutputColor outputColor() const { return _outputColor; }
+
+private:
+  PhOutputColor _outputColor = PhOutputColor::Sdr;
 };

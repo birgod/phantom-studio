@@ -582,7 +582,10 @@ uint64_t PhOutputServer::addOutput(const std::string &sceneId,
     }
 
     auto created = target->createTarget(binding);
-    if (!created || !created->open())
+    if (!created)
+      return 0;
+    created->setOutputColor(target->getOutputColor());
+    if (!created->open())
       return 0;
     TargetEntry entry;
     entry.key = key;

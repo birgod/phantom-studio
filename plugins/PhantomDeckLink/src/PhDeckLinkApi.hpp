@@ -52,6 +52,7 @@ struct PhDeckLinkOutputModeInfo {
   BMDTimeScale timeScale = 0;
   bool supportsBgra = false;
   bool supportsYuv8 = false;
+  bool supportsYuv10 = false; // v210: what an HDR signal goes out as
 };
 
 struct PhDeckLinkInputModeInfo {

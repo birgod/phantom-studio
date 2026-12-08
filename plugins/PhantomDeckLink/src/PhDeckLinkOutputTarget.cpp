@@ -21,6 +21,7 @@
 #include <cstring>
 #include <mutex>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -30,6 +31,51 @@ constexpr int kMaxAudioFramesPerWrite = 4096;
 // Five frames absorb a short editor/GPU scheduling hiccup without starving the
 // hardware queue. The two extra periods are much cheaper than a visible drop.
 constexpr int kFrameQueueDepth = 5;
+
+// A row of v210 as the card lays it out: 48 pixels to 128 bytes.
+int v210RowBytes(int width) { return (width + 47) / 48 * 128; }
+
+bool isYuv(BMDPixelFormat format) {
+  return format == bmdFormat8BitYUV || format == bmdFormat10BitYUV;
+}
+
+// What an HDR signal says of itself, on every frame: the EOTF (CTA-861.3's
+// numbering: 2 PQ, 3 HLG), BT.2020, and a mastering display of BT.2020 at
+// 1000 cd/m2. Content light levels are left unknown (0): what the scenes
+// will show is not known ahead.
+bool stampHdrMetadata(IDeckLinkMutableVideoFrame &frame,
+                      const PhColorSpace &signal) {
+  IDeckLinkVideoFrameMutableMetadataExtensions *metadata = nullptr;
+  if (frame.QueryInterface(IID_IDeckLinkVideoFrameMutableMetadataExtensions,
+                           reinterpret_cast<void **>(&metadata)) != S_OK ||
+      !metadata)
+    return false;
+  const int64_t eotf = signal.transfer == PhColorTransfer::Hlg ? 3 : 2;
+  bool ok =
+      metadata->SetInt(bmdDeckLinkFrameMetadataColorspace,
+                       bmdColorspaceRec2020) == S_OK &&
+      metadata->SetInt(bmdDeckLinkFrameMetadataHDRElectroOpticalTransferFunc,
+                       eotf) == S_OK;
+  const std::pair<BMDDeckLinkFrameMetadataID, double> values[] = {
+      {bmdDeckLinkFrameMetadataHDRDisplayPrimariesRedX, 0.708},
+      {bmdDeckLinkFrameMetadataHDRDisplayPrimariesRedY, 0.292},
+      {bmdDeckLinkFrameMetadataHDRDisplayPrimariesGreenX, 0.170},
+      {bmdDeckLinkFrameMetadataHDRDisplayPrimariesGreenY, 0.797},
+      {bmdDeckLinkFrameMetadataHDRDisplayPrimariesBlueX, 0.131},
+      {bmdDeckLinkFrameMetadataHDRDisplayPrimariesBlueY, 0.046},
+      {bmdDeckLinkFrameMetadataHDRWhitePointX, 0.3127},
+      {bmdDeckLinkFrameMetadataHDRWhitePointY, 0.3290},
+      {bmdDeckLinkFrameMetadataHDRMaxDisplayMasteringLuminance, 1000.0},
+      {bmdDeckLinkFrameMetadataHDRMinDisplayMasteringLuminance, 0.0001},
+      {bmdDeckLinkFrameMetadataHDRMaximumContentLightLevel, 0.0},
+      {bmdDeckLinkFrameMetadataHDRMaximumFrameAverageLightLevel, 0.0}};
+  for (const auto &[id, value] : values)
+    ok = metadata->SetFloat(id, value) == S_OK && ok;
+  metadata->Release();
+  if (ok)
+    frame.SetFlags(frame.GetFlags() | bmdFrameContainsHDRMetadata);
+  return ok;
+}
 
 } // namespace
 
@@ -44,6 +90,10 @@ struct PhDeckLinkOutputTarget::Impl {
   std::string modeName;
   BMDDisplayMode displayMode = bmdModeUnknown;
   BMDPixelFormat pixelFormat = bmdFormatUnspecified;
+  // What the signal carries, from outputColor() at open: SDR, or PQ / HLG on
+  // BT.2020, which goes out as 10-bit YUV from a 10-bit surface with the HDR
+  // metadata on every frame.
+  PhColorSpace signal;
 
   IDeckLinkOutput *output = nullptr;
   bool audioEnabled = false;
@@ -140,8 +190,10 @@ struct PhDeckLinkOutputTarget::Impl {
       return true;
     auto texture = device.newTexture();
     // Keep one compositor/readback format. BGRA output copies this directly;
-    // YUV output converts it while filling the card's staging frame.
-    texture->setFormat(PhGpuTextureFormat::BGRA8);
+    // YUV output converts it while filling the card's staging frame. An HDR
+    // signal needs all ten bits a channel, which BGRA would band.
+    texture->setFormat(signal.isHdr() ? PhGpuTextureFormat::RGB10A2
+                                      : PhGpuTextureFormat::BGRA8);
     texture->setSize(static_cast<uint32_t>(w), static_cast<uint32_t>(h));
     texture->setUsage(PhGpuTextureUsage::ColorTarget |
                       PhGpuTextureUsage::Sampler);
@@ -175,6 +227,15 @@ struct PhDeckLinkOutputTarget::Impl {
           line[x * 2 + 3] = 16;
         }
       }
+    } else if (initialized && pixelFormat == bmdFormat10BitYUV) {
+      // v210 black, the padding past the picture included: words of
+      // Cb Y Cr and Y Cb Y alternate, at 512 and 64.
+      constexpr uint32_t kChromaLuma = 512 | 64 << 10 | 512 << 20;
+      constexpr uint32_t kLumaChroma = 64 | 512 << 10 | 64 << 20;
+      auto *words = static_cast<uint32_t *>(bytes);
+      const size_t count = static_cast<size_t>(rowBytes) * signalHeight / 4;
+      for (size_t word = 0; word < count; ++word)
+        words[word] = word % 2 == 0 ? kChromaLuma : kLumaChroma;
     } else {
       initialized = false;
     }
@@ -189,7 +250,7 @@ struct PhDeckLinkOutputTarget::Impl {
     if (!card.buffer)
       return;
 
-    if (pixelFormat == bmdFormat8BitYUV) {
+    if (isYuv(pixelFormat)) {
       std::lock_guard lock(convertedMutex);
       if (convertedPixels.empty() || card.generation == sourceGeneration)
         return;
@@ -249,10 +310,24 @@ struct PhDeckLinkOutputTarget::Impl {
       convertedPixels.resize(convertedBytes);
     }
     // BT.601 for standard definition and BT.709 above, as the mode's own
-    // colorspace is; SDI and HDMI YCbCr are video range.
+    // colorspace is, and BT.2020 for an HDR signal; SDI and HDMI YCbCr are
+    // video range.
     PhYuvEncoding encoding;
-    encoding.matrix = phGuessYuvMatrix(signalWidth, signalHeight);
+    encoding.matrix = signal.primaries == PhColorPrimaries::BT2020
+                          ? PhYuvMatrix::BT2020
+                          : phGuessYuvMatrix(signalWidth, signalHeight);
     encoding.fullRange = false;
+    // The surface is RGB10A2 for an HDR signal, BGRA otherwise.
+    const auto convert = [&](const uint8_t *pixels, int w, int h) {
+      if (pixelFormat == bmdFormat8BitYUV)
+        return phConvertBgraToUyvy(pixels, w * 4, staging.data(), rowBytes, w,
+                                   h, encoding);
+      if (signal.isHdr())
+        return phConvertRgb10a2ToV210(pixels, w * 4, staging.data(), rowBytes,
+                                      w, h, encoding);
+      return phConvertBgraToV210(pixels, w * 4, staging.data(), rowBytes, w, h,
+                                 encoding);
+    };
     while (!stop.stop_requested()) {
       int w = 0;
       int h = 0;
@@ -264,8 +339,7 @@ struct PhDeckLinkOutputTarget::Impl {
       }
       if (!pixels || w != signalWidth || h != signalHeight)
         continue;
-      if (!phConvertBgraToUyvy(pixels, w * 4, staging.data(), rowBytes, w, h,
-                               encoding))
+      if (!convert(pixels, w, h))
         continue;
 
       std::lock_guard lock(convertedMutex);
@@ -395,14 +469,25 @@ bool PhDeckLinkOutputTarget::open() {
   const int preferredWidth = _impl->signalWidth > 0 ? _impl->signalWidth : 1920;
   const int preferredHeight =
       _impl->signalHeight > 0 ? _impl->signalHeight : 1080;
+  // HDR goes out as 10-bit YUV: eight bits band PQ and HLG visibly.
+  _impl->signal = phOutputColorSpace(outputColor());
+  std::string pixelFormat = _impl->requestedPixelFormat;
+  constexpr const char *kTenBitYuv = "10-bit YUV 4:2:2";
+  if (_impl->signal.isHdr() &&
+      phDeckLinkPixelFormatFromString(pixelFormat) != bmdFormat10BitYUV) {
+    if (pixelFormat != "Auto")
+      PH_LOG_WARN("PhantomDeckLink: HDR is sent as {}, not as the {} chosen",
+                  kTenBitYuv, pixelFormat);
+    pixelFormat = kTenBitYuv;
+  }
   PhDeckLinkOutputModeInfo mode;
   if (!phDeckLinkResolveOutputMode(*_impl->output, _impl->requestedOutputFormat,
-                                   _impl->requestedPixelFormat, preferredWidth,
-                                   preferredHeight, mode, _impl->pixelFormat)) {
+                                   pixelFormat, preferredWidth, preferredHeight,
+                                   mode, _impl->pixelFormat)) {
     PH_LOG_ERROR("PhantomDeckLink: '{}' does not support output format '{}' "
                  "with pixel format '{}'",
                  _impl->resolvedName, _impl->requestedOutputFormat,
-                 _impl->requestedPixelFormat);
+                 pixelFormat);
     phDeckLinkRelease(_impl->output);
     return false;
   }
@@ -412,8 +497,10 @@ bool PhDeckLinkOutputTarget::open() {
   _impl->signalHeight = mode.height;
   _impl->frameDuration = mode.frameDuration;
   _impl->timeScale = mode.timeScale;
-  _impl->rowBytes =
-      _impl->signalWidth * (_impl->pixelFormat == bmdFormat8BitYUV ? 2 : 4);
+  _impl->rowBytes = _impl->pixelFormat == bmdFormat10BitYUV
+                        ? v210RowBytes(_impl->signalWidth)
+                        : _impl->signalWidth *
+                              (_impl->pixelFormat == bmdFormat8BitYUV ? 2 : 4);
 
   // RP 188 where the mode takes it, so a timecode can ride along; a mode
   // that refuses it still sends pictures.
@@ -447,6 +534,12 @@ bool PhDeckLinkOutputTarget::open() {
       close();
       return false;
     }
+    // Once a frame: the frames are reused, and the metadata stays with them.
+    if (_impl->signal.isHdr() &&
+        !stampHdrMetadata(*card.frame, _impl->signal) && i == 0)
+      PH_LOG_WARN("PhantomDeckLink: '{}' takes no HDR metadata; a receiver "
+                  "may take the signal for SDR",
+                  _impl->resolvedName);
     _impl->frames.push_back(card);
   }
 
@@ -463,7 +556,7 @@ bool PhDeckLinkOutputTarget::open() {
   _impl->callback = new Impl::Callback(*_impl);
   _impl->output->SetScheduledFrameCompletionCallback(_impl->callback);
 
-  if (_impl->pixelFormat == bmdFormat8BitYUV)
+  if (isYuv(_impl->pixelFormat))
     _impl->yuvConverter = std::jthread(
         [this](std::stop_token stop) { _impl->runYuvConverter(stop); });
 
@@ -575,7 +668,8 @@ void PhDeckLinkOutputTarget::present(PhOutputCompositor &compositor,
   auto cb = gs->getDevice()->acquireCommandBuffer();
   if (!cb || !cb->isValid())
     return;
-  if (!compositor.render(*cb, *_impl->surface, layers))
+  if (!compositor.render(*cb, *_impl->surface, layers,
+                         PhColor(0.0f, 0.0f, 0.0f, 1.0f), _impl->signal))
     return;
 
   // Borrowed, not copied: the card's callback reads the transfer buffer
@@ -605,5 +699,8 @@ std::string PhDeckLinkOutputTarget::describe() const {
     desc += " — " + _impl->modeName;
   if (_impl->pixelFormat != bmdFormatUnspecified)
     desc += " / " + phDeckLinkPixelFormatToString(_impl->pixelFormat);
+  if (_impl->signal.isHdr())
+    desc +=
+        _impl->signal.transfer == PhColorTransfer::Pq ? " HDR PQ" : " HDR HLG";
   return desc;
 }

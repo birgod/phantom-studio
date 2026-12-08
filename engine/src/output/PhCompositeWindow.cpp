@@ -1,6 +1,7 @@
 #include "output/PhCompositeWindow.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhLog.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuServer.hpp"
@@ -66,6 +67,8 @@ struct PhCompositeWindow::Impl {
   // in open() and close(), read from the worker: hence the lock.
   mutable std::mutex clockMutex;
   std::shared_ptr<PhDisplayClock> clock;
+  // What the swapchain carries, settled in open(): SDR, or PQ on an HDR10 one.
+  PhColorSpace signal;
 };
 
 PhCompositeWindow::PhCompositeWindow(const std::string &title, uint32_t display,
@@ -167,9 +170,27 @@ bool PhCompositeWindow::open() {
   // cadence doesn't beat against the scene render rate (periodic hitches).
   // Mailbox (tear-free triple buffer) preferred; fall back to Immediate, else
   // vsync.
-  if (!device->setSwapchainPresentMode(_impl->window.nativeWindow(),
-                                       PhGpuDevice::PresentMode::Mailbox))
-    device->setSwapchainPresentMode(_impl->window.nativeWindow(),
+  //
+  // HDR is an HDR10 swapchain, which only a display in HDR mode offers. A
+  // display takes PQ, so an HLG output is shown as PQ here: the same light,
+  // which is what the screen is for. Without one the window shows SDR.
+  void *native = _impl->window.nativeWindow();
+  _impl->signal = {};
+  if (outputColor() != PhOutputColor::Sdr) {
+    using Color = PhGpuDevice::SwapchainColor;
+    using Mode = PhGpuDevice::PresentMode;
+    if (device->setSwapchainParameters(native, Color::Hdr10, Mode::Mailbox) ||
+        device->setSwapchainParameters(native, Color::Hdr10, Mode::Immediate) ||
+        device->setSwapchainParameters(native, Color::Hdr10, Mode::Vsync))
+      _impl->signal = phOutputColorSpace(PhOutputColor::Pq);
+    else
+      PH_LOG_WARN("PhCompositeWindow: display {} takes no HDR10 swapchain "
+                  "(is HDR on in the display settings?) -- '{}' shows SDR",
+                  _impl->displayId, _impl->title);
+  }
+  if (!_impl->signal.isHdr() && !device->setSwapchainPresentMode(
+                                    native, PhGpuDevice::PresentMode::Mailbox))
+    device->setSwapchainPresentMode(native,
                                     PhGpuDevice::PresentMode::Immediate);
   SDL_AddEventWatch(eventWatch, &_impl->watch);
   g_openWindows.push_back(&_impl->window);
@@ -239,7 +260,8 @@ void PhCompositeWindow::present(PhOutputCompositor &compositor,
   // swapchain acquire stays outside: that is the part that can wait on the
   // display, and holding the lock across it queues the scene behind vsync.
   std::lock_guard lock(PhGpuServer::renderMutex());
-  if (!compositor.render(*cb, swapchain, layers))
+  if (!compositor.render(*cb, swapchain, layers,
+                         PhColor(0.0f, 0.0f, 0.0f, 1.0f), _impl->signal))
     return;
 
   cb->submit(/*waitForIdle=*/false); // presents without stalling the device

@@ -136,6 +136,8 @@ bool modeSupports(const PhDeckLinkOutputModeInfo &mode, BMDPixelFormat format) {
     return mode.supportsBgra;
   case bmdFormat8BitYUV:
     return mode.supportsYuv8;
+  case bmdFormat10BitYUV:
+    return mode.supportsYuv10;
   case bmdFormatUnspecified:
     return mode.supportsBgra || mode.supportsYuv8;
   default:
@@ -277,6 +279,8 @@ phDeckLinkOutputModes(IDeckLinkOutput &output) {
         supportsPixelFormat(output, info.mode, bmdFormat8BitBGRA);
     info.supportsYuv8 =
         supportsPixelFormat(output, info.mode, bmdFormat8BitYUV);
+    info.supportsYuv10 =
+        supportsPixelFormat(output, info.mode, bmdFormat10BitYUV);
     if (info.name.empty()) {
       std::ostringstream generated;
       generated << info.width << 'x' << info.height;
@@ -289,7 +293,7 @@ phDeckLinkOutputModes(IDeckLinkOutput &output) {
     }
     if (info.mode != bmdModeUnknown && info.width > 0 && info.height > 0 &&
         info.frameDuration > 0 && info.timeScale > 0 &&
-        (info.supportsBgra || info.supportsYuv8))
+        (info.supportsBgra || info.supportsYuv8 || info.supportsYuv10))
       modes.push_back(std::move(info));
     phDeckLinkRelease(displayMode);
   }
@@ -322,18 +326,22 @@ std::string phDeckLinkPixelFormatOptions(const std::string &deviceName,
                                          const std::string &outputFormat) {
   bool bgra = false;
   bool yuv8 = false;
+  bool yuv10 = false;
   for (const auto &mode : phDeckLinkOutputModes(deviceName)) {
     if (!outputFormat.empty() && outputFormat != "Auto" &&
         mode.name != outputFormat)
       continue;
     bgra = bgra || mode.supportsBgra;
     yuv8 = yuv8 || mode.supportsYuv8;
+    yuv10 = yuv10 || mode.supportsYuv10;
   }
   std::string options = "Auto";
   if (bgra)
     options = appendOption(std::move(options), "8-bit BGRA");
   if (yuv8)
     options = appendOption(std::move(options), "8-bit YUV 4:2:2");
+  if (yuv10)
+    options = appendOption(std::move(options), "10-bit YUV 4:2:2");
   return options;
 }
 

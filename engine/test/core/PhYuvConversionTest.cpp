@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <format>
 #include <string>
 #include <vector>
@@ -345,6 +346,60 @@ TEST_F(PhYuvConversionOnEachSet, BgraToV210FollowsTheDefinition) {
         }
       }
   }
+}
+
+// From ten bits a channel (an HDR output's RGB10A2), over noise, against the
+// same definition: every sample within one step, and none on SDI's reserved
+// codes even where the definition reaches them (full range's 0 and 1023).
+TEST(PhYuvConversionTest, Rgb10a2ToV210FollowsTheDefinition) {
+  for (const PhYuvEncoding &encoding : kEveryEncoding)
+    for (int width : {1, 2, 5, 6, 7, 37}) {
+      const int groups = (width + 5) / 6;
+      const int stride = groups * 16;
+      std::vector<uint8_t> words =
+          noise(static_cast<size_t>(width) * 4, width + 3);
+      // The extremes too, where clamping shows: black and white.
+      if (width >= 2) {
+        const uint32_t black = 0, white = 0x3fffffffu;
+        std::memcpy(words.data(), &black, 4);
+        std::memcpy(words.data() + 4, &white, 4);
+      }
+      std::vector<uint8_t> v210(static_cast<size_t>(stride));
+      ASSERT_TRUE(phConvertRgb10a2ToV210(words.data(), width * 4, v210.data(),
+                                         stride, width, 1, encoding));
+      const std::vector<int> samples = unpackV210(v210.data(), groups);
+      const auto channels = [&](int x) {
+        uint32_t word;
+        std::memcpy(&word, words.data() + static_cast<size_t>(x) * 4, 4);
+        // As 8-bit units, which encodeReference10 takes.
+        return std::array<double, 3>{(word & 0x3ff) * 255.0 / 1023.0,
+                                     (word >> 10 & 0x3ff) * 255.0 / 1023.0,
+                                     (word >> 20 & 0x3ff) * 255.0 / 1023.0};
+      };
+      const auto legal = [](int value) { return std::clamp(value, 4, 1019); };
+      for (int x = 0; x < width; x += 2) {
+        const auto left = channels(x);
+        const auto right = channels(x + 1 < width ? x + 1 : x);
+        const auto average = encodeReference10(
+            (left[0] + right[0]) / 2.0, (left[1] + right[1]) / 2.0,
+            (left[2] + right[2]) / 2.0, encoding);
+        const auto first =
+            encodeReference10(left[0], left[1], left[2], encoding);
+        const auto second =
+            encodeReference10(right[0], right[1], right[2], encoding);
+        const int *pair = samples.data() + x * 2;
+        const std::string where =
+            std::format("{}, width {}, pair at {}", nameOf(encoding), width, x);
+        EXPECT_LE(std::abs(pair[0] - legal(average[1])), 1) << where << ": Cb";
+        EXPECT_LE(std::abs(pair[1] - legal(first[0])), 1) << where << ": Y0";
+        EXPECT_LE(std::abs(pair[2] - legal(average[2])), 1) << where << ": Cr";
+        EXPECT_LE(std::abs(pair[3] - legal(second[0])), 1) << where << ": Y1";
+      }
+      for (int sample : samples) {
+        EXPECT_GE(sample, 4) << nameOf(encoding) << ", width " << width;
+        EXPECT_LE(sample, 1019) << nameOf(encoding) << ", width " << width;
+      }
+    }
 }
 
 // Ten bits are worked out, not eight shifted up: the grey one step above

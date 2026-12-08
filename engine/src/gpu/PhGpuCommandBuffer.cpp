@@ -91,6 +91,9 @@ bool PhGpuCommandBuffer::acquireSwapchainTexture(void *nativeWindow,
   case SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM:
     desc.format = PhGpuTextureFormat::RGBA8;
     break;
+  case SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM: // an HDR10 swapchain
+    desc.format = PhGpuTextureFormat::RGB10A2;
+    break;
   default:
     desc.format = PhGpuTextureFormat::BGRA8;
     break;

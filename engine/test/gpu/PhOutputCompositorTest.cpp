@@ -1,5 +1,6 @@
 #include <PhEngine.hpp>
 #include <core/PhColor.hpp>
+#include <core/PhColorSpace.hpp>
 #include <core/PhImage.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
 #include <gpu/PhGpuDevice.hpp>
@@ -94,6 +95,67 @@ protected:
 };
 
 bool PhOutputCompositorRender::_engineReady = false;
+
+// An HDR output's surface: what the compositor writes for a PQ or HLG signal,
+// read back as 10-bit channels (0..1). Free functions rather than another
+// fixture, which would initialize the engine a second time.
+
+// A float texture -- an HDR canvas, linear light -- cleared to `light`.
+std::unique_ptr<PhGpuTexture> makeLinearSource(PhGpuDevice &device,
+                                               float light) {
+  auto texture = device.newTexture();
+  texture->setFormat(PhGpuTextureFormat::RGBA16F);
+  texture->setSize(16, 16);
+  texture->setUsage(PhGpuTextureUsage::ColorTarget |
+                    PhGpuTextureUsage::Sampler);
+  if (!texture->create())
+    return nullptr;
+  auto cb = device.acquireCommandBuffer();
+  PhGpuColorTargetInfo color;
+  color.texture = texture.get();
+  color.clearColor = PhColor(light, light, light, 1.0f);
+  color.clear = true;
+  color.store = true;
+  if (!cb || !cb->beginRenderPass(&color, 1))
+    return nullptr;
+  cb->endRenderPass();
+  cb->submit();
+  return texture;
+}
+
+// The centre of `layer` composited for `output` into RGB10A2.
+PhRgbF compositeCentre(PhGpuDevice &device, const PhOutputFeed &layer,
+                       const PhColorSpace &output) {
+  constexpr int kSize = 16;
+  auto target = device.newTexture();
+  target->setFormat(PhGpuTextureFormat::RGB10A2);
+  target->setSize(kSize, kSize);
+  target->setUsage(PhGpuTextureUsage::ColorTarget | PhGpuTextureUsage::Sampler);
+  EXPECT_TRUE(target->create());
+
+  PhOutputCompositor compositor;
+  auto cb = device.acquireCommandBuffer();
+  EXPECT_TRUE(compositor.render(*cb, *target, {layer},
+                                PhColor(0.0f, 0.0f, 0.0f, 1.0f), output));
+  std::vector<uint32_t> words(kSize * kSize, 0);
+  EXPECT_TRUE(target->download(*cb, words.data()));
+  compositor.invalidate();
+  const uint32_t word = words[(kSize / 2) * kSize + kSize / 2];
+  return {(word & 0x3ff) / 1023.0f, (word >> 10 & 0x3ff) / 1023.0f,
+          (word >> 20 & 0x3ff) / 1023.0f};
+}
+
+const PhColorSpace kPq{PhColorPrimaries::BT2020, PhColorTransfer::Pq};
+const PhColorSpace kHlg{PhColorPrimaries::BT2020, PhColorTransfer::Hlg};
+
+// One 10-bit step either way, and the GPU's float rounding.
+constexpr float kTenBitTolerance = 1.5f / 1023.0f;
+
+void expectSignal(const PhRgbF &got, const PhRgbF &want, const char *what) {
+  EXPECT_NEAR(got.r, want.r, kTenBitTolerance) << what << ": red";
+  EXPECT_NEAR(got.g, want.g, kTenBitTolerance) << what << ": green";
+  EXPECT_NEAR(got.b, want.b, kTenBitTolerance) << what << ": blue";
+}
 
 PhImage solidImage(int width, int height, uint8_t r, uint8_t g, uint8_t b) {
   PhImage image;
@@ -250,6 +312,63 @@ TEST_F(PhOutputCompositorRender, PairedEdgeRampsSumToUniform) {
     EXPECT_NEAR(channelAt(pixels, 64, x, 32, 1), 255, 3)
         << "seam at x=" << x << " (paired ramps must sum to full brightness)";
   }
+}
+
+// An SDR canvas on an HDR output: its white is reference white (203 cd/m2),
+// which PQ puts at 58% and HLG at 75% (BT.2408), and a grey keeps its place
+// below it. The CPU's formulas say what the codes are.
+TEST_F(PhOutputCompositorRender, AnSdrCanvasLandsOnReferenceWhite) {
+  for (const uint8_t level : {uint8_t{255}, uint8_t{128}}) {
+    auto source = makeSource(solidImage(16, 16, level, level, level));
+    ASSERT_NE(source, nullptr);
+    PhOutputFeed layer;
+    layer.texture = source.get();
+    const float light = std::pow(level / 255.0f, 2.2f);
+    for (const PhColorSpace &output : {kPq, kHlg}) {
+      const PhRgbF want = phLinearToSignal({light, light, light}, output);
+      expectSignal(compositeCentre(*_device, layer, output), want,
+                   output == kPq ? "PQ" : "HLG");
+    }
+  }
+  // The anchor itself, so the formulas are not only checked against
+  // themselves: 203 cd/m2 is PQ code 0.58.
+  EXPECT_NEAR(phLinearToSignal({1, 1, 1}, kPq).g, 0.5806f, 0.001f);
+}
+
+// The signal is BT.2020: a BT.709 red is a mix there, so green and blue are
+// not zero. A primaries conversion left out shows as pure red.
+TEST_F(PhOutputCompositorRender, ColoursAreCarriedOnBt2020) {
+  auto source = makeSource(solidImage(16, 16, 255, 0, 0));
+  ASSERT_NE(source, nullptr);
+  PhOutputFeed layer;
+  layer.texture = source.get();
+  const PhRgbF got = compositeCentre(*_device, layer, kPq);
+  expectSignal(got, phLinearToSignal({1, 0, 0}, kPq), "BT.709 red in PQ");
+  EXPECT_GT(got.g, 0.2f) << "red went out on BT.709 primaries";
+}
+
+// An HDR canvas's highlights reach the signal: 1000 cd/m2 is PQ 0.75, where an
+// SDR output would have rolled them off below white.
+TEST_F(PhOutputCompositorRender, AnHdrCanvasKeepsItsHighlights) {
+  const float light = 1000.0f / kPhReferenceWhiteNits;
+  auto source = makeLinearSource(*_device, light);
+  ASSERT_NE(source, nullptr);
+  PhOutputFeed layer;
+  layer.texture = source.get();
+  const PhRgbF got = compositeCentre(*_device, layer, kPq);
+  EXPECT_NEAR(got.g, 0.7518f, 0.003f);
+  expectSignal(got, phLinearToSignal({light, light, light}, kPq), "1000 nits");
+}
+
+// An SDR output is as it was: the same layer and target, no HDR asked for,
+// gives the SDR signal.
+TEST_F(PhOutputCompositorRender, AnSdrOutputIsUnchanged) {
+  auto source = makeSource(solidImage(16, 16, 128, 128, 128));
+  ASSERT_NE(source, nullptr);
+  PhOutputFeed layer;
+  layer.texture = source.get();
+  const PhRgbF got = compositeCentre(*_device, layer, {});
+  EXPECT_NEAR(got.g, 128.0f / 255.0f, kTenBitTolerance);
 }
 
 // Different gammas on the two edges still sum to one -- the identity does not

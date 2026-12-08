@@ -177,27 +177,57 @@ void PhGpuDevice::releaseWindow(void *nativeWindow) {
                                  static_cast<SDL_Window *>(nativeWindow));
 }
 
+namespace {
+
+SDL_GPUPresentMode sdlPresentMode(PhGpuDevice::PresentMode mode) {
+  switch (mode) {
+  case PhGpuDevice::PresentMode::Mailbox:
+    return SDL_GPU_PRESENTMODE_MAILBOX;
+  case PhGpuDevice::PresentMode::Immediate:
+    return SDL_GPU_PRESENTMODE_IMMEDIATE;
+  default:
+    return SDL_GPU_PRESENTMODE_VSYNC;
+  }
+}
+
+SDL_GPUSwapchainComposition
+sdlSwapchainComposition(PhGpuDevice::SwapchainColor color) {
+  return color == PhGpuDevice::SwapchainColor::Hdr10
+             ? SDL_GPU_SWAPCHAINCOMPOSITION_HDR10_ST2084
+             : SDL_GPU_SWAPCHAINCOMPOSITION_SDR;
+}
+
+} // namespace
+
 bool PhGpuDevice::setSwapchainPresentMode(void *nativeWindow,
                                           PresentMode mode) {
+  return setSwapchainParameters(nativeWindow, SwapchainColor::Sdr, mode);
+}
+
+bool PhGpuDevice::supportsSwapchainColor(void *nativeWindow,
+                                         SwapchainColor color) const {
+  if (!_impl->device || !nativeWindow)
+    return false;
+  return SDL_WindowSupportsGPUSwapchainComposition(
+      _impl->device, static_cast<SDL_Window *>(nativeWindow),
+      sdlSwapchainComposition(color));
+}
+
+bool PhGpuDevice::setSwapchainParameters(void *nativeWindow,
+                                         SwapchainColor color,
+                                         PresentMode mode) {
   if (!_impl->device || !nativeWindow)
     return false;
   auto *window = static_cast<SDL_Window *>(nativeWindow);
-  SDL_GPUPresentMode sdlMode = SDL_GPU_PRESENTMODE_VSYNC;
-  switch (mode) {
-  case PresentMode::Mailbox:
-    sdlMode = SDL_GPU_PRESENTMODE_MAILBOX;
-    break;
-  case PresentMode::Immediate:
-    sdlMode = SDL_GPU_PRESENTMODE_IMMEDIATE;
-    break;
-  case PresentMode::Vsync:
-    sdlMode = SDL_GPU_PRESENTMODE_VSYNC;
-    break;
-  }
-  if (!SDL_WindowSupportsGPUPresentMode(_impl->device, window, sdlMode))
+  const SDL_GPUPresentMode sdlMode = sdlPresentMode(mode);
+  const SDL_GPUSwapchainComposition composition =
+      sdlSwapchainComposition(color);
+  if (!SDL_WindowSupportsGPUPresentMode(_impl->device, window, sdlMode) ||
+      !SDL_WindowSupportsGPUSwapchainComposition(_impl->device, window,
+                                                 composition))
     return false;
-  return SDL_SetGPUSwapchainParameters(
-      _impl->device, window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, sdlMode);
+  return SDL_SetGPUSwapchainParameters(_impl->device, window, composition,
+                                       sdlMode);
 }
 
 PhGpuTextureFormat

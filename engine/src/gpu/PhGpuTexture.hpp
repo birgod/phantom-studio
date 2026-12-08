@@ -52,7 +52,11 @@ enum class PhGpuTextureFormat : uint8_t {
   BC1_RGBA,
   BC3_RGBA,
   BC4_R,
-  BC7_RGBA
+  BC7_RGBA,
+  // 10 bits a colour channel, 2 of alpha, in one 32-bit word (R in bits 0-9).
+  // An HDR signal's surface: a PQ or HLG output and an HDR10 swapchain, at
+  // the bandwidth of RGBA8. Last so the others keep their numbers.
+  RGB10A2
 };
 
 PH_API bool phIsBlockCompressed(PhGpuTextureFormat format);

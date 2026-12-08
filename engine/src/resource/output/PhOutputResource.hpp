@@ -4,6 +4,7 @@
 #include "math/PhVector.hpp"
 #include "output/PhOutputBinding.hpp"
 #include "reflection/PhApi.hpp"
+#include "render/PhOutputColor.hpp"
 #include "resource/PhResource.hpp"
 
 #include <cstdint>
@@ -94,6 +95,14 @@ public:
   void setTimecode(PhRef<PhSensorSourceResource> device);
   // Its Timecode sensor, for the target. Any thread.
   std::shared_ptr<PhSensorOf<PhTimecodeFrame>> timecodeSource() const;
+
+  // What the signal carries: SDR, or HDR as PQ or HLG on BT.2020 (see
+  // PhOutputColor). On the device, like its video mode, because it is a
+  // property of the wire: the scenes shown on it may be SDR or HDR, and are
+  // converted to it. A device that cannot carry HDR -- a stream, a shared
+  // texture -- sends SDR whatever this says.
+  PhOutputColor getOutputColor() const;
+  void setOutputColor(PhOutputColor color);
 
 protected:
   // Anything a live target was built from has changed, so it has to be built

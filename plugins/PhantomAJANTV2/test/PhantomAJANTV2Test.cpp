@@ -11,7 +11,10 @@
 #include "PhAjaVideoConverter.hpp"
 
 #include <chrono>
+#include <cmath>
+#include <cstdint>
 #include <thread>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -192,6 +195,43 @@ TEST(PhantomAJANTV2Formats, ConvertsYuv10WithTenBitsOfPrecision) {
   for (int pixel = 0; pixel < width; ++pixel)
     EXPECT_EQ(unpacked[static_cast<size_t>(pixel) * 2 + 1], 67)
         << "pixel " << pixel;
+}
+
+// An HDR output's surface is RGB10A2, and its ten bits reach the wire as they
+// are, with BT.2020's matrix: PQ's reference white (code 594 of 1023) on all
+// three channels is luma 64 + 876 * 594 / 1023, with no chroma. AJA's own
+// unpacker reads it back.
+TEST(PhantomAJANTV2Formats, ConvertsATenBitSurfaceForHdr) {
+  constexpr int width = 6;
+  constexpr int stride = 16;
+  constexpr uint32_t level = 594;
+  const uint32_t word = level | level << 10 | level << 20 | 3u << 30;
+  std::vector<uint32_t> pixels(width, word);
+  PhAjaVideoConverter converter;
+  ASSERT_TRUE(converter.prepare(
+      width, 1, stride, stride, NTV2_FBF_10BIT_YCBCR,
+      phAjaYuvEncoding(NTV2_FORMAT_1080p_5994_A, NTV2_VPID_Color_UHDTV),
+      /*tenBitSource=*/true));
+  ASSERT_TRUE(
+      converter.convert(reinterpret_cast<const uint8_t *>(pixels.data())));
+  std::vector<UWord> unpacked(static_cast<size_t>(width) * 2);
+  UnpackLine_10BitYUVto16BitYUV(converter.data(), unpacked.data(), width);
+  const int luma = static_cast<int>(std::lround(64 + 876.0 * level / 1023.0));
+  for (int pixel = 0; pixel < width; ++pixel) {
+    EXPECT_NEAR(unpacked[static_cast<size_t>(pixel) * 2 + 1], luma, 1)
+        << "pixel " << pixel;
+    EXPECT_NEAR(unpacked[static_cast<size_t>(pixel) * 2], 512, 1)
+        << "chroma at " << pixel;
+  }
+}
+
+// Only 10-bit YCbCr carries a 10-bit surface: the 8-bit one is refused rather
+// than read wrong.
+TEST(PhantomAJANTV2Formats, ATenBitSurfaceNeedsYuv10) {
+  PhAjaVideoConverter converter;
+  EXPECT_FALSE(converter.prepare(6, 1, 12, 12, NTV2_FBF_8BIT_YCBCR,
+                                 phAjaYuvEncoding(NTV2_FORMAT_1080p_5994_A),
+                                 /*tenBitSource=*/true));
 }
 
 TEST(PhantomAJANTV2Formats, OutputDestinationNamesRoundTrip) {

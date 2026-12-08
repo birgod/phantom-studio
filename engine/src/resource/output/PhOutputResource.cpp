@@ -9,6 +9,7 @@ struct PhOutputResource::Impl {
   std::string audioBus;
   mutable std::mutex mutex; // the device, read by the output thread
   PhRef<PhSensorSourceResource> timecode;
+  PhOutputColor outputColor = PhOutputColor::Sdr;
 };
 
 PhOutputResource::PhOutputResource() : _impl(std::make_unique<Impl>()) {}
@@ -48,7 +49,30 @@ std::shared_ptr<PhTimecodeSensor> PhOutputResource::timecodeSource() const {
   return device ? device->find<PhTimecodeSensor>() : nullptr;
 }
 
+PhOutputColor PhOutputResource::getOutputColor() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->outputColor;
+}
+
+void PhOutputResource::setOutputColor(PhOutputColor color) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->outputColor == color)
+      return;
+    _impl->outputColor = color;
+  }
+  // The surface, the signal's format and its metadata are all chosen at open.
+  invalidateTarget();
+  notifyPropertyChanged("outputColor");
+}
+
 PH_REGISTRATION {
+  PhEnum<PhOutputColor>("OutputColor")
+      .module("Resource")
+      .value("SDR", PhOutputColor::Sdr)
+      .value("HDR PQ", PhOutputColor::Pq)
+      .value("HDR HLG", PhOutputColor::Hlg);
+
   PhType<PhOutputResource>("OutputResource")
       .module("Resource")
       .base_class<PhResource>()
@@ -66,6 +90,15 @@ PH_REGISTRATION {
             "A timecode device (an LTC Reader, Art-Net Timecode) whose code "
             "each frame carries, where the signal keeps one: NDI's timecode, "
             "RP 188 on SDI. Empty: none.")
+      .property("outputColor", &PhOutputResource::getOutputColor,
+                &PhOutputResource::setOutputColor)
+      .meta(PhMeta::Description,
+            "What the signal carries: SDR, or HDR as PQ (HDR10) or HLG on "
+            "BT.2020. Scenes of either kind are converted to it; an SDR "
+            "picture's white becomes HDR's reference white (203 nits). An "
+            "output window needs the display in HDR mode, an AJA or DeckLink "
+            "output sends 10-bit YCbCr with the signal's metadata. Other "
+            "devices send SDR.")
       // Reflected so anything can ask a device kind what it is without knowing
       // the class: the settings page shows a screen picker for one and a
       // device-name field for the other, and reflection is how it tells them

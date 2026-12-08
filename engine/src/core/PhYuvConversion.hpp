@@ -51,6 +51,15 @@ PH_API bool phConvertBgraToV210(const uint8_t *source, int sourceStride,
                                 uint8_t *destination, int destinationStride,
                                 int width, int height,
                                 const PhYuvEncoding &encoding);
+// The same v210 from ten bits a channel: PhGpuTextureFormat::RGB10A2 as it
+// downloads, a little-endian word a pixel with R in bits 0-9, G in 10-19 and B
+// in 20-29 (alpha is not carried). What an HDR output sends: its signal needs
+// all ten bits, which BGRA cannot give it. Samples stay off SDI's reserved
+// codes (0-3, 1020-1023).
+PH_API bool phConvertRgb10a2ToV210(const uint8_t *source, int sourceStride,
+                                   uint8_t *destination, int destinationStride,
+                                   int width, int height,
+                                   const PhYuvEncoding &encoding);
 PH_API bool phConvertArgbToBgra(const uint8_t *source, int sourceStride,
                                 uint8_t *destination, int destinationStride,
                                 int width, int height);

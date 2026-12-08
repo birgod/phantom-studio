@@ -404,6 +404,80 @@ bool phConvertBgraToV210(const uint8_t *source, int sourceStride,
   return true;
 }
 
+bool phConvertRgb10a2ToV210(const uint8_t *source, int sourceStride,
+                            uint8_t *destination, int destinationStride,
+                            int width, int height,
+                            const PhYuvEncoding &encoding) {
+  // Four bytes a pixel, as BGRA has.
+  if (!describesPicture(source, sourceStride, destination, destinationStride,
+                        width, height, Layout::Bgra, Layout::V210))
+    return false;
+
+  // Ten-bit samples straight from ten-bit channels (0-1023): video range puts
+  // luma on 64-940 and chroma on 64-960 around 512, full range spans all of
+  // it. In 16.16 fixed point; a pair's chroma is taken from the sum of its two
+  // pixels, so its factors carry one more bit.
+  const Weights w = weightsFor(encoding.matrix);
+  const double luma = encoding.fullRange ? 1.0 : 876.0 / 1023.0;
+  const double chroma = encoding.fullRange ? 1.0 : 896.0 / 1023.0;
+  const double cb = chroma / (2.0 * (1.0 - w.kb));
+  const double cr = chroma / (2.0 * (1.0 - w.kr));
+  constexpr double kOne = 65536.0;
+  const int lumaBias = (encoding.fullRange ? 0 : 64) * 65536 + 32768;
+  const int lumaR = fixedPoint(w.kr * luma, kOne);
+  const int lumaG = fixedPoint(w.kg * luma, kOne);
+  const int lumaB = fixedPoint(w.kb * luma, kOne);
+  const int cbR = fixedPoint(-w.kr * cb, kOne);
+  const int cbG = fixedPoint(-w.kg * cb, kOne);
+  const int cbB = fixedPoint((1.0 - w.kb) * cb, kOne);
+  const int crR = fixedPoint((1.0 - w.kr) * cr, kOne);
+  const int crG = fixedPoint(-w.kg * cr, kOne);
+  const int crB = fixedPoint(-w.kb * cr, kOne);
+  // 0-3 and 1020-1023 are SDI's timing references, never picture.
+  const auto sample = [](int64_t fixed, int shift) {
+    return static_cast<uint16_t>(std::clamp<int64_t>(fixed >> shift, 4, 1019));
+  };
+
+  const size_t groups = (static_cast<size_t>(width) + 5) / 6;
+  std::vector<uint16_t> samples(groups * 12);
+  const uint16_t blackLuma = encoding.fullRange ? 4 : 64;
+  for (size_t i = 0; i < samples.size(); i += 2) {
+    samples[i] = 512;
+    samples[i + 1] = blackLuma;
+  }
+  for (int y = 0; y < height; ++y) {
+    const uint8_t *row = source + static_cast<size_t>(y) * sourceStride;
+    uint16_t *out = samples.data();
+    for (int x = 0; x < width; x += 2, out += 4) {
+      int r[2], g[2], b[2];
+      for (int i = 0; i < 2; ++i) {
+        uint32_t word;
+        std::memcpy(&word,
+                    row + static_cast<size_t>(std::min(x + i, width - 1)) * 4,
+                    sizeof(word));
+        r[i] = static_cast<int>(word & 0x3ffu);
+        g[i] = static_cast<int>((word >> 10) & 0x3ffu);
+        b[i] = static_cast<int>((word >> 20) & 0x3ffu);
+      }
+      const int64_t sr = r[0] + r[1], sg = g[0] + g[1], sb = b[0] + b[1];
+      out[0] = sample(
+          int64_t{512} * 131072 + 65536 + cbR * sr + cbG * sg + cbB * sb, 17);
+      out[1] = sample(lumaBias + int64_t{lumaR} * r[0] + int64_t{lumaG} * g[0] +
+                          int64_t{lumaB} * b[0],
+                      16);
+      out[2] = sample(
+          int64_t{512} * 131072 + 65536 + crR * sr + crG * sg + crB * sb, 17);
+      out[3] = sample(lumaBias + int64_t{lumaR} * r[1] + int64_t{lumaG} * g[1] +
+                          int64_t{lumaB} * b[1],
+                      16);
+    }
+    phSimdPackV210(samples.data(),
+                   destination + static_cast<size_t>(y) * destinationStride,
+                   groups);
+  }
+  return true;
+}
+
 bool phConvertArgbToBgra(const uint8_t *source, int sourceStride,
                          uint8_t *destination, int destinationStride, int width,
                          int height) {

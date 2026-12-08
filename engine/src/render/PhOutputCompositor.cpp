@@ -2,6 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "core/PhByteArray.hpp"
+#include "core/PhColorSpace.hpp"
 #include "gpu/PhGpuBuffer.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
@@ -29,7 +30,9 @@ struct BlendUniform {
   float gammas[4]; // L, R, T, B
   float signal[4]; // x = PhOutputSignal
   float source[4]; // x = 1 when the texture holds linear light
+  float output[4]; // x = PhColorTransfer, y = PhColorPrimaries of the signal
 };
+static_assert(sizeof(BlendUniform) == 80);
 
 } // namespace
 
@@ -215,7 +218,8 @@ PhOutputCompositor::placement(const PhOutputFeed &l, float sourceWidth,
 bool PhOutputCompositor::render(PhGpuCommandBuffer &commandBuffer,
                                 PhGpuTexture &target,
                                 const std::vector<PhOutputFeed> &layers,
-                                const PhColor &clearColor) {
+                                const PhColor &clearColor,
+                                const PhColorSpace &output) {
   if (!target.isValid())
     return false;
   auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
@@ -237,6 +241,12 @@ bool PhOutputCompositor::render(PhGpuCommandBuffer &commandBuffer,
   PhGpuColorTargetInfo color;
   color.texture = &target;
   color.clearColor = clearColor;
+  if (output.isHdr()) {
+    const PhRgbF signal = phLinearToSignal(
+        phSignalToLinear({clearColor.r, clearColor.g, clearColor.b}, {}),
+        output);
+    color.clearColor = PhColor(signal.r, signal.g, signal.b, clearColor.a);
+  }
   color.clear = true;
   color.store = true;
   if (!commandBuffer.beginRenderPass(&color, 1))
@@ -285,7 +295,9 @@ bool PhOutputCompositor::render(PhGpuCommandBuffer &commandBuffer,
         {l.blend.gammaL, l.blend.gammaR, l.blend.gammaT, l.blend.gammaB},
         {static_cast<float>(l.signal), 0.0f, 0.0f, 0.0f},
         {phHoldsLinearLight(l.texture->format()) ? 1.0f : 0.0f, 0.0f, 0.0f,
-         0.0f}};
+         0.0f},
+        {static_cast<float>(output.transfer),
+         static_cast<float>(output.primaries), 0.0f, 0.0f}};
     commandBuffer.pushFragmentUniformData(
         0, PhByteArray(reinterpret_cast<const uint8_t *>(&bu), sizeof(bu)));
 

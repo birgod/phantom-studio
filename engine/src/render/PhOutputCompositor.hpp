@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PhColor.hpp"
+#include "core/PhImage.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhEdgeBlend.hpp"
 #include "render/PhOutputSignal.hpp"
@@ -51,9 +52,18 @@ public:
   // counts). Opens its own render pass, so call it outside one, and does not
   // submit -- the caller owns the command buffer's fate, which is what lets a
   // window present in the same submission.
+  //
+  // `output` is the signal the target carries (phOutputColorSpace). SDR is
+  // what a canvas holds, an HDR canvas toned down to it. PQ and HLG are
+  // encoded from light: an SDR canvas decoded so its white is reference
+  // white, an HDR one as it is. For those the edge blend scales light rather
+  // than signal, and the target wants 10 bits a channel (RGB10A2). Layers
+  // still sum as signal where they overlap. The clear colour is an SDR one,
+  // encoded the same way.
   bool render(PhGpuCommandBuffer &commandBuffer, PhGpuTexture &target,
               const std::vector<PhOutputFeed> &layers,
-              const PhColor &clearColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+              const PhColor &clearColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f),
+              const PhColorSpace &output = {});
 
   // Where `layer`, whose source is sourceWidth x sourceHeight, is drawn in a
   // target of targetWidth x targetHeight. What render() draws into, and what

@@ -71,6 +71,17 @@ public:
   enum class PresentMode { Vsync, Mailbox, Immediate };
   bool setSwapchainPresentMode(void *nativeWindow, PresentMode mode);
 
+  // What a claimed window's swapchain holds. Sdr is 8-bit and shown as the
+  // desktop shows anything. Hdr10 is RGB10A2 carrying BT.2020 PQ, passed to a
+  // display in HDR mode as it is: whoever draws into it writes that signal.
+  // Supported only where the display (and the OS's HDR setting) takes it.
+  enum class SwapchainColor { Sdr, Hdr10 };
+  bool supportsSwapchainColor(void *nativeWindow, SwapchainColor color) const;
+  // Both at once, as the swapchain is rebuilt for either. False, with the
+  // swapchain unchanged, when either is unsupported.
+  bool setSwapchainParameters(void *nativeWindow, SwapchainColor color,
+                              PresentMode mode);
+
   // Whether this device can sample a texture of `format`. Block-compressed
   // formats are the reason this exists: desktop GPUs carry BC, many embedded
   // ones (Mali, VideoCore) do not, so a caller holding compressed data has to
