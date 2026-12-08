@@ -8,6 +8,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 class PhSensorSourceResource;
 struct PhOccupancyGridFrame;
@@ -125,6 +126,14 @@ public:
   std::shared_ptr<const PhOccupancyGridFrame> getGrid() const;
   PhVector2f getBasePosition() const;
   PhVector2f getBaseHeading() const;
+
+  // Where something that moves has passed -- a person being followed, as the
+  // Follow Target component on the same node sets it; empty for nothing. The
+  // map keeps it in the way at every keyframe it was in, and the trail it
+  // leaves there is just where a robot following it walks: the map's cells
+  // within `radius` of these points are taken as free. What the depth saw
+  // lately is laid over them after, as over the rest of the map.
+  void setPassedBy(std::vector<PhVector2f> points, float radius);
 
 protected:
   void onStart() override;

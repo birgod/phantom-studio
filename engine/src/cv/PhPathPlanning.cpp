@@ -151,7 +151,8 @@ std::vector<float> phObstacleDistance(const PhOccupancyGridFrame &grid,
 }
 
 PhPath phPlanPath(const PhOccupancyGridFrame &grid, const PhVector2f &from,
-                  const PhVector2f &to, const PhPathOptions &options) {
+                  const PhVector2f &to, const PhPathOptions &options,
+                  std::span<const PhVector2f> previous) {
   PhPath path;
   path.goal = to;
   const float radius = std::max(0.0f, options.radius);
@@ -220,6 +221,29 @@ PhPath phPlanPath(const PhOccupancyGridFrame &grid, const PhVector2f &from,
       w *= std::max(1.0f, options.unknownCost);
     weight[c] = w;
   }
+  // The way planned before, and the cells beside it, cheaper.
+  const float keep = std::clamp(options.keepPath, 0.0f, 0.9f);
+  if (keep > 0.0f && previous.size() >= 2) {
+    std::vector<uint8_t> along(count, 0);
+    for (size_t k = 0; k + 1 < previous.size(); ++k) {
+      const PhVector2f a = previous[k], b = previous[k + 1];
+      const int steps = std::max(
+          1, static_cast<int>(std::ceil((b - a).length() / (0.5f * cs))));
+      for (int s = 0; s <= steps; ++s) {
+        const auto [i, j] =
+            work.cellOf(a + (b - a) * (static_cast<float>(s) / steps));
+        for (int dj = -1; dj <= 1; ++dj)
+          for (int di = -1; di <= 1; ++di)
+            if (work.inside(i + di, j + dj))
+              along[work.index(i + di, j + dj)] = 1;
+      }
+    }
+    for (size_t c = 0; c < count; ++c)
+      if (along[c])
+        weight[c] *= 1.0f - keep;
+  }
+  // A metre costs at least this: the heuristic stays a lower bound.
+  const float cheapest = previous.size() >= 2 ? 1.0f - keep : 1.0f;
 
   // A*, eight neighbours, no cutting a blocked corner.
   std::vector<float> cost(count, std::numeric_limits<float>::max());
@@ -229,7 +253,7 @@ PhPath phPlanPath(const PhOccupancyGridFrame &grid, const PhVector2f &from,
   std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
   const PhVector2f goalCentre = work.centre(goal);
   const auto heuristic = [&](int c) {
-    return (work.centre(c) - goalCentre).length();
+    return cheapest * (work.centre(c) - goalCentre).length();
   };
   cost[start] = 0.0f;
   open.push({heuristic(start), start});
@@ -382,6 +406,7 @@ PhWalkCommand phFollowPath(const std::vector<PhVector2f> &path,
       }
     }
   }
+  remaining = std::max(0.0f, remaining - std::max(0.0f, options.stopShort));
   command.remaining = remaining;
 
   const PhVector2f heading =
@@ -391,7 +416,8 @@ PhWalkCommand phFollowPath(const std::vector<PhVector2f> &path,
   // Off the way, positive to the robot's left of it.
   command.offPath = nearest;
 
-  const float toGoal = (goal - at).length();
+  const float toGoal =
+      options.stopShort > 0.0f ? remaining : (goal - at).length();
   if (toGoal <= options.arrive) {
     command.arrived = true;
     command.remaining = toGoal;

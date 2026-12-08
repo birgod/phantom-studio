@@ -62,6 +62,8 @@ public:
   void setUnknownCost(float cost);
   float getGoalReach() const;
   void setGoalReach(float metres);
+  float getKeepPath() const;
+  void setKeepPath(float share);
   float getReplanPeriod() const;
   void setReplanPeriod(float seconds);
 
@@ -84,6 +86,8 @@ public:
   void setMinSpeed(float metresPerSecond);
   float getSideGain() const;
   void setSideGain(float gain);
+  float getStopShort() const;
+  void setStopShort(float metres);
 
   // How to walk now.
   float getCommandX() const;

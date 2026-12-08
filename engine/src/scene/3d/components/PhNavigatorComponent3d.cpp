@@ -127,6 +127,10 @@ PH_NAVIGATOR_VALUE(float, getMinSpeed, setMinSpeed, follow.minSpeed, "minSpeed",
                    std::max(0.0f, value))
 PH_NAVIGATOR_VALUE(float, getSideGain, setSideGain, follow.sideGain, "sideGain",
                    std::max(0.0f, value))
+PH_NAVIGATOR_VALUE(float, getKeepPath, setKeepPath, path.keepPath, "keepPath",
+                   std::clamp(value, 0.0f, 0.9f))
+PH_NAVIGATOR_VALUE(float, getStopShort, setStopShort, follow.stopShort,
+                   "stopShort", std::max(0.0f, value))
 
 #undef PH_NAVIGATOR_VALUE
 
@@ -197,7 +201,8 @@ void PhNavigatorComponent3d::onUpdate(double deltaTime) {
   if (impl.goalChanged || off || impl.sincePlan >= impl.replanPeriod) {
     impl.goalChanged = false;
     impl.sincePlan = 0.0;
-    impl.planned = phPlanPath(*grid, at, goal, impl.path);
+    const std::vector<PhVector2f> previous = std::move(impl.planned.points);
+    impl.planned = phPlanPath(*grid, at, goal, impl.path, previous);
     impl.floorY = grid->floorY;
     ++impl.plans;
   }
@@ -351,6 +356,20 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Steps sideways towards the path, m/s for each metre off it; 0 "
             "never.")
+      .property("keepPath", &PhNavigatorComponent3d::getKeepPath,
+                &PhNavigatorComponent3d::setKeepPath)
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Max, 0.9f)
+      .meta(PhMeta::Description,
+            "Planned again, a metre along the old path costs this share less: "
+            "between two ways round something about as long, it keeps to one.")
+      .property("stopShort", &PhNavigatorComponent3d::getStopShort,
+                &PhNavigatorComponent3d::setStopShort)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Description,
+            "Stops this far short of the goal, along the path: following "
+            "someone, behind them.")
       .readonly_property("commandX", &PhNavigatorComponent3d::getCommandX)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Unit, "m/s")

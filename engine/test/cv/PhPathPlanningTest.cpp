@@ -209,3 +209,46 @@ TEST(PhPathPlanning, FollowingThePath) {
       phFollowPath(path, {0.1f, 1.0f}, {0.0f, 1.0f}, options);
   EXPECT_NEAR(side.left, 0.1f, 1e-5f); // the way is on its left
 }
+
+// Following someone: the way ends stopShort before its last point.
+TEST(PhPathPlanning, StoppingShortOfTheEnd) {
+  const std::vector<PhVector2f> path = {{0.0f, 0.0f}, {0.0f, 2.0f}};
+  PhFollowOptions options;
+  options.stopShort = 1.0f;
+  const PhWalkCommand start =
+      phFollowPath(path, {0.0f, 0.0f}, {0.0f, 1.0f}, options);
+  EXPECT_NEAR(start.remaining, 1.0f, 1e-5f);
+  EXPECT_FALSE(start.arrived);
+  const PhWalkCommand there =
+      phFollowPath(path, {0.0f, 0.95f}, {0.0f, 1.0f}, options);
+  EXPECT_TRUE(there.arrived);
+  EXPECT_FLOAT_EQ(there.forward, 0.0f);
+}
+
+// Two ways round a box, about as long: the one planned before is kept.
+TEST(PhPathPlanning, KeepingToTheWayPlannedBefore) {
+  const std::array<float, 4> box = {-0.3f, 0.3f, -0.2f, 0.2f};
+  const auto grid = floorWith({box});
+  PhPathOptions options;
+  const PhVector2f from(0.03f, -1.2f), to(0.03f, 1.2f);
+  const auto side = [](const PhPath &path) {
+    float x = 0.0f;
+    for (const PhVector2f &p : path.points)
+      if (std::abs(p.x()) > std::abs(x))
+        x = p.x();
+    return x;
+  };
+  const PhPath first = phPlanPath(grid, from, to, options);
+  ASSERT_EQ(first.result, PhPathResult::Found);
+  EXPECT_GT(side(first), 0.3f); // the right is a little shorter
+
+  const std::vector<PhVector2f> left = {
+      {0.0f, -1.2f}, {-0.6f, -0.5f}, {-0.6f, 0.5f}, {0.0f, 1.2f}};
+  const PhPath kept = phPlanPath(grid, from, to, options, left);
+  ASSERT_EQ(kept.result, PhPathResult::Found);
+  EXPECT_LT(side(kept), -0.3f);
+  EXPECT_GE(closestTo(kept, box), options.radius - grid.cellSize);
+
+  options.keepPath = 0.0f;
+  EXPECT_GT(side(phPlanPath(grid, from, to, options, left)), 0.3f);
+}

@@ -5,6 +5,7 @@
 #include "reflection/PhApi.hpp"
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 // Finding a way across a floor's occupancy grid (PhOccupancyGrid.hpp) and
@@ -37,6 +38,11 @@ struct PhPathOptions {
   // stands on their own cells), moves to the nearest cell that is not, as
   // far as this.
   float goalReach = 0.6f;
+  // Along the way planned before (`previous`), a metre costs this share
+  // less: planned again, the way keeps to the old one unless another is
+  // clearly better. A robot between two ways round something about as long
+  // would otherwise turn from one to the other as the map changes.
+  float keepPath = 0.3f;
 };
 
 enum class PhPathResult : uint8_t {
@@ -61,10 +67,12 @@ struct PhPath {
 // as far from anything as the cells did). A robot already nearer than
 // `radius` to something -- pressed up to a wall, or the map drifted under it
 // -- may leave the cells about where it stands. Ways off the grid's edges
-// cross unknown floor.
+// cross unknown floor. `previous` is the way planned before, if any (see
+// keepPath).
 PH_API PhPath phPlanPath(const PhOccupancyGridFrame &grid,
                          const PhVector2f &from, const PhVector2f &to,
-                         const PhPathOptions &options);
+                         const PhPathOptions &options,
+                         std::span<const PhVector2f> previous = {});
 
 struct PhFollowOptions {
   // At most, forward in m/s and turning in rad/s.
@@ -83,6 +91,9 @@ struct PhFollowOptions {
   float minSpeed = 0.08f;
   // Sideways, m/s for each metre off the way (towards it); 0 never.
   float sideGain = 0.0f;
+  // The way ends this far short of its last point, along it: a robot
+  // following someone stops behind them.
+  float stopShort = 0.0f;
 };
 
 // Walking commands in the robot's own frame, as a velocity command has them:
@@ -92,8 +103,8 @@ struct PhWalkCommand {
   float left = 0.0f;
   float yaw = 0.0f;
   bool arrived = false;
-  // Along the way, from where the robot is on it to its end; and how far the
-  // robot is off the way.
+  // Along the way, from where the robot is on it to its end (less
+  // stopShort); and how far the robot is off the way.
   float remaining = 0.0f;
   float offPath = 0.0f;
 };

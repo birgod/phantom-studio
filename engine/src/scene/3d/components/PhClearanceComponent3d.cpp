@@ -1,8 +1,7 @@
 #include "scene/3d/components/PhClearanceComponent3d.hpp"
 
 #include "core/PhFrameStamp.hpp"
-#include "core/PhPointCloud.hpp"
-#include "cv/PhObjects3d.hpp"
+#include "cv/PhLiveDepth.hpp"
 #include "cv/PhOccupancyGrid.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "device/sensor/PhSensors.hpp"
@@ -20,8 +19,35 @@ namespace {
 // Every fourth pixel each way: at the D435i's 424 x 240, about 6,000 points,
 // 2 cm apart at 1.5 m -- under a grid cell.
 constexpr int kDepthStride = 4;
-// The floor the depth sees is taken within this of the map's, metres.
-constexpr float kFloorSearch = 0.15f;
+// Frees the occupied cells within `radius` of `points`.
+int freePassedBy(PhOccupancyGridFrame &grid,
+                 const std::vector<PhVector2f> &points, float radius) {
+  if (points.empty() || radius <= 0.0f || grid.cellSize <= 0.0f)
+    return 0;
+  const int reach = static_cast<int>(std::ceil(radius / grid.cellSize));
+  int freed = 0;
+  for (const PhVector2f &p : points) {
+    const int ci =
+        static_cast<int>(std::floor((p.x() - grid.originX) / grid.cellSize));
+    const int cj =
+        static_cast<int>(std::floor((p.y() - grid.originZ) / grid.cellSize));
+    for (int j = std::max(0, cj - reach);
+         j <= std::min(grid.height - 1, cj + reach); ++j)
+      for (int i = std::max(0, ci - reach);
+           i <= std::min(grid.width - 1, ci + reach); ++i) {
+        const float x = grid.originX + (i + 0.5f) * grid.cellSize;
+        const float z = grid.originZ + (j + 0.5f) * grid.cellSize;
+        if (std::hypot(x - p.x(), z - p.y()) > radius)
+          continue;
+        int8_t &cell = grid.cells[static_cast<size_t>(j) * grid.width + i];
+        if (cell > 0) {
+          cell = 0;
+          ++freed;
+        }
+      }
+  }
+  return freed;
+}
 } // namespace
 
 struct PhClearanceComponent3d::Impl {
@@ -45,6 +71,8 @@ struct PhClearanceComponent3d::Impl {
   float range = 2.0f;
   bool unknownBlocks = false;
   float poseTimeout = 0.5f;
+  std::vector<PhVector2f> passedBy;
+  float passedRadius = 0.0f;
 
   PhClearance room;
   std::shared_ptr<const PhOccupancyGridFrame> measured;
@@ -214,6 +242,12 @@ PhVector2f PhClearanceComponent3d::getBaseHeading() const {
   return _impl->baseHeading;
 }
 
+void PhClearanceComponent3d::setPassedBy(std::vector<PhVector2f> points,
+                                         float radius) {
+  _impl->passedBy = std::move(points);
+  _impl->passedRadius = std::max(0.0f, radius);
+}
+
 void PhClearanceComponent3d::onStart() {
   _impl->memory.clear();
   _impl->lastDepthNs = -1;
@@ -273,52 +307,17 @@ void PhClearanceComponent3d::onUpdate(double) {
       impl.live = true;
       if (depth->stamp.hostTimeNs != impl.lastDepthNs) {
         impl.lastDepthNs = depth->stamp.hostTimeNs;
-        PhDepthOps::PointCloudParams params;
-        params.stride = kDepthStride;
-        params.maxDepth = impl.liveRange;
-        params.axes = PhSensorAxes::Scene;
-        const PhPointCloud cloud =
-            PhDepthOps::depthToPointCloud(*depth, params);
-        std::vector<PhVector3f> points;
-        points.reserve(cloud.getPointCount());
-        const PhQuaternionf camera = pose->rotation.normalized();
-        PhVector3f p;
-        for (uint32_t k = 0; k < cloud.getPointCount(); ++k)
-          if (cloud.readPosition(k, p))
-            points.push_back(pose->position + camera * p);
+        const PhLevelledDepth seen =
+            phLevelledDepth(*depth, pose->position, pose->rotation,
+                            grid->floorY, kDepthStride, impl.liveRange);
+        impl.floor = seen.floor;
+        impl.floorSeen = seen.floorSeen;
+        impl.floorTilt = seen.tilt;
         PhOccupancyOptions options;
         options.obstacleLow = impl.obstacleLow;
         options.obstacleHigh = impl.obstacleHigh;
-        // The floor as the camera sees it now. The map's is found from
-        // voxels and can be a few centimetres off, and the pose's tilt a
-        // few degrees after a turn -- 8 cm at the depth's 1.5 m, enough to
-        // put the far floor in the way. Heights are taken from the plane
-        // the floor's points lie on, put at the map's floor.
-        impl.floorSeen = false;
-        impl.floorTilt = 0.0f;
-        impl.floor = grid->floorY;
-        bool levelled = false;
-        if (const auto plane = phFloorPlane(points)) {
-          const PhVector3f &n = plane->normal;
-          const PhVector3f at = pose->position;
-          const float under =
-              (plane->distance - n.x() * at.x() - n.z() * at.z()) / n.y();
-          if (std::abs(under - grid->floorY) <= kFloorSearch) {
-            impl.floorSeen = levelled = true;
-            impl.floor = under;
-            impl.floorTilt = std::acos(std::clamp(n.y(), -1.0f, 1.0f)) *
-                             180.0f / std::numbers::pi_v<float>;
-            for (PhVector3f &p : points)
-              p.y() = grid->floorY + n.dot(p) - plane->distance;
-          }
-        }
-        if (!impl.floorSeen) {
-          const auto floor = phFloorFromPoints(points, grid->floorY);
-          impl.floorSeen = floor.has_value();
-          impl.floor = floor.value_or(grid->floorY);
-        }
-        impl.memory.add(points, levelled ? grid->floorY : impl.floor,
-                        grid->cellSize, options, depth->stamp.hostTimeNs);
+        impl.memory.add(seen.points, seen.floorY, grid->cellSize, options,
+                        depth->stamp.hostTimeNs);
       }
       liveText = std::format("; floor at {:.2f} m{}", impl.floor,
                              impl.floorSeen ? "" : " (the map's)");
@@ -328,10 +327,18 @@ void PhClearanceComponent3d::onUpdate(double) {
     const int64_t since = now - static_cast<int64_t>(impl.liveMemory * 1e9f);
     impl.memory.forget(since);
     auto overlaid = std::make_shared<PhOccupancyGridFrame>(*grid);
+    const int passed =
+        freePassedBy(*overlaid, impl.passedBy, impl.passedRadius);
     impl.liveCells = impl.memory.overlay(*overlaid, since);
-    seen = std::move(overlaid);
     liveText += std::format("; seen lately: {} cells in the way, {} cleared",
                             impl.liveCells.occupied, impl.liveCells.freed);
+    if (passed)
+      liveText += std::format("; {} map cells passed by", passed);
+    seen = std::move(overlaid);
+  } else if (!impl.passedBy.empty()) {
+    auto freed = std::make_shared<PhOccupancyGridFrame>(*grid);
+    freePassedBy(*freed, impl.passedBy, impl.passedRadius);
+    seen = std::move(freed);
   }
 
   impl.room =

@@ -3078,6 +3078,36 @@ type Scene3d.ExpressionsComponent3d : Component3d
   property targets: Map<string, string>
   property weight: double
 type Scene3d.FileImporter3dInterface [abstract]
+type Scene3d.FollowTargetComponent3d : Component3d
+  constructor()
+  method getDepthSensorListStr() -> string
+  property acquireAngle: float [deg]
+  property acquireRange: float [m]
+  property active: bool [transient]
+  property bearing: float [rad] [readonly] [transient]
+  property cellSize: float [m]
+  property depthSensor: string
+  property depthSource: Ref<SensorSourceResource>
+  property distance: float [m] [readonly] [transient]
+  property groupDistance: float [m]
+  property high: float [m]
+  property keepDistance: float [m]
+  property largest: float [m]
+  property lostFor: float [s] [readonly] [transient]
+  property lostTime: float [s]
+  property low: float [m]
+  property objects: int [readonly] [transient]
+  property predictTime: float [s]
+  property range: float [m]
+  property reacquireDistance: float [m]
+  property status: Diagnostic [readonly] [transient]
+  property stopSpeed: float [m/s]
+  property target: Vector3f [m] [readonly] [transient]
+  property targetId: int [readonly] [transient]
+  property targetSpeed: float [m/s] [readonly] [transient]
+  property trackDistance: float [m]
+  property tracking: bool [readonly] [transient]
+  property trailRadius: float [m]
 type Scene3d.FootPlacementComponent3d : Component3d
   constructor()
   property alignFeet: bool
@@ -3248,6 +3278,7 @@ type Scene3d.NavigatorComponent3d : Component3d
   property commandYaw: float [rad/s] [readonly] [transient]
   property goal: Vector3f [m]
   property goalReach: float [m]
+  property keepPath: float
   property lookahead: float [m]
   property minSpeed: float [m/s]
   property nearCost: float
@@ -3262,6 +3293,7 @@ type Scene3d.NavigatorComponent3d : Component3d
   property speed: float [m/s]
   property state: NavigationState [readonly] [transient]
   property status: Diagnostic [readonly] [transient]
+  property stopShort: float [m]
   property turnInPlace: float [rad]
   property unknownBlocks: bool
   property unknownCost: float
@@ -5069,7 +5101,7 @@ enum PinDirection: Input=0 Output=1
 enum PinDrive: PushPull=0 OpenDrain=1 OpenSource=2
 enum PinEdge: None=0 Rising=1 Falling=2 Both=3
 enum PinPull: None=0 Up=1 Down=2
-enum PixelFormat: Unknown=0 R8=1 RG8=2 RGB8=3 RGBA8=4 BGR8=5 BGRA8=6 R16F=7 RGBA16F=8 R32F=9 RG32F=10 RGBA32F=11 BC1_RGB=12 BC3_RGBA=13 BC3_YCoCg=14 BC4_R=15 BC3_YCoCg_BC4_A=16 NV12=17
+enum PixelFormat: Unknown=0 R8=1 RG8=2 RGB8=3 RGBA8=4 BGR8=5 BGRA8=6 R16F=7 RGBA16F=8 R32F=9 RG32F=10 RGBA32F=11 BC1_RGB=12 BC3_RGBA=13 BC3_YCoCg=14 BC4_R=15 BC3_YCoCg_BC4_A=16 NV12=17 UYVY=18
 enum PlaybackState: Stopped=0 Playing=1 Paused=2 Ended=3
 enum PluginState: Discovered=0 Disabled=1 Unsupported=2 Incompatible=3 Unresolved=4 Failed=5 Loaded=6 Active=7
 enum PointCloudEncoding: Raw=0 PointCloud2=1 Pcd=2
