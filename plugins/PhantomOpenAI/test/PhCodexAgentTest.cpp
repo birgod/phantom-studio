@@ -43,7 +43,7 @@ mcp = config['mcp_servers']['phantom']
 assert mcp['required'] and mcp['default_tools_approval_mode'] == 'approve'
 assert mcp['tool_timeout_sec'] >= 600
 assert os.environ['PHANTOM_MCP_TOKEN'] not in '\n'.join(args)
-headers = {k: os.environ[v] for k, v in mcp['env_http_headers'].members()}
+headers = {k: os.environ[v] for k, v in mcp['env_http_headers'].items()}
 headers['Authorization'] = 'Bearer ' + os.environ[mcp['bearer_token_env_var']]
 headers['Content-Type'] = 'application/json'
 def rpc(method, params, n):

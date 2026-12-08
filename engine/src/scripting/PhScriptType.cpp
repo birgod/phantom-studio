@@ -16,6 +16,7 @@
 #include "resource/script/PhScriptResource.hpp"
 #include "scripting/PhScriptHost.hpp"
 #include "scripting/PhScriptInstance.hpp"
+#include "serialization/PhReflectionArchive.hpp"
 
 #include <algorithm>
 #include <map>
@@ -389,6 +390,28 @@ void addScriptAssetProperty(PhTypeInfo *type) {
   type->addProperty(std::move(info));
 }
 
+// Whether a recompiled class declares the members its type already has. Every
+// start-up, every scene that opens and every folder the asset browser expands
+// loads the module again, and rewriting the type then would change nothing --
+// while scene threads read it to publish their objects.
+bool sameMembers(const PhScriptClass &a, const PhScriptClass &b) {
+  const auto sameMetadata = [](const auto &x, const auto &y) {
+    return x.first == y.first &&
+           PhReflectionArchive::valueEquals(x.second, y.second);
+  };
+  const auto sameProperty = [&](const PhScriptProperty &x,
+                                const PhScriptProperty &y) {
+    return x.name == y.name && x.type == y.type && x.readOnly == y.readOnly &&
+           PhReflectionArchive::valueEquals(x.defaultValue, y.defaultValue) &&
+           std::ranges::equal(x.metadata, y.metadata, sameMetadata);
+  };
+  const auto sameMethod = [](const PhScriptMethod &x, const PhScriptMethod &y) {
+    return x.name == y.name && x.parameterCount == y.parameterCount;
+  };
+  return std::ranges::equal(a.properties, b.properties, sameProperty) &&
+         std::ranges::equal(a.methods, b.methods, sameMethod);
+}
+
 void applyClass(PhTypeInfo *type, const PhScriptClass &cls) {
   type->clearProperties();
   type->clearMethods();
@@ -514,7 +537,8 @@ PhTypeInfo *PhScriptType::define(const PhScriptClass &cls) {
                    it->second.cls.moduleId);
       return nullptr;
     }
-    applyClass(it->second.type, cls);
+    if (!sameMembers(it->second.cls, cls))
+      applyClass(it->second.type, cls);
     it->second.cls = cls;
     return it->second.type;
   }

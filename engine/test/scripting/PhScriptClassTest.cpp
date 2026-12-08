@@ -887,6 +887,33 @@ TEST_F(PhScriptClassTest, RedefiningAClassKeepsItsTypeObject) {
   EXPECT_EQ(after->getMethod("onUpdate"), nullptr);
 }
 
+// A module is loaded again by every scene that opens and every folder the asset
+// browser expands, while running scenes read the type on their own threads.
+// Rewriting it in place when nothing changed tore a property name out from
+// under a scene publishing its objects.
+TEST_F(PhScriptClassTest, LoadingAnUnchangedModuleLeavesTheTypeAlone) {
+  ASSERT_TRUE(server->loadModule("fake", sourceOf(kSpinner)).success);
+  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Spinner");
+  ASSERT_NE(type, nullptr);
+  // A rewrite rebuilds the property, so a mark left on it says whether one
+  // happened.
+  type->getProperty("speed")->addMetadata("test.mark", true);
+
+  ASSERT_TRUE(server->loadModule("fake", sourceOf(kSpinner)).success);
+  ASSERT_NE(type->getProperty("speed"), nullptr);
+  EXPECT_TRUE(type->getProperty("speed")->hasMetadata("test.mark"))
+      << "an unchanged class rewrote its type";
+
+  const char *changed = "class Spinner : Component3d\n"
+                        "prop speed 45\n"
+                        "method onStart\n"
+                        "method onUpdate\n";
+  ASSERT_TRUE(server->loadModule("fake", sourceOf(changed)).success);
+  ASSERT_NE(type->getProperty("speed"), nullptr);
+  EXPECT_FALSE(type->getProperty("speed")->hasMetadata("test.mark"))
+      << "a changed default did not reach the type";
+}
+
 TEST_F(PhScriptClassTest, ClassesDroppedFromAModuleAreUnregistered) {
   const char *two = "class Spinner : Component3d\n"
                     "prop speed 90\n"

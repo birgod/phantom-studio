@@ -108,9 +108,11 @@ TEST(PhLlamaProviderTest, ToolRequestRuns) {
   PhAiToolSpec tool;
   tool.name = "get_weather";
   tool.description = "Get the current weather for a city";
-  tool.inputSchema = {{"type", "object"},
-                      {"properties", {{"city", {{"type", "string"}}}}},
-                      {"required", {"city"}}};
+  tool.inputSchema = PhArchive::object(
+      {{"type", "object"},
+       {"properties",
+        PhArchive::object({{"city", PhArchive::object({{"type", "string"}})}})},
+       {"required", PhArchive::array({"city"})}});
   req.tools.push_back(tool);
 
   PhAiResponse res = provider.complete(req);

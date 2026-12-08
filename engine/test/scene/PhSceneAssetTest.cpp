@@ -117,6 +117,33 @@ TEST_F(PhSceneAssetTest, ASceneIsNamedByItsFileAndDoesNotStoreTheName) {
   scenes->unregisterScene(renamed);
 }
 
+// The editor opens a scene by its absolute path; a remote tool names it
+// assets://. Both are the same scene, as they are the same asset.
+TEST_F(PhSceneAssetTest, AnyPathToTheAssetFindsItsOpenScene) {
+  const std::string path = PhFilePath::toUtf8(root / "assets" / "Stage.asset");
+  ASSERT_TRUE(assets->createAsset("Scene3d", path));
+  const size_t before = scenes->getSceneCount();
+  const std::string sceneId = scenes->openSceneAsset(path);
+  ASSERT_FALSE(sceneId.empty());
+
+  const std::string virtualPath = "assets://Stage.asset";
+  const std::string untidyPath =
+      PhFilePath::toUtf8(root / "assets" / "." / "Stage.asset");
+  for (const std::string &other : {virtualPath, untidyPath}) {
+    EXPECT_EQ(scenes->getSceneId(other), sceneId) << other;
+    EXPECT_EQ(scenes->openSceneAsset(other), sceneId)
+        << other << " opened a second copy";
+    EXPECT_TRUE(scenes->saveSceneAsset(other)) << other;
+  }
+  EXPECT_EQ(scenes->getSceneCount(), before + 1);
+  EXPECT_FALSE(read(root / "assets" / "Stage.scene").empty());
+
+  EXPECT_TRUE(scenes->getSceneId("assets://Other.asset").empty());
+  EXPECT_FALSE(scenes->saveSceneAsset("assets://Other.asset"));
+  EXPECT_TRUE(scenes->unregisterScene(virtualPath));
+  EXPECT_TRUE(scenes->getSceneId(path).empty());
+}
+
 TEST_F(PhSceneAssetTest, AnAssetThatIsNotASceneOpensNothing) {
   const fs::path assetPath = root / "assets" / "Notes.asset";
   const std::string path = PhFilePath::toUtf8(assetPath);

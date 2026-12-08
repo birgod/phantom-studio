@@ -28,6 +28,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
 #include <functional>
 #include <future>
 #include <mutex>
@@ -66,6 +67,16 @@ constexpr std::chrono::milliseconds kLaunchLoadWait{120'000};
 std::string sceneNameForAsset(const std::string &assetPath) {
   return PhFilePath::toUtf8(PhFilePath::fromUtf8(assetPath).stem());
 }
+
+// One asset has several spellings (assets://, relative, absolute), and the
+// asset server takes any of them: compare them as the file they name.
+std::string fileKey(const std::string &path) {
+  const std::filesystem::path resolved = PhFilePath::resolve(path);
+  std::error_code error;
+  const std::filesystem::path canonical =
+      std::filesystem::weakly_canonical(resolved, error);
+  return PhFilePath::toUtf8(error ? resolved.lexically_normal() : canonical);
+}
 } // namespace
 
 struct PhSceneEntry {
@@ -87,6 +98,18 @@ struct PhSceneServer::Impl {
   PhSignal<PhSceneStateEvent> stateChanged;
   // A pointer pressed on a picture of a scene, taken to that scene.
   PhPointerRouter pointers;
+
+  // The entry registered under `name`, or under another spelling of the same
+  // asset path. The caller holds the mutex.
+  auto find(const std::string &name) {
+    auto it = entries.find(name);
+    if (it != entries.end() || name.empty())
+      return it;
+    const std::string key = fileKey(name);
+    return std::ranges::find_if(entries, [&](const auto &entry) {
+      return fileKey(entry.first) == key;
+    });
+  }
 
   // The path a runtime's scene is registered under now: a rename moves it.
   std::string nameOf(const PhSceneRuntime *runtime) const {
@@ -193,7 +216,7 @@ std::string PhSceneServer::getSceneId(const std::string &name) const {
     return {};
 
   std::shared_lock lock(_impl->mutex);
-  auto it = _impl->entries.find(name);
+  auto it = _impl->find(name);
   return it != _impl->entries.end() ? it->second.sceneId : std::string{};
 }
 
@@ -567,8 +590,11 @@ bool PhSceneServer::saveSceneAsset(const std::string &assetPath) {
   const PhAsset *asset =
       PhEngine::getInstance().getSubsystem<PhAssetServer>().getByPath(
           assetPath);
-  if (!runtime || !asset || asset->source.empty())
+  if (!runtime || !asset || asset->source.empty()) {
+    PH_LOG_WARN("PhSceneServer: cannot save '{}': {}", assetPath,
+                !runtime ? "no scene is open from it" : "it is not an asset");
     return false;
+  }
   const std::string path = PhAssetServer::resolveSource(*asset);
   bool saved = false;
   runtime->runTaskSync([&](PhScene &scene) {
@@ -620,7 +646,7 @@ bool PhSceneServer::registerScene(const std::string &name,
   }
 
   std::unique_lock lock(_impl->mutex);
-  if (_impl->entries.contains(name)) {
+  if (_impl->find(name) != _impl->entries.end()) {
     return false;
   }
 
@@ -647,7 +673,7 @@ bool PhSceneServer::unregisterScene(const std::string &name) {
   std::shared_ptr<PhSceneRuntime> runtime;
   {
     std::unique_lock lock(_impl->mutex);
-    auto it = _impl->entries.find(name);
+    auto it = _impl->find(name);
     if (it == _impl->entries.end()) {
       return false;
     }
@@ -669,8 +695,9 @@ bool PhSceneServer::renameScene(const std::string &oldName,
     return false;
 
   std::unique_lock lock(_impl->mutex);
-  auto it = _impl->entries.find(oldName);
-  if (it == _impl->entries.end() || _impl->entries.contains(newName))
+  auto it = _impl->find(oldName);
+  if (it == _impl->entries.end() ||
+      _impl->find(newName) != _impl->entries.end())
     return false;
 
   auto entry = std::move(it->second);
