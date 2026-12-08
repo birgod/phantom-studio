@@ -211,8 +211,7 @@ TEST(PhRobotSupervisor, WarningsSayWhatIsWarnedOfNow) {
   EXPECT_EQ(s.getWarnings(), "");
   rig.front->temperature = 60.0f;
   ASSERT_TRUE(eventually([&] { return !s.getWarnings().empty(); }));
-  EXPECT_NE(s.getWarnings().find("60 C"), std::string::npos)
-      << s.getWarnings();
+  EXPECT_NE(s.getWarnings().find("60 C"), std::string::npos) << s.getWarnings();
   EXPECT_EQ(s.getTrip(), "");
   rig.front->temperature = 40.0f;
   EXPECT_TRUE(eventually([&] { return s.getWarnings().empty(); }));

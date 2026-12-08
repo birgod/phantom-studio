@@ -5,6 +5,7 @@ from conan.tools.files import (
     apply_conandata_patches, export_conandata_patches, get, copy, replace_in_file, rmdir
 )
 from conan.tools.gnu import PkgConfigDeps
+from conan.tools.system.package_manager import Apt, Dnf, PacMan
 from conan.tools.microsoft import is_msvc
 from conan.tools.cmake import CMake, CMakeToolchain, cmake_layout, CMakeDeps
 import os
@@ -229,6 +230,15 @@ class SDLConan(ConanFile):
     def _supports_dbus(self):
         return self.options.get_safe("dbus") and self._is_unix_sys
 
+    @property
+    def _desktop_from_system(self):
+        # SDL loads Wayland, xkbcommon, libdecor and D-Bus at run time, so they
+        # are built against only for their headers, and what runs is the
+        # system's anyway. Built here, libdecor brings pango, cairo and glib
+        # (an hour of CI, sources on hosts that time out from GitHub's runners),
+        # and the package links them into every consumer.
+        return self.settings.os == "Linux"
+
     def requirements(self):
         if self.options.get_safe("libiconv"):
             self.requires("libiconv/1.17")
@@ -238,7 +248,7 @@ class SDLConan(ConanFile):
             self.requires("opengl/system")
         if self.options.get_safe("libudev"):
             self.requires("libudev/system")
-        if self._supports_dbus:
+        if self._supports_dbus and not self._desktop_from_system:
             self.requires("dbus/1.15.8")
         if self.options.get_safe("pulseaudio"):
             self.requires("pulseaudio/17.0")
@@ -247,20 +257,45 @@ class SDLConan(ConanFile):
         if self.options.get_safe("sndio"):
             self.requires("libsndio/1.9.0")
         if self.options.get_safe("wayland"):
-            self.requires("xkbcommon/1.6.0")
-            # Version comes from xkbcommon
-            self.requires("wayland/[^1.22]")
             self.requires("egl/system")
-        if self.options.get_safe("libdecor"):
+            if not self._desktop_from_system:
+                self.requires("xkbcommon/1.6.0")
+                # Version comes from xkbcommon
+                self.requires("wayland/[^1.22]")
+        if self.options.get_safe("libdecor") and not self._desktop_from_system:
             self.requires("libdecor/0.2.5")
         if self.options.get_safe("x11"):
             self.requires("xorg/system")
 
+    def system_requirements(self):
+        if not self._desktop_from_system:
+            return
+        apt, dnf, pacman = [], [], []
+        if self._supports_dbus:
+            apt.append("libdbus-1-dev")
+            dnf.append("dbus-devel")
+            pacman.append("dbus")
+        if self.options.get_safe("wayland"):
+            # libwayland-dev brings wayland-scanner.
+            apt += ["libwayland-dev", "libxkbcommon-dev"]
+            dnf += ["wayland-devel", "libxkbcommon-devel"]
+            pacman += ["wayland", "libxkbcommon"]
+        if self.options.get_safe("libdecor"):
+            apt.append("libdecor-0-dev")
+            dnf.append("libdecor-devel")
+            pacman.append("libdecor")
+        Apt(self).install(apt, update=True, check=True)
+        Dnf(self).install(dnf, update=True, check=True)
+        PacMan(self).install(pacman, update=True, check=True)
+
     def build_requirements(self):
         self.tool_requires("cmake/[>=3.24]")
-        if self._is_unix_sys and not self.conf.get("tools.gnu:pkg_config", check_type=str):
+        # The system's pkg-config: Conan's searches only its own packages, and
+        # the desktop libraries' .pc files are the system's.
+        if (self._is_unix_sys and not self._desktop_from_system
+                and not self.conf.get("tools.gnu:pkg_config", check_type=str)):
             self.tool_requires("pkgconf/[>=2.2 <3]")
-        if self.options.get_safe("wayland"):
+        if self.options.get_safe("wayland") and not self._desktop_from_system:
             self.tool_requires("wayland/<host_version>")  # Provides wayland-scanner
 
     def generate(self):
@@ -324,9 +359,13 @@ class SDLConan(ConanFile):
         with_wayland = self.options.get_safe("wayland", False)
         tc.cache_variables["SDL_WAYLAND"] = with_wayland
         if with_wayland:
-            tc.cache_variables["SDL_WAYLAND_SHARED"] = self.dependencies["wayland"].options.shared
+            tc.cache_variables["SDL_WAYLAND_SHARED"] = (
+                self._desktop_from_system or self.dependencies["wayland"].options.shared)
             # Set either way: left alone, SDL picks up whatever libdecor the build machine has
             tc.cache_variables["SDL_WAYLAND_LIBDECOR"] = bool(self.options.get_safe("libdecor"))
+            # Loaded, not linked: linking the system's would make every consumer
+            # link it too.
+            tc.cache_variables["SDL_WAYLAND_LIBDECOR_SHARED"] = True
         if not with_x11 and not with_wayland:
             # Disable windowing support:
             # https://github.com/libsdl-org/SDL/blob/main/docs/README-cmake.md#cmake-fails-to-build-without-x11-or-wayland-support
@@ -388,15 +427,17 @@ class SDLConan(ConanFile):
         if self.options.get_safe("libusb"):
             self.cpp_info.components["sdl3"].requires.append("libusb::libusb")
 
-        if self.options.get_safe("dbus"):
+        if self.options.get_safe("dbus") and not self._desktop_from_system:
             self.cpp_info.components["sdl3"].requires.append("dbus::dbus")
 
         if self.options.get_safe("opengl"):
             self.cpp_info.components["sdl3"].requires.append("opengl::opengl")
 
         if self.options.get_safe("wayland"):
-            self.cpp_info.components["sdl3"].requires.extend(["wayland::wayland", "xkbcommon::xkbcommon", "egl::egl"])
-            if self.options.get_safe("libdecor"):
+            self.cpp_info.components["sdl3"].requires.append("egl::egl")
+            if not self._desktop_from_system:
+                self.cpp_info.components["sdl3"].requires.extend(["wayland::wayland", "xkbcommon::xkbcommon"])
+            if self.options.get_safe("libdecor") and not self._desktop_from_system:
                 self.cpp_info.components["sdl3"].requires.append("libdecor::libdecor")
 
         if self.options.get_safe("x11"):

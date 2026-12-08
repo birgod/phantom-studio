@@ -237,12 +237,14 @@ struct PhAxisCameraResource::Impl {
         s = settings;
         now = optics;
       }
-      nextRead = Clock::now() + (inUse ? Clock::duration(kLensReadInterval)
-                                       : Clock::duration(std::chrono::hours(1)));
+      nextRead =
+          Clock::now() + (inUse ? Clock::duration(kLensReadInterval)
+                                : Clock::duration(std::chrono::hours(1)));
       if (s.host.empty())
         continue;
 
-      const std::string key = s.user + "@" + s.host + ":" + std::to_string(s.port);
+      const std::string key =
+          s.user + "@" + s.host + ":" + std::to_string(s.port);
       if (!client || key != clientFor) {
         client = std::make_unique<PhAxisClient>(s.host, s.port, s.user,
                                                 phAxisPassword(s.user, s.host));

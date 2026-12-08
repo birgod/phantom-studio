@@ -10,7 +10,8 @@ class PhHlsStream;
 // An HLS stream as the place a PhCanvasEncoder's packets go.
 class PhHlsSink : public PhCanvasEncoder::Sink {
 public:
-  explicit PhHlsSink(std::shared_ptr<PhHlsStream> stream) : _stream(std::move(stream)) {}
+  explicit PhHlsSink(std::shared_ptr<PhHlsStream> stream)
+      : _stream(std::move(stream)) {}
   void configure(const PhCanvasEncoder::Config &config) override;
   void video(const PhMediaPacket &packet) override;
   void audio(const PhMediaPacket &packet) override;
@@ -42,7 +43,8 @@ public:
   bool sendVideo(const uint8_t *rgba, int stride, double ptsSec) {
     return _encoder.sendVideo(rgba, stride, ptsSec);
   }
-  void sendAudio(const float *interleaved, int frames, int channels, int sampleRate) {
+  void sendAudio(const float *interleaved, int frames, int channels,
+                 int sampleRate) {
     _encoder.sendAudio(interleaved, frames, channels, sampleRate);
   }
   void finish() { _encoder.finish(); }

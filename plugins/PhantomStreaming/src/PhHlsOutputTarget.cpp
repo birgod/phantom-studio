@@ -1,15 +1,14 @@
 #include "PhHlsOutputTarget.hpp"
 
-#include "PhHlsServer.hpp"
-
 #include <core/PhLog.hpp>
+#include "PhHlsServer.hpp"
 
 PhHlsOutputTarget::PhHlsOutputTarget(std::string streamName, uint16_t port,
                                      PhHlsEncoder::Settings encoder,
                                      PhHlsStream::Settings stream)
     : PhEncodedOutputTarget(PhHlsEncoder::canvasSettings(encoder)),
-      _streamName(streamName.empty() ? "phantom" : std::move(streamName)), _port(port),
-      _streamSettings(stream) {}
+      _streamName(streamName.empty() ? "phantom" : std::move(streamName)),
+      _port(port), _streamSettings(stream) {}
 
 PhHlsOutputTarget::~PhHlsOutputTarget() { close(); }
 
@@ -22,8 +21,8 @@ bool PhHlsOutputTarget::openSink(std::string &error) {
   _stream = std::make_shared<PhHlsStream>(_streamSettings);
   _sink = std::make_unique<PhHlsSink>(_stream);
   _server->publish(_streamName, _stream);
-  PH_LOG_INFO("PhantomStreaming: '{}' at http://localhost:{}{}index.m3u8", _streamName,
-              _server->port(), PhHlsServer::path(_streamName));
+  PH_LOG_INFO("PhantomStreaming: '{}' at http://localhost:{}{}index.m3u8",
+              _streamName, _server->port(), PhHlsServer::path(_streamName));
   return true;
 }
 

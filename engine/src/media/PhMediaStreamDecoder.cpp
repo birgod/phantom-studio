@@ -87,7 +87,8 @@ struct PhMediaStreamDecoder::Impl {
   }
 };
 
-PhMediaStreamDecoder::PhMediaStreamDecoder() : _impl(std::make_unique<Impl>()) {}
+PhMediaStreamDecoder::PhMediaStreamDecoder()
+    : _impl(std::make_unique<Impl>()) {}
 
 PhMediaStreamDecoder::~PhMediaStreamDecoder() { close(); }
 
@@ -195,7 +196,8 @@ PhMediaStreamDecoder::receiveVideo(std::shared_ptr<PhImage> &out,
     return PhMediaStreamResult::Error;
   }
   avb_video_frame frame{};
-  const avb_result r = avb_stream_decoder_receive_video_frame(_impl->dec, &frame);
+  const avb_result r =
+      avb_stream_decoder_receive_video_frame(_impl->dec, &frame);
   if (r != AVB_OK) {
     if (r != AVB_ERROR_AGAIN && r != AVB_ERROR_EOF)
       _impl->fail("receiving a frame");

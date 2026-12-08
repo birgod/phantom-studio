@@ -1,10 +1,9 @@
 #pragma once
 
-#include "PhEncodedOutputTarget.hpp"
-#include "PhRtspStream.hpp"
-
 #include <math/PhVector.hpp>
 #include <resource/output/PhOutputResource.hpp>
+#include "PhEncodedOutputTarget.hpp"
+#include "PhRtspStream.hpp"
 
 #include <memory>
 #include <string>
@@ -15,7 +14,8 @@ class PhRtspServer;
 // VLC, ffplay, recorders and video walls.
 class PhRtspOutputTarget : public PhEncodedOutputTarget {
 public:
-  PhRtspOutputTarget(std::string streamName, uint16_t port, PhCanvasEncoder::Settings settings);
+  PhRtspOutputTarget(std::string streamName, uint16_t port,
+                     PhCanvasEncoder::Settings settings);
   ~PhRtspOutputTarget() override;
   std::string describe() const override;
 
@@ -36,7 +36,8 @@ public:
   PhRtspOutputResource();
   ~PhRtspOutputResource() override;
 
-  std::unique_ptr<PhOutputTarget> createTarget(const PhOutputBinding &binding) override;
+  std::unique_ptr<PhOutputTarget>
+  createTarget(const PhOutputBinding &binding) override;
   PhVector2i defaultResolution() const override { return _resolution; }
 
   void setStreamName(const std::string &name); // empty = the asset's name

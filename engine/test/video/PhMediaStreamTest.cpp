@@ -1,7 +1,6 @@
+#include "core/PhImage.hpp"
 #include "media/PhMediaStreamDecoder.hpp"
 #include "media/PhMediaStreamEncoder.hpp"
-
-#include "core/PhImage.hpp"
 
 #include <cmath>
 #include <cstdlib>
@@ -42,7 +41,8 @@ std::shared_ptr<PhImage> makeFrame(int index) {
 bool hasNal(const PhMediaPacket &packet, int type) {
   const auto &d = packet.data;
   for (size_t i = 0; i + 4 < d.size(); ++i)
-    if (d[i] == 0 && d[i + 1] == 0 && d[i + 2] == 1 && (d[i + 3] & 0x1f) == type)
+    if (d[i] == 0 && d[i + 1] == 0 && d[i + 2] == 1 &&
+        (d[i + 3] & 0x1f) == type)
       return true;
   return false;
 }
@@ -222,9 +222,9 @@ TEST(PhMediaStreamTest, AacRoundTrip) {
   int64_t written = 0;
   for (int block = 0; block < 100; ++block) {
     for (int i = 0; i < 480; ++i)
-      chunk[i * channels] = chunk[i * channels + 1] = static_cast<float>(
-          0.5 * std::sin(2.0 * 3.14159265358979 * 440.0 * double(written + i) /
-                         rate));
+      chunk[i * channels] = chunk[i * channels + 1] =
+          static_cast<float>(0.5 * std::sin(2.0 * 3.14159265358979 * 440.0 *
+                                            double(written + i) / rate));
     ASSERT_EQ(encoder.sendAudio(chunk.data(), 480, block == 0 ? 0.0 : -1.0),
               PhMediaStreamResult::Ok)
         << encoder.lastError();

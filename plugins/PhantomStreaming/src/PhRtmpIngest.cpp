@@ -1,12 +1,11 @@
 #include "PhRtmpIngest.hpp"
 
-#include "PhRtmpServer.hpp"
-
 #include <core/PhArrivalClock.hpp>
 #include <core/PhFrameStamp.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhLog.hpp>
 #include <media/PhMediaStreamDecoder.hpp>
+#include "PhRtmpServer.hpp"
 
 #include <algorithm>
 #include <mutex>
@@ -74,16 +73,19 @@ struct PhRtmpIngest::Impl {
   void decoded(std::shared_ptr<PhImage> image, double pts) {
     if (!reordering && lastDecodedPts >= 0.0 && pts < lastDecodedPts) {
       reordering = true;
-      PH_LOG_DEBUG("PhantomStreaming: '{}' decodes out of order; reordering", name);
+      PH_LOG_DEBUG("PhantomStreaming: '{}' decodes out of order; reordering",
+                   name);
     }
     lastDecodedPts = pts;
     reorder.emplace_back(pts, std::move(image));
     // B-frames are shown at most maxCts after they are decoded.
     const int64_t frame = std::max<int64_t>(1, frameMs);
-    const int depth = reordering ? std::clamp(int((maxCtsMs + frame - 1) / frame), 1, 4) : 0;
+    const int depth =
+        reordering ? std::clamp(int((maxCtsMs + frame - 1) / frame), 1, 4) : 0;
     while (static_cast<int>(reorder.size()) > depth) {
-      auto first = std::min_element(reorder.begin(), reorder.end(),
-                                    [](const auto &a, const auto &b) { return a.first < b.first; });
+      auto first = std::min_element(
+          reorder.begin(), reorder.end(),
+          [](const auto &a, const auto &b) { return a.first < b.first; });
       auto [framePts, picture] = std::move(*first);
       reorder.erase(first);
       if (framePts <= lastPublishedPts)
@@ -94,7 +96,8 @@ struct PhRtmpIngest::Impl {
   }
 };
 
-PhRtmpIngest::PhRtmpIngest(std::string name, uint16_t port) : _impl(std::make_unique<Impl>()) {
+PhRtmpIngest::PhRtmpIngest(std::string name, uint16_t port)
+    : _impl(std::make_unique<Impl>()) {
   _impl->name = name.empty() ? "phantom" : std::move(name);
   _impl->port = port;
 }
@@ -102,7 +105,9 @@ PhRtmpIngest::PhRtmpIngest(std::string name, uint16_t port) : _impl(std::make_un
 PhRtmpIngest::~PhRtmpIngest() { close(); }
 
 const std::string &PhRtmpIngest::name() const { return _impl->name; }
-uint16_t PhRtmpIngest::port() const { return _impl->server ? _impl->server->port() : _impl->port; }
+uint16_t PhRtmpIngest::port() const {
+  return _impl->server ? _impl->server->port() : _impl->port;
+}
 
 bool PhRtmpIngest::open() {
   if (_impl->server)
@@ -110,12 +115,13 @@ bool PhRtmpIngest::open() {
   std::string error;
   _impl->server = PhRtmpServer::acquire(_impl->port, &error);
   if (!_impl->server) {
-    PH_LOG_ERROR("PhantomStreaming: cannot receive RTMP '{}': {}", _impl->name, error);
+    PH_LOG_ERROR("PhantomStreaming: cannot receive RTMP '{}': {}", _impl->name,
+                 error);
     return false;
   }
   _impl->server->publish(_impl->name, shared_from_this());
-  PH_LOG_INFO("PhantomStreaming: publish to rtmp://localhost:{}/live/{}", _impl->server->port(),
-              _impl->name);
+  PH_LOG_INFO("PhantomStreaming: publish to rtmp://localhost:{}/live/{}",
+              _impl->server->port(), _impl->name);
   return true;
 }
 
@@ -158,19 +164,23 @@ int PhRtmpIngest::readAudio(float *out, int frames, int channels) {
   const int have = _impl->ringChannels;
   if (have <= 0)
     return 0;
-  const int count = std::min(static_cast<int>(_impl->ring.size()) / have, frames);
+  const int count =
+      std::min(static_cast<int>(_impl->ring.size()) / have, frames);
   for (int f = 0; f < count; ++f)
     for (int c = 0; c < channels; ++c)
       out[static_cast<size_t>(f) * channels + c] =
           _impl->ring[static_cast<size_t>(f) * have + std::min(c, have - 1)];
-  _impl->ring.erase(_impl->ring.begin(), _impl->ring.begin() + static_cast<size_t>(count) * have);
+  _impl->ring.erase(_impl->ring.begin(),
+                    _impl->ring.begin() + static_cast<size_t>(count) * have);
   return count;
 }
 
 void PhRtmpIngest::begin(const void *session) {
   std::lock_guard lock(_impl->decodeMutex);
   if (_impl->session && _impl->session != session)
-    PH_LOG_INFO("PhantomStreaming: a new RTMP publisher replaced the one on '{}'", _impl->name);
+    PH_LOG_INFO(
+        "PhantomStreaming: a new RTMP publisher replaced the one on '{}'",
+        _impl->name);
   _impl->session = session;
   _impl->video.close();
   _impl->audio.close();
@@ -190,7 +200,8 @@ void PhRtmpIngest::end(const void *session) {
   _impl->videoOpen = _impl->audioOpen = false;
 }
 
-void PhRtmpIngest::videoConfig(const void *session, const uint8_t *avcC, size_t size) {
+void PhRtmpIngest::videoConfig(const void *session, const uint8_t *avcC,
+                               size_t size) {
   std::lock_guard lock(_impl->decodeMutex);
   if (_impl->session != session || !avcC || size == 0)
     return;
@@ -214,8 +225,8 @@ void PhRtmpIngest::videoConfig(const void *session, const uint8_t *avcC, size_t 
                  _impl->video.lastError());
 }
 
-void PhRtmpIngest::video(const void *session, const uint8_t *data, size_t size, int64_t dtsMs,
-                         int32_t ctsMs, bool keyframe) {
+void PhRtmpIngest::video(const void *session, const uint8_t *data, size_t size,
+                         int64_t dtsMs, int32_t ctsMs, bool keyframe) {
   std::lock_guard lock(_impl->decodeMutex);
   if (_impl->session != session || !_impl->videoOpen)
     return;
@@ -239,7 +250,8 @@ void PhRtmpIngest::video(const void *session, const uint8_t *data, size_t size, 
   }
 }
 
-void PhRtmpIngest::audioConfig(const void *session, const uint8_t *asc, size_t size) {
+void PhRtmpIngest::audioConfig(const void *session, const uint8_t *asc,
+                               size_t size) {
   std::lock_guard lock(_impl->decodeMutex);
   if (_impl->session != session || !asc || size == 0)
     return;
@@ -256,7 +268,8 @@ void PhRtmpIngest::audioConfig(const void *session, const uint8_t *asc, size_t s
                 _impl->audio.lastError());
 }
 
-void PhRtmpIngest::audio(const void *session, const uint8_t *data, size_t size) {
+void PhRtmpIngest::audio(const void *session, const uint8_t *data,
+                         size_t size) {
   std::lock_guard lock(_impl->decodeMutex);
   if (_impl->session != session || !_impl->audioOpen)
     return;
@@ -266,7 +279,8 @@ void PhRtmpIngest::audio(const void *session, const uint8_t *data, size_t size) 
   _impl->pcm.resize(4096 * 8);
   for (;;) {
     int frames = 0;
-    if (_impl->audio.receiveAudio(_impl->pcm.data(), 4096, frames) != PhMediaStreamResult::Ok ||
+    if (_impl->audio.receiveAudio(_impl->pcm.data(), 4096, frames) !=
+            PhMediaStreamResult::Ok ||
         frames <= 0)
       break;
     const PhMediaStreamInfo now = _impl->audio.info();
@@ -277,9 +291,12 @@ void PhRtmpIngest::audio(const void *session, const uint8_t *data, size_t size) 
     _impl->ringChannels = channels;
     _impl->ringRate = now.sampleRate > 0 ? now.sampleRate : info.sampleRate;
     _impl->ring.insert(_impl->ring.end(), _impl->pcm.begin(),
-                       _impl->pcm.begin() + static_cast<size_t>(frames) * channels);
-    const size_t limit = static_cast<size_t>(kAudioBacklogSeconds) * _impl->ringRate * channels;
+                       _impl->pcm.begin() +
+                           static_cast<size_t>(frames) * channels);
+    const size_t limit =
+        static_cast<size_t>(kAudioBacklogSeconds) * _impl->ringRate * channels;
     if (_impl->ring.size() > limit)
-      _impl->ring.erase(_impl->ring.begin(), _impl->ring.begin() + (_impl->ring.size() - limit));
+      _impl->ring.erase(_impl->ring.begin(),
+                        _impl->ring.begin() + (_impl->ring.size() - limit));
   }
 }

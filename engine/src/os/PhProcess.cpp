@@ -363,9 +363,8 @@ void PhProcess::terminate() {
 bool PhProcess::interrupt() {
   if (!isRunning())
     return false;
-  HANDLE event =
-      OpenEventW(EVENT_MODIFY_STATE, FALSE,
-                 interruptEventName(_impl->pi.dwProcessId).c_str());
+  HANDLE event = OpenEventW(EVENT_MODIFY_STATE, FALSE,
+                            interruptEventName(_impl->pi.dwProcessId).c_str());
   if (!event)
     return false; // it does not listen, or not yet
   const bool asked = SetEvent(event) != 0;
@@ -376,8 +375,8 @@ bool PhProcess::interrupt() {
 bool PhProcess::listenForInterrupt(void (*handler)()) {
   if (g_interruptHandler || !handler)
     return false;
-  HANDLE event = CreateEventW(nullptr, TRUE, FALSE,
-                              interruptEventName(GetCurrentProcessId()).c_str());
+  HANDLE event = CreateEventW(
+      nullptr, TRUE, FALSE, interruptEventName(GetCurrentProcessId()).c_str());
   if (!event)
     return false;
   g_interruptHandler = handler;

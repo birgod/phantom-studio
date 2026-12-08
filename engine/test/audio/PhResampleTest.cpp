@@ -97,11 +97,13 @@ TEST(PhStereoResampler, MakesStereoAtItsRateFromAnyBus) {
   const std::vector<float> wide = {0.1f, 0.2f, 0.9f, 0.3f, 0.4f, 0.9f};
   EXPECT_EQ(stereo.push(wide.data(), 2, 3, 48000, out), 2u);
   EXPECT_EQ(out, (std::vector<float>{0.1f, 0.2f, 0.3f, 0.4f}));
-  // Mono at 44.1 kHz: the same sound on both sides, at 48 kHz, keeping its level.
+  // Mono at 44.1 kHz: the same sound on both sides, at 48 kHz, keeping its
+  // level.
   const auto mono = tone(1000, 44100, 0.5);
   std::vector<float> left, right;
   for (size_t at = 0; at < mono.size(); at += 441) {
-    stereo.push(mono.data() + at, static_cast<int>(std::min<size_t>(441, mono.size() - at)), 1,
+    stereo.push(mono.data() + at,
+                static_cast<int>(std::min<size_t>(441, mono.size() - at)), 1,
                 44100, out);
     for (size_t f = 0; f < out.size() / 2; ++f) {
       left.push_back(out[f * 2]);

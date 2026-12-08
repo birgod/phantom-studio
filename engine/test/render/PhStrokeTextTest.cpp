@@ -10,7 +10,8 @@ namespace {
 bool draws(std::string_view text) {
   PhPrimitiveBatch batch;
   phAddStrokeText(batch, {0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f},
-                  {0.0f, 1.0f, 0.0f}, text, 1.0f, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+                  {0.0f, 1.0f, 0.0f}, text, 1.0f,
+                  PhColor(1.0f, 1.0f, 1.0f, 1.0f));
   return !batch.isEmpty();
 }
 
@@ -40,4 +41,3 @@ TEST(PhStrokeText, ALabelHasABackdrop) {
                      PhColor(1.0f, 1.0f, 1.0f, 1.0f));
   EXPECT_FALSE(batch.isEmpty());
 }
-

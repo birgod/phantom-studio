@@ -44,7 +44,9 @@ struct PhMediaPacket {
   int timescale = 90000;
   bool keyframe = false;
 
-  double ptsSec() const { return timescale > 0 ? double(pts) / timescale : 0.0; }
+  double ptsSec() const {
+    return timescale > 0 ? double(pts) / timescale : 0.0;
+  }
 };
 
 struct PhMediaStreamInfo {
@@ -56,7 +58,7 @@ struct PhMediaStreamInfo {
   double frameRate = 0.0;
   int sampleRate = 0;
   int channels = 0;
-  int encoderDelay = 0;  // audio priming samples, 0 when unknown
+  int encoderDelay = 0; // audio priming samples, 0 when unknown
   PhMediaBitstream bitstream = PhMediaBitstream::Auto;
   // avcC/hvcC (H.264/HEVC, once the first keyframe is out), AudioSpecificConfig
   // (AAC) or OpusHead (Opus). Empty while unknown.

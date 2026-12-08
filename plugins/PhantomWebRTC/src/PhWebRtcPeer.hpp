@@ -1,11 +1,11 @@
 #pragma once
 
-#include <rtc/rtc.hpp>
-
 #include <functional>
 #include <memory>
 #include <string>
 #include <vector>
+
+#include <rtc/rtc.hpp>
 
 // Answering an offer, shared by the sending (WHEP) and receiving (WHIP) sides.
 

@@ -55,7 +55,8 @@ public:
   size_t size() const { return _out.size(); }
 
   void matrix() {
-    const uint32_t m[9] = {0x00010000, 0, 0, 0, 0x00010000, 0, 0, 0, 0x40000000};
+    const uint32_t m[9] = {0x00010000, 0, 0, 0,         0x00010000,
+                           0,          0, 0, 0x40000000};
     for (uint32_t v : m)
       u32(v);
   }
@@ -106,7 +107,7 @@ void sampleEntry(Writer &w, const PhCmafTrack &t) {
     w.u32(0x00480000); // 72 dpi
     w.u32(0x00480000);
     w.u32(0);
-    w.u16(1); // frame_count
+    w.u16(1);    // frame_count
     w.zeros(32); // compressor name
     w.u16(0x0018);
     w.u16(0xffff);
@@ -138,8 +139,8 @@ void trak(Writer &w, const PhCmafTrack &t, uint32_t id) {
   w.u32(0);
   w.u32(0); // duration: unknown, live
   w.zeros(8);
-  w.u16(0); // layer
-  w.u16(t.video ? 0 : 1); // alternate group
+  w.u16(0);                    // layer
+  w.u16(t.video ? 0 : 1);      // alternate group
   w.u16(t.video ? 0 : 0x0100); // volume
   w.u16(0);
   w.matrix();
@@ -207,7 +208,8 @@ constexpr uint32_t kNonSyncSample = 0x01010000; // depends on others, not sync
 
 } // namespace
 
-PhCmafMuxer::PhCmafMuxer(std::vector<PhCmafTrack> tracks) : _tracks(std::move(tracks)) {}
+PhCmafMuxer::PhCmafMuxer(std::vector<PhCmafTrack> tracks)
+    : _tracks(std::move(tracks)) {}
 
 std::vector<uint8_t> PhCmafMuxer::initSegment() const {
   std::vector<uint8_t> out;
@@ -269,28 +271,32 @@ PhCmafMuxer::fragment(const std::vector<std::vector<PhCmafSample>> &samples,
   w.u32(++_sequence);
   w.end(mfhd);
   // trun data offsets are patched once the moof's size is known.
-  std::vector<std::pair<size_t, size_t>> offsets; // (field position, mdat offset)
+  std::vector<std::pair<size_t, size_t>>
+      offsets; // (field position, mdat offset)
   size_t mdatBytes = 0;
   for (size_t t = 0; t < samples.size() && t < _tracks.size(); ++t) {
     const auto &list = samples[t];
     if (list.empty())
       continue;
     const size_t traf = w.begin("traf");
-    const size_t tfhd = w.beginFull("tfhd", 0, 0x020000); // default-base-is-moof
+    const size_t tfhd =
+        w.beginFull("tfhd", 0, 0x020000); // default-base-is-moof
     w.u32(static_cast<uint32_t>(t + 1));
     w.end(tfhd);
     const size_t tfdt = w.beginFull("tfdt", 1, 0);
     w.u64(static_cast<uint64_t>(list.front().dts));
     w.end(tfdt);
     // data offset, duration, size, flags, composition offset per sample
-    const size_t trun = w.beginFull("trun", 1, 0x000001 | 0x000100 | 0x000200 | 0x000400 | 0x000800);
+    const size_t trun = w.beginFull(
+        "trun", 1, 0x000001 | 0x000100 | 0x000200 | 0x000400 | 0x000800);
     w.u32(static_cast<uint32_t>(list.size()));
     offsets.emplace_back(w.size(), mdatBytes);
     w.u32(0);
     for (const auto &s : list) {
       w.u32(s.duration);
       w.u32(static_cast<uint32_t>(s.data.size()));
-      w.u32(_tracks[t].video ? (s.keyframe ? kSyncSample : kNonSyncSample) : kSyncSample);
+      w.u32(_tracks[t].video ? (s.keyframe ? kSyncSample : kNonSyncSample)
+                             : kSyncSample);
       w.u32(static_cast<uint32_t>(s.ctsOffset));
       mdatBytes += s.data.size();
     }

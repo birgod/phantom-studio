@@ -49,15 +49,15 @@ struct Landing {
 };
 
 Landing run(PhPixelToPlaneNode &node, const PhCameraIntrinsics &k,
-        const PhVector2f &pixel, const PhVector3f &eye,
-        const PhVector3f &euler) {
+            const PhVector2f &pixel, const PhVector3f &eye,
+            const PhVector3f &euler) {
   node.findInput("frame")->setValue(PhVariant(frameOf(k)));
   node.findInput("pixel")->setValue(
       PhVariant(std::make_shared<PhVector2f>(pixel)));
-  node.findInput("position")->setValue(
-      PhVariant(std::make_shared<PhVector3f>(eye)));
-  node.findInput("rotation")->setValue(
-      PhVariant(std::make_shared<PhVector3f>(euler)));
+  node.findInput("position")
+      ->setValue(PhVariant(std::make_shared<PhVector3f>(eye)));
+  node.findInput("rotation")
+      ->setValue(PhVariant(std::make_shared<PhVector3f>(euler)));
   node.process();
   Landing result;
   result.hit = node.findOutput("hit")->value().toBool();

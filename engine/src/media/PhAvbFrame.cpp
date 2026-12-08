@@ -40,11 +40,10 @@ std::shared_ptr<PhImage> phAvbFrameToYuv(const avb_video_frame &frame,
                                          PhVideoFramePool &pool) {
   const int w = frame.width;
   const int h = frame.height;
-  const PhPixelFormat format = frame.format == AVB_PIXEL_FORMAT_NV12
-                                   ? PhPixelFormat::NV12
-                               : frame.format == AVB_PIXEL_FORMAT_P010
-                                   ? PhPixelFormat::P010
-                                   : PhPixelFormat::Unknown;
+  const PhPixelFormat format =
+      frame.format == AVB_PIXEL_FORMAT_NV12   ? PhPixelFormat::NV12
+      : frame.format == AVB_PIXEL_FORMAT_P010 ? PhPixelFormat::P010
+                                              : PhPixelFormat::Unknown;
   if (w <= 0 || h <= 0 || frame.memory_type != AVB_VIDEO_MEMORY_CPU ||
       format == PhPixelFormat::Unknown || frame.plane_count < 2 ||
       !frame.plane_data[0] || !frame.plane_data[1])
@@ -54,9 +53,8 @@ std::shared_ptr<PhImage> phAvbFrameToYuv(const avb_video_frame &frame,
   if (!image || !image->isValid())
     return nullptr;
   for (int plane = 0; plane < 2; ++plane) {
-    const size_t rowBytes =
-        phImageRowBytes(phImagePlaneWidth(w, format, plane),
-                        phImagePlaneFormat(format, plane));
+    const size_t rowBytes = phImageRowBytes(phImagePlaneWidth(w, format, plane),
+                                            phImagePlaneFormat(format, plane));
     const int rows = phImagePlaneHeight(h, format, plane);
     const size_t srcStride =
         frame.plane_stride[plane] > 0

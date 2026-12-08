@@ -17,10 +17,12 @@ class PhTcpListener;
 // keys nothing listens for are refused (NetStream.Publish.BadName).
 class PhRtmpServer {
 public:
-  static std::shared_ptr<PhRtmpServer> acquire(uint16_t port, std::string *error = nullptr);
+  static std::shared_ptr<PhRtmpServer> acquire(uint16_t port,
+                                               std::string *error = nullptr);
   ~PhRtmpServer();
 
-  void publish(const std::string &key, const std::shared_ptr<PhRtmpIngest> &ingest);
+  void publish(const std::string &key,
+               const std::shared_ptr<PhRtmpIngest> &ingest);
   void unpublish(const std::string &key, const PhRtmpIngest *ingest);
   uint16_t port() const { return _port; }
 

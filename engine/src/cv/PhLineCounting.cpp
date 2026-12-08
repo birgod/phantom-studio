@@ -130,8 +130,7 @@ PhLineCounter::update(std::span<const PhTrackedDetection> tracks) {
     if (!t.seen)
       continue;
     Side &s = impl.sides[t.id];
-    s.foundAs[t.foundAs >= 0 ? t.foundAs : t.label] +=
-        std::max(t.score, 1e-3f);
+    s.foundAs[t.foundAs >= 0 ? t.foundAs : t.label] += std::max(t.score, 1e-3f);
 
     const PhVector2f p(t.x + 0.5f * t.width, t.y + o.anchor * t.height);
     const auto [right, along] = place(o.start, o.end, p);

@@ -255,9 +255,7 @@ void PhImage::setYuvEncoding(const PhYuvEncoding &encoding) {
 
 PhColorSpace PhImage::colorSpace() const { return _impl->color; }
 
-void PhImage::setColorSpace(const PhColorSpace &space) {
-  _impl->color = space;
-}
+void PhImage::setColorSpace(const PhColorSpace &space) { _impl->color = space; }
 
 namespace {
 

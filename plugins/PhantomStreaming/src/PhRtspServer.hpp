@@ -17,10 +17,12 @@ class PhTcpSocket;
 // One per port, shared by every stream that names it; rtsp://host:port/<name>.
 class PhRtspServer {
 public:
-  static std::shared_ptr<PhRtspServer> acquire(uint16_t port, std::string *error = nullptr);
+  static std::shared_ptr<PhRtspServer> acquire(uint16_t port,
+                                               std::string *error = nullptr);
   ~PhRtspServer();
 
-  void publish(const std::string &name, const std::shared_ptr<PhRtspStream> &stream);
+  void publish(const std::string &name,
+               const std::shared_ptr<PhRtspStream> &stream);
   void unpublish(const std::string &name, const PhRtspStream *stream);
   uint16_t port() const { return _port; }
 

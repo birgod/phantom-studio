@@ -13,7 +13,8 @@ class PhHlsServer;
 class PhHlsOutputTarget : public PhEncodedOutputTarget {
 public:
   PhHlsOutputTarget(std::string streamName, uint16_t port,
-                    PhHlsEncoder::Settings encoder, PhHlsStream::Settings stream);
+                    PhHlsEncoder::Settings encoder,
+                    PhHlsStream::Settings stream);
   ~PhHlsOutputTarget() override;
 
   std::string describe() const override;

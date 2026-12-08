@@ -1,9 +1,8 @@
 #include "PhRtmpInputResource.hpp"
 
-#include "PhRtmpIngest.hpp"
-
 #include <media/PhMediaService.hpp>
 #include <reflection/PhReflection.hpp>
+#include "PhRtmpIngest.hpp"
 
 #include <algorithm>
 
@@ -21,7 +20,8 @@ struct PhRtmpInputResource::Impl {
 };
 
 PhRtmpInputResource::PhRtmpInputResource() : _impl(std::make_unique<Impl>()) {
-  setServices({std::make_shared<PhMediaService>([this] { return openSource(); })});
+  setServices(
+      {std::make_shared<PhMediaService>([this] { return openSource(); })});
 }
 
 PhRtmpInputResource::~PhRtmpInputResource() { _impl->reset(); }
@@ -40,8 +40,8 @@ void PhRtmpInputResource::onDisable() {
 
 std::shared_ptr<PhMediaSource> PhRtmpInputResource::openSource() {
   if (!_impl->ingest)
-    _impl->ingest = std::make_shared<PhRtmpIngest>(getStreamName(),
-                                                   static_cast<uint16_t>(_impl->port));
+    _impl->ingest = std::make_shared<PhRtmpIngest>(
+        getStreamName(), static_cast<uint16_t>(_impl->port));
   if (!_impl->ingest->isOpen())
     _impl->ingest->open();
   return _impl->ingest;
@@ -79,7 +79,8 @@ void PhRtmpInputResource::setPort(int port) {
 int PhRtmpInputResource::getPort() const { return _impl->port; }
 
 std::string PhRtmpInputResource::getUrl() const {
-  return "rtmp://localhost:" + std::to_string(_impl->port) + "/live/" + getStreamName();
+  return "rtmp://localhost:" + std::to_string(_impl->port) + "/live/" +
+         getStreamName();
 }
 
 bool PhRtmpInputResource::isReceiving() const {
@@ -108,6 +109,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetColor, "#e5a50a")
       .property("streamName", &PhRtmpInputResource::getStreamName,
                 &PhRtmpInputResource::setStreamName)
-      .property("port", &PhRtmpInputResource::getPort, &PhRtmpInputResource::setPort)
+      .property("port", &PhRtmpInputResource::getPort,
+                &PhRtmpInputResource::setPort)
       .readonly_property("url", &PhRtmpInputResource::getUrl);
 }

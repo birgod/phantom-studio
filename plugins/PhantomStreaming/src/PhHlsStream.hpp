@@ -53,7 +53,8 @@ public:
   void addVideo(const uint8_t *data, size_t size, int64_t pts, int64_t dts,
                 bool keyframe);
   // Raw AAC frames, ticks of 1/sampleRate.
-  void addAudio(const uint8_t *data, size_t size, int64_t pts, int64_t duration);
+  void addAudio(const uint8_t *data, size_t size, int64_t pts,
+                int64_t duration);
   // End of stream: the open part and segment are closed and the playlist
   // says it is complete.
   void finish();

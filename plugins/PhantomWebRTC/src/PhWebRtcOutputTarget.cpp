@@ -1,8 +1,7 @@
 #include "PhWebRtcOutputTarget.hpp"
 
-#include "PhWebRtcServer.hpp"
-
 #include <core/PhLog.hpp>
+#include "PhWebRtcServer.hpp"
 
 #include <algorithm>
 
@@ -23,9 +22,11 @@ struct PhWebRtcOutputTarget::Impl {
   std::shared_ptr<PhWebRtcBroadcast> broadcast;
 };
 
-PhWebRtcOutputTarget::PhWebRtcOutputTarget(std::string streamName, uint16_t port,
+PhWebRtcOutputTarget::PhWebRtcOutputTarget(std::string streamName,
+                                           uint16_t port,
                                            PhWebRtcBroadcast::Settings settings)
-    : PhReadbackOutputTarget("PhWebRtcSend", even(settings).width, even(settings).height),
+    : PhReadbackOutputTarget("PhWebRtcSend", even(settings).width,
+                             even(settings).height),
       _impl(std::make_unique<Impl>()) {
   _impl->streamName = streamName.empty() ? "phantom" : std::move(streamName);
   _impl->port = port;
@@ -38,15 +39,18 @@ bool PhWebRtcOutputTarget::openOutput() {
   std::string error;
   _impl->server = PhWebRtcServer::acquire(_impl->port, &error);
   if (!_impl->server) {
-    PH_LOG_ERROR("PhantomWebRTC: cannot serve '{}': {}", _impl->streamName, error);
+    PH_LOG_ERROR("PhantomWebRTC: cannot serve '{}': {}", _impl->streamName,
+                 error);
     return false;
   }
   _impl->broadcast = std::make_shared<PhWebRtcBroadcast>(_impl->settings);
   _impl->broadcast->setFrameRate(frameRate().toFps());
-  _impl->server->publish(PhWebRtcServer::Kind::Whep, _impl->streamName, _impl->broadcast);
-  PH_LOG_INFO("PhantomWebRTC: watch '{}' at http://localhost:{}{}", _impl->streamName,
-              _impl->server->port(),
-              PhWebRtcServer::path(PhWebRtcServer::Kind::Whep, _impl->streamName));
+  _impl->server->publish(PhWebRtcServer::Kind::Whep, _impl->streamName,
+                         _impl->broadcast);
+  PH_LOG_INFO(
+      "PhantomWebRTC: watch '{}' at http://localhost:{}{}", _impl->streamName,
+      _impl->server->port(),
+      PhWebRtcServer::path(PhWebRtcServer::Kind::Whep, _impl->streamName));
   return true;
 }
 
@@ -66,8 +70,8 @@ void PhWebRtcOutputTarget::sendVideo(const uint8_t *rgba, int width, int) {
   _impl->broadcast->sendVideo(rgba, width * 4);
 }
 
-void PhWebRtcOutputTarget::sendAudio(const float *interleaved, int frames, int channels,
-                                     int sampleRate) {
+void PhWebRtcOutputTarget::sendAudio(const float *interleaved, int frames,
+                                     int channels, int sampleRate) {
   _impl->broadcast->sendAudio(interleaved, frames, channels, sampleRate);
 }
 

@@ -20,7 +20,8 @@ public:
   PhRtmpInputResource(const PhRtmpInputResource &) = delete;
   PhRtmpInputResource &operator=(const PhRtmpInputResource &) = delete;
 
-  void setStreamName(const std::string &name); // the stream key; empty = the asset's name
+  void setStreamName(
+      const std::string &name); // the stream key; empty = the asset's name
   std::string getStreamName() const;
   void setPort(int port);
   int getPort() const;

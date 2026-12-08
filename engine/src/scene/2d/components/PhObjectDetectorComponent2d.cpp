@@ -376,9 +376,9 @@ void PhObjectDetectorComponent2d::Impl::run(std::stop_token stop) {
     foundSize = PhVector2i(readable->width(), readable->height());
     foundTime = taken;
     ++foundSequence;
-    workerStatus = PhDiagnostic::ok(
-        std::format("{} found in {}x{}, {:.0f} ms.", found.size(),
-                    readable->width(), readable->height(), ms));
+    workerStatus = PhDiagnostic::ok(std::format("{} found in {}x{}, {:.0f} ms.",
+                                                found.size(), readable->width(),
+                                                readable->height(), ms));
   }
   letGo();
 }
@@ -574,7 +574,8 @@ PhObjectDetectorComponent2d::worldToPixel(const PhVector2f &world) const {
   return world;
 }
 
-float PhObjectDetectorComponent2d::worldPerPixel(const PhVector2f &pixel) const {
+float PhObjectDetectorComponent2d::worldPerPixel(
+    const PhVector2f &pixel) const {
   const PhVector2f a = pixelToWorld(pixel);
   const PhVector2f b = pixelToWorld(pixel + PhVector2f(1.0f, 0.0f));
   return std::hypot(b.x() - a.x(), b.y() - a.y());
@@ -690,10 +691,9 @@ void PhObjectDetectorComponent2d::drawGizmo(const PhGizmo2dContext &context) {
     return;
   const auto box = [&](float x, float y, float w, float h, float width,
                        const PhColor &color) {
-    const PhVector2f corners[4] = {pixelToWorld({x, y}),
-                                   pixelToWorld({x + w, y}),
-                                   pixelToWorld({x + w, y + h}),
-                                   pixelToWorld({x, y + h})};
+    const PhVector2f corners[4] = {
+        pixelToWorld({x, y}), pixelToWorld({x + w, y}),
+        pixelToWorld({x + w, y + h}), pixelToWorld({x, y + h})};
     PhVector3f points[5];
     for (int i = 0; i < 5; ++i)
       points[i] = PhVector3f(corners[i % 4].x(), corners[i % 4].y(), 0.0f);
@@ -725,11 +725,10 @@ void PhObjectDetectorComponent2d::drawGizmo(const PhGizmo2dContext &context) {
     const PhColor color = labelColor(d.label);
     box(d.x, d.y, d.width, d.height, d.score >= 0.5f ? 2.0f : 1.0f, color);
     if (_impl->showLabels)
-      phAddStrokeLabel2d(context.batch, pixelToWorld({d.x, d.y}),
-                         std::format("{} {:.2f}",
-                                     phClassName(_impl->names, d.label),
-                                     d.score),
-                         kLabelPixels, context.worldPerPixel, color);
+      phAddStrokeLabel2d(
+          context.batch, pixelToWorld({d.x, d.y}),
+          std::format("{} {:.2f}", phClassName(_impl->names, d.label), d.score),
+          kLabelPixels, context.worldPerPixel, color);
   }
 }
 

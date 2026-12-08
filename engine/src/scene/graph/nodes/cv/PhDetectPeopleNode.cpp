@@ -111,8 +111,7 @@ void PhDetectPeopleNode::runJob() {
   _impl->error.clear();
   const std::string path =
       _impl->jobModel ? _impl->jobModel->path() : std::string();
-  const uint64_t version =
-      _impl->jobModel ? _impl->jobModel->getVersion() : 0;
+  const uint64_t version = _impl->jobModel ? _impl->jobModel->getVersion() : 0;
   if (path != _impl->loadedPath || version != _impl->loadedVersion) {
     _impl->loadedPath = path;
     _impl->loadedVersion = version;

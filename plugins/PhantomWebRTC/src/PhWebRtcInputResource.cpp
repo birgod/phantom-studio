@@ -1,10 +1,9 @@
 #include "PhWebRtcInputResource.hpp"
 
-#include "PhWebRtcIngest.hpp"
-#include "PhWebRtcServer.hpp"
-
 #include <media/PhMediaService.hpp>
 #include <reflection/PhReflection.hpp>
+#include "PhWebRtcIngest.hpp"
+#include "PhWebRtcServer.hpp"
 
 #include <algorithm>
 #include <sstream>
@@ -34,9 +33,11 @@ struct PhWebRtcInputResource::Impl {
   std::shared_ptr<PhWebRtcIngest> ingest;
 };
 
-PhWebRtcInputResource::PhWebRtcInputResource() : _impl(std::make_unique<Impl>()) {
+PhWebRtcInputResource::PhWebRtcInputResource()
+    : _impl(std::make_unique<Impl>()) {
   // Read as a media source (sound with the picture), not as a sensor.
-  setServices({std::make_shared<PhMediaService>([this] { return openSource(); })});
+  setServices(
+      {std::make_shared<PhMediaService>([this] { return openSource(); })});
 }
 
 PhWebRtcInputResource::~PhWebRtcInputResource() {
@@ -111,7 +112,9 @@ void PhWebRtcInputResource::setIceServers(const std::string &servers) {
   notifyPropertyChanged("iceServers");
 }
 
-std::string PhWebRtcInputResource::getIceServers() const { return _impl->iceServers; }
+std::string PhWebRtcInputResource::getIceServers() const {
+  return _impl->iceServers;
+}
 
 std::string PhWebRtcInputResource::getUrl() const {
   return "http://localhost:" + std::to_string(_impl->port) +

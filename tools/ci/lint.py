@@ -29,7 +29,12 @@ def git(*args: str) -> str:
 
 
 def is_vendored(path: str) -> bool:
-    return path.startswith("3rdparty/") or "/3rdparty/" in path
+    # Conan recipes carry upstream's files as they are, and any byte changed
+    # in one changes the recipe's revision, rebuilding what depends on it.
+    return any(
+        path.startswith(f"{root}/") or f"/{root}/" in path
+        for root in ("3rdparty", "conan")
+    )
 
 
 def changed_files(base: str, status: str) -> list[str]:

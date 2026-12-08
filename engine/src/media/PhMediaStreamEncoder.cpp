@@ -102,7 +102,8 @@ struct PhMediaStreamEncoder::Impl {
   }
 };
 
-PhMediaStreamEncoder::PhMediaStreamEncoder() : _impl(std::make_unique<Impl>()) {}
+PhMediaStreamEncoder::PhMediaStreamEncoder()
+    : _impl(std::make_unique<Impl>()) {}
 
 PhMediaStreamEncoder::~PhMediaStreamEncoder() { close(); }
 
@@ -120,11 +121,10 @@ bool PhMediaStreamEncoder::openVideo(const VideoConfig &config) {
   p.video.height = config.height;
   p.video.frame_rate = config.frameRate;
   p.video.bitrate = config.bitrate;
-  p.video.input_format = config.inputFormat == PhPixelFormat::NV12
-                             ? AVB_PIXEL_FORMAT_NV12
-                         : config.inputFormat == PhPixelFormat::BGRA8
-                             ? AVB_PIXEL_FORMAT_BGRA8
-                             : AVB_PIXEL_FORMAT_RGBA8;
+  p.video.input_format =
+      config.inputFormat == PhPixelFormat::NV12    ? AVB_PIXEL_FORMAT_NV12
+      : config.inputFormat == PhPixelFormat::BGRA8 ? AVB_PIXEL_FORMAT_BGRA8
+                                                   : AVB_PIXEL_FORMAT_RGBA8;
   p.video.input_memory = AVB_VIDEO_MEMORY_CPU;
   p.video.hardware_policy = toAvb(config.hardware);
   p.profile = toAvb(config.profile);
@@ -197,17 +197,19 @@ PhMediaStreamResult PhMediaStreamEncoder::sendVideo(const PhImage &image,
     const size_t offset = phImagePlaneOffset(w, h, v.inputFormat, plane);
     frame.plane_data[plane] = base + offset;
     frame.plane_offset[plane] = static_cast<int>(offset);
-    frame.plane_stride[plane] = static_cast<int>(phImageRowBytes(
-        phImagePlaneWidth(w, v.inputFormat, plane),
-        phImagePlaneFormat(v.inputFormat, plane)));
+    frame.plane_stride[plane] = static_cast<int>(
+        phImageRowBytes(phImagePlaneWidth(w, v.inputFormat, plane),
+                        phImagePlaneFormat(v.inputFormat, plane)));
   }
-  frame.format = v.inputFormat == PhPixelFormat::NV12    ? AVB_PIXEL_FORMAT_NV12
-                 : v.inputFormat == PhPixelFormat::BGRA8 ? AVB_PIXEL_FORMAT_BGRA8
-                                                         : AVB_PIXEL_FORMAT_RGBA8;
+  frame.format = v.inputFormat == PhPixelFormat::NV12 ? AVB_PIXEL_FORMAT_NV12
+                 : v.inputFormat == PhPixelFormat::BGRA8
+                     ? AVB_PIXEL_FORMAT_BGRA8
+                     : AVB_PIXEL_FORMAT_RGBA8;
   frame.data = frame.plane_data[0];
   frame.stride = frame.plane_stride[0];
   frame.data_size = static_cast<int>(image.totalBytes());
-  const avb_result r = avb_stream_encoder_send_video(_impl->enc, &frame, ptsSec);
+  const avb_result r =
+      avb_stream_encoder_send_video(_impl->enc, &frame, ptsSec);
   if (r != AVB_OK)
     _impl->fail("sending video");
   return toResult(r);
@@ -220,8 +222,9 @@ PhMediaStreamResult PhMediaStreamEncoder::sendVideo(const uint8_t *pixels,
     return PhMediaStreamResult::Error;
   }
   const VideoConfig &v = _impl->video;
-  if (!pixels || (v.inputFormat != PhPixelFormat::RGBA8 &&
-                  v.inputFormat != PhPixelFormat::BGRA8) ||
+  if (!pixels ||
+      (v.inputFormat != PhPixelFormat::RGBA8 &&
+       v.inputFormat != PhPixelFormat::BGRA8) ||
       stride < v.width * 4) {
     _impl->error = "packed rows need an RGBA8/BGRA8 encoder and a full stride";
     return PhMediaStreamResult::Error;
@@ -236,7 +239,8 @@ PhMediaStreamResult PhMediaStreamEncoder::sendVideo(const uint8_t *pixels,
   frame.plane_count = 1;
   frame.plane_data[0] = frame.data = const_cast<unsigned char *>(pixels);
   frame.plane_stride[0] = frame.stride = stride;
-  const avb_result r = avb_stream_encoder_send_video(_impl->enc, &frame, ptsSec);
+  const avb_result r =
+      avb_stream_encoder_send_video(_impl->enc, &frame, ptsSec);
   if (r != AVB_OK)
     _impl->fail("sending video");
   return toResult(r);
@@ -248,8 +252,8 @@ PhMediaStreamResult PhMediaStreamEncoder::sendAudio(const float *interleaved,
     _impl->error = "the encoder is not open for audio";
     return PhMediaStreamResult::Error;
   }
-  const avb_result r =
-      avb_stream_encoder_send_audio_f32(_impl->enc, interleaved, frames, ptsSec);
+  const avb_result r = avb_stream_encoder_send_audio_f32(
+      _impl->enc, interleaved, frames, ptsSec);
   if (r != AVB_OK)
     _impl->fail("sending audio");
   return toResult(r);

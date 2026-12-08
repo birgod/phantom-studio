@@ -408,9 +408,9 @@ bool PhTextureResource::uploadYuvResolved(const PhImage &image) {
   // else -- HDR, or wider primaries -- into linear light (RGBA16F): the engine
   // keeps its highlights and colours, and whatever draws it converts it for
   // its own target (phHoldsLinearLight).
-  const PhGpuTextureFormat resolvedFormat =
-      image.colorSpace() == PhColorSpace{} ? PhGpuTextureFormat::RGBA8
-                                           : PhGpuTextureFormat::RGBA16F;
+  const PhGpuTextureFormat resolvedFormat = image.colorSpace() == PhColorSpace{}
+                                                ? PhGpuTextureFormat::RGBA8
+                                                : PhGpuTextureFormat::RGBA16F;
   const bool needsCreate =
       !_impl->gpuReady || !_impl->gpuTexture || !_impl->stagingTexture[0] ||
       (planes > 1 && !_impl->stagingTexture[1]) || !_impl->stagingSampler ||

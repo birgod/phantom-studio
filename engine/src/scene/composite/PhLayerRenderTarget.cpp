@@ -101,9 +101,7 @@ PhGpuSampler *PhLayerRenderTarget::sampler() const {
 std::shared_ptr<PhGpuTexture> PhLayerRenderTarget::sharedTexture() const {
   return _impl->texture;
 }
-PhGpuTextureFormat PhLayerRenderTarget::format() const {
-  return _impl->format;
-}
+PhGpuTextureFormat PhLayerRenderTarget::format() const { return _impl->format; }
 int PhLayerRenderTarget::width() const { return _impl->width; }
 int PhLayerRenderTarget::height() const { return _impl->height; }
 

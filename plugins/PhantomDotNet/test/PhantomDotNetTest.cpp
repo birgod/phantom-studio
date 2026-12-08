@@ -1854,7 +1854,8 @@ TEST_F(PhantomDotNetTest, AScriptOfADeletedObjectLeavesTheNextBuild) {
 
   // The same class again, in a new object: the build this needs leaves the
   // deleted object's script out.
-  auto *successor = scripted(kept, "Successor Node", declaring("Departed", "new"));
+  auto *successor =
+      scripted(kept, "Successor Node", declaring("Departed", "new"));
   ASSERT_TRUE(successor->reloadScript())
       << successor->ensureScriptHost().scriptDiagnostic();
   EXPECT_FALSE(loaded(departedModule));

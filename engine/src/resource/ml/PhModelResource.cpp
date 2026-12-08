@@ -255,10 +255,8 @@ PH_REGISTRATION {
             "id2label, COCO categories, YOLO data.yaml names). Empty: those "
             "in a file beside the model (classes.txt, <model>.names), or in "
             "its metadata, or COCO's 80")
-      .readonly_property("classes",
-                         [](const PhModelResource &r) {
-                           return r.classesInfo();
-                         })
+      .readonly_property(
+          "classes", [](const PhModelResource &r) { return r.classesInfo(); })
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "The class names a detector on this model uses, and where they "

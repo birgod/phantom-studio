@@ -229,7 +229,7 @@ ph_gtest_discover_tests(PhTimecodeTest)
 
 add_executable(PhEngineTest ${CMAKE_CURRENT_SOURCE_DIR}/PhEngineTest.cpp)
 
-target_link_libraries(PhEngineTest PRIVATE PhEngine SDL3::SDL3 GTest::gtest GTest::gtest_main)
+target_link_libraries(PhEngineTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 
 set_target_properties(PhEngineTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
@@ -238,6 +238,18 @@ set_target_properties(PhEngineTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhEngineTest)
+
+add_executable(PhEngineExportsTest ${CMAKE_CURRENT_SOURCE_DIR}/PhEngineExportsTest.cpp)
+
+target_link_libraries(PhEngineExportsTest PRIVATE PhEngine ${CMAKE_DL_LIBS} GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhEngineExportsTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhEngineExportsTest)
 
 add_executable(PhProviderServerTest ${CMAKE_CURRENT_SOURCE_DIR}/PhProviderServerTest.cpp)
 target_link_libraries(PhProviderServerTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

@@ -1,11 +1,11 @@
 #pragma once
 
-#include "PhEngineConfig.hpp"
 #include "core/PhSubsystem.hpp"
 #include "plugin/PhPluginManifest.hpp"
 #include "plugin/PhPluginTypes.hpp"
 #include "plugin/PhProjectExport.hpp"
 #include "reflection/PhApi.hpp"
+#include "PhEngineConfig.hpp"
 
 #include <memory>
 #include <string>

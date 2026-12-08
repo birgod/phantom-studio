@@ -36,8 +36,8 @@ public:
   void begin(const void *session);
   void end(const void *session);
   void videoConfig(const void *session, const uint8_t *avcC, size_t size);
-  void video(const void *session, const uint8_t *data, size_t size, int64_t dtsMs,
-             int32_t ctsMs, bool keyframe);
+  void video(const void *session, const uint8_t *data, size_t size,
+             int64_t dtsMs, int32_t ctsMs, bool keyframe);
   void audioConfig(const void *session, const uint8_t *asc, size_t size);
   void audio(const void *session, const uint8_t *data, size_t size);
 

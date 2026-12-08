@@ -29,8 +29,9 @@ bool PhCanvasEncoder::open(double ptsSec) {
   video.inputFormat = PhPixelFormat::RGBA8;
   video.bitrate = _settings.bitrate;
   video.profile = _settings.profile;
-  video.gopSize = std::max(1, static_cast<int>(std::lround(_settings.frameRate *
-                                                           _settings.keyframeInterval)));
+  video.gopSize =
+      std::max(1, static_cast<int>(std::lround(_settings.frameRate *
+                                               _settings.keyframeInterval)));
   video.maxBFrames = _settings.lowLatency ? 0 : -1;
   video.lowLatency = _settings.lowLatency;
   video.repeatParameterSets = _settings.repeatParameterSets;
@@ -54,7 +55,8 @@ bool PhCanvasEncoder::open(double ptsSec) {
   return true;
 }
 
-bool PhCanvasEncoder::sendVideo(const uint8_t *rgba, int stride, double ptsSec) {
+bool PhCanvasEncoder::sendVideo(const uint8_t *rgba, int stride,
+                                double ptsSec) {
   if (_finished || !open(ptsSec))
     return false;
   if (_video.sendVideo(rgba, stride, ptsSec) == PhMediaStreamResult::Error) {
@@ -71,11 +73,12 @@ bool PhCanvasEncoder::sendVideo(const uint8_t *rgba, int stride, double ptsSec) 
   return true;
 }
 
-void PhCanvasEncoder::sendAudio(const float *interleaved, int frames, int channels,
-                                int sampleRate) {
+void PhCanvasEncoder::sendAudio(const float *interleaved, int frames,
+                                int channels, int sampleRate) {
   if (!_open || _finished)
     return;
-  const size_t out = _toStereo.push(interleaved, frames, channels, sampleRate, _stereo);
+  const size_t out =
+      _toStereo.push(interleaved, frames, channels, sampleRate, _stereo);
   pushAudio48k(_stereo.data(), static_cast<int>(out));
   drain();
 }
@@ -89,7 +92,8 @@ void PhCanvasEncoder::pushAudio48k(const float *stereo, int frames) {
   if (frames <= 0)
     return;
   // The first call starts the audio timeline at the first picture's time.
-  if (_audio.sendAudio(stereo, frames, _audioSamples == 0 ? _audioStart : -1.0) ==
+  if (_audio.sendAudio(stereo, frames,
+                       _audioSamples == 0 ? _audioStart : -1.0) ==
       PhMediaStreamResult::Ok)
     _audioSamples += frames;
 }

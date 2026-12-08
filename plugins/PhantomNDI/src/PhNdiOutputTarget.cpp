@@ -111,7 +111,8 @@ void PhNdiOutputTarget::sendVideo(const uint8_t *rgba, int width, int height) {
   const PhFrameRatio rate = frameRate();
   frame.frame_rate_N = rate.numerator;
   frame.frame_rate_D = rate.denominator;
-  frame.picture_aspect_ratio = static_cast<float>(width) / static_cast<float>(height);
+  frame.picture_aspect_ratio =
+      static_cast<float>(width) / static_cast<float>(height);
   frame.frame_format_type = NDIlib_frame_format_type_progressive;
   frame.timecode = _impl->timecodeNow();
   frame.p_data = const_cast<uint8_t *>(rgba);
@@ -126,8 +127,8 @@ void PhNdiOutputTarget::sendVideo(const uint8_t *rgba, int width, int height) {
                          std::memory_order_relaxed);
 }
 
-void PhNdiOutputTarget::sendAudio(const float *interleaved, int frames, int channels,
-                                  int sampleRate) {
+void PhNdiOutputTarget::sendAudio(const float *interleaved, int frames,
+                                  int channels, int sampleRate) {
   auto &planar = _impl->planar;
   planar.resize(static_cast<size_t>(frames) * channels);
   for (int c = 0; c < channels; ++c)

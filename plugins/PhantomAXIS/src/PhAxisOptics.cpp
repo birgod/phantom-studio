@@ -39,9 +39,9 @@ PhArchive call(PhAxisClient &client, const char *method,
   }
   const PhArchive answer = PhArchive::fromJson(reply.body);
   if (const PhArchive &failed = answer["error"]; failed.isObject()) {
-    error = std::format("{}: {} ({})", method,
-                        failed.value("message", "refused"),
-                        failed.value("code", int64_t{0}));
+    error =
+        std::format("{}: {} ({})", method, failed.value("message", "refused"),
+                    failed.value("code", int64_t{0}));
     return {};
   }
   const PhArchive &data = answer["data"];
@@ -85,8 +85,8 @@ bool readCapabilities(PhAxisClient &client, PhAxisOptics &optics,
       optics.zoom = optics.zoom || c.asString() == "zoom";
       optics.focus = optics.focus || c.asString() == "focus";
     }
-  optics.maxMagnification = std::max(
-      1.0f, static_cast<float>(first->value("maxMagnification", 1.0)));
+  optics.maxMagnification =
+      std::max(1.0f, static_cast<float>(first->value("maxMagnification", 1.0)));
   return true;
 }
 
@@ -98,10 +98,8 @@ bool read(PhAxisClient &client, PhAxisOptics &optics, std::string &error) {
       error = "The camera lists no lens.";
     return false;
   }
-  optics.magnification =
-      static_cast<float>(first->value("magnification", 1.0));
-  optics.focusPosition =
-      static_cast<float>(first->value("focusPosition", 0.0));
+  optics.magnification = static_cast<float>(first->value("magnification", 1.0));
+  optics.focusPosition = static_cast<float>(first->value("focusPosition", 0.0));
   optics.zoomMoving = first->value("zoomMoving", false);
   optics.focusMoving = first->value("focusMoving", false);
   return true;
@@ -119,8 +117,8 @@ bool setMagnification(PhAxisClient &client, float magnification,
 bool setFocus(PhAxisClient &client, float position, std::string &error) {
   call(client, "setFocus",
        forFirstOptics(PhArchive::object(
-           {{"position", static_cast<double>(std::clamp(position, 0.0f,
-                                                         1.0f))}})),
+           {{"position",
+             static_cast<double>(std::clamp(position, 0.0f, 1.0f))}})),
        error);
   return error.empty();
 }

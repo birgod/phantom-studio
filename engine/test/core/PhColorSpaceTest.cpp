@@ -47,11 +47,11 @@ TEST(PhColorSpace, HlgMatchesStdB67) {
 TEST(PhColorSpace, ReferenceWhiteIsWhereBt2408PutsIt) {
   // Reference white is linear 1.0: PQ's 58%, HLG's 75%, SDR's 100%.
   const PhRgbF white{1.0f, 1.0f, 1.0f};
-  const PhRgbF pq = phLinearToSignal(
-      white, {PhColorPrimaries::BT2020, PhColorTransfer::Pq});
+  const PhRgbF pq =
+      phLinearToSignal(white, {PhColorPrimaries::BT2020, PhColorTransfer::Pq});
   EXPECT_NEAR(pq.g, 0.5807f, 1e-3f);
-  const PhRgbF hlg = phLinearToSignal(
-      white, {PhColorPrimaries::BT2020, PhColorTransfer::Hlg});
+  const PhRgbF hlg =
+      phLinearToSignal(white, {PhColorPrimaries::BT2020, PhColorTransfer::Hlg});
   EXPECT_NEAR(hlg.r, 0.75f, 2e-3f);
   EXPECT_NEAR(hlg.g, 0.75f, 2e-3f);
   EXPECT_NEAR(hlg.b, 0.75f, 2e-3f);
@@ -60,8 +60,10 @@ TEST(PhColorSpace, ReferenceWhiteIsWhereBt2408PutsIt) {
 }
 
 TEST(PhColorSpace, SignalsRoundTrip) {
-  const PhRgbF colours[] = {{0.0f, 0.0f, 0.0f}, {0.5f, 0.5f, 0.5f},
-                            {0.9f, 0.2f, 0.1f}, {0.1f, 0.6f, 0.3f},
+  const PhRgbF colours[] = {{0.0f, 0.0f, 0.0f},
+                            {0.5f, 0.5f, 0.5f},
+                            {0.9f, 0.2f, 0.1f},
+                            {0.1f, 0.6f, 0.3f},
                             {0.3f, 0.3f, 0.95f}};
   for (const PhColorSpace &space : kSpaces)
     for (const PhRgbF &signal : colours) {
@@ -80,8 +82,8 @@ TEST(PhColorSpace, PrimariesKeepWhiteAndInvert) {
                                    PhColorPrimaries::BT709),
                 white, 1e-4f, "white 2020 -> 709");
   const PhRgbF red{1.0f, 0.0f, 0.0f};
-  const PhRgbF inWide =
-      phConvertPrimaries(red, PhColorPrimaries::BT709, PhColorPrimaries::BT2020);
+  const PhRgbF inWide = phConvertPrimaries(red, PhColorPrimaries::BT709,
+                                           PhColorPrimaries::BT2020);
   expectRgbNear(phConvertPrimaries(inWide, PhColorPrimaries::BT2020,
                                    PhColorPrimaries::BT709),
                 red, 1e-4f, "red there and back");
@@ -105,8 +107,8 @@ TEST(PhColorSpace, HlgGreyFollowsTheSystemGamma) {
 
 TEST(PhColorSpace, ToneMapLeavesSdrAndRollsHighlightsOff) {
   // Below the knee, nothing moves.
-  expectRgbNear(phToneMapToSdr({0.5f, 0.25f, 0.1f}), {0.5f, 0.25f, 0.1f},
-                1e-6f, "below the knee");
+  expectRgbNear(phToneMapToSdr({0.5f, 0.25f, 0.1f}), {0.5f, 0.25f, 0.1f}, 1e-6f,
+                "below the knee");
   // Above it, brighter stays brighter but never passes white...
   float last = 0.0f;
   for (const float v : {0.8f, 1.0f, 1.5f, 2.0f, 2.5f}) {

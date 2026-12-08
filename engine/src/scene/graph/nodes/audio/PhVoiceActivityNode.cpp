@@ -174,8 +174,8 @@ void PhVoiceActivityNode::process() {
   }
 
   // Push to talk: Hold's `listen`, or Voice's `talk`.
-  const PhGraphPort *holdPort = findInput(
-      impl.mode == PhVoiceActivityMode::Hold ? "listen" : "talk");
+  const PhGraphPort *holdPort =
+      findInput(impl.mode == PhVoiceActivityMode::Hold ? "listen" : "talk");
   const bool held = holdPort && isTrue(holdPort->value());
   if (impl.mode == PhVoiceActivityMode::Hold || held || impl.holding) {
     if (held && !impl.holding && impl.segmenter)
@@ -215,18 +215,17 @@ void PhVoiceActivityNode::process() {
       impl.finished.push_back(std::move(utterance));
   }
 
-  const bool speaking =
-      impl.mode == PhVoiceActivityMode::Hold || impl.holding
-          ? impl.holding
-          : impl.segmenter && impl.segmenter->speaking();
+  const bool speaking = impl.mode == PhVoiceActivityMode::Hold || impl.holding
+                            ? impl.holding
+                            : impl.segmenter && impl.segmenter->speaking();
   if (auto *port = findOutput("speaking"))
     port->setValue(PhVariant(speaking));
   if (auto *port = findOutput("probability"))
-    port->setValue(PhVariant(double(
-        impl.mode == PhVoiceActivityMode::Hold || impl.holding
-            ? (impl.holding ? 1.0f : 0.0f)
-        : impl.segmenter ? impl.segmenter->probability()
-                         : 0.0f)));
+    port->setValue(
+        PhVariant(double(impl.mode == PhVoiceActivityMode::Hold || impl.holding
+                             ? (impl.holding ? 1.0f : 0.0f)
+                         : impl.segmenter ? impl.segmenter->probability()
+                                          : 0.0f)));
   if (auto *port = findOutput("error"))
     port->setValue(PhVariant(impl.error));
   if (speaking && !impl.wasSpeaking)

@@ -2,7 +2,6 @@ add_executable(PhCanvasOutputTest ${CMAKE_CURRENT_SOURCE_DIR}/PhCanvasOutputTest
 
 target_link_libraries(PhCanvasOutputTest PRIVATE
     PhEngine
-    SDL3::SDL3
     GTest::gtest
     GTest::gtest_main
 )
@@ -19,7 +18,6 @@ add_executable(PhOutputSceneTest ${CMAKE_CURRENT_SOURCE_DIR}/PhOutputSceneTest.c
 
 target_link_libraries(PhOutputSceneTest PRIVATE
     PhEngine
-    SDL3::SDL3
     GTest::gtest
     GTest::gtest_main
 )
@@ -36,7 +34,6 @@ add_executable(PhOutputBindingsTest ${CMAKE_CURRENT_SOURCE_DIR}/PhOutputBindings
 
 target_link_libraries(PhOutputBindingsTest PRIVATE
     PhEngine
-    SDL3::SDL3
     GTest::gtest
     GTest::gtest_main
 )
@@ -54,7 +51,6 @@ add_executable(PhWindowOutputResourceTest
 
 target_link_libraries(PhWindowOutputResourceTest PRIVATE
     PhEngine
-    SDL3::SDL3
     GTest::gtest
     GTest::gtest_main
 )

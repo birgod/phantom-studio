@@ -72,7 +72,8 @@ public:
                    const std::shared_ptr<PhTextureResource> &texture) const;
   // Whether what bindTexture binds for `texture` holds linear light (a float
   // texture, phHoldsLinearLight) rather than a picture authored for display.
-  bool bindsLinearLight(const std::shared_ptr<PhTextureResource> &texture) const;
+  bool
+  bindsLinearLight(const std::shared_ptr<PhTextureResource> &texture) const;
   // The same, for the vertex stage.
   void
   bindVertexTexture(PhGpuCommandBuffer &cb, uint32_t slot,

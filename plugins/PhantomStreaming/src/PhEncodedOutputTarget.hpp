@@ -1,8 +1,7 @@
 #pragma once
 
-#include "PhCanvasEncoder.hpp"
-
 #include <output/PhReadbackOutputTarget.hpp>
+#include "PhCanvasEncoder.hpp"
 
 #include <atomic>
 #include <memory>
@@ -41,6 +40,7 @@ private:
                  int sampleRate) final;
 
   PhCanvasEncoder::Settings _settings;
-  std::unique_ptr<PhCanvasEncoder> _encoder; // sender thread, made at the first frame
+  std::unique_ptr<PhCanvasEncoder>
+      _encoder; // sender thread, made at the first frame
   std::atomic<bool> _keyframe{false};
 };

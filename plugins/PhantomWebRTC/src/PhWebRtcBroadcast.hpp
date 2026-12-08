@@ -19,15 +19,16 @@
 //
 // sendVideo/sendAudio run on the output's sender thread; answer/hangUp on the
 // HTTP server's.
-class PhWebRtcBroadcast : public PhWebRtcEndpoint,
-                          public std::enable_shared_from_this<PhWebRtcBroadcast> {
+class PhWebRtcBroadcast
+    : public PhWebRtcEndpoint,
+      public std::enable_shared_from_this<PhWebRtcBroadcast> {
 public:
   struct Settings {
     int width = 1280;
     int height = 720;
     double frameRate = 30.0;
-    int bitrate = 4000000;    // what the encoder starts at and never exceeds
-    int minBitrate = 300000;  // floor for REMB-driven reductions
+    int bitrate = 4000000;   // what the encoder starts at and never exceeds
+    int minBitrate = 300000; // floor for REMB-driven reductions
     int audioBitrate = 128000;
     int keyframeInterval = 0; // frames; 0 = two seconds
     PhWebRtcIceSettings ice;

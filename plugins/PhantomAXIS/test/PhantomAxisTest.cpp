@@ -249,12 +249,11 @@ struct FakeCamera {
                     R"("maxMagnification":2.905,"capabilities":)"
                     R"(["zoom","focus","irCutFilter"]}]})");
     if (method == "getOptics")
-      return answer(R"({"numberOfOptics":1,"optics":[{"opticsId":"0",)"
-                    R"("focusPosition":)" +
-                    std::to_string(focus) +
-                    R"(,"focusMoving":false,"magnification":)" +
-                    std::to_string(magnification) +
-                    R"(,"zoomMoving":false}]})");
+      return answer(
+          R"({"numberOfOptics":1,"optics":[{"opticsId":"0",)"
+          R"("focusPosition":)" +
+          std::to_string(focus) + R"(,"focusMoving":false,"magnification":)" +
+          std::to_string(magnification) + R"(,"zoomMoving":false}]})");
     if (method == "setMagnification") {
       magnification = first.value("magnification", 0.0);
       return answer("{}");
@@ -554,13 +553,15 @@ TEST(PhAxisEvents, ReadsWhatTheCameraSends) {
   EXPECT_EQ(event->data, (PhAxisEventItems{{"active", "0"}}));
   EXPECT_TRUE(event->key.empty());
 
-  EXPECT_EQ(phAxisConfigureAnswer(
-                R"({"apiVersion":"1.0","method":"events:configure","data":{}})"),
-            std::string());
-  EXPECT_EQ(phAxisConfigureAnswer(
-                R"({"apiVersion":"1.0","method":"events:configure","error":)"
-                R"({"code":2104,"message":"Could not use supplied event filter"}})"),
-            "Could not use supplied event filter (2104)");
+  EXPECT_EQ(
+      phAxisConfigureAnswer(
+          R"({"apiVersion":"1.0","method":"events:configure","data":{}})"),
+      std::string());
+  EXPECT_EQ(
+      phAxisConfigureAnswer(
+          R"({"apiVersion":"1.0","method":"events:configure","error":)"
+          R"({"code":2104,"message":"Could not use supplied event filter"}})"),
+      "Could not use supplied event filter (2104)");
   EXPECT_FALSE(phAxisConfigureAnswer(R"({"method":"events:notify"})"));
   EXPECT_FALSE(phAxisParseNotification("not json"));
 
@@ -669,9 +670,10 @@ TEST(PhAxisEventStream, SubscribesAndPassesOnTheEvents) {
   target.topics = "tns1:Device/tnsaxis:IO/Port\ntns1:VideoSource//.";
   stream.start(target);
   ASSERT_TRUE(waitFor([&] { return stream.connected(); })) << stream.problem();
-  EXPECT_NE(socket.configuredRequest().find(
-                R"("topicFilter":"tns1:Device/tnsaxis:IO/Port|tns1:VideoSource//.")"),
-            std::string::npos)
+  EXPECT_NE(
+      socket.configuredRequest().find(
+          R"("topicFilter":"tns1:Device/tnsaxis:IO/Port|tns1:VideoSource//.")"),
+      std::string::npos)
       << socket.configuredRequest();
 
   // Each on its own: they all came before the first was taken, so port 1's
@@ -808,8 +810,7 @@ TEST(PhAxisLiveCamera, AssetZoomMovesTheLens) {
 
   // Back where it was, by the Zoom actuator this time.
   camera.setZoom(0.0f);
-  const float level =
-      (was.magnification - 1.0f) / (camera.getMaxZoom() - 1.0f);
+  const float level = (was.magnification - 1.0f) / (camera.getMaxZoom() - 1.0f);
   camera.findActuator("Zoom")->command(level);
   EXPECT_TRUE(waitFor(
       [&] {

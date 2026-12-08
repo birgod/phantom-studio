@@ -67,6 +67,12 @@ function(ph_vrm_physics_test BACKEND PLUGIN PROVIDER)
     target_link_libraries(${NAME} PRIVATE
         ${PLUGIN} $<TARGET_PROPERTY:${PLUGIN},LINK_LIBRARIES>
         PhEngine GTest::gtest GTest::gtest_main)
+    # With the backend's linker too: lld refuses libmujoco, so MuJoCo's module
+    # links with the GNU one.
+    get_target_property(_ph_backend_linker ${PLUGIN} LINKER_TYPE)
+    if(_ph_backend_linker)
+        set_target_properties(${NAME} PROPERTIES LINKER_TYPE ${_ph_backend_linker})
+    endif()
     set_target_properties(${NAME} PROPERTIES
         LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
         RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"

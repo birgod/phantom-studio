@@ -52,7 +52,7 @@ void uyvyToBgraPlain(const uint8_t *uyvy, uint8_t *bgra, size_t pixels,
 // bias included: what both depths take their samples from.
 template <int kShift, class Emit>
 void encodePairsPlain(const uint8_t *bgra, size_t pixels,
-                     const PhSimdYuvEncode &f, Emit &&emit) {
+                      const PhSimdYuvEncode &f, Emit &&emit) {
   constexpr int kRounding = 1 << (kShift - 1);
   // A channel << 7, and a pair's sum << 6, land with 6 fractional bits.
   const auto luma = [&f](const uint8_t *pixel) {
@@ -102,7 +102,8 @@ void bgraToUyvy10Plain(const uint8_t *bgra, uint16_t *samples, size_t pixels,
 
 void packV210Plain(const uint16_t *samples, uint8_t *v210, size_t words) {
   for (size_t word = 0; word < words; ++word, samples += 3, v210 += 4) {
-    const uint32_t packed = samples[0] | static_cast<uint32_t>(samples[1]) << 10 |
+    const uint32_t packed = samples[0] |
+                            static_cast<uint32_t>(samples[1]) << 10 |
                             static_cast<uint32_t>(samples[2]) << 20;
     // v210 is little-endian, as is every host the engine runs on.
     std::memcpy(v210, &packed, sizeof(packed));

@@ -575,7 +575,8 @@ bool PhScriptingServer::forgetScriptAsset(const std::string &assetId) {
   return unloadModule(languageName, moduleId);
 }
 
-size_t PhScriptingServer::forgetOrphanedModules(const std::string &languageName) {
+size_t
+PhScriptingServer::forgetOrphanedModules(const std::string &languageName) {
   const auto domainIt = _impl->domains.find(languageName);
   if (domainIt == _impl->domains.end())
     return 0;

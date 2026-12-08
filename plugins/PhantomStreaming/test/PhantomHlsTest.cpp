@@ -1,10 +1,9 @@
+#include <media/PhMediaDecoder.hpp>
+#include <network/PhHttpClient.hpp>
 #include "PhCmafMuxer.hpp"
 #include "PhHlsEncoder.hpp"
 #include "PhHlsServer.hpp"
 #include "PhHlsStream.hpp"
-
-#include <media/PhMediaDecoder.hpp>
-#include <network/PhHttpClient.hpp>
 
 #include <chrono>
 #include <cmath>
@@ -32,8 +31,8 @@ struct Box {
 };
 
 uint32_t be32(const std::vector<uint8_t> &b, size_t at) {
-  return (uint32_t(b[at]) << 24) | (uint32_t(b[at + 1]) << 16) | (uint32_t(b[at + 2]) << 8) |
-         b[at + 3];
+  return (uint32_t(b[at]) << 24) | (uint32_t(b[at + 1]) << 16) |
+         (uint32_t(b[at + 2]) << 8) | b[at + 3];
 }
 
 std::vector<Box> boxes(const std::vector<uint8_t> &bytes, size_t from = 0,
@@ -61,8 +60,8 @@ std::vector<std::string> types(const std::vector<Box> &list) {
   return out;
 }
 
-const Box *child(const std::vector<uint8_t> &bytes, const Box &parent, const std::string &type,
-                 size_t skip = 8) {
+const Box *child(const std::vector<uint8_t> &bytes, const Box &parent,
+                 const std::string &type, size_t skip = 8) {
   static std::vector<Box> found;
   found = boxes(bytes, parent.offset + skip, parent.offset + parent.size);
   for (const auto &b : found)
@@ -77,7 +76,8 @@ std::vector<uint8_t> frame(int index) {
   for (int y = 0; y < kHeight; ++y)
     for (int x = 0; x < kWidth; ++x) {
       uint8_t *p = &pixels[(static_cast<size_t>(y) * kWidth + x) * 4];
-      const bool square = std::abs(x - kWidth / 2) < 32 && std::abs(y - kHeight / 2) < 32;
+      const bool square =
+          std::abs(x - kWidth / 2) < 32 && std::abs(y - kHeight / 2) < 32;
       p[0] = static_cast<uint8_t>(square ? 40 + (index % 50) * 4 : 60 + x / 4);
       p[1] = static_cast<uint8_t>(square ? 40 + (index % 50) * 4 : 90);
       p[2] = static_cast<uint8_t>(square ? 40 + (index % 50) * 4 : 60 + y / 4);
@@ -91,10 +91,12 @@ void feed(PhHlsEncoder &encoder, int first, int count) {
   std::vector<float> tone(1600 * 2);
   for (int i = first; i < first + count; ++i) {
     const auto pixels = frame(i);
-    ASSERT_TRUE(encoder.sendVideo(pixels.data(), kWidth * 4, i / kFps)) << encoder.lastError();
+    ASSERT_TRUE(encoder.sendVideo(pixels.data(), kWidth * 4, i / kFps))
+        << encoder.lastError();
     for (int s = 0; s < 1600; ++s)
       tone[s * 2] = tone[s * 2 + 1] =
-          0.3f * static_cast<float>(std::sin(2 * 3.14159265 * 440 * (i * 1600 + s) / 48000.0));
+          0.3f * static_cast<float>(
+                     std::sin(2 * 3.14159265 * 440 * (i * 1600 + s) / 48000.0));
     encoder.sendAudio(tone.data(), 1600, 2, 48000);
   }
 }
@@ -105,7 +107,8 @@ TEST(PhantomHlsTest, CmafBoxesAreWellFormed) {
   PhCmafTrack video;
   video.width = 64;
   video.height = 48;
-  video.config = {1, 66, 0xc0, 30, 0xff, 0xe0, 0}; // avcC without sets: shape only
+  video.config = {1,    66,   0xc0, 30,
+                  0xff, 0xe0, 0}; // avcC without sets: shape only
   PhCmafTrack audio;
   audio.video = false;
   audio.timescale = 48000;
@@ -118,7 +121,8 @@ TEST(PhantomHlsTest, CmafBoxesAreWellFormed) {
   const auto top = boxes(init);
   ASSERT_EQ(types(top), (std::vector<std::string>{"ftyp", "moov"}));
   EXPECT_EQ(top[1].offset + top[1].size, init.size());
-  const auto moov = types(boxes(init, top[1].offset + 8, top[1].offset + top[1].size));
+  const auto moov =
+      types(boxes(init, top[1].offset + 8, top[1].offset + top[1].size));
   EXPECT_EQ(moov, (std::vector<std::string>{"mvhd", "trak", "trak", "mvex"}));
 
   PhCmafSample v1{{0, 0, 0, 2, 0x65, 0x88}, 9000, 0, 3000, true};
@@ -136,7 +140,8 @@ TEST(PhantomHlsTest, CmafBoxesAreWellFormed) {
   for (const auto &traf : trafs) {
     if (traf.type != "traf")
       continue;
-    const auto inner = boxes(fragment, traf.offset + 8, traf.offset + traf.size);
+    const auto inner =
+        boxes(fragment, traf.offset + 8, traf.offset + traf.size);
     for (const auto &box : inner) {
       if (box.type != "trun")
         continue;
@@ -164,7 +169,9 @@ TEST(PhantomHlsTest, SegmentsPlayBackAsMp4) {
   ASSERT_TRUE(stream->started());
 
   const std::string playlist = stream->playlist();
-  EXPECT_NE(playlist.find("#EXT-X-PART-INF:PART-TARGET=0.334"), std::string::npos) << playlist;
+  EXPECT_NE(playlist.find("#EXT-X-PART-INF:PART-TARGET=0.334"),
+            std::string::npos)
+      << playlist;
   EXPECT_NE(playlist.find("CAN-BLOCK-RELOAD=YES"), std::string::npos);
   EXPECT_NE(playlist.find("#EXT-X-MAP:URI=\"init1.mp4\""), std::string::npos);
   EXPECT_NE(playlist.find("#EXT-X-PRELOAD-HINT:TYPE=PART"), std::string::npos);
@@ -192,10 +199,12 @@ TEST(PhantomHlsTest, SegmentsPlayBackAsMp4) {
     ASSERT_TRUE(stream->segment(msn, bytes)) << msn;
     file.insert(file.end(), bytes.begin(), bytes.end());
   }
-  const auto path = std::filesystem::temp_directory_path() / "phantom_hls_test.mp4";
+  const auto path =
+      std::filesystem::temp_directory_path() / "phantom_hls_test.mp4";
   {
     std::ofstream out(path, std::ios::binary);
-    out.write(reinterpret_cast<const char *>(file.data()), static_cast<std::streamsize>(file.size()));
+    out.write(reinterpret_cast<const char *>(file.data()),
+              static_cast<std::streamsize>(file.size()));
   }
   PhMediaDecoder decoder;
   ASSERT_TRUE(decoder.open(path.string())) << decoder.lastError();
@@ -244,7 +253,8 @@ TEST(PhantomHlsTest, DISABLED_ServeATestPattern) {
   const auto start = std::chrono::steady_clock::now();
   for (int i = 0; i < seconds * 30; ++i) {
     feed(encoder, i, 1);
-    std::this_thread::sleep_until(start + std::chrono::microseconds(int64_t(i + 1) * 1000000 / 30));
+    std::this_thread::sleep_until(
+        start + std::chrono::microseconds(int64_t(i + 1) * 1000000 / 30));
   }
   stream->abort();
   server->unpublish("test", stream.get());
@@ -277,11 +287,14 @@ TEST(PhantomHlsTest, BlockingReloadAndPreloadHintOverHttp) {
   // for them, and come back once the encoder has made them.
   const std::smatch match = [&] {
     std::smatch m;
-    std::regex_search(playlist.body, m, std::regex(R"(PRELOAD-HINT:TYPE=PART,URI="part(\d+)\.(\d+)\.m4s")"));
+    std::regex_search(
+        playlist.body, m,
+        std::regex(R"(PRELOAD-HINT:TYPE=PART,URI="part(\d+)\.(\d+)\.m4s")"));
     return m;
   }();
   ASSERT_EQ(match.size(), 3u) << playlist.body;
-  const std::string hinted = "/hls/show/part" + match[1].str() + "." + match[2].str() + ".m4s";
+  const std::string hinted =
+      "/hls/show/part" + match[1].str() + "." + match[2].str() + ".m4s";
   const int64_t next = stream->latestSegment() + 1;
   auto partRequest = std::async(std::launch::async, [&] {
     PhHttpClient client("http://127.0.0.1:" + std::to_string(server->port()));
@@ -293,7 +306,8 @@ TEST(PhantomHlsTest, BlockingReloadAndPreloadHintOverHttp) {
     client.setReadTimeout(15);
     return client.get("/hls/show/index.m3u8?_HLS_msn=" + std::to_string(next));
   });
-  EXPECT_EQ(reloadRequest.wait_for(std::chrono::milliseconds(300)), std::future_status::timeout)
+  EXPECT_EQ(reloadRequest.wait_for(std::chrono::milliseconds(300)),
+            std::future_status::timeout)
       << "the blocking reload answered before its segment existed";
   feed(encoder, 75, 75);
   const auto part = partRequest.get();
@@ -301,7 +315,8 @@ TEST(PhantomHlsTest, BlockingReloadAndPreloadHintOverHttp) {
   EXPECT_FALSE(part.body.empty());
   const auto reload = reloadRequest.get();
   ASSERT_EQ(reload.status, 200);
-  EXPECT_NE(reload.body.find("seg" + std::to_string(next) + ".m4s"), std::string::npos)
+  EXPECT_NE(reload.body.find("seg" + std::to_string(next) + ".m4s"),
+            std::string::npos)
       << reload.body;
 
   stream->abort();

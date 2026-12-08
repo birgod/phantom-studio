@@ -1,8 +1,7 @@
 #pragma once
 
-#include "PhAmf0.hpp"
-
 #include <network/PhTcpSocket.hpp>
+#include "PhAmf0.hpp"
 
 #include <cstdint>
 #include <map>
@@ -54,8 +53,8 @@ public:
   bool serverHandshake();
 
   // A message of any size; split into chunks of the current outgoing size.
-  bool send(uint32_t chunkStream, uint8_t type, uint32_t streamId, uint32_t timestamp,
-            const uint8_t *data, size_t size);
+  bool send(uint32_t chunkStream, uint8_t type, uint32_t streamId,
+            uint32_t timestamp, const uint8_t *data, size_t size);
   bool sendCommand(uint32_t streamId, const std::vector<PhAmf0> &values,
                    uint8_t type = CommandAmf0);
   bool setChunkSize(uint32_t size);

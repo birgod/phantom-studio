@@ -1,13 +1,12 @@
+#include <core/PhImage.hpp>
+#include <media/PhMediaStreamDecoder.hpp>
+#include <media/PhMediaStreamEncoder.hpp>
+#include <network/PhHttpClient.hpp>
 #include "PhWebRtcBroadcast.hpp"
 #include "PhWebRtcIngest.hpp"
 #include "PhWebRtcOpus.hpp"
 #include "PhWebRtcPeer.hpp"
 #include "PhWebRtcServer.hpp"
-
-#include <core/PhImage.hpp>
-#include <media/PhMediaStreamDecoder.hpp>
-#include <media/PhMediaStreamEncoder.hpp>
-#include <network/PhHttpClient.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -43,7 +42,8 @@ std::string gatheredOffer(rtc::PeerConnection &pc) {
   return std::string(*pc.localDescription());
 }
 
-bool waitFor(const std::function<bool()> &condition, std::chrono::milliseconds limit) {
+bool waitFor(const std::function<bool()> &condition,
+             std::chrono::milliseconds limit) {
   const auto deadline = std::chrono::steady_clock::now() + limit;
   while (std::chrono::steady_clock::now() < deadline) {
     if (condition())
@@ -115,9 +115,11 @@ TEST_F(PhantomWebRTCTest, ABrowserWatchesOverWhep) {
   ASSERT_EQ(reply.status, 201) << reply.body;
   const std::string session = reply.header("Location");
   EXPECT_EQ(session.rfind("/whep/show/", 0), 0u) << session;
-  pc->setRemoteDescription(rtc::Description(reply.body, rtc::Description::Type::Answer));
+  pc->setRemoteDescription(
+      rtc::Description(reply.body, rtc::Description::Type::Answer));
 
-  ASSERT_TRUE(waitFor([&] { return videoTrack->isOpen() && audioTrack->isOpen(); }, 10s))
+  ASSERT_TRUE(waitFor(
+      [&] { return videoTrack->isOpen() && audioTrack->isOpen(); }, 10s))
       << "the tracks never opened";
   EXPECT_EQ(broadcast->viewerCount(), 1);
 
@@ -129,15 +131,19 @@ TEST_F(PhantomWebRTCTest, ABrowserWatchesOverWhep) {
     for (int block = 0; block < 3; ++block) {
       for (int s = 0; s < 480; ++s)
         tone[s * 2] = tone[s * 2 + 1] =
-            0.3f * static_cast<float>(std::sin(2 * 3.14159265 * 440 * s / 44100.0));
+            0.3f *
+            static_cast<float>(std::sin(2 * 3.14159265 * 440 * s / 44100.0));
       broadcast->sendAudio(tone.data(), 480, 2, 44100);
     }
     std::this_thread::sleep_for(33ms);
   }
-  ASSERT_TRUE(waitFor([&] {
-    std::lock_guard lock(mutex);
-    return frames.size() >= 30;
-  }, 5s)) << "video frames received: " << frames.size();
+  ASSERT_TRUE(waitFor(
+      [&] {
+        std::lock_guard lock(mutex);
+        return frames.size() >= 30;
+      },
+      5s))
+      << "video frames received: " << frames.size();
   EXPECT_GT(audioPackets.load(), 20);
 
   // What arrived is H.264 a decoder takes, from the first frame on: the
@@ -150,7 +156,8 @@ TEST_F(PhantomWebRTCTest, ABrowserWatchesOverWhep) {
   {
     std::lock_guard lock(mutex);
     for (const auto &frame : frames) {
-      ASSERT_EQ(decoder.send(reinterpret_cast<const uint8_t *>(frame.data()), frame.size(), -1.0),
+      ASSERT_EQ(decoder.send(reinterpret_cast<const uint8_t *>(frame.data()),
+                             frame.size(), -1.0),
                 PhMediaStreamResult::Ok)
           << decoder.lastError();
       std::shared_ptr<PhImage> image;
@@ -171,7 +178,8 @@ TEST_F(PhantomWebRTCTest, ABrowserWatchesOverWhep) {
 }
 
 TEST_F(PhantomWebRTCTest, OBSPublishesOverWhip) {
-  auto ingest = std::make_shared<PhWebRtcIngest>("camera", 0, PhWebRtcIceSettings{});
+  auto ingest =
+      std::make_shared<PhWebRtcIngest>("camera", 0, PhWebRtcIceSettings{});
   ASSERT_TRUE(ingest->open());
 
   // The publisher: send-only H.264 and Opus, as OBS's WHIP output offers.
@@ -195,14 +203,17 @@ TEST_F(PhantomWebRTCTest, OBSPublishesOverWhip) {
   videoTrack->setMediaHandler(videoChain);
   auto audioConfig = std::make_shared<rtc::RtpPacketizationConfig>(
       audioSsrc, "obs", 111, rtc::OpusRtpPacketizer::DefaultClockRate);
-  audioTrack->setMediaHandler(std::make_shared<rtc::OpusRtpPacketizer>(audioConfig));
+  audioTrack->setMediaHandler(
+      std::make_shared<rtc::OpusRtpPacketizer>(audioConfig));
 
   const std::string offer = gatheredOffer(*pc);
   PhHttpClient http("http://127.0.0.1:" + std::to_string(ingest->port()));
   const auto reply = http.post("/whip/camera", offer, "application/sdp");
   ASSERT_EQ(reply.status, 201) << reply.body;
-  pc->setRemoteDescription(rtc::Description(reply.body, rtc::Description::Type::Answer));
-  ASSERT_TRUE(waitFor([&] { return videoTrack->isOpen() && audioTrack->isOpen(); }, 10s));
+  pc->setRemoteDescription(
+      rtc::Description(reply.body, rtc::Description::Type::Answer));
+  ASSERT_TRUE(waitFor(
+      [&] { return videoTrack->isOpen() && audioTrack->isOpen(); }, 10s));
   EXPECT_TRUE(waitFor([&] { return ingest->isReceiving(); }, 2s));
 
   PhMediaStreamEncoder encoder;
@@ -221,16 +232,21 @@ TEST_F(PhantomWebRTCTest, OBSPublishesOverWhip) {
     PhImage image(kWidth, kHeight, PhPixelFormat::RGBA8);
     const auto pixels = grey(60 + i * 2);
     std::copy(pixels.begin(), pixels.end(), image.data());
-    ASSERT_EQ(encoder.sendVideo(image, i / 30.0), PhMediaStreamResult::Ok) << encoder.lastError();
+    ASSERT_EQ(encoder.sendVideo(image, i / 30.0), PhMediaStreamResult::Ok)
+        << encoder.lastError();
     PhMediaPacket packet;
     while (encoder.receive(packet) == PhMediaStreamResult::Ok)
-      videoTrack->sendFrame(reinterpret_cast<const std::byte *>(packet.data.data()),
-                            packet.data.size(),
-                            rtc::FrameInfo{std::chrono::duration<double>(packet.ptsSec())});
-    opus.push(tone.data(), 960, [&](const uint8_t *data, size_t size, int64_t sample) {
-      audioTrack->sendFrame(reinterpret_cast<const std::byte *>(data), size,
-                            rtc::FrameInfo{std::chrono::duration<double>(sample / 48000.0)});
-    });
+      videoTrack->sendFrame(
+          reinterpret_cast<const std::byte *>(packet.data.data()),
+          packet.data.size(),
+          rtc::FrameInfo{std::chrono::duration<double>(packet.ptsSec())});
+    opus.push(
+        tone.data(), 960,
+        [&](const uint8_t *data, size_t size, int64_t sample) {
+          audioTrack->sendFrame(
+              reinterpret_cast<const std::byte *>(data), size,
+              rtc::FrameInfo{std::chrono::duration<double>(sample / 48000.0)});
+        });
     std::this_thread::sleep_for(33ms);
   }
   ASSERT_TRUE(waitFor([&] { return ingest->frameCount() >= 20; }, 5s))

@@ -3,17 +3,29 @@
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuTexture.hpp"
+#include "input/PhInputServer.hpp"
+#include "os/PhDisplay.hpp"
 #include "os/PhWindow.hpp"
 #include "output/PhDisplayClock.hpp"
 #include "output/PhDrmVBlank.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <iostream>
 #include <thread>
 
-#include <SDL3/SDL.h>
 #include <gtest/gtest.h>
+
+namespace {
+
+// The window system's events, through the engine (its input server reads them).
+void pumpEvents() {
+  if (auto *input = PhEngine::getInstance().findSubsystem<PhInputServer>())
+    input->update();
+}
+
+} // namespace
 
 // Manual smoke check for the GPU swapchain plumbing (P1): opens a real window,
 // claims it for the GPU device, and presents an animated clear color for a
@@ -33,7 +45,7 @@ TEST(PhWindowOutputTest, DISABLED_PresentsClearColor) {
   ASSERT_TRUE(device->claimWindow(window.nativeWindow()));
 
   for (int frame = 0; frame < 180; ++frame) {
-    SDL_PumpEvents();
+    pumpEvents();
 
     auto cb = device->acquireCommandBuffer();
     ASSERT_TRUE(cb && cb->isValid());
@@ -55,7 +67,7 @@ TEST(PhWindowOutputTest, DISABLED_PresentsClearColor) {
     cb->endRenderPass();
     ASSERT_TRUE(cb->submit());
 
-    SDL_Delay(16);
+    std::this_thread::sleep_for(std::chrono::milliseconds(16));
   }
 
   device->releaseWindow(window.nativeWindow());
@@ -75,14 +87,14 @@ TEST(PhWindowOutputTest, DISABLED_AWindowsClockIsItsDisplays) {
   {
     PhWindow window(640, 360, "Phantom Output (display clock)", false);
     ASSERT_TRUE(window.isValid());
-    auto *sdlWindow = static_cast<SDL_Window *>(window.nativeWindow());
-    SDL_SyncWindow(sdlWindow);
-    const SDL_DisplayID display = SDL_GetDisplayForWindow(sdlWindow);
-    const SDL_DisplayMode *mode = SDL_GetCurrentDisplayMode(display);
-    ASSERT_NE(mode, nullptr);
-    std::cout << "window system: " << SDL_GetCurrentVideoDriver()
-              << ", display: " << SDL_GetDisplayName(display) << " at "
-              << mode->refresh_rate << "Hz\n";
+    pumpEvents();
+    const auto displays = PhDisplay::list();
+    const auto display =
+        std::ranges::find(displays, window.displayId(), &PhDisplayInfo::id);
+    ASSERT_NE(display, displays.end());
+    std::cout << "display: " << display->name << " at " << display->refreshRate
+              << "Hz\n";
+    void *sdlWindow = window.nativeWindow();
     if (const auto output = PhDrmVBlank::outputForWindow(sdlWindow))
       std::cout << "kernel output: " << output->card << " " << output->connector
                 << "\n";
@@ -93,14 +105,14 @@ TEST(PhWindowOutputTest, DISABLED_AWindowsClockIsItsDisplays) {
     EXPECT_EQ(PhDisplayClock::forWindow(sdlWindow), clock)
         << "one clock per display";
     for (int i = 0; i < 300 && !clock->locked(); ++i) {
-      SDL_PumpEvents();
+      pumpEvents();
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     ASSERT_TRUE(clock->locked());
     std::cout << "display clock: " << clock->refreshHz() << "Hz\n";
     // The display's own rate: near what it is said to be, and not it.
-    EXPECT_LT(std::abs(clock->refreshHz() - mode->refresh_rate),
-              mode->refresh_rate * 0.01);
+    EXPECT_LT(std::abs(clock->refreshHz() - display->refreshRate),
+              display->refreshRate * 0.01);
     window.destroy();
   }
   PhEngine::getInstance().finalize();

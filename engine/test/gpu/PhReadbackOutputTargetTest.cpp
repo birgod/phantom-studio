@@ -60,7 +60,8 @@ private:
   }
   void sendAudio(const float *interleaved, int n, int channels, int) override {
     std::lock_guard lock(mutex);
-    lastAudio.assign(interleaved, interleaved + static_cast<size_t>(n) * channels);
+    lastAudio.assign(interleaved,
+                     interleaved + static_cast<size_t>(n) * channels);
     audioFrames += n;
   }
   bool wanted() const override { return wantPictures; }
@@ -71,7 +72,9 @@ protected:
   static bool _engineReady;
   PhGpuDevice *_device = nullptr;
 
-  static void SetUpTestSuite() { _engineReady = PhEngine::getInstance().initialize(); }
+  static void SetUpTestSuite() {
+    _engineReady = PhEngine::getInstance().initialize();
+  }
   static void TearDownTestSuite() {
     if (_engineReady)
       PhEngine::getInstance().finalize();
@@ -85,7 +88,8 @@ protected:
     ASSERT_NE(_device, nullptr);
   }
 
-  std::unique_ptr<PhGpuTexture> solid(int w, int h, uint8_t r, uint8_t g, uint8_t b) {
+  std::unique_ptr<PhGpuTexture> solid(int w, int h, uint8_t r, uint8_t g,
+                                      uint8_t b) {
     PhImage image;
     image.resize(w, h, PhImage::Format::RGBA8);
     for (int i = 0; i < w * h; ++i) {
@@ -110,8 +114,9 @@ protected:
   // Presents until `done` or the time runs out; the readback is pipelined, so
   // the first presents only prime it.
   template <typename Done>
-  bool presentUntil(Recorder &target, PhOutputCompositor &compositor, PhOutputFeed layer,
-                    Done done, std::chrono::milliseconds limit = 3000ms) {
+  bool presentUntil(Recorder &target, PhOutputCompositor &compositor,
+                    PhOutputFeed layer, Done done,
+                    std::chrono::milliseconds limit = 3000ms) {
     const auto deadline = std::chrono::steady_clock::now() + limit;
     while (std::chrono::steady_clock::now() < deadline) {
       target.present(compositor, {layer});
@@ -138,8 +143,10 @@ TEST_F(PhReadbackOutputTargetTest, CompositedPicturesReachTheSenderThread) {
   PhOutputCompositor compositor;
   PhOutputFeed layer;
   layer.texture = source.get();
-  EXPECT_TRUE(presentUntil(target, compositor, layer, [&] { return target.frames >= 5; }));
-  EXPECT_TRUE(target.onSenderThread) << "sendVideo ran on the presenting thread";
+  EXPECT_TRUE(presentUntil(target, compositor, layer,
+                           [&] { return target.frames >= 5; }));
+  EXPECT_TRUE(target.onSenderThread)
+      << "sendVideo ran on the presenting thread";
   {
     std::lock_guard lock(target.mutex);
     ASSERT_EQ(target.lastPixel.size(), 4u);
@@ -171,7 +178,8 @@ TEST_F(PhReadbackOutputTargetTest, NothingIsCompositedWhileUnwanted) {
   }
   EXPECT_EQ(target.frames, 0);
   target.wantPictures = true;
-  EXPECT_TRUE(presentUntil(target, compositor, layer, [&] { return target.frames > 0; }));
+  EXPECT_TRUE(presentUntil(target, compositor, layer,
+                           [&] { return target.frames > 0; }));
   target.close();
   compositor.invalidate();
 }
@@ -187,7 +195,8 @@ TEST_F(PhReadbackOutputTargetTest, TheBusSoundIsDrainedOnTheSenderThread) {
   for (int i = 0; i < 10; ++i)
     tap.write(block.data(), 480, 2);
   const auto deadline = std::chrono::steady_clock::now() + 2s;
-  while (target.audioFrames < 4800 && std::chrono::steady_clock::now() < deadline)
+  while (target.audioFrames < 4800 &&
+         std::chrono::steady_clock::now() < deadline)
     std::this_thread::sleep_for(10ms);
   EXPECT_EQ(target.audioFrames, 4800);
   {

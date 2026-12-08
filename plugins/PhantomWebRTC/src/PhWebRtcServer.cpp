@@ -30,7 +30,8 @@ std::string urlDecode(const std::string &text) {
   std::string out;
   for (size_t i = 0; i < text.size(); ++i) {
     if (text[i] == '%' && i + 2 < text.size()) {
-      out.push_back(static_cast<char>(std::stoi(text.substr(i + 1, 2), nullptr, 16)));
+      out.push_back(
+          static_cast<char>(std::stoi(text.substr(i + 1, 2), nullptr, 16)));
       i += 2;
     } else if (text[i] == '+') {
       out.push_back(' ');
@@ -45,11 +46,20 @@ std::string htmlEscape(const std::string &text) {
   std::string out;
   for (char c : text) {
     switch (c) {
-    case '<': out += "&lt;"; break;
-    case '>': out += "&gt;"; break;
-    case '&': out += "&amp;"; break;
-    case '"': out += "&quot;"; break;
-    default: out.push_back(c);
+    case '<':
+      out += "&lt;";
+      break;
+    case '>':
+      out += "&gt;";
+      break;
+    case '&':
+      out += "&amp;";
+      break;
+    case '"':
+      out += "&quot;";
+      break;
+    default:
+      out.push_back(c);
     }
   }
   return out;
@@ -106,13 +116,18 @@ function preferH264(transceiver) {
 std::string page(const std::string &title, const std::string &body,
                  const std::string &script) {
   return "<!doctype html><html><head><meta charset=\"utf-8\">"
-         "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-         "<title>" + htmlEscape(title) + "</title><style>"
-         "body{margin:0;background:#111;color:#ddd;font:14px system-ui,sans-serif}"
-         "video{display:block;width:100vw;height:calc(100vh - 28px);background:#000;object-fit:contain}"
+         "<meta name=\"viewport\" "
+         "content=\"width=device-width,initial-scale=1\">"
+         "<title>" +
+         htmlEscape(title) +
+         "</title><style>"
+         "body{margin:0;background:#111;color:#ddd;font:14px "
+         "system-ui,sans-serif}"
+         "video{display:block;width:100vw;height:calc(100vh - "
+         "28px);background:#000;object-fit:contain}"
          "#status{height:28px;line-height:28px;padding:0 12px}a{color:#4fc1ff}"
-         "</style></head><body>" + body + "<script>" + kPageScript + script +
-         "</script></body></html>";
+         "</style></head><body>" +
+         body + "<script>" + kPageScript + script + "</script></body></html>";
 }
 
 std::string playerPage(const std::string &name) {
@@ -174,18 +189,20 @@ PhWebRtcServer::~PhWebRtcServer() {
 }
 
 std::string PhWebRtcServer::path(Kind kind, const std::string &name) {
-  return std::string(kind == Kind::Whep ? "/whep/" : "/whip/") + urlEncode(name);
+  return std::string(kind == Kind::Whep ? "/whep/" : "/whip/") +
+         urlEncode(name);
 }
 
-std::shared_ptr<PhWebRtcEndpoint> PhWebRtcServer::find(Kind kind,
-                                                       const std::string &name) {
+std::shared_ptr<PhWebRtcEndpoint>
+PhWebRtcServer::find(Kind kind, const std::string &name) {
   std::lock_guard lock(_mutex);
   auto it = _endpoints.find({kind, name});
   return it == _endpoints.end() ? nullptr : it->second.lock();
 }
 
-void PhWebRtcServer::publish(Kind kind, const std::string &name,
-                             const std::shared_ptr<PhWebRtcEndpoint> &endpoint) {
+void PhWebRtcServer::publish(
+    Kind kind, const std::string &name,
+    const std::shared_ptr<PhWebRtcEndpoint> &endpoint) {
   std::lock_guard lock(_mutex);
   _endpoints[{kind, name}] = endpoint;
 }
@@ -208,7 +225,8 @@ bool PhWebRtcServer::start(std::string *error) {
   PhWebRtcServer *self = this;
 
   auto offer = [self](Kind kind, const char *prefix,
-                      const PhHttpServer::Request &req, PhHttpServer::Reply &reply) {
+                      const PhHttpServer::Request &req,
+                      PhHttpServer::Reply &reply) {
     std::string name, id;
     if (!splitPath(req.path, prefix, name, id) || !id.empty()) {
       reply.set(404, "not found");
@@ -231,10 +249,12 @@ bool PhWebRtcServer::start(std::string *error) {
       return;
     }
     reply.set(201, answer, "application/sdp");
-    reply.headers.emplace_back("Location", path(kind, name) + "/" + urlEncode(session));
+    reply.headers.emplace_back("Location",
+                               path(kind, name) + "/" + urlEncode(session));
   };
   auto hangUp = [self](Kind kind, const char *prefix,
-                       const PhHttpServer::Request &req, PhHttpServer::Reply &reply) {
+                       const PhHttpServer::Request &req,
+                       PhHttpServer::Reply &reply) {
     std::string name, id;
     if (!splitPath(req.path, prefix, name, id) || id.empty()) {
       reply.set(404, "not found");
@@ -245,7 +265,8 @@ bool PhWebRtcServer::start(std::string *error) {
     reply.set(200, "");
   };
 
-  _http->get("/", [self](const PhHttpServer::Request &, PhHttpServer::Reply &reply) {
+  _http->get("/", [self](const PhHttpServer::Request &,
+                         PhHttpServer::Reply &reply) {
     std::string list;
     {
       std::lock_guard lock(self->_mutex);
@@ -253,38 +274,47 @@ bool PhWebRtcServer::start(std::string *error) {
         if (endpoint.expired())
           continue;
         const std::string href = path(key.first, key.second);
-        list += "<li><a href=\"" + href + "\">" + htmlEscape(key.second) + "</a> (" +
-                (key.first == Kind::Whep ? "watch" : "publish") + ")</li>";
+        list += "<li><a href=\"" + href + "\">" + htmlEscape(key.second) +
+                "</a> (" + (key.first == Kind::Whep ? "watch" : "publish") +
+                ")</li>";
       }
     }
-    reply.set(200,
-              page("Phantom Studio WebRTC",
-                   "<div style=\"padding:12px\"><h3>Phantom Studio WebRTC</h3><ul>" +
-                       (list.empty() ? std::string("<li>nothing published</li>") : list) +
-                       "</ul></div>",
-                   ""),
-              "text/html; charset=utf-8");
+    reply.set(
+        200,
+        page("Phantom Studio WebRTC",
+             "<div style=\"padding:12px\"><h3>Phantom Studio WebRTC</h3><ul>" +
+                 (list.empty() ? std::string("<li>nothing published</li>")
+                               : list) +
+                 "</ul></div>",
+             ""),
+        "text/html; charset=utf-8");
   });
-  _http->get(R"(/whep/[^/]+)", [](const PhHttpServer::Request &req, PhHttpServer::Reply &reply) {
-    std::string name, id;
-    splitPath(req.path, "whep", name, id);
-    reply.set(200, playerPage(name), "text/html; charset=utf-8");
-  });
-  _http->get(R"(/whip/[^/]+)", [](const PhHttpServer::Request &req, PhHttpServer::Reply &reply) {
-    std::string name, id;
-    splitPath(req.path, "whip", name, id);
-    reply.set(200, publisherPage(name), "text/html; charset=utf-8");
-  });
-  _http->post(R"(/whep/[^/]+)", [offer](const PhHttpServer::Request &req, PhHttpServer::Reply &reply) {
+  _http->get(R"(/whep/[^/]+)",
+             [](const PhHttpServer::Request &req, PhHttpServer::Reply &reply) {
+               std::string name, id;
+               splitPath(req.path, "whep", name, id);
+               reply.set(200, playerPage(name), "text/html; charset=utf-8");
+             });
+  _http->get(R"(/whip/[^/]+)",
+             [](const PhHttpServer::Request &req, PhHttpServer::Reply &reply) {
+               std::string name, id;
+               splitPath(req.path, "whip", name, id);
+               reply.set(200, publisherPage(name), "text/html; charset=utf-8");
+             });
+  _http->post(R"(/whep/[^/]+)", [offer](const PhHttpServer::Request &req,
+                                        PhHttpServer::Reply &reply) {
     offer(Kind::Whep, "whep", req, reply);
   });
-  _http->post(R"(/whip/[^/]+)", [offer](const PhHttpServer::Request &req, PhHttpServer::Reply &reply) {
+  _http->post(R"(/whip/[^/]+)", [offer](const PhHttpServer::Request &req,
+                                        PhHttpServer::Reply &reply) {
     offer(Kind::Whip, "whip", req, reply);
   });
-  _http->del(R"(/whep/[^/]+/[^/]+)", [hangUp](const PhHttpServer::Request &req, PhHttpServer::Reply &reply) {
+  _http->del(R"(/whep/[^/]+/[^/]+)", [hangUp](const PhHttpServer::Request &req,
+                                              PhHttpServer::Reply &reply) {
     hangUp(Kind::Whep, "whep", req, reply);
   });
-  _http->del(R"(/whip/[^/]+/[^/]+)", [hangUp](const PhHttpServer::Request &req, PhHttpServer::Reply &reply) {
+  _http->del(R"(/whip/[^/]+/[^/]+)", [hangUp](const PhHttpServer::Request &req,
+                                              PhHttpServer::Reply &reply) {
     hangUp(Kind::Whip, "whip", req, reply);
   });
 
@@ -296,7 +326,8 @@ bool PhWebRtcServer::start(std::string *error) {
       *error = message;
     return false;
   }
-  PH_LOG_INFO("PhantomWebRTC: WHIP/WHEP on http://localhost:{}/", _http->port());
+  PH_LOG_INFO("PhantomWebRTC: WHIP/WHEP on http://localhost:{}/",
+              _http->port());
   _port = _http->port();
   return true;
 }

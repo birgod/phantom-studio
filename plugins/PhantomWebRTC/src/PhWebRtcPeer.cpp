@@ -86,10 +86,11 @@ phWebRtcAnswer(const std::string &offerSdp, const PhWebRtcIceSettings &ice,
     auto gathered = std::make_shared<std::promise<void>>();
     auto done = gathered->get_future();
     auto once = std::make_shared<std::once_flag>();
-    pc->onGatheringStateChange([gathered, once](rtc::PeerConnection::GatheringState state) {
-      if (state == rtc::PeerConnection::GatheringState::Complete)
-        std::call_once(*once, [&] { gathered->set_value(); });
-    });
+    pc->onGatheringStateChange(
+        [gathered, once](rtc::PeerConnection::GatheringState state) {
+          if (state == rtc::PeerConnection::GatheringState::Complete)
+            std::call_once(*once, [&] { gathered->set_value(); });
+        });
 
     if (!addTracks(*pc, offer, error)) {
       pc->close();
@@ -128,11 +129,12 @@ std::string phWebRtcSessionId() {
 void phWebRtcInitLogging() {
   static std::once_flag once;
   std::call_once(once, [] {
-    rtc::InitLogger(rtc::LogLevel::Warning, [](rtc::LogLevel level, std::string message) {
-      if (level <= rtc::LogLevel::Error)
-        PH_LOG_ERROR("libdatachannel: {}", message);
-      else
-        PH_LOG_WARN("libdatachannel: {}", message);
-    });
+    rtc::InitLogger(rtc::LogLevel::Warning,
+                    [](rtc::LogLevel level, std::string message) {
+                      if (level <= rtc::LogLevel::Error)
+                        PH_LOG_ERROR("libdatachannel: {}", message);
+                      else
+                        PH_LOG_WARN("libdatachannel: {}", message);
+                    });
   });
 }

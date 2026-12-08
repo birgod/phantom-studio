@@ -340,8 +340,8 @@ TEST_F(PhYuvConversionOnEachSet, BgraToV210FollowsTheDefinition) {
             ASSERT_LE(std::abs(pair[3] - second[0]), 1) << where("Y1");
           }
           for (int pad = groups * 16; pad < stride; ++pad)
-            ASSERT_EQ(line[pad], 7) << target << ", width " << width
-                                    << ", padding byte " << pad;
+            ASSERT_EQ(line[pad], 7)
+                << target << ", width " << width << ", padding byte " << pad;
         }
       }
   }
@@ -352,9 +352,8 @@ TEST_F(PhYuvConversionOnEachSet, BgraToV210FollowsTheDefinition) {
 // next 71, not 72.
 TEST(PhYuvConversionTest, V210KeepsTenBitsOfPrecision) {
   constexpr int kWidth = 6;
-  for (const auto &[level, luma] :
-       {std::pair{0, 64}, std::pair{1, 67}, std::pair{2, 71},
-        std::pair{255, 940}}) {
+  for (const auto &[level, luma] : {std::pair{0, 64}, std::pair{1, 67},
+                                    std::pair{2, 71}, std::pair{255, 940}}) {
     std::vector<uint8_t> bgra(kWidth * 4, static_cast<uint8_t>(level));
     std::vector<uint8_t> v210(16);
     ASSERT_TRUE(phConvertBgraToV210(bgra.data(), kWidth * 4, v210.data(), 16,

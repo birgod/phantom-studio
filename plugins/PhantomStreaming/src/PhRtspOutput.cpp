@@ -1,16 +1,16 @@
 #include "PhRtspOutput.hpp"
 
-#include "PhRtspServer.hpp"
-
 #include <core/PhLog.hpp>
 #include <reflection/PhReflection.hpp>
+#include "PhRtspServer.hpp"
 
 #include <algorithm>
 
 PhRtspOutputTarget::PhRtspOutputTarget(std::string streamName, uint16_t port,
                                        PhCanvasEncoder::Settings settings)
     : PhEncodedOutputTarget(settings),
-      _streamName(streamName.empty() ? "phantom" : std::move(streamName)), _port(port) {}
+      _streamName(streamName.empty() ? "phantom" : std::move(streamName)),
+      _port(port) {}
 
 PhRtspOutputTarget::~PhRtspOutputTarget() { close(); }
 
@@ -37,9 +37,11 @@ void PhRtspOutputTarget::closeSink() {
 std::string PhRtspOutputTarget::describe() const {
   std::string desc = "RTSP \"" + _streamName + "\"";
   if (_server && _stream) {
-    desc += " — rtsp://localhost:" + std::to_string(_server->port()) + "/" + _streamName;
+    desc += " — rtsp://localhost:" + std::to_string(_server->port()) + "/" +
+            _streamName;
     const int playing = _stream->playing();
-    desc += playing > 0 ? " — " + std::to_string(playing) + " playing" : " — nobody playing";
+    desc += playing > 0 ? " — " + std::to_string(playing) + " playing"
+                        : " — nobody playing";
   }
   return desc;
 }
@@ -60,8 +62,8 @@ PhRtspOutputResource::createTarget(const PhOutputBinding &binding) {
   settings.profile = PhMediaVideoProfile::H264Main;
   settings.bitstream = PhMediaBitstream::LengthPrefixed;
   settings.repeatParameterSets = false; // the stream adds them to each IDR
-  return std::make_unique<PhRtspOutputTarget>(getStreamName(), static_cast<uint16_t>(_port),
-                                              settings);
+  return std::make_unique<PhRtspOutputTarget>(
+      getStreamName(), static_cast<uint16_t>(_port), settings);
 }
 
 void PhRtspOutputResource::setStreamName(const std::string &name) {
@@ -113,7 +115,9 @@ PH_REGISTRATION {
                 &PhRtspOutputResource::setStreamName)
       .property("resolution", &PhRtspOutputResource::getResolution,
                 &PhRtspOutputResource::setResolution)
-      .property("bitrate", &PhRtspOutputResource::getBitrate, &PhRtspOutputResource::setBitrate)
-      .property("port", &PhRtspOutputResource::getPort, &PhRtspOutputResource::setPort)
+      .property("bitrate", &PhRtspOutputResource::getBitrate,
+                &PhRtspOutputResource::setBitrate)
+      .property("port", &PhRtspOutputResource::getPort,
+                &PhRtspOutputResource::setPort)
       .readonly_property("url", &PhRtspOutputResource::getUrl);
 }

@@ -82,9 +82,8 @@ int PhWebRtcOpusDecoder::decode(const uint8_t *data, size_t size,
   // 120 ms is the longest packet Opus allows.
   constexpr int kMaxFrames = kSampleRate * 120 / 1000;
   out.resize(static_cast<size_t>(kMaxFrames) * _channels);
-  const int frames =
-      opus_decode_float(_decoder, data, static_cast<opus_int32>(size),
-                        out.data(), kMaxFrames, 0);
+  const int frames = opus_decode_float(
+      _decoder, data, static_cast<opus_int32>(size), out.data(), kMaxFrames, 0);
   if (frames <= 0) {
     out.clear();
     return 0;

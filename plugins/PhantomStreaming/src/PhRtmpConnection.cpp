@@ -16,7 +16,9 @@ void put32(std::vector<uint8_t> &out, uint32_t v) {
     out.push_back(static_cast<uint8_t>(v >> (i * 8)));
 }
 
-uint32_t get24(const uint8_t *p) { return (uint32_t(p[0]) << 16) | (uint32_t(p[1]) << 8) | p[2]; }
+uint32_t get24(const uint8_t *p) {
+  return (uint32_t(p[0]) << 16) | (uint32_t(p[1]) << 8) | p[2];
+}
 uint32_t get32(const uint8_t *p) { return (get24(p) << 8) | p[3]; }
 
 } // namespace
@@ -80,15 +82,17 @@ bool PhRtmpConnection::serverHandshake() {
   for (size_t i = 9; i < 1 + kHandshakeSize; ++i)
     reply[i] = static_cast<uint8_t>(random());
   // S2 echoes C1.
-  std::memcpy(reply.data() + 1 + kHandshakeSize, c0c1.data() + 1, kHandshakeSize);
+  std::memcpy(reply.data() + 1 + kHandshakeSize, c0c1.data() + 1,
+              kHandshakeSize);
   if (!_socket->sendAll(reply.data(), reply.size()))
     return false;
   std::vector<uint8_t> c2(kHandshakeSize);
   return readExact(c2.data(), c2.size());
 }
 
-bool PhRtmpConnection::send(uint32_t chunkStream, uint8_t type, uint32_t streamId,
-                            uint32_t timestamp, const uint8_t *data, size_t size) {
+bool PhRtmpConnection::send(uint32_t chunkStream, uint8_t type,
+                            uint32_t streamId, uint32_t timestamp,
+                            const uint8_t *data, size_t size) {
   std::lock_guard lock(_writeMutex);
   const bool extended = timestamp >= 0xffffff;
   std::vector<uint8_t> out;
@@ -129,7 +133,8 @@ bool PhRtmpConnection::send(uint32_t chunkStream, uint8_t type, uint32_t streamI
   return _socket->sendAll(out.data(), out.size());
 }
 
-bool PhRtmpConnection::sendCommand(uint32_t streamId, const std::vector<PhAmf0> &values,
+bool PhRtmpConnection::sendCommand(uint32_t streamId,
+                                   const std::vector<PhAmf0> &values,
                                    uint8_t type) {
   std::vector<uint8_t> body;
   for (const auto &v : values)
@@ -137,7 +142,8 @@ bool PhRtmpConnection::sendCommand(uint32_t streamId, const std::vector<PhAmf0> 
   return send(kCommandChunk, type, streamId, 0, body.data(), body.size());
 }
 
-bool PhRtmpConnection::sendControl(uint8_t type, const std::vector<uint8_t> &payload) {
+bool PhRtmpConnection::sendControl(uint8_t type,
+                                   const std::vector<uint8_t> &payload) {
   return send(kControlChunk, type, 0, 0, payload.data(), payload.size());
 }
 
@@ -199,11 +205,13 @@ bool PhRtmpConnection::readChunk(Message &out, bool &complete) {
     s.delta = field;
     s.timestamp += field;
   } else if (starting) {
-    s.timestamp += s.delta; // a type 3 chunk starting a message repeats the delta
+    s.timestamp +=
+        s.delta; // a type 3 chunk starting a message repeats the delta
   }
   if (s.length > kMaxMessage)
     return false;
-  const size_t want = std::min<size_t>(_inChunkSize, s.length - s.payload.size());
+  const size_t want =
+      std::min<size_t>(_inChunkSize, s.length - s.payload.size());
   const size_t at = s.payload.size();
   s.payload.resize(at + want);
   if (want && !readExact(s.payload.data() + at, want))

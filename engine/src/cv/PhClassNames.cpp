@@ -4,8 +4,6 @@
 #include "cv/PhObjectDetection.hpp"
 #include "os/PhFilePath.hpp"
 
-#include <nlohmann/json.hpp>
-
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -14,6 +12,8 @@
 #include <optional>
 #include <regex>
 #include <sstream>
+
+#include <nlohmann/json.hpp>
 
 namespace {
 
@@ -38,7 +38,8 @@ std::optional<int> indexOf(std::string_view text) {
   return value;
 }
 
-std::vector<std::string> fromIndexed(const std::map<int, std::string> &byIndex) {
+std::vector<std::string>
+fromIndexed(const std::map<int, std::string> &byIndex) {
   std::vector<std::string> names;
   if (byIndex.empty())
     return names;
@@ -219,7 +220,8 @@ std::vector<std::string> phClassNamesBeside(const std::string &modelPath) {
       PhFilePath::fromUtf8(PhFilePath::resolveString(modelPath));
   const fs::path folder = model.parent_path();
   std::vector<fs::path> candidates;
-  for (const char *extension : {".names", ".labels", ".classes", ".txt", ".json"})
+  for (const char *extension :
+       {".names", ".labels", ".classes", ".txt", ".json"})
     candidates.push_back(fs::path(model).replace_extension(extension));
   for (const char *name :
        {"classes.txt", "labels.txt", "names.txt", "data.yaml"})

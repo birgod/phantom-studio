@@ -1,17 +1,18 @@
 #include <PhEngine.hpp>
 #include <core/PhProvided.hpp>
 #include <core/PhSubsystem.hpp>
+#include <os/PhWindow.hpp>
 #include <scene/PhSceneServer.hpp>
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
 
-#include <SDL3/SDL.h>
 #include <gtest/gtest.h>
 
 class PhEngineTest : public ::testing::Test {
@@ -79,7 +80,7 @@ TEST_F(PhEngineTest, TaskPostedDuringUpdateWaitsForTheNext) {
 TEST_F(PhEngineTest, RunWakesForWhatIsPosted) {
   auto &engine = PhEngine::getInstance();
   using Clock = std::chrono::steady_clock;
-  SDL_Window *window = nullptr;
+  std::unique_ptr<PhWindow> window;
   std::vector<double> plain, windowed;
 
   std::thread worker([&] {
@@ -101,9 +102,11 @@ TEST_F(PhEngineTest, RunWakesForWhatIsPosted) {
       round(plain);
     std::atomic<bool> opened{false};
     engine.post([&] {
-      if (SDL_WasInit(SDL_INIT_VIDEO))
-        window = SDL_CreateWindow("RunWakesForWhatIsPosted", 64, 64,
-                                  SDL_WINDOW_HIDDEN);
+      // Invalid with no video.
+      window =
+          std::make_unique<PhWindow>(64, 64, "RunWakesForWhatIsPosted", true);
+      if (!window->isValid())
+        window.reset();
       opened = true;
     });
     while (!opened)
@@ -112,8 +115,7 @@ TEST_F(PhEngineTest, RunWakesForWhatIsPosted) {
       for (int i = 0; i < 5; ++i)
         round(windowed);
     engine.post([&] {
-      if (window)
-        SDL_DestroyWindow(window);
+      window.reset();
       engine.quit();
     });
   });

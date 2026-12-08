@@ -16,14 +16,34 @@ struct PhAmf0 {
   double number = 0.0;
   bool boolean = false;
   std::string string;
-  std::vector<std::pair<std::string, PhAmf0>> members; // Object / ECMA array (ordered)
-  std::vector<PhAmf0> elements;                        // strict array
+  std::vector<std::pair<std::string, PhAmf0>>
+      members;                  // Object / ECMA array (ordered)
+  std::vector<PhAmf0> elements; // strict array
 
-  static PhAmf0 num(double v) { PhAmf0 a; a.type = Type::Number; a.number = v; return a; }
-  static PhAmf0 boolean_(bool v) { PhAmf0 a; a.type = Type::Boolean; a.boolean = v; return a; }
-  static PhAmf0 str(std::string v) { PhAmf0 a; a.type = Type::String; a.string = std::move(v); return a; }
+  static PhAmf0 num(double v) {
+    PhAmf0 a;
+    a.type = Type::Number;
+    a.number = v;
+    return a;
+  }
+  static PhAmf0 boolean_(bool v) {
+    PhAmf0 a;
+    a.type = Type::Boolean;
+    a.boolean = v;
+    return a;
+  }
+  static PhAmf0 str(std::string v) {
+    PhAmf0 a;
+    a.type = Type::String;
+    a.string = std::move(v);
+    return a;
+  }
   static PhAmf0 null() { return PhAmf0{}; }
-  static PhAmf0 undefined() { PhAmf0 a; a.type = Type::Undefined; return a; }
+  static PhAmf0 undefined() {
+    PhAmf0 a;
+    a.type = Type::Undefined;
+    return a;
+  }
   static PhAmf0 object(std::vector<std::pair<std::string, PhAmf0>> m) {
     PhAmf0 a;
     a.type = Type::Object;
@@ -36,7 +56,8 @@ struct PhAmf0 {
 
   void encode(std::vector<uint8_t> &out) const;
   // Decodes one value at `pos`, advancing it. False on malformed data.
-  static bool decode(const uint8_t *data, size_t size, size_t &pos, PhAmf0 &out);
+  static bool decode(const uint8_t *data, size_t size, size_t &pos,
+                     PhAmf0 &out);
   // Every value in a message body (a command: name, transaction, args...).
   static std::vector<PhAmf0> decodeAll(const uint8_t *data, size_t size);
 };

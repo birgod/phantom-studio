@@ -49,7 +49,8 @@ struct PhReadbackOutputTarget::Impl {
     auto texture = device.newTexture();
     texture->setFormat(PhGpuTextureFormat::RGBA8);
     texture->setSize(static_cast<uint32_t>(w), static_cast<uint32_t>(h));
-    texture->setUsage(PhGpuTextureUsage::ColorTarget | PhGpuTextureUsage::Sampler);
+    texture->setUsage(PhGpuTextureUsage::ColorTarget |
+                      PhGpuTextureUsage::Sampler);
     if (!texture->create())
       return false;
     surface = std::move(texture);
@@ -59,8 +60,9 @@ struct PhReadbackOutputTarget::Impl {
   }
 };
 
-PhReadbackOutputTarget::PhReadbackOutputTarget(std::string threadName, int width,
-                                               int height, PhFrameRatio frameRate)
+PhReadbackOutputTarget::PhReadbackOutputTarget(std::string threadName,
+                                               int width, int height,
+                                               PhFrameRatio frameRate)
     : _impl(std::make_unique<Impl>()), _width(std::max(1, width)),
       _height(std::max(1, height)) {
   _impl->threadName = std::move(threadName);
@@ -136,11 +138,13 @@ void PhReadbackOutputTarget::setFrameRate(PhFrameRatio ratio) {
 
 PhFrameRatio PhReadbackOutputTarget::frameRate() const {
   const uint64_t packed = _impl->frameRate.load(std::memory_order_relaxed);
-  return {static_cast<int>(packed >> 32), static_cast<int>(packed & 0xffffffffu)};
+  return {static_cast<int>(packed >> 32),
+          static_cast<int>(packed & 0xffffffffu)};
 }
 
 double PhReadbackOutputTarget::secondsSinceOpen() const {
-  return std::chrono::duration<double>(std::chrono::steady_clock::now() - _impl->start)
+  return std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                       _impl->start)
       .count();
 }
 

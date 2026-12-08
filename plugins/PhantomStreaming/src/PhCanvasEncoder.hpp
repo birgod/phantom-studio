@@ -58,7 +58,8 @@ public:
   // Packed RGBA8 of the configured size; ptsSec increasing.
   bool sendVideo(const uint8_t *rgba, int stride, double ptsSec);
   // Interleaved float at any rate and channel count.
-  void sendAudio(const float *interleaved, int frames, int channels, int sampleRate);
+  void sendAudio(const float *interleaved, int frames, int channels,
+                 int sampleRate);
   void requestKeyframe();
   void finish();
 

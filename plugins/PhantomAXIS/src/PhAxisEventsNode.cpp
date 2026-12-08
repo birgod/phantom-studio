@@ -55,9 +55,7 @@ void PhAxisEventsNode::setCamera(PhRef<PhAxisCameraResource> camera) {
   notifyPropertyChanged("camera");
 }
 
-const std::string &PhAxisEventsNode::getTopics() const {
-  return _impl->topics;
-}
+const std::string &PhAxisEventsNode::getTopics() const { return _impl->topics; }
 void PhAxisEventsNode::setTopics(const std::string &topics) {
   if (_impl->topics == topics)
     return;

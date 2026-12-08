@@ -14,7 +14,8 @@ PhCanvasEncoder::Settings even(PhCanvasEncoder::Settings s) {
 } // namespace
 
 PhEncodedOutputTarget::PhEncodedOutputTarget(PhCanvasEncoder::Settings settings)
-    : PhReadbackOutputTarget("PhStreamingSend", even(settings).width, even(settings).height),
+    : PhReadbackOutputTarget("PhStreamingSend", even(settings).width,
+                             even(settings).height),
       _settings(even(settings)) {}
 
 PhEncodedOutputTarget::~PhEncodedOutputTarget() = default;
@@ -47,8 +48,8 @@ void PhEncodedOutputTarget::sendVideo(const uint8_t *rgba, int width, int) {
   _encoder->sendVideo(rgba, width * 4, secondsSinceOpen());
 }
 
-void PhEncodedOutputTarget::sendAudio(const float *interleaved, int frames, int channels,
-                                      int sampleRate) {
+void PhEncodedOutputTarget::sendAudio(const float *interleaved, int frames,
+                                      int channels, int sampleRate) {
   // Sound before the first picture has no timeline to go on yet.
   if (_encoder)
     _encoder->sendAudio(interleaved, frames, channels, sampleRate);

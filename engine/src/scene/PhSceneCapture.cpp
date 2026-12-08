@@ -346,8 +346,9 @@ PhSceneCaptureResult captureScene2d(PhScene2d &scene,
     // for a camera turned on its node).
     const PhVector2i resolution = camera->getResolution();
     const PhVector2f a = camera->pixelToWorld({0.0f, 0.0f});
-    const PhVector2f b = camera->pixelToWorld(
-        {static_cast<float>(resolution.x()), static_cast<float>(resolution.y())});
+    const PhVector2f b =
+        camera->pixelToWorld({static_cast<float>(resolution.x()),
+                              static_cast<float>(resolution.y())});
     const PhVector2f c =
         camera->pixelToWorld({static_cast<float>(resolution.x()), 0.0f});
     const PhVector2f d =

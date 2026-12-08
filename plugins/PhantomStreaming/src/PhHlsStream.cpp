@@ -26,7 +26,8 @@ PhHlsStream::PhHlsStream(Settings settings) : _settings(settings) {}
 
 PhHlsStream::~PhHlsStream() { abort(); }
 
-void PhHlsStream::configure(const Video &video, const std::optional<Audio> &audio) {
+void PhHlsStream::configure(const Video &video,
+                            const std::optional<Audio> &audio) {
   std::lock_guard lock(_mutex);
   if (_muxer && _video == video && _audio == audio)
     return;
@@ -34,7 +35,8 @@ void PhHlsStream::configure(const Video &video, const std::optional<Audio> &audi
     // The open segment ends with the old tracks; what follows is a new
     // stream as far as a decoder is concerned.
     if (_pendingVideo) {
-      _pendingVideo->duration = _partVideo.empty() ? 3000 : _partVideo.back().duration;
+      _pendingVideo->duration =
+          _partVideo.empty() ? 3000 : _partVideo.back().duration;
       _partVideoDuration += _pendingVideo->duration / kVideoTimescale;
       _partVideo.push_back(std::move(*_pendingVideo));
       _pendingVideo.reset();
@@ -117,7 +119,8 @@ void PhHlsStream::addVideo(const uint8_t *data, size_t size, int64_t pts,
   // Cut before the new sample: a keyframe near the target ends the segment,
   // otherwise a part long enough ends the part.
   const double segmentSoFar = _segments.back().duration + _partVideoDuration;
-  if (keyframe && segmentSoFar >= _settings.segmentDuration - _settings.partDuration / 2)
+  if (keyframe &&
+      segmentSoFar >= _settings.segmentDuration - _settings.partDuration / 2)
     closePart(true);
   else if (_partVideoDuration >= _settings.partDuration - 1e-3)
     closePart(false);
@@ -132,7 +135,8 @@ void PhHlsStream::addAudio(const uint8_t *data, size_t size, int64_t pts,
   if (!_muxer || !_audio || !_started || _ended || !data || size == 0)
     return;
   // Sound from before the first picture has no segment to go in.
-  if (pts * kVideoTimescale < static_cast<double>(_firstVideoDts) * _audio->sampleRate)
+  if (pts * kVideoTimescale <
+      static_cast<double>(_firstVideoDts) * _audio->sampleRate)
     return;
   PhCmafSample sample;
   sample.data.assign(data, data + size);
@@ -148,7 +152,8 @@ void PhHlsStream::closePart(bool closeSegment) {
   Segment &current = _segments.back();
   if (!_partVideo.empty() || !_partAudio.empty()) {
     Part part;
-    part.bytes = _muxer->fragment({_partVideo, _partAudio}, current.parts.empty());
+    part.bytes =
+        _muxer->fragment({_partVideo, _partAudio}, current.parts.empty());
     part.duration = _partVideoDuration;
     part.independent = _partIndependent;
     current.parts.push_back(std::move(part));
@@ -178,9 +183,10 @@ void PhHlsStream::trim() {
   }
   // Init segments nothing refers to any more.
   for (auto it = _inits.begin(); it != _inits.end();) {
-    const bool used = it->first == _initId ||
-                      std::any_of(_segments.begin(), _segments.end(),
-                                  [&](const Segment &s) { return s.initId == it->first; });
+    const bool used =
+        it->first == _initId ||
+        std::any_of(_segments.begin(), _segments.end(),
+                    [&](const Segment &s) { return s.initId == it->first; });
     it = used ? std::next(it) : _inits.erase(it);
   }
 }
@@ -190,7 +196,8 @@ void PhHlsStream::finish() {
   if (!_started || _ended)
     return;
   if (_pendingVideo) {
-    _pendingVideo->duration = _partVideo.empty() ? 3000 : _partVideo.back().duration;
+    _pendingVideo->duration =
+        _partVideo.empty() ? 3000 : _partVideo.back().duration;
     _partVideoDuration += _pendingVideo->duration / kVideoTimescale;
     _partVideo.push_back(std::move(*_pendingVideo));
     _pendingVideo.reset();
@@ -248,7 +255,8 @@ std::string PhHlsStream::playlist(int64_t msn, int part) {
   {
     size_t complete = 0;
     for (size_t i = _segments.size(); i-- > 0;) {
-      if (_segments[i].complete && ++complete > static_cast<size_t>(_settings.window)) {
+      if (_segments[i].complete &&
+          ++complete > static_cast<size_t>(_settings.window)) {
         first = i + 1;
         break;
       }
@@ -266,15 +274,20 @@ std::string PhHlsStream::playlist(int64_t msn, int part) {
 
   std::string out = "#EXTM3U\n#EXT-X-VERSION:9\n";
   out += "#EXT-X-TARGETDURATION:" + std::to_string(target) + "\n";
-  out += "#EXT-X-PART-INF:PART-TARGET=" + fixed(_settings.partDuration, 3) + "\n";
+  out +=
+      "#EXT-X-PART-INF:PART-TARGET=" + fixed(_settings.partDuration, 3) + "\n";
   out += "#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES,PART-HOLD-BACK=" +
-         fixed(_settings.partDuration * 3, 3) + ",HOLD-BACK=" + fixed(target * 3.0, 3) + "\n";
-  const int64_t firstMsn = first < _segments.size() ? _segments[first].msn : _nextMsn;
+         fixed(_settings.partDuration * 3, 3) +
+         ",HOLD-BACK=" + fixed(target * 3.0, 3) + "\n";
+  const int64_t firstMsn =
+      first < _segments.size() ? _segments[first].msn : _nextMsn;
   out += "#EXT-X-MEDIA-SEQUENCE:" + std::to_string(firstMsn) + "\n";
-  out += "#EXT-X-DISCONTINUITY-SEQUENCE:" + std::to_string(discontinuities) + "\n";
+  out +=
+      "#EXT-X-DISCONTINUITY-SEQUENCE:" + std::to_string(discontinuities) + "\n";
 
-  const size_t withParts =
-      _segments.size() > kSegmentsWithParts ? _segments.size() - kSegmentsWithParts : 0;
+  const size_t withParts = _segments.size() > kSegmentsWithParts
+                               ? _segments.size() - kSegmentsWithParts
+                               : 0;
   for (size_t i = first; i < _segments.size(); ++i) {
     const Segment &s = _segments[i];
     if (s.discontinuity && i != first)
@@ -283,18 +296,21 @@ std::string PhHlsStream::playlist(int64_t msn, int part) {
       out += "#EXT-X-MAP:URI=\"init" + std::to_string(s.initId) + ".mp4\"\n";
     if (i >= withParts) {
       for (size_t p = 0; p < s.parts.size(); ++p) {
-        out += "#EXT-X-PART:DURATION=" + fixed(s.parts[p].duration, 5) + ",URI=\"part" +
-               std::to_string(s.msn) + "." + std::to_string(p) + ".m4s\"";
+        out += "#EXT-X-PART:DURATION=" + fixed(s.parts[p].duration, 5) +
+               ",URI=\"part" + std::to_string(s.msn) + "." + std::to_string(p) +
+               ".m4s\"";
         if (s.parts[p].independent)
           out += ",INDEPENDENT=YES";
         out += "\n";
       }
     }
     if (s.complete) {
-      out += "#EXTINF:" + fixed(s.duration, 5) + ",\nseg" + std::to_string(s.msn) + ".m4s\n";
+      out += "#EXTINF:" + fixed(s.duration, 5) + ",\nseg" +
+             std::to_string(s.msn) + ".m4s\n";
     } else if (!_ended) {
-      out += "#EXT-X-PRELOAD-HINT:TYPE=PART,URI=\"part" + std::to_string(s.msn) + "." +
-             std::to_string(s.parts.size()) + ".m4s\"\n";
+      out += "#EXT-X-PRELOAD-HINT:TYPE=PART,URI=\"part" +
+             std::to_string(s.msn) + "." + std::to_string(s.parts.size()) +
+             ".m4s\"\n";
     }
   }
   if (_ended)
@@ -314,7 +330,8 @@ bool PhHlsStream::initSegment(int id, std::vector<uint8_t> &out) {
 bool PhHlsStream::segment(int64_t msn, std::vector<uint8_t> &out) {
   std::unique_lock lock(_mutex);
   // A client may ask for the segment the playlist just announced as coming.
-  _changed.wait_for(lock, waitLimit(), [&] { return _aborted || _ended || ready(msn, -1); });
+  _changed.wait_for(lock, waitLimit(),
+                    [&] { return _aborted || _ended || ready(msn, -1); });
   const Segment *s = find(msn);
   if (!s || !s->complete)
     return false;
@@ -326,7 +343,8 @@ bool PhHlsStream::segment(int64_t msn, std::vector<uint8_t> &out) {
 
 bool PhHlsStream::part(int64_t msn, int index, std::vector<uint8_t> &out) {
   std::unique_lock lock(_mutex);
-  _changed.wait_for(lock, waitLimit(), [&] { return _aborted || _ended || ready(msn, index); });
+  _changed.wait_for(lock, waitLimit(),
+                    [&] { return _aborted || _ended || ready(msn, index); });
   const Segment *s = find(msn);
   if (!s || index < 0 || index >= static_cast<int>(s->parts.size()))
     return false;

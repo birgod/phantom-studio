@@ -1,19 +1,20 @@
 #pragma once
 
-#include "PhEncodedOutputTarget.hpp"
-#include "PhRtmpPublisher.hpp"
-
 #include <math/PhVector.hpp>
 #include <resource/output/PhOutputResource.hpp>
+#include "PhEncodedOutputTarget.hpp"
+#include "PhRtmpPublisher.hpp"
 
 #include <memory>
 #include <string>
 
-// Publishes a canvas to an RTMP server: YouTube (rtmp://a.rtmp.youtube.com/live2
+// Publishes a canvas to an RTMP server: YouTube
+// (rtmp://a.rtmp.youtube.com/live2
 // + stream key), Twitch, a media server, another machine's RTMP input.
 class PhRtmpOutputTarget : public PhEncodedOutputTarget {
 public:
-  PhRtmpOutputTarget(PhRtmpPublisher::Destination destination, PhCanvasEncoder::Settings settings);
+  PhRtmpOutputTarget(PhRtmpPublisher::Destination destination,
+                     PhCanvasEncoder::Settings settings);
   ~PhRtmpOutputTarget() override;
   std::string describe() const override;
 
@@ -32,7 +33,8 @@ public:
   PhRtmpOutputResource();
   ~PhRtmpOutputResource() override;
 
-  std::unique_ptr<PhOutputTarget> createTarget(const PhOutputBinding &binding) override;
+  std::unique_ptr<PhOutputTarget>
+  createTarget(const PhOutputBinding &binding) override;
   PhVector2i defaultResolution() const override { return _resolution; }
 
   // rtmp://host[:port]/app, or with the stream key as its last segment.

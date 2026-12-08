@@ -13,7 +13,6 @@
 #include "cv/PhFlowModel.hpp"
 #include "device/webcamera/PhWebCameraDevices.hpp"
 #include "event/PhEventServer.hpp"
-#include "font/PhFontSystem.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "input/PhInputServer.hpp"
 #include "kinematics/PhKinematicsProvider.hpp"
@@ -158,10 +157,6 @@ bool PhEngine::initialize(const PhEngineConfig &config) {
   PhLog::initialize(
       PhFilePath::toUtf8(PhFilePath::userRoot() / "logs" / "phantom.log"));
   PH_LOG_INFO("PhEngine initializing");
-
-  // Prime fontconfig quietly before anything else (e.g. Qt) parses the host
-  // config with the bundled, older fontconfig and chatters version-skew noise.
-  PhFontSystem::initialize();
 
   // Force the Windows system timer to 1ms (default, but pin it explicitly so a
   // stray "0" env/hint can't leave us on the ~15.6ms scheduler granularity).

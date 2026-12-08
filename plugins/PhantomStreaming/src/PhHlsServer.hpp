@@ -27,7 +27,8 @@ public:
                                               std::string *error = nullptr);
   ~PhHlsServer();
 
-  void publish(const std::string &name, const std::shared_ptr<PhHlsStream> &stream);
+  void publish(const std::string &name,
+               const std::shared_ptr<PhHlsStream> &stream);
   void unpublish(const std::string &name, const PhHlsStream *stream);
 
   uint16_t port() const { return _port; }

@@ -35,10 +35,10 @@ PACKAGES=(
     libxcb-present-dev libxcb-composite0-dev libxcb-ewmh-dev libxcb-res0-dev
     libxcb-util-dev
     # What SDL and Qt's prebuilt kit open from the system.
-    libxkbcommon-dev libxkbcommon-x11-0 libxcb-cursor0 libwayland-dev
+    libxkbcommon-dev libxkbcommon-x11-0 libxcb-cursor0 libwayland-dev libdecor-0-dev
     wayland-protocols
     libegl-dev libgl-dev libgles-dev libdbus-1-dev libudev-dev
-    libasound2-dev libpulse-dev libfontconfig1 libglib2.0-0t64
+    libasound2-dev libpulse-dev libfontconfig-dev libglib2.0-0t64
     # libavbridge decodes and encodes through GStreamer on Linux; the plugins
     # are what the media tests play their movies with.
     libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
@@ -76,9 +76,9 @@ if [ "$(uname -m)" = x86_64 ] && [ ! -x "$TOOLS_DIR/dxc/bin/dxc" ]; then
 fi
 
 # The build runs `conan install` with no profile, so CI's is the default.
-CONAN_PROFILES="$("$TOOLS_DIR/bin/conan" config home)/profiles"
-mkdir -p "$CONAN_PROFILES"
-cp "$HERE/conan/linux" "$CONAN_PROFILES/default"
+CONAN_HOME="$("$TOOLS_DIR/bin/conan" config home)"
+mkdir -p "$CONAN_HOME/profiles"
+cp "$HERE/conan/linux" "$CONAN_HOME/profiles/default"
 
 cat > "$TOOLS_DIR/env.sh" <<EOF
 export PATH="$TOOLS_DIR/bin:$TOOLS_DIR/dxc/bin:\$PATH"

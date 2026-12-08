@@ -36,7 +36,8 @@ phClassNamesOfMetadata(const std::map<std::string, std::string> &metadata);
 // The names in a file beside a model: <model>.names / .labels / .classes /
 // .txt / .json, then classes.txt, labels.txt, names.txt, data.yaml in its
 // folder. Empty when there is none.
-PH_API std::vector<std::string> phClassNamesBeside(const std::string &modelPath);
+PH_API std::vector<std::string>
+phClassNamesBeside(const std::string &modelPath);
 
 // The name of class `label`: of `names`, or COCO's when it is empty; "class N"
 // for one it has no name for.

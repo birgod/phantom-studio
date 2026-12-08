@@ -117,6 +117,10 @@ void PhWindow::moveToDisplay(uint32_t displayId) {
   SDL_SetWindowPosition(_impl->window, pos, pos);
 }
 
+uint32_t PhWindow::displayId() const {
+  return _impl->window ? SDL_GetDisplayForWindow(_impl->window) : 0;
+}
+
 void PhWindow::setAlwaysOnTop(bool enabled) {
   if (_impl->window)
     SDL_SetWindowAlwaysOnTop(_impl->window, enabled);

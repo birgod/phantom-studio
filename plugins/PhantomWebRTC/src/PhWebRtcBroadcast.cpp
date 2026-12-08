@@ -1,10 +1,9 @@
 #include "PhWebRtcBroadcast.hpp"
 
-#include "PhWebRtcOpus.hpp"
-
 #include <audio/PhResample.hpp>
 #include <core/PhLog.hpp>
 #include <media/PhMediaStreamEncoder.hpp>
+#include "PhWebRtcOpus.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -59,7 +58,8 @@ PhWebRtcBroadcast::PhWebRtcBroadcast(Settings settings)
 PhWebRtcBroadcast::~PhWebRtcBroadcast() { close(); }
 
 double PhWebRtcBroadcast::clock() const {
-  return std::chrono::duration<double>(std::chrono::steady_clock::now() - _start)
+  return std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                       _start)
       .count();
 }
 
@@ -80,10 +80,11 @@ bool PhWebRtcBroadcast::answer(const std::string &offer, std::string &answerSdp,
       const rtc::Description::Media &m = **media;
       const bool isVideo = m.type() == "video";
       const bool isAudio = m.type() == "audio";
-      const int pt = isVideo ? phWebRtcFindPayloadType(m, "H264")
-                   : isAudio ? phWebRtcFindPayloadType(m, "opus")
-                             : -1;
-      const bool taken = (isVideo && viewer->video) || (isAudio && viewer->audio);
+      const int pt = isVideo   ? phWebRtcFindPayloadType(m, "H264")
+                     : isAudio ? phWebRtcFindPayloadType(m, "opus")
+                               : -1;
+      const bool taken =
+          (isVideo && viewer->video) || (isAudio && viewer->audio);
       if (pt < 0 || taken) {
         auto declined = pc.addTrack(phWebRtcDecline(m));
         (void)declined;
@@ -95,7 +96,8 @@ bool PhWebRtcBroadcast::answer(const std::string &offer, std::string &answerSdp,
       auto track = pc.addTrack(local);
       if (isVideo) {
         auto config = std::make_shared<rtc::RtpPacketizationConfig>(
-            ssrc, kCname, static_cast<uint8_t>(pt), rtc::H264RtpPacketizer::ClockRate);
+            ssrc, kCname, static_cast<uint8_t>(pt),
+            rtc::H264RtpPacketizer::ClockRate);
         auto chain = std::make_shared<rtc::H264RtpPacketizer>(
             rtc::NalUnit::Separator::StartSequence, config);
         chain->addToChain(std::make_shared<rtc::RtcpSrReporter>(config));
@@ -104,10 +106,11 @@ bool PhWebRtcBroadcast::answer(const std::string &offer, std::string &answerSdp,
           if (auto broadcast = self.lock())
             broadcast->_keyframeWanted = true;
         }));
-        chain->addToChain(std::make_shared<rtc::RembHandler>([weakViewer](unsigned bitrate) {
-          if (auto v = weakViewer.lock())
-            v->remb = bitrate;
-        }));
+        chain->addToChain(
+            std::make_shared<rtc::RembHandler>([weakViewer](unsigned bitrate) {
+              if (auto v = weakViewer.lock())
+                v->remb = bitrate;
+            }));
         track->setMediaHandler(chain);
         track->onOpen([self] {
           if (auto broadcast = self.lock())
@@ -116,7 +119,8 @@ bool PhWebRtcBroadcast::answer(const std::string &offer, std::string &answerSdp,
         viewer->video = track;
       } else {
         auto config = std::make_shared<rtc::RtpPacketizationConfig>(
-            ssrc, kCname, static_cast<uint8_t>(pt), rtc::OpusRtpPacketizer::DefaultClockRate);
+            ssrc, kCname, static_cast<uint8_t>(pt),
+            rtc::OpusRtpPacketizer::DefaultClockRate);
         auto chain = std::make_shared<rtc::OpusRtpPacketizer>(config);
         chain->addToChain(std::make_shared<rtc::RtcpSrReporter>(config));
         track->setMediaHandler(chain);
@@ -130,7 +134,8 @@ bool PhWebRtcBroadcast::answer(const std::string &offer, std::string &answerSdp,
     return true;
   };
 
-  viewer->pc = phWebRtcAnswer(offer, _settings.ice, addTracks, answerSdp, error);
+  viewer->pc =
+      phWebRtcAnswer(offer, _settings.ice, addTracks, answerSdp, error);
   if (!viewer->pc)
     return false;
   viewer->pc->onStateChange([weakViewer](rtc::PeerConnection::State state) {
@@ -188,7 +193,8 @@ void PhWebRtcBroadcast::reap() {
     std::lock_guard lock(_mutex);
     auto it = std::stable_partition(_viewers.begin(), _viewers.end(),
                                     [](const auto &v) { return !v->gone; });
-    gone.assign(std::make_move_iterator(it), std::make_move_iterator(_viewers.end()));
+    gone.assign(std::make_move_iterator(it),
+                std::make_move_iterator(_viewers.end()));
     _viewers.erase(it, _viewers.end());
   }
   for (auto &viewer : gone) {
@@ -217,9 +223,10 @@ bool PhWebRtcBroadcast::ensureVideoEncoder() {
   config.bitrate = _settings.bitrate;
   config.rateControl = PhMediaRateControl::CBR;
   config.profile = PhMediaVideoProfile::H264ConstrainedBaseline;
-  config.gopSize = _settings.keyframeInterval > 0
-                       ? _settings.keyframeInterval
-                       : std::max(1, static_cast<int>(std::lround(config.frameRate * 2)));
+  config.gopSize =
+      _settings.keyframeInterval > 0
+          ? _settings.keyframeInterval
+          : std::max(1, static_cast<int>(std::lround(config.frameRate * 2)));
   config.lowLatency = true;
   config.repeatParameterSets = true;
   config.bitstream = PhMediaBitstream::AnnexB;
@@ -244,10 +251,10 @@ void PhWebRtcBroadcast::updateBitrate(
     if (remb > 0 && (lowest == 0 || remb < lowest))
       lowest = remb;
   }
-  const int target =
-      lowest == 0 ? _settings.bitrate
-                  : std::clamp(static_cast<int>(lowest), _settings.minBitrate,
-                               _settings.bitrate);
+  const int target = lowest == 0
+                         ? _settings.bitrate
+                         : std::clamp(static_cast<int>(lowest),
+                                      _settings.minBitrate, _settings.bitrate);
   Media &m = *_media;
   // Only steps worth a reconfiguration: REMB moves every few hundred ms.
   if (std::abs(target - m.bitrate) * 10 < m.bitrate)
@@ -286,8 +293,9 @@ void PhWebRtcBroadcast::sendVideo(const uint8_t *rgba, int stride) {
         v->waitingForKeyframe = false;
       }
       try {
-        v->video->sendFrame(reinterpret_cast<const std::byte *>(packet.data.data()),
-                            packet.data.size(), info);
+        v->video->sendFrame(
+            reinterpret_cast<const std::byte *>(packet.data.data()),
+            packet.data.size(), info);
       } catch (const std::exception &e) {
         PH_LOG_DEBUG("PhantomWebRTC: video to {} failed: {}", v->id, e.what());
       }
@@ -318,7 +326,8 @@ void PhWebRtcBroadcast::sendAudio(const float *interleaved, int frames,
     m.audioStart = clock();
     m.audioRunning = true;
   }
-  const size_t out = m.toStereo.push(interleaved, frames, channels, sampleRate, m.stereo);
+  const size_t out =
+      m.toStereo.push(interleaved, frames, channels, sampleRate, m.stereo);
   const double start = m.audioStart;
   m.opus.push(m.stereo.data(), static_cast<int>(out),
               [&](const uint8_t *data, size_t size, int64_t sample) {
@@ -328,9 +337,11 @@ void PhWebRtcBroadcast::sendAudio(const float *interleaved, int frames,
                   if (!v->audio || !v->audio->isOpen())
                     continue;
                   try {
-                    v->audio->sendFrame(reinterpret_cast<const std::byte *>(data), size, info);
+                    v->audio->sendFrame(
+                        reinterpret_cast<const std::byte *>(data), size, info);
                   } catch (const std::exception &e) {
-                    PH_LOG_DEBUG("PhantomWebRTC: audio to {} failed: {}", v->id, e.what());
+                    PH_LOG_DEBUG("PhantomWebRTC: audio to {} failed: {}", v->id,
+                                 e.what());
                   }
                 }
               });

@@ -8,9 +8,10 @@
 #include "scene/composite/PhSceneComposite.hpp"
 #include "scene/composite/components/PhCanvasLayerComponent.hpp"
 
+#include <chrono>
 #include <memory>
+#include <thread>
 
-#include <SDL3/SDL.h>
 #include <gtest/gtest.h>
 
 // Manual smoke check for canvas video output: builds a 2D scene with one canvas
@@ -65,7 +66,7 @@ TEST(PhCanvasOutputTest, DISABLED_PresentsCanvasInWindow) {
 
   for (int frame = 0; frame < 180; ++frame) {
     PhEngine::getInstance().update();
-    SDL_Delay(16);
+    std::this_thread::sleep_for(std::chrono::milliseconds(16));
   }
 
   outputs->removeOutput(leftId);

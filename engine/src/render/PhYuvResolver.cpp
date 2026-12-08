@@ -267,8 +267,7 @@ bool PhYuvResolver::resolveV210(PhGpuCommandBuffer &commandBuffer,
                                 const PhYuvEncoding &encoding,
                                 PhGpuTexture &destination,
                                 const PhColorSpace &space) {
-  if (!commandBuffer.isValid() || !groups.isValid() ||
-      !destination.isValid() ||
+  if (!commandBuffer.isValid() || !groups.isValid() || !destination.isValid() ||
       !beginResolve(commandBuffer, Kind::V210, {10, 1.0 / 1023.0}, encoding,
                     space, destination))
     return false;

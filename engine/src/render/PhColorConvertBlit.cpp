@@ -99,8 +99,7 @@ PhGpuPipeline *ensurePipeline(PhGpuTextureFormat format) {
 } // namespace
 
 bool PhColorConvertBlit::draw(PhGpuCommandBuffer &commandBuffer,
-                              PhGpuTexture &source,
-                              PhGpuSampler &sourceSampler,
+                              PhGpuTexture &source, PhGpuSampler &sourceSampler,
                               PhGpuTexture &destination) {
   if (!commandBuffer.isValid() || !source.isValid() || !destination.isValid())
     return false;
@@ -125,8 +124,8 @@ bool PhColorConvertBlit::draw(PhGpuCommandBuffer &commandBuffer,
   commandBuffer.bindGraphicsPipeline(*pipeline);
   commandBuffer.bindFragmentSampler(0, source, sourceSampler);
   const ConvertBlock block{{phHoldsLinearLight(source.format()) ? 1 : 0,
-                            phHoldsLinearLight(destination.format()) ? 1 : 0,
-                            0, 0}};
+                            phHoldsLinearLight(destination.format()) ? 1 : 0, 0,
+                            0}};
   commandBuffer.pushFragmentUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&block), sizeof(block)));
   commandBuffer.draw(3);

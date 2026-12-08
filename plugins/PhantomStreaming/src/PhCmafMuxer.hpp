@@ -10,7 +10,7 @@
 struct PhCmafTrack {
   bool video = true;
   uint32_t timescale = 90000;
-  int width = 0;      // video
+  int width = 0; // video
   int height = 0;
   int sampleRate = 0; // audio
   int channels = 0;
@@ -37,8 +37,9 @@ public:
   // One fragment: samples per track (index as in tracks()), empty tracks
   // left out of the moof. `segmentStart` puts an styp box first, which is how
   // a CMAF segment (and so an HLS segment's first part) begins.
-  std::vector<uint8_t> fragment(const std::vector<std::vector<PhCmafSample>> &samples,
-                                bool segmentStart);
+  std::vector<uint8_t>
+  fragment(const std::vector<std::vector<PhCmafSample>> &samples,
+           bool segmentStart);
 
 private:
   std::vector<PhCmafTrack> _tracks;

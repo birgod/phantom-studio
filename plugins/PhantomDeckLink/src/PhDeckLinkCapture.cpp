@@ -391,9 +391,9 @@ struct PhDeckLinkCapture::Impl {
         captured == bmdFormat8BitYUV || captured == bmdFormat10BitYUV;
     const PhColorSpace space = ycbcr ? colorSpaceOf(frame) : PhColorSpace{};
     const bool packed = ycbcr && acceptPacked;
-    const bool decoded = ycbcr && !packed &&
-                         (captured == bmdFormat10BitYUV ||
-                          space != PhColorSpace{});
+    const bool decoded =
+        ycbcr && !packed &&
+        (captured == bmdFormat10BitYUV || space != PhColorSpace{});
     const PhPixelFormat packedFormat = captured == bmdFormat10BitYUV
                                            ? PhPixelFormat::V210
                                            : PhPixelFormat::UYVY;
@@ -462,9 +462,9 @@ struct PhDeckLinkCapture::Impl {
     if (packed) {
       published = phVideoFrameFromImage(packedImage);
     } else if (decoded) {
-      auto rgba = pool.acquireImage(static_cast<int>(width),
-                                    static_cast<int>(height),
-                                    PhPixelFormat::RGBA8);
+      auto rgba =
+          pool.acquireImage(static_cast<int>(width), static_cast<int>(height),
+                            PhPixelFormat::RGBA8);
       if (!rgba || !phConvertYuvImage(*packedImage, *rgba))
         return;
       published = phVideoFrameFromImage(std::move(rgba));
@@ -503,8 +503,10 @@ struct PhDeckLinkCapture::Impl {
                   space.transfer == PhColorTransfer::Pq    ? ", HDR PQ"
                   : space.transfer == PhColorTransfer::Hlg ? ", HDR HLG"
                                                            : "",
-                  !sampled ? "nothing" : packed ? "luma" : "RGB", sampledMin,
-                  sampledMax);
+                  !sampled ? "nothing"
+                  : packed ? "luma"
+                           : "RGB",
+                  sampledMin, sampledMax);
   }
 
   // UYVY to BGRA, for a consumer that reads pixels. Most cards -- and every

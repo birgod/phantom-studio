@@ -1,9 +1,8 @@
 #include "PhHlsOutputResource.hpp"
 
+#include <reflection/PhReflection.hpp>
 #include "PhHlsOutputTarget.hpp"
 #include "PhHlsServer.hpp"
-
-#include <reflection/PhReflection.hpp>
 
 #include <algorithm>
 
@@ -21,8 +20,8 @@ PhHlsOutputResource::createTarget(const PhOutputBinding &binding) {
   PhHlsStream::Settings stream;
   stream.segmentDuration = _segmentDuration;
   stream.partDuration = _partDuration;
-  return std::make_unique<PhHlsOutputTarget>(getStreamName(), static_cast<uint16_t>(_port),
-                                             encoder, stream);
+  return std::make_unique<PhHlsOutputTarget>(
+      getStreamName(), static_cast<uint16_t>(_port), encoder, stream);
 }
 
 void PhHlsOutputResource::setStreamName(const std::string &name) {
@@ -77,8 +76,8 @@ void PhHlsOutputResource::setPartDuration(double seconds) {
 }
 
 std::string PhHlsOutputResource::getUrl() const {
-  return "http://localhost:" + std::to_string(_port) + PhHlsServer::path(getStreamName()) +
-         "index.m3u8";
+  return "http://localhost:" + std::to_string(_port) +
+         PhHlsServer::path(getStreamName()) + "index.m3u8";
 }
 
 PH_REGISTRATION {
@@ -94,7 +93,8 @@ PH_REGISTRATION {
                 &PhHlsOutputResource::setResolution)
       .property("bitrate", &PhHlsOutputResource::getBitrate,
                 &PhHlsOutputResource::setBitrate)
-      .property("port", &PhHlsOutputResource::getPort, &PhHlsOutputResource::setPort)
+      .property("port", &PhHlsOutputResource::getPort,
+                &PhHlsOutputResource::setPort)
       .property("segmentDuration", &PhHlsOutputResource::getSegmentDuration,
                 &PhHlsOutputResource::setSegmentDuration)
       .property("partDuration", &PhHlsOutputResource::getPartDuration,

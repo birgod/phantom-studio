@@ -100,8 +100,7 @@ void PhCvColorMaskNode::process() {
   cv::cvtColor(rgb, hsv, cv::COLOR_RGB2HSV);
 
   const Impl &p = *_impl;
-  const int centre =
-      static_cast<int>(std::lround(hueOf(p.color) / 2.0f)) % 180;
+  const int centre = static_cast<int>(std::lround(hueOf(p.color) / 2.0f)) % 180;
   const int half = static_cast<int>(std::lround(p.hueRange / 2.0f));
   const int s = static_cast<int>(std::lround(p.minSaturation * 255.0f));
   const int v = static_cast<int>(std::lround(p.minValue * 255.0f));

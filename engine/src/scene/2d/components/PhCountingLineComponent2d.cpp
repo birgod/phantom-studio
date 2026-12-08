@@ -127,9 +127,7 @@ int PhCountingLineComponent2d::getBackwardCount() const {
 int PhCountingLineComponent2d::getNet() const {
   return getForwardCount() - getBackwardCount();
 }
-int PhCountingLineComponent2d::getCrossings() const {
-  return _impl->crossings;
-}
+int PhCountingLineComponent2d::getCrossings() const { return _impl->crossings; }
 int PhCountingLineComponent2d::getLastId() const { return _impl->lastId; }
 const std::string &PhCountingLineComponent2d::getLastLabel() const {
   return _impl->lastLabel;
@@ -144,8 +142,7 @@ std::string PhCountingLineComponent2d::getSummary() const {
     if (!summary.empty())
       summary += ", ";
     summary += phClassName(_impl->counter.options().names, label) + " " +
-               _impl->forwardName +
-               " " + std::to_string(counts.first) + " " +
+               _impl->forwardName + " " + std::to_string(counts.first) + " " +
                _impl->backwardName + " " + std::to_string(counts.second);
   }
   return summary;
@@ -168,15 +165,16 @@ void PhCountingLineComponent2d::resetCounts() {
   _impl->lastEvent.clear();
   _impl->recent.clear();
   _impl->recentText.clear();
-  for (const char *name : {"forwardCount", "backwardCount", "net", "crossings",
-                           "lastId", "lastLabel", "lastEvent", "summary",
-                           "recentCrossings"})
+  for (const char *name :
+       {"forwardCount", "backwardCount", "net", "crossings", "lastId",
+        "lastLabel", "lastEvent", "summary", "recentCrossings"})
     notifyPropertyChanged(name);
 }
 
 PhDetectionTrackerComponent2d *PhCountingLineComponent2d::tracker() const {
   for (PhNode2d *node = getNode(); node; node = node->getParent())
-    if (auto *found = node->getEnabledComponent<PhDetectionTrackerComponent2d>())
+    if (auto *found =
+            node->getEnabledComponent<PhDetectionTrackerComponent2d>())
       return found;
   return nullptr;
 }
@@ -292,8 +290,8 @@ void PhCountingLineComponent2d::drawGizmo(const PhGizmo2dContext &context) {
   const PhVector2f along = d / length;
   context.batch.addLine(at(mid), at(tip), 2.0f, green);
   for (const float k : {1.0f, -1.0f})
-    context.batch.addLine(at(tip), at(tip - 8.0f * px * up + k * 6.0f * px * along),
-                          2.0f, green);
+    context.batch.addLine(
+        at(tip), at(tip - 8.0f * px * up + k * 6.0f * px * along), 2.0f, green);
 }
 
 PH_REGISTRATION {

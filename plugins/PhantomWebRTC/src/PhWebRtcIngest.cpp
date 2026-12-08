@@ -1,12 +1,11 @@
 #include "PhWebRtcIngest.hpp"
 
-#include "PhWebRtcOpus.hpp"
-
 #include <core/PhArrivalClock.hpp>
 #include <core/PhFrameStamp.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhLog.hpp>
 #include <media/PhMediaStreamDecoder.hpp>
+#include "PhWebRtcOpus.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -33,7 +32,8 @@ struct PhWebRtcIngest::Session {
   std::shared_ptr<rtc::Track> video;
   std::shared_ptr<rtc::Track> audio;
 
-  std::mutex videoMutex; // a track's frames may arrive on any of the pool's threads
+  std::mutex
+      videoMutex; // a track's frames may arrive on any of the pool's threads
   PhMediaStreamDecoder decoder;
   bool decoderOpen = false;
   uint64_t decoded = 0;
@@ -100,11 +100,13 @@ struct PhWebRtcIngest::Impl {
       audio.erase(audio.begin(), audio.begin() + (audio.size() - limit));
   }
 
-  void onVideo(Session &s, const rtc::binary &data, const rtc::FrameInfo &info) {
+  void onVideo(Session &s, const rtc::binary &data,
+               const rtc::FrameInfo &info) {
     std::lock_guard lock(s.videoMutex);
     if (!s.decoderOpen)
       return;
-    const double pts = info.timestampSeconds ? info.timestampSeconds->count() : -1.0;
+    const double pts =
+        info.timestampSeconds ? info.timestampSeconds->count() : -1.0;
     const auto *bytes = reinterpret_cast<const uint8_t *>(data.data());
     if (s.decoder.send(bytes, data.size(), pts) == PhMediaStreamResult::Error) {
       // A frame with packets missing: start again at the next IDR.
@@ -132,8 +134,8 @@ struct PhWebRtcIngest::Impl {
 
   void onAudio(Session &s, const rtc::binary &data) {
     std::lock_guard lock(s.audioMutex);
-    const int frames = s.opus.decode(reinterpret_cast<const uint8_t *>(data.data()),
-                                     data.size(), s.pcm);
+    const int frames = s.opus.decode(
+        reinterpret_cast<const uint8_t *>(data.data()), data.size(), s.pcm);
     if (frames > 0)
       takeAudio(s.pcm, s.opus.channels());
   }
@@ -149,7 +151,9 @@ PhWebRtcIngest::PhWebRtcIngest(std::string streamName, uint16_t port,
 
 PhWebRtcIngest::~PhWebRtcIngest() { close(); }
 
-const std::string &PhWebRtcIngest::streamName() const { return _impl->streamName; }
+const std::string &PhWebRtcIngest::streamName() const {
+  return _impl->streamName;
+}
 
 uint16_t PhWebRtcIngest::port() const {
   return _impl->server ? _impl->server->port() : _impl->port;
@@ -161,14 +165,16 @@ bool PhWebRtcIngest::open() {
   std::string error;
   _impl->server = PhWebRtcServer::acquire(_impl->port, &error);
   if (!_impl->server) {
-    PH_LOG_ERROR("PhantomWebRTC: cannot receive '{}': {}", _impl->streamName, error);
+    PH_LOG_ERROR("PhantomWebRTC: cannot receive '{}': {}", _impl->streamName,
+                 error);
     return false;
   }
   _impl->server->publish(PhWebRtcServer::Kind::Whip, _impl->streamName,
                          shared_from_this());
-  PH_LOG_INFO("PhantomWebRTC: publish to '{}' at http://localhost:{}{}",
-              _impl->streamName, _impl->server->port(),
-              PhWebRtcServer::path(PhWebRtcServer::Kind::Whip, _impl->streamName));
+  PH_LOG_INFO(
+      "PhantomWebRTC: publish to '{}' at http://localhost:{}{}",
+      _impl->streamName, _impl->server->port(),
+      PhWebRtcServer::path(PhWebRtcServer::Kind::Whip, _impl->streamName));
   return true;
 }
 
@@ -176,7 +182,8 @@ void PhWebRtcIngest::close() {
   if (!_impl)
     return;
   if (_impl->server)
-    _impl->server->unpublish(PhWebRtcServer::Kind::Whip, _impl->streamName, this);
+    _impl->server->unpublish(PhWebRtcServer::Kind::Whip, _impl->streamName,
+                             this);
   std::shared_ptr<Session> session;
   {
     std::lock_guard lock(_impl->sessionMutex);
@@ -206,7 +213,9 @@ PhVideoFrame PhWebRtcIngest::acquireFrame() {
   return _impl->latest;
 }
 
-int PhWebRtcIngest::audioSampleRate() const { return PhWebRtcOpusDecoder::kSampleRate; }
+int PhWebRtcIngest::audioSampleRate() const {
+  return PhWebRtcOpusDecoder::kSampleRate;
+}
 
 int PhWebRtcIngest::readAudio(float *out, int frames, int channels) {
   if (!out || frames <= 0 || channels <= 0)
@@ -244,10 +253,11 @@ bool PhWebRtcIngest::answer(const std::string &offer, std::string &answerSdp,
       const rtc::Description::Media &m = **media;
       const bool isVideo = m.type() == "video";
       const bool isAudio = m.type() == "audio";
-      const int pt = isVideo ? phWebRtcFindPayloadType(m, "H264")
-                   : isAudio ? phWebRtcFindPayloadType(m, "opus")
-                             : -1;
-      const bool taken = (isVideo && session->video) || (isAudio && session->audio);
+      const int pt = isVideo   ? phWebRtcFindPayloadType(m, "H264")
+                     : isAudio ? phWebRtcFindPayloadType(m, "opus")
+                               : -1;
+      const bool taken =
+          (isVideo && session->video) || (isAudio && session->audio);
       if (pt < 0 || taken) {
         auto declined = pc.addTrack(phWebRtcDecline(m));
         (void)declined;
@@ -261,24 +271,26 @@ bool PhWebRtcIngest::answer(const std::string &offer, std::string &answerSdp,
             rtc::NalUnit::Separator::LongStartSequence);
         chain->addToChain(std::make_shared<rtc::RtcpReceivingSession>());
         track->setMediaHandler(chain);
-        track->onFrame([self, weakSession, impl](rtc::binary data, rtc::FrameInfo info) {
-          auto owner = self.lock();
-          auto s = weakSession.lock();
-          if (owner && s)
-            impl->onVideo(*s, data, info);
-        });
+        track->onFrame(
+            [self, weakSession, impl](rtc::binary data, rtc::FrameInfo info) {
+              auto owner = self.lock();
+              auto s = weakSession.lock();
+              if (owner && s)
+                impl->onVideo(*s, data, info);
+            });
         session->video = track;
       } else {
         session->opusChannels = opusChannels(m, pt);
         auto chain = std::make_shared<rtc::OpusRtpDepacketizer>();
         chain->addToChain(std::make_shared<rtc::RtcpReceivingSession>());
         track->setMediaHandler(chain);
-        track->onFrame([self, weakSession, impl](rtc::binary data, rtc::FrameInfo) {
-          auto owner = self.lock();
-          auto s = weakSession.lock();
-          if (owner && s)
-            impl->onAudio(*s, data);
-        });
+        track->onFrame(
+            [self, weakSession, impl](rtc::binary data, rtc::FrameInfo) {
+              auto owner = self.lock();
+              auto s = weakSession.lock();
+              if (owner && s)
+                impl->onAudio(*s, data);
+            });
         session->audio = track;
       }
     }
@@ -296,7 +308,8 @@ bool PhWebRtcIngest::answer(const std::string &offer, std::string &answerSdp,
   video.hardware = PhMediaHardware::Prefer;
   session->decoderOpen = session->decoder.openVideo(video);
   if (!session->decoderOpen)
-    PH_LOG_ERROR("PhantomWebRTC: no H.264 decoder: {}", session->decoder.lastError());
+    PH_LOG_ERROR("PhantomWebRTC: no H.264 decoder: {}",
+                 session->decoder.lastError());
   session->pc = phWebRtcAnswer(offer, impl->ice, addTracks, answerSdp, error);
   if (!session->pc)
     return false;
@@ -324,7 +337,8 @@ bool PhWebRtcIngest::answer(const std::string &offer, std::string &answerSdp,
                 impl->streamName);
   }
   sessionId = session->id;
-  PH_LOG_INFO("PhantomWebRTC: publisher {} on '{}'", session->id, impl->streamName);
+  PH_LOG_INFO("PhantomWebRTC: publisher {} on '{}'", session->id,
+              impl->streamName);
   return true;
 }
 
@@ -338,5 +352,6 @@ void PhWebRtcIngest::hangUp(const std::string &sessionId) {
   }
   if (session->pc)
     session->pc->close();
-  PH_LOG_INFO("PhantomWebRTC: publisher {} left '{}'", sessionId, _impl->streamName);
+  PH_LOG_INFO("PhantomWebRTC: publisher {} left '{}'", sessionId,
+              _impl->streamName);
 }

@@ -114,7 +114,8 @@ bool PhSkyboxRenderer::render(PhGpuCommandBuffer &cb,
   block.params[1] =
       static_cast<float>(static_cast<int32_t>(environment.layout));
   block.params[2] = environment.rotation;
-  block.params[3] = phHoldsLinearLight(environment.source->format()) ? 1.0f : 0.0f;
+  block.params[3] =
+      phHoldsLinearLight(environment.source->format()) ? 1.0f : 0.0f;
 
   cb.pushFragmentUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&block), sizeof(block)));

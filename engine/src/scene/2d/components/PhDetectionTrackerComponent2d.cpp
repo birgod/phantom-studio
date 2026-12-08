@@ -66,7 +66,8 @@ namespace {
 
 PhImagePainter::Colour bytesOf(const PhColor &c) {
   const auto b = [](float v) {
-    return static_cast<uint8_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f));
+    return static_cast<uint8_t>(
+        std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f));
   };
   return {b(c.r), b(c.g), b(c.b)};
 }
@@ -91,9 +92,8 @@ anchorsOf(const std::vector<PhCountingLineComponent2d *> &lines) {
   std::vector<float> anchors;
   for (const auto *line : lines) {
     const float anchor = line->getAnchor();
-    if (std::ranges::none_of(anchors, [&](float a) {
-          return std::fabs(a - anchor) < 1e-3f;
-        }))
+    if (std::ranges::none_of(
+            anchors, [&](float a) { return std::fabs(a - anchor) < 1e-3f; }))
       anchors.push_back(anchor);
   }
   if (anchors.empty())
@@ -137,9 +137,8 @@ PH_TRACKER_FIELD(float, getNewTrackScore, setNewTrackScore, newTrackScore,
                  "newTrackScore", std::clamp(value, 0.0f, 1.0f))
 PH_TRACKER_FIELD(float, getMatchOverlap, setMatchOverlap, matchOverlap,
                  "matchOverlap", std::clamp(value, 0.0f, 1.0f))
-PH_TRACKER_FIELD(float, getLowMatchOverlap, setLowMatchOverlap,
-                 lowMatchOverlap, "lowMatchOverlap",
-                 std::clamp(value, 0.0f, 1.0f))
+PH_TRACKER_FIELD(float, getLowMatchOverlap, setLowMatchOverlap, lowMatchOverlap,
+                 "lowMatchOverlap", std::clamp(value, 0.0f, 1.0f))
 PH_TRACKER_FIELD(int, getConfirmHits, setConfirmHits, confirmHits,
                  "confirmHits", std::max(value, 1))
 PH_TRACKER_FIELD(float, getLostTime, setLostTime, lostTime, "lostTime",
@@ -273,7 +272,8 @@ std::shared_ptr<PhImage> PhDetectionTrackerComponent2d::getPicture() const {
     const float x0 = std::clamp(t.x, 0.0f, static_cast<float>(w - 1));
     const float y0 = std::clamp(t.y, 0.0f, static_cast<float>(h - 1));
     const float x1 = std::clamp(t.x + t.width, 0.0f, static_cast<float>(w - 1));
-    const float y1 = std::clamp(t.y + t.height, 0.0f, static_cast<float>(h - 1));
+    const float y1 =
+        std::clamp(t.y + t.height, 0.0f, static_cast<float>(h - 1));
     if (t.seen) {
       paint.line(x0, y0, x1, y0, thick, colour);
       paint.line(x1, y0, x1, y1, thick, colour);
@@ -291,10 +291,10 @@ std::shared_ptr<PhImage> PhDetectionTrackerComponent2d::getPicture() const {
     }
     // Where it is counted from.
     for (const float anchor : anchors)
-      paint.cross(0.5f * (x0 + x1),
-                  std::clamp(t.y + anchor * t.height, 0.0f,
-                             static_cast<float>(h - 1)),
-                  2 + thick * 2, colour);
+      paint.cross(
+          0.5f * (x0 + x1),
+          std::clamp(t.y + anchor * t.height, 0.0f, static_cast<float>(h - 1)),
+          2 + thick * 2, colour);
     phPaintStrokeLabel(paint, x0, y1 + thick,
                        std::format("#{} {}", t.id, phClassName(names, t.label)),
                        text, colour);
@@ -322,7 +322,8 @@ std::string PhDetectionTrackerComponent2d::getSummary() const {
   for (const PhTrackedDetection &t : tracks()) {
     if (!summary.empty())
       summary += ", ";
-    summary += std::format("#{} {}", t.id, phClassName(namesOf(detector()), t.label));
+    summary +=
+        std::format("#{} {}", t.id, phClassName(namesOf(detector()), t.label));
   }
   return summary;
 }
@@ -404,7 +405,8 @@ void PhDetectionTrackerComponent2d::drawGizmo(const PhGizmo2dContext &context) {
       const float cw = 0.2f * t.width, ch = 0.2f * t.height;
       for (const auto &[cx, cy, sx, sy] :
            {std::array{x0, y0, 1.0f, 1.0f}, std::array{x1, y0, -1.0f, 1.0f},
-            std::array{x1, y1, -1.0f, -1.0f}, std::array{x0, y1, 1.0f, -1.0f}}) {
+            std::array{x1, y1, -1.0f, -1.0f},
+            std::array{x0, y1, 1.0f, -1.0f}}) {
         context.batch.addLine(at(cx, cy), at(cx + sx * cw, cy), 1.0f, color);
         context.batch.addLine(at(cx, cy), at(cx, cy + sy * ch), 1.0f, color);
       }
@@ -425,7 +427,8 @@ void PhDetectionTrackerComponent2d::drawGizmo(const PhGizmo2dContext &context) {
       if (!t.seen)
         shown = PhColor(0.6f * color.r, 0.6f * color.g, 0.6f * color.b, 1.0f);
       phAddStrokeLabel2d(context.batch, PhVector2f(corner.x(), corner.y()),
-                         std::format("#{} {}", t.id, phClassName(namesOf(detector()), t.label)),
+                         std::format("#{} {}", t.id,
+                                     phClassName(namesOf(detector()), t.label)),
                          kLabelPixels, context.worldPerPixel, shown,
                          /*below=*/true);
     }

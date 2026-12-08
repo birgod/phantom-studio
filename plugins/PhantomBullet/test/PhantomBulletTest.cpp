@@ -3,8 +3,8 @@
 #include <core/PhProvided.hpp>
 #include <physics/PhPhysicsProvider.hpp>
 #include <physics/PhPhysicsWorld.hpp>
-#include "PhBulletProvider.hpp"
 #include <plugin/PhPlugin.hpp>
+#include "PhBulletProvider.hpp"
 #include "PhTestProviders.hpp"
 
 #include <array>

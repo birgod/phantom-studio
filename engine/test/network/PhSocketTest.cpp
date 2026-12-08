@@ -57,7 +57,8 @@ TEST(PhTcpSocket, ShutdownWakesBlockedReceive) {
   PhTcpListener listener;
   ASSERT_TRUE(listener.listen(PhEndpoint(PhIpAddress::loopback(), 0)));
   PhTcpSocket client;
-  ASSERT_TRUE(client.connect(PhEndpoint(PhIpAddress::loopback(), listener.localEndpoint().port())));
+  ASSERT_TRUE(client.connect(
+      PhEndpoint(PhIpAddress::loopback(), listener.localEndpoint().port())));
   auto server = listener.accept();
   ASSERT_NE(server, nullptr);
 
@@ -69,7 +70,8 @@ TEST(PhTcpSocket, ShutdownWakesBlockedReceive) {
   });
   std::this_thread::sleep_for(std::chrono::milliseconds(200));
   client.shutdown();
-  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(2);
   while (!returned && std::chrono::steady_clock::now() < deadline)
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   EXPECT_TRUE(returned);

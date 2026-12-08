@@ -15,7 +15,8 @@ bool PhRtmpOutputTarget::openSink(std::string &error) {
   (void)error;
   // Connecting happens on the publisher's thread: an unreachable server is
   // retried there, not a reason to keep the output closed.
-  _publisher = std::make_unique<PhRtmpPublisher>(_destination, [this] { requestKeyframe(); });
+  _publisher = std::make_unique<PhRtmpPublisher>(_destination,
+                                                 [this] { requestKeyframe(); });
   _publisher->start();
   return true;
 }
@@ -101,12 +102,14 @@ PH_REGISTRATION {
       .base_class<PhOutputResource>()
       .type_meta(PhMeta::AssetIcon, "broadcast")
       .type_meta(PhMeta::AssetColor, "#e5a50a")
-      .property("url", &PhRtmpOutputResource::getUrl, &PhRtmpOutputResource::setUrl)
+      .property("url", &PhRtmpOutputResource::getUrl,
+                &PhRtmpOutputResource::setUrl)
       .property("streamKey", &PhRtmpOutputResource::getStreamKey,
                 &PhRtmpOutputResource::setStreamKey)
       .property("resolution", &PhRtmpOutputResource::getResolution,
                 &PhRtmpOutputResource::setResolution)
-      .property("bitrate", &PhRtmpOutputResource::getBitrate, &PhRtmpOutputResource::setBitrate)
+      .property("bitrate", &PhRtmpOutputResource::getBitrate,
+                &PhRtmpOutputResource::setBitrate)
       .property("keyframeInterval", &PhRtmpOutputResource::getKeyframeInterval,
                 &PhRtmpOutputResource::setKeyframeInterval);
 }

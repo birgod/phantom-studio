@@ -90,10 +90,9 @@ void PhLineCrossingsNode::process() {
   };
   const auto total = read("crossings");
   if (impl.line.empty() || !total) {
-    findOutput("error")->setValue(
-        std::string(impl.line.empty()
-                        ? "Choose a Counting Line (or the node it is on)."
-                        : "The Counting Line is not in an open scene."));
+    findOutput("error")->setValue(std::string(
+        impl.line.empty() ? "Choose a Counting Line (or the node it is on)."
+                          : "The Counting Line is not in an open scene."));
     return;
   }
   findOutput("error")->setValue(std::string());
@@ -107,7 +106,8 @@ void PhLineCrossingsNode::process() {
     impl.last = 0;
   }
   if (counted > impl.last)
-    if (const auto recent = read("recentCrossings"); recent && recent->isString())
+    if (const auto recent = read("recentCrossings");
+        recent && recent->isString())
       for (Crossing &c : crossingsIn(recent->toString()))
         if (c.number > impl.last) {
           impl.last = c.number;
@@ -128,8 +128,8 @@ void PhLineCrossingsNode::process() {
   findOutput("label")->setValue(c.label);
   findOutput("id")->setValue(static_cast<double>(c.id));
   const auto forwardName = read("forwardName");
-  const bool isForward =
-      forwardName && forwardName->isString() && forwardName->toString() == c.event;
+  const bool isForward = forwardName && forwardName->isString() &&
+                         forwardName->toString() == c.event;
   trigger("crossed");
   trigger(isForward ? "forward" : "backward");
 }

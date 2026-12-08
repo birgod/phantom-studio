@@ -1,9 +1,8 @@
 #include "PhWebRtcOutputResource.hpp"
 
+#include <reflection/PhReflection.hpp>
 #include "PhWebRtcOutputTarget.hpp"
 #include "PhWebRtcServer.hpp"
-
-#include <reflection/PhReflection.hpp>
 
 #include <algorithm>
 #include <sstream>

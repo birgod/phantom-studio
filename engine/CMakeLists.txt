@@ -26,7 +26,17 @@ find_package(yaml-cpp REQUIRED CONFIG)
 # look, it may describe another version, or one with nothing to link.
 find_package(pugixml REQUIRED CONFIG GLOBAL)
 find_package(freetype REQUIRED CONFIG)
-find_package(Fontconfig REQUIRED CONFIG)
+# Linux uses the system's fontconfig: Qt loads it into the same process, and it
+# reads the system's fonts.conf and cache, which a copy of another version
+# misreads. Through pkg-config: find_package would also take a Conan-generated
+# FindFontconfig.cmake left in the build folder.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(PH_FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
+    add_library(Fontconfig::Fontconfig ALIAS PkgConfig::PH_FONTCONFIG)
+else()
+    find_package(Fontconfig REQUIRED CONFIG)
+endif()
 find_package(spdlog REQUIRED CONFIG)
 find_package(MbedTLS REQUIRED CONFIG)
 find_package(httplib REQUIRED CONFIG)
@@ -188,28 +198,15 @@ file(GENERATE
 "
 )
 
-# SDL brings its own xkbcommon, linked in here as a static archive. Its symbols
-# must stay internal.
-#
-# ELF symbol lookup is global: an exported symbol wins for every library loaded
-# afterwards, even one carrying its own copy. Qt's XCB platform plugin creates
-# an xkb_keymap through the system libxkbcommon and then frees it through
-# whichever xkb_keymap_unref won that lookup -- ours. Two implementations over
-# one allocation segfaults on the first keyboard event, so an X11 session cannot
-# run the editor at all. Hiding these lets each side reach the copy it allocated
-# with.
-#
-# zstd and lz4 (sensor recordings) are the same case: GStreamer and others load
-# the system's copies. Highway (the SIMD kernels, simd/) too: other libraries
-# bring their own.
+# The static libraries linked in here export nothing: the engine's API is its
+# own code. ELF symbol lookup is global, so an exported copy would win for every
+# library loaded afterwards -- a plugin's own yaml-cpp or mbedtls, the zstd
+# GStreamer loads -- and two versions over one allocation crash. Anything that
+# must be one instance across modules is the engine's API or a shared library:
+# a test that calls SDL on the engine's windows talks to another SDL. A Windows
+# DLL exports only what it marks; macOS (-load_hidden) is not done yet.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_link_options(PhEngine PRIVATE
-        "LINKER:--exclude-libs,libxkbcommon.a"
-        "LINKER:--exclude-libs,libxkbcommon-x11.a"
-        "LINKER:--exclude-libs,libxkbregistry.a"
-        "LINKER:--exclude-libs,libzstd.a"
-        "LINKER:--exclude-libs,liblz4.a"
-        "LINKER:--exclude-libs,libhwy.a")
+    target_link_options(PhEngine PRIVATE "LINKER:--exclude-libs,ALL")
 endif()
 
 # One include root: a header is reached by its path from src/

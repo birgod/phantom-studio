@@ -23,7 +23,8 @@ inline std::vector<uint8_t> video(bool keyframe, bool config, int32_t ctsMs,
 }
 
 // Audio: AAC, 44 kHz/16-bit/stereo flags (fixed for AAC), packet type.
-inline std::vector<uint8_t> audio(bool config, const uint8_t *data, size_t size) {
+inline std::vector<uint8_t> audio(bool config, const uint8_t *data,
+                                  size_t size) {
   std::vector<uint8_t> out;
   out.reserve(size + 2);
   out.push_back(0xaf);

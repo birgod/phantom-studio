@@ -31,8 +31,8 @@ public:
 
   // "rtmp://host[:port]/app[/...]" plus a separate key, or with the key as
   // the last path segment when `key` is empty. rtmps:// is refused.
-  static bool parse(const std::string &url, const std::string &key, Destination &out,
-                    std::string &error);
+  static bool parse(const std::string &url, const std::string &key,
+                    Destination &out, std::string &error);
 
   // `onConnected` runs on the publisher's thread once publishing starts: the
   // encoder is asked for a keyframe there, so the stream starts on one.

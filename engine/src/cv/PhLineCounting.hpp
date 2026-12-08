@@ -94,9 +94,8 @@ public:
 
   // How far right of the line `p` is (pixels), and how far along it (0 at
   // its start, 1 at its end); along is -1 for a line of no length.
-  static std::pair<float, float> place(const PhVector2f &start,
-                                       const PhVector2f &end,
-                                       const PhVector2f &p);
+  static std::pair<float, float>
+  place(const PhVector2f &start, const PhVector2f &end, const PhVector2f &p);
 };
 
 // "car/truck/bus, motorcycle" -> {{car, truck, bus}, {motorcycle}}, lower case.

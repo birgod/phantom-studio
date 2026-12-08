@@ -59,9 +59,8 @@ std::optional<PhVariant> scalarFromText(const PhPropertyInfo &property,
     const bool hex =
         text.size() > 1 && text[0] == '#' &&
         (text.size() == 7 || text.size() == 9) &&
-        std::all_of(text.begin() + 1, text.end(), [](unsigned char c) {
-          return std::isxdigit(c) != 0;
-        });
+        std::all_of(text.begin() + 1, text.end(),
+                    [](unsigned char c) { return std::isxdigit(c) != 0; });
     return hex ? PhVariant(std::make_shared<PhColor>(text.c_str()))
                : PhVariant();
   }

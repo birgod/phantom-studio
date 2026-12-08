@@ -176,7 +176,8 @@ struct PhAjaCapture::Impl {
     const size_t imageStride = phImageRowBytes(width, format);
     for (int y = 0; y < height; ++y)
       std::copy_n(transferVideo.data() + static_cast<size_t>(y) * sourceStride,
-                  rowBytes, image->data() + static_cast<size_t>(y) * imageStride);
+                  rowBytes,
+                  image->data() + static_cast<size_t>(y) * imageStride);
     return image;
   }
 
@@ -191,7 +192,8 @@ struct PhAjaCapture::Impl {
     // Ten bits, or an HDR (or BT.2020) signal, for a pixel reader: the
     // conversion that knows both, to RGBA8 SDR. Slower than the 8-bit kernel
     // below, but an HDR signal shown as SDR without it would be wrong.
-    if (ycbcr && (pixelFormat == NTV2_FBF_10BIT_YCBCR || colorSpace != PhColorSpace{})) {
+    if (ycbcr &&
+        (pixelFormat == NTV2_FBF_10BIT_YCBCR || colorSpace != PhColorSpace{})) {
       const auto packed = packedImage();
       auto rgba = pool.acquireImage(width, height, PhPixelFormat::RGBA8);
       if (packed && rgba && phConvertYuvImage(*packed, *rgba))

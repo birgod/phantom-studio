@@ -507,8 +507,9 @@ TEST_F(SpeechGraph, VoiceActivityRecordsWhileTalkIsHeld) {
   start();
   auto feed = [&](float level, int blocks) {
     for (int i = 0; i < blocks; ++i) {
-      vad->findInput("audio")->setValue(PhVariant(std::make_shared<PhAudioBuffer>(
-          std::vector<float>(480, level), 1, 48000)));
+      vad->findInput("audio")->setValue(
+          PhVariant(std::make_shared<PhAudioBuffer>(
+              std::vector<float>(480, level), 1, 48000)));
       scene.process();
     }
   };

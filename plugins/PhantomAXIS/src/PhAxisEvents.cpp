@@ -29,8 +29,8 @@ PhAxisEventItems itemsOf(const PhArchive &object) {
   if (!object.isObject())
     return items;
   for (const auto &[name, value] : object.members())
-    items.emplace_back(name, value.isString() ? value.asString()
-                                              : value.toJson());
+    items.emplace_back(name,
+                       value.isString() ? value.asString() : value.toJson());
   return items;
 }
 
@@ -98,10 +98,9 @@ std::string phAxisConfigureRequest(const std::string &expression) {
               {"context", "phantom"},
               {"method", "events:configure"},
               {"params",
-               PhArchive::object(
-                   {{"eventFilterList",
-                     PhArchive::array({PhArchive::object(
-                         {{"topicFilter", expression}})})}})}})
+               PhArchive::object({{"eventFilterList",
+                                   PhArchive::array({PhArchive::object(
+                                       {{"topicFilter", expression}})})}})}})
       .toJson();
 }
 
@@ -199,8 +198,8 @@ struct PhAxisEventStream::Impl {
         add(std::move(*event));
       } else if (auto answer = phAxisConfigureAnswer(message.data)) {
         if (!answer->empty()) {
-          say("The camera refused the topics \"" + expression + "\": " +
-              *answer);
+          say("The camera refused the topics \"" + expression +
+              "\": " + *answer);
           refused = true;
           break;
         }
@@ -258,10 +257,9 @@ void PhAxisEventStream::start(Target target) {
     _impl->problem.clear();
     _impl->connected = false;
   }
-  _impl->thread = std::jthread(
-      [impl = _impl.get(), target = std::move(target)](std::stop_token stop) {
-        impl->run(stop, target);
-      });
+  _impl->thread =
+      std::jthread([impl = _impl.get(), target = std::move(target)](
+                       std::stop_token stop) { impl->run(stop, target); });
 }
 
 void PhAxisEventStream::stop() {

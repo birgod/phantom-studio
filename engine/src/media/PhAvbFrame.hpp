@@ -6,9 +6,9 @@
 
 #include "core/PhImage.hpp"
 
-#include <avbridge.h>
-
 #include <memory>
+
+#include <avbridge.h>
 
 class PhVideoFramePool;
 

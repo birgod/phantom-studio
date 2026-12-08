@@ -661,10 +661,9 @@ TEST(PhGlobalInput, ReadsTheKeyboardsOfThisMachine) {
 // A real pad, read through the same path the engine uses: run with
 // --gtest_also_run_disabled_tests while one is plugged in.
 TEST(PhInputServer, DISABLED_ReadsAConnectedPad) {
-  SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
-  ASSERT_TRUE(SDL_Init(SDL_INIT_GAMEPAD));
-  PhInputServer input;
-  input.initialize();
+  // The engine's: it opens SDL's gamepads, reading in the background too.
+  ASSERT_TRUE(PhEngine::getInstance().initialize());
+  auto &input = *PhEngine::getInstance().findSubsystem<PhInputServer>();
   input.update();
   const auto pads = input.getGamepads();
   if (pads.empty())
@@ -686,7 +685,7 @@ TEST(PhInputServer, DISABLED_ReadsAConnectedPad) {
   input.setGamepadRumble(pad.id, 0.3f, 0.3f);
   for (int i = 0; i < 500; ++i) {
     input.update();
-    SDL_Delay(1);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
   input.setGamepadRumble(pad.id, 0.0f, 0.0f);
   input.update();
@@ -699,6 +698,5 @@ TEST(PhInputServer, DISABLED_ReadsAConnectedPad) {
     EXPECT_GT(motionEvents, 0);
     EXPECT_NEAR(accel.norm(), 9.8f, 1.5f); // gravity, the pad at rest
   }
-  input.finalize();
-  SDL_Quit();
+  PhEngine::getInstance().finalize();
 }

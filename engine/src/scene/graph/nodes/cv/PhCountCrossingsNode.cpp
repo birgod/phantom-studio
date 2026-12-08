@@ -196,9 +196,9 @@ void PhCountCrossingsNode::process() {
   for (const auto &[label, counts] : impl.counter.tally()) {
     if (!summary.empty())
       summary += ", ";
-    summary += phClassName(options.names, label) + " " + impl.forwardName + " " +
-               std::to_string(counts.first) + " " + impl.backwardName + " " +
-               std::to_string(counts.second);
+    summary += phClassName(options.names, label) + " " + impl.forwardName +
+               " " + std::to_string(counts.first) + " " + impl.backwardName +
+               " " + std::to_string(counts.second);
   }
   findOutput("summary")->setValue(summary);
 

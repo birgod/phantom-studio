@@ -76,8 +76,8 @@ bool PhPythonRuntime::find(const std::string &installation,
   runtime.home = loadedHome();
   if (!runtime.home.empty() && fs::exists(runtime.home / "python.exe"))
     runtime.executable = runtime.home / "python.exe";
-  runtime.description =
-      std::format("Python {} at {}", kVersion, PhFilePath::toUtf8(runtime.home));
+  runtime.description = std::format("Python {} at {}", kVersion,
+                                    PhFilePath::toUtf8(runtime.home));
 #else
   runtime.description = std::format("the system's Python {}", kVersion);
 #endif

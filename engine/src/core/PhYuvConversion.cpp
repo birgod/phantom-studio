@@ -198,10 +198,10 @@ void encodeAsSdr(PhImage &rgba, const PhColorSpace &space) {
     const PhRgbF signal{p[0] / 255.0f, p[1] / 255.0f, p[2] / 255.0f};
     const PhRgbF light = phSignalToLinear(signal, space);
     PhRgbF sdr = space.isHdr() ? phToneMapToSdr(light) : light;
-    sdr = phLinearToSignal(
-        {std::clamp(sdr.r, 0.0f, 1.0f), std::clamp(sdr.g, 0.0f, 1.0f),
-         std::clamp(sdr.b, 0.0f, 1.0f)},
-        {});
+    sdr = phLinearToSignal({std::clamp(sdr.r, 0.0f, 1.0f),
+                            std::clamp(sdr.g, 0.0f, 1.0f),
+                            std::clamp(sdr.b, 0.0f, 1.0f)},
+                           {});
     p[0] = static_cast<uint8_t>(std::lround(sdr.r * 255.0f));
     p[1] = static_cast<uint8_t>(std::lround(sdr.g * 255.0f));
     p[2] = static_cast<uint8_t>(std::lround(sdr.b * 255.0f));
@@ -236,7 +236,8 @@ void decodeV210(const PhImage &source, PhImage &destination) {
           uyvy[g * 12 + word * 3 + i] =
               eightBitsOf((bits >> (10 * i)) & 0x3ff, fullRange);
       }
-    uint8_t *out = destination.data() + static_cast<size_t>(y) * destinationStride;
+    uint8_t *out =
+        destination.data() + static_cast<size_t>(y) * destinationStride;
     phSimdUyvyToBgra(uyvy.data(), out, static_cast<size_t>(width), factors);
     libyuv::ARGBToABGR(out, destinationStride, out, destinationStride, width,
                        1);
@@ -266,8 +267,8 @@ bool decodeYuvImage(const PhImage &source, PhImage &destination) {
     const size_t sourceStride = phImageRowBytes(width, PhPixelFormat::UYVY);
     const int destinationStride = width * 4;
     for (int y = 0; y < height; ++y) {
-      uint8_t *row = destination.data() +
-                     static_cast<size_t>(y) * destinationStride;
+      uint8_t *row =
+          destination.data() + static_cast<size_t>(y) * destinationStride;
       phSimdUyvyToBgra(source.data() + y * sourceStride, row,
                        static_cast<size_t>(width), factors);
       libyuv::ARGBToABGR(row, destinationStride, row, destinationStride, width,
@@ -286,7 +287,8 @@ bool decodeYuvImage(const PhImage &source, PhImage &destination) {
   const uint8_t *chroma = luma + phImagePlaneOffset(width, height, format, 1);
   const size_t chromaSamples =
       static_cast<size_t>(phImagePlaneWidth(width, format, 1)) * 2;
-  const size_t lumaStride = phImageRowBytes(width, phImagePlaneFormat(format, 0));
+  const size_t lumaStride =
+      phImageRowBytes(width, phImagePlaneFormat(format, 0));
   const size_t chromaStride = phImageRowBytes(
       phImagePlaneWidth(width, format, 1), phImagePlaneFormat(format, 1));
   std::vector<uint8_t> lumaEight(p010 ? width : 0);

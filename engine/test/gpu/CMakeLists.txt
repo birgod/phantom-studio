@@ -2,7 +2,6 @@ add_executable(PhWindowOutputTest ${CMAKE_CURRENT_SOURCE_DIR}/PhWindowOutputTest
 
 target_link_libraries(PhWindowOutputTest PRIVATE
     PhEngine
-    SDL3::SDL3
     GTest::gtest
     GTest::gtest_main
 )

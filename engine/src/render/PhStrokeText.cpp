@@ -19,54 +19,102 @@ constexpr float kAdvance = 6.0f;
 // (x 0..4, y 0..8; the baseline at 2).
 const char *glyphOf(char c) {
   switch (c) {
-  case '0': return "123243473818070312";
-  case '1': return "172822|1232";
-  case '2': return "07183847460242";
-  case '3': return "084825354443321203";
-  case '4': return "32380444";
-  case '5': return "4808053544433202";
-  case '6': return "38180703123243443505";
-  case '7': return "084812";
-  case '8': return "150607183847463515|1504031232434435";
-  case '9': return "45150607183847433212";
-  case 'a': return "4642|4536160503123243";
-  case 'b': return "0802|0516364543321203";
-  case 'c': return "4536160503123243";
-  case 'd': return "4842|4536160503123243";
-  case 'e': return "04444536160503123243";
-  case 'f': return "38281712|0636";
-  case 'g': return "4641301001|4536160504133344";
-  case 'h': return "0802|0516364542";
-  case 'i': return "2622|2827";
-  case 'j': return "26211000|2827";
-  case 'k': return "0802|4603|1442";
-  case 'l': return "282332";
-  case 'm': return "0602|05162522|25364542";
-  case 'n': return "0602|0516364542";
-  case 'o': return "123243453616050312";
-  case 'p': return "0600|0516364543321203";
-  case 'q': return "4640|4536160503123243";
-  case 'r': return "0602|042646";
-  case 's': return "45361605143443321203";
-  case 't': return "18132232|0636";
-  case 'u': return "0603123243|4642";
-  case 'v': return "062246";
-  case 'w': return "0612253246";
-  case 'x': return "0642|4602";
-  case 'y': return "0622|4610";
-  case 'z': return "06460242";
-  case '#': return "1228|3238|0444|0646";
-  case '.': return "2223";
-  case ',': return "2321";
-  case ':': return "2526|2223";
-  case '-': return "1434";
-  case '/': return "0248";
-  case '_': return "0141";
-  case '+': return "1434|2325";
-  case '%': return "0248|0708|4142";
-  case '(': return "38272332";
-  case ')': return "18272312";
-  default: return nullptr;
+  case '0':
+    return "123243473818070312";
+  case '1':
+    return "172822|1232";
+  case '2':
+    return "07183847460242";
+  case '3':
+    return "084825354443321203";
+  case '4':
+    return "32380444";
+  case '5':
+    return "4808053544433202";
+  case '6':
+    return "38180703123243443505";
+  case '7':
+    return "084812";
+  case '8':
+    return "150607183847463515|1504031232434435";
+  case '9':
+    return "45150607183847433212";
+  case 'a':
+    return "4642|4536160503123243";
+  case 'b':
+    return "0802|0516364543321203";
+  case 'c':
+    return "4536160503123243";
+  case 'd':
+    return "4842|4536160503123243";
+  case 'e':
+    return "04444536160503123243";
+  case 'f':
+    return "38281712|0636";
+  case 'g':
+    return "4641301001|4536160504133344";
+  case 'h':
+    return "0802|0516364542";
+  case 'i':
+    return "2622|2827";
+  case 'j':
+    return "26211000|2827";
+  case 'k':
+    return "0802|4603|1442";
+  case 'l':
+    return "282332";
+  case 'm':
+    return "0602|05162522|25364542";
+  case 'n':
+    return "0602|0516364542";
+  case 'o':
+    return "123243453616050312";
+  case 'p':
+    return "0600|0516364543321203";
+  case 'q':
+    return "4640|4536160503123243";
+  case 'r':
+    return "0602|042646";
+  case 's':
+    return "45361605143443321203";
+  case 't':
+    return "18132232|0636";
+  case 'u':
+    return "0603123243|4642";
+  case 'v':
+    return "062246";
+  case 'w':
+    return "0612253246";
+  case 'x':
+    return "0642|4602";
+  case 'y':
+    return "0622|4610";
+  case 'z':
+    return "06460242";
+  case '#':
+    return "1228|3238|0444|0646";
+  case '.':
+    return "2223";
+  case ',':
+    return "2321";
+  case ':':
+    return "2526|2223";
+  case '-':
+    return "1434";
+  case '/':
+    return "0248";
+  case '_':
+    return "0141";
+  case '+':
+    return "1434|2325";
+  case '%':
+    return "0248|0708|4142";
+  case '(':
+    return "38272332";
+  case ')':
+    return "18272312";
+  default:
+    return nullptr;
   }
 }
 
@@ -181,8 +229,7 @@ void phAddStrokeLabel2d(PhPrimitiveBatch &batch, const PhVector2f &at,
       {corner.x(), corner.y() + 10.0f * unit, 0.0f}};
   static constexpr uint16_t kQuad[6] = {0, 1, 2, 0, 2, 3};
   batch.addTriangles(quad, 4, kQuad, 6, PhColor(0.0f, 0.0f, 0.0f, 0.6f));
-  phAddStrokeText(batch,
-                  PhVector3f(corner.x() + unit, corner.y() + unit, 0.0f),
+  phAddStrokeText(batch, PhVector3f(corner.x() + unit, corner.y() + unit, 0.0f),
                   PhVector3f(unit, 0.0f, 0.0f), PhVector3f(0.0f, unit, 0.0f),
                   text, std::max(1.0f, heightPx / 10.0f), color);
 }

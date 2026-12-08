@@ -132,7 +132,10 @@ PhImage solidV210(int width, int height, const Rgb &rgb,
   for (size_t group = 0; group + 15 < image.totalBytes(); group += 16)
     for (int i = 0; i < 12; ++i) // Cb Y Cr Y, repeated
       setV210Sample(image.data() + group, i,
-                    (i % 2 ? y : i % 4 == 0 ? cb : cr) * 4);
+                    (i % 2        ? y
+                     : i % 4 == 0 ? cb
+                                  : cr) *
+                        4);
   return image;
 }
 
@@ -208,10 +211,10 @@ protected:
   bool resolveNv12Into(const PhImage &image, PhGpuTextureFormat format,
                        void *out) {
     const int w = image.width(), h = image.height();
-    auto luma = makeTexture(PhGpuTextureFormat::R8, w, h,
-                            PhGpuTextureUsage::Sampler);
-    auto chroma = makeTexture(PhGpuTextureFormat::RG8, (w + 1) / 2,
-                              (h + 1) / 2, PhGpuTextureUsage::Sampler);
+    auto luma =
+        makeTexture(PhGpuTextureFormat::R8, w, h, PhGpuTextureUsage::Sampler);
+    auto chroma = makeTexture(PhGpuTextureFormat::RG8, (w + 1) / 2, (h + 1) / 2,
+                              PhGpuTextureUsage::Sampler);
     auto target = makeTexture(format, w, h,
                               PhGpuTextureUsage::Sampler |
                                   PhGpuTextureUsage::ColorTarget);
@@ -231,8 +234,8 @@ protected:
   // An NV12 frame resolved into linear light (an RGBA16F target), as floats:
   // four a pixel.
   std::vector<float> resolveLinearOnGpu(const PhImage &image) {
-    std::vector<uint16_t> halves(
-        static_cast<size_t>(image.width()) * image.height() * 4);
+    std::vector<uint16_t> halves(static_cast<size_t>(image.width()) *
+                                 image.height() * 4);
     if (!resolveNv12Into(image, PhGpuTextureFormat::RGBA16F, halves.data()))
       return {};
     std::vector<float> pixels(halves.size());
@@ -428,8 +431,8 @@ TEST_F(PhYuvTextureRender, UyvyPixelsTakeTheirOwnLuma) {
   ASSERT_FALSE(pixels.empty());
   for (int y = 0; y < kHeight; ++y)
     for (int x = 0; x < kWidth; ++x) {
-      const int grey = static_cast<int>(
-          std::lround((20 + 15 * x + y - 16) * 255.0 / 219.0));
+      const int grey =
+          static_cast<int>(std::lround((20 + 15 * x + y - 16) * 255.0 / 219.0));
       const uint8_t *p = pixels.data() + (y * kWidth + x) * 4;
       EXPECT_NEAR(p[0], grey, 1) << x << "," << y;
       EXPECT_NEAR(p[1], grey, 1) << x << "," << y;
@@ -454,10 +457,10 @@ TEST_F(PhYuvTextureRender, UyvySecondPixelsAverageTheirNeighboursChroma) {
   // Pixel 1's expectation: red's luma, and the average of red's and blue's
   // chroma, as the CPU conversion decodes it.
   PhImage between = solidUyvy(2, 1, {255, 0, 0}, bt709);
-  between.data()[0] = static_cast<uint8_t>(
-      (image.data()[0] + image.data()[4] + 1) / 2);
-  between.data()[2] = static_cast<uint8_t>(
-      (image.data()[2] + image.data()[6] + 1) / 2);
+  between.data()[0] =
+      static_cast<uint8_t>((image.data()[0] + image.data()[4] + 1) / 2);
+  between.data()[2] =
+      static_cast<uint8_t>((image.data()[2] + image.data()[6] + 1) / 2);
   PhImage expected;
   ASSERT_TRUE(phConvertYuvImage(between, expected));
   for (int c = 0; c < 3; ++c)
@@ -491,10 +494,10 @@ TEST(PhYuvImage, CpuConversionTonesHdrDownForPixelReaders) {
       const PhRgbF light =
           phSignalToLinear(decodedSignal(4, 4, signal, bt2020), space);
       const PhRgbF sdr = space.isHdr() ? phToneMapToSdr(light) : light;
-      const PhRgbF expected = phLinearToSignal(
-          {std::clamp(sdr.r, 0.0f, 1.0f), std::clamp(sdr.g, 0.0f, 1.0f),
-           std::clamp(sdr.b, 0.0f, 1.0f)},
-          {});
+      const PhRgbF expected = phLinearToSignal({std::clamp(sdr.r, 0.0f, 1.0f),
+                                                std::clamp(sdr.g, 0.0f, 1.0f),
+                                                std::clamp(sdr.b, 0.0f, 1.0f)},
+                                               {});
       EXPECT_NEAR(rgba.data()[0], expected.r * 255.0f, 1.0f)
           << "transfer " << int(space.transfer) << " signal " << signal.r;
       EXPECT_NEAR(rgba.data()[1], expected.g * 255.0f, 1.0f);
@@ -545,7 +548,8 @@ TEST_F(PhYuvTextureRender, GpuResolvesHdrToLinearLight) {
       EXPECT_FLOAT_EQ(p[3], 1.0f);
     }
 
-  PhImage white = solidNv12(16, 16, {148, 148, 148}, {PhYuvMatrix::BT2020, true});
+  PhImage white =
+      solidNv12(16, 16, {148, 148, 148}, {PhYuvMatrix::BT2020, true});
   white.setColorSpace({PhColorPrimaries::BT2020, PhColorTransfer::Pq});
   const std::vector<float> pixels = resolveLinearOnGpu(white);
   ASSERT_FALSE(pixels.empty());
@@ -557,7 +561,8 @@ TEST_F(PhYuvTextureRender, ATextureKeepsAnHdrFrameAsLinearLight) {
   // engine's linear light, in a float texture (phHoldsLinearLight), so an HDR
   // scene keeps its highlights and whatever draws it into SDR tones it down
   // there. An SDR BT.709 frame stays the RGBA8 it always was.
-  PhImage hdr = solidP010(16, 16, {240, 240, 240}, {PhYuvMatrix::BT2020, false});
+  PhImage hdr =
+      solidP010(16, 16, {240, 240, 240}, {PhYuvMatrix::BT2020, false});
   hdr.setColorSpace({PhColorPrimaries::BT2020, PhColorTransfer::Pq});
   TestTexture texture;
   ASSERT_TRUE(texture.uploadImageToGpu(hdr));
@@ -609,8 +614,8 @@ TEST(PhYuvImage, CpuConversionOfTenBitFrames) {
         ASSERT_TRUE(phConvertYuvImage(image, rgba));
         for (const int x : {0, 5, 6}) {
           const uint8_t *p = rgba.data() + (2 * 7 + x) * 4;
-          EXPECT_NEAR(p[0], rgb.r, 3) << int(image.format()) << " matrix "
-                                      << int(encoding.matrix);
+          EXPECT_NEAR(p[0], rgb.r, 3)
+              << int(image.format()) << " matrix " << int(encoding.matrix);
           EXPECT_NEAR(p[1], rgb.g, 3) << int(image.format());
           EXPECT_NEAR(p[2], rgb.b, 3) << int(image.format());
         }
@@ -649,16 +654,16 @@ TEST_F(PhYuvTextureRender, V210PixelsTakeTheirOwnTenBitLuma) {
     uint8_t *group = image.data() + x / 6 * 16;
     setV210Sample(group, (x % 6) * 2 + 1, 400 + x); // luma
     if (x % 2 == 0) {
-      setV210Sample(group, (x % 6) / 2 * 4, 512); // Cb
+      setV210Sample(group, (x % 6) / 2 * 4, 512);     // Cb
       setV210Sample(group, (x % 6) / 2 * 4 + 2, 512); // Cr
     }
   }
   const int w = kWidth;
   auto groups = makeTexture(PhGpuTextureFormat::RGBA16, (w + 5) / 6 * 2, 1,
                             PhGpuTextureUsage::Sampler);
-  auto target = makeTexture(PhGpuTextureFormat::RGBA16F, w, 1,
-                            PhGpuTextureUsage::Sampler |
-                                PhGpuTextureUsage::ColorTarget);
+  auto target =
+      makeTexture(PhGpuTextureFormat::RGBA16F, w, 1,
+                  PhGpuTextureUsage::Sampler | PhGpuTextureUsage::ColorTarget);
   auto sampler = _device->newSampler();
   ASSERT_TRUE(groups && target && sampler->create());
   auto commandBuffer = _device->acquireCommandBuffer();
@@ -683,12 +688,9 @@ TEST_F(PhYuvTextureRender, SwitchesBetweenNv12AndUyvy) {
   // rebuilds its staging textures for the other layout.
   TestTexture texture;
   const PhYuvEncoding bt709{PhYuvMatrix::BT709, false};
-  ASSERT_TRUE(
-      texture.uploadImageToGpu(solidNv12(16, 16, {255, 0, 0}, bt709)));
-  ASSERT_TRUE(
-      texture.uploadImageToGpu(solidUyvy(16, 16, {0, 255, 0}, bt709)));
-  ASSERT_TRUE(
-      texture.uploadImageToGpu(solidNv12(16, 16, {0, 0, 255}, bt709)));
+  ASSERT_TRUE(texture.uploadImageToGpu(solidNv12(16, 16, {255, 0, 0}, bt709)));
+  ASSERT_TRUE(texture.uploadImageToGpu(solidUyvy(16, 16, {0, 255, 0}, bt709)));
+  ASSERT_TRUE(texture.uploadImageToGpu(solidNv12(16, 16, {0, 0, 255}, bt709)));
   std::vector<uint8_t> pixels(16 * 16 * 4, 0);
   auto commandBuffer = _device->acquireCommandBuffer();
   ASSERT_TRUE(commandBuffer);

@@ -54,14 +54,15 @@ public:
 
   int toRate() const { return _to; }
   // Replaces `out` with what these frames make; returns its frame count.
-  size_t push(const float *interleaved, int frames, int channels, int sampleRate,
-              std::vector<float> &out);
+  size_t push(const float *interleaved, int frames, int channels,
+              int sampleRate, std::vector<float> &out);
   void reset();
 
 private:
   int _to;
   int _from = 0;
-  std::vector<PhStreamResampler> _resamplers; // one a side; none at the same rate
+  std::vector<PhStreamResampler>
+      _resamplers; // one a side; none at the same rate
   std::vector<float> _planar[2];
   std::vector<float> _resampled[2];
 };

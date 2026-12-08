@@ -104,7 +104,8 @@ void PhAmf0::encode(std::vector<uint8_t> &out) const {
   }
 }
 
-bool PhAmf0::decode(const uint8_t *data, size_t size, size_t &pos, PhAmf0 &out) {
+bool PhAmf0::decode(const uint8_t *data, size_t size, size_t &pos,
+                    PhAmf0 &out) {
   if (pos >= size)
     return false;
   const uint8_t marker = data[pos++];

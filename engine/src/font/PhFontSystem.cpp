@@ -6,39 +6,6 @@
 
 #include <fontconfig/fontconfig.h>
 
-#ifndef _WIN32
-#include <cstdio>
-#include <cstdlib>
-
-#include <unistd.h>
-#endif
-
-namespace {
-
-// Silence fontconfig's noisy stderr (the bundled version doesn't understand the
-// host's newer fonts.conf) for the duration of one scope. Functional errors are
-// still detected via return values, not stderr.
-struct StderrSilencer {
-#ifndef _WIN32
-  int saved = -1;
-  StderrSilencer() {
-    fflush(stderr);
-    saved = dup(STDERR_FILENO);
-    if (FILE *n = std::freopen("/dev/null", "w", stderr); !n && saved != -1) {
-    }
-  }
-  ~StderrSilencer() {
-    if (saved != -1) {
-      fflush(stderr);
-      dup2(saved, STDERR_FILENO);
-      close(saved);
-    }
-  }
-#endif
-};
-
-} // namespace
-
 namespace {
 
 const char *fcString(FcPattern *pat, const char *object, int idx) {
@@ -62,7 +29,6 @@ const std::vector<PhFontFaceInfo> &fonts() {
   static std::once_flag once;
   static std::vector<PhFontFaceInfo> cache;
   std::call_once(once, [] {
-    StderrSilencer silence; // fontconfig version-skew chatter
     if (!FcInit())
       return;
     FcPattern *pat = FcPatternCreate();
@@ -99,18 +65,6 @@ const std::vector<PhFontFaceInfo> &fonts() {
 
 namespace PhFontSystem {
 
-void initialize() {
-#ifdef __linux__
-  // The bundled fontconfig bakes in a sysconfdir that lacks fonts.conf; point
-  // it at the host config so installed fonts are found.
-  if (!std::getenv("FONTCONFIG_PATH") &&
-      access("/etc/fonts/fonts.conf", R_OK) == 0)
-    setenv("FONTCONFIG_PATH", "/etc/fonts", 0);
-#endif
-  StderrSilencer silence; // swallow the one-time version-skew parse warnings
-  FcInit(); // subsequent FcInit() calls reuse this config silently
-}
-
 const std::vector<PhFontFaceInfo> &listFonts() { return fonts(); }
 
 std::vector<std::string> listFamilies() {
@@ -139,7 +93,6 @@ std::string resolve(const std::string &family, const std::string &style) {
     return best->file;
 
   // Fall back to fontconfig matching (honors aliases like "sans-serif").
-  StderrSilencer silence;
   std::string result;
   FcPattern *pat = FcPatternCreate();
   FcPatternAddString(pat, FC_FAMILY,

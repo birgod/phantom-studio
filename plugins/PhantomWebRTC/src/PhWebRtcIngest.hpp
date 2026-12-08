@@ -1,9 +1,8 @@
 #pragma once
 
+#include <media/PhMediaSource.hpp>
 #include "PhWebRtcPeer.hpp"
 #include "PhWebRtcServer.hpp"
-
-#include <media/PhMediaSource.hpp>
 
 #include <memory>
 #include <string>
@@ -18,7 +17,8 @@ class PhWebRtcIngest : public PhMediaSource,
                        public PhWebRtcEndpoint,
                        public std::enable_shared_from_this<PhWebRtcIngest> {
 public:
-  PhWebRtcIngest(std::string streamName, uint16_t port, PhWebRtcIceSettings ice);
+  PhWebRtcIngest(std::string streamName, uint16_t port,
+                 PhWebRtcIceSettings ice);
   ~PhWebRtcIngest() override;
 
   PhWebRtcIngest(const PhWebRtcIngest &) = delete;

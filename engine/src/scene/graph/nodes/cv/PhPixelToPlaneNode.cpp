@@ -73,8 +73,8 @@ void PhPixelToPlaneNode::process() {
   if (std::abs(ray.y()) < kLevel || rise / ray.y() <= 0.0f)
     return miss("The ray does not meet the plane.");
   const float along = rise / ray.y();
-  findOutput("point")->setValue(PhVariant(
-      std::make_shared<PhVector3f>(PhVector3f(eye + ray * along))));
+  findOutput("point")->setValue(
+      PhVariant(std::make_shared<PhVector3f>(PhVector3f(eye + ray * along))));
   findOutput("distance")->setValue(PhVariant(static_cast<double>(along)));
   hit->setValue(PhVariant(true));
   error->setValue(PhVariant(std::string()));

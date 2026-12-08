@@ -31,12 +31,10 @@ double luminance(const PhRgbF &rgb, PhColorPrimaries primaries) {
 }
 
 PhRgbF apply(const double (&m)[3][3], const PhRgbF &rgb) {
-  return {static_cast<float>(m[0][0] * rgb.r + m[0][1] * rgb.g +
-                             m[0][2] * rgb.b),
-          static_cast<float>(m[1][0] * rgb.r + m[1][1] * rgb.g +
-                             m[1][2] * rgb.b),
-          static_cast<float>(m[2][0] * rgb.r + m[2][1] * rgb.g +
-                             m[2][2] * rgb.b)};
+  return {
+      static_cast<float>(m[0][0] * rgb.r + m[0][1] * rgb.g + m[0][2] * rgb.b),
+      static_cast<float>(m[1][0] * rgb.r + m[1][1] * rgb.g + m[1][2] * rgb.b),
+      static_cast<float>(m[2][0] * rgb.r + m[2][1] * rgb.g + m[2][2] * rgb.b)};
 }
 
 template <class F> PhRgbF each(const PhRgbF &rgb, F f) {
@@ -47,8 +45,7 @@ template <class F> PhRgbF each(const PhRgbF &rgb, F f) {
 // HLG's OOTF: scene light (0-1) to display light in cd/m2, and back.
 PhRgbF hlgSceneToDisplay(const PhRgbF &scene, PhColorPrimaries primaries) {
   const double ys = std::max(luminance(scene, primaries), 0.0);
-  const double gain =
-      kPhHlgDisplayPeakNits * std::pow(ys, kHlgGamma - 1.0);
+  const double gain = kPhHlgDisplayPeakNits * std::pow(ys, kHlgGamma - 1.0);
   return each(scene, [&](double e) { return gain * e; });
 }
 
@@ -59,8 +56,8 @@ PhRgbF hlgDisplayToScene(const PhRgbF &display, PhColorPrimaries primaries) {
     return {};
   // Ys = Yd^(1/gamma), and E = Fd / (Lw Ys^(gamma - 1)).
   const double ys = std::pow(yd, 1.0 / kHlgGamma);
-  const double gain = 1.0 / (kPhHlgDisplayPeakNits *
-                             std::pow(ys, kHlgGamma - 1.0));
+  const double gain =
+      1.0 / (kPhHlgDisplayPeakNits * std::pow(ys, kHlgGamma - 1.0));
   return each(display, [&](double f) { return f * gain; });
 }
 
@@ -68,8 +65,8 @@ PhRgbF hlgDisplayToScene(const PhRgbF &display, PhColorPrimaries primaries) {
 
 float phPqToNits(float signal) {
   const double e = std::pow(std::clamp<double>(signal, 0.0, 1.0), 1.0 / kPqM2);
-  const double y = std::pow(std::max(e - kPqC1, 0.0) / (kPqC2 - kPqC3 * e),
-                            1.0 / kPqM1);
+  const double y =
+      std::pow(std::max(e - kPqC1, 0.0) / (kPqC2 - kPqC3 * e), 1.0 / kPqM1);
   return static_cast<float>(y * 10000.0);
 }
 
@@ -100,9 +97,10 @@ PhRgbF phConvertPrimaries(const PhRgbF &rgb, PhColorPrimaries from,
       {1.6604910, -0.5876411, -0.0728499},
       {-0.1245505, 1.1328999, -0.0083494},
       {-0.0181508, -0.1005789, 1.1187297}};
-  static constexpr double k709To2020[3][3] = {{0.6274040, 0.3292820, 0.0433136},
-                                              {0.0690970, 0.9195400, 0.0113612},
-                                              {0.0163916, 0.0880132, 0.8955950}};
+  static constexpr double k709To2020[3][3] = {
+      {0.6274040, 0.3292820, 0.0433136},
+      {0.0690970, 0.9195400, 0.0113612},
+      {0.0163916, 0.0880132, 0.8955950}};
   if (from == to)
     return rgb;
   return apply(from == PhColorPrimaries::BT2020 ? k2020To709 : k709To2020, rgb);
@@ -154,9 +152,8 @@ PhRgbF phLinearToSignal(const PhRgbF &linear, const PhColorSpace &space) {
       return std::clamp(v * kPhReferenceWhiteNits, 0.0,
                         static_cast<double>(kPhHlgDisplayPeakNits));
     });
-    return each(hlgDisplayToScene(display, space.primaries), [](double e) {
-      return phSceneToHlg(static_cast<float>(e));
-    });
+    return each(hlgDisplayToScene(display, space.primaries),
+                [](double e) { return phSceneToHlg(static_cast<float>(e)); });
   }
   }
   return light;

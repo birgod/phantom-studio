@@ -1,8 +1,7 @@
 #pragma once
 
-#include "PhCanvasEncoder.hpp"
-
 #include <network/PhEndpoint.hpp>
+#include "PhCanvasEncoder.hpp"
 
 #include <atomic>
 #include <condition_variable>
@@ -55,7 +54,8 @@ public:
     // Transport for a track (0 video, 1 audio). TCP: the channel pair the
     // client chose. UDP: the client's ports; the server's come back.
     void setTcp(int track, int rtpChannel);
-    bool setUdp(int track, const PhEndpoint &client, uint16_t &serverRtp, uint16_t &serverRtcp);
+    bool setUdp(int track, const PhEndpoint &client, uint16_t &serverRtp,
+                uint16_t &serverRtcp);
     void play();
     // RTP-Info for PLAY: next sequence number and RTP time per track.
     std::string rtpInfo(const std::string &base) const;
@@ -79,10 +79,11 @@ public:
       uint32_t octets = 0;
       std::chrono::steady_clock::time_point lastReport{};
     };
-    Session(std::string id, std::shared_ptr<PhTcpSocket> control, std::mutex &write);
+    Session(std::string id, std::shared_ptr<PhTcpSocket> control,
+            std::mutex &write);
     void sendRtp(int track, uint32_t timestamp, bool marker, uint8_t pt,
-                 const uint8_t *payload, size_t size, const uint8_t *prefix = nullptr,
-                 size_t prefixSize = 0);
+                 const uint8_t *payload, size_t size,
+                 const uint8_t *prefix = nullptr, size_t prefixSize = 0);
     void report(int track, uint32_t clockRate);
     // `resumable`: a keyframe starts here, where a session that fell behind
     // and dropped its queue may pick up again.

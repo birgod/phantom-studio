@@ -191,8 +191,9 @@ void PhStreamResampler::reset() {
 
 PhStereoResampler::PhStereoResampler(int toRate) : _to(std::max(1, toRate)) {}
 
-size_t PhStereoResampler::push(const float *interleaved, int frames, int channels,
-                               int sampleRate, std::vector<float> &out) {
+size_t PhStereoResampler::push(const float *interleaved, int frames,
+                               int channels, int sampleRate,
+                               std::vector<float> &out) {
   out.clear();
   if (!interleaved || frames <= 0 || channels <= 0 || sampleRate <= 0)
     return 0;

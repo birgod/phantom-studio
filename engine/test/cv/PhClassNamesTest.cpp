@@ -29,7 +29,9 @@ TEST(PhClassNames, ReadsALineEachOrCommas) {
             (Names{"car", "kei", "trailer"}));
   EXPECT_EQ(phParseClassNames("car, kei , trailer"),
             (Names{"car", "kei", "trailer"}));
-  EXPECT_EQ(phParseClassNames("\xEF\xBB\xBF" "car\nkei"), (Names{"car", "kei"}));
+  EXPECT_EQ(phParseClassNames("\xEF\xBB\xBF"
+                              "car\nkei"),
+            (Names{"car", "kei"}));
   EXPECT_TRUE(phParseClassNames("  \n ").empty());
 }
 
@@ -38,13 +40,15 @@ TEST(PhClassNames, ReadsJsonListsAndMaps) {
   EXPECT_EQ(phParseClassNames(R"({"0": "car", "2": "trailer"})"),
             (Names{"car", "", "trailer"}));
   // A Hugging Face config.json.
-  EXPECT_EQ(phParseClassNames(
-                R"({"model_type": "rf_detr", "id2label": {"0": "car", "1": "kei"}})"),
-            (Names{"car", "kei"}));
+  EXPECT_EQ(
+      phParseClassNames(
+          R"({"model_type": "rf_detr", "id2label": {"0": "car", "1": "kei"}})"),
+      (Names{"car", "kei"}));
   // COCO's categories, by id: what D-FINE and RF-DETR train their labels as.
-  EXPECT_EQ(phParseClassNames(
-                R"({"categories": [{"id": 1, "name": "car"}, {"id": 2, "name": "kei"}]})"),
-            (Names{"", "car", "kei"}));
+  EXPECT_EQ(
+      phParseClassNames(
+          R"({"categories": [{"id": 1, "name": "car"}, {"id": 2, "name": "kei"}]})"),
+      (Names{"", "car", "kei"}));
 }
 
 TEST(PhClassNames, ReadsWhatUltralyticsAndYoloYamlWrite) {
@@ -63,8 +67,7 @@ TEST(PhClassNames, ReadsWhatUltralyticsAndYoloYamlWrite) {
 
 // An empty name keeps its place: the indices are what the model gives.
 TEST(PhClassNames, AGapKeepsItsPlace) {
-  EXPECT_EQ(phParseClassNames("car, , trailer"),
-            (Names{"car", "", "trailer"}));
+  EXPECT_EQ(phParseClassNames("car, , trailer"), (Names{"car", "", "trailer"}));
   EXPECT_EQ(phParseClassNames(phJoinClassNames({"car", "", "trailer"})),
             (Names{"car", "", "trailer"}));
 }
@@ -83,8 +86,8 @@ TEST(PhClassNames, NamesAndIndicesBothWays) {
 }
 
 TEST(PhClassNames, FromTheModelsMetadata) {
-  EXPECT_EQ(phClassNamesOfMetadata({{"stride", "32"},
-                                    {"names", "{0: 'car', 1: 'kei'}"}}),
+  EXPECT_EQ(phClassNamesOfMetadata(
+                {{"stride", "32"}, {"names", "{0: 'car', 1: 'kei'}"}}),
             (Names{"car", "kei"}));
   EXPECT_EQ(phClassNamesOfMetadata({{"classes", "car,kei"}}),
             (Names{"car", "kei"}));
@@ -255,8 +258,8 @@ TEST(PhClassNames, CountCrossingsSaysTheModelsNames) {
   count.findInput("names")->setValue(std::string("car, kei, trailer"));
   const uint64_t seen = count.findOutput("forward")->revision();
   for (int step = 0; step < 40; ++step) {
-    const float row[13] = {1,  100, 120.0f + 4.0f * step, 100, 80, 0.8f, 1,
-                           1,  0,   0,                     1,   10, 1};
+    const float row[13] = {
+        1, 100, 120.0f + 4.0f * step, 100, 80, 0.8f, 1, 1, 0, 0, 1, 10, 1};
     count.findInput("tracks")->setValue(
         PhVariant(PhTensor::fromFloats({1, 13}, row)));
     count.findInput("step")->receivePulse(PhVariant(true));

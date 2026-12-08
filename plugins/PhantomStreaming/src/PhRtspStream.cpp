@@ -65,7 +65,8 @@ void parameterSets(const std::vector<uint8_t> &avcC, std::vector<uint8_t> &sps,
 
 /* =============================================================== session */
 
-PhRtspStream::Session::Session(std::string id, std::shared_ptr<PhTcpSocket> control,
+PhRtspStream::Session::Session(std::string id,
+                               std::shared_ptr<PhTcpSocket> control,
                                std::mutex &write)
     : _id(std::move(id)), _control(std::move(control)), _write(write) {
   for (auto &t : _tracks) {
@@ -93,8 +94,8 @@ void PhRtspStream::Session::setTcp(int track, int rtpChannel) {
   t.channel = rtpChannel;
 }
 
-bool PhRtspStream::Session::setUdp(int track, const PhEndpoint &client, uint16_t &serverRtp,
-                                   uint16_t &serverRtcp) {
+bool PhRtspStream::Session::setUdp(int track, const PhEndpoint &client,
+                                   uint16_t &serverRtp, uint16_t &serverRtcp) {
   Track &t = _tracks[track];
   t.rtp = std::make_unique<PhUdpSocket>();
   t.rtcp = std::make_unique<PhUdpSocket>();
@@ -104,7 +105,8 @@ bool PhRtspStream::Session::setUdp(int track, const PhEndpoint &client, uint16_t
   serverRtp = t.rtp->localEndpoint().port();
   serverRtcp = t.rtcp->localEndpoint().port();
   t.rtpTo = client;
-  t.rtcpTo = PhEndpoint(client.address(), static_cast<uint16_t>(client.port() + 1));
+  t.rtcpTo =
+      PhEndpoint(client.address(), static_cast<uint16_t>(client.port() + 1));
   t.setUp = true;
   t.tcp = false;
   return true;
@@ -123,13 +125,15 @@ std::string PhRtspStream::Session::rtpInfo(const std::string &base) const {
       continue;
     if (!out.empty())
       out += ",";
-    out += "url=" + base + "/trackID=" + std::to_string(i) + ";seq=" + std::to_string(t.seq) +
+    out += "url=" + base + "/trackID=" + std::to_string(i) +
+           ";seq=" + std::to_string(t.seq) +
            ";rtptime=" + std::to_string(t.packets ? t.lastTimestamp : t.base);
   }
   return out;
 }
 
-void PhRtspStream::Session::enqueue(std::vector<uint8_t> bytes, bool resumable) {
+void PhRtspStream::Session::enqueue(std::vector<uint8_t> bytes,
+                                    bool resumable) {
   std::lock_guard lock(_queueMutex);
   if (_dropping && !resumable)
     return;
@@ -138,7 +142,8 @@ void PhRtspStream::Session::enqueue(std::vector<uint8_t> bytes, bool resumable) 
     _queue.clear();
     _queuedBytes = 0;
     _dropping = true;
-    PH_LOG_WARN("PhantomStreaming: RTSP client {} is falling behind; skipping to a keyframe",
+    PH_LOG_WARN("PhantomStreaming: RTSP client {} is falling behind; skipping "
+                "to a keyframe",
                 _id);
     return;
   }
@@ -165,8 +170,9 @@ void PhRtspStream::Session::writer() {
   }
 }
 
-void PhRtspStream::Session::sendRtp(int track, uint32_t timestamp, bool marker, uint8_t pt,
-                                    const uint8_t *payload, size_t size, const uint8_t *prefix,
+void PhRtspStream::Session::sendRtp(int track, uint32_t timestamp, bool marker,
+                                    uint8_t pt, const uint8_t *payload,
+                                    size_t size, const uint8_t *prefix,
                                     size_t prefixSize) {
   Track &t = _tracks[track];
   if (!t.setUp)
@@ -208,12 +214,14 @@ void PhRtspStream::Session::sendRtp(int track, uint32_t timestamp, bool marker, 
 void PhRtspStream::Session::report(int track, uint32_t clockRate) {
   Track &t = _tracks[track];
   const auto now = std::chrono::steady_clock::now();
-  if (!t.setUp || t.packets == 0 || now - t.lastReport < std::chrono::seconds(1))
+  if (!t.setUp || t.packets == 0 ||
+      now - t.lastReport < std::chrono::seconds(1))
     return;
   t.lastReport = now;
   // NTP time (seconds since 1900) of the last packet's RTP time.
   const auto wall = std::chrono::system_clock::now().time_since_epoch();
-  const double seconds = std::chrono::duration<double>(wall).count() + 2208988800.0;
+  const double seconds =
+      std::chrono::duration<double>(wall).count() + 2208988800.0;
   const uint32_t msw = static_cast<uint32_t>(seconds);
   const uint32_t lsw = static_cast<uint32_t>((seconds - msw) * 4294967296.0);
   (void)clockRate;
@@ -255,7 +263,8 @@ void PhRtspStream::configure(const PhCanvasEncoder::Config &config) {
   _configured.notify_all();
 }
 
-std::string PhRtspStream::sdp(const std::string &address, std::chrono::milliseconds wait) {
+std::string PhRtspStream::sdp(const std::string &address,
+                              std::chrono::milliseconds wait) {
   std::unique_lock lock(_mutex);
   _configured.wait_for(lock, wait, [&] { return _config.has_value(); });
   if (!_config || _sps.size() < 4 || _pps.empty())
@@ -271,26 +280,32 @@ std::string PhRtspStream::sdp(const std::string &address, std::chrono::milliseco
   out += "a=range:npt=now-\r\n";
   out += "m=video 0 RTP/AVP 96\r\n";
   out += "a=rtpmap:96 H264/90000\r\n";
-  out += "a=fmtp:96 packetization-mode=1;profile-level-id=" + hex(_sps.data() + 1, 3) +
-         ";sprop-parameter-sets=" + phBase64Encode(_sps.data(), _sps.size()) + "," +
-         phBase64Encode(_pps.data(), _pps.size()) + "\r\n";
+  out += "a=fmtp:96 packetization-mode=1;profile-level-id=" +
+         hex(_sps.data() + 1, 3) +
+         ";sprop-parameter-sets=" + phBase64Encode(_sps.data(), _sps.size()) +
+         "," + phBase64Encode(_pps.data(), _pps.size()) + "\r\n";
   out += "a=framerate:" + std::to_string(c.frameRate) + "\r\n";
   out += "a=control:trackID=0\r\n";
   out += "m=audio 0 RTP/AVP 97\r\n";
   out += "a=rtpmap:97 MPEG4-GENERIC/" + std::to_string(c.sampleRate) + "/" +
          std::to_string(c.channels) + "\r\n";
-  out += "a=fmtp:97 streamtype=5;profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;"
+  out += "a=fmtp:97 "
+         "streamtype=5;profile-level-id=1;mode=AAC-hbr;sizelength=13;"
+         "indexlength=3;"
          "indexdeltalength=3;config=" +
-         hex(c.audioSpecificConfig.data(), c.audioSpecificConfig.size()) + "\r\n";
+         hex(c.audioSpecificConfig.data(), c.audioSpecificConfig.size()) +
+         "\r\n";
   out += "a=control:trackID=1\r\n";
   return out;
 }
 
 std::shared_ptr<PhRtspStream::Session>
-PhRtspStream::createSession(std::shared_ptr<PhTcpSocket> control, std::mutex &controlWrite) {
+PhRtspStream::createSession(std::shared_ptr<PhTcpSocket> control,
+                            std::mutex &controlWrite) {
   char id[17];
   std::snprintf(id, sizeof(id), "%08x%08x", random32(), random32());
-  std::shared_ptr<Session> session(new Session(id, std::move(control), controlWrite));
+  std::shared_ptr<Session> session(
+      new Session(id, std::move(control), controlWrite));
   std::lock_guard lock(_mutex);
   _sessions.push_back(session);
   return session;
@@ -362,8 +377,9 @@ void PhRtspStream::video(const PhMediaPacket &packet) {
       while (pos < size) {
         const size_t n = std::min(kMaxPayload - 2, size - pos);
         const bool start = pos == 1, end = pos + n == size;
-        const uint8_t fu[2] = {indicator, static_cast<uint8_t>((start ? 0x80 : 0) |
-                                                              (end ? 0x40 : 0) | type)};
+        const uint8_t fu[2] = {
+            indicator,
+            static_cast<uint8_t>((start ? 0x80 : 0) | (end ? 0x40 : 0) | type)};
         session->sendRtp(0, ts, last && end, kVideoPt, nal + pos, n, fu, 2);
         pos += n;
       }
@@ -382,9 +398,11 @@ void PhRtspStream::audio(const PhMediaPacket &packet) {
                              static_cast<uint8_t>(auSize)};
   const uint32_t ts = static_cast<uint32_t>(std::max<int64_t>(0, packet.pts));
   for (auto &session : _sessions) {
-    if (!session->_playing || !session->_tracks[1].setUp || session->_waitingForKeyframe)
+    if (!session->_playing || !session->_tracks[1].setUp ||
+        session->_waitingForKeyframe)
       continue;
-    session->sendRtp(1, ts, true, kAudioPt, packet.data.data(), packet.data.size(), header, 4);
+    session->sendRtp(1, ts, true, kAudioPt, packet.data.data(),
+                     packet.data.size(), header, 4);
     session->report(1, 48000);
   }
 }

@@ -9,10 +9,9 @@
 //
 // Vulkan offers no way to say otherwise, so the feedback is corrected on its
 // way to Mesa. Mesa calls wl_proxy_add_listener by name, and this library comes
-// first in the lookup: before the engine, which carries a libwayland-client of
-// its own (SDL's), and before the system's. All other listeners go through
-// untouched. PH_WAYLAND_MAIN_DEVICE=0 leaves the feedback alone, for telling a
-// fault here from one in what is drawn.
+// first in the lookup, before the system's libwayland-client. All other
+// listeners go through untouched. PH_WAYLAND_MAIN_DEVICE=0 leaves the feedback
+// alone, for telling a fault here from one in what is drawn.
 #if defined(__linux__)
 
 #include "core/PhLog.hpp"

@@ -14,6 +14,6 @@ public:
 
   std::string name() const override { return kName; }
   std::vector<PhSlamMethod> methods() const override;
-  std::unique_ptr<PhSlamSession>
-  createSession(const PhSlamSettings &settings, std::string &error) override;
+  std::unique_ptr<PhSlamSession> createSession(const PhSlamSettings &settings,
+                                               std::string &error) override;
 };

@@ -16,7 +16,7 @@ using PhAxisEventItems = std::vector<std::pair<std::string, std::string>>;
 // (events:notify): what happened (the topic), to what (source: a port, a video
 // channel), and its values (data: "state", "active", "day", ...).
 struct PhAxisEvent {
-  std::string topic; // "tns1:Device/tnsaxis:IO/Port"
+  std::string topic;     // "tns1:Device/tnsaxis:IO/Port"
   int64_t timestamp = 0; // the camera's clock, milliseconds since 1970
   PhAxisEventItems source;
   PhAxisEventItems key;
@@ -50,8 +50,8 @@ class PhAxisEventStream {
 public:
   struct Target {
     std::string host;
-    int port = 80;   // the camera's HTTP port
-    int wsPort = 0;  // its WebSocket's; 0 is the same
+    int port = 80;  // the camera's HTTP port
+    int wsPort = 0; // its WebSocket's; 0 is the same
     std::string user;
     std::string password;
     std::string topics; // as phAxisTopicExpression takes them

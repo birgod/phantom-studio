@@ -1,12 +1,11 @@
 #include "PhRtspServer.hpp"
 
-#include "PhRtspStream.hpp"
-
 #include <core/PhLog.hpp>
 #include <network/PhEndpoint.hpp>
 #include <network/PhIpAddress.hpp>
 #include <network/PhTcpListener.hpp>
 #include <network/PhTcpSocket.hpp>
+#include "PhRtspStream.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -53,7 +52,8 @@ public:
       if (_buffer[0] == '$') {
         if (!fill(4))
           return false;
-        const size_t n = (size_t(uint8_t(_buffer[2])) << 8) | uint8_t(_buffer[3]);
+        const size_t n =
+            (size_t(uint8_t(_buffer[2])) << 8) | uint8_t(_buffer[3]);
         if (!fill(4 + n))
           return false;
         _buffer.erase(0, 4 + n);
@@ -75,10 +75,12 @@ public:
       while (std::getline(lines, line)) {
         const size_t colon = line.find(':');
         if (colon != std::string::npos)
-          out.headers[lower(trim(line.substr(0, colon)))] = trim(line.substr(colon + 1));
+          out.headers[lower(trim(line.substr(0, colon)))] =
+              trim(line.substr(colon + 1));
       }
       // A body (ANNOUNCE, SET_PARAMETER) is read and ignored.
-      const size_t length = std::strtoul(out.header("content-length").c_str(), nullptr, 10);
+      const size_t length =
+          std::strtoul(out.header("content-length").c_str(), nullptr, 10);
       if (length > 0) {
         if (!fill(length))
           return false;
@@ -126,20 +128,23 @@ void parseUrl(const std::string &url, std::string &name, int &track) {
   name = path.substr(0, path.find('/'));
 }
 
-bool portPair(const std::string &transport, const std::string &key, int &a, int &b) {
+bool portPair(const std::string &transport, const std::string &key, int &a,
+              int &b) {
   const size_t at = transport.find(key + "=");
   if (at == std::string::npos)
     return false;
   a = std::atoi(transport.c_str() + at + key.size() + 1);
   const size_t dash = transport.find('-', at);
-  b = dash != std::string::npos && dash < transport.find(';', at) ? std::atoi(transport.c_str() + dash + 1)
-                                                                   : a + 1;
+  b = dash != std::string::npos && dash < transport.find(';', at)
+          ? std::atoi(transport.c_str() + dash + 1)
+          : a + 1;
   return true;
 }
 
 } // namespace
 
-std::shared_ptr<PhRtspServer> PhRtspServer::acquire(uint16_t port, std::string *error) {
+std::shared_ptr<PhRtspServer> PhRtspServer::acquire(uint16_t port,
+                                                    std::string *error) {
   static std::mutex registryMutex;
   static std::map<uint16_t, std::weak_ptr<PhRtspServer>> registry;
   std::lock_guard lock(registryMutex);
@@ -173,7 +178,8 @@ PhRtspServer::~PhRtspServer() {
 bool PhRtspServer::start(std::string *error) {
   _listener = std::make_unique<PhTcpListener>();
   if (!_listener->listen(PhEndpoint(PhIpAddress::any(), _port))) {
-    const std::string message = "could not listen for RTSP on port " + std::to_string(_port);
+    const std::string message =
+        "could not listen for RTSP on port " + std::to_string(_port);
     PH_LOG_ERROR("PhantomStreaming: {}", message);
     if (error)
       *error = message;
@@ -185,12 +191,14 @@ bool PhRtspServer::start(std::string *error) {
   return true;
 }
 
-void PhRtspServer::publish(const std::string &name, const std::shared_ptr<PhRtspStream> &stream) {
+void PhRtspServer::publish(const std::string &name,
+                           const std::shared_ptr<PhRtspStream> &stream) {
   std::lock_guard lock(_mutex);
   _streams[name] = stream;
 }
 
-void PhRtspServer::unpublish(const std::string &name, const PhRtspStream *stream) {
+void PhRtspServer::unpublish(const std::string &name,
+                             const PhRtspStream *stream) {
   std::lock_guard lock(_mutex);
   auto it = _streams.find(name);
   if (it == _streams.end())
@@ -246,8 +254,10 @@ void PhRtspServer::serve(std::shared_ptr<PhTcpSocket> socket) {
   const std::string peer = socket->remoteEndpoint().toString();
 
   auto respond = [&](const Request &req, int code, const char *reason,
-                     const std::string &headers = "", const std::string &body = "") {
-    std::string out = "RTSP/1.0 " + std::to_string(code) + " " + reason + "\r\n";
+                     const std::string &headers = "",
+                     const std::string &body = "") {
+    std::string out =
+        "RTSP/1.0 " + std::to_string(code) + " " + reason + "\r\n";
     out += "CSeq: " + req.header("cseq") + "\r\n";
     out += "Server: Phantom Studio\r\n";
     if (session)
@@ -267,7 +277,9 @@ void PhRtspServer::serve(std::shared_ptr<PhTcpSocket> socket) {
     parseUrl(req.url, name, track);
     const std::string base = req.url.substr(0, req.url.find("/trackID="));
     if (req.method == "OPTIONS") {
-      respond(req, 200, "OK", "Public: OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN, GET_PARAMETER\r\n");
+      respond(req, 200, "OK",
+              "Public: OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN, "
+              "GET_PARAMETER\r\n");
     } else if (req.method == "DESCRIBE") {
       auto found = find(name);
       if (!found) {
@@ -275,14 +287,17 @@ void PhRtspServer::serve(std::shared_ptr<PhTcpSocket> socket) {
         continue;
       }
       const std::string sdp =
-          found->sdp(socket->localEndpoint().address().toString(), std::chrono::seconds(5));
+          found->sdp(socket->localEndpoint().address().toString(),
+                     std::chrono::seconds(5));
       if (sdp.empty()) {
         respond(req, 503, "Service Unavailable"); // the encoder has not started
         continue;
       }
       stream = found;
       respond(req, 200, "OK",
-              "Content-Base: " + base + "/\r\nContent-Type: application/sdp\r\n", sdp);
+              "Content-Base: " + base +
+                  "/\r\nContent-Type: application/sdp\r\n",
+              sdp);
     } else if (req.method == "SETUP") {
       if (!stream)
         stream = find(name);
@@ -301,19 +316,20 @@ void PhRtspServer::serve(std::shared_ptr<PhTcpSocket> socket) {
         }
         session->setTcp(track, a);
         respond(req, 200, "OK",
-                "Transport: RTP/AVP/TCP;unicast;interleaved=" + std::to_string(a) + "-" +
-                    std::to_string(a + 1) + "\r\n");
+                "Transport: RTP/AVP/TCP;unicast;interleaved=" +
+                    std::to_string(a) + "-" + std::to_string(a + 1) + "\r\n");
       } else if (portPair(transport, "client_port", a, b)) {
         uint16_t rtp = 0, rtcp = 0;
-        const PhEndpoint client(socket->remoteEndpoint().address(), static_cast<uint16_t>(a));
+        const PhEndpoint client(socket->remoteEndpoint().address(),
+                                static_cast<uint16_t>(a));
         if (!session->setUdp(track, client, rtp, rtcp)) {
           respond(req, 500, "Internal Server Error");
           continue;
         }
         respond(req, 200, "OK",
-                "Transport: RTP/AVP;unicast;client_port=" + std::to_string(a) + "-" +
-                    std::to_string(b) + ";server_port=" + std::to_string(rtp) + "-" +
-                    std::to_string(rtcp) + "\r\n");
+                "Transport: RTP/AVP;unicast;client_port=" + std::to_string(a) +
+                    "-" + std::to_string(b) + ";server_port=" +
+                    std::to_string(rtp) + "-" + std::to_string(rtcp) + "\r\n");
       } else {
         respond(req, 461, "Unsupported Transport");
       }
@@ -323,7 +339,8 @@ void PhRtspServer::serve(std::shared_ptr<PhTcpSocket> socket) {
         continue;
       }
       respond(req, 200, "OK",
-              "Range: npt=now-\r\nRTP-Info: " + session->rtpInfo(base) + "\r\n");
+              "Range: npt=now-\r\nRTP-Info: " + session->rtpInfo(base) +
+                  "\r\n");
       stream->play(session);
       PH_LOG_INFO("PhantomStreaming: RTSP client {} playing '{}'", peer, name);
     } else if (req.method == "TEARDOWN") {

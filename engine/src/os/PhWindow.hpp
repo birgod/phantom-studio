@@ -41,6 +41,9 @@ public:
   bool isFullscreen() const;
   // Center the window on the given display (SDL_DisplayID; 0 = primary).
   void moveToDisplay(uint32_t displayId);
+  // The display the window is on (an id PhDisplay::list() gives); 0 when
+  // invalid.
+  uint32_t displayId() const;
 
   // Keep the window above every window that is not itself always-on-top, even
   // while another window has focus.

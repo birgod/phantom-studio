@@ -34,10 +34,10 @@ std::optional<PhVariant> readObjectProperty(PhObject *target,
   return prop->getValue(target);
 }
 
-std::optional<PhVariant> readMirroredProperty(const PhSceneRuntime &runtime,
-                                              const std::string &targetId,
-                                              const std::string &propertyName,
-                                              const std::string &componentType) {
+std::optional<PhVariant>
+readMirroredProperty(const PhSceneRuntime &runtime, const std::string &targetId,
+                     const std::string &propertyName,
+                     const std::string &componentType) {
   auto directory = runtime.latestObjectDirectory();
   if (!directory)
     return std::nullopt;

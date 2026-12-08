@@ -1,10 +1,9 @@
 #include "PhRTABMapPlugin.hpp"
 
-#include "PhRtabmapSlam.hpp"
-
 #include <PhEngine.hpp>
 #include <core/PhProviderServer.hpp>
 #include <reflection/PhReflection.hpp>
+#include "PhRtabmapSlam.hpp"
 
 bool PhRTABMapPlugin::initialize() {
   // The provider server takes it out again with this plugin, and destroys

@@ -545,8 +545,8 @@ void bringReferencesIn(const fs::path &assets, const fs::path &projectRoot,
     // project the engine has open.
     const fs::path source =
         original.starts_with(PhFilePath::ProjectPrefix)
-            ? projectRoot / PhFilePath::fromUtf8(
-                                original.substr(PhFilePath::ProjectPrefix.size()))
+            ? projectRoot / PhFilePath::fromUtf8(original.substr(
+                                PhFilePath::ProjectPrefix.size()))
             : PhFilePath::fromUtf8(original);
     if (!fs::is_regular_file(source, error)) {
       report.warnings.push_back(
