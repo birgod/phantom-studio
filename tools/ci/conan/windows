@@ -1,0 +1,12 @@
+# The profile CI builds every dependency with on Windows (setup-windows.ps1
+# installs it as Conan's default). The compiler is the runner's: an image with a
+# newer MSVC changes the package ids rather than mixing two toolsets.
+{% set compiler, version, compiler_exe = detect_api.detect_default_compiler() %}
+[settings]
+os=Windows
+arch=x86_64
+build_type=Release
+compiler=msvc
+compiler.version={{ detect_api.default_compiler_version(compiler, version) }}
+compiler.runtime=dynamic
+compiler.cppstd=20

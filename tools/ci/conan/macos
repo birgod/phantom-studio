@@ -1,0 +1,13 @@
+# The profile CI builds every dependency with on macOS (setup-macos.sh installs
+# it as Conan's default). The compiler is the runner's Xcode: an image with a
+# newer one changes the package ids rather than mixing two. os.version comes
+# from the build (CMAKE_OSX_DEPLOYMENT_TARGET, see ph_conan_install).
+{% set compiler, version, compiler_exe = detect_api.detect_default_compiler() %}
+[settings]
+os=Macos
+arch=armv8
+build_type=Release
+compiler=apple-clang
+compiler.version={{ detect_api.default_compiler_version(compiler, version) }}
+compiler.libcxx=libc++
+compiler.cppstd=gnu20

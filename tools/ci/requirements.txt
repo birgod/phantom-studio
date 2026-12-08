@@ -4,3 +4,5 @@
 conan==2.35.0
 cmake==4.5.1
 clang-format==23.1.5
+# Windows builds with Ninja: the Visual Studio generator takes no ccache.
+ninja==1.13.2

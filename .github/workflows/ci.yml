@@ -34,56 +34,91 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: python3 tools/ci/lint.py "$BASE"
 
-  linux-x64:
-    name: Linux x64
-    runs-on: ubuntu-24.04
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x64, name: Linux x64, runner: ubuntu-24.04, generator: Unix Makefiles, jobs: 4 }
+          - { platform: linux-arm64, name: Linux arm64, runner: ubuntu-24.04-arm, generator: Unix Makefiles, jobs: 4, shadercross: true }
+          - { platform: windows-x64, name: Windows x64, runner: windows-2025, generator: Ninja, jobs: 4 }
+          # 3 cores and 7 GB: one compile of the heaviest sources takes 2 GB.
+          - { platform: macos-arm64, name: macOS arm64, runner: macos-26, generator: Unix Makefiles, jobs: 3, shadercross: true }
+    # Bash on Windows too (Git's): a multi-line PowerShell step fails only on
+    # its last command.
+    defaults:
+      run:
+        shell: bash
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
-      CCACHE_MAXSIZE: 1500M
+      # Room for DXC's objects where shadercross is built.
+      CCACHE_MAXSIZE: ${{ matrix.shadercross && '2500M' || '1500M' }}
       QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # SDL_shadercross is left out: it vendors DXC, and dxc comes prebuilt.
       - name: Fetch submodules
         run: git submodule update --init --depth 1 3rdparty/QFlexDock 3rdparty/libavbridge
+      # The shader compiler where no prebuilt dxc serves: macOS (Metal needs
+      # shadercross's remapping) and Linux arm64 (Microsoft builds dxc for x64
+      # only). It vendors DXC, which ccache keeps after the first build.
+      - name: Fetch SDL_shadercross
+        if: matrix.shadercross
+        run: git submodule update --init --recursive --depth 1 3rdparty/SDL_shadercross
 
       # 14 GB is all a runner promises; the build tree, the Conan packages and
       # Qt need more than that.
       - name: Free disk space
+        if: runner.os == 'Linux'
         run: |
           sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
             /opt/hostedtoolcache/CodeQL /usr/share/swift
           df -h /
 
-      - name: Set up
+      - name: Set up (Linux)
+        if: runner.os == 'Linux'
         run: bash tools/ci/setup-ubuntu.sh "$RUNNER_TEMP/ph-ci"
+      - name: Set up (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tools/ci/setup-windows.ps1 "$env:RUNNER_TEMP\ph-ci"
+      - name: Set up (macOS)
+        if: runner.os == 'macOS'
+        run: bash tools/ci/setup-macos.sh "$RUNNER_TEMP/ph-ci"
 
-      # Conan packages in the Actions cache until they move to a release (C2).
+      # The newest packages of this platform when the dependencies changed:
+      # Conan builds only what is missing from them.
       - name: Restore Conan packages
         id: conan
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.conan2/p
-          key: conan-linux-x64-${{ hashFiles('tools/ci/conan/**', 'tools/ci/requirements.txt', 'tools/ci/pr.cmake', '**/conanfile.py', '**/conan/recipes/**', 'plugins/conan/**') }}
+          key: conan-${{ matrix.platform }}-${{ hashFiles('tools/ci/conan/**', 'tools/ci/requirements.txt', 'tools/ci/pr.cmake', '**/conanfile.py', '**/conan/recipes/**', 'plugins/conan/**') }}
+          restore-keys: conan-${{ matrix.platform }}-
       - name: Restore ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
-          key: ccache-linux-x64-${{ github.sha }}
-          restore-keys: ccache-linux-x64-
+          key: ccache-${{ matrix.platform }}-${{ github.sha }}
+          restore-keys: ccache-${{ matrix.platform }}-
 
       - name: Configure
-        run: cmake -S . -B build -G "Unix Makefiles" -C tools/ci/pr.cmake
+        run: cmake -S . -B build -G "${{ matrix.generator }}" -C tools/ci/pr.cmake
 
       # Saved as soon as the dependencies are built, so a later failure does
       # not throw hours of them away. Pull requests only read: their caches are
-      # visible to nobody else.
-      - name: Drop Conan build trees
+      # visible to nobody else. A package this configure did not use is one
+      # the dependencies moved past (Conan dates what it uses).
+      - name: Drop Conan build trees and unused packages
         if: steps.conan.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
-        run: conan cache clean "*" --build --temp --source --download
+        run: |
+          conan cache clean "*" --build --temp --source --download
+          conan remove "*:*" --lru 1d --confirm
+          conan remove "*" --lru 1d --confirm
       - name: Save Conan packages
         if: steps.conan.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -94,33 +129,60 @@ jobs:
       - name: Build
         run: |
           ccache --zero-stats
-          cmake --build build -j "$(nproc)"
+          cmake --build build -j ${{ matrix.jobs }}
           ccache --show-stats
       - name: Save ccache
         if: always() && github.event_name != 'pull_request'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
-          key: ccache-linux-x64-${{ github.sha }}
+          key: ccache-${{ matrix.platform }}-${{ github.sha }}
 
       # A test that fails under load gets one more try; what passed only on
       # the retry shows in the log as such.
       - name: Test
         run: >
-          ctest --test-dir build -j "$(nproc)" --timeout 900
+          ctest --test-dir build -j ${{ matrix.jobs }} --timeout 900
           --output-on-failure --repeat until-pass:2
       - name: Upload test log
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: linux-x64-test-log
+          name: ${{ matrix.platform }}-test-log
           path: build/Testing/Temporary/
           retention-days: 7
+
+  # Each main push saves a ccache per platform, and a changed dependency a new
+  # set of Conan packages; only the newest of each is ever restored. Left to
+  # the 10 GB limit, the oldest go first whatever they are.
+  prune-caches:
+    name: Prune caches
+    if: always() && github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - name: Delete superseded caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh cache list --ref refs/heads/main --limit 1000 --sort created_at --order desc \
+            --json id,key --jq '.[] | "\(.id) \(.key)"' |
+          while read -r id key; do
+            prefix="${key%-*}"
+            if [[ " $seen " == *" $prefix "* ]]; then
+              gh cache delete "$id"
+            else
+              seen="$seen $prefix"
+            fi
+          done
 
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [lint, linux-x64]
+    needs: [lint, build]
     runs-on: ubuntu-24.04
     steps:
       - name: All jobs passed

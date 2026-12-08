@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Prepares a macOS arm64 runner to build and test: the pinned Python tools,
+# ccache, and the Conan profile. The compiler is the image's Xcode; shaders
+# compile through the vendored SDL_shadercross (Metal needs its remapping).
+#
+#   tools/ci/setup-macos.sh [tools dir]     default: ~/.local/ph-ci
+#
+# Puts the tools first on PATH through $GITHUB_PATH when there is one.
+set -euo pipefail
+
+TOOLS_DIR="${1:-$HOME/.local/ph-ci}"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+brew install --quiet ccache
+
+mkdir -p "$TOOLS_DIR/bin"
+python3 -m venv "$TOOLS_DIR/venv"
+"$TOOLS_DIR/venv/bin/pip" install -q -r "$HERE/requirements.txt"
+for TOOL in conan cmake ctest cpack clang-format; do
+    ln -sf "$TOOLS_DIR/venv/bin/$TOOL" "$TOOLS_DIR/bin/$TOOL"
+done
+
+# The build runs `conan install` with no profile, so CI's is the default.
+CONAN_HOME="$("$TOOLS_DIR/bin/conan" config home)"
+mkdir -p "$CONAN_HOME/profiles"
+cp "$HERE/conan/macos" "$CONAN_HOME/profiles/default"
+
+if [ -n "${GITHUB_PATH:-}" ]; then
+    echo "$TOOLS_DIR/bin" >> "$GITHUB_PATH"
+fi
