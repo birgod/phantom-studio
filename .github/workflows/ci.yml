@@ -11,11 +11,12 @@ on:
 permissions:
   contents: read
 
+# A newer push makes the older run moot, on main too: a cold run takes hours,
+# and a queued one would wait for all of them. What a cancelled run built is
+# not lost (ccache is saved regardless, Conan's packages right after configure).
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  # A newer push to a pull request makes the older run moot; main keeps every
-  # run, so each commit there has a result.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
   lint:
