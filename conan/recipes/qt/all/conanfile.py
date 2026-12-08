@@ -67,13 +67,18 @@ class QtConan(ConanFile):
         # Conan has no 7z. bsdtar first: Windows' and macOS's tar are bsdtar,
         # and it keeps the archives' symbolic links, some of which 7-Zip
         # refuses as "dangerous" (a link through another link) unless told
-        # -snld, an option older 7-Zips do not know.
+        # -snld, an option older 7-Zips do not know. The system's tar by its
+        # path: under Git's bash a bare `tar` is GNU tar, which reads no .7z
+        # and takes "C:" for a remote host.
         tars = ["bsdtar"]
-        if self.settings.os in ("Windows", "Macos"):
-            tars.append("tar")
+        if self.settings_build.os == "Windows":
+            tars.append(os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+                                     "System32", "tar.exe"))
+        elif self.settings_build.os == "Macos":
+            tars.append("/usr/bin/tar")
         for tar in tars:
             if shutil.which(tar):
-                self.run(f'{tar} -xf "{archive}" -C "{destination}"')
+                self.run(f'"{tar}" -xf "{archive}" -C "{destination}"')
                 return
         for sevenzip in ("7zz", "7z", "7za"):
             if not shutil.which(sevenzip):

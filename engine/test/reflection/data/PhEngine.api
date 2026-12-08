@@ -1742,6 +1742,7 @@ type Resource.OpticalFlowResource : ProcessorResource
 type Resource.OutputResource : Resource [abstract]
   property audioBus: string
   property occupiesDisplay: bool [readonly]
+  property outputColor: OutputColor
   property timecode: Ref<SensorSourceResource>
 type Resource.PaintMaskResource : TextureResource
   constructor()
@@ -5083,6 +5084,7 @@ enum NoiseType: White=0 Value=1 Perlin=2 Cellular=3
 enum OAuth2Grant: AuthorizationCode=0 ClientCredentials=1
 enum OAuth2Provider: Custom=0 Google=1 Microsoft=2
 enum ObjectMotion: Moving=0 Settling=1 Stopped=2
+enum OutputColor: SDR=0 HDR PQ=1 HDR HLG=2
 enum OutputSignal: Picture=0 Fill=1 UnshapedFill=2 Key=3
 enum PanoramicProjectorBlendMode: Normal=0 Additive=1 Multiply=2
 enum PanoramicProjectorShadingMode: Light=0 Decal=1
