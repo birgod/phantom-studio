@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Runs each test that failed in the last ctest run again under the debugger and
+# prints where every thread was when it stopped: a crash on a runner nobody can
+# sit at is otherwise only "SEGFAULT".
+#
+#   tools/ci/backtraces.sh <build dir>
+set -uo pipefail
+
+BUILD="$1"
+FAILED="$BUILD/Testing/Temporary/LastTestsFailed.log"
+[ -f "$FAILED" ] || exit 0
+
+# A handful is enough to read; a broken build fails hundreds.
+count=0
+while IFS=: read -r _ name; do
+    count=$((count + 1))
+    [ "$count" -le 5 ] || break
+    # The test's command line, as ctest runs it.
+    mapfile -t command < <(ctest --test-dir "$BUILD" -N -V -R "^${name//./\\.}\$" |
+        sed -n 's/^.*Test command: //p' | head -1 | xargs -n1 printf '%s\n')
+    [ "${#command[@]}" -gt 0 ] || continue
+    echo "::group::$name"
+    if command -v gdb >/dev/null; then
+        timeout 300 gdb -batch -q -ex run -ex "thread apply all bt 30" --args "${command[@]}"
+    elif command -v lldb >/dev/null; then
+        timeout 300 lldb -b -o run -o "bt all" -- "${command[@]}"
+    fi
+    echo "::endgroup::"
+done < "$FAILED"
+exit 0

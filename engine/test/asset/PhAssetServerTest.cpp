@@ -1355,6 +1355,9 @@ TEST(PhAssetOverridesTest, ReimportKeepsTheEdits) {
   auto texture = std::dynamic_pointer_cast<PhImageTextureResource>(
       session.as.openAsset(assetFile.string()));
   ASSERT_NE(texture, nullptr);
+  // A picture is read on a loading thread; an edit made before it is there
+  // races the load.
+  ASSERT_TRUE(texture->waitLoaded(std::chrono::seconds(5)));
   texture->setMagFilter(PhTextureFilter::Nearest);
   session.as.saveAssets();
 

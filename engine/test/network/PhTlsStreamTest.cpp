@@ -218,8 +218,11 @@ TEST_F(TlsStreamFixture, BytesBufferedBeforeTlsAreNotReadAfter) {
 
 TEST_F(TlsStreamFixture, AReadGivesUpAfterItsTimeout) {
   std::promise<void> done;
-  auto finished = done.get_future();
-  serve([&finished](PhTlsStream &) { finished.wait(); });
+  // The server's own copy: it is joined in TearDown, after this body's locals
+  // are gone (macOS aborts a wait on a destroyed future).
+  serve([finished = done.get_future().share()](PhTlsStream &) {
+    finished.wait();
+  });
   PhTlsStream client;
   ASSERT_TRUE(client.connect("127.0.0.1", port(), 5s));
   char byte;
@@ -232,8 +235,11 @@ TEST_F(TlsStreamFixture, AReadGivesUpAfterItsTimeout) {
 
 TEST_F(TlsStreamFixture, ShutdownWakesAReadThatWaitsForGood) {
   std::promise<void> done;
-  auto finished = done.get_future();
-  serve([&finished](PhTlsStream &) { finished.wait(); });
+  // The server's own copy: it is joined in TearDown, after this body's locals
+  // are gone (macOS aborts a wait on a destroyed future).
+  serve([finished = done.get_future().share()](PhTlsStream &) {
+    finished.wait();
+  });
   PhTlsStream client;
   ASSERT_TRUE(client.connect("127.0.0.1", port(), 5s));
   std::thread stopper([&client] {

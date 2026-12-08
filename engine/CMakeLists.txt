@@ -140,17 +140,6 @@ file(GLOB_RECURSE ENGINE_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp
 )
 
-# The SIMD kernels (src/simd/) give the same bytes on every instruction set,
-# and as their plain loops do: a compiler must not fuse a multiply and an add,
-# which it may otherwise (GCC's default for C++, wherever the set has FMA --
-# AVX2, and every arm64 build). Without the precompiled header, whose flags
-# would then differ.
-file(GLOB PH_SIMD_SOURCES CONFIGURE_DEPENDS
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/simd/*.cpp)
-set_source_files_properties(${PH_SIMD_SOURCES} PROPERTIES
-    SKIP_PRECOMPILE_HEADERS ON
-    COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-ffp-contract=off>")
-
 # Group files for IDE
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${ENGINE_SOURCES} ${ENGINE_HEADERS})
 

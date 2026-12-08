@@ -18,6 +18,8 @@ if [ "$(id -u)" -ne 0 ]; then SUDO=sudo; fi
 # sets the oldest system it runs on (glibc 2.39).
 PACKAGES=(
     gcc-14 g++-14 make pkg-config ccache mold git curl ca-certificates file
+    # Where a test that crashed was (tools/ci/backtraces.sh).
+    gdb
     python3 python3-venv
     autoconf automake libtool bison flex perl xz-utils zstd unzip patchelf
     # Qt's .7z archives (7-Zip drops links that go through links).

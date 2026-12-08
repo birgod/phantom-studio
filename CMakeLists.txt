@@ -49,6 +49,14 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# No multiply and add fused into one rounding: the same float results on every
+# platform. GCC fuses by default in C++ and Clang within an expression,
+# wherever the instruction set has FMA (every arm64 build, AVX2), and a result
+# that differs in the last bit changes what a SIMD kernel's plain loop, a
+# recording played back or a physics step gives. MSVC fuses only when told.
+add_compile_options("$<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-ffp-contract=off>"
+                    "$<$<COMPILE_LANG_AND_ID:C,GNU,Clang,AppleClang>:-ffp-contract=off>")
+
 option(PH_USE_CONAN "Enable this to run 'conan install' automatically." ON)
 option(PH_USE_SYSTEM_QT "Use system-installed Qt instead of conan's Qt" OFF)
 option(PH_ENABLE_TESTING "Build and enable tests" ON)

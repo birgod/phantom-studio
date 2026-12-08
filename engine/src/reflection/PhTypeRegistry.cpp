@@ -6,6 +6,7 @@
 #include "reflection/PhTypeInfo.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <mutex>
 #include <queue>
 #include <shared_mutex>
@@ -24,6 +25,20 @@ struct PhTypeRegistry::Impl {
   std::unordered_map<std::string, std::unique_ptr<PhModuleInfo>> modules;
   mutable std::shared_mutex mutex;
 };
+
+namespace {
+
+// Two integer types of one size share a name (PhTypeTraits::integerName):
+// macOS's uint64_t is unsigned long long beside an unsigned long, MSVC's long
+// beside int32_t. The <cstdint> one holds the name, whichever registers first.
+bool isFixedWidthInteger(const std::type_info &type) {
+  return type == typeid(int8_t) || type == typeid(int16_t) ||
+         type == typeid(int32_t) || type == typeid(int64_t) ||
+         type == typeid(uint8_t) || type == typeid(uint16_t) ||
+         type == typeid(uint32_t) || type == typeid(uint64_t);
+}
+
+} // namespace
 
 PhTypeRegistry::PhTypeRegistry() : _impl(std::make_unique<Impl>()) {}
 PhTypeRegistry::~PhTypeRegistry() = default;
@@ -62,11 +77,14 @@ PhTypeInfo *PhTypeRegistry::registerTypeImpl(const std::type_info &typeInfo,
   auto *ptr = typeInfoObj.get();
 
   impl.typesByIndex[typeIndex] = std::move(typeInfoObj);
-  // A name held by a type only reached is the declared one's: two C++ types
-  // can share a name (PhTypeTraits::integerName gives MSVC's long the name
-  // int), and which registers first is unspecified.
+  // A name held by a type only reached is the declared one's, and an integer
+  // name the fixed-width type's: two C++ types can share a name, and which
+  // registers first is unspecified.
   if (auto [named, added] = impl.typesByName.emplace(std::string(name), ptr);
-      !added && !provisional && impl.provisional.contains(named->second))
+      !added && !provisional &&
+      (impl.provisional.contains(named->second) ||
+       (isFixedWidthInteger(typeInfo) &&
+        !isFixedWidthInteger(named->second->getTypeInfo()))))
     named->second = ptr;
   if (provisional)
     impl.provisional.insert(ptr);
