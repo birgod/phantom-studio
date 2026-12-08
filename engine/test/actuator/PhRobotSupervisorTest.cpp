@@ -202,6 +202,22 @@ TEST(PhRobotSupervisor, AFaultHoldsThenDamps) {
   EXPECT_TRUE(eventually([&] { return s.clearTrip(); }));
 }
 
+// A warm servo is warned of, not tripped for: `warnings` says so while it
+// lasts.
+TEST(PhRobotSupervisor, WarningsSayWhatIsWarnedOfNow) {
+  Rig rig;
+  auto &s = rig.supervisor;
+  ASSERT_TRUE(rig.ready());
+  EXPECT_EQ(s.getWarnings(), "");
+  rig.front->temperature = 60.0f;
+  ASSERT_TRUE(eventually([&] { return !s.getWarnings().empty(); }));
+  EXPECT_NE(s.getWarnings().find("60 C"), std::string::npos)
+      << s.getWarnings();
+  EXPECT_EQ(s.getTrip(), "");
+  rig.front->temperature = 40.0f;
+  EXPECT_TRUE(eventually([&] { return s.getWarnings().empty(); }));
+}
+
 // A bus that goes quiet, or an e-stop: limp at once.
 TEST(PhRobotSupervisor, ASilentBusAndAnEstopDamp) {
   Rig rig;

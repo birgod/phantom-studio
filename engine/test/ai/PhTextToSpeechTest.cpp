@@ -496,3 +496,32 @@ TEST_F(SpeechGraph, VoiceActivityDoesNotListenWhileTold) {
   feed(0.5f, 40);
   EXPECT_EQ(pulses(vad, "started"), 1);
 }
+
+// Push to talk beside hands-free: while `talk` is true a Voice Activity node in
+// Voice records whatever it hears, the detector not asked, and puts it out as
+// `talk` goes false.
+TEST_F(SpeechGraph, VoiceActivityRecordsWhileTalkIsHeld) {
+  auto *detector = add<PhEnergyDetectorNode>();
+  auto *vad = add<PhVoiceActivityNode>();
+  ASSERT_TRUE(scene.connectByPortNames(detector, "detector", vad, "detector"));
+  start();
+  auto feed = [&](float level, int blocks) {
+    for (int i = 0; i < blocks; ++i) {
+      vad->findInput("audio")->setValue(PhVariant(std::make_shared<PhAudioBuffer>(
+          std::vector<float>(480, level), 1, 48000)));
+      scene.process();
+    }
+  };
+  feed(0.0f, 10);
+  vad->findInput("talk")->setValue(PhVariant(true));
+  feed(0.0f, 25); // quiet: the detector would hear nothing
+  EXPECT_TRUE(output(vad, "speaking").toBool());
+  EXPECT_EQ(pulses(vad, "ended"), 0);
+  vad->findInput("talk")->setValue(PhVariant(false));
+  feed(0.0f, 2);
+  EXPECT_EQ(pulses(vad, "ended"), 1);
+  const auto said = output(vad, "utterance").getAs<PhAudioBuffer>();
+  ASSERT_TRUE(said);
+  EXPECT_EQ(said->samples().size(), 25u * 480u);
+  EXPECT_FALSE(output(vad, "speaking").toBool());
+}

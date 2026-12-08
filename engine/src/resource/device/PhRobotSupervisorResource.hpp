@@ -116,6 +116,10 @@ public:
 
   // Why it tripped; empty when it has not.
   std::string getTrip() const;
+  // What it warns of now, short of a trip (a servo over warnTemperature, the
+  // supply under warnCellVoltage a cell or over maxVoltage), ", " between;
+  // empty for nothing. A behavior shows it (a pad's rumble).
+  std::string getWarnings() const;
   // Trip now: everything limp.
   void estop();
   // Forget the trip, into Hold. False (the trip kept) while its cause still

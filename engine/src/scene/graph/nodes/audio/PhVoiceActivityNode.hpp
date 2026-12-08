@@ -10,7 +10,8 @@
 enum class PhVoiceActivityMode {
   Voice, // when someone speaks: the detector wired into `detector` decides
          // (PhSpeechSegmenter), unless `listen` says false (its own voice
-         // is playing)
+         // is playing); while `talk` is true, as Hold does (push to talk
+         // beside hands-free: a button held)
   Hold,  // while `listen` is true (push to talk)
 };
 

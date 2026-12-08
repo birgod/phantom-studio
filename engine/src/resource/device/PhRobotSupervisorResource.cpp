@@ -127,6 +127,7 @@ struct PhRobotSupervisorResource::Impl {
   bool standingUp = false;
 
   std::string trip;
+  std::string warnings; // what is warned of now, ", " between
   After after = After::Damp;
   bool estopped = false;
   // What a trip was for, as last seen: clearTrip() refuses while it holds.
@@ -425,6 +426,7 @@ private:
       std::lock_guard<std::mutex> lock(_impl.mutex);
       tripText = _impl.trip;
       mode = _impl.mode;
+      _impl.warnings = join(warnings);
     }
     const char *modeName = mode == PhRobotSupervisorMode::Active ? "Active"
                            : mode == PhRobotSupervisorMode::Hold ? "Hold"
@@ -662,6 +664,11 @@ std::string PhRobotSupervisorResource::getTrip() const {
   return _impl->trip;
 }
 
+std::string PhRobotSupervisorResource::getWarnings() const {
+  std::lock_guard<std::mutex> lock(_impl->mutex);
+  return _impl->warnings;
+}
+
 void PhRobotSupervisorResource::estop() {
   {
     std::lock_guard<std::mutex> lock(_impl->mutex);
@@ -798,6 +805,11 @@ PH_REGISTRATION {
       .readonly_property("trip", &PhRobotSupervisorResource::getTrip)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "Why it tripped; empty when it has not.")
+      .readonly_property("warnings", &PhRobotSupervisorResource::getWarnings)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Description,
+            "What it warns of now, short of a trip (a hot servo, the supply "
+            "low or too high), \", \" between; empty for nothing.")
       .method("estop", &PhRobotSupervisorResource::estop)
       .meta(PhMeta::Description, "Trip now: every actuator let go.")
       .method("clearTrip", &PhRobotSupervisorResource::clearTrip)

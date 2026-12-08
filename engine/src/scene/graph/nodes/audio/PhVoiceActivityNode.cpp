@@ -43,7 +43,7 @@ struct PhVoiceActivityNode::Impl {
   std::string error;
   uint64_t seenRevision = 0;
 
-  // Hold: what was recorded while `listen` was true.
+  // Hold, or Voice while `talk` is true: what was recorded meanwhile.
   bool holding = false;
   PhSpeechSegmenter::Utterance held;
 
@@ -58,6 +58,7 @@ PhVoiceActivityNode::PhVoiceActivityNode() : _impl(std::make_unique<Impl>()) {
   setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
   addInput("audio", "audio");
   addInput("listen", "bool");
+  addInput("talk", "bool");
   addInput("detector", "voiceDetector");
   addOutput("utterance", "audio");
   addOutput("speaking", "bool");
@@ -172,9 +173,13 @@ void PhVoiceActivityNode::process() {
       block.reset();
   }
 
-  if (impl.mode == PhVoiceActivityMode::Hold) {
-    const PhGraphPort *listen = findInput("listen");
-    const bool held = listen && isTrue(listen->value());
+  // Push to talk: Hold's `listen`, or Voice's `talk`.
+  const PhGraphPort *holdPort = findInput(
+      impl.mode == PhVoiceActivityMode::Hold ? "listen" : "talk");
+  const bool held = holdPort && isTrue(holdPort->value());
+  if (impl.mode == PhVoiceActivityMode::Hold || held || impl.holding) {
+    if (held && !impl.holding && impl.segmenter)
+      impl.segmenter->reset(); // what the detector was hearing is dropped
     if (!held && impl.holding) {
       impl.holding = false;
       if (!impl.held.samples.empty())
@@ -210,16 +215,18 @@ void PhVoiceActivityNode::process() {
       impl.finished.push_back(std::move(utterance));
   }
 
-  const bool speaking = impl.mode == PhVoiceActivityMode::Hold
-                            ? impl.holding
-                            : impl.segmenter && impl.segmenter->speaking();
+  const bool speaking =
+      impl.mode == PhVoiceActivityMode::Hold || impl.holding
+          ? impl.holding
+          : impl.segmenter && impl.segmenter->speaking();
   if (auto *port = findOutput("speaking"))
     port->setValue(PhVariant(speaking));
   if (auto *port = findOutput("probability"))
     port->setValue(PhVariant(double(
-        impl.mode == PhVoiceActivityMode::Hold ? (impl.holding ? 1.0f : 0.0f)
-        : impl.segmenter                       ? impl.segmenter->probability()
-                                               : 0.0f)));
+        impl.mode == PhVoiceActivityMode::Hold || impl.holding
+            ? (impl.holding ? 1.0f : 0.0f)
+        : impl.segmenter ? impl.segmenter->probability()
+                         : 0.0f)));
   if (auto *port = findOutput("error"))
     port->setValue(PhVariant(impl.error));
   if (speaking && !impl.wasSpeaking)
@@ -262,9 +269,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Voice: the detector wired into `detector` decides, while "
             "`listen` is not false (wire an Audio Out's `playing` through a "
-            "Not so it does not hear its own voice). Hold: an utterance is "
-            "what is heard while `listen` is "
-            "true (push to talk).")
+            "Not so it does not hear its own voice); while `talk` is true it "
+            "records as Hold does, whatever the detector says, and puts it "
+            "out as `talk` goes false (push to talk beside hands-free). Hold: "
+            "an utterance is what is heard while `listen` is true (push to "
+            "talk).")
       .property(
           "minSpeech",
           [](const PhVoiceActivityNode &n) { return n.minSpeech(); },

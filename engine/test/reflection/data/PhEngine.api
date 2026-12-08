@@ -2033,6 +2033,7 @@ type Resource.RobotSupervisorResource : ProcessorResource
   property trip: string [readonly] [transient]
   property warnCellVoltage: float
   property warnTemperature: float
+  property warnings: string [readonly] [transient]
 type Resource.ScanSurfaceResource : PrimitiveMesh3dResource
   constructor()
   method build() -> bool
@@ -5101,7 +5102,7 @@ enum PinDirection: Input=0 Output=1
 enum PinDrive: PushPull=0 OpenDrain=1 OpenSource=2
 enum PinEdge: None=0 Rising=1 Falling=2 Both=3
 enum PinPull: None=0 Up=1 Down=2
-enum PixelFormat: Unknown=0 R8=1 RG8=2 RGB8=3 RGBA8=4 BGR8=5 BGRA8=6 R16F=7 RGBA16F=8 R32F=9 RG32F=10 RGBA32F=11 BC1_RGB=12 BC3_RGBA=13 BC3_YCoCg=14 BC4_R=15 BC3_YCoCg_BC4_A=16 NV12=17 UYVY=18
+enum PixelFormat: Unknown=0 R8=1 RG8=2 RGB8=3 RGBA8=4 BGR8=5 BGRA8=6 R16F=7 RGBA16F=8 R32F=9 RG32F=10 RGBA32F=11 BC1_RGB=12 BC3_RGBA=13 BC3_YCoCg=14 BC4_R=15 BC3_YCoCg_BC4_A=16 NV12=17 UYVY=18 P010=19 V210=20 R16=21 RG16=22
 enum PlaybackState: Stopped=0 Playing=1 Paused=2 Ended=3
 enum PluginState: Discovered=0 Disabled=1 Unsupported=2 Incompatible=3 Unresolved=4 Failed=5 Loaded=6 Active=7
 enum PointCloudEncoding: Raw=0 PointCloud2=1 Pcd=2
@@ -6251,6 +6252,7 @@ node VoiceActivityNode
   input audio: audio
   input detector: voiceDetector
   input listen: bool
+  input talk: bool
   output ended: exec
   output error: string
   output probability: number
