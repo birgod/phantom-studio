@@ -10,13 +10,13 @@ required_conan_version = ">=2.0.9"
 
 # conan-center-index's recipe (recipes/joltphysics/all), with two changes:
 #
-# - MSVC builds Jolt at /fp:precise rather than /fp:fast. MSVC 19.52 (Visual
-#   Studio 2026) at /O2 /fp:fast miscompiles Quat::operator*: a rotation of
-#   -0.0025 rad times one of 0.01 rad comes out as 0.0125 rad. Every body then
-#   turns against its angular velocity, and hinged bodies gain energy until
-#   they fly apart. /fp:precise is what Jolt picks itself for
-#   CROSS_PLATFORM_DETERMINISTIC, and GCC and Clang build it without fast math
-#   anyway.
+# - Built CROSS_PLATFORM_DETERMINISTIC: no fused multiply-add and strict
+#   floating point (/fp:precise on MSVC), so a simulation steps to the same
+#   bits on x64 and arm64 and on every compiler. About 8% slower. Without it
+#   arm64 fuses where x64 does not, a body comes to rest elsewhere, and a
+#   scene behaves differently on another machine. It also avoids MSVC 19.52's
+#   /fp:fast miscompile of Quat::operator*. The define is public: Jolt's
+#   headers change with it, so every consumer has to see it.
 # - CMake 4 may build it: conan-center caps CMake below 4, and no CMake 3
 #   knows the Visual Studio 2026 generator.
 class JoltPhysicsConan(ConanFile):
@@ -54,9 +54,6 @@ class JoltPhysicsConan(ConanFile):
     def source(self):
         get(self, **self.conan_data["sources"][self.version], strip_root=True)
         replace_in_file(self, os.path.join(self.source_folder, "Jolt", "Jolt.cmake"), "set(CMAKE_CXX_STANDARD 17)", "")
-        replace_in_file(self, os.path.join(self.source_folder, "Build", "CMakeLists.txt"),
-                        'set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /fp:fast")',
-                        'set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /fp:precise")')
 
     def generate(self):
         tc = CMakeToolchain(self)
@@ -65,7 +62,7 @@ class JoltPhysicsConan(ConanFile):
         tc.cache_variables["TARGET_PERFORMANCE_TEST"] = False
         tc.cache_variables["TARGET_SAMPLES"] = False
         tc.cache_variables["TARGET_VIEWER"] = False
-        tc.cache_variables["CROSS_PLATFORM_DETERMINISTIC"] = False
+        tc.cache_variables["CROSS_PLATFORM_DETERMINISTIC"] = True
         tc.cache_variables["INTERPROCEDURAL_OPTIMIZATION"] = False
         tc.cache_variables["GENERATE_DEBUG_SYMBOLS"] = False
         tc.cache_variables["ENABLE_ALL_WARNINGS"] = False
@@ -101,16 +98,17 @@ class JoltPhysicsConan(ConanFile):
         self.cpp_info.set_property("cmake_target_name", "Jolt::Jolt")
         # INFO: The CMake option ENABLE_OBJECT_STREAM is enabled by default and defines JPH_OBJECT_STREAM as public
         # https://github.com/jrouwe/JoltPhysics/blob/v5.2.0/Build/CMakeLists.txt#L95C8-L95C28
-        self.cpp_info.defines = ["JPH_OBJECT_STREAM", "JPH_USE_CPU_COMPUTE"]
+        self.cpp_info.defines = ["JPH_OBJECT_STREAM", "JPH_USE_CPU_COMPUTE",
+                                 "JPH_CROSS_PLATFORM_DETERMINISTIC"]
         # INFO: Public defines exposed in include/Jolt/Jolt.cmake
         # https://github.com/jrouwe/JoltPhysics/blob/v5.2.0/Build/CMakeLists.txt#L51
         if self.settings.arch in ["x86_64", "x86"]:
             self.cpp_info.defines.extend(["JPH_USE_AVX2", "JPH_USE_AVX", "JPH_USE_SSE4_1",
                                           "JPH_USE_SSE4_2", "JPH_USE_LZCNT", "JPH_USE_TZCNT",
-                                          "JPH_USE_F16C", "JPH_USE_FMADD"])
+                                          "JPH_USE_F16C"])
             if not is_msvc(self):
                 # INFO: GCC and Clang reject Jolt's always_inline intrinsics in consumers without these flags
-                self.cpp_info.cxxflags.extend(["-mavx2", "-mbmi", "-mpopcnt", "-mlzcnt", "-mf16c", "-mfma",
+                self.cpp_info.cxxflags.extend(["-mavx2", "-mbmi", "-mpopcnt", "-mlzcnt", "-mf16c",
                                                "-mfpmath=sse"])
         if is_msvc(self) and self.settings.build_type in ("Debug", "Release"):
             # INFO: Floating point exceptions are enabled by default

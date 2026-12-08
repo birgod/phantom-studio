@@ -1360,12 +1360,14 @@ TEST(PhAssetOverridesTest, ReimportKeepsTheEdits) {
   ASSERT_TRUE(texture->waitLoaded(std::chrono::seconds(5)));
   texture->setMagFilter(PhTextureFilter::Nearest);
   session.as.saveAssets();
+  const PhArchive saved = PhAsset::load(assetFile.string()).overrides;
+  ASSERT_NE(saved.find("magFilter"), nullptr) << saved.toJson();
+  ASSERT_EQ(saved.find("magFilter")->asString(), "Nearest") << saved.toJson();
 
   ASSERT_TRUE(session.as.reimport(assetFile.string()));
-  const PhArchive *filter =
-      PhAsset::load(assetFile.string()).overrides.find("magFilter");
-  ASSERT_NE(filter, nullptr);
-  EXPECT_EQ(filter->asString(), "Nearest");
+  const PhArchive kept = PhAsset::load(assetFile.string()).overrides;
+  ASSERT_NE(kept.find("magFilter"), nullptr) << kept.toJson();
+  EXPECT_EQ(kept.find("magFilter")->asString(), "Nearest") << kept.toJson();
 }
 
 // ── Whether an asset needs saving ───────────────────────────────────────────

@@ -1,6 +1,6 @@
 #include "PhDimePlugin.hpp"
 
-#include <reflection/PhReflection.hpp>
+#include "reflection/PhReflection.hpp"
 
 PH_REGISTRATION {
   PhType<PhDimePlugin>("DimePlugin")

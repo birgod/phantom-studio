@@ -30,7 +30,7 @@ namespace {
 
 // Two integer types of one size share a name (PhTypeTraits::integerName):
 // macOS's uint64_t is unsigned long long beside an unsigned long, MSVC's long
-// beside int32_t. The <cstdint> one holds the name, whichever registers first.
+// beside int32_t.
 bool isFixedWidthInteger(const std::type_info &type) {
   return type == typeid(int8_t) || type == typeid(int16_t) ||
          type == typeid(int32_t) || type == typeid(int64_t) ||
@@ -57,17 +57,34 @@ PhTypeInfo *PhTypeRegistry::registerTypeImpl(const std::type_info &typeInfo,
   std::type_index typeIndex(typeInfo);
   std::unique_lock lock(impl.mutex);
 
+  // Two C++ types can share a name, and which registers first is unspecified:
+  // the fixed-width integer holds it, then a declared type over one only
+  // reached.
+  auto claimName = [&](PhTypeInfo *type) {
+    auto [named, added] = impl.typesByName.emplace(type->getName(), type);
+    if (added || named->second == type)
+      return;
+    PhTypeInfo *holder = named->second;
+    bool fixed = isFixedWidthInteger(type->getTypeInfo());
+    bool holderFixed = isFixedWidthInteger(holder->getTypeInfo());
+    if (fixed != holderFixed ? fixed
+                             : !impl.provisional.contains(type) &&
+                                   impl.provisional.contains(holder))
+      named->second = type;
+  };
+
   if (auto it = impl.typesByIndex.find(typeIndex);
       it != impl.typesByIndex.end()) {
     PhTypeInfo *type = it->second.get();
     // Declared after it was reached: the declaration names it.
-    if (!provisional && impl.provisional.erase(type) &&
-        type->getName() != name) {
-      if (auto named = impl.typesByName.find(type->getName());
-          named != impl.typesByName.end() && named->second == type)
-        impl.typesByName.erase(named);
-      type->setName(name);
-      impl.typesByName.emplace(std::string(name), type);
+    if (!provisional && impl.provisional.erase(type)) {
+      if (type->getName() != name) {
+        if (auto named = impl.typesByName.find(type->getName());
+            named != impl.typesByName.end() && named->second == type)
+          impl.typesByName.erase(named);
+        type->setName(name);
+      }
+      claimName(type);
     }
     return type;
   }
@@ -77,17 +94,9 @@ PhTypeInfo *PhTypeRegistry::registerTypeImpl(const std::type_info &typeInfo,
   auto *ptr = typeInfoObj.get();
 
   impl.typesByIndex[typeIndex] = std::move(typeInfoObj);
-  // A name held by a type only reached is the declared one's, and an integer
-  // name the fixed-width type's: two C++ types can share a name, and which
-  // registers first is unspecified.
-  if (auto [named, added] = impl.typesByName.emplace(std::string(name), ptr);
-      !added && !provisional &&
-      (impl.provisional.contains(named->second) ||
-       (isFixedWidthInteger(typeInfo) &&
-        !isFixedWidthInteger(named->second->getTypeInfo()))))
-    named->second = ptr;
   if (provisional)
     impl.provisional.insert(ptr);
+  claimName(ptr);
 
   return ptr;
 }

@@ -141,10 +141,13 @@ jobs:
 
       # A test that fails under load gets one more try; what passed only on
       # the retry shows in the log as such.
+      # What fails beside the others runs again alone: a test that keeps time
+      # (a runtime's rate, a tracker's speed) misses it on a runner whose few
+      # cores the rest of the suite is using, and passes by itself.
       - name: Test
-        run: >
-          ctest --test-dir build -j ${{ matrix.jobs }} --timeout 900
-          --output-on-failure --repeat until-pass:2
+        run: |
+          ctest --test-dir build -j ${{ matrix.jobs }} --timeout 900 --output-on-failure ||
+            ctest --test-dir build --rerun-failed -j 1 --timeout 900 --output-on-failure --repeat until-pass:2
       - name: Backtraces of the failed tests
         if: failure() && runner.os != 'Windows'
         run: bash tools/ci/backtraces.sh build

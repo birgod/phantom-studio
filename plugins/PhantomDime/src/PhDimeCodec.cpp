@@ -1,8 +1,8 @@
 #include "PhDimeCodec.hpp"
 
-#include <core/PhLog.hpp>
-#include <os/PhFilePath.hpp>
-#include <reflection/PhReflection.hpp>
+#include "core/PhLog.hpp"
+#include "os/PhFilePath.hpp"
+#include "reflection/PhReflection.hpp"
 
 #include <algorithm>
 #include <array>

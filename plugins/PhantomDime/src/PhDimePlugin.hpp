@@ -1,7 +1,7 @@
 #pragma once
 
-#include <core/PhObject.hpp>
-#include <plugin/PhPlugin.hpp>
+#include "core/PhObject.hpp"
+#include "plugin/PhPlugin.hpp"
 
 // PhantomDime: DXF drawings through the dime library. Mapping the module
 // registers PhDimeCodec, which PhSceneContainer3dResource picks up by its

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <codec/3d/Ph3dCodec.hpp>
+#include "codec/3d/Ph3dCodec.hpp"
 
 // DXF drawings as line meshes, one primitive per layer.
 //
