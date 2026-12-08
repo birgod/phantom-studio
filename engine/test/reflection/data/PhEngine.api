@@ -2506,6 +2506,7 @@ type Scene.Scene : Object
   method unload() -> void
   method update(deltaTime: double) -> void
   property autoStart: bool
+  property colorMode: SceneColorMode
   property customFrameRate: float
   property followDisplay: bool
   property frameRate: FrameRate
@@ -2661,6 +2662,7 @@ type Scene.SceneServer : Subsystem
   signal stateChanged(SceneStateEvent)
 type Scene.SceneSettings : Settings
   constructor()
+  property defaultColorMode: SceneColorMode
   property defaultFrameRate: FrameRate
 type Scene.SceneStateEvent
   constructor()
@@ -5124,6 +5126,7 @@ enum RfidKeyKind: None=0 MifareA=1 MifareB=2 NtagPassword=3 DesFireAes=4
 enum RfidTechnology: Unknown=0 Iso14443A=1 Iso14443B=2 Iso15693=3 Felica=4 LowFrequency=5
 enum RobotMode: Drive=0 Follow=1
 enum RobotSupervisorMode: Damp=0 Active=1 Hold=2
+enum SceneColorMode: SDR=0 HDR=1
 enum SceneDependencyKind: CameraFeed=0 RenderTexture=1
 enum SceneState: Stopped=0 Running=1 Paused=2
 enum SceneSyncPolicy: Wait=0 Latest=1
