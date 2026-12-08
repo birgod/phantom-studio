@@ -384,9 +384,11 @@ bool PhTextureResource::uploadYuvResolved(const PhImage &image) {
 
   auto *device = gs->getDevice();
 
+  // NV12 is two planes, UYVY one (its pairs as RGBA8 texels).
+  const int planes = phImagePlaneCount(image.format());
   const bool needsCreate =
       !_impl->gpuReady || !_impl->gpuTexture || !_impl->stagingTexture[0] ||
-      !_impl->stagingTexture[1] || !_impl->stagingSampler ||
+      (planes > 1 && !_impl->stagingTexture[1]) || !_impl->stagingSampler ||
       !_impl->chromaSampler || _impl->gpuWidth != image.width() ||
       _impl->gpuHeight != image.height() ||
       _impl->imageFormat != image.format();
@@ -407,13 +409,19 @@ bool PhTextureResource::uploadYuvResolved(const PhImage &image) {
     }
 
     // One texture per plane, each at the plane's own size: luma R8 at full
-    // size, the interleaved chroma pair RG8 at half.
-    for (int plane = 0; plane < 2; ++plane) {
+    // size, the interleaved chroma pair RG8 at half; UYVY's pairs RGBA8 at
+    // half the width.
+    for (int plane = 0; plane < planes; ++plane) {
+      const PhPixelFormat planeFormat =
+          phImagePlaneFormat(image.format(), plane);
       auto &staging = _impl->stagingTexture[plane];
       staging = device->newTexture();
       staging->setType(PhGpuTextureType::Texture2D);
-      staging->setFormat(plane == 0 ? PhGpuTextureFormat::R8
-                                    : PhGpuTextureFormat::RG8);
+      staging->setFormat(planeFormat == PhPixelFormat::R8
+                             ? PhGpuTextureFormat::R8
+                         : planeFormat == PhPixelFormat::RG8
+                             ? PhGpuTextureFormat::RG8
+                             : PhGpuTextureFormat::RGBA8);
       staging->setSize(
           phImagePlaneWidth(image.width(), image.format(), plane),
           phImagePlaneHeight(image.height(), image.format(), plane));
@@ -461,14 +469,20 @@ bool PhTextureResource::uploadYuvResolved(const PhImage &image) {
   if (!cmdBuffer)
     return false;
 
-  for (int plane = 0; plane < 2; ++plane)
+  for (int plane = 0; plane < planes; ++plane)
     if (!_impl->stagingTexture[plane]->uploadFromImage(*cmdBuffer, image, true,
                                                        plane))
       return false;
-  if (!PhYuvResolver::resolve(*cmdBuffer, *_impl->stagingTexture[0],
-                              *_impl->stagingSampler, *_impl->stagingTexture[1],
-                              *_impl->chromaSampler, image.yuvEncoding(),
-                              *_impl->gpuTexture))
+  const bool resolved =
+      image.format() == PhPixelFormat::UYVY
+          ? PhYuvResolver::resolveUyvy(*cmdBuffer, *_impl->stagingTexture[0],
+                                       *_impl->stagingSampler,
+                                       image.yuvEncoding(), *_impl->gpuTexture)
+          : PhYuvResolver::resolve(
+                *cmdBuffer, *_impl->stagingTexture[0], *_impl->stagingSampler,
+                *_impl->stagingTexture[1], *_impl->chromaSampler,
+                image.yuvEncoding(), *_impl->gpuTexture);
+  if (!resolved)
     return false;
   // Not waiting for idle, for the same reason as uploadDirect.
   cmdBuffer->submit(/*waitForIdle=*/false);

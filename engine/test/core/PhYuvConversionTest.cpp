@@ -91,6 +91,38 @@ std::array<uint8_t, 3> encodeReference(double r, double g, double b,
           roundToByte(128.0 + pr * 224.0)};
 }
 
+// The same at ten bits: video range is 64..940 for luma and 64..960 for
+// chroma, full range 0..1023 around 512.
+std::array<int, 3> encodeReference10(double r, double g, double b,
+                                     const PhYuvEncoding &encoding) {
+  const Weights w = weightsOf(encoding.matrix);
+  const double luma = (w.kr * r + w.kg * g + w.kb * b) / 255.0;
+  const double pb = (b / 255.0 - luma) / (2.0 * (1.0 - w.kb));
+  const double pr = (r / 255.0 - luma) / (2.0 * (1.0 - w.kr));
+  const auto tenBits = [](double value) {
+    return static_cast<int>(std::clamp(std::lround(value), 0l, 1023l));
+  };
+  if (encoding.fullRange)
+    return {tenBits(luma * 1023.0), tenBits(512.0 + pb * 1023.0),
+            tenBits(512.0 + pr * 1023.0)};
+  return {tenBits(64.0 + luma * 876.0), tenBits(512.0 + pb * 896.0),
+          tenBits(512.0 + pr * 896.0)};
+}
+
+// The samples of a v210 row, in UYVY's order: three to a little-endian word.
+std::vector<int> unpackV210(const uint8_t *row, int groups) {
+  std::vector<int> samples;
+  for (int word = 0; word < groups * 4; ++word) {
+    const uint32_t packed = row[word * 4] | row[word * 4 + 1] << 8 |
+                            row[word * 4 + 2] << 16 |
+                            static_cast<uint32_t>(row[word * 4 + 3]) << 24;
+    EXPECT_EQ(packed >> 30, 0u) << "word " << word << "'s top bits";
+    for (int shift : {0, 10, 20})
+      samples.push_back(static_cast<int>(packed >> shift & 0x3ff));
+  }
+  return samples;
+}
+
 // Within one step: the conversions are fixed point.
 void expectNear(uint8_t actual, int expected, const std::string &what) {
   EXPECT_LE(std::abs(static_cast<int>(actual) - expected), 1)
@@ -257,6 +289,85 @@ TEST_F(PhYuvConversionOnEachSet, BgraToUyvyFollowsTheDefinition) {
   }
 }
 
+// v210 over noise, against the definition at ten bits, on every instruction
+// set: widths that end a group exactly, part way, and on an odd pixel. The
+// last group's pixels past the picture are black, and the row's padding past
+// its groups is left alone.
+TEST_F(PhYuvConversionOnEachSet, BgraToV210FollowsTheDefinition) {
+  for (const std::string &target : phSimdTargets()) {
+    ASSERT_TRUE(phSimdUseTarget(target));
+    for (const PhYuvEncoding &encoding : kEveryEncoding)
+      for (int width : {1, 2, 5, 6, 7, 37, 1001}) {
+        const int groups = (width + 5) / 6;
+        const int stride = groups * 16 + 8;
+        const std::vector<uint8_t> bgra =
+            noise(static_cast<size_t>(width) * 4 * 2, width + 11);
+        std::vector<uint8_t> v210(static_cast<size_t>(stride) * 2, 7);
+        ASSERT_TRUE(phConvertBgraToV210(bgra.data(), width * 4, v210.data(),
+                                        stride, width, 2, encoding));
+        for (int row = 0; row < 2; ++row) {
+          const uint8_t *line = v210.data() + static_cast<size_t>(row) * stride;
+          const std::vector<int> samples = unpackV210(line, groups);
+          const uint8_t *pixels =
+              bgra.data() + static_cast<size_t>(row) * width * 4;
+          for (int x = 0; x < groups * 6; x += 2) {
+            const int *pair = samples.data() + x * 2;
+            const auto where = [&](const char *sample) {
+              return std::format("{}, {}, width {}, row {}, pair at {}: {}",
+                                 target, nameOf(encoding), width, row, x,
+                                 sample);
+            };
+            if (x >= width) {
+              const int black = encoding.fullRange ? 0 : 64;
+              ASSERT_EQ(pair[0], 512) << where("Cb past the picture");
+              ASSERT_EQ(pair[1], black) << where("Y0 past the picture");
+              ASSERT_EQ(pair[2], 512) << where("Cr past the picture");
+              ASSERT_EQ(pair[3], black) << where("Y1 past the picture");
+              continue;
+            }
+            const uint8_t *left = pixels + static_cast<size_t>(x) * 4;
+            const uint8_t *right = x + 1 < width ? left + 4 : left;
+            const auto average = encodeReference10(
+                (left[2] + right[2]) / 2.0, (left[1] + right[1]) / 2.0,
+                (left[0] + right[0]) / 2.0, encoding);
+            const auto first =
+                encodeReference10(left[2], left[1], left[0], encoding);
+            const auto second =
+                encodeReference10(right[2], right[1], right[0], encoding);
+            ASSERT_LE(std::abs(pair[0] - average[1]), 1) << where("Cb");
+            ASSERT_LE(std::abs(pair[1] - first[0]), 1) << where("Y0");
+            ASSERT_LE(std::abs(pair[2] - average[2]), 1) << where("Cr");
+            ASSERT_LE(std::abs(pair[3] - second[0]), 1) << where("Y1");
+          }
+          for (int pad = groups * 16; pad < stride; ++pad)
+            ASSERT_EQ(line[pad], 7) << target << ", width " << width
+                                    << ", padding byte " << pad;
+        }
+      }
+  }
+}
+
+// Ten bits are worked out, not eight shifted up: the grey one step above
+// black is luma 67 (64 + 876/255), where 8 bits' 17 shifted is 68, and the
+// next 71, not 72.
+TEST(PhYuvConversionTest, V210KeepsTenBitsOfPrecision) {
+  constexpr int kWidth = 6;
+  for (const auto &[level, luma] :
+       {std::pair{0, 64}, std::pair{1, 67}, std::pair{2, 71},
+        std::pair{255, 940}}) {
+    std::vector<uint8_t> bgra(kWidth * 4, static_cast<uint8_t>(level));
+    std::vector<uint8_t> v210(16);
+    ASSERT_TRUE(phConvertBgraToV210(bgra.data(), kWidth * 4, v210.data(), 16,
+                                    kWidth, 1, kBt709));
+    const std::vector<int> samples = unpackV210(v210.data(), 1);
+    for (int pixel = 0; pixel < kWidth; ++pixel)
+      EXPECT_EQ(samples[pixel * 2 + 1], luma)
+          << "grey " << level << ", pixel " << pixel;
+    EXPECT_EQ(samples[0], 512) << "grey " << level << "'s Cb";
+    EXPECT_EQ(samples[2], 512) << "grey " << level << "'s Cr";
+  }
+}
+
 // The kernels promise the plain loop's bytes on every set, not only
 // agreement within a step.
 TEST_F(PhYuvConversionOnEachSet, EverySetGivesTheSameBytes) {
@@ -264,24 +375,32 @@ TEST_F(PhYuvConversionOnEachSet, EverySetGivesTheSameBytes) {
   const std::vector<uint8_t> uyvy =
       noise(static_cast<size_t>(kWidth + 1) * 2, 3);
   const std::vector<uint8_t> bgra = noise(static_cast<size_t>(kWidth) * 4, 4);
+  constexpr int kV210Stride = (kWidth + 5) / 6 * 16;
   for (const PhYuvEncoding &encoding : kEveryEncoding) {
     ASSERT_TRUE(phSimdUseTarget("scalar"));
-    std::vector<uint8_t> plainBgra(bgra.size()), plainUyvy(uyvy.size());
+    std::vector<uint8_t> plainBgra(bgra.size()), plainUyvy(uyvy.size()),
+        plainV210(kV210Stride);
     ASSERT_TRUE(phConvertUyvyToBgra(uyvy.data(), (kWidth + 1) * 2,
                                     plainBgra.data(), kWidth * 4, kWidth, 1,
                                     encoding));
     ASSERT_TRUE(phConvertBgraToUyvy(bgra.data(), kWidth * 4, plainUyvy.data(),
                                     (kWidth + 1) * 2, kWidth, 1, encoding));
+    ASSERT_TRUE(phConvertBgraToV210(bgra.data(), kWidth * 4, plainV210.data(),
+                                    kV210Stride, kWidth, 1, encoding));
     for (const std::string &target : phSimdTargets()) {
       ASSERT_TRUE(phSimdUseTarget(target));
-      std::vector<uint8_t> simdBgra(bgra.size()), simdUyvy(uyvy.size());
+      std::vector<uint8_t> simdBgra(bgra.size()), simdUyvy(uyvy.size()),
+          simdV210(kV210Stride);
       ASSERT_TRUE(phConvertUyvyToBgra(uyvy.data(), (kWidth + 1) * 2,
                                       simdBgra.data(), kWidth * 4, kWidth, 1,
                                       encoding));
       ASSERT_TRUE(phConvertBgraToUyvy(bgra.data(), kWidth * 4, simdUyvy.data(),
                                       (kWidth + 1) * 2, kWidth, 1, encoding));
+      ASSERT_TRUE(phConvertBgraToV210(bgra.data(), kWidth * 4, simdV210.data(),
+                                      kV210Stride, kWidth, 1, encoding));
       EXPECT_EQ(plainBgra, simdBgra) << target << ", " << nameOf(encoding);
       EXPECT_EQ(plainUyvy, simdUyvy) << target << ", " << nameOf(encoding);
+      EXPECT_EQ(plainV210, simdV210) << target << ", " << nameOf(encoding);
     }
   }
 }
@@ -384,6 +503,9 @@ TEST(PhYuvConversionTest, RefusesWhatIsNoPicture) {
   EXPECT_FALSE(phConvertUyvyToBgra(source.data(), 15, destination.data(), 32, 8,
                                    1, kBt709));
   EXPECT_FALSE(phConvertBgraToUyvy(source.data(), 32, destination.data(), 15, 8,
+                                   1, kBt709));
+  // Eight pixels of v210 are two whole groups: 32 bytes.
+  EXPECT_FALSE(phConvertBgraToV210(source.data(), 32, destination.data(), 31, 8,
                                    1, kBt709));
   EXPECT_FALSE(
       phConvertArgbToBgra(source.data(), 31, destination.data(), 32, 8, 1));

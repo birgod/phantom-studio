@@ -23,6 +23,9 @@ cbuffer YuvBlock : register(b0, space3)
     float4 toB;
     // x: luma offset, y: luma scale, z: chroma scale (all in 0-1 units).
     float4 range;
+    // The picture's size: unused here, needed by uyvy_resolve, which shares
+    // the block.
+    float4 size;
 };
 
 struct Input

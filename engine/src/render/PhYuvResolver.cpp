@@ -13,12 +13,18 @@
 
 namespace {
 
+// The two passes: what each samples, and the shader that does it.
+enum class Kind { Nv12, Uyvy };
+constexpr int kKinds = 2;
+
 // Cached for the whole process, as PhYCoCgResolver does: the pass has no
 // per-caller state. Dropped at device teardown, since the cache outlives the
 // device it belongs to.
 struct ResolveCache {
-  std::unique_ptr<PhGpuShader> shader;
-  std::unique_ptr<PhGpuPipeline> pipeline;
+  struct Pass {
+    std::unique_ptr<PhGpuShader> shader;
+    std::unique_ptr<PhGpuPipeline> pipeline;
+  } passes[kKinds];
   PhGpuServer *teardownServer = nullptr;
 };
 
@@ -27,10 +33,11 @@ ResolveCache &resolveCache() {
   return cache;
 }
 
-PhGpuPipeline *ensurePipeline() {
+PhGpuPipeline *ensurePipeline(Kind kind) {
   auto &cache = resolveCache();
-  if (cache.pipeline && cache.pipeline->isValid())
-    return cache.pipeline.get();
+  auto &pass = cache.passes[static_cast<int>(kind)];
+  if (pass.pipeline && pass.pipeline->isValid())
+    return pass.pipeline.get();
 
   auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
@@ -41,21 +48,25 @@ PhGpuPipeline *ensurePipeline() {
     cache.teardownServer = gs;
     gs->addDeviceTeardownHandler([] {
       auto &cache = resolveCache();
-      cache.pipeline.reset();
-      cache.shader.reset();
+      for (auto &pass : cache.passes) {
+        pass.pipeline.reset();
+        pass.shader.reset();
+      }
       cache.teardownServer = nullptr;
     });
   }
 
+  const bool uyvy = kind == Kind::Uyvy;
   auto shader = device->newShader();
   if (!shader->loadVertexBytecodeFromFile("exe://shader/fullscreen.vert.spv") ||
       !shader->loadFragmentBytecodeFromFile(
-          "exe://shader/nv12_resolve.frag.spv")) {
+          uyvy ? "exe://shader/uyvy_resolve.frag.spv"
+               : "exe://shader/nv12_resolve.frag.spv")) {
     PH_LOG_ERROR("PhYuvResolver: failed to load shaders");
     return nullptr;
   }
   shader->setVertexUniformBufferCount(0);
-  shader->setFragmentSamplerCount(2);
+  shader->setFragmentSamplerCount(uyvy ? 1 : 2);
   shader->setFragmentUniformBufferCount(1);
   if (!shader->create() || !shader->isValid())
     return nullptr;
@@ -75,20 +86,21 @@ PhGpuPipeline *ensurePipeline() {
     return nullptr;
   }
 
-  cache.shader = std::move(shader);
-  cache.pipeline = std::move(pipeline);
-  return cache.pipeline.get();
+  pass.shader = std::move(shader);
+  pass.pipeline = std::move(pipeline);
+  return pass.pipeline.get();
 }
 
-// Matches the shader's YuvBlock.
+// Matches the shaders' YuvBlock.
 struct YuvBlock {
   float toR[4];
   float toG[4];
   float toB[4];
   float range[4];
+  float size[4];
 };
 
-YuvBlock makeBlock(const PhYuvEncoding &encoding) {
+YuvBlock makeBlock(const PhYuvEncoding &encoding, const PhGpuTexture &picture) {
   // Luma weights of red and blue; green's is what is left.
   float kr = 0.2126f, kb = 0.0722f; // BT.709
   if (encoding.matrix == PhYuvMatrix::BT601)
@@ -119,21 +131,15 @@ YuvBlock makeBlock(const PhYuvEncoding &encoding) {
     block.range[1] = 255.0f / 219.0f;
     block.range[2] = 255.0f / 224.0f;
   }
+  block.size[0] = static_cast<float>(picture.width());
+  block.size[1] = static_cast<float>(picture.height());
   return block;
 }
 
-} // namespace
-
-bool PhYuvResolver::resolve(PhGpuCommandBuffer &commandBuffer,
-                            PhGpuTexture &luma, PhGpuSampler &lumaSampler,
-                            PhGpuTexture &chroma, PhGpuSampler &chromaSampler,
-                            const PhYuvEncoding &encoding,
-                            PhGpuTexture &destination) {
-  if (!commandBuffer.isValid() || !luma.isValid() || !chroma.isValid() ||
-      !destination.isValid())
-    return false;
-
-  PhGpuPipeline *pipeline = ensurePipeline();
+// Opens the pass into `destination`; the caller binds its sources and draws.
+bool beginResolve(PhGpuCommandBuffer &commandBuffer, Kind kind,
+                  const PhYuvEncoding &encoding, PhGpuTexture &destination) {
+  PhGpuPipeline *pipeline = ensurePipeline(kind);
   if (!pipeline)
     return false;
 
@@ -151,13 +157,43 @@ bool PhYuvResolver::resolve(PhGpuCommandBuffer &commandBuffer,
   if (!commandBuffer.beginRenderPass(&target, 1))
     return false;
 
-  const YuvBlock block = makeBlock(encoding);
+  const YuvBlock block = makeBlock(encoding, destination);
   commandBuffer.bindGraphicsPipeline(*pipeline);
-  commandBuffer.bindFragmentSampler(0, luma, lumaSampler);
-  commandBuffer.bindFragmentSampler(1, chroma, chromaSampler);
   commandBuffer.pushFragmentUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&block), sizeof(block)));
+  return true;
+}
+
+void endResolve(PhGpuCommandBuffer &commandBuffer) {
   commandBuffer.draw(3);
   commandBuffer.endRenderPass();
+}
+
+} // namespace
+
+bool PhYuvResolver::resolve(PhGpuCommandBuffer &commandBuffer,
+                            PhGpuTexture &luma, PhGpuSampler &lumaSampler,
+                            PhGpuTexture &chroma, PhGpuSampler &chromaSampler,
+                            const PhYuvEncoding &encoding,
+                            PhGpuTexture &destination) {
+  if (!commandBuffer.isValid() || !luma.isValid() || !chroma.isValid() ||
+      !destination.isValid() ||
+      !beginResolve(commandBuffer, Kind::Nv12, encoding, destination))
+    return false;
+  commandBuffer.bindFragmentSampler(0, luma, lumaSampler);
+  commandBuffer.bindFragmentSampler(1, chroma, chromaSampler);
+  endResolve(commandBuffer);
+  return true;
+}
+
+bool PhYuvResolver::resolveUyvy(PhGpuCommandBuffer &commandBuffer,
+                                PhGpuTexture &pairs, PhGpuSampler &sampler,
+                                const PhYuvEncoding &encoding,
+                                PhGpuTexture &destination) {
+  if (!commandBuffer.isValid() || !pairs.isValid() || !destination.isValid() ||
+      !beginResolve(commandBuffer, Kind::Uyvy, encoding, destination))
+    return false;
+  commandBuffer.bindFragmentSampler(0, pairs, sampler);
+  endResolve(commandBuffer);
   return true;
 }

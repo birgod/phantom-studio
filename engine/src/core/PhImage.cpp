@@ -89,7 +89,7 @@ int phBlockBytes(PhPixelFormat format) {
 }
 
 bool phIsYuvFormat(PhPixelFormat format) {
-  return format == PhPixelFormat::NV12;
+  return format == PhPixelFormat::NV12 || format == PhPixelFormat::UYVY;
 }
 
 int phImagePlaneCount(PhPixelFormat format) {
@@ -104,11 +104,16 @@ PhPixelFormat phImagePlaneFormat(PhPixelFormat format, int plane) {
     return plane == 0 ? PhPixelFormat::BC3_YCoCg : PhPixelFormat::BC4_R;
   if (format == PhPixelFormat::NV12)
     return plane == 0 ? PhPixelFormat::R8 : PhPixelFormat::RG8;
+  if (format == PhPixelFormat::UYVY) // Cb Y0 Cr Y1 as R G B A
+    return plane == 0 ? PhPixelFormat::RGBA8 : PhPixelFormat::Unknown;
   return plane == 0 ? format : PhPixelFormat::Unknown;
 }
 
 int phImagePlaneWidth(int width, PhPixelFormat format, int plane) {
-  return format == PhPixelFormat::NV12 && plane == 1 ? (width + 1) / 2 : width;
+  if ((format == PhPixelFormat::NV12 && plane == 1) ||
+      format == PhPixelFormat::UYVY)
+    return (width + 1) / 2;
+  return width;
 }
 
 int phImagePlaneHeight(int height, PhPixelFormat format, int plane) {
@@ -131,6 +136,8 @@ size_t phImageRowBytes(int width, PhPixelFormat format) {
     return 0;
   if (const int blockBytes = phBlockBytes(format))
     return static_cast<size_t>((width + 3) / 4) * blockBytes;
+  if (format == PhPixelFormat::UYVY) // two pixels share four bytes
+    return static_cast<size_t>((width + 1) / 2) * 4;
   return static_cast<size_t>(width) * phBytesPerPixel(format);
 }
 
@@ -523,6 +530,7 @@ PH_REGISTRATION {
       .value("BC4_R", PhPixelFormat::BC4_R)
       .value("BC3_YCoCg_BC4_A", PhPixelFormat::BC3_YCoCg_BC4_A)
       .value("NV12", PhPixelFormat::NV12)
+      .value("UYVY", PhPixelFormat::UYVY)
       .end_enum()
       .readonly_property("width", &PhImage::width)
       .readonly_property("height", &PhImage::height)

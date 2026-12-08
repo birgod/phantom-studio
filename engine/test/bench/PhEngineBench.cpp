@@ -127,6 +127,10 @@ int main(int argc, char **argv) {
       phConvertBgraToUyvy(bgra.data(), kWidth * 4, out.data(), kWidth * 2,
                           kWidth, kHeight, bt709);
     });
+    benchEachTarget("convert BGRA -> v210 2160p", 7, [&] {
+      phConvertBgraToV210(bgra.data(), kWidth * 4, out.data(), kWidth / 6 * 16,
+                          kWidth, kHeight, bt709);
+    });
   }
   benchEachTarget("blend normal 1080p", 7, [&] {
     PhImageOps::blend(rgba, over, BlendMode::Normal, 0.5f);

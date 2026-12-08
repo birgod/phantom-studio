@@ -16,8 +16,10 @@ struct PhSimdYuvDecode {
   int16_t blue;       // blue from Cb, times 2^13
 };
 
+// The samples come out in 8-bit units with 6 fractional bits, which are
+// 10-bit units with 4: one set of factors serves both depths.
 struct PhSimdYuvEncode {
-  int16_t lumaBias;            // the luma offset times 64, plus 32 to round
+  int16_t lumaBias;            // the luma offset, in 8-bit units, times 64
   int16_t lumaR, lumaG, lumaB; // times 2^15
   int16_t cbR, cbG, cbB;       // times 2^15
   int16_t crR, crG, crB;       // times 2^15
@@ -31,3 +33,10 @@ void phSimdUyvyToBgra(const uint8_t *uyvy, uint8_t *bgra, size_t pixels,
                       const PhSimdYuvDecode &factors);
 void phSimdBgraToUyvy(const uint8_t *bgra, uint8_t *uyvy, size_t pixels,
                       const PhSimdYuvEncode &factors);
+// The same, to 10-bit samples, one to a 16-bit word: (pixels + 1) / 2 * 4.
+void phSimdBgraToUyvy10(const uint8_t *bgra, uint16_t *samples, size_t pixels,
+                        const PhSimdYuvEncode &factors);
+
+// Packs `groups` of twelve 10-bit samples (six pixels of 4:2:2) as v210: three
+// to a little-endian 32-bit word, in bits 0-9, 10-19 and 20-29.
+void phSimdPackV210(const uint16_t *samples, uint8_t *v210, size_t groups);

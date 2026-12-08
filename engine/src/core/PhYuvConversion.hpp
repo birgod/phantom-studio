@@ -40,6 +40,15 @@ PH_API bool phConvertBgraToUyvy(const uint8_t *source, int sourceStride,
                                 uint8_t *destination, int destinationStride,
                                 int width, int height,
                                 const PhYuvEncoding &encoding);
+// v210, 10-bit 4:2:2: AJA's 10-bit YCbCr, DeckLink's 10BitYUV. Six pixels to
+// four little-endian 32-bit words of three samples each (bits 0-9, 10-19,
+// 20-29), in UYVY's order: Cb0 Y0 Cr0 | Y1 Cb1 Y2 | Cr1 Y3 Cb2 | Y4 Cr2 Y5.
+// The samples are worked out to ten bits, not eight shifted up. A row is
+// whole groups of six; pixels past the picture in its last group are black.
+PH_API bool phConvertBgraToV210(const uint8_t *source, int sourceStride,
+                                uint8_t *destination, int destinationStride,
+                                int width, int height,
+                                const PhYuvEncoding &encoding);
 PH_API bool phConvertArgbToBgra(const uint8_t *source, int sourceStride,
                                 uint8_t *destination, int destinationStride,
                                 int width, int height);

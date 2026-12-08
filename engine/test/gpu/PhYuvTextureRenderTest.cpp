@@ -73,6 +73,23 @@ PhImage solidNv12(int width, int height, const Rgb &rgb,
   return image;
 }
 
+// A capture card's frame: Cb Y0 Cr Y1 for each two pixels, the last pair of
+// an odd width half used.
+PhImage solidUyvy(int width, int height, const Rgb &rgb,
+                  const PhYuvEncoding &encoding) {
+  PhImage image(width, height, PhPixelFormat::UYVY);
+  image.setYuvEncoding(encoding);
+  uint8_t y = 0, cb = 0, cr = 0;
+  encode(rgb, encoding, y, cb, cr);
+  for (size_t i = 0; i + 3 < image.totalBytes(); i += 4) {
+    image.data()[i] = cb;
+    image.data()[i + 1] = y;
+    image.data()[i + 2] = cr;
+    image.data()[i + 3] = y;
+  }
+  return image;
+}
+
 // Saturated primaries are where matrices disagree most; the mixed ones catch
 // a swapped chroma pair.
 const Rgb kColours[] = {{255, 0, 0},    {0, 255, 0},    {0, 0, 255},
@@ -208,4 +225,137 @@ TEST_F(PhYuvTextureRender, ReuploadsWhenTheEncodingChanges) {
   EXPECT_NEAR(pixels[0], 255, 2);
   EXPECT_NEAR(pixels[1], 0, 2);
   EXPECT_NEAR(pixels[2], 0, 2);
+}
+
+TEST(PhYuvImage, UyvyIsOnePlaneOfPairs) {
+  // Four bytes a pair, an odd width's last pair half used; uploaded as one
+  // RGBA8 texel a pair.
+  EXPECT_TRUE(phIsYuvFormat(PhPixelFormat::UYVY));
+  EXPECT_TRUE(PhImageOps::needsExpansion(PhPixelFormat::UYVY));
+  EXPECT_EQ(phImagePlaneCount(PhPixelFormat::UYVY), 1);
+  EXPECT_EQ(phImagePlaneFormat(PhPixelFormat::UYVY, 0), PhPixelFormat::RGBA8);
+  EXPECT_EQ(phImagePlaneWidth(5, PhPixelFormat::UYVY, 0), 3);
+  EXPECT_EQ(phImagePlaneHeight(3, PhPixelFormat::UYVY, 0), 3);
+  EXPECT_EQ(phImageRowBytes(5, PhPixelFormat::UYVY), 12u);
+  EXPECT_EQ(phImageRowBytes(6, PhPixelFormat::UYVY), 12u);
+  EXPECT_EQ(phImageByteSize(5, 3, PhPixelFormat::UYVY), 36u);
+  EXPECT_EQ(PhImage(1920, 1080, PhPixelFormat::UYVY).totalBytes(),
+            1920u * 1080 * 2);
+}
+
+TEST(PhYuvImage, CpuConversionOfUyvyGivesRgba) {
+  // The card kernel writes BGRA; a pixel reader is promised RGBA.
+  for (const PhYuvEncoding &encoding : kEncodings) {
+    for (const Rgb &rgb : kColours) {
+      const PhImage image = solidUyvy(7, 4, rgb, encoding);
+      auto rgba = PhImageOps::convert(image, PhPixelFormat::RGBA8);
+      ASSERT_TRUE(rgba);
+      ASSERT_EQ(rgba->format(), PhPixelFormat::RGBA8);
+      for (const int x : {0, 3, 6}) {
+        const uint8_t *p = rgba->data() + (2 * 7 + x) * 4;
+        EXPECT_NEAR(p[0], rgb.r, 3) << "matrix " << int(encoding.matrix);
+        EXPECT_NEAR(p[1], rgb.g, 3) << "matrix " << int(encoding.matrix);
+        EXPECT_NEAR(p[2], rgb.b, 3) << "matrix " << int(encoding.matrix);
+        EXPECT_EQ(p[3], 255);
+      }
+    }
+  }
+}
+
+TEST_F(PhYuvTextureRender, GpuResolvesUyvy) {
+  for (const PhYuvEncoding &encoding : kEncodings) {
+    for (const Rgb &rgb : kColours) {
+      const std::vector<uint8_t> pixels =
+          resolveOnGpu(solidUyvy(16, 16, rgb, encoding));
+      ASSERT_FALSE(pixels.empty());
+      for (const int x : {8, 9}) {
+        const uint8_t *p = pixels.data() + (8 * 16 + x) * 4;
+        EXPECT_NEAR(p[0], rgb.r, 2) << "matrix " << int(encoding.matrix)
+                                    << " full " << encoding.fullRange;
+        EXPECT_NEAR(p[1], rgb.g, 2) << "matrix " << int(encoding.matrix)
+                                    << " full " << encoding.fullRange;
+        EXPECT_NEAR(p[2], rgb.b, 2) << "matrix " << int(encoding.matrix)
+                                    << " full " << encoding.fullRange;
+        EXPECT_EQ(p[3], 255);
+      }
+    }
+  }
+}
+
+TEST_F(PhYuvTextureRender, UyvyPixelsTakeTheirOwnLuma) {
+  // Grey, a different luma at every pixel of an odd width: each pixel has to
+  // read its own half of the pair, and the last its pair's first.
+  constexpr int kWidth = 13, kHeight = 3;
+  PhImage image(kWidth, kHeight, PhPixelFormat::UYVY);
+  image.setYuvEncoding({PhYuvMatrix::BT709, false});
+  const size_t stride = phImageRowBytes(kWidth, PhPixelFormat::UYVY);
+  for (int y = 0; y < kHeight; ++y)
+    for (int x = 0; x < (kWidth + 1) / 2 * 2; ++x) {
+      uint8_t *pair = image.data() + y * stride + x / 2 * 4;
+      pair[0] = pair[2] = 128;
+      pair[x % 2 ? 3 : 1] = static_cast<uint8_t>(20 + 15 * x + y);
+    }
+  const std::vector<uint8_t> pixels = resolveOnGpu(image);
+  ASSERT_FALSE(pixels.empty());
+  for (int y = 0; y < kHeight; ++y)
+    for (int x = 0; x < kWidth; ++x) {
+      const int grey = static_cast<int>(
+          std::lround((20 + 15 * x + y - 16) * 255.0 / 219.0));
+      const uint8_t *p = pixels.data() + (y * kWidth + x) * 4;
+      EXPECT_NEAR(p[0], grey, 1) << x << "," << y;
+      EXPECT_NEAR(p[1], grey, 1) << x << "," << y;
+      EXPECT_NEAR(p[2], grey, 1) << x << "," << y;
+    }
+}
+
+TEST_F(PhYuvTextureRender, UyvySecondPixelsAverageTheirNeighboursChroma) {
+  // Chroma is sited with a pair's first pixel. The second lies halfway to the
+  // next pair's and takes the average of the two; the last pair has no next,
+  // so its second pixel keeps the pair's own.
+  const PhYuvEncoding bt709{PhYuvMatrix::BT709, false};
+  PhImage image = solidUyvy(6, 2, {255, 0, 0}, bt709);
+  const PhImage blue = solidUyvy(6, 2, {0, 0, 255}, bt709);
+  const size_t stride = phImageRowBytes(6, PhPixelFormat::UYVY);
+  for (int y = 0; y < 2; ++y) // pairs 1 and 2 blue, pair 0 red
+    std::copy(blue.data() + y * stride + 4, blue.data() + y * stride + 12,
+              image.data() + y * stride + 4);
+  const std::vector<uint8_t> pixels = resolveOnGpu(image);
+  ASSERT_FALSE(pixels.empty());
+
+  // Pixel 1's expectation: red's luma, and the average of red's and blue's
+  // chroma, as the CPU conversion decodes it.
+  PhImage between = solidUyvy(2, 1, {255, 0, 0}, bt709);
+  between.data()[0] = static_cast<uint8_t>(
+      (image.data()[0] + image.data()[4] + 1) / 2);
+  between.data()[2] = static_cast<uint8_t>(
+      (image.data()[2] + image.data()[6] + 1) / 2);
+  PhImage expected;
+  ASSERT_TRUE(phConvertYuvImage(between, expected));
+  for (int c = 0; c < 3; ++c)
+    EXPECT_NEAR(pixels[4 + c], expected.data()[c], 2) << "channel " << c;
+
+  EXPECT_NEAR(pixels[0], 255, 2); // pixel 0: red
+  EXPECT_NEAR(pixels[2], 0, 2);
+  EXPECT_NEAR(pixels[5 * 4 + 0], 0, 2); // pixel 5, the last: blue
+  EXPECT_NEAR(pixels[5 * 4 + 2], 255, 2);
+}
+
+TEST_F(PhYuvTextureRender, SwitchesBetweenNv12AndUyvy) {
+  // A texture fed a file's NV12 and then a card's UYVY (its source changed)
+  // rebuilds its staging textures for the other layout.
+  TestTexture texture;
+  const PhYuvEncoding bt709{PhYuvMatrix::BT709, false};
+  ASSERT_TRUE(
+      texture.uploadImageToGpu(solidNv12(16, 16, {255, 0, 0}, bt709)));
+  ASSERT_TRUE(
+      texture.uploadImageToGpu(solidUyvy(16, 16, {0, 255, 0}, bt709)));
+  ASSERT_TRUE(
+      texture.uploadImageToGpu(solidNv12(16, 16, {0, 0, 255}, bt709)));
+  std::vector<uint8_t> pixels(16 * 16 * 4, 0);
+  auto commandBuffer = _device->acquireCommandBuffer();
+  ASSERT_TRUE(commandBuffer);
+  ASSERT_TRUE(texture.getGpuTexture()->download(*commandBuffer, pixels.data()));
+  EXPECT_NEAR(pixels[0], 0, 2);
+  EXPECT_NEAR(pixels[1], 0, 2);
+  EXPECT_NEAR(pixels[2], 255, 2);
 }

@@ -40,9 +40,11 @@ public:
   uint64_t frameCount() const override;
 
   // The most recent frame; invalid before one arrives. BGRA8 -- the card's own
-  // order, kept rather than swapped. From a pool, so holding it is what keeps
-  // its buffer out of circulation.
+  // order, kept rather than swapped -- or, for a YUV signal once
+  // setAcceptCompressedVideo(true), UYVY as the card sent it. From a pool, so
+  // holding it is what keeps its buffer out of circulation.
   PhVideoFrame acquireFrame() override;
+  void setAcceptCompressedVideo(bool accept) override;
 
   // Interleaved float audio received since the last call.
   int readAudio(float *out, int frames, int channels) override;

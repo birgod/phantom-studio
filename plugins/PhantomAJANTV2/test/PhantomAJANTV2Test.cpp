@@ -177,6 +177,23 @@ TEST(PhantomAJANTV2Formats, ConvertsHdRedWithBt709) {
   EXPECT_NEAR(uyvy[2], 240, 1); // Cr
 }
 
+// YUV10 carries ten bits of the picture, not eight shifted up: the grey one
+// step above black is luma 67, where 8 bits' 17 shifted would be 68.
+TEST(PhantomAJANTV2Formats, ConvertsYuv10WithTenBitsOfPrecision) {
+  constexpr int width = 6;
+  constexpr int stride = 16;
+  std::vector<uint8_t> bgra(static_cast<size_t>(width) * 4, 1);
+  PhAjaVideoConverter converter;
+  ASSERT_TRUE(converter.prepare(width, 1, stride, stride, NTV2_FBF_10BIT_YCBCR,
+                                phAjaYuvEncoding(NTV2_FORMAT_1080p_5994_A)));
+  ASSERT_TRUE(converter.convert(bgra.data()));
+  std::vector<UWord> unpacked(static_cast<size_t>(width) * 2);
+  UnpackLine_10BitYUVto16BitYUV(converter.data(), unpacked.data(), width);
+  for (int pixel = 0; pixel < width; ++pixel)
+    EXPECT_EQ(unpacked[static_cast<size_t>(pixel) * 2 + 1], 67)
+        << "pixel " << pixel;
+}
+
 TEST(PhantomAJANTV2Formats, OutputDestinationNamesRoundTrip) {
   for (int value = 0; value < static_cast<int>(NTV2_NUM_OUTPUTDESTINATIONS);
        ++value) {

@@ -42,6 +42,11 @@ enum class PhPixelFormat : uint8_t {
   // is so the conversion to RGB runs on the GPU, with the matrix and range the
   // image carries (PhImage::yuvEncoding).
   NV12,
+  // 8-bit YUV 4:2:2, one plane: each pair of pixels is Cb Y0 Cr Y1 in four
+  // bytes, chroma sited with the first. What SDI capture cards hand over;
+  // uploaded as is (an RGBA8 texture of half the width, one texel a pair) and
+  // turned into RGB on the GPU, like NV12.
+  UYVY,
 };
 
 // How a YUV image's samples map to RGB. Ignored for every other format.
@@ -72,7 +77,9 @@ PH_API size_t phImageRowBytes(int width, PhPixelFormat format);
 
 // A format may carry more than one plane, stored back to back. Most cover the
 // image's width and height; a subsampled plane (NV12's chroma) is smaller, and
-// phImagePlaneWidth/Height say by how much. Single-plane formats answer 1 /
+// phImagePlaneWidth/Height say by how much -- so is a packed one, counted in
+// the texels it is uploaded as (UYVY: one RGBA8 texel a pair of pixels).
+// Single-plane formats answer 1 /
 // themselves / 0 / the image's size, so a caller that walks planes needs no
 // special case for them.
 PH_API int phImagePlaneCount(PhPixelFormat format);

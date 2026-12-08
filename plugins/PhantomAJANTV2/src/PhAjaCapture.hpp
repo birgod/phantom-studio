@@ -30,6 +30,8 @@ public:
 
   uint64_t frameCount() const override;
   PhVideoFrame acquireFrame() override;
+  // An 8-bit YCbCr signal is then handed on as UYVY, for the GPU to convert.
+  void setAcceptCompressedVideo(bool accept) override;
   int readAudio(float *out, int frames, int channels) override;
 
 private:

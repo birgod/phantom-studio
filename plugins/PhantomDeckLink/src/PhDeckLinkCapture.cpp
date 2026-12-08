@@ -161,6 +161,8 @@ struct PhDeckLinkCapture::Impl {
   // Buffers are recycled: a card produces a frame every field for as long as it
   // is running, and each one is megabytes.
   PhVideoFramePool pool;
+  // Whether a YUV signal may be handed on as UYVY rather than BGRA.
+  std::atomic<bool> acceptPacked{false};
   std::atomic<bool> reportedNoInput{false};
   std::atomic<bool> reportedFirstFrame{false};
   std::atomic<bool> reportedUnsupportedPixelFormat{false};
@@ -373,9 +375,23 @@ struct PhDeckLinkCapture::Impl {
         !buffer)
       return;
 
-    PhVideoFrame published =
-        pool.acquire(static_cast<int>(width), static_cast<int>(height),
-                     PhPixelFormat::BGRA8);
+    // A YUV signal goes on as UYVY to a consumer that uploads it to a texture
+    // (setAcceptCompressedVideo): the GPU converts it there.
+    const bool packed =
+        frame.GetPixelFormat() == bmdFormat8BitYUV && acceptPacked;
+    PhVideoFrame published;
+    if (packed) {
+      auto packedImage = pool.acquireImage(static_cast<int>(width),
+                                           static_cast<int>(height),
+                                           PhPixelFormat::UYVY);
+      if (packedImage) {
+        packedImage->setYuvEncoding(yuvEncodingOf(frame, width, height));
+        published = phVideoFrameFromImage(packedImage);
+      }
+    } else {
+      published = pool.acquire(static_cast<int>(width),
+                               static_cast<int>(height), PhPixelFormat::BGRA8);
+    }
     bool filled = false;
     if (published.isValid() &&
         buffer->StartAccess(bmdBufferAccessRead) == S_OK) {
@@ -384,7 +400,14 @@ struct PhDeckLinkCapture::Impl {
         auto *pixels = const_cast<uint8_t *>(published.planeData[0]);
         const long rowBytes = frame.GetRowBytes();
         const auto *source = static_cast<const uint8_t *>(bytes);
-        if (frame.GetPixelFormat() == bmdFormat8BitYUV) {
+        if (packed) {
+          const long packedRowBytes = published.planeStride[0];
+          for (long y = 0; y < height; ++y)
+            std::copy_n(source + y * rowBytes,
+                        std::min<long>(rowBytes, packedRowBytes),
+                        pixels + y * packedRowBytes);
+          filled = true;
+        } else if (frame.GetPixelFormat() == bmdFormat8BitYUV) {
           filled = convertUYVY(source, rowBytes, width, height,
                                yuvEncodingOf(frame, width, height), pixels);
         } else if (frame.GetPixelFormat() == bmdFormat8BitBGRA) {
@@ -421,11 +444,17 @@ struct PhDeckLinkCapture::Impl {
     if (firstFrame) {
       const uint8_t *pixels = published.planeData[0];
       const size_t pixelCount = static_cast<size_t>(width) * height;
-      for (size_t pixel = 0; pixel < pixelCount; pixel += 256)
+      for (size_t pixel = 0; pixel < pixelCount; pixel += 256) {
+        if (packed) { // a luma byte: every pixel's second
+          sampledMin = std::min(sampledMin, pixels[pixel * 2 + 1]);
+          sampledMax = std::max(sampledMax, pixels[pixel * 2 + 1]);
+          continue;
+        }
         for (size_t channel = 0; channel < 3; ++channel) {
           sampledMin = std::min(sampledMin, pixels[pixel * 4 + channel]);
           sampledMax = std::max(sampledMax, pixels[pixel * 4 + channel]);
         }
+      }
     }
     std::lock_guard lock(frameMutex);
     published.sequence = frameCount + 1;
@@ -434,17 +463,16 @@ struct PhDeckLinkCapture::Impl {
     ++frameCount;
     if (firstFrame)
       PH_LOG_INFO("PhantomDeckLink: first input frame received from '{}' "
-                  "({}x{}, {}, sampled RGB {}..{})",
+                  "({}x{}, {}, sampled {} {}..{})",
                   deviceName, width, height,
                   phDeckLinkPixelFormatToString(frame.GetPixelFormat()),
-                  sampledMin, sampledMax);
+                  packed ? "luma" : "RGB", sampledMin, sampledMax);
   }
 
-  // UYVY to BGRA. Most cards -- and every older one -- capture YUV only, so
-  // refusing to convert would mean refusing to capture at all on them.
-  //
-  // On the CPU because this is already a CPU copy; a GPU resolve pass (the
-  // shape PhYCoCgResolver uses) is the answer if this ever costs too much.
+  // UYVY to BGRA, for a consumer that reads pixels. Most cards -- and every
+  // older one -- capture YUV only, so refusing to convert would mean refusing
+  // to capture at all on them. A texture takes the UYVY as it is instead and
+  // has the GPU convert it (PhYuvResolver).
   static bool convertUYVY(const uint8_t *source, long rowBytes, long width,
                           long height, const PhYuvEncoding &encoding,
                           uint8_t *destination) {
@@ -687,6 +715,10 @@ uint64_t PhDeckLinkCapture::frameCount() const {
 PhVideoFrame PhDeckLinkCapture::acquireFrame() {
   std::lock_guard lock(_impl->frameMutex);
   return _impl->latest;
+}
+
+void PhDeckLinkCapture::setAcceptCompressedVideo(bool accept) {
+  _impl->acceptPacked = accept;
 }
 
 int PhDeckLinkCapture::readAudio(float *out, int frames, int channels) {

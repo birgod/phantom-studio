@@ -4,24 +4,35 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <vector>
 
 #include <libyuv/convert_argb.h>
+#include <libyuv/convert_from_argb.h>
 
 namespace {
 
+// The bytes of a row of `width` pixels, in the layouts these convert.
+enum class Layout { Bgra, Uyvy, V210 };
+
+int64_t rowBytesOf(Layout layout, int width) {
+  switch (layout) {
+  case Layout::Uyvy: // two pixels share four bytes
+    return (static_cast<int64_t>(width) + 1) / 2 * 4;
+  case Layout::V210: // six share sixteen
+    return (static_cast<int64_t>(width) + 5) / 6 * 16;
+  case Layout::Bgra:
+    break;
+  }
+  return static_cast<int64_t>(width) * 4;
+}
+
 bool describesPicture(const uint8_t *source, int sourceStride,
                       const uint8_t *destination, int destinationStride,
-                      int width, int height, int sourceBytesPerPixel,
-                      int destinationBytesPerPixel) {
-  // UYVY's two pixels share four bytes, so a row is 2 per pixel, rounded up
-  // to the pair.
-  const auto rowBytes = [width](int bytesPerPixel) {
-    return bytesPerPixel == 2 ? (static_cast<int64_t>(width) + 1) / 2 * 4
-                              : static_cast<int64_t>(width) * bytesPerPixel;
-  };
+                      int width, int height, Layout sourceLayout,
+                      Layout destinationLayout) {
   return source && destination && width > 0 && height > 0 &&
-         sourceStride >= rowBytes(sourceBytesPerPixel) &&
-         destinationStride >= rowBytes(destinationBytesPerPixel);
+         sourceStride >= rowBytesOf(sourceLayout, width) &&
+         destinationStride >= rowBytesOf(destinationLayout, width);
 }
 
 // The conversions are written out rather than handed to libyuv: its SIMD
@@ -98,13 +109,19 @@ PhSimdYuvDecode decodeLanesFor(const PhYuvEncoding &encoding) {
 // offsets. A channel << 7 times a factor * 2^15 keeps 6 fractional bits, and
 // so does a pair's sum << 6, the sum being twice the pair's average. No
 // factor reaches 1.
-PhSimdYuvEncode encodeLanesFor(const PhYuvEncoding &encoding) {
+//
+// Ten-bit samples are the same sums read with 4 fractional bits: video
+// range's 16..235 is 64..940, four times over. Full range is not: its top is
+// 1023, not 4 * 255, so its spans grow by 1023/1020.
+PhSimdYuvEncode encodeLanesFor(const PhYuvEncoding &encoding,
+                               bool tenBit = false) {
   const Weights w = weightsFor(encoding.matrix);
-  const double luma = lumaSpan(encoding);
-  const double cb = chromaSpan(encoding) / (2.0 * (1.0 - w.kb));
-  const double cr = chromaSpan(encoding) / (2.0 * (1.0 - w.kr));
+  const double depth = tenBit && encoding.fullRange ? 1023.0 / 1020.0 : 1.0;
+  const double luma = lumaSpan(encoding) * depth;
+  const double cb = chromaSpan(encoding) * depth / (2.0 * (1.0 - w.kb));
+  const double cr = chromaSpan(encoding) * depth / (2.0 * (1.0 - w.kr));
   constexpr double kOne = 32768.0;
-  return {static_cast<int16_t>(lumaOffsetOf(encoding) * 64 + 32),
+  return {static_cast<int16_t>(lumaOffsetOf(encoding) * 64),
           fixedPoint16(w.kr * luma, kOne),
           fixedPoint16(w.kg * luma, kOne),
           fixedPoint16(w.kb * luma, kOne),
@@ -174,7 +191,7 @@ PhYuvMatrix phGuessYuvMatrix(int width, int height) {
 }
 
 bool phConvertYuvImage(const PhImage &source, PhImage &destination) {
-  if (!source.isValid() || source.format() != PhPixelFormat::NV12)
+  if (!source.isValid() || !phIsYuvFormat(source.format()))
     return false;
 
   const int width = source.width();
@@ -182,6 +199,23 @@ bool phConvertYuvImage(const PhImage &source, PhImage &destination) {
   destination.resize(width, height, PhPixelFormat::RGBA8);
   if (!destination.isValid())
     return false;
+
+  if (source.format() == PhPixelFormat::UYVY) {
+    // The capture cards' kernel, which writes BGRA; each row is swapped to
+    // RGBA while it is still in cache.
+    const PhSimdYuvDecode factors = decodeLanesFor(source.yuvEncoding());
+    const size_t sourceStride = phImageRowBytes(width, PhPixelFormat::UYVY);
+    const int destinationStride = width * 4;
+    for (int y = 0; y < height; ++y) {
+      uint8_t *row = destination.data() +
+                     static_cast<size_t>(y) * destinationStride;
+      phSimdUyvyToBgra(source.data() + y * sourceStride, row,
+                       static_cast<size_t>(width), factors);
+      libyuv::ARGBToABGR(row, destinationStride, row, destinationStride, width,
+                         1);
+    }
+    return true;
+  }
 
   Tables t;
   buildTables(coefficientsFor(source.yuvEncoding()), t);
@@ -221,7 +255,7 @@ bool phConvertUyvyToBgra(const uint8_t *source, int sourceStride,
                          uint8_t *destination, int destinationStride, int width,
                          int height, const PhYuvEncoding &encoding) {
   if (!describesPicture(source, sourceStride, destination, destinationStride,
-                        width, height, 2, 4))
+                        width, height, Layout::Uyvy, Layout::Bgra))
     return false;
   const PhSimdYuvDecode factors = decodeLanesFor(encoding);
   for (int y = 0; y < height; ++y)
@@ -235,7 +269,7 @@ bool phConvertBgraToUyvy(const uint8_t *source, int sourceStride,
                          uint8_t *destination, int destinationStride, int width,
                          int height, const PhYuvEncoding &encoding) {
   if (!describesPicture(source, sourceStride, destination, destinationStride,
-                        width, height, 4, 2))
+                        width, height, Layout::Bgra, Layout::Uyvy))
     return false;
   const PhSimdYuvEncode factors = encodeLanesFor(encoding);
   for (int y = 0; y < height; ++y)
@@ -245,13 +279,39 @@ bool phConvertBgraToUyvy(const uint8_t *source, int sourceStride,
   return true;
 }
 
+bool phConvertBgraToV210(const uint8_t *source, int sourceStride,
+                         uint8_t *destination, int destinationStride, int width,
+                         int height, const PhYuvEncoding &encoding) {
+  if (!describesPicture(source, sourceStride, destination, destinationStride,
+                        width, height, Layout::Bgra, Layout::V210))
+    return false;
+  const PhSimdYuvEncode factors = encodeLanesFor(encoding, true);
+  // A row's samples, whole groups of six pixels: those past the picture
+  // are black, and stay so while the kernel rewrites the ones before.
+  const size_t groups = (static_cast<size_t>(width) + 5) / 6;
+  std::vector<uint16_t> samples(groups * 12);
+  const uint16_t blackLuma = encoding.fullRange ? 0 : 64;
+  for (size_t sample = 0; sample < samples.size(); sample += 2) {
+    samples[sample] = 512;
+    samples[sample + 1] = blackLuma;
+  }
+  for (int y = 0; y < height; ++y) {
+    phSimdBgraToUyvy10(source + static_cast<size_t>(y) * sourceStride,
+                       samples.data(), static_cast<size_t>(width), factors);
+    phSimdPackV210(samples.data(),
+                   destination + static_cast<size_t>(y) * destinationStride,
+                   groups);
+  }
+  return true;
+}
+
 bool phConvertArgbToBgra(const uint8_t *source, int sourceStride,
                          uint8_t *destination, int destinationStride, int width,
                          int height) {
   // libyuv names a 32-bit format by the word it makes on a little-endian
   // CPU, so its "BGRA" is A, R, G, B in memory and its "ARGB" is our BGRA.
   return describesPicture(source, sourceStride, destination, destinationStride,
-                          width, height, 4, 4) &&
+                          width, height, Layout::Bgra, Layout::Bgra) &&
          libyuv::BGRAToARGB(source, sourceStride, destination,
                             destinationStride, width, height) == 0;
 }

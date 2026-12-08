@@ -127,6 +127,8 @@ struct PhAjaCapture::Impl {
   PhArrivalClock arrivals;
   uint64_t frames = 0;
   PhVideoFramePool pool;
+  // Whether a YCbCr signal may be handed on as UYVY rather than BGRA.
+  std::atomic_bool acceptPacked{false};
 
   std::mutex audioMutex;
   std::vector<float> audio;
@@ -152,7 +154,29 @@ struct PhAjaCapture::Impl {
     return timecode;
   }
 
+  // A YCbCr frame as the card sent it, for a consumer that uploads it to a
+  // texture (setAcceptCompressedVideo): the GPU converts it there, and the
+  // copy is half the bytes of BGRA.
+  PhVideoFrame packedVideo() {
+    auto image = pool.acquireImage(width, height, PhPixelFormat::UYVY);
+    if (!image)
+      return {};
+    image->setYuvEncoding(yuvEncoding);
+    const size_t rowBytes = phImageRowBytes(width, PhPixelFormat::UYVY);
+    for (int y = 0; y < height; ++y)
+      std::copy_n(transferVideo.data() + static_cast<size_t>(y) * sourceStride,
+                  rowBytes, image->data() + static_cast<size_t>(y) * rowBytes);
+    return phVideoFrameFromImage(std::move(image));
+  }
+
   void publishVideo(std::optional<PhTimecode> timecode = std::nullopt) {
+    if (pixelFormat == NTV2_FBF_8BIT_YCBCR && acceptPacked) {
+      PhVideoFrame frame = packedVideo();
+      if (frame.isValid())
+        publish(std::move(frame), std::move(timecode));
+      return;
+    }
+
     PhVideoFrame frame = pool.acquire(width, height, PhPixelFormat::BGRA8);
     if (!frame.isValid())
       return;
@@ -201,9 +225,11 @@ struct PhAjaCapture::Impl {
           phConvertUyvyToBgra(transferVideo.data(), sourceStride, destination,
                               destinationStride, width, height, yuvEncoding);
     }
-    if (!converted)
-      return;
+    if (converted)
+      publish(std::move(frame), std::move(timecode));
+  }
 
+  void publish(PhVideoFrame frame, std::optional<PhTimecode> timecode) {
     std::lock_guard lock(frameMutex);
     frame.timecode = std::move(timecode);
     frame.ptsSec =
@@ -606,6 +632,10 @@ uint64_t PhAjaCapture::frameCount() const {
 PhVideoFrame PhAjaCapture::acquireFrame() {
   std::lock_guard lock(_impl->frameMutex);
   return _impl->latest;
+}
+
+void PhAjaCapture::setAcceptCompressedVideo(bool accept) {
+  _impl->acceptPacked = accept;
 }
 
 int PhAjaCapture::readAudio(float *out, int frames, int channels) {
