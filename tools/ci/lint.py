@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Checks a change the way CI does, against the commit it starts from.
+
+    tools/ci/lint.py <base commit>
+
+- C++ formatting, on the lines the change touches only: older code that was
+  never formatted does not fail the change that happens to sit next to it.
+- No file over 1 MiB added (CONTRIBUTING.md: large files are linked, not kept).
+- No comment pointing at documents that are not committed (polish/, agents/):
+  whoever reads the code cannot open them.
+
+Exits 1 when anything fails, after reporting everything.
+"""
+
+import re
+import shutil
+import subprocess
+import sys
+
+SOURCE_SUFFIXES = (".c", ".cc", ".cpp", ".h", ".hpp", ".m", ".mm")
+MAX_ADDED_BYTES = 1024 * 1024
+UNCOMMITTED_DOCUMENT = re.compile(r"\b(polish/|agents/[\w-]+\.md)")
+
+
+def git(*args: str) -> str:
+    return subprocess.run(
+        ["git", *args], check=True, capture_output=True, text=True
+    ).stdout
+
+
+def is_vendored(path: str) -> bool:
+    return path.startswith("3rdparty/") or "/3rdparty/" in path
+
+
+def changed_files(base: str, status: str) -> list[str]:
+    out = git("diff", "--name-only", f"--diff-filter={status}", base, "HEAD")
+    return [path for path in out.splitlines() if not is_vendored(path)]
+
+
+def check_format(base: str) -> list[str]:
+    files = [f for f in changed_files(base, "ACMR") if f.endswith(SOURCE_SUFFIXES)]
+    if not files:
+        return []
+    tool = shutil.which("git-clang-format")
+    if tool is None:
+        return ["git-clang-format is not on PATH (pip install -r tools/ci/requirements.txt)"]
+    result = subprocess.run(
+        [tool, "--diff", base, "HEAD", "--", *files], capture_output=True, text=True
+    )
+    if "diff --git" not in result.stdout:
+        return []
+    print(result.stdout)
+    return ["clang-format would change the lines above (run `git clang-format " + base + "`)"]
+
+
+def check_large_files(base: str) -> list[str]:
+    errors = []
+    for path in changed_files(base, "A"):
+        size = int(git("cat-file", "-s", f"HEAD:{path}"))
+        if size > MAX_ADDED_BYTES:
+            errors.append(f"{path}: {size / 1048576:.1f} MiB added (limit 1 MiB)")
+    return errors
+
+
+def check_comments(base: str) -> list[str]:
+    errors = []
+    files = [f for f in changed_files(base, "ACMR") if f.endswith(SOURCE_SUFFIXES)]
+    if not files:
+        return []
+    diff = git("diff", "-U0", base, "HEAD", "--", *files)
+    path, line = "", 0
+    for text in diff.splitlines():
+        if text.startswith("+++ "):
+            path = text[6:]
+        elif text.startswith("@@"):
+            line = int(re.search(r"\+(\d+)", text).group(1))
+        elif text.startswith("+"):
+            if UNCOMMITTED_DOCUMENT.search(text):
+                errors.append(f"{path}:{line}: refers to a document that is not committed")
+            line += 1
+    return errors
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    base = sys.argv[1]
+    # A push that creates a branch has no "before"; compare with the parent.
+    if set(base) <= {"0"} or subprocess.run(
+        ["git", "cat-file", "-e", f"{base}^{{commit}}"], capture_output=True
+    ).returncode:
+        base = "HEAD~1"
+    base = git("merge-base", base, "HEAD").strip()
+
+    failed = False
+    for name, check in (
+        ("format", check_format),
+        ("large files", check_large_files),
+        ("comments", check_comments),
+    ):
+        errors = check(base)
+        print(f"{name}: {'ok' if not errors else 'FAILED'}")
+        for error in errors:
+            print(f"  {error}")
+        failed |= bool(errors)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

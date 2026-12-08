@@ -1,0 +1,6 @@
+# The tools CI builds with, pinned: a newer Conan changes package ids and a
+# newer clang-format changes its output, and either would turn a green main red
+# with no commit to blame.
+conan==2.35.0
+cmake==4.5.1
+clang-format==23.1.5

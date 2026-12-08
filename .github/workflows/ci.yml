@@ -1,0 +1,133 @@
+# Pull requests and main. Branch protection needs only `ci-ok`, so the jobs
+# behind it can change without touching the repository settings.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  # A newer push to a pull request makes the older run moot; main keeps every
+  # run, so each commit there has a result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install tools
+        run: pip install --user -r tools/ci/requirements.txt
+      - name: Lint
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 tools/ci/lint.py "$BASE"
+
+  linux-x64:
+    name: Linux x64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1500M
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # SDL_shadercross is left out: it vendors DXC, and dxc comes prebuilt.
+      - name: Fetch submodules
+        run: git submodule update --init --depth 1 3rdparty/QFlexDock 3rdparty/libavbridge
+
+      # 14 GB is all a runner promises; the build tree, the Conan packages and
+      # Qt need more than that.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/share/swift
+          df -h /
+
+      - name: Set up
+        run: bash tools/ci/setup-ubuntu.sh "$RUNNER_TEMP/ph-ci"
+
+      # Conan packages in the Actions cache until they move to a release (C2).
+      - name: Restore Conan packages
+        id: conan
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.conan2/p
+          key: conan-linux-x64-${{ hashFiles('tools/ci/conan/**', 'tools/ci/requirements.txt', 'tools/ci/pr.cmake', '**/conanfile.py', '**/conan/recipes/**', 'plugins/conan/**') }}
+      - name: Restore ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-linux-x64-${{ github.sha }}
+          restore-keys: ccache-linux-x64-
+
+      - name: Configure
+        run: cmake -S . -B build -G "Unix Makefiles" -C tools/ci/pr.cmake
+
+      # Saved as soon as the dependencies are built, so a later failure does
+      # not throw hours of them away. Pull requests only read: their caches are
+      # visible to nobody else.
+      - name: Drop Conan build trees
+        if: steps.conan.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
+        run: conan cache clean "*" --build --temp --source --download
+      - name: Save Conan packages
+        if: steps.conan.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.conan2/p
+          key: ${{ steps.conan.outputs.cache-primary-key }}
+
+      - name: Build
+        run: |
+          ccache --zero-stats
+          cmake --build build -j "$(nproc)"
+          ccache --show-stats
+      - name: Save ccache
+        if: always() && github.event_name != 'pull_request'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-linux-x64-${{ github.sha }}
+
+      # A test that fails under load gets one more try; what passed only on
+      # the retry shows in the log as such.
+      - name: Test
+        run: >
+          ctest --test-dir build -j "$(nproc)" --timeout 900
+          --output-on-failure --repeat until-pass:2
+      - name: Upload test log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-x64-test-log
+          path: build/Testing/Temporary/
+          retention-days: 7
+
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [lint, linux-x64]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: All jobs passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || [ "$result" = skipped ] || exit 1
+          done

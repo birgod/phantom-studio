@@ -1,0 +1,17 @@
+# The profile CI builds every dependency with (setup-ubuntu.sh installs it as
+# Conan's default). Package ids come from it, so a change here rebuilds them all.
+{% set arch = {"x86_64": "x86_64", "aarch64": "armv8"}[platform.machine()] %}
+[settings]
+os=Linux
+arch={{ arch }}
+build_type=Release
+compiler=gcc
+compiler.version=14
+compiler.libcxx=libstdc++11
+compiler.cppstd=gnu20
+
+[conf]
+# setup-ubuntu.sh installs what the system recipes (xorg/system and the like)
+# ask for; Conan installs what a newer recipe asks for beyond that.
+tools.system.package_manager:mode=install
+tools.system.package_manager:sudo={{ os.getuid() != 0 }}

@@ -181,7 +181,15 @@ TEST(PhSharedMemory, PythonReadsItAndWritesIt) {
     std::ofstream out(script);
     out << "import struct, sys\n"
            "from multiprocessing import shared_memory\n"
-           "shm = shared_memory.SharedMemory(name=sys.argv[1], track=False)\n"
+           // track= is Python 3.13; before it, attaching also registers
+           // the segment to be unlinked when this process exits.
+           "try:\n"
+           "    shm = shared_memory.SharedMemory(name=sys.argv[1], "
+           "track=False)\n"
+           "except TypeError:\n"
+           "    from multiprocessing import resource_tracker\n"
+           "    shm = shared_memory.SharedMemory(name=sys.argv[1])\n"
+           "    resource_tracker.unregister(shm._name, 'shared_memory')\n"
            "magic, version, seq, length, t = struct.unpack_from('<4sIQQq', "
            "shm.buf, 0)\n"
            "print(magic.decode(), version, seq % 2, length, t, "
