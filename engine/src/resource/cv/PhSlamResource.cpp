@@ -138,6 +138,7 @@ struct PhSlamResource::Impl {
   std::string surfaceMethod;
   std::atomic<int> keyframes{0};
   std::atomic<bool> tracking{false};
+  std::atomic<bool> located{false};
 
   // The IMU: its own source, else the camera's -- or, behind a Depth Filter,
   // the camera's that the filter reads.
@@ -466,6 +467,7 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
     graph = 0;
     keyframes = 0;
     tracking = false;
+    located = false;
     map->publish({});
     path->publish({});
     occupancy->publish({});
@@ -687,6 +689,7 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
     }
     keyframes = static_cast<int>(built.keyframeCount());
     tracking = result.tracking;
+    located = result.located;
 
     PhPoseFrame where;
     where.stamp = sample->stamp;
@@ -703,9 +706,10 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
 
     owner->setStreaming(true);
     const std::string said =
-        std::format("{} keyframes{}{}{}", built.keyframeCount(),
+        std::format("{} keyframes{}{}{}{}", built.keyframeCount(),
                     floorSeen ? std::format(", floor at {:.2f} m", *floorSeen)
                               : std::string(", no floor seen yet"),
+                    result.located ? "" : ", not found in the loaded map yet",
                     result.note.empty() ? "" : ", ", result.note);
     std::string classProblem;
     {
@@ -887,6 +891,8 @@ int PhSlamResource::getKeyframeCount() const { return _impl->keyframes; }
 
 bool PhSlamResource::isTracking() const { return _impl->tracking; }
 
+bool PhSlamResource::isLocated() const { return _impl->located; }
+
 void PhSlamResource::reset() {
   _impl->restartAsked = true;
   wakeWorker();
@@ -1006,8 +1012,8 @@ PH_REGISTRATION {
           [](PhSlamResource &r, const std::string &v) { r.setMapFile(v); })
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::Description,
-            "A map saved before (Save Map), to start from. Empty starts a new "
-            "one.")
+            "A map saved before (Save Map), to start from; Save Map writes "
+            "it. Empty, or a file not there yet, starts a new one.")
       .PH_SLAM_PROPERTY("localizeOnly", getLocalizeOnly, setLocalizeOnly)
       .meta(PhMeta::Description,
             "With a map file: find where the camera is in it and follow, "
@@ -1104,6 +1110,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Transient, true)
       .readonly_property("tracking", &PhSlamResource::isTracking)
       .meta(PhMeta::Transient, true)
+      .readonly_property("located", &PhSlamResource::isLocated)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Description,
+            "The pose is in the map's frame: true once mapping, but with a "
+            "map file loaded only after the camera has been found in it "
+            "again (until then the pose is in a frame of this run's own).")
       .method("reset", &PhSlamResource::reset)
       .meta(PhMeta::AssetAction, "Reset")
       .meta(PhMeta::Description,

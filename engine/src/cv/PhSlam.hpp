@@ -75,6 +75,9 @@ struct PhSlamResult {
   uint64_t graphVersion = 0;
   // A word for the status line ("12 keyframes, loop closed").
   std::string note;
+  // False while a map loaded from a file has not been found again: `pose` is
+  // then in a frame of this run's own (where it started), not the map's.
+  bool located = true;
 };
 
 // How a SLAM starts.

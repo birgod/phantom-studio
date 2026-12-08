@@ -515,6 +515,18 @@ PH_REGISTRATION {
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "Cells the map has in the way that the depth saw free lately.")
+      .readonly_property("basePosition",
+                         &PhClearanceComponent3d::getBasePosition)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description,
+            "Where the base was on the map when last measured: the scene's x "
+            "and z (the map's floor).")
+      .readonly_property("baseHeading", &PhClearanceComponent3d::getBaseHeading)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Description,
+            "The way the base faced on the map's floor then, x and z, of "
+            "length 1.")
       .readonly_property("valid", &PhClearanceComponent3d::isValid)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,

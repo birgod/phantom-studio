@@ -133,6 +133,8 @@ public:
 
   int getKeyframeCount() const;
   bool isTracking() const;
+  // In the map's frame: with a map file loaded, once found in it again.
+  bool isLocated() const;
 
   // Starts again from nothing (or from the map file).
   void reset();

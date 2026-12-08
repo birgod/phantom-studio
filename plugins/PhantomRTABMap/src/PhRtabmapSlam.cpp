@@ -219,7 +219,9 @@ public:
       _parameters[name] = value;
     }
     _database = workingDatabase();
-    if (!settings.mapFile.empty()) {
+    // A map file not there yet is where a new map will be saved: start one.
+    if (!settings.mapFile.empty() &&
+        std::filesystem::exists(settings.mapFile)) {
       std::error_code ec;
       std::filesystem::copy_file(settings.mapFile, _database, ec);
       if (ec)
@@ -238,9 +240,14 @@ public:
     if (settings.maxDepth > 0.0f)
       _maxDepth = settings.maxDepth;
     _rtabmap.init(_parameters, _database.string());
-    // The keyframes of a map that was loaded are there to be fetched.
-    if (_loaded)
+    // The keyframes of a map that was loaded are there to be fetched; this
+    // run is in the map's frame once it has closed a loop on one of them.
+    if (_loaded) {
       _graph = 1;
+      if (const rtabmap::Memory *memory = _rtabmap.getMemory())
+        _loadedTop = memory->getLastSignatureId();
+      _located = false;
+    }
     _mapper = std::jthread([this](std::stop_token stop) { mapLoop(stop); });
   }
 
@@ -335,6 +342,7 @@ public:
     }
     result.pose = _lastPose;
     result.graphVersion = _graph;
+    result.located = _located;
     result.note = result.tracking ? std::move(_note) : "odometry lost";
     _note.clear();
     return true;
@@ -385,6 +393,10 @@ public:
   // loop closure.
   bool save(const std::string &path, std::string &error) override {
     std::lock_guard lock(_mapMutex);
+    std::error_code made;
+    if (const auto folder = std::filesystem::path(path).parent_path();
+        !folder.empty())
+      std::filesystem::create_directories(folder, made);
     _rtabmap.close(true, path);
     _database = workingDatabase();
     std::error_code ec;
@@ -530,6 +542,12 @@ private:
         if (stats.loopClosureId() > 0 || stats.proximityDetectionId() > 0) {
           changed = true;
           note = "loop closed";
+          const int matched =
+              std::max(stats.loopClosureId(), stats.proximityDetectionId());
+          if (!_located && matched <= _loadedTop) {
+            _located = true;
+            note = "found in the loaded map";
+          }
         }
         const int id = _rtabmap.getLastLocationId();
         if (added && !_localizeOnly && id > 0 &&
@@ -562,6 +580,10 @@ private:
   // frame before, at the last good one, and how far they went while lost.
   Transform _legsBefore;
   bool _started = false; // the first frame placed the map
+  // The loaded map's last keyframe id (0 without one), and whether this run
+  // has been found in it (under _stateMutex once mapping runs).
+  int _loadedTop = 0;
+  bool _located = true;
   Transform _legsAtGood;
   std::optional<double> _legsGap;
   double _bridgedSince = 0.0;

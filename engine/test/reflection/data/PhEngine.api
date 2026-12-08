@@ -2198,6 +2198,7 @@ type Resource.SlamResource : ProcessorResource
   property keyframeCount: int [readonly] [transient]
   property lastSurface: string [readonly] [transient]
   property localizeOnly: bool
+  property located: bool [readonly] [transient]
   property mapFile: string
   property maxDepth: float
   property method: string
@@ -2973,6 +2974,8 @@ type Scene3d.ClearanceComponent3d : Component3d
   method getGridSensorListStr() -> string
   method getPoseSensorListStr() -> string
   property ahead: float [m] [readonly] [transient]
+  property baseHeading: Vector2f [readonly] [transient]
+  property basePosition: Vector2f [m] [readonly] [transient]
   property behind: float [m] [readonly] [transient]
   property depthSensor: string
   property depthSource: Ref<SensorSourceResource>
