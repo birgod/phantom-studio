@@ -36,7 +36,8 @@ cbuffer LightBlock : register(b1, space3)
     float4 lightShadowTile[PH_MAX_LIGHTS];
     float4 shadowParams;                       // x=one atlas texel in uv
     float4x4 lightFrustum[PH_MAX_LIGHTS];
-    // xy=cookie tile origin in uv, z=extent, w=1 when an image is bound
+    // xy=cookie tile origin in uv, z=extent, w=1 when an image is bound (2 when
+    // it is linear light already, phCookieRadiance)
     float4 lightCookieTile[PH_MAX_LIGHTS];
     // A projector's lens (phBendToPicture): zero width when it bends nothing
     float4 lightBendFrame[PH_MAX_LIGHTS];
@@ -61,6 +62,17 @@ SamplerState cookieAtlasSmp : register(PH_COOKIE_SMP_REG, space2);
 // Whether the scene has an environment lighting it, as opposed to the flat
 // ambient colour that stands in for one.
 bool phHasEnvironment() { return environmentParams.w > 0.5; }
+
+// What light `i`'s image sends out, from a sample of its tile. A picture
+// authored for display is decoded, the same conversion an unlit surface
+// makes, since the scene is lit in linear; an image of linear light already
+// (an HDR video) is as it is.
+float3 phCookieRadiance(int i, float4 image)
+{
+    float3 light = lightCookieTile[i].w > 1.5 ? max(image.rgb, 0.0)
+                                               : pow(max(image.rgb, 0.0), 2.2);
+    return light * image.a;
+}
 
 // How much of light `i` reaches `worldPos`: 1 fully lit, 0 fully shadowed.
 // A light with no shadow map returns 1, so the caller multiplies
@@ -176,7 +188,7 @@ bool phSampleLight(int i, float3 worldPos, out PhLightSample result)
                 float2 uv = lightCookieTile[i].xy +
                             saturate(imageUv) * lightCookieTile[i].z;
                 float4 image = cookieAtlasMap.SampleLevel(cookieAtlasSmp, uv, 0);
-                result.radiance = pow(max(image.rgb, 0.0), 2.2) * image.a;
+                result.radiance = phCookieRadiance(i, image);
                 result.radiance *= lightColorIntensity[i].rgb *
                                    lightColorIntensity[i].a * attenuation;
                 result.L = normalize(toLight);
@@ -205,9 +217,7 @@ bool phSampleLight(int i, float3 worldPos, out PhLightSample result)
                                   picture * lightCookieTile[i].z;
                 float4 image = cookieAtlasMap.SampleLevel(cookieAtlasSmp,
                                                           cookieUv, 0);
-                // The image is authored for display; the scene is lit in
-                // linear, the same conversion an unlit surface makes.
-                result.radiance = pow(max(image.rgb, 0.0), 2.2) * image.a;
+                result.radiance = phCookieRadiance(i, image);
                 result.radiance *= lightColorIntensity[i].rgb *
                                    lightColorIntensity[i].a * attenuation;
                 result.L = normalize(toLight);

@@ -56,7 +56,10 @@ bool PhCookieAtlas::beginFrame(uint32_t cookieCount) {
 
   auto texture = device->newTexture();
   texture->setType(PhGpuTextureType::Texture2D);
-  texture->setFormat(PhGpuTextureFormat::RGBA8);
+  // Float, so a picture of linear light (an HDR video, a float render
+  // texture) goes in with its highlights; one for display goes in as it is,
+  // and the light says which each tile holds (PhLightMapPlacement).
+  texture->setFormat(PhGpuTextureFormat::RGBA16F);
   // Blitted into, sampled out of.
   texture->setUsage(PhGpuTextureUsage::ColorTarget |
                     PhGpuTextureUsage::Sampler);

@@ -15,6 +15,7 @@
 #include "math/PhMatrix.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhPrimitiveBatch.hpp"
+#include "render/PhShapeRenderer2d.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
@@ -168,7 +169,8 @@ bool PhCropEditLayerComponent::Impl::ensureGhostPipeline() {
     return false;
   shader->setVertexUniformBufferCount(1);
   shader->setFragmentSamplerCount(1);
-  shader->setFragmentUniformBufferCount(1);
+  // The sprite block and the colour block (PhColorBlock2d).
+  shader->setFragmentUniformBufferCount(2);
   if (!shader->create() || !shader->isValid())
     return false;
 
@@ -569,6 +571,12 @@ void PhCropEditLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
     GhostFragUniform fu{{1.0f, 1.0f, 1.0f, kGhostAlpha}, {1, 0, 0, 0}};
     cb.pushFragmentUniformData(
         0, PhByteArray(reinterpret_cast<const uint8_t *>(&fu), sizeof(fu)));
+    // Into the viewport, an SDR picture.
+    const PhColorBlock2d colorBlock =
+        phColorBlock2d(phHoldsLinearLight(gpuTexture->format()), false);
+    cb.pushFragmentUniformData(
+        1, PhByteArray(reinterpret_cast<const uint8_t *>(&colorBlock),
+                       sizeof(colorBlock)));
     cb.drawIndexed(_impl->ghostIndexCount, 1, 0, 0, 0);
   }
 

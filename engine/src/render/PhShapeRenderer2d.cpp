@@ -112,7 +112,8 @@ PhGpuPipeline *PhShapeRenderer2d::Impl::ensurePipeline(
   shader->setVertexUniformBufferCount(1);
   shader->setFragmentSamplerCount((mat.usesTexture() ? 1 : 0) +
                                   (mat.lookupTexture() ? 1 : 0));
-  shader->setFragmentUniformBufferCount(1);
+  // The material's block, then the colour block (color2d.hlsli).
+  shader->setFragmentUniformBufferCount(2);
   if (!shader->create() || !shader->isValid())
     return nullptr;
 
@@ -327,6 +328,8 @@ bool PhShapeRenderer2d::draw(PhGpuCommandBuffer &cb, const PhShapeDraw2d &d) {
   cb.pushVertexUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&vert), sizeof(vert)));
 
+  // What the bound texture holds: the white texel stands in as a signal.
+  bool sourceLinear = false;
   if (material.usesTexture()) {
     PhGpuTexture *g = d.texture;
     PhGpuSampler *s = d.sampler;
@@ -334,14 +337,21 @@ bool PhShapeRenderer2d::draw(PhGpuCommandBuffer &cb, const PhShapeDraw2d &d) {
       g = _impl->whiteTexture.get();
       s = _impl->whiteSampler.get();
     }
-    if (g && s)
+    if (g && s) {
       cb.bindFragmentSampler(0, *g, *s);
+      sourceLinear = phHoldsLinearLight(g->format());
+    }
   }
   if (lookup)
     cb.bindFragmentSampler(1, *lookupTexture, *lookupSampler);
 
   cb.pushFragmentUniformData(
       0, material.fragmentUniform(d.opacity, hasTexture, d.tint));
+  const PhColorBlock2d colorBlock =
+      phColorBlock2d(sourceLinear, phHoldsLinearLight(d.colorFormat));
+  cb.pushFragmentUniformData(
+      1, PhByteArray(reinterpret_cast<const uint8_t *>(&colorBlock),
+                     sizeof(colorBlock)));
 
   cb.drawIndexed(d.shape->indexCount(), 1, 0, 0, 0);
   return true;

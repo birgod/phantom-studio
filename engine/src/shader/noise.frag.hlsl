@@ -1,3 +1,5 @@
+#include "color2d.hlsli"
+
 cbuffer MaterialBlock : register(b0, space3)
 {
     float4 lowColor;  // tint and opacity already applied
@@ -137,5 +139,7 @@ float noiseAt(float2 p)
 
 float4 main(Input input) : SV_Target
 {
-    return lerp(lowColor, highColor, noiseAt(input.texCoord * params.xy));
+    // Mixed as signal, so the noise looks the same in either kind of target.
+    return phColorToTarget(
+        lerp(lowColor, highColor, noiseAt(input.texCoord * params.xy)));
 }

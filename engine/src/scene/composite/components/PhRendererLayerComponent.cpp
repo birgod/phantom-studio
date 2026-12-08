@@ -90,7 +90,8 @@ void PhRendererLayerComponent::onUpdateContent() {
 }
 
 void PhRendererLayerComponent::render2d(PhGpuCommandBuffer &cb,
-                                        const PhMatrix4f &ortho) {
+                                        const PhMatrix4f &ortho,
+                                        PhGpuTextureFormat colorFormat) {
   auto *node = getLayer();
   if (!node)
     return;
@@ -150,6 +151,7 @@ void PhRendererLayerComponent::render2d(PhGpuCommandBuffer &cb,
   draw.blend = _impl->blendMode;
   draw.tint = _impl->tint;
   draw.opacity = node->opacity();
+  draw.colorFormat = colorFormat;
   _impl->renderer.draw(cb, draw);
 }
 

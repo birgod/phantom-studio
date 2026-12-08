@@ -15,6 +15,20 @@ class PhGpuCommandBuffer;
 class PhGpuSampler;
 class PhShape2d;
 
+// The colour block every 2D material shader reads at fragment uniform slot 1
+// (shader/color2d.hlsli): whether the texture it samples holds linear light,
+// and whether the target takes it (phHoldsLinearLight of each's format).
+// PhShapeRenderer2d pushes it for every draw; anything else drawing with one
+// of those shaders (sprite.frag, say) pushes it itself.
+struct PhColorBlock2d {
+  int32_t colorSpaces[4];
+};
+static_assert(sizeof(PhColorBlock2d) == 16);
+
+inline PhColorBlock2d phColorBlock2d(bool sourceLinear, bool targetLinear) {
+  return {{sourceLinear ? 1 : 0, targetLinear ? 1 : 0, 0, 0}};
+}
+
 // One 2D draw, said in full: no node, no siblings to ask. Whoever owns the
 // thing being drawn gathers this -- a layer from its components, a sprite from
 // itself -- and the renderer only draws it.
@@ -39,7 +53,8 @@ struct PhShapeDraw2d {
   PhColor tint{1.0f, 1.0f, 1.0f, 1.0f};
   float opacity = 1.0f;
 
-  // The pass being drawn into. No sample count is the GPU server's MSAA.
+  // The pass being drawn into. No sample count is the GPU server's MSAA. A
+  // float target takes linear light, and the draw converts to it.
   PhGpuTextureFormat colorFormat = PhGpuTextureFormat::RGBA8;
   std::optional<PhGpuSampleCount> sampleCount;
 };

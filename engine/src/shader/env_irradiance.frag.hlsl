@@ -15,7 +15,16 @@ SamplerState sourceSmp : register(s0, space2);
 cbuffer EnvBlock : register(b0, space3)
 {
     float4 params; // x=layout, y=rotation (radians), z=sample step (radians)
+    float4 source; // x=1 when the source holds linear light already
 };
+
+// The source as linear light: a picture for display decodes, a float one (an
+// HDR picture, a render texture) already is.
+float3 sourceLight(float2 uv)
+{
+    float3 sampled = sourceMap.SampleLevel(sourceSmp, uv, 0).rgb;
+    return source.x > 0.5 ? max(sampled, 0.0) : pow(max(sampled, 0.0), (float3)2.2);
+}
 
 struct Input
 {
@@ -52,8 +61,7 @@ float4 main(Input input) : SV_Target
             // sin weights the solid angle of the ring, cos is Lambert's law.
             // Linear light: averaging display-encoded values would weight
             // the bright parts wrongly and come out too dark.
-            float3 radiance =
-                pow(sourceMap.SampleLevel(sourceSmp, uv, 0).rgb, (float3)2.2);
+            float3 radiance = sourceLight(uv);
             irradiance += radiance * cosTheta * sinTheta;
             weight += cosTheta * sinTheta;
         }

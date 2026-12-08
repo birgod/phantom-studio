@@ -15,6 +15,7 @@ struct PhScene::Impl {
   bool followDisplay = true;
   PhFrameRate frameRate = PhFrameRate::Fps_60;
   float customFrameRate = 60.0f;
+  PhSceneColorMode colorMode = PhSceneColorMode::Sdr;
   uint32_t renderWidth = 1920;
   uint32_t renderHeight = 1080;
 };
@@ -23,10 +24,12 @@ PhScene::PhScene(SceneType type) : _impl(std::make_unique<Impl>()) {
   _impl->sceneType = type;
   // A scene is its own: a call on it ("create a node") runs on its thread.
   setAffinity(static_cast<const PhScene *>(this));
-  // New scenes start at the project's rate; loading one overwrites this from
-  // its own serialized value.
-  if (const auto *settings = PhSettingsServer::section<PhSceneSettings>())
+  // New scenes start at the project's rate and colour; loading one overwrites
+  // these from its own serialized values.
+  if (const auto *settings = PhSettingsServer::section<PhSceneSettings>()) {
     _impl->frameRate = settings->defaultFrameRate;
+    _impl->colorMode = settings->defaultColorMode;
+  }
 }
 
 PhScene::~PhScene() {
@@ -168,6 +171,15 @@ PhFrameRatio PhScene::resolvedFrameRatio() const {
   return phFrameRateToRatio(_impl->frameRate, _impl->customFrameRate);
 }
 
+PhSceneColorMode PhScene::colorMode() const { return _impl->colorMode; }
+
+void PhScene::setColorMode(PhSceneColorMode mode) {
+  if (_impl->colorMode == mode)
+    return;
+  _impl->colorMode = mode;
+  notifyPropertyChanged("colorMode");
+}
+
 void PhScene::onSceneLoad() {}
 void PhScene::onSceneUnload() {}
 void PhScene::onSceneStart() {}
@@ -216,6 +228,11 @@ PhArchive PhScene::saveArchive() const { return {}; }
 bool PhScene::loadFromFile(const std::string &) { return false; }
 
 PH_REGISTRATION {
+  PhEnum<PhSceneColorMode>("SceneColorMode")
+      .module("Scene")
+      .value("SDR", PhSceneColorMode::Sdr)
+      .value("HDR", PhSceneColorMode::Hdr);
+
   // "running" is transient live state, intentionally not reflected: it must not
   // be serialized nor applied mid-load. Persistence of the running state is
   // carried by "autoStart" (set to isRunning() on save, honored on open).
@@ -264,6 +281,12 @@ PH_REGISTRATION {
       .property("frameRate", &PhScene::frameRate, &PhScene::setFrameRate)
       .property("customFrameRate", &PhScene::customFrameRate,
                 &PhScene::setCustomFrameRate)
+      .property("colorMode", &PhScene::colorMode, &PhScene::setColorMode)
+      .meta(PhMeta::Description,
+            "What the scene draws its pictures in. SDR is what it always "
+            "was. HDR draws in linear light, so an HDR source keeps its "
+            "highlights and layers blend as light does; each output turns "
+            "it into what its signal carries.")
       .property("waitForSources", &PhScene::waitForSources,
                 &PhScene::setWaitForSources)
       .property("followDisplay", &PhScene::followDisplay,

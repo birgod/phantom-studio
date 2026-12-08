@@ -16,7 +16,15 @@ SamplerState sourceSmp : register(s0, space2);
 cbuffer EnvBlock : register(b0, space3)
 {
     float4 params; // x=layout, y=rotation (radians), z=roughness, w=sampleCount
+    float4 source; // x=1 when the source holds linear light already
 };
+
+// The source as linear light, as in the irradiance pass.
+float3 sourceLight(float2 uv)
+{
+    float3 sampled = sourceMap.SampleLevel(sourceSmp, uv, 0).rgb;
+    return source.x > 0.5 ? max(sampled, 0.0) : pow(max(sampled, 0.0), (float3)2.2);
+}
 
 struct Input
 {
@@ -81,8 +89,7 @@ float4 main(Input input) : SV_Target
 
         float2 uv = phEnvDirectionToUv(phEnvRotateAboutY(L, rotation), layout);
         // Linear light, as in the irradiance pass.
-        color += pow(sourceMap.SampleLevel(sourceSmp, uv, 0).rgb, (float3)2.2) *
-                 NdotL;
+        color += sourceLight(uv) * NdotL;
         weight += NdotL;
     }
 
@@ -91,8 +98,7 @@ float4 main(Input input) : SV_Target
         // Mirror-smooth, or every sample landed below the horizon: just read the
         // reflected direction.
         float2 uv = phEnvDirectionToUv(phEnvRotateAboutY(N, rotation), layout);
-        return float4(
-            pow(sourceMap.SampleLevel(sourceSmp, uv, 0).rgb, (float3)2.2), 1.0);
+        return float4(sourceLight(uv), 1.0);
     }
 
     return float4(color / weight, 1.0);

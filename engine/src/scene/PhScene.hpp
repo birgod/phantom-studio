@@ -4,6 +4,7 @@
 #include "event/PhEvent.hpp"
 #include "reflection/PhApi.hpp"
 #include "scene/PhFrameRate.hpp"
+#include "scene/PhSceneColorMode.hpp"
 #include "serialization/PhArchive.hpp"
 
 #include <cstdint>
@@ -167,6 +168,12 @@ public:
   void setCustomFrameRate(float fps);
   // Resolved playback rate in frames-per-second, honoring Fps_Custom.
   float resolvedFps() const;
+
+  // What the scene draws its pictures in (PhSceneColorMode). New scenes take
+  // the project's PhSceneSettings::defaultColorMode; a loaded one keeps its
+  // own. Takes effect from the next frame drawn.
+  PhSceneColorMode colorMode() const;
+  void setColorMode(PhSceneColorMode mode);
 
   // Whether each step waits, briefly, for the scenes whose pictures this one
   // shows (a 3D camera on a 2D layer, a render texture another scene draws) to

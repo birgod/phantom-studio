@@ -14,7 +14,8 @@ cbuffer SkyboxBlock : register(b0, space3)
     float4x4 inverseViewProjection;
     float4 cameraPos;  // xyz=camera world position
     float4 tint;       // rgb=tint
-    float4 params;     // x=intensity, y=layout, z=rotation (radians)
+    float4 params;     // x=intensity, y=layout, z=rotation (radians),
+                       // w=1 when the source holds linear light already
 };
 
 struct Input
@@ -35,7 +36,10 @@ float4 main(Input input) : SV_Target
     float2 uv = phEnvDirectionToUv(phEnvRotateAboutY(dir, params.z), (int)params.y);
     float3 color = sourceMap.SampleLevel(sourceSmp, uv, 0).rgb;
 
-    // The source is authored in display space; the target is linear HDR.
-    color = pow(color, (float3)2.2) * tint.rgb * params.x;
+    // The source is authored in display space; the target is linear HDR. A
+    // float source (an HDR picture, a render texture) is linear light already.
+    if (params.w < 0.5)
+        color = pow(max(color, 0.0), (float3)2.2);
+    color *= tint.rgb * params.x;
     return float4(color, 1.0);
 }

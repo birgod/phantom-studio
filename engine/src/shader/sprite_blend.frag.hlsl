@@ -1,3 +1,4 @@
+#include "color2d.hlsli"
 #include "edgeblend.hlsli"
 
 Texture2D colorMap : register(t0, space2);
@@ -22,13 +23,18 @@ struct Input
 //
 // The ramp multiplies colour and leaves alpha alone: overlapping layers are
 // drawn additively, so it is the summed light that has to come to one.
+//
+// The ramp and its gammas are set up on the projectors' signal. Into linear
+// light it is decoded like any other signal, so the projectors are sent what
+// an SDR scene sends them and a calibrated blend stays calibrated.
 float4 main(Input input) : SV_Target
 {
     float4 texColor = (flags.x != 0)
-        ? colorMap.Sample(colorSmp, input.texCoord)
+        ? phTexelToTarget(colorMap.Sample(colorSmp, input.texCoord))
         : (float4)1.0;
-    float4 outColor = texColor * tint;
+    float4 outColor = texColor * phColorToTarget(tint);
     if (outColor.a < 0.001) discard;
-    outColor.rgb *= phEdgeBlend(input.texCoord, widths, gammas);
+    outColor.rgb *= phColorToTarget(
+        (float3)phEdgeBlend(input.texCoord, widths, gammas));
     return outColor;
 }

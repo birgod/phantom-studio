@@ -1,6 +1,7 @@
 #include "resource/texture/PhRenderTextureResource.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhColorSpace.hpp"
 #include "core/PhImage.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
@@ -66,11 +67,22 @@ float halfToFloat(uint16_t half) {
   return value;
 }
 
-// The colour target holds display-referred values, so this is a clamp and a
-// round, nothing more. Written so NaN lands on zero.
+// A signal value to 8 bits: a clamp and a round. Written so NaN lands on zero.
 uint8_t toUnorm8(float value) {
   const float clamped = value > 0.0f ? (value < 1.0f ? value : 1.0f) : 0.0f;
   return static_cast<uint8_t>(clamped * 255.0f + 0.5f);
+}
+
+// A float colour target holds linear light (phHoldsLinearLight): as an SDR
+// picture it is toned down to fit and 2.2-encoded, as the shaders do it.
+void linearToRgba8(const float rgba[4], uint8_t out[4]) {
+  const PhRgbF sdr = phToneMapToSdr({std::isfinite(rgba[0]) ? rgba[0] : 0.0f,
+                                     std::isfinite(rgba[1]) ? rgba[1] : 0.0f,
+                                     std::isfinite(rgba[2]) ? rgba[2] : 0.0f});
+  out[0] = toUnorm8(std::pow(sdr.r, 1.0f / 2.2f));
+  out[1] = toUnorm8(std::pow(sdr.g, 1.0f / 2.2f));
+  out[2] = toUnorm8(std::pow(sdr.b, 1.0f / 2.2f));
+  out[3] = toUnorm8(rgba[3]);
 }
 
 struct Settings {
@@ -449,16 +461,18 @@ std::shared_ptr<const PhImage> PhRenderTextureResource::acquireImage() const {
 
   uint8_t *dst = image->data();
   if (format == PhGpuTextureFormat::RGBA16F) {
-    for (size_t i = 0; i < pixels * 4; ++i) {
-      uint16_t half;
-      std::memcpy(&half, raw.data() + i * sizeof(half), sizeof(half));
-      dst[i] = toUnorm8(halfToFloat(half));
+    for (size_t p = 0; p < pixels; ++p) {
+      uint16_t half[4];
+      std::memcpy(half, raw.data() + p * sizeof(half), sizeof(half));
+      const float rgba[4] = {halfToFloat(half[0]), halfToFloat(half[1]),
+                             halfToFloat(half[2]), halfToFloat(half[3])};
+      linearToRgba8(rgba, dst + p * 4);
     }
   } else if (format == PhGpuTextureFormat::RGBA32F) {
-    for (size_t i = 0; i < pixels * 4; ++i) {
-      float value;
-      std::memcpy(&value, raw.data() + i * sizeof(value), sizeof(value));
-      dst[i] = toUnorm8(value);
+    for (size_t p = 0; p < pixels; ++p) {
+      float rgba[4];
+      std::memcpy(rgba, raw.data() + p * sizeof(rgba), sizeof(rgba));
+      linearToRgba8(rgba, dst + p * 4);
     }
   }
   return image;

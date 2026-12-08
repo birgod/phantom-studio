@@ -10,6 +10,7 @@
 #include "gpu/PhGpuShader.hpp"
 #include "gpu/PhGpuTexture.hpp"
 
+#include <cstdint>
 #include <cstring>
 
 namespace {
@@ -23,7 +24,8 @@ struct VertUniform {
 };
 
 struct FragUniform {
-  float params[4]; // progress, opacity
+  float params[4];        // progress, opacity
+  int32_t colorSpaces[4]; // x: pictures hold linear light, y: target takes it
 };
 
 } // namespace
@@ -31,32 +33,37 @@ struct FragUniform {
 struct PhTransitionRenderer::Impl {
   std::unique_ptr<PhGpuShader> shader;
   std::unique_ptr<PhGpuPipeline> pipeline;
+  PhGpuTextureFormat pipelineFormat = PhGpuTextureFormat::Unknown;
   std::unique_ptr<PhGpuBuffer> vb;
   std::unique_ptr<PhGpuBuffer> ib;
 
-  bool ensure();
+  bool ensure(PhGpuTextureFormat format);
 };
 
-bool PhTransitionRenderer::Impl::ensure() {
-  if (pipeline)
+bool PhTransitionRenderer::Impl::ensure(PhGpuTextureFormat format) {
+  if (pipeline && pipelineFormat == format)
     return true;
+  pipeline.reset();
   auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
   auto *device = gs->getDevice();
 
-  auto sh = device->newShader();
-  if (!sh->loadVertexBytecodeFromFile("exe://shader/sprite.vert.spv") ||
-      !sh->loadFragmentBytecodeFromFile("exe://shader/transition.frag.spv"))
-    return false;
-  sh->setVertexUniformBufferCount(1);
-  sh->setFragmentSamplerCount(2);
-  sh->setFragmentUniformBufferCount(1);
-  if (!sh->create() || !sh->isValid())
-    return false;
+  if (!shader) {
+    auto sh = device->newShader();
+    if (!sh->loadVertexBytecodeFromFile("exe://shader/sprite.vert.spv") ||
+        !sh->loadFragmentBytecodeFromFile("exe://shader/transition.frag.spv"))
+      return false;
+    sh->setVertexUniformBufferCount(1);
+    sh->setFragmentSamplerCount(2);
+    sh->setFragmentUniformBufferCount(1);
+    if (!sh->create() || !sh->isValid())
+      return false;
+    shader = std::move(sh);
+  }
 
   PhGpuGraphicsPipelineDesc desc;
-  desc.shader = sh.get();
+  desc.shader = shader.get();
   desc.topology = PhGpuPrimitiveTopology::TriangleList;
   PhGpuVertexAttribute pos;
   pos.location = 0;
@@ -77,7 +84,7 @@ bool PhTransitionRenderer::Impl::ensure() {
   desc.vertexBindings.push_back(binding);
 
   // Drawn wherever 2D layers are drawn, so built the way they are.
-  desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
+  desc.colorAttachmentFormats.push_back(format);
   desc.sampleCount = gs->getMsaaSampleCount();
   desc.depthTestEnable = false;
   desc.depthWriteEnable = false;
@@ -95,6 +102,10 @@ bool PhTransitionRenderer::Impl::ensure() {
   pipe->setDescriptor(desc);
   if (!pipe->create())
     return false;
+  pipeline = std::move(pipe);
+  pipelineFormat = format;
+  if (vb && ib)
+    return true;
 
   // The layout the canvas compositor uses: a 2D target's first row is the top
   // of the frame.
@@ -123,8 +134,6 @@ bool PhTransitionRenderer::Impl::ensure() {
   idxBuf->update(
       PhByteArray(reinterpret_cast<const uint8_t *>(indices), sizeof(indices)));
 
-  shader = std::move(sh);
-  pipeline = std::move(pipe);
   vb = std::move(vertBuf);
   ib = std::move(idxBuf);
   return true;
@@ -137,8 +146,9 @@ PhTransitionRenderer::~PhTransitionRenderer() = default;
 void PhTransitionRenderer::draw(PhGpuCommandBuffer &cb, const PhMatrix4f &mvp,
                                 PhTransition kind, PhGpuTexture &from,
                                 PhGpuTexture &to, PhGpuSampler &sampler,
-                                float progress, float opacity) {
-  if (!_impl->ensure())
+                                float progress, float opacity,
+                                PhGpuTextureFormat colorFormat) {
+  if (!_impl->ensure(colorFormat))
     return;
   // A cut is a crossfade that has already finished.
   const float t = kind == PhTransition::Cut ? 1.0f : progress;
@@ -158,6 +168,8 @@ void PhTransitionRenderer::draw(PhGpuCommandBuffer &cb, const PhMatrix4f &mvp,
   FragUniform fu{};
   fu.params[0] = t;
   fu.params[1] = opacity;
+  fu.colorSpaces[0] = phHoldsLinearLight(from.format()) ? 1 : 0;
+  fu.colorSpaces[1] = phHoldsLinearLight(colorFormat) ? 1 : 0;
   cb.pushFragmentUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&fu), sizeof(fu)));
 

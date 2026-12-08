@@ -154,6 +154,20 @@ bool phIsBlockCompressed(PhGpuTextureFormat format) {
   }
 }
 
+bool phHoldsLinearLight(PhGpuTextureFormat format) {
+  switch (format) {
+  case PhGpuTextureFormat::R16F:
+  case PhGpuTextureFormat::RG16F:
+  case PhGpuTextureFormat::RGBA16F:
+  case PhGpuTextureFormat::R32F:
+  case PhGpuTextureFormat::RG32F:
+  case PhGpuTextureFormat::RGBA32F:
+    return true;
+  default:
+    return false;
+  }
+}
+
 uint32_t phTexelBytes(PhGpuTextureFormat format) {
   switch (format) {
   case PhGpuTextureFormat::R8:

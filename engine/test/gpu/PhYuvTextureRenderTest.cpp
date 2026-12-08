@@ -202,33 +202,50 @@ protected:
     return texture->create() ? std::move(texture) : nullptr;
   }
 
-  // An NV12 frame resolved into linear light (an RGBA16F target), as floats:
-  // four a pixel.
-  std::vector<float> resolveLinearOnGpu(const PhImage &image) {
+  // An NV12 frame resolved by PhYuvResolver into a target of `format`, read
+  // back into `out` (sized for it). Everything stays alive until the download
+  // has submitted the work.
+  bool resolveNv12Into(const PhImage &image, PhGpuTextureFormat format,
+                       void *out) {
     const int w = image.width(), h = image.height();
     auto luma = makeTexture(PhGpuTextureFormat::R8, w, h,
                             PhGpuTextureUsage::Sampler);
     auto chroma = makeTexture(PhGpuTextureFormat::RG8, (w + 1) / 2,
                               (h + 1) / 2, PhGpuTextureUsage::Sampler);
-    auto target = makeTexture(PhGpuTextureFormat::RGBA16F, w, h,
+    auto target = makeTexture(format, w, h,
                               PhGpuTextureUsage::Sampler |
                                   PhGpuTextureUsage::ColorTarget);
     auto sampler = _device->newSampler();
     if (!luma || !chroma || !target || !sampler->create())
-      return {};
+      return false;
     auto commandBuffer = _device->acquireCommandBuffer();
-    if (!commandBuffer ||
-        !luma->uploadFromImage(*commandBuffer, image, false, 0) ||
-        !chroma->uploadFromImage(*commandBuffer, image, false, 1) ||
-        !PhYuvResolver::resolve(*commandBuffer, *luma, *sampler, *chroma,
-                                *sampler, image.yuvEncoding(), *target,
-                                image.colorSpace()))
-      return {};
-    std::vector<uint16_t> halves(static_cast<size_t>(w) * h * 4);
-    if (!target->download(*commandBuffer, halves.data()))
+    return commandBuffer &&
+           luma->uploadFromImage(*commandBuffer, image, false, 0) &&
+           chroma->uploadFromImage(*commandBuffer, image, false, 1) &&
+           PhYuvResolver::resolve(*commandBuffer, *luma, *sampler, *chroma,
+                                  *sampler, image.yuvEncoding(), *target,
+                                  image.colorSpace()) &&
+           target->download(*commandBuffer, out);
+  }
+
+  // An NV12 frame resolved into linear light (an RGBA16F target), as floats:
+  // four a pixel.
+  std::vector<float> resolveLinearOnGpu(const PhImage &image) {
+    std::vector<uint16_t> halves(
+        static_cast<size_t>(image.width()) * image.height() * 4);
+    if (!resolveNv12Into(image, PhGpuTextureFormat::RGBA16F, halves.data()))
       return {};
     std::vector<float> pixels(halves.size());
     std::transform(halves.begin(), halves.end(), pixels.begin(), halfToFloat);
+    return pixels;
+  }
+
+  // The same into an RGBA8 target: an SDR picture.
+  std::vector<uint8_t> resolveSdrOnGpu(const PhImage &image) {
+    std::vector<uint8_t> pixels(
+        static_cast<size_t>(image.width()) * image.height() * 4, 0);
+    if (!resolveNv12Into(image, PhGpuTextureFormat::RGBA8, pixels.data()))
+      return {};
     return pixels;
   }
 
@@ -493,7 +510,7 @@ TEST_F(PhYuvTextureRender, GpuTonesHdrDownLikeTheCpu) {
     for (const Rgb &signal : kHdrSignals) {
       PhImage image = solidNv12(16, 16, signal, bt2020);
       image.setColorSpace(space);
-      const std::vector<uint8_t> pixels = resolveOnGpu(image);
+      const std::vector<uint8_t> pixels = resolveSdrOnGpu(image);
       ASSERT_FALSE(pixels.empty());
       PhImage cpu;
       ASSERT_TRUE(phConvertYuvImage(image, cpu));
@@ -533,6 +550,37 @@ TEST_F(PhYuvTextureRender, GpuResolvesHdrToLinearLight) {
   const std::vector<float> pixels = resolveLinearOnGpu(white);
   ASSERT_FALSE(pixels.empty());
   EXPECT_NEAR(pixels[1], 1.0f, 0.03f); // 148/255 = 0.580, PQ's 203 cd/m2
+}
+
+TEST_F(PhYuvTextureRender, ATextureKeepsAnHdrFrameAsLinearLight) {
+  // What a texture resource makes of a frame that is not SDR BT.709: the
+  // engine's linear light, in a float texture (phHoldsLinearLight), so an HDR
+  // scene keeps its highlights and whatever draws it into SDR tones it down
+  // there. An SDR BT.709 frame stays the RGBA8 it always was.
+  PhImage hdr = solidP010(16, 16, {240, 240, 240}, {PhYuvMatrix::BT2020, false});
+  hdr.setColorSpace({PhColorPrimaries::BT2020, PhColorTransfer::Pq});
+  TestTexture texture;
+  ASSERT_TRUE(texture.uploadImageToGpu(hdr));
+  ASSERT_NE(texture.getGpuTexture(), nullptr);
+  EXPECT_EQ(texture.getGpuTexture()->format(), PhGpuTextureFormat::RGBA16F);
+  EXPECT_TRUE(phHoldsLinearLight(texture.getGpuTexture()->format()));
+
+  std::vector<uint16_t> halves(16 * 16 * 4);
+  auto commandBuffer = _device->acquireCommandBuffer();
+  ASSERT_TRUE(commandBuffer);
+  ASSERT_TRUE(texture.getGpuTexture()->download(*commandBuffer, halves.data()));
+  const PhRgbF expected = phSignalToLinear(
+      decodedSignal(16, 16, {240, 240, 240}, {PhYuvMatrix::BT2020, false}),
+      hdr.colorSpace());
+  ASSERT_GT(expected.g, 4.0f) << "the test frame is not a highlight";
+  const float green = halfToFloat(halves[(8 * 16 + 8) * 4 + 1]);
+  EXPECT_NEAR(green, expected.g, expected.g * 0.04f)
+      << "the highlight did not survive";
+
+  // Back to SDR, the same texture is rebuilt as RGBA8.
+  ASSERT_TRUE(texture.uploadImageToGpu(
+      solidP010(16, 16, {128, 128, 128}, {PhYuvMatrix::BT709, false})));
+  EXPECT_EQ(texture.getGpuTexture()->format(), PhGpuTextureFormat::RGBA8);
 }
 
 TEST(PhYuvImage, TenBitLayouts) {

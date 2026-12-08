@@ -19,7 +19,8 @@ struct SkyboxBlock {
   float inverseViewProjection[16];
   float cameraPos[4];
   float tint[4];
-  float params[4]; // x=intensity, y=layout, z=rotation (radians)
+  float params[4]; // x=intensity, y=layout, z=rotation (radians),
+                   // w=1 when the source holds linear light
 };
 static_assert(sizeof(SkyboxBlock) == 112, "SkyboxBlock must be 112 bytes");
 
@@ -113,6 +114,7 @@ bool PhSkyboxRenderer::render(PhGpuCommandBuffer &cb,
   block.params[1] =
       static_cast<float>(static_cast<int32_t>(environment.layout));
   block.params[2] = environment.rotation;
+  block.params[3] = phHoldsLinearLight(environment.source->format()) ? 1.0f : 0.0f;
 
   cb.pushFragmentUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&block), sizeof(block)));

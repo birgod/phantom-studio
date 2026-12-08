@@ -13,7 +13,7 @@
 // PH_SURFACE_UNLIT (std140, 48 bytes).
 struct UnlitMaterialBlock {
   float baseColor[4];
-  int32_t flags[4];     // x=useBaseColorMap
+  int32_t flags[4];     // x=useBaseColorMap, y=the map holds linear light
   float unlitParams[4]; // x=alphaCutoff
 };
 static_assert(sizeof(UnlitMaterialBlock) == 48,
@@ -76,6 +76,7 @@ void PhUnlitMaterial3dResource::bindParameters(
   mb.baseColor[2] = p->baseColor.b;
   mb.baseColor[3] = p->baseColor.a;
   mb.flags[0] = p->baseColorMap ? 1 : 0;
+  mb.flags[1] = bindsLinearLight(p->baseColorMap.shared()) ? 1 : 0;
   mb.unlitParams[0] = getAlphaCutoff();
 
   PhByteArray mbData(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));

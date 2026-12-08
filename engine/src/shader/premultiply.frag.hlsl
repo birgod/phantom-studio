@@ -5,8 +5,17 @@
 // on the way out to one, so a texture with transparency looks there as it does
 // in a scene, rather than glowing wherever it is partly see-through.
 
+#include "colorspace.hlsli"
+
 Texture2D sourceMap : register(t0, space2);
 SamplerState sourceSmp : register(s0, space2);
+
+cbuffer PremultiplyBlock : register(b0, space3)
+{
+    // x: 1 when the source holds linear light (a float texture): the panel is
+    // an SDR picture, so it is toned down and encoded first.
+    int4 source;
+};
 
 struct Input
 {
@@ -15,8 +24,11 @@ struct Input
 
 float4 main(Input input) : SV_Target
 {
+    float4 color = sourceMap.Sample(sourceSmp, input.uv);
+    if (source.x != 0)
+        color.rgb = pow(toneMapToSdr(color.rgb), 1.0 / 2.2);
     // Saturated first: a float source can hold more than a display's white,
     // and multiplying that by the alpha would let it through in part.
-    float4 color = saturate(sourceMap.Sample(sourceSmp, input.uv));
+    color = saturate(color);
     return float4(color.rgb * color.a, color.a);
 }

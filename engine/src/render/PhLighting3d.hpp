@@ -89,6 +89,9 @@ struct PhLightRenderData {
   // than sampling whatever else is in that corner.
   bool hasCookie = false;
   PhVector3f cookieTile = PhVector3f(0.0f, 0.0f, 1.0f);
+  // Whether the image is linear light already rather than a picture for
+  // display, which shading decodes.
+  bool cookieLinear = false;
 
   // Shadows. Set only once a depth map has actually been rendered for this
   // light, so a light that asked for shadows but could not get a tile simply
@@ -150,7 +153,8 @@ struct PhLightUniformBlock {
   float shadowParams[4];
   // Per source: world -> its clip space, for the ones whose shape is a frustum.
   float frustum[PhFrameLighting::MaxLights][16];
-  // xy = cookie tile origin in uv, z = extent, w = 1 when an image is bound.
+  // xy = cookie tile origin in uv, z = extent, w = 1 when an image is bound
+  // (2 when it is linear light already).
   float cookieTile[PhFrameLighting::MaxLights][4];
   // A projector's lens bend (PhProjectorLensBend): the frame (zero width when
   // it does not bend), the pixel mapping, and the coefficients in two.

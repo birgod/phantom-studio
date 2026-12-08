@@ -1,6 +1,7 @@
 #include "render/PhPremultipliedBlit.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhByteArray.hpp"
 #include "core/PhLog.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
@@ -54,7 +55,7 @@ PhGpuPipeline *ensurePipeline() {
   }
   shader->setVertexUniformBufferCount(0);
   shader->setFragmentSamplerCount(1);
-  shader->setFragmentUniformBufferCount(0);
+  shader->setFragmentUniformBufferCount(1);
   if (!shader->create() || !shader->isValid())
     return nullptr;
 
@@ -103,6 +104,11 @@ bool PhPremultipliedBlit::draw(PhGpuCommandBuffer &commandBuffer,
 
   commandBuffer.bindGraphicsPipeline(*pipeline);
   commandBuffer.bindFragmentSampler(0, source, sourceSampler);
+  // Must match premultiply.frag.hlsl's PremultiplyBlock.
+  const int32_t block[4] = {phHoldsLinearLight(source.format()) ? 1 : 0, 0, 0,
+                            0};
+  commandBuffer.pushFragmentUniformData(
+      0, PhByteArray(reinterpret_cast<const uint8_t *>(block), sizeof(block)));
   commandBuffer.draw(3);
   commandBuffer.endRenderPass();
   return true;

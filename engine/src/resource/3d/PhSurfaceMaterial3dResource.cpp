@@ -191,6 +191,16 @@ void PhSurfaceMaterial3dResource::bindTexture(
     cb.bindFragmentSampler(slot, *gpuTexture, *sampler);
 }
 
+bool PhSurfaceMaterial3dResource::bindsLinearLight(
+    const std::shared_ptr<PhTextureResource> &texture) const {
+  // What bindTexture binds: the fallback, an RGBA8 white, when the texture is
+  // not ready.
+  if (!texture || !texture->isGpuReady())
+    return false;
+  const PhGpuTexture *gpuTexture = texture->getGpuTexture();
+  return gpuTexture && phHoldsLinearLight(gpuTexture->format());
+}
+
 // Which shader draws this material for a draw. Wireframe wants edges in a flat
 // colour, which is exactly the unlit shader with a line fill. Lines have no
 // normals to light, so they take the unlit shader in every mode.

@@ -28,6 +28,7 @@ struct BlendUniform {
   float widths[4]; // L, R, T, B
   float gammas[4]; // L, R, T, B
   float signal[4]; // x = PhOutputSignal
+  float source[4]; // x = 1 when the texture holds linear light
 };
 
 } // namespace
@@ -282,7 +283,9 @@ bool PhOutputCompositor::render(PhGpuCommandBuffer &commandBuffer,
     BlendUniform bu{
         {l.blend.widthL, l.blend.widthR, l.blend.widthT, l.blend.widthB},
         {l.blend.gammaL, l.blend.gammaR, l.blend.gammaT, l.blend.gammaB},
-        {static_cast<float>(l.signal), 0.0f, 0.0f, 0.0f}};
+        {static_cast<float>(l.signal), 0.0f, 0.0f, 0.0f},
+        {phHoldsLinearLight(l.texture->format()) ? 1.0f : 0.0f, 0.0f, 0.0f,
+         0.0f}};
     commandBuffer.pushFragmentUniformData(
         0, PhByteArray(reinterpret_cast<const uint8_t *>(&bu), sizeof(bu)));
 

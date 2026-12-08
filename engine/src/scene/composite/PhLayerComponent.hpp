@@ -9,6 +9,7 @@
 
 class PhLayer;
 class PhGpuCommandBuffer;
+enum class PhGpuTextureFormat : uint8_t;
 
 class PH_API PhLayerComponent : public PhNodeComponent {
 public:
@@ -19,7 +20,10 @@ public:
 
   // Drawable components (sprite, text, ...) override these. The scene drives
   // every component through this interface, so it needs no per-type knowledge.
-  virtual void render2d(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) {}
+  // `colorFormat` is the open pass's: a pipeline is built for its target, and a
+  // float one takes linear light (an HDR scene's canvas, phHoldsLinearLight).
+  virtual void render2d(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho,
+                        PhGpuTextureFormat colorFormat) {}
 
   // Editor overlays (gizmo, warp handles, guides, ...) draw on top of the scene
   // after all canvases, with the scene world→clip projection. Never part of the

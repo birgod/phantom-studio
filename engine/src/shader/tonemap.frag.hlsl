@@ -14,7 +14,10 @@ SamplerState sourceSmp : register(s0, space2);
 // because that is what filtering across an edge needs; FXAA undoes it.
 cbuffer ToneMapBlock : register(b0, space3)
 {
-    float4 params; // x=exposure, y=mode, z=premultiplied output
+    // x=exposure, y=mode, z=premultiplied output, w=1 for a float target: it
+    // holds linear light (phHoldsLinearLight), so nothing is clipped to the
+    // display's range or encoded for it.
+    float4 params;
     // Eye-dome lighting (PH_TONEMAP_EDL): x=strength, y=radius in pixels,
     // zw=one pixel in uv.
     float4 eyeDome;
@@ -88,17 +91,19 @@ float4 main(Input input) : SV_Target
     color *= params.x;
 
     int mode = (int)params.y;
+    const bool linearOut = params.w > 0.5;
     if (mode == PH_TONEMAP_REINHARD)
         color = color / (color + (float3)1.0);
     else if (mode == PH_TONEMAP_ACES)
         color = toneMapACES(color);
     else
-        color = saturate(color);
+        color = linearOut ? max(color, 0.0) : saturate(color);
 
     // Display encoding. Matches the 2.2 the material shaders use to decode
     // base colour textures, so an unlit surface round-trips exactly when tone
-    // mapping is off.
-    color = pow(color, (float3)(1.0 / 2.2));
+    // mapping is off. A float target keeps the light as it is.
+    if (!linearOut)
+        color = pow(color, (float3)(1.0 / 2.2));
 #ifdef PH_TONEMAP_EDL
     color *= eyeDomeShade(input.uv);
 #endif

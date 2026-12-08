@@ -21,7 +21,8 @@ struct PbrMaterialBlock {
   int32_t flags[4];        // useBaseColor, useNormal,
                            // useMetalnessRoughness, useGeometryOcclusion
   float emissionColor[4];  // rgb=emission
-  int32_t flags2[4];       // x=useEmissionColor
+  int32_t flags2[4];       // x=useEmissionColor, y=base colour map holds
+                           // linear light
   float uvScaleOffset[4];  // xy=scale, zw=offset
   float specularParams[4]; // specularWeight, specularIor, baseDiffuseRoughness
   float specularColor[4];  // rgb=specular tint
@@ -338,6 +339,7 @@ void PhPbrMaterial3dResource::bindParameters(
   mb.emissionColor[3] = 1.0f;
 
   mb.flags2[0] = p->emissionColorMap ? 1 : 0;
+  mb.flags2[1] = bindsLinearLight(p->baseColorMap.shared()) ? 1 : 0;
 
   mb.uvScaleOffset[0] = p->uvScale.x();
   mb.uvScaleOffset[1] = p->uvScale.y();
@@ -367,7 +369,8 @@ struct PbrAsLitBlock {
   float litParams[4]; // specular, shininess, emissionLuminance
   float cameraPos[4];
   float emissionColor[4];
-  int32_t flags[4];       // useBaseColor, useNormal, useEmission
+  int32_t flags[4];       // useBaseColor, useNormal, useEmission,
+                          // base colour map holds linear light
   float uvScaleOffset[4]; // xy=scale, zw=offset
 };
 static_assert(sizeof(PbrAsLitBlock) == 96, "PbrAsLitBlock must be 96 bytes");
@@ -408,6 +411,7 @@ void PhPbrMaterial3dResource::bindSimpleParameters(
   mb.flags[0] = 1;
   mb.flags[1] = p->normalMap ? 1 : 0;
   mb.flags[2] = p->emissionColorMap ? 1 : 0;
+  mb.flags[3] = bindsLinearLight(p->baseColorMap.shared()) ? 1 : 0;
 
   mb.uvScaleOffset[0] = p->uvScale.x();
   mb.uvScaleOffset[1] = p->uvScale.y();

@@ -20,9 +20,10 @@
 // env_reflection.frag.hlsl EnvBlock.
 struct EnvPrefilterBlock {
   float params[4];
+  float source[4]; // x=1 when the source holds linear light (filled by runPass)
 };
-static_assert(sizeof(EnvPrefilterBlock) == 16,
-              "EnvPrefilterBlock must be 16 bytes");
+static_assert(sizeof(EnvPrefilterBlock) == 32,
+              "EnvPrefilterBlock must be 32 bytes");
 
 namespace {
 
@@ -171,7 +172,9 @@ bool PhEnvironmentMap::Impl::runPass(PhGpuCommandBuffer &cb,
                                      PhGpuTexture &source,
                                      PhGpuSampler &sourceSampler,
                                      PhGpuTexture &target, uint32_t mipLevel,
-                                     const EnvPrefilterBlock &block) {
+                                     const EnvPrefilterBlock &passBlock) {
+  EnvPrefilterBlock block = passBlock;
+  block.source[0] = phHoldsLinearLight(source.format()) ? 1.0f : 0.0f;
   PhGpuColorTargetInfo color;
   color.texture = &target;
   color.mipLevel = mipLevel;

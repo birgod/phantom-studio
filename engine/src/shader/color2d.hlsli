@@ -1,0 +1,74 @@
+// What a 2D draw's colours are and what it draws into, for every 2D material
+// shader. PhShapeRenderer2d fills it for each draw (PhColorBlock2d), at the
+// slot after the material's own block.
+//
+// The engine's rule (phHoldsLinearLight): a float texture holds linear light,
+// any other one an SDR picture's signal, 2.2-encoded. An HDR scene draws its
+// canvases in linear light; an SDR one in signal, as it always has. So a draw
+// takes its texel from what the texture holds to what the target takes, and
+// its authored colours -- a tint, a fill, chosen on screen -- from signal to
+// that too. 2.2 both ways, the same the 3D materials decode with: a power law
+// carries a multiplication through unchanged, so an SDR picture times its tint
+// is the same picture in either target.
+
+#ifndef PH_COLOR2D_HLSLI
+#define PH_COLOR2D_HLSLI
+
+#include "colorspace.hlsli"
+
+cbuffer ColorBlock2d : register(b1, space3)
+{
+    // x: 1 when the texture holds linear light, y: 1 when the target takes it.
+    int4 colorSpaces;
+};
+
+bool phSourceLinear() { return colorSpaces.x != 0; }
+bool phTargetLinear() { return colorSpaces.y != 0; }
+
+float3 phDecode22(float3 signal) { return pow(max(signal, 0.0), 2.2); }
+float3 phEncode22(float3 light) { return pow(max(light, 0.0), 1.0 / 2.2); }
+
+// A texel, as the target takes it. Linear light into an SDR target is toned
+// down to fit first (toneMapToSdr), as an HDR picture is anywhere SDR shows it.
+float3 phTexelToTarget(float3 texel)
+{
+    if (phSourceLinear() == phTargetLinear())
+        return texel;
+    if (phTargetLinear())
+        return phDecode22(texel);
+    return phEncode22(toneMapToSdr(texel));
+}
+
+float4 phTexelToTarget(float4 texel)
+{
+    return float4(phTexelToTarget(texel.rgb), texel.a);
+}
+
+// A texel as a signal, for what is defined on one (a grade: its contrast pivot
+// and gamma are about what the eye sees). Linear light is encoded unclipped.
+float3 phTexelToSignal(float3 texel)
+{
+    return phSourceLinear() ? phEncode22(texel) : texel;
+}
+
+// What phTexelToSignal gave, worked on, as the target takes it.
+float3 phSignalToTarget(float3 signal)
+{
+    if (phTargetLinear())
+        return phDecode22(signal);
+    return phSourceLinear() ? phEncode22(toneMapToSdr(phDecode22(signal)))
+                            : signal;
+}
+
+// An authored colour (a signal, as picked on screen), as the target takes it.
+float3 phColorToTarget(float3 color)
+{
+    return phTargetLinear() ? phDecode22(color) : color;
+}
+
+float4 phColorToTarget(float4 color)
+{
+    return float4(phColorToTarget(color.rgb), color.a);
+}
+
+#endif

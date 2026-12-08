@@ -63,7 +63,7 @@ void phPackLighting(const PhFrameLighting *lighting, PhLightUniformBlock &out) {
       out.cookieTile[i][0] = light.cookieTile.x();
       out.cookieTile[i][1] = light.cookieTile.y();
       out.cookieTile[i][2] = light.cookieTile.z();
-      out.cookieTile[i][3] = 1.0f;
+      out.cookieTile[i][3] = light.cookieLinear ? 2.0f : 1.0f;
     }
 
     if (light.lensBend.bends) {

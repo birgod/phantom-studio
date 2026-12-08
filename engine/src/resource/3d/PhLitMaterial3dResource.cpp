@@ -17,7 +17,8 @@ struct LitMaterialBlock {
   float litParams[4];     // specular, shininess, emissionLuminance
   float cameraPos[4];     // xyz=camera world position
   float emissionColor[4]; // rgb=emissive
-  int32_t flags[4];       // useBaseColor, useNormal, useEmissive
+  int32_t flags[4];       // useBaseColor, useNormal, useEmissive,
+                          // base colour map holds linear light
   float uvScaleOffset[4]; // xy=scale, zw=offset
 };
 static_assert(sizeof(LitMaterialBlock) == 96,
@@ -182,6 +183,7 @@ void PhLitMaterial3dResource::bindParameters(
   mb.flags[0] = 1;
   mb.flags[1] = p->normalMap ? 1 : 0;
   mb.flags[2] = p->emissionColorMap ? 1 : 0;
+  mb.flags[3] = bindsLinearLight(p->baseColorMap.shared()) ? 1 : 0;
 
   mb.uvScaleOffset[0] = p->uvScale.x();
   mb.uvScaleOffset[1] = p->uvScale.y();

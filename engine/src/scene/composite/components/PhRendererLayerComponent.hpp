@@ -65,6 +65,7 @@ public:
 
   bool hasLiveContent() const override;
   void onUpdateContent() override;
-  void render2d(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) override;
+  void render2d(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho,
+                PhGpuTextureFormat colorFormat) override;
   void onStop() override;
 };

@@ -198,6 +198,7 @@ void applyLightMaps(const std::vector<PhScene3dShadowAssignment> &shadows,
     PhLightRenderData &light = lighting.lights[assignment.lightIndex];
     light.hasCookie = true;
     light.cookieTile = assignment.tile;
+    light.cookieLinear = assignment.linear;
   }
 }
 
@@ -431,6 +432,7 @@ void PhScene3d::prepareLightMaps(PhGpuCommandBuffer &commandBuffer,
       PhScene3dCookieAssignment assignment;
       assignment.lightIndex = lightIndices[i];
       assignment.tile = placement.cookieTile;
+      assignment.linear = placement.cookieLinear;
       _impl->frameCookies.push_back(assignment);
     }
   }

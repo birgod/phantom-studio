@@ -201,11 +201,13 @@ void PhSwitcherLayerComponent::renderOffscreen2d(PhGpuCommandBuffer &cb) {
   const int w = static_cast<int>(node->size().x());
   const int h = static_cast<int>(node->size().y());
   // A missing branch (none was shown, or it was deleted) is transparent: the
-  // other one fades in from nothing, or out to it.
+  // other one fades in from nothing, or out to it. Drawn as the canvas around
+  // them is, so a branch looks the same in a transition as out of one.
+  const PhGpuTextureFormat format = phLayerTargetFormat(scene);
   if (!_impl->outgoingTarget.ensure(w, h, /*mipmaps=*/false,
-                                    PhColor::Transparent) ||
+                                    PhColor::Transparent, format) ||
       !_impl->incomingTarget.ensure(w, h, /*mipmaps=*/false,
-                                    PhColor::Transparent))
+                                    PhColor::Transparent, format))
     return;
 
   PhLayer *outgoing = nullptr;
@@ -229,7 +231,8 @@ void PhSwitcherLayerComponent::renderOffscreen2d(PhGpuCommandBuffer &cb) {
 }
 
 void PhSwitcherLayerComponent::render2d(PhGpuCommandBuffer &cb,
-                                        const PhMatrix4f &ortho) {
+                                        const PhMatrix4f &ortho,
+                                        PhGpuTextureFormat colorFormat) {
   auto *node = getLayer();
   if (!_impl->transitioning || !_impl->rendered || !node)
     return;
@@ -243,7 +246,8 @@ void PhSwitcherLayerComponent::render2d(PhGpuCommandBuffer &cb,
   _impl->renderer.draw(
       cb, ortho * node->getRenderMatrix(), _impl->transition, *from, *to,
       *sampler,
-      static_cast<float>(PhTween::ease(_impl->progress, _impl->easing)), 1.0f);
+      static_cast<float>(PhTween::ease(_impl->progress, _impl->easing)), 1.0f,
+      colorFormat);
 }
 
 void PhSwitcherLayerComponent::onStop() {

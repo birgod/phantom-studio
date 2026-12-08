@@ -4,9 +4,11 @@
 #include "core/PhObjectRegistry.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuSampler.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhColorConvertBlit.hpp"
 #include "render/PhEnvironmentMap.hpp"
 #include "render/PhPostProcessChain.hpp"
 #include "scene/2d/PhNode2d.hpp"
@@ -217,8 +219,26 @@ PhSceneCaptureResult captureCanvas(PhSceneComposite &scene, PhLayer &node) {
     result.error = "the canvas did not render";
     return result;
   }
+  // An HDR scene's canvas is linear light: the picture is the SDR one every
+  // SDR output shows of it, converted on the GPU before it is read.
+  std::shared_ptr<PhGpuTexture> readable = texture;
+  if (phHoldsLinearLight(texture->format())) {
+    auto sdr = device->newTexture();
+    sdr->setType(PhGpuTextureType::Texture2D);
+    sdr->setFormat(PhGpuTextureFormat::RGBA8);
+    sdr->setUsage(PhGpuTextureUsage::ColorTarget | PhGpuTextureUsage::Sampler);
+    sdr->setSize(static_cast<uint32_t>(width), static_cast<uint32_t>(height));
+    sdr->setMipLevels(1);
+    auto sampler = PhColorConvertBlit::newSampler();
+    if (!sdr->create() || !sampler ||
+        !PhColorConvertBlit::draw(*cb, *texture, *sampler, *sdr)) {
+      result.error = "could not convert the canvas to SDR";
+      return result;
+    }
+    readable = std::move(sdr);
+  }
   auto image = std::make_shared<PhImage>(width, height, PhPixelFormat::RGBA8);
-  if (!texture->download(*cb, image->data())) {
+  if (!readable->download(*cb, image->data())) {
     result.error = "could not read the canvas back";
     return result;
   }

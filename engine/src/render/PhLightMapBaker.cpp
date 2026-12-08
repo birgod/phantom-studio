@@ -118,6 +118,9 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
     if (!_impl->cookies.allocateTile(tile))
       continue;
     placement.hasCookie = true;
+    // The atlas is a float texture, so either kind of picture goes in as it
+    // is; shading decodes the ones that are a signal.
+    placement.cookieLinear = phHoldsLinearLight(source.cookie->format());
     _impl->cookies.tileUvRect(tile, placement.cookieTile.x(),
                               placement.cookieTile.y(),
                               placement.cookieTile.z());

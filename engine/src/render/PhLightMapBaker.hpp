@@ -45,6 +45,9 @@ struct PhLightMapPlacement {
   PhMatrix4f depthView = PhMatrix4f::Identity();
   bool hasDepth = false;
   bool hasCookie = false;
+  // Whether the image in the tile is linear light (its source was a float
+  // texture, phHoldsLinearLight) rather than a picture for display.
+  bool cookieLinear = false;
 };
 
 // How the baker draws the scene into a tile. The caller owns the traversal;

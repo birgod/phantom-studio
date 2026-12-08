@@ -49,6 +49,7 @@ struct PhScene3dShadowAssignment {
 struct PhScene3dCookieAssignment {
   size_t lightIndex = 0;
   PhVector3f tile = PhVector3f(0.0f, 0.0f, 1.0f);
+  bool linear = false; // PhLightMapPlacement::cookieLinear
 };
 
 struct PhScene3d::Impl {

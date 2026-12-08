@@ -15,7 +15,8 @@
 
 // Fragment uniform block — must match tonemap.frag.hlsl ToneMapBlock.
 struct ToneMapBlock {
-  float params[4];      // x=exposure, y=mode, z=premultiplied output
+  float params[4];      // x=exposure, y=mode, z=premultiplied output,
+                        // w=linear output (a float target)
   float eyeDome[4];     // x=strength, y=radius px, zw=one pixel in uv
   float depthToView[4]; // P22, P23, P32, P33
 };
@@ -257,6 +258,8 @@ bool PhPostProcessChain::render(PhGpuCommandBuffer &cb, PhGpuTexture &hdrSource,
   ToneMapBlock tone{};
   tone.params[0] = _impl->exposure;
   tone.params[1] = static_cast<float>(_impl->toneMapping);
+  // A float target holds linear light, an RGBA8 one a picture for display.
+  tone.params[3] = phHoldsLinearLight(_impl->format) ? 1.0f : 0.0f;
 
   // Eye-dome lighting rides on tone mapping: the same pass, reading the depth
   // as well.

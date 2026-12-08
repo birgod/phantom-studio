@@ -12,6 +12,7 @@
 #include "gpu/PhGpuShader.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "render/PhPrimitiveBatch.hpp"
+#include "render/PhShapeRenderer2d.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
 #include "scene/composite/PhLayerRenderTarget.hpp"
@@ -71,7 +72,8 @@ struct CanvasCompositor {
       return false;
     sh->setVertexUniformBufferCount(1);
     sh->setFragmentSamplerCount(1);
-    sh->setFragmentUniformBufferCount(1);
+    // The sprite block and the colour block (PhColorBlock2d).
+    sh->setFragmentUniformBufferCount(2);
     if (!sh->create() || !sh->isValid())
       return false;
 
@@ -207,8 +209,18 @@ struct CanvasCompositor {
     fu.flags[0] = 0; // tint only
     cb.pushFragmentUniformData(
         0, PhByteArray(reinterpret_cast<const uint8_t *>(&fu), sizeof(fu)));
+    pushColorBlock(cb, false);
 
     cb.drawIndexed(6, 1, 0, 0, 0);
+  }
+
+  // The viewport is an SDR picture: a canvas of linear light is toned down
+  // into it.
+  static void pushColorBlock(PhGpuCommandBuffer &cb, bool sourceLinear) {
+    const PhColorBlock2d block = phColorBlock2d(sourceLinear, false);
+    cb.pushFragmentUniformData(
+        1,
+        PhByteArray(reinterpret_cast<const uint8_t *>(&block), sizeof(block)));
   }
 
   // Draw a textured rect using the given MVP. `opacity` fades the result via
@@ -238,6 +250,7 @@ struct CanvasCompositor {
     fu.flags[0] = 1; // sample texture
     cb.pushFragmentUniformData(
         0, PhByteArray(reinterpret_cast<const uint8_t *>(&fu), sizeof(fu)));
+    pushColorBlock(cb, phHoldsLinearLight(tex.format()));
 
     cb.drawIndexed(6, 1, 0, 0, 0);
   }
@@ -456,7 +469,7 @@ bool PhSceneCompositeRenderer::render(PhSceneComposite &scene,
   for (auto *node : editorOnly)
     for (auto *comp : node->getAllComponents())
       if (comp->isEnabled())
-        comp->render2d(*commandBuffer, ortho);
+        comp->render2d(*commandBuffer, ortho, PhGpuTextureFormat::RGBA8);
 
   if (_impl->editorOverlays) {
     // Hover and selection outlines (under the selection gizmo)

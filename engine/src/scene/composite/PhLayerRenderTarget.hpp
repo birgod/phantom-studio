@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PhColor.hpp"
+#include "gpu/PhGpuTexture.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <memory>
@@ -8,8 +9,17 @@
 
 class PhGpuCommandBuffer;
 class PhGpuSampler;
-class PhGpuTexture;
 class PhLayer;
+class PhScene;
+
+// What a scene's 2D layers are drawn into: RGBA16F linear light for an HDR
+// scene (PhSceneColorMode::Hdr), RGBA8 for an SDR one -- and for no scene.
+PH_API PhGpuTextureFormat phLayerTargetFormat(const PhScene *scene);
+
+// An authored colour (a signal, as picked on screen) as a target of `format`
+// holds it: decoded to linear light for a float one, as it is otherwise.
+PH_API PhColor phColorForTarget(const PhColor &color,
+                                PhGpuTextureFormat format);
 
 // A texture that part of the 2D scene is drawn into, in the frame of one node
 // whose rect covers the whole texture.
@@ -30,7 +40,10 @@ public:
   // for a target that is shown minified (a canvas in a zoomed-out viewport);
   // regenerated after every render. The textures are built for the colour they
   // are cleared to, so a new one recreates them, like a new size does.
-  bool ensure(int width, int height, bool mipmaps, const PhColor &clear);
+  // `clear` is authored (a signal) and converted for the format; `format` is
+  // phLayerTargetFormat's, a new one recreating the textures too.
+  bool ensure(int width, int height, bool mipmaps, const PhColor &clear,
+              PhGpuTextureFormat format = PhGpuTextureFormat::RGBA8);
   void reset();
 
   // Draw `nodes`, back to front, in `frame`'s space, over the colour given to
@@ -39,6 +52,8 @@ public:
   bool render(PhGpuCommandBuffer &cb, const PhLayer &frame,
               const std::vector<PhLayer *> &nodes);
 
+  // What the textures were built as; RGBA8 before they are.
+  PhGpuTextureFormat format() const;
   PhGpuTexture *texture() const;
   PhGpuSampler *sampler() const;
   std::shared_ptr<PhGpuTexture> sharedTexture() const;

@@ -404,12 +404,20 @@ bool PhTextureResource::uploadYuvResolved(const PhImage &image) {
 
   // NV12 is two planes, UYVY one (its pairs as RGBA8 texels).
   const int planes = phImagePlaneCount(image.format());
+  // An SDR BT.709 picture is resolved as it always was, into RGBA8. Anything
+  // else -- HDR, or wider primaries -- into linear light (RGBA16F): the engine
+  // keeps its highlights and colours, and whatever draws it converts it for
+  // its own target (phHoldsLinearLight).
+  const PhGpuTextureFormat resolvedFormat =
+      image.colorSpace() == PhColorSpace{} ? PhGpuTextureFormat::RGBA8
+                                           : PhGpuTextureFormat::RGBA16F;
   const bool needsCreate =
       !_impl->gpuReady || !_impl->gpuTexture || !_impl->stagingTexture[0] ||
       (planes > 1 && !_impl->stagingTexture[1]) || !_impl->stagingSampler ||
       !_impl->chromaSampler || _impl->gpuWidth != image.width() ||
       _impl->gpuHeight != image.height() ||
-      _impl->imageFormat != image.format();
+      _impl->imageFormat != image.format() ||
+      _impl->gpuTexture->format() != resolvedFormat;
 
   if (needsCreate) {
     for (auto *texture : {&_impl->gpuTexture, &_impl->stagingTexture[0],
@@ -459,10 +467,10 @@ bool PhTextureResource::uploadYuvResolved(const PhImage &image) {
     if (!_impl->stagingSampler || !_impl->chromaSampler)
       return false;
 
-    // What the rest of the engine sees: an ordinary RGBA8 texture.
+    // What the rest of the engine sees: an ordinary RGB texture.
     _impl->gpuTexture = device->newTexture();
     _impl->gpuTexture->setType(PhGpuTextureType::Texture2D);
-    _impl->gpuTexture->setFormat(PhGpuTextureFormat::RGBA8);
+    _impl->gpuTexture->setFormat(resolvedFormat);
     _impl->gpuTexture->setSize(image.width(), image.height());
     _impl->gpuTexture->setUsage(PhGpuTextureUsage::Sampler |
                                 PhGpuTextureUsage::ColorTarget);

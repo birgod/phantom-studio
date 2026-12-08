@@ -11,5 +11,9 @@ PH_REGISTRATION {
       .type_meta(PhMeta::SettingsDomain, "Runtime")
       .type_meta(PhMeta::Category, "Scene")
       .property("defaultFrameRate", &PhSceneSettings::defaultFrameRate)
-      .meta(PhMeta::Description, "Frame rate given to newly created scenes.");
+      .meta(PhMeta::Description, "Frame rate given to newly created scenes.")
+      .property("defaultColorMode", &PhSceneSettings::defaultColorMode)
+      .meta(PhMeta::Description,
+            "Colour mode given to newly created scenes: SDR, or HDR (linear "
+            "light).");
 }

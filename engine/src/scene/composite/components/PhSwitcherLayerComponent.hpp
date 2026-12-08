@@ -65,7 +65,8 @@ public:
   bool showsChild(const PhSceneNode &child) const override;
   bool drawsChildren() const override;
   void renderOffscreen2d(PhGpuCommandBuffer &cb) override;
-  void render2d(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) override;
+  void render2d(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho,
+                PhGpuTextureFormat colorFormat) override;
 
   // A transition moves on its own, playing or not.
   bool hasLiveContent() const override;

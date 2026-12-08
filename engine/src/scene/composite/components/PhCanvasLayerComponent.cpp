@@ -8,6 +8,7 @@
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhColorConvertBlit.hpp"
 #include "resource/texture/PhRenderTextureResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 #include "scene/PhSceneBoard.hpp"
@@ -36,6 +37,8 @@ struct PhCanvasLayerComponent::Impl {
   const PhRenderTextureResource *writtenTexture = nullptr;
   uint64_t writtenVersion = 0;
   bool frameChanged = true;
+  // What the copy samples the frame with when it has to convert its colours.
+  std::unique_ptr<PhGpuSampler> sampler;
 };
 
 PhCanvasLayerComponent::PhCanvasLayerComponent()
@@ -92,8 +95,21 @@ void PhCanvasLayerComponent::writeTargetTexture(PhGpuCommandBuffer &cb) {
   // clear is only ever to the colour the texture was built to clear to -- any
   // other makes Direct3D 12 take the slow clear (and its debug layer say so)
   // every frame.
-  cb.blitTexture(*frame, *color, 0, 0, static_cast<int>(color->width()),
-                 static_cast<int>(color->height()), color->clearColor());
+  //
+  // A blit converts the format but not what it holds: between linear light
+  // and a signal (an HDR canvas into an RGBA8 texture, or the other way) the
+  // colours are converted on the way.
+  if (phHoldsLinearLight(frame->format()) !=
+      phHoldsLinearLight(color->format())) {
+    if (!_impl->sampler)
+      _impl->sampler = PhColorConvertBlit::newSampler();
+    if (!_impl->sampler ||
+        !PhColorConvertBlit::draw(cb, *frame, *_impl->sampler, *color))
+      return;
+  } else {
+    cb.blitTexture(*frame, *color, 0, 0, static_cast<int>(color->width()),
+                   static_cast<int>(color->height()), color->clearColor());
+  }
   texture->generateMipmaps(cb);
   // A copy: the same picture, from the same place.
   color->setContentStamp(frame->contentStamp());
@@ -138,7 +154,10 @@ PhCanvasLayerComponent::renderToTexture(int &outWidth, int &outHeight) {
   return _impl->target.sharedTexture();
 }
 
-void PhCanvasLayerComponent::onStop() { _impl->target.reset(); }
+void PhCanvasLayerComponent::onStop() {
+  _impl->target.reset();
+  _impl->sampler.reset();
+}
 
 bool PhCanvasLayerComponent::render(PhGpuCommandBuffer &cb) {
   auto *node = getLayer();
@@ -159,10 +178,12 @@ bool PhCanvasLayerComponent::render(PhGpuCommandBuffer &cb) {
   }
 
   // The master is cleared to the background, so it is self-contained: content
-  // composites over it, and external consumers present it as-is.
+  // composites over it, and external consumers present it as-is. Linear light
+  // in an HDR scene (phLayerTargetFormat), which whoever shows it converts.
   const PhVector2f sz = node->size();
   if (!_impl->target.ensure(static_cast<int>(sz.x()), static_cast<int>(sz.y()),
-                            /*mipmaps=*/true, _impl->backgroundColor))
+                            /*mipmaps=*/true, _impl->backgroundColor,
+                            phLayerTargetFormat(node->getScene())))
     return false;
 
   std::vector<PhLayer *> nodes;

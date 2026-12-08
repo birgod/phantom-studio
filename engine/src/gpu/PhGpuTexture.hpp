@@ -56,6 +56,12 @@ enum class PhGpuTextureFormat : uint8_t {
 };
 
 PH_API bool phIsBlockCompressed(PhGpuTextureFormat format);
+// Whether a colour texture of this format holds linear light rather than an
+// SDR picture's signal. The engine's rule: a float colour texture is linear
+// light (BT.709 primaries, 1.0 reference white, see PhColorSpace), every other
+// one is a picture as SDR shows it, 2.2-encoded. A shader reading one picks
+// its conversion by this.
+PH_API bool phHoldsLinearLight(PhGpuTextureFormat format);
 // Bytes one texel of an uncompressed colour format takes; what a download
 // lays out per pixel.
 PH_API uint32_t phTexelBytes(PhGpuTextureFormat format);

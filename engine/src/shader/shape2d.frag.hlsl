@@ -1,5 +1,7 @@
 // Solid fill colour modulated by the per-vertex feather alpha; composited over
 // the canvas content with standard alpha blending.
+#include "color2d.hlsli"
+
 cbuffer TintBlock : register(b0, space3)
 {
     float4 tint; // fill colour (rgb) + opacity (a)
@@ -21,5 +23,5 @@ float4 main(Input input) : SV_Target
     float a = tint.a * feather;
     if (a < 0.001)
         discard;
-    return float4(tint.rgb, a);
+    return float4(phColorToTarget(tint.rgb), a);
 }

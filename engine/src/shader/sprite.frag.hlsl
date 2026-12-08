@@ -7,6 +7,7 @@
 // pipeline: a shader that declares the table needs one bound, whether or not
 // it reads it.
 
+#include "color2d.hlsli"
 #ifdef PH_SPRITE_GRADE
 #include "coloradjust.hlsli"
 #endif
@@ -44,18 +45,22 @@ float4 main(Input input) : SV_Target
 #ifdef PH_SPRITE_GRADE
     // The picture is corrected, then tinted: a tint applied first would move
     // with the contrast pivot, and a layer fading out would change colour on
-    // the way.
-    texColor.rgb = phColorAdjust(texColor.rgb, gradeR, gradeG, gradeB,
-                                 gradeParams.x);
+    // the way. Corrected as a signal, whatever the texture holds: the grade's
+    // pivot and gamma are about what the eye sees.
+    float3 graded = phColorAdjust(phTexelToSignal(texColor.rgb), gradeR, gradeG,
+                                  gradeB, gradeParams.x);
 #ifdef PH_SPRITE_LUT
-    PhColorLutTaps taps = phColorLutTaps(texColor.rgb, lutGrid.xyz);
+    PhColorLutTaps taps = phColorLutTaps(graded, lutGrid.xyz);
     float3 looked = lerp(lutMap.SampleLevel(lutSmp, taps.uvLow, 0.0).rgb,
                          lutMap.SampleLevel(lutSmp, taps.uvHigh, 0.0).rgb,
                          taps.blend);
-    texColor.rgb = lerp(texColor.rgb, looked, gradeParams.y);
+    graded = lerp(graded, looked, gradeParams.y);
 #endif
+    texColor.rgb = phSignalToTarget(graded);
+#else
+    texColor = phTexelToTarget(texColor);
 #endif
-    float4 outColor = texColor * tint;
+    float4 outColor = texColor * phColorToTarget(tint);
     if (outColor.a < 0.001) discard;
     return outColor;
 }

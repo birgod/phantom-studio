@@ -76,7 +76,7 @@ SamplerState envReflectionSmp : register(s6, space2);
 cbuffer MaterialBlock : register(b0, space3)
 {
     float4 baseColor;   // rgb=colour, a=opacity
-    int4 flags;         // x=useBaseColorMap
+    int4 flags;         // x=useBaseColorMap, y=base colour map is linear
     float4 unlitParams; // x=alphaCutoff (0: none)
 };
 #endif
@@ -90,7 +90,7 @@ cbuffer MaterialBlock : register(b0, space3)
     float4 cameraPos;     // xyz=camera world position
     float4 emissionColor; // rgb=emission
     int4 flags;           // x=useBaseColorMap, y=useNormalMap,
-                          // z=useEmissionColorMap
+                          // z=useEmissionColorMap, w=base colour map is linear
     float4 uvScaleOffset; // xy=scale, zw=offset
 };
 #endif
@@ -106,7 +106,7 @@ cbuffer MaterialBlock : register(b0, space3)
                            // z=useMetalnessRoughnessMap,
                            // w=useGeometryOcclusionMap
     float4 emissionColor;  // rgb=emission
-    int4 flags2;           // x=useEmissionColorMap
+    int4 flags2;           // x=useEmissionColorMap, y=base colour map is linear
     float4 uvScaleOffset;  // xy=scale, zw=offset
     float4 specularParams; // x=specularWeight, y=specularIor,
                            // z=baseDiffuseRoughness, w=alphaCutoff (0: none)
@@ -116,6 +116,26 @@ cbuffer MaterialBlock : register(b0, space3)
 #endif
 
 // ── Shared helpers ────────────────────────────────────────────────────────────
+
+// Whether the base colour map holds linear light already (a float texture:
+// a render texture, an HDR video; phHoldsLinearLight) rather than a picture
+// authored for display.
+bool baseColorMapLinear()
+{
+#if defined(PH_SURFACE_UNLIT)
+    return flags.y != 0;
+#elif defined(PH_SURFACE_LIT)
+    return flags.w != 0;
+#else
+    return flags2.y != 0;
+#endif
+}
+
+// A base colour sample as linear light.
+float3 baseColorToLinear(float3 sampled)
+{
+    return baseColorMapLinear() ? sampled : pow(max(sampled, 0.0), (float3)2.2);
+}
 
 #ifdef PH_SURFACE_UNLIT
 float2 surfaceUv(Input input) { return input.texCoord; }
@@ -170,22 +190,26 @@ float4 main(Input input) : SV_Target
     float4 texColor = (flags.x != 0)
         ? baseColorMap.Sample(baseColorSmp, uv)
         : (float4)1.0;
-    float4 authored = texColor * baseColor * input.vertexColor;
+    float4 tinted = baseColor * input.vertexColor;
+    float alpha = texColor.a * tinted.a;
     // A cutout: what is not there is not drawn, depth included.
-    if (unlitParams.x > 0.0 && authored.a < unlitParams.x)
+    if (unlitParams.x > 0.0 && alpha < unlitParams.x)
         discard;
     // Unlit colours are authored in display space, but this target is linear
     // HDR. Decode with the same 2.2 the post chain re-encodes with, so an
     // unlit surface arrives on screen exactly as authored -- provided tone
     // mapping is off. A tone curve is a deliberate look, and it applies here
-    // too: "unlit" means no lights, not no grade.
-    return float4(pow(authored.rgb, (float3)2.2), authored.a);
+    // too: "unlit" means no lights, not no grade. A map of linear light is
+    // taken as it is; the colours still decode (a power law carries the
+    // product through, so a signal map gives what it always did).
+    float3 texLight = (flags.x != 0) ? baseColorToLinear(texColor.rgb) : (float3)1.0;
+    return float4(texLight * pow(max(tinted.rgb, 0.0), (float3)2.2), alpha);
 #else
 
     // The fallback white texture is bound wherever a map is absent, so the
     // base colour slot is always sampled.
     float4 baseSample = baseColorMap.Sample(baseColorSmp, uv);
-    float3 albedo = pow(baseSample.rgb, (float3)2.2) * baseColor.rgb *
+    float3 albedo = baseColorToLinear(baseSample.rgb) * baseColor.rgb *
                     input.vertexColor.rgb;
     float alpha = baseColor.a * baseSample.a * input.vertexColor.a;
 #ifdef PH_SURFACE_PBR

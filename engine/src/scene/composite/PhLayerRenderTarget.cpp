@@ -6,12 +6,28 @@
 #include "gpu/PhGpuSampler.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuTexture.hpp"
+#include "scene/PhScene.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
 #include "scene/composite/components/PhCanvasLayerComponent.hpp"
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
+
+PhGpuTextureFormat phLayerTargetFormat(const PhScene *scene) {
+  return scene && scene->colorMode() == PhSceneColorMode::Hdr
+             ? PhGpuTextureFormat::RGBA16F
+             : PhGpuTextureFormat::RGBA8;
+}
+
+PhColor phColorForTarget(const PhColor &color, PhGpuTextureFormat format) {
+  if (!phHoldsLinearLight(format))
+    return color;
+  // The same 2.2 the shaders decode with (color2d.hlsli).
+  auto decode = [](float v) { return std::pow(std::max(v, 0.0f), 2.2f); };
+  return PhColor(decode(color.r), decode(color.g), decode(color.b), color.a);
+}
 
 namespace {
 
@@ -70,6 +86,7 @@ struct PhLayerRenderTarget::Impl {
   int width = 0;
   int height = 0;
   bool mipmaps = false;
+  PhGpuTextureFormat format = PhGpuTextureFormat::RGBA8;
 };
 
 PhLayerRenderTarget::PhLayerRenderTarget() : _impl(std::make_unique<Impl>()) {}
@@ -84,6 +101,9 @@ PhGpuSampler *PhLayerRenderTarget::sampler() const {
 std::shared_ptr<PhGpuTexture> PhLayerRenderTarget::sharedTexture() const {
   return _impl->texture;
 }
+PhGpuTextureFormat PhLayerRenderTarget::format() const {
+  return _impl->format;
+}
 int PhLayerRenderTarget::width() const { return _impl->width; }
 int PhLayerRenderTarget::height() const { return _impl->height; }
 
@@ -96,14 +116,16 @@ void PhLayerRenderTarget::reset() {
 }
 
 bool PhLayerRenderTarget::ensure(int w, int h, bool mipmaps,
-                                 const PhColor &clear) {
+                                 const PhColor &authoredClear,
+                                 PhGpuTextureFormat format) {
   Impl &impl = *_impl;
   auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice() || w <= 0 || h <= 0)
     return false;
 
+  const PhColor clear = phColorForTarget(authoredClear, format);
   if (impl.texture && impl.texture->isValid() && impl.width == w &&
-      impl.height == h && impl.mipmaps == mipmaps &&
+      impl.height == h && impl.mipmaps == mipmaps && impl.format == format &&
       impl.texture->clearColor() == clear)
     return true;
 
@@ -112,7 +134,7 @@ bool PhLayerRenderTarget::ensure(int w, int h, bool mipmaps,
 
   auto tex = dev->newTexture();
   tex->setType(PhGpuTextureType::Texture2D);
-  tex->setFormat(PhGpuTextureFormat::RGBA8);
+  tex->setFormat(format);
   tex->setUsage(PhGpuTextureUsage::ColorTarget | PhGpuTextureUsage::Sampler);
   tex->setSize(static_cast<uint32_t>(w), static_cast<uint32_t>(h));
   tex->setMipLevels(mipmaps ? static_cast<uint32_t>(std::bit_width(
@@ -129,7 +151,7 @@ bool PhLayerRenderTarget::ensure(int w, int h, bool mipmaps,
   if (sampleCount != PhGpuSampleCount::Count1) {
     msaa = dev->newTexture();
     msaa->setType(PhGpuTextureType::Texture2D);
-    msaa->setFormat(PhGpuTextureFormat::RGBA8);
+    msaa->setFormat(format);
     msaa->setUsage(PhGpuTextureUsage::ColorTarget);
     msaa->setSize(static_cast<uint32_t>(w), static_cast<uint32_t>(h));
     msaa->setMipLevels(1);
@@ -156,6 +178,7 @@ bool PhLayerRenderTarget::ensure(int w, int h, bool mipmaps,
   impl.width = w;
   impl.height = h;
   impl.mipmaps = mipmaps;
+  impl.format = format;
   return true;
 }
 
@@ -213,7 +236,7 @@ bool PhLayerRenderTarget::render(PhGpuCommandBuffer &cb, const PhLayer &frame,
   for (auto *n : nodes)
     for (auto *comp : n->getAllComponents())
       if (comp->isEnabled())
-        comp->render2d(cb, ortho);
+        comp->render2d(cb, ortho, impl.format);
 
   cb.endRenderPass();
 

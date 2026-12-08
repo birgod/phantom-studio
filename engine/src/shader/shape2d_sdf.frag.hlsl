@@ -1,3 +1,6 @@
+#include "color2d.hlsli"
+
+// The texture is coverage, not a picture: only the fill colour is converted.
 Texture2D distanceField : register(t0, space2);
 SamplerState distanceSampler : register(s0, space2);
 
@@ -22,5 +25,5 @@ float4 main(Input input) : SV_Target
     float alpha = tint.a * feather;
     if (alpha < 0.001)
         discard;
-    return float4(tint.rgb, alpha);
+    return float4(phColorToTarget(tint.rgb), alpha);
 }

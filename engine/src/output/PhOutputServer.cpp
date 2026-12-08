@@ -378,12 +378,15 @@ struct PhOutputServer::Impl {
     std::lock_guard gpuLock(PhGpuServer::renderMutex());
     // Under the lock: nothing can draw the canvas between these two lines.
     const PhFrameStamp stamp = frame.texture->contentStamp();
-    if (copy.texture && copy.sourceTimeNs == stamp.timeNs && stamp.isValid() &&
-        copy.texture->width() == frame.texture->width() &&
-        copy.texture->height() == frame.texture->height())
+    // Same format as the canvas, so it holds what the canvas holds (linear
+    // light for an HDR scene) and the compositor converts it the same way.
+    const bool matches = copy.texture &&
+                         copy.texture->width() == frame.texture->width() &&
+                         copy.texture->height() == frame.texture->height() &&
+                         copy.texture->format() == frame.texture->format();
+    if (matches && copy.sourceTimeNs == stamp.timeNs && stamp.isValid())
       return;
-    if (!copy.texture || copy.texture->width() != frame.texture->width() ||
-        copy.texture->height() != frame.texture->height()) {
+    if (!matches) {
       std::shared_ptr<PhGpuTexture> texture = device->newTexture();
       texture->setType(PhGpuTextureType::Texture2D);
       texture->setFormat(frame.texture->format());
