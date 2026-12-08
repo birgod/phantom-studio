@@ -201,7 +201,7 @@ PhMediaStreamDecoder::receiveVideo(std::shared_ptr<PhImage> &out,
       _impl->fail("receiving a frame");
     return toResult(r);
   }
-  std::shared_ptr<PhImage> yuv = phAvbFrameToNv12(frame, _impl->pool);
+  std::shared_ptr<PhImage> yuv = phAvbFrameToYuv(frame, _impl->pool);
   if (ptsSec)
     *ptsSec = frame.pts_sec;
   avb_stream_decoder_release_video_frame(_impl->dec, &frame);

@@ -439,6 +439,9 @@ bool PhMediaDecoder::open(const std::string &path, bool enableVideo,
   // conversion to RGB happens there with the matrix the stream declares.
   // Callers that did not opt in get it converted in readVideoFrame().
   opts.video_format = AVB_PIXEL_FORMAT_NV12;
+  // And P010 for 10-bit (HDR) video, where the backend can: eight bits would
+  // band an HDR picture's gradients. The GPU resolves it like NV12.
+  opts.accept_high_bit_depth_video = 1;
   opts.video_memory = AVB_VIDEO_MEMORY_CPU;
   // Decode on the GPU and read the frames back. At UHD a software decoder
   // takes every core the machine has and can still fall behind the frame rate
@@ -539,8 +542,9 @@ std::shared_ptr<PhImage> PhMediaDecoder::readVideoFrame(double *ptsSec) {
 
   const PhPixelFormat blockFormat = blockFormatOf(frame);
   std::shared_ptr<PhImage> image;
-  if (frame.format == AVB_PIXEL_FORMAT_NV12) {
-    auto yuv = phAvbFrameToNv12(frame, _impl->pool);
+  if (frame.format == AVB_PIXEL_FORMAT_NV12 ||
+      frame.format == AVB_PIXEL_FORMAT_P010) {
+    auto yuv = phAvbFrameToYuv(frame, _impl->pool);
     if (_impl->acceptCompressed || !yuv) {
       image = std::move(yuv);
     } else {

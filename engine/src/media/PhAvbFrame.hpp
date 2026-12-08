@@ -16,7 +16,12 @@ class PhVideoFramePool;
 // nothing: BT.709 for HD and up, BT.601 below, video range.
 PhYuvEncoding phAvbYuvEncoding(const avb_video_frame &frame);
 
-// A CPU NV12 frame as an NV12 PhImage, planes packed the way PhImage lays them
-// out and the frame's YUV encoding attached. Null when the frame is not one.
-std::shared_ptr<PhImage> phAvbFrameToNv12(const avb_video_frame &frame,
-                                          PhVideoFramePool &pool);
+// What a frame's colours mean: its primaries and transfer, BT.709 SDR where
+// it says nothing (and BT.601's primaries, which are close enough to it).
+PhColorSpace phAvbColorSpace(const avb_video_frame &frame);
+
+// A CPU NV12 or P010 frame as a PhImage of the same format, planes packed the
+// way PhImage lays them out and the frame's YUV encoding and colour space
+// attached. Null when the frame is neither.
+std::shared_ptr<PhImage> phAvbFrameToYuv(const avb_video_frame &frame,
+                                         PhVideoFramePool &pool);
