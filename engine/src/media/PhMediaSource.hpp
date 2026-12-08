@@ -58,10 +58,11 @@ public:
   virtual PhVideoFrame acquireFrame() = 0;
 
   // Hand frames over in the form the GPU takes them: the blocks a GPU-ready
-  // codec stored (HAP), or the decoder's NV12. A consumer that uploads to a
-  // texture asks for this; one that reads pixels leaves it off and keeps the
-  // RGBA8 guarantee. A live input produces pixels and has nothing else to hand
-  // over, so the default is to ignore the request.
+  // codec stored (HAP), the decoder's NV12, a capture card's UYVY or v210. A
+  // consumer that uploads to a texture asks for this; one that reads pixels
+  // leaves it off and keeps the RGBA8 guarantee (an HDR signal toned down to
+  // SDR). A source with nothing else to hand over ignores the request, which is
+  // the default.
   virtual void setAcceptCompressedVideo(bool accept) { (void)accept; }
 
   // Which mix this source's own sound goes to, by name (empty = master). For

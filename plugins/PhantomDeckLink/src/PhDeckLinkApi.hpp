@@ -65,6 +65,7 @@ struct PhDeckLinkInputModeInfo {
   bool supportsYuv8 = false;
   bool supportsRgb8 = false;
   bool supportsRgb10 = false;
+  bool supportsYuv10 = false; // v210: what keeps an HDR signal's ten bits
 };
 
 struct PhDeckLinkInputConnectionInfo {

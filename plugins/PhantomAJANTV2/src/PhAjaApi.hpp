@@ -87,6 +87,13 @@ phAjaYuvEncoding(NTV2VideoFormat format,
 // no VPID to read (HDMI, older signals).
 NTV2VPIDColorimetry phAjaInputColorimetry(CNTV2Card &card,
                                           NTV2InputSource source);
+// What light a signal's RGB stands for, from its VPID: BT.2020 primaries for
+// UHDTV colorimetry, PQ or HLG for those transfers; SDR BT.709 otherwise.
+PhColorSpace phAjaColorSpace(NTV2VPIDColorimetry colorimetry,
+                             NTV2VPIDXferChars transfer);
+// What an SDI input's VPID says of its transfer (SDR, HLG, PQ), or
+// Unspecified when there is no VPID to read.
+NTV2VPIDXferChars phAjaInputTransfer(CNTV2Card &card, NTV2InputSource source);
 // The matrix for the card's own converter (CSC), used when a frame buffer is
 // RGB and the wire YCbCr. It has BT.601 and BT.709 only.
 NTV2ColorSpaceMatrixType phAjaCscMatrix(NTV2VideoFormat format);

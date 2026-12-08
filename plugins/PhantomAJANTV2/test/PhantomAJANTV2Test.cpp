@@ -251,8 +251,20 @@ TEST_F(PhantomAJANTV2Test, InputOptionsFollowCaptureHardware) {
     const std::string pixels =
         phAjaInputPixelFormatOptions(device.reference, "Auto", 0);
     EXPECT_TRUE(pixels.starts_with("Auto"));
-    EXPECT_EQ(pixels.find("YUV10"), std::string::npos);
   }
+}
+
+TEST(PhantomAJANTV2Formats, VpidNamesTheColorSpace) {
+  EXPECT_EQ(phAjaColorSpace(NTV2_VPID_Color_Rec709, NTV2_VPID_TC_SDR_TV),
+            PhColorSpace{});
+  EXPECT_EQ(phAjaColorSpace(NTV2_VPID_Color_Unknown, NTV2_VPID_TC_Unspecified),
+            PhColorSpace{});
+  EXPECT_EQ(phAjaColorSpace(NTV2_VPID_Color_UHDTV, NTV2_VPID_TC_PQ),
+            (PhColorSpace{PhColorPrimaries::BT2020, PhColorTransfer::Pq}));
+  EXPECT_EQ(phAjaColorSpace(NTV2_VPID_Color_UHDTV, NTV2_VPID_TC_HLG),
+            (PhColorSpace{PhColorPrimaries::BT2020, PhColorTransfer::Hlg}));
+  EXPECT_EQ(phAjaColorSpace(NTV2_VPID_Color_UHDTV, NTV2_VPID_TC_SDR_TV),
+            (PhColorSpace{PhColorPrimaries::BT2020, PhColorTransfer::Sdr}));
 }
 
 TEST_F(PhantomAJANTV2Test, OutputAdvancesPastAutoCirculatePreroll) {

@@ -292,9 +292,9 @@ std::string phAjaInputPixelFormatOptions(const std::string &deviceReference,
   if (!NTV2_IS_VALID_CHANNEL(channel))
     return result;
 
-  // The capture publisher converts these host formats to its public BGRA8
-  // frame. Packed 10-bit YUV is intentionally not advertised until a
-  // corresponding input conversion path exists.
+  // What the capture can publish: BGRA8 converted from any of these, or a
+  // YCbCr frame as it arrived (UYVY, v210) for a texture to convert on the
+  // GPU. YUV10 is the one that keeps an HDR signal's ten bits.
   if (card.features().CanDoFrameBufferFormat(NTV2_FBF_ARGB) &&
       static_cast<UWord>(channel) < card.features().GetNumCSCs())
     result += "\nBGRA";
@@ -302,6 +302,8 @@ std::string phAjaInputPixelFormatOptions(const std::string &deviceReference,
     result += "\nRGB10";
   if (card.features().CanDoFrameBufferFormat(NTV2_FBF_8BIT_YCBCR))
     result += "\nYUV8";
+  if (card.features().CanDoFrameBufferFormat(NTV2_FBF_10BIT_YCBCR))
+    result += "\nYUV10";
   return result;
 }
 
@@ -358,6 +360,28 @@ NTV2VPIDColorimetry phAjaInputColorimetry(CNTV2Card &card,
     return NTV2_VPID_Color_Unknown;
   const CNTV2VPID vpid(a);
   return vpid.IsValid() ? vpid.GetColorimetry() : NTV2_VPID_Color_Unknown;
+}
+
+PhColorSpace phAjaColorSpace(NTV2VPIDColorimetry colorimetry,
+                             NTV2VPIDXferChars transfer) {
+  PhColorSpace space;
+  if (colorimetry == NTV2_VPID_Color_UHDTV)
+    space.primaries = PhColorPrimaries::BT2020;
+  if (transfer == NTV2_VPID_TC_PQ)
+    space.transfer = PhColorTransfer::Pq;
+  else if (transfer == NTV2_VPID_TC_HLG)
+    space.transfer = PhColorTransfer::Hlg;
+  return space;
+}
+
+NTV2VPIDXferChars phAjaInputTransfer(CNTV2Card &card, NTV2InputSource source) {
+  ULWord a = 0, b = 0;
+  if (!NTV2_INPUT_SOURCE_IS_SDI(source) ||
+      !card.ReadSDIInVPID(NTV2InputSourceToChannel(source), a, b))
+    return NTV2_VPID_TC_Unspecified;
+  const CNTV2VPID vpid(a);
+  return vpid.IsValid() ? vpid.GetTransferCharacteristics()
+                        : NTV2_VPID_TC_Unspecified;
 }
 
 NTV2ColorSpaceMatrixType phAjaCscMatrix(NTV2VideoFormat format) {

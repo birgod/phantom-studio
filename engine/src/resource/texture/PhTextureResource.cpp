@@ -80,6 +80,24 @@ PhGpuTextureFormat gpuFormatFor(PhPixelFormat format) {
   }
 }
 
+// The GPU format a YUV image's plane is uploaded to, before the resolve.
+PhGpuTextureFormat yuvPlaneGpuFormat(PhPixelFormat format, int plane) {
+  if (format == PhPixelFormat::V210) // the words' halves, read back exactly
+    return PhGpuTextureFormat::RGBA16;
+  switch (phImagePlaneFormat(format, plane)) {
+  case PhPixelFormat::R8:
+    return PhGpuTextureFormat::R8;
+  case PhPixelFormat::RG8:
+    return PhGpuTextureFormat::RG8;
+  case PhPixelFormat::R16:
+    return PhGpuTextureFormat::R16;
+  case PhPixelFormat::RG16:
+    return PhGpuTextureFormat::RG16;
+  default:
+    return PhGpuTextureFormat::RGBA8; // UYVY's pairs
+  }
+}
+
 // The GPU format a single block plane is sampled as. BC3_YCoCg is BC3 bytes --
 // what differs is what the channels mean, which the resolve pass undoes rather
 // than the sampler.
@@ -408,20 +426,15 @@ bool PhTextureResource::uploadYuvResolved(const PhImage &image) {
       }
     }
 
-    // One texture per plane, each at the plane's own size: luma R8 at full
-    // size, the interleaved chroma pair RG8 at half; UYVY's pairs RGBA8 at
-    // half the width.
+    // One texture per plane, each at the plane's own size: luma R8 (P010:
+    // R16) at full size, the interleaved chroma pair RG8 (RG16) at half;
+    // UYVY's pairs RGBA8 at half the width, v210's groups two RGBA16 texels
+    // each.
     for (int plane = 0; plane < planes; ++plane) {
-      const PhPixelFormat planeFormat =
-          phImagePlaneFormat(image.format(), plane);
       auto &staging = _impl->stagingTexture[plane];
       staging = device->newTexture();
       staging->setType(PhGpuTextureType::Texture2D);
-      staging->setFormat(planeFormat == PhPixelFormat::R8
-                             ? PhGpuTextureFormat::R8
-                         : planeFormat == PhPixelFormat::RG8
-                             ? PhGpuTextureFormat::RG8
-                             : PhGpuTextureFormat::RGBA8);
+      staging->setFormat(yuvPlaneGpuFormat(image.format(), plane));
       staging->setSize(
           phImagePlaneWidth(image.width(), image.format(), plane),
           phImagePlaneHeight(image.height(), image.format(), plane));
@@ -473,15 +486,20 @@ bool PhTextureResource::uploadYuvResolved(const PhImage &image) {
     if (!_impl->stagingTexture[plane]->uploadFromImage(*cmdBuffer, image, true,
                                                        plane))
       return false;
-  const bool resolved =
-      image.format() == PhPixelFormat::UYVY
-          ? PhYuvResolver::resolveUyvy(*cmdBuffer, *_impl->stagingTexture[0],
-                                       *_impl->stagingSampler,
-                                       image.yuvEncoding(), *_impl->gpuTexture)
-          : PhYuvResolver::resolve(
-                *cmdBuffer, *_impl->stagingTexture[0], *_impl->stagingSampler,
-                *_impl->stagingTexture[1], *_impl->chromaSampler,
-                image.yuvEncoding(), *_impl->gpuTexture);
+  bool resolved = false;
+  if (image.format() == PhPixelFormat::UYVY)
+    resolved = PhYuvResolver::resolveUyvy(
+        *cmdBuffer, *_impl->stagingTexture[0], *_impl->stagingSampler,
+        image.yuvEncoding(), *_impl->gpuTexture, image.colorSpace());
+  else if (image.format() == PhPixelFormat::V210)
+    resolved = PhYuvResolver::resolveV210(
+        *cmdBuffer, *_impl->stagingTexture[0], *_impl->stagingSampler,
+        image.yuvEncoding(), *_impl->gpuTexture, image.colorSpace());
+  else
+    resolved = PhYuvResolver::resolve(
+        *cmdBuffer, *_impl->stagingTexture[0], *_impl->stagingSampler,
+        *_impl->stagingTexture[1], *_impl->chromaSampler, image.yuvEncoding(),
+        *_impl->gpuTexture, image.colorSpace());
   if (!resolved)
     return false;
   // Not waiting for idle, for the same reason as uploadDirect.

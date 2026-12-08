@@ -153,9 +153,11 @@ bool modeSupports(const PhDeckLinkInputModeInfo &mode, BMDPixelFormat format) {
     return mode.supportsRgb8;
   case bmdFormat10BitRGB:
     return mode.supportsRgb10;
+  case bmdFormat10BitYUV:
+    return mode.supportsYuv10;
   case bmdFormatUnspecified:
     return mode.supportsBgra || mode.supportsYuv8 || mode.supportsRgb8 ||
-           mode.supportsRgb10;
+           mode.supportsRgb10 || mode.supportsYuv10;
   default:
     return false;
   }
@@ -234,6 +236,8 @@ BMDPixelFormat phDeckLinkPixelFormatFromString(const std::string &name) {
   if (name == "10-bit RGB 4:4:4" || name == "10-bit RGB" ||
       name == "10-bit RGB (r210)")
     return bmdFormat10BitRGB;
+  if (name == "10-bit YUV 4:2:2" || name == "10-bit YUV")
+    return bmdFormat10BitYUV;
   return bmdFormatUnspecified;
 }
 
@@ -247,6 +251,8 @@ std::string phDeckLinkPixelFormatToString(BMDPixelFormat format) {
     return "8-bit RGB 4:4:4";
   case bmdFormat10BitRGB:
     return "10-bit RGB 4:4:4";
+  case bmdFormat10BitYUV:
+    return "10-bit YUV 4:2:2";
   default:
     return "Auto";
   }
@@ -459,6 +465,8 @@ phDeckLinkInputModes(IDeckLinkInput &input, BMDVideoConnection connection) {
         supportsPixelFormat(input, connection, info.mode, bmdFormat8BitARGB);
     info.supportsRgb10 =
         supportsPixelFormat(input, connection, info.mode, bmdFormat10BitRGB);
+    info.supportsYuv10 =
+        supportsPixelFormat(input, connection, info.mode, bmdFormat10BitYUV);
     if (info.name.empty()) {
       std::ostringstream generated;
       generated << info.width << 'x' << info.height;
@@ -472,7 +480,7 @@ phDeckLinkInputModes(IDeckLinkInput &input, BMDVideoConnection connection) {
     if (info.mode != bmdModeUnknown && info.width > 0 && info.height > 0 &&
         info.frameDuration > 0 && info.timeScale > 0 &&
         (info.supportsBgra || info.supportsYuv8 || info.supportsRgb8 ||
-         info.supportsRgb10))
+         info.supportsRgb10 || info.supportsYuv10))
       modes.push_back(std::move(info));
     phDeckLinkRelease(displayMode);
   }
@@ -512,6 +520,7 @@ phDeckLinkInputPixelFormatOptions(const std::string &deviceName,
   bool yuv8 = false;
   bool rgb8 = false;
   bool rgb10 = false;
+  bool yuv10 = false;
   for (const auto &mode : phDeckLinkInputModes(deviceName, inputConnection)) {
     if (!inputFormat.empty() && inputFormat != "Auto" &&
         mode.name != inputFormat)
@@ -520,6 +529,7 @@ phDeckLinkInputPixelFormatOptions(const std::string &deviceName,
     yuv8 = yuv8 || mode.supportsYuv8;
     rgb8 = rgb8 || mode.supportsRgb8;
     rgb10 = rgb10 || mode.supportsRgb10;
+    yuv10 = yuv10 || mode.supportsYuv10;
   }
   std::string options = "Auto";
   if (bgra)
@@ -530,6 +540,8 @@ phDeckLinkInputPixelFormatOptions(const std::string &deviceName,
     options = appendOption(std::move(options), "8-bit RGB 4:4:4");
   if (rgb10)
     options = appendOption(std::move(options), "10-bit RGB 4:4:4");
+  if (yuv10)
+    options = appendOption(std::move(options), "10-bit YUV 4:2:2");
   return options;
 }
 
@@ -578,8 +590,10 @@ bool phDeckLinkResolveInputMode(IDeckLinkInput &input,
       resolvedPixelFormat = bmdFormat8BitYUV;
     else if (mode->supportsRgb8)
       resolvedPixelFormat = bmdFormat8BitARGB;
-    else
+    else if (mode->supportsRgb10)
       resolvedPixelFormat = bmdFormat10BitRGB;
+    else
+      resolvedPixelFormat = bmdFormat10BitYUV;
   }
   if (!modeSupports(*mode, resolvedPixelFormat))
     return false;

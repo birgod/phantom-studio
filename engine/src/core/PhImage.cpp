@@ -10,10 +10,12 @@
 int phChannelCount(PhPixelFormat format) {
   switch (format) {
   case PhPixelFormat::R8:
+  case PhPixelFormat::R16:
   case PhPixelFormat::R16F:
   case PhPixelFormat::R32F:
     return 1;
   case PhPixelFormat::RG8:
+  case PhPixelFormat::RG16:
   case PhPixelFormat::RG32F:
     return 2;
   case PhPixelFormat::RGB8:
@@ -31,6 +33,8 @@ int phChannelCount(PhPixelFormat format) {
 
 int phBytesPerChannel(PhPixelFormat format) {
   switch (format) {
+  case PhPixelFormat::R16:
+  case PhPixelFormat::RG16:
   case PhPixelFormat::R16F:
   case PhPixelFormat::RGBA16F:
     return 2;
@@ -50,7 +54,16 @@ int phBytesPerPixel(PhPixelFormat format) {
 }
 
 bool phIsFloatFormat(PhPixelFormat format) {
-  return phBytesPerChannel(format) > 1;
+  switch (format) {
+  case PhPixelFormat::R16F:
+  case PhPixelFormat::RGBA16F:
+  case PhPixelFormat::R32F:
+  case PhPixelFormat::RG32F:
+  case PhPixelFormat::RGBA32F:
+    return true;
+  default:
+    return false; // R16 and RG16 are 16-bit, but unorm
+  }
 }
 
 bool phHasAlpha(PhPixelFormat format) {
@@ -89,12 +102,28 @@ int phBlockBytes(PhPixelFormat format) {
 }
 
 bool phIsYuvFormat(PhPixelFormat format) {
-  return format == PhPixelFormat::NV12 || format == PhPixelFormat::UYVY;
+  switch (format) {
+  case PhPixelFormat::NV12:
+  case PhPixelFormat::UYVY:
+  case PhPixelFormat::P010:
+  case PhPixelFormat::V210:
+    return true;
+  default:
+    return false;
+  }
 }
 
+namespace {
+
+// Luma, then chroma at half size each way.
+bool isSemiPlanar420(PhPixelFormat format) {
+  return format == PhPixelFormat::NV12 || format == PhPixelFormat::P010;
+}
+
+} // namespace
+
 int phImagePlaneCount(PhPixelFormat format) {
-  return format == PhPixelFormat::BC3_YCoCg_BC4_A ||
-                 format == PhPixelFormat::NV12
+  return format == PhPixelFormat::BC3_YCoCg_BC4_A || isSemiPlanar420(format)
              ? 2
              : 1;
 }
@@ -104,21 +133,27 @@ PhPixelFormat phImagePlaneFormat(PhPixelFormat format, int plane) {
     return plane == 0 ? PhPixelFormat::BC3_YCoCg : PhPixelFormat::BC4_R;
   if (format == PhPixelFormat::NV12)
     return plane == 0 ? PhPixelFormat::R8 : PhPixelFormat::RG8;
+  if (format == PhPixelFormat::P010)
+    return plane == 0 ? PhPixelFormat::R16 : PhPixelFormat::RG16;
   if (format == PhPixelFormat::UYVY) // Cb Y0 Cr Y1 as R G B A
     return plane == 0 ? PhPixelFormat::RGBA8 : PhPixelFormat::Unknown;
+  // V210's groups have no pixel format of their own: 16 bytes of four
+  // unsigned words, which only the GPU texture (two RGBA16 texels) names.
+  if (format == PhPixelFormat::V210)
+    return PhPixelFormat::Unknown;
   return plane == 0 ? format : PhPixelFormat::Unknown;
 }
 
 int phImagePlaneWidth(int width, PhPixelFormat format, int plane) {
-  if ((format == PhPixelFormat::NV12 && plane == 1) ||
-      format == PhPixelFormat::UYVY)
+  if ((isSemiPlanar420(format) && plane == 1) || format == PhPixelFormat::UYVY)
     return (width + 1) / 2;
+  if (format == PhPixelFormat::V210) // a group of six is two 8-byte texels
+    return (width + 5) / 6 * 2;
   return width;
 }
 
 int phImagePlaneHeight(int height, PhPixelFormat format, int plane) {
-  return format == PhPixelFormat::NV12 && plane == 1 ? (height + 1) / 2
-                                                     : height;
+  return isSemiPlanar420(format) && plane == 1 ? (height + 1) / 2 : height;
 }
 
 size_t phImagePlaneOffset(int width, int height, PhPixelFormat format,
@@ -138,6 +173,8 @@ size_t phImageRowBytes(int width, PhPixelFormat format) {
     return static_cast<size_t>((width + 3) / 4) * blockBytes;
   if (format == PhPixelFormat::UYVY) // two pixels share four bytes
     return static_cast<size_t>((width + 1) / 2) * 4;
+  if (format == PhPixelFormat::V210) // six share sixteen
+    return static_cast<size_t>((width + 5) / 6) * 16;
   return static_cast<size_t>(width) * phBytesPerPixel(format);
 }
 
@@ -160,6 +197,7 @@ struct PhImage::Impl {
   int height = 0;
   Format format = Format::Unknown;
   PhYuvEncoding yuv;
+  PhColorSpace color;
 };
 
 PhImage::PhImage() : _impl(std::make_unique<Impl>()) {}
@@ -213,6 +251,12 @@ PhYuvEncoding PhImage::yuvEncoding() const { return _impl->yuv; }
 
 void PhImage::setYuvEncoding(const PhYuvEncoding &encoding) {
   _impl->yuv = encoding;
+}
+
+PhColorSpace PhImage::colorSpace() const { return _impl->color; }
+
+void PhImage::setColorSpace(const PhColorSpace &space) {
+  _impl->color = space;
 }
 
 namespace {
@@ -531,6 +575,10 @@ PH_REGISTRATION {
       .value("BC3_YCoCg_BC4_A", PhPixelFormat::BC3_YCoCg_BC4_A)
       .value("NV12", PhPixelFormat::NV12)
       .value("UYVY", PhPixelFormat::UYVY)
+      .value("P010", PhPixelFormat::P010)
+      .value("V210", PhPixelFormat::V210)
+      .value("R16", PhPixelFormat::R16)
+      .value("RG16", PhPixelFormat::RG16)
       .end_enum()
       .readonly_property("width", &PhImage::width)
       .readonly_property("height", &PhImage::height)

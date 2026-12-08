@@ -1,15 +1,19 @@
 #include <PhEngine.hpp>
+#include <core/PhColorSpace.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhImageOps.hpp>
 #include <core/PhYuvConversion.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
 #include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuSampler.hpp>
 #include <gpu/PhGpuServer.hpp>
 #include <gpu/PhGpuTexture.hpp>
+#include <render/PhYuvResolver.hpp>
 #include <resource/texture/PhTextureResource.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -90,6 +94,72 @@ PhImage solidUyvy(int width, int height, const Rgb &rgb,
   return image;
 }
 
+// Ten-bit frames of one colour, the 8-bit encoding times four (what video
+// range is in ten bits).
+PhImage solidP010(int width, int height, const Rgb &rgb,
+                  const PhYuvEncoding &encoding) {
+  PhImage image(width, height, PhPixelFormat::P010);
+  image.setYuvEncoding(encoding);
+  uint8_t y = 0, cb = 0, cr = 0;
+  encode(rgb, encoding, y, cb, cr);
+  auto *samples = reinterpret_cast<uint16_t *>(image.data());
+  const size_t lumaCount = static_cast<size_t>(width) * height;
+  const size_t total = image.totalBytes() / 2;
+  for (size_t i = 0; i < lumaCount; ++i)
+    samples[i] = static_cast<uint16_t>(y * 4 << 6);
+  for (size_t i = lumaCount; i + 1 < total; i += 2) {
+    samples[i] = static_cast<uint16_t>(cb * 4 << 6);
+    samples[i + 1] = static_cast<uint16_t>(cr * 4 << 6);
+  }
+  return image;
+}
+
+// Sets sample `index` (0-11, UYVY's order) of a v210 group.
+void setV210Sample(uint8_t *group, int index, int value) {
+  uint32_t word;
+  std::memcpy(&word, group + index / 3 * 4, 4);
+  const int shift = 10 * (index % 3);
+  word = (word & ~(0x3ffu << shift)) | (static_cast<uint32_t>(value) << shift);
+  std::memcpy(group + index / 3 * 4, &word, 4);
+}
+
+PhImage solidV210(int width, int height, const Rgb &rgb,
+                  const PhYuvEncoding &encoding) {
+  PhImage image(width, height, PhPixelFormat::V210);
+  image.setYuvEncoding(encoding);
+  uint8_t y = 0, cb = 0, cr = 0;
+  encode(rgb, encoding, y, cb, cr);
+  for (size_t group = 0; group + 15 < image.totalBytes(); group += 16)
+    for (int i = 0; i < 12; ++i) // Cb Y Cr Y, repeated
+      setV210Sample(image.data() + group, i,
+                    (i % 2 ? y : i % 4 == 0 ? cb : cr) * 4);
+  return image;
+}
+
+float halfToFloat(uint16_t half) {
+  const uint32_t sign = (half >> 15) & 1u;
+  const int exponent = (half >> 10) & 0x1f;
+  const uint32_t mantissa = half & 0x3ffu;
+  float value;
+  if (exponent == 0)
+    value = std::ldexp(static_cast<float>(mantissa), -24);
+  else if (exponent == 31)
+    value = mantissa ? NAN : INFINITY;
+  else
+    value = std::ldexp(static_cast<float>(mantissa | 0x400u), exponent - 25);
+  return sign ? -value : value;
+}
+
+// Signals as an HDR camera might send them, R'G'B' 0-255: dark, around
+// reference white, a bright highlight, saturated colours.
+const Rgb kHdrSignals[] = {{40, 40, 40},    {148, 148, 148}, {191, 191, 191},
+                           {240, 240, 240}, {200, 60, 30},   {30, 120, 210}};
+
+const PhColorSpace kHdrSpaces[] = {
+    {PhColorPrimaries::BT2020, PhColorTransfer::Pq},
+    {PhColorPrimaries::BT2020, PhColorTransfer::Hlg},
+    {PhColorPrimaries::BT2020, PhColorTransfer::Sdr}};
+
 // Saturated primaries are where matrices disagree most; the mixed ones catch
 // a swapped chroma pair.
 const Rgb kColours[] = {{255, 0, 0},    {0, 255, 0},    {0, 0, 255},
@@ -118,6 +188,48 @@ protected:
     if (!server || !server->getDevice())
       GTEST_SKIP() << "no GPU device";
     _device = server->getDevice();
+  }
+
+  std::unique_ptr<PhGpuTexture> makeTexture(PhGpuTextureFormat format,
+                                            int width, int height,
+                                            PhGpuTextureUsage usage) {
+    auto texture = _device->newTexture();
+    texture->setType(PhGpuTextureType::Texture2D);
+    texture->setFormat(format);
+    texture->setSize(width, height);
+    texture->setUsage(usage);
+    texture->setMipLevels(1);
+    return texture->create() ? std::move(texture) : nullptr;
+  }
+
+  // An NV12 frame resolved into linear light (an RGBA16F target), as floats:
+  // four a pixel.
+  std::vector<float> resolveLinearOnGpu(const PhImage &image) {
+    const int w = image.width(), h = image.height();
+    auto luma = makeTexture(PhGpuTextureFormat::R8, w, h,
+                            PhGpuTextureUsage::Sampler);
+    auto chroma = makeTexture(PhGpuTextureFormat::RG8, (w + 1) / 2,
+                              (h + 1) / 2, PhGpuTextureUsage::Sampler);
+    auto target = makeTexture(PhGpuTextureFormat::RGBA16F, w, h,
+                              PhGpuTextureUsage::Sampler |
+                                  PhGpuTextureUsage::ColorTarget);
+    auto sampler = _device->newSampler();
+    if (!luma || !chroma || !target || !sampler->create())
+      return {};
+    auto commandBuffer = _device->acquireCommandBuffer();
+    if (!commandBuffer ||
+        !luma->uploadFromImage(*commandBuffer, image, false, 0) ||
+        !chroma->uploadFromImage(*commandBuffer, image, false, 1) ||
+        !PhYuvResolver::resolve(*commandBuffer, *luma, *sampler, *chroma,
+                                *sampler, image.yuvEncoding(), *target,
+                                image.colorSpace()))
+      return {};
+    std::vector<uint16_t> halves(static_cast<size_t>(w) * h * 4);
+    if (!target->download(*commandBuffer, halves.data()))
+      return {};
+    std::vector<float> pixels(halves.size());
+    std::transform(halves.begin(), halves.end(), pixels.begin(), halfToFloat);
+    return pixels;
   }
 
   std::vector<uint8_t> resolveOnGpu(const PhImage &image) {
@@ -338,6 +450,184 @@ TEST_F(PhYuvTextureRender, UyvySecondPixelsAverageTheirNeighboursChroma) {
   EXPECT_NEAR(pixels[2], 0, 2);
   EXPECT_NEAR(pixels[5 * 4 + 0], 0, 2); // pixel 5, the last: blue
   EXPECT_NEAR(pixels[5 * 4 + 2], 255, 2);
+}
+
+// The signal an NV12 image decodes to, as 0-1 R'G'B': its CPU decode with the
+// colour left as SDR BT.709, which passes the signal through untouched.
+PhRgbF decodedSignal(int width, int height, const Rgb &signal,
+                     const PhYuvEncoding &encoding) {
+  PhImage rgba;
+  EXPECT_TRUE(
+      phConvertYuvImage(solidNv12(width, height, signal, encoding), rgba));
+  const uint8_t *p = rgba.data();
+  return {p[0] / 255.0f, p[1] / 255.0f, p[2] / 255.0f};
+}
+
+TEST(PhYuvImage, CpuConversionTonesHdrDownForPixelReaders) {
+  const PhYuvEncoding bt2020{PhYuvMatrix::BT2020, false};
+  for (const PhColorSpace &space : kHdrSpaces)
+    for (const Rgb &signal : kHdrSignals) {
+      PhImage image = solidNv12(4, 4, signal, bt2020);
+      image.setColorSpace(space);
+      PhImage rgba;
+      ASSERT_TRUE(phConvertYuvImage(image, rgba));
+      const PhRgbF light =
+          phSignalToLinear(decodedSignal(4, 4, signal, bt2020), space);
+      const PhRgbF sdr = space.isHdr() ? phToneMapToSdr(light) : light;
+      const PhRgbF expected = phLinearToSignal(
+          {std::clamp(sdr.r, 0.0f, 1.0f), std::clamp(sdr.g, 0.0f, 1.0f),
+           std::clamp(sdr.b, 0.0f, 1.0f)},
+          {});
+      EXPECT_NEAR(rgba.data()[0], expected.r * 255.0f, 1.0f)
+          << "transfer " << int(space.transfer) << " signal " << signal.r;
+      EXPECT_NEAR(rgba.data()[1], expected.g * 255.0f, 1.0f);
+      EXPECT_NEAR(rgba.data()[2], expected.b * 255.0f, 1.0f);
+    }
+}
+
+TEST_F(PhYuvTextureRender, GpuTonesHdrDownLikeTheCpu) {
+  // An HDR (or wide-gamut) frame into an RGBA8 texture is SDR, the same SDR
+  // the CPU conversion gives a pixel reader.
+  const PhYuvEncoding bt2020{PhYuvMatrix::BT2020, false};
+  for (const PhColorSpace &space : kHdrSpaces)
+    for (const Rgb &signal : kHdrSignals) {
+      PhImage image = solidNv12(16, 16, signal, bt2020);
+      image.setColorSpace(space);
+      const std::vector<uint8_t> pixels = resolveOnGpu(image);
+      ASSERT_FALSE(pixels.empty());
+      PhImage cpu;
+      ASSERT_TRUE(phConvertYuvImage(image, cpu));
+      const uint8_t *p = pixels.data() + (8 * 16 + 8) * 4;
+      for (int c = 0; c < 3; ++c)
+        EXPECT_NEAR(p[c], cpu.data()[c], 3)
+            << "transfer " << int(space.transfer) << " signal " << signal.r
+            << " channel " << c;
+      EXPECT_EQ(p[3], 255);
+    }
+}
+
+TEST_F(PhYuvTextureRender, GpuResolvesHdrToLinearLight) {
+  // Into an RGBA16F texture the frame is the engine's linear light, HDR kept:
+  // PQ's 58% is reference white (1.0), its highlights well past it.
+  const PhYuvEncoding bt2020{PhYuvMatrix::BT2020, false};
+  for (const PhColorSpace &space : kHdrSpaces)
+    for (const Rgb &signal : kHdrSignals) {
+      PhImage image = solidNv12(16, 16, signal, bt2020);
+      image.setColorSpace(space);
+      const std::vector<float> pixels = resolveLinearOnGpu(image);
+      ASSERT_FALSE(pixels.empty());
+      const PhRgbF expected =
+          phSignalToLinear(decodedSignal(16, 16, signal, bt2020), space);
+      const float *p = pixels.data() + (8 * 16 + 8) * 4;
+      const float want[3] = {expected.r, expected.g, expected.b};
+      for (int c = 0; c < 3; ++c)
+        // The CPU's signal is 8-bit; PQ's steps are steep, a few % of light.
+        EXPECT_NEAR(p[c], want[c], std::max(0.04f * std::abs(want[c]), 0.005f))
+            << "transfer " << int(space.transfer) << " signal " << signal.r
+            << " channel " << c;
+      EXPECT_FLOAT_EQ(p[3], 1.0f);
+    }
+
+  PhImage white = solidNv12(16, 16, {148, 148, 148}, {PhYuvMatrix::BT2020, true});
+  white.setColorSpace({PhColorPrimaries::BT2020, PhColorTransfer::Pq});
+  const std::vector<float> pixels = resolveLinearOnGpu(white);
+  ASSERT_FALSE(pixels.empty());
+  EXPECT_NEAR(pixels[1], 1.0f, 0.03f); // 148/255 = 0.580, PQ's 203 cd/m2
+}
+
+TEST(PhYuvImage, TenBitLayouts) {
+  // P010 is NV12 in 16-bit samples; v210 a row of whole groups of six.
+  EXPECT_TRUE(phIsYuvFormat(PhPixelFormat::P010));
+  EXPECT_TRUE(phIsYuvFormat(PhPixelFormat::V210));
+  EXPECT_FALSE(phIsFloatFormat(PhPixelFormat::R16));
+  EXPECT_EQ(phImagePlaneCount(PhPixelFormat::P010), 2);
+  EXPECT_EQ(phImagePlaneFormat(PhPixelFormat::P010, 1), PhPixelFormat::RG16);
+  EXPECT_EQ(phImagePlaneOffset(5, 3, PhPixelFormat::P010, 1), 30u);
+  EXPECT_EQ(phImageByteSize(5, 3, PhPixelFormat::P010), 30u + 3 * 2 * 4);
+  EXPECT_EQ(phImagePlaneCount(PhPixelFormat::V210), 1);
+  EXPECT_EQ(phImagePlaneWidth(7, PhPixelFormat::V210, 0), 4); // 2 groups
+  EXPECT_EQ(phImageRowBytes(6, PhPixelFormat::V210), 16u);
+  EXPECT_EQ(phImageRowBytes(7, PhPixelFormat::V210), 32u);
+  EXPECT_EQ(PhImage(1920, 2, PhPixelFormat::V210).totalBytes(), 5120u * 2);
+}
+
+TEST(PhYuvImage, CpuConversionOfTenBitFrames) {
+  for (const PhYuvEncoding &encoding : kEncodings)
+    for (const Rgb &rgb : kColours)
+      for (const bool v210 : {false, true}) {
+        const PhImage image = v210 ? solidV210(7, 4, rgb, encoding)
+                                   : solidP010(7, 4, rgb, encoding);
+        PhImage rgba;
+        ASSERT_TRUE(phConvertYuvImage(image, rgba));
+        for (const int x : {0, 5, 6}) {
+          const uint8_t *p = rgba.data() + (2 * 7 + x) * 4;
+          EXPECT_NEAR(p[0], rgb.r, 3) << int(image.format()) << " matrix "
+                                      << int(encoding.matrix);
+          EXPECT_NEAR(p[1], rgb.g, 3) << int(image.format());
+          EXPECT_NEAR(p[2], rgb.b, 3) << int(image.format());
+        }
+      }
+}
+
+TEST_F(PhYuvTextureRender, GpuResolvesTenBitFrames) {
+  for (const PhYuvEncoding &encoding : kEncodings)
+    for (const Rgb &rgb : kColours) {
+      for (const bool v210 : {false, true}) {
+        const PhImage image = v210 ? solidV210(15, 9, rgb, encoding)
+                                   : solidP010(15, 9, rgb, encoding);
+        const std::vector<uint8_t> pixels = resolveOnGpu(image);
+        ASSERT_FALSE(pixels.empty()) << "v210 " << v210;
+        for (const int x : {6, 7, 14}) {
+          const uint8_t *p = pixels.data() + (4 * 15 + x) * 4;
+          EXPECT_NEAR(p[0], rgb.r, 2) << "v210 " << v210 << " matrix "
+                                      << int(encoding.matrix) << " x " << x;
+          EXPECT_NEAR(p[1], rgb.g, 2) << "v210 " << v210 << " x " << x;
+          EXPECT_NEAR(p[2], rgb.b, 2) << "v210 " << v210 << " x " << x;
+          EXPECT_EQ(p[3], 255);
+        }
+      }
+    }
+}
+
+TEST_F(PhYuvTextureRender, V210PixelsTakeTheirOwnTenBitLuma) {
+  // Grey, a different 10-bit luma at every pixel of an odd width across
+  // three groups, read into linear light: each pixel unpacks its own sample,
+  // all ten bits of it (steps of one code are a quarter of an 8-bit one).
+  constexpr int kWidth = 13;
+  PhImage image(kWidth, 1, PhPixelFormat::V210);
+  image.setYuvEncoding({PhYuvMatrix::BT709, false});
+  image.setColorSpace({PhColorPrimaries::BT709, PhColorTransfer::Pq});
+  for (int x = 0; x < 18; ++x) {
+    uint8_t *group = image.data() + x / 6 * 16;
+    setV210Sample(group, (x % 6) * 2 + 1, 400 + x); // luma
+    if (x % 2 == 0) {
+      setV210Sample(group, (x % 6) / 2 * 4, 512); // Cb
+      setV210Sample(group, (x % 6) / 2 * 4 + 2, 512); // Cr
+    }
+  }
+  const int w = kWidth;
+  auto groups = makeTexture(PhGpuTextureFormat::RGBA16, (w + 5) / 6 * 2, 1,
+                            PhGpuTextureUsage::Sampler);
+  auto target = makeTexture(PhGpuTextureFormat::RGBA16F, w, 1,
+                            PhGpuTextureUsage::Sampler |
+                                PhGpuTextureUsage::ColorTarget);
+  auto sampler = _device->newSampler();
+  ASSERT_TRUE(groups && target && sampler->create());
+  auto commandBuffer = _device->acquireCommandBuffer();
+  ASSERT_TRUE(commandBuffer);
+  ASSERT_TRUE(groups->uploadFromImage(*commandBuffer, image));
+  ASSERT_TRUE(PhYuvResolver::resolveV210(*commandBuffer, *groups, *sampler,
+                                         image.yuvEncoding(), *target,
+                                         image.colorSpace()));
+  std::vector<uint16_t> halves(w * 4);
+  ASSERT_TRUE(target->download(*commandBuffer, halves.data()));
+  for (int x = 0; x < w; ++x) {
+    const float signal = (400 + x - 64) / 876.0f;
+    const float expected = phPqToNits(signal) / kPhReferenceWhiteNits;
+    const float actual = halfToFloat(halves[x * 4 + 1]);
+    // Half floats carry 11 bits; one 10-bit PQ code here is about 1%.
+    EXPECT_NEAR(actual, expected, expected * 0.004f) << "x " << x;
+  }
 }
 
 TEST_F(PhYuvTextureRender, SwitchesBetweenNv12AndUyvy) {

@@ -28,6 +28,8 @@ const char *pixelFormatName(NTV2FrameBufferFormat format) {
     return "RGB10";
   if (format == NTV2_FBF_8BIT_YCBCR)
     return "YUV8";
+  if (format == NTV2_FBF_10BIT_YCBCR)
+    return "YUV10";
   return "Unknown";
 }
 
@@ -106,8 +108,10 @@ struct PhAjaCapture::Impl {
   NTV2InputSource inputSource = NTV2_INPUTSOURCE_SDI1;
   NTV2VideoFormat videoFormat = NTV2_FORMAT_UNKNOWN;
   NTV2PixelFormat pixelFormat = NTV2_FBF_INVALID;
-  // The signal's matrix, for a YCbCr frame buffer.
+  // The signal's matrix, for a YCbCr frame buffer, and the light its RGB
+  // stands for (from the VPID: PQ, HLG, BT.2020).
   PhYuvEncoding yuvEncoding;
+  PhColorSpace colorSpace;
   NTV2AudioSystem audioSystem = NTV2_AUDIOSYSTEM_INVALID;
   bool acquired = false;
 
@@ -154,26 +158,44 @@ struct PhAjaCapture::Impl {
     return timecode;
   }
 
-  // A YCbCr frame as the card sent it, for a consumer that uploads it to a
-  // texture (setAcceptCompressedVideo): the GPU converts it there, and the
-  // copy is half the bytes of BGRA.
-  PhVideoFrame packedVideo() {
-    auto image = pool.acquireImage(width, height, PhPixelFormat::UYVY);
+  // A YCbCr frame as the card sent it (UYVY, or v210 for ten bits) with the
+  // signal's matrix and colour: for a consumer that uploads it to a texture
+  // (setAcceptCompressedVideo), where the GPU converts it, and the copy is
+  // half the bytes of BGRA or less.
+  std::shared_ptr<PhImage> packedImage() {
+    const PhPixelFormat format = pixelFormat == NTV2_FBF_10BIT_YCBCR
+                                     ? PhPixelFormat::V210
+                                     : PhPixelFormat::UYVY;
+    auto image = pool.acquireImage(width, height, format);
     if (!image)
-      return {};
+      return nullptr;
     image->setYuvEncoding(yuvEncoding);
-    const size_t rowBytes = phImageRowBytes(width, PhPixelFormat::UYVY);
+    image->setColorSpace(colorSpace);
+    const size_t rowBytes = std::min<size_t>(phImageRowBytes(width, format),
+                                             static_cast<size_t>(sourceStride));
+    const size_t imageStride = phImageRowBytes(width, format);
     for (int y = 0; y < height; ++y)
       std::copy_n(transferVideo.data() + static_cast<size_t>(y) * sourceStride,
-                  rowBytes, image->data() + static_cast<size_t>(y) * rowBytes);
-    return phVideoFrameFromImage(std::move(image));
+                  rowBytes, image->data() + static_cast<size_t>(y) * imageStride);
+    return image;
   }
 
   void publishVideo(std::optional<PhTimecode> timecode = std::nullopt) {
-    if (pixelFormat == NTV2_FBF_8BIT_YCBCR && acceptPacked) {
-      PhVideoFrame frame = packedVideo();
-      if (frame.isValid())
-        publish(std::move(frame), std::move(timecode));
+    const bool ycbcr = pixelFormat == NTV2_FBF_8BIT_YCBCR ||
+                       pixelFormat == NTV2_FBF_10BIT_YCBCR;
+    if (ycbcr && acceptPacked) {
+      if (auto image = packedImage())
+        publish(phVideoFrameFromImage(std::move(image)), std::move(timecode));
+      return;
+    }
+    // Ten bits, or an HDR (or BT.2020) signal, for a pixel reader: the
+    // conversion that knows both, to RGBA8 SDR. Slower than the 8-bit kernel
+    // below, but an HDR signal shown as SDR without it would be wrong.
+    if (ycbcr && (pixelFormat == NTV2_FBF_10BIT_YCBCR || colorSpace != PhColorSpace{})) {
+      const auto packed = packedImage();
+      auto rgba = pool.acquireImage(width, height, PhPixelFormat::RGBA8);
+      if (packed && rgba && phConvertYuvImage(*packed, *rgba))
+        publish(phVideoFrameFromImage(std::move(rgba)), std::move(timecode));
       return;
     }
 
@@ -444,6 +466,15 @@ bool PhAjaCapture::open() {
   const bool canUseYuv8 =
       _impl->card.features().CanDoFrameBufferFormat(NTV2_FBF_8BIT_YCBCR) &&
       (!inputIsRgb || hasCsc);
+  const bool canUseYuv10 =
+      _impl->card.features().CanDoFrameBufferFormat(NTV2_FBF_10BIT_YCBCR) &&
+      (!inputIsRgb || hasCsc);
+  // What the signal's VPID says it carries. An HDR one is captured in ten
+  // bits when the choice is the capture's: eight would band its gradients.
+  const NTV2VPIDColorimetry colorimetry =
+      phAjaInputColorimetry(_impl->card, _impl->inputSource);
+  _impl->colorSpace = phAjaColorSpace(
+      colorimetry, phAjaInputTransfer(_impl->card, _impl->inputSource));
   const bool automaticPixelFormat = _impl->requestedPixelFormat.empty() ||
                                     _impl->requestedPixelFormat == "Auto";
   _impl->pixelFormat =
@@ -453,12 +484,14 @@ bool PhAjaCapture::open() {
                            : canUseRgb  ? NTV2_FBF_ARGB
                            : canUseYuv8 ? NTV2_FBF_8BIT_YCBCR
                                         : NTV2_FBF_INVALID)
-                        : (canUseYuv8  ? NTV2_FBF_8BIT_YCBCR
-                           : canUseRgb ? NTV2_FBF_ARGB
-                                       : NTV2_FBF_INVALID))
+                        : (_impl->colorSpace.isHdr() && canUseYuv10
+                               ? NTV2_FBF_10BIT_YCBCR
+                           : canUseYuv8 ? NTV2_FBF_8BIT_YCBCR
+                           : canUseRgb  ? NTV2_FBF_ARGB
+                                        : NTV2_FBF_INVALID))
           : phAjaOutputFormatFromString(_impl->requestedPixelFormat);
   if (hdmiConvertsToYuv && _impl->pixelFormat != NTV2_FBF_8BIT_YCBCR &&
-      canUseYuv8) {
+      _impl->pixelFormat != NTV2_FBF_10BIT_YCBCR && canUseYuv8) {
     PH_LOG_WARN("PhantomAJANTV2: {} uses a first-generation HDMI widget; "
                 "capturing '{}' as YUV8",
                 phAjaInputSourceToString(_impl->inputSource),
@@ -469,9 +502,11 @@ bool PhAjaCapture::open() {
       (_impl->pixelFormat == NTV2_FBF_ARGB && !canUseRgb) ||
       (_impl->pixelFormat == NTV2_FBF_10BIT_RGB && !canUseRgb10) ||
       (_impl->pixelFormat == NTV2_FBF_8BIT_YCBCR && !canUseYuv8) ||
+      (_impl->pixelFormat == NTV2_FBF_10BIT_YCBCR && !canUseYuv10) ||
       (_impl->pixelFormat != NTV2_FBF_ARGB &&
        _impl->pixelFormat != NTV2_FBF_10BIT_RGB &&
-       _impl->pixelFormat != NTV2_FBF_8BIT_YCBCR)) {
+       _impl->pixelFormat != NTV2_FBF_8BIT_YCBCR &&
+       _impl->pixelFormat != NTV2_FBF_10BIT_YCBCR)) {
     PH_LOG_ERROR("PhantomAJANTV2: '{}' {} does not support capture pixel "
                  "format '{}'",
                  _impl->resolvedReference,
@@ -510,9 +545,7 @@ bool PhAjaCapture::open() {
   const bool frameIsRgb = NTV2_IS_FBF_RGB(_impl->pixelFormat);
   const NTV2OutputXptID sourceOutput =
       GetInputSourceOutputXpt(_impl->inputSource, false, inputIsRgb);
-  _impl->yuvEncoding =
-      phAjaYuvEncoding(_impl->videoFormat,
-                       phAjaInputColorimetry(_impl->card, _impl->inputSource));
+  _impl->yuvEncoding = phAjaYuvEncoding(_impl->videoFormat, colorimetry);
   bool routed = false;
   if (inputIsRgb != frameIsRgb) {
     phAjaConfigureCsc(_impl->card, _impl->channel, _impl->videoFormat);
@@ -567,6 +600,12 @@ bool PhAjaCapture::open() {
   }
 
   _impl->signal = NTV2VideoFormatToString(_impl->videoFormat, true);
+  if (_impl->colorSpace.transfer == PhColorTransfer::Pq)
+    _impl->signal += " HDR PQ";
+  else if (_impl->colorSpace.transfer == PhColorTransfer::Hlg)
+    _impl->signal += " HDR HLG";
+  if (_impl->colorSpace.primaries == PhColorPrimaries::BT2020)
+    _impl->signal += " BT.2020";
   _impl->capturing.store(true, std::memory_order_release);
   _impl->captureThread =
       std::jthread([impl = _impl.get()](std::stop_token stop) {

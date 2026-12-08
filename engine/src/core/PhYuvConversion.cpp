@@ -1,9 +1,12 @@
 #include "core/PhYuvConversion.hpp"
 
+#include "core/PhColorSpace.hpp"
 #include "simd/PhSimdYuv.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 #include <libyuv/convert_argb.h>
@@ -183,14 +186,65 @@ inline void writePixel(uint8_t *out, int luma, int red, int green, int blue) {
   out[3] = 255;
 }
 
-} // namespace
-
-PhYuvMatrix phGuessYuvMatrix(int width, int height) {
-  return width > 1024 || height >= 600 ? PhYuvMatrix::BT709
-                                       : PhYuvMatrix::BT601;
+// The decoded signal, re-encoded the way the GPU resolve writes an SDR target
+// (yuv_resolve.hlsli): through linear light, an HDR one toned down. Per pixel
+// in float -- HLG's OOTF and the tone map both look at all three channels, so
+// no per-channel table does it -- which is slow next to the decode, but this
+// is the path for pixel readers, and only for pictures that are not SDR.
+void encodeAsSdr(PhImage &rgba, const PhColorSpace &space) {
+  const size_t pixels = static_cast<size_t>(rgba.width()) * rgba.height();
+  uint8_t *p = rgba.data();
+  for (size_t i = 0; i < pixels; ++i, p += 4) {
+    const PhRgbF signal{p[0] / 255.0f, p[1] / 255.0f, p[2] / 255.0f};
+    const PhRgbF light = phSignalToLinear(signal, space);
+    PhRgbF sdr = space.isHdr() ? phToneMapToSdr(light) : light;
+    sdr = phLinearToSignal(
+        {std::clamp(sdr.r, 0.0f, 1.0f), std::clamp(sdr.g, 0.0f, 1.0f),
+         std::clamp(sdr.b, 0.0f, 1.0f)},
+        {});
+    p[0] = static_cast<uint8_t>(std::lround(sdr.r * 255.0f));
+    p[1] = static_cast<uint8_t>(std::lround(sdr.g * 255.0f));
+    p[2] = static_cast<uint8_t>(std::lround(sdr.b * 255.0f));
+  }
 }
 
-bool phConvertYuvImage(const PhImage &source, PhImage &destination) {
+// Ten-bit samples for a pixel reader, whose RGBA8 keeps eight bits anyway:
+// each is rounded to the 8-bit code it stands for -- a quarter at video
+// range, where ten bits are eight times four exactly; 255/1023 at full range,
+// where the tops differ -- and decoded by the 8-bit paths.
+uint8_t eightBitsOf(int code, bool fullRange) {
+  const int eight = fullRange ? (code * 255 + 511) / 1023 : (code + 2) >> 2;
+  return static_cast<uint8_t>(std::min(eight, 255));
+}
+
+// v210 rows through UYVY's kernel, a row at a time.
+void decodeV210(const PhImage &source, PhImage &destination) {
+  const int width = source.width(), height = source.height();
+  const bool fullRange = source.yuvEncoding().fullRange;
+  const PhSimdYuvDecode factors = decodeLanesFor(source.yuvEncoding());
+  const size_t stride = phImageRowBytes(width, PhPixelFormat::V210);
+  const size_t groups = (static_cast<size_t>(width) + 5) / 6;
+  std::vector<uint8_t> uyvy(groups * 12); // a group's twelve samples
+  const int destinationStride = width * 4;
+  for (int y = 0; y < height; ++y) {
+    const uint8_t *row = source.data() + static_cast<size_t>(y) * stride;
+    for (size_t g = 0; g < groups; ++g)
+      for (int word = 0; word < 4; ++word) {
+        uint32_t bits;
+        std::memcpy(&bits, row + g * 16 + word * 4, 4);
+        for (int i = 0; i < 3; ++i) // Cb0 Y0 Cr0 | Y1 Cb1 Y2 | ...: UYVY's
+          uyvy[g * 12 + word * 3 + i] =
+              eightBitsOf((bits >> (10 * i)) & 0x3ff, fullRange);
+      }
+    uint8_t *out = destination.data() + static_cast<size_t>(y) * destinationStride;
+    phSimdUyvyToBgra(uyvy.data(), out, static_cast<size_t>(width), factors);
+    libyuv::ARGBToABGR(out, destinationStride, out, destinationStride, width,
+                       1);
+  }
+}
+
+// The YUV decoded to the signal's R'G'B', as RGBA8.
+bool decodeYuvImage(const PhImage &source, PhImage &destination) {
   if (!source.isValid() || !phIsYuvFormat(source.format()))
     return false;
 
@@ -199,6 +253,11 @@ bool phConvertYuvImage(const PhImage &source, PhImage &destination) {
   destination.resize(width, height, PhPixelFormat::RGBA8);
   if (!destination.isValid())
     return false;
+
+  if (source.format() == PhPixelFormat::V210) {
+    decodeV210(source, destination);
+    return true;
+  }
 
   if (source.format() == PhPixelFormat::UYVY) {
     // The capture cards' kernel, which writes BGRA; each row is swapped to
@@ -217,18 +276,40 @@ bool phConvertYuvImage(const PhImage &source, PhImage &destination) {
     return true;
   }
 
+  // NV12, or P010 brought to eight bits a row at a time.
+  const PhPixelFormat format = source.format();
+  const bool p010 = format == PhPixelFormat::P010;
+  const bool fullRange = source.yuvEncoding().fullRange;
   Tables t;
   buildTables(coefficientsFor(source.yuvEncoding()), t);
   const uint8_t *luma = source.data();
-  const uint8_t *chroma =
-      luma + phImagePlaneOffset(width, height, PhPixelFormat::NV12, 1);
-  const size_t chromaStride =
-      static_cast<size_t>(phImagePlaneWidth(width, PhPixelFormat::NV12, 1)) * 2;
+  const uint8_t *chroma = luma + phImagePlaneOffset(width, height, format, 1);
+  const size_t chromaSamples =
+      static_cast<size_t>(phImagePlaneWidth(width, format, 1)) * 2;
+  const size_t lumaStride = phImageRowBytes(width, phImagePlaneFormat(format, 0));
+  const size_t chromaStride = phImageRowBytes(
+      phImagePlaneWidth(width, format, 1), phImagePlaneFormat(format, 1));
+  std::vector<uint8_t> lumaEight(p010 ? width : 0);
+  std::vector<uint8_t> chromaEight(p010 ? chromaSamples : 0);
+  const auto toEight = [fullRange](const uint8_t *row, size_t count,
+                                   uint8_t *out) {
+    for (size_t i = 0; i < count; ++i) {
+      uint16_t sample;
+      std::memcpy(&sample, row + i * 2, 2);
+      out[i] = eightBitsOf(sample >> 6, fullRange); // ten bits at the top
+    }
+  };
 
   for (int y = 0; y < height; ++y) {
-    const uint8_t *lumaRow = luma + static_cast<size_t>(y) * width;
+    const uint8_t *lumaRow = luma + static_cast<size_t>(y) * lumaStride;
     const uint8_t *chromaRow =
         chroma + static_cast<size_t>(y / 2) * chromaStride;
+    if (p010) {
+      toEight(lumaRow, width, lumaEight.data());
+      toEight(chromaRow, chromaSamples, chromaEight.data());
+      lumaRow = lumaEight.data();
+      chromaRow = chromaEight.data();
+    }
     uint8_t *out = destination.data() + static_cast<size_t>(y) * width * 4;
     // One chroma sample covers two pixels of the row.
     int x = 0;
@@ -248,6 +329,22 @@ bool phConvertYuvImage(const PhImage &source, PhImage &destination) {
                  t.greenCb[cb] + t.greenCr[cr], t.blue[cb]);
     }
   }
+  return true;
+}
+
+} // namespace
+
+PhYuvMatrix phGuessYuvMatrix(int width, int height) {
+  return width > 1024 || height >= 600 ? PhYuvMatrix::BT709
+                                       : PhYuvMatrix::BT601;
+}
+
+bool phConvertYuvImage(const PhImage &source, PhImage &destination) {
+  if (!decodeYuvImage(source, destination))
+    return false;
+  // An SDR BT.709 signal is what an RGBA8 image already means.
+  if (const PhColorSpace space = source.colorSpace(); space != PhColorSpace{})
+    encodeAsSdr(destination, space);
   return true;
 }
 

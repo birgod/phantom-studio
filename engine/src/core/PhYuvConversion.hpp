@@ -8,7 +8,9 @@
 // CPU conversion of the YUV formats (phIsYuvFormat) to RGBA8, for consumers
 // that read pixels -- a thumbnail, a graph node -- rather than sample a
 // texture. The texture path converts on the GPU instead (PhYuvResolver), with
-// the same matrix and range: the ones the image carries in yuvEncoding().
+// the same matrix and range: the ones the image carries in yuvEncoding(). A
+// picture whose colorSpace() is not SDR BT.709 comes out as the GPU resolve
+// writes it to an RGBA8 target: SDR on BT.709, an HDR one toned down.
 PH_API bool phConvertYuvImage(const PhImage &source, PhImage &destination);
 
 // The matrix of a picture whose signal does not name one: BT.601 for

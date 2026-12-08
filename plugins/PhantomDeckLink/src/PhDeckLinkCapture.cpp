@@ -161,7 +161,8 @@ struct PhDeckLinkCapture::Impl {
   // Buffers are recycled: a card produces a frame every field for as long as it
   // is running, and each one is megabytes.
   PhVideoFramePool pool;
-  // Whether a YUV signal may be handed on as UYVY rather than BGRA.
+  // Whether a YUV signal may be handed on as it came (UYVY, v210) rather than
+  // converted for a pixel reader.
   std::atomic<bool> acceptPacked{false};
   std::atomic<bool> reportedNoInput{false};
   std::atomic<bool> reportedFirstFrame{false};
@@ -335,7 +336,12 @@ struct PhDeckLinkCapture::Impl {
                 ? "10-bit RGB 4:4:4"
                 : "8-bit RGB 4:4:4";
       } else if ((detectedFlags & bmdDetectedVideoInputYCbCr422) != 0) {
-        detectedPixelFormat = "8-bit YUV 4:2:2";
+        // Ten bits kept as ten: an HDR signal is never eight.
+        detectedPixelFormat =
+            (detectedFlags & (bmdDetectedVideoInput10BitDepth |
+                              bmdDetectedVideoInput12BitDepth)) != 0
+                ? "10-bit YUV 4:2:2"
+                : "8-bit YUV 4:2:2";
       }
     }
     if (!resolveMode(formatToResolve, detectedPixelFormat,
@@ -375,39 +381,55 @@ struct PhDeckLinkCapture::Impl {
         !buffer)
       return;
 
-    // A YUV signal goes on as UYVY to a consumer that uploads it to a texture
-    // (setAcceptCompressedVideo): the GPU converts it there.
-    const bool packed =
-        frame.GetPixelFormat() == bmdFormat8BitYUV && acceptPacked;
+    // A YUV signal goes on as it came -- UYVY, or v210 for ten bits -- to a
+    // consumer that uploads it to a texture (setAcceptCompressedVideo): the GPU
+    // converts it there. Ten bits or an HDR (or BT.2020) signal for a pixel
+    // reader take the same copy through the conversion that knows both, to
+    // RGBA8 SDR: slower than the 8-bit kernel, but right.
+    const BMDPixelFormat captured = frame.GetPixelFormat();
+    const bool ycbcr =
+        captured == bmdFormat8BitYUV || captured == bmdFormat10BitYUV;
+    const PhColorSpace space = ycbcr ? colorSpaceOf(frame) : PhColorSpace{};
+    const bool packed = ycbcr && acceptPacked;
+    const bool decoded = ycbcr && !packed &&
+                         (captured == bmdFormat10BitYUV ||
+                          space != PhColorSpace{});
+    const PhPixelFormat packedFormat = captured == bmdFormat10BitYUV
+                                           ? PhPixelFormat::V210
+                                           : PhPixelFormat::UYVY;
+    std::shared_ptr<PhImage> packedImage;
     PhVideoFrame published;
-    if (packed) {
-      auto packedImage = pool.acquireImage(static_cast<int>(width),
-                                           static_cast<int>(height),
-                                           PhPixelFormat::UYVY);
+    if (packed || decoded) {
+      packedImage = pool.acquireImage(static_cast<int>(width),
+                                      static_cast<int>(height), packedFormat);
       if (packedImage) {
         packedImage->setYuvEncoding(yuvEncodingOf(frame, width, height));
-        published = phVideoFrameFromImage(packedImage);
+        packedImage->setColorSpace(space);
       }
     } else {
       published = pool.acquire(static_cast<int>(width),
                                static_cast<int>(height), PhPixelFormat::BGRA8);
     }
     bool filled = false;
-    if (published.isValid() &&
+    if ((packedImage || published.isValid()) &&
         buffer->StartAccess(bmdBufferAccessRead) == S_OK) {
       void *bytes = nullptr;
       if (buffer->GetBytes(&bytes) == S_OK && bytes) {
-        auto *pixels = const_cast<uint8_t *>(published.planeData[0]);
         const long rowBytes = frame.GetRowBytes();
         const auto *source = static_cast<const uint8_t *>(bytes);
-        if (packed) {
-          const long packedRowBytes = published.planeStride[0];
+        auto *pixels = packedImage
+                           ? packedImage->data()
+                           : const_cast<uint8_t *>(published.planeData[0]);
+        if (packedImage) {
+          // DeckLink pads v210 rows to 128 bytes; the image's are tight.
+          const long packedRowBytes = static_cast<long>(
+              phImageRowBytes(static_cast<int>(width), packedFormat));
           for (long y = 0; y < height; ++y)
             std::copy_n(source + y * rowBytes,
                         std::min<long>(rowBytes, packedRowBytes),
                         pixels + y * packedRowBytes);
           filled = true;
-        } else if (frame.GetPixelFormat() == bmdFormat8BitYUV) {
+        } else if (captured == bmdFormat8BitYUV) {
           filled = convertUYVY(source, rowBytes, width, height,
                                yuvEncodingOf(frame, width, height), pixels);
         } else if (frame.GetPixelFormat() == bmdFormat8BitBGRA) {
@@ -437,11 +459,23 @@ struct PhDeckLinkCapture::Impl {
 
     if (!filled)
       return;
+    if (packed) {
+      published = phVideoFrameFromImage(packedImage);
+    } else if (decoded) {
+      auto rgba = pool.acquireImage(static_cast<int>(width),
+                                    static_cast<int>(height),
+                                    PhPixelFormat::RGBA8);
+      if (!rgba || !phConvertYuvImage(*packedImage, *rgba))
+        return;
+      published = phVideoFrameFromImage(std::move(rgba));
+    }
     published.timecode = frameTimecode(frame);
     const bool firstFrame = !reportedFirstFrame.exchange(true);
+    // v210 has no luma byte to sample: its first frame reports no range.
+    const bool sampled = published.format != PhPixelFormat::V210;
     uint8_t sampledMin = 255;
     uint8_t sampledMax = 0;
-    if (firstFrame) {
+    if (firstFrame && sampled) {
       const uint8_t *pixels = published.planeData[0];
       const size_t pixelCount = static_cast<size_t>(width) * height;
       for (size_t pixel = 0; pixel < pixelCount; pixel += 256) {
@@ -463,10 +497,14 @@ struct PhDeckLinkCapture::Impl {
     ++frameCount;
     if (firstFrame)
       PH_LOG_INFO("PhantomDeckLink: first input frame received from '{}' "
-                  "({}x{}, {}, sampled {} {}..{})",
+                  "({}x{}, {}{}, sampled {} {}..{})",
                   deviceName, width, height,
-                  phDeckLinkPixelFormatToString(frame.GetPixelFormat()),
-                  packed ? "luma" : "RGB", sampledMin, sampledMax);
+                  phDeckLinkPixelFormatToString(captured),
+                  space.transfer == PhColorTransfer::Pq    ? ", HDR PQ"
+                  : space.transfer == PhColorTransfer::Hlg ? ", HDR HLG"
+                                                           : "",
+                  !sampled ? "nothing" : packed ? "luma" : "RGB", sampledMin,
+                  sampledMax);
   }
 
   // UYVY to BGRA, for a consumer that reads pixels. Most cards -- and every
@@ -507,6 +545,33 @@ struct PhDeckLinkCapture::Impl {
       encoding.matrix = PhYuvMatrix::BT2020;
     phDeckLinkRelease(metadata);
     return encoding;
+  }
+
+  // The light the frame's signal stands for, from the metadata the driver
+  // keeps from the signal: BT.2020 primaries where its colorspace says so,
+  // PQ or HLG where it carries HDR metadata (the EOTF numbers are CTA-861's:
+  // 2 is ST 2084, 3 is HLG). Anything else is SDR BT.709.
+  static PhColorSpace colorSpaceOf(IDeckLinkVideoInputFrame &frame) {
+    PhColorSpace space;
+    IDeckLinkVideoFrameMetadataExtensions *metadata = nullptr;
+    if (frame.QueryInterface(IID_IDeckLinkVideoFrameMetadataExtensions,
+                             reinterpret_cast<void **>(&metadata)) != S_OK ||
+        !metadata)
+      return space;
+    int64_t value = 0;
+    if (metadata->GetInt(bmdDeckLinkFrameMetadataColorspace, &value) == S_OK &&
+        value == bmdColorspaceRec2020)
+      space.primaries = PhColorPrimaries::BT2020;
+    if ((frame.GetFlags() & bmdFrameContainsHDRMetadata) != 0 &&
+        metadata->GetInt(bmdDeckLinkFrameMetadataHDRElectroOpticalTransferFunc,
+                         &value) == S_OK) {
+      if (value == 2)
+        space.transfer = PhColorTransfer::Pq;
+      else if (value == 3)
+        space.transfer = PhColorTransfer::Hlg;
+    }
+    phDeckLinkRelease(metadata);
+    return space;
   }
 
   void takeAudio(IDeckLinkAudioInputPacket &packet) {

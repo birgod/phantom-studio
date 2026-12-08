@@ -47,6 +47,20 @@ enum class PhPixelFormat : uint8_t {
   // uploaded as is (an RGBA8 texture of half the width, one texel a pair) and
   // turned into RGB on the GPU, like NV12.
   UYVY,
+  // 10-bit YUV 4:2:0, NV12's layout in 16-bit samples, the ten bits at the
+  // top: luma (R16), then interleaved CbCr at half size (RG16). What decoders
+  // hand out for 10-bit (HDR) video.
+  P010,
+  // 10-bit YUV 4:2:2 as SDI cards pack it: six pixels to four little-endian
+  // 32-bit words of three samples (bits 0-9, 10-19, 20-29), in UYVY's order.
+  // A row is whole groups of six, (width + 5) / 6 * 16 bytes. Uploaded as is,
+  // two 16-bit unorm RGBA texels a group (the GPU will not sample an integer
+  // texture), and unpacked on the GPU.
+  V210,
+  // 16-bit unorm, P010's planes. Only as planes: PhImageOps does not take
+  // them, and phIsFloatFormat says no.
+  R16,
+  RG16,
 };
 
 // How a YUV image's samples map to RGB. Ignored for every other format.
@@ -55,6 +69,31 @@ struct PhYuvEncoding {
   PhYuvMatrix matrix = PhYuvMatrix::BT709;
   // Full range (0-255) rather than video range (16-235 luma, 16-240 chroma).
   bool fullRange = false;
+};
+
+// The light a picture's RGB stands for (phColorSpace.hpp converts between
+// them). What the engine has always assumed, and every format's default, is
+// SDR on BT.709 primaries: display-referred, encoded with the 2.2 power curve
+// the shaders decode with.
+enum class PhColorTransfer : uint8_t {
+  Sdr,
+  // Linear light, 1.0 being reference white: graphics white and the white an
+  // SDR picture shows at in HDR, 203 cd/m2 (ITU-R BT.2408). Values above 1 are
+  // highlights; negative ones colours outside the primaries.
+  Linear,
+  Pq,  // SMPTE ST 2084 (BT.2100 PQ): absolute, 1.0 being 10000 cd/m2
+  Hlg, // ARIB STD-B67 (BT.2100 HLG): scene-referred, relative to the display
+};
+enum class PhColorPrimaries : uint8_t { BT709, BT2020 };
+struct PhColorSpace {
+  PhColorPrimaries primaries = PhColorPrimaries::BT709;
+  PhColorTransfer transfer = PhColorTransfer::Sdr;
+
+  // A signal whose highlights go past SDR's white.
+  bool isHdr() const {
+    return transfer == PhColorTransfer::Pq || transfer == PhColorTransfer::Hlg;
+  }
+  bool operator==(const PhColorSpace &) const = default;
 };
 
 PH_API bool phIsYuvFormat(PhPixelFormat format);
@@ -130,6 +169,12 @@ public:
   // Set by whoever fills the image; kept across resize and clear.
   PhYuvEncoding yuvEncoding() const;
   void setYuvEncoding(const PhYuvEncoding &encoding);
+
+  // What light the RGB (for YUV, the RGB the matrix gives) stands for. Set by
+  // whoever fills the image -- a decoder or a card that reads it off the
+  // signal -- and kept across resize and clear, like yuvEncoding().
+  PhColorSpace colorSpace() const;
+  void setColorSpace(const PhColorSpace &space);
 
   // Loading
   bool load(const char *filepath, const PhImageDecodeParams &params = {});
