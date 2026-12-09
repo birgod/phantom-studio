@@ -10,6 +10,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstring>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -30,6 +31,7 @@ public:
 
   std::atomic<bool> wantPictures{true};
   std::atomic<bool> failOpen{false};
+  bool hdrCapable = false;
   std::atomic<int> opened{0};
   std::atomic<int> closed{0};
   std::atomic<int> frames{0};
@@ -38,7 +40,7 @@ public:
   std::thread::id mainThread = std::this_thread::get_id();
 
   std::mutex mutex;
-  std::vector<uint8_t> lastPixel; // the centre one, RGBA
+  std::vector<uint8_t> lastPixel; // the centre one, RGBA8 or an RGB10A2 word
   std::vector<float> lastAudio;
 
   using PhReadbackOutputTarget::frameRate;
@@ -50,6 +52,7 @@ private:
     return !failOpen;
   }
   void closeOutput() override { ++closed; }
+  bool carriesHdr() const override { return hdrCapable; }
   void sendVideo(const uint8_t *rgba, int w, int h) override {
     if (std::this_thread::get_id() == mainThread)
       onSenderThread = false;
@@ -185,6 +188,51 @@ TEST_F(PhReadbackOutputTargetTest, AnHdrRequestIsSentAsSdr) {
     EXPECT_NEAR(target.lastPixel[2], 90, 2);
   }
   target.close();
+}
+
+// One whose signal can carry HDR (an HEVC Main 10 stream) gets the picture
+// encoded for it, ten bits a channel: SDR white lands on reference white.
+TEST_F(PhReadbackOutputTargetTest, AnHdrCapableTargetGetsTenBitPq) {
+  auto source = solid(64, 36, 255, 255, 255);
+  ASSERT_NE(source, nullptr);
+  Recorder target(64, 36);
+  target.hdrCapable = true;
+  target.setOutputColor(PhOutputColor::Pq);
+  ASSERT_TRUE(target.open());
+  EXPECT_EQ(target.signalColor(), phOutputColorSpace(PhOutputColor::Pq));
+  PhOutputCompositor compositor;
+  PhOutputFeed layer;
+  layer.texture = source.get();
+  EXPECT_TRUE(presentUntil(target, compositor, layer,
+                           [&] { return target.frames >= 1; }));
+  {
+    std::lock_guard lock(target.mutex);
+    ASSERT_EQ(target.lastPixel.size(), 4u);
+    uint32_t word = 0;
+    std::memcpy(&word, target.lastPixel.data(), 4);
+    // 203 cd/m2 in PQ is 0.5806 of full scale.
+    EXPECT_NEAR(static_cast<int>(word & 0x3ff), 594, 4);
+    EXPECT_NEAR(static_cast<int>((word >> 10) & 0x3ff), 594, 4);
+    EXPECT_NEAR(static_cast<int>((word >> 20) & 0x3ff), 594, 4);
+  }
+  target.close();
+  compositor.invalidate();
+
+  // The same target asked for SDR sends SDR again.
+  target.setOutputColor(PhOutputColor::Sdr);
+  ASSERT_TRUE(target.open());
+  EXPECT_EQ(target.signalColor(), PhColorSpace{});
+  const int before = target.frames;
+  EXPECT_TRUE(presentUntil(target, compositor, layer,
+                           [&] { return target.frames >= before + 1; }));
+  {
+    std::lock_guard lock(target.mutex);
+    ASSERT_EQ(target.lastPixel.size(), 4u);
+    EXPECT_NEAR(target.lastPixel[0], 255, 2);
+    EXPECT_NEAR(target.lastPixel[3], 255, 2);
+  }
+  target.close();
+  compositor.invalidate();
 }
 
 TEST_F(PhReadbackOutputTargetTest, NothingIsCompositedWhileUnwanted) {

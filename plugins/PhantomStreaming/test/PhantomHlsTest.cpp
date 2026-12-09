@@ -8,10 +8,12 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <future>
 #include <map>
+#include <optional>
 #include <regex>
 #include <string>
 #include <thread>
@@ -86,11 +88,50 @@ std::vector<uint8_t> frame(int index) {
   return pixels;
 }
 
-// Feeds `count` frames (and their sound) starting at frame `first`.
-void feed(PhHlsEncoder &encoder, int first, int count) {
+// The same picture as an HDR output reads it back: RGB10A2 words, R in the
+// low bits, already in the signal's encoding.
+std::vector<uint8_t> frame10(int index) {
+  std::vector<uint8_t> pixels(static_cast<size_t>(kWidth) * kHeight * 4);
+  for (int y = 0; y < kHeight; ++y)
+    for (int x = 0; x < kWidth; ++x) {
+      const bool square =
+          std::abs(x - kWidth / 2) < 32 && std::abs(y - kHeight / 2) < 32;
+      const uint32_t level = square ? 160 + (index % 50) * 16 : 0;
+      const uint32_t r = square ? level : 240 + x;
+      const uint32_t g = square ? level : 360;
+      const uint32_t b = square ? level : 240 + y;
+      const uint32_t word = r | (g << 10) | (b << 20) | (3u << 30);
+      std::memcpy(&pixels[(static_cast<size_t>(y) * kWidth + x) * 4], &word, 4);
+    }
+  return pixels;
+}
+
+// The box at the end of a path of types below `parent`, the first of each
+// type. Each step also says where the box it searches (the one found before)
+// has its children, counted from its start: 8 for a plain box, more for a
+// full box or a sample entry, whose own fields come first.
+std::optional<Box>
+path(const std::vector<uint8_t> &bytes, Box parent,
+     const std::vector<std::pair<std::string, size_t>> &steps) {
+  for (const auto &[type, skip] : steps) {
+    const Box *found = child(bytes, parent, type, skip);
+    if (!found)
+      return std::nullopt;
+    parent = *found;
+  }
+  return parent;
+}
+
+uint16_t be16(const std::vector<uint8_t> &b, size_t at) {
+  return static_cast<uint16_t>((b[at] << 8) | b[at + 1]);
+}
+
+// Feeds `count` frames (and their sound) starting at frame `first`; `hdr`
+// sends them as RGB10A2.
+void feed(PhHlsEncoder &encoder, int first, int count, bool hdr = false) {
   std::vector<float> tone(1600 * 2);
   for (int i = first; i < first + count; ++i) {
-    const auto pixels = frame(i);
+    const auto pixels = hdr ? frame10(i) : frame(i);
     ASSERT_TRUE(encoder.sendVideo(pixels.data(), kWidth * 4, i / kFps))
         << encoder.lastError();
     for (int s = 0; s < 1600; ++s)
@@ -155,6 +196,177 @@ TEST(PhantomHlsTest, CmafBoxesAreWellFormed) {
   EXPECT_EQ(seen, 2);
   // Later fragments of a segment carry no styp.
   EXPECT_EQ(types(boxes(muxer.fragment({{v2}, {}}, false)))[0], "moof");
+}
+
+// From the init segment's moov down to the video sample entry's children.
+const std::vector<std::pair<std::string, size_t>> kToSampleEntry = {
+    {"trak", 8}, {"mdia", 8}, {"minf", 8}, {"stbl", 8}, {"stsd", 8}};
+constexpr size_t kStsdChildren = 16;        // version, flags, entry count
+constexpr size_t kVisualEntryChildren = 86; // the visual sample entry's fields
+
+// An HDR track says what it is where a player looks before decoding: hvc1
+// with the colour, the mastering display and the light levels beside hvcC.
+TEST(PhantomHlsTest, AnHdrTrackDeclaresItsColour) {
+  PhCmafTrack video;
+  video.width = 64;
+  video.height = 48;
+  video.codec = PhMediaVideoCodec::HEVC;
+  video.config = std::vector<uint8_t>(23, 0); // shape only
+  video.config[0] = 1;
+  video.color = {PhColorPrimaries::BT2020, PhColorTransfer::Pq};
+  video.hdr.masteringDisplay = PhHdrMasteringDisplay::P3D65;
+  video.hdr.maxMasteringLuminance = 1000.0f;
+  video.hdr.minMasteringLuminance = 0.0001f;
+  video.hdr.maxContentLightLevel = 1000.0f;
+  video.hdr.maxFrameAverageLightLevel = 400.0f;
+  const auto init = PhCmafMuxer({video}).initSegment();
+  const auto top = boxes(init);
+  ASSERT_EQ(types(top), (std::vector<std::string>{"ftyp", "moov"}));
+  const auto stsd = path(init, top[1], kToSampleEntry);
+  ASSERT_TRUE(stsd);
+  const auto entries =
+      boxes(init, stsd->offset + kStsdChildren, stsd->offset + stsd->size);
+  ASSERT_EQ(types(entries), (std::vector<std::string>{"hvc1"}));
+  const Box &hvc1 = entries[0];
+  const auto inner =
+      boxes(init, hvc1.offset + kVisualEntryChildren, hvc1.offset + hvc1.size);
+  ASSERT_EQ(types(inner),
+            (std::vector<std::string>{"hvcC", "colr", "mdcv", "clli"}));
+
+  const size_t colr = inner[1].offset + 8;
+  EXPECT_EQ(std::string(init.begin() + colr, init.begin() + colr + 4), "nclx");
+  EXPECT_EQ(be16(init, colr + 4), 9);  // BT.2020
+  EXPECT_EQ(be16(init, colr + 6), 16); // PQ
+  EXPECT_EQ(be16(init, colr + 8), 9);  // BT.2020 non-constant luminance
+  EXPECT_EQ(init[colr + 10], 0);       // limited range
+
+  // Green, blue, red, white in units of 0.00002; luminance in 0.0001 cd/m2.
+  const size_t mdcv = inner[2].offset + 8;
+  ASSERT_EQ(inner[2].size, 8u + 24);
+  const uint16_t expected[] = {13250, 34500, 7500,  3000,
+                               34000, 16000, 15635, 16450};
+  for (int i = 0; i < 8; ++i)
+    EXPECT_EQ(be16(init, mdcv + i * 2), expected[i]) << "value " << i;
+  EXPECT_EQ(be32(init, mdcv + 16), 10000000u);
+  EXPECT_EQ(be32(init, mdcv + 20), 1u);
+
+  const size_t clli = inner[3].offset + 8;
+  ASSERT_EQ(inner[3].size, 8u + 4);
+  EXPECT_EQ(be16(init, clli), 1000);
+  EXPECT_EQ(be16(init, clli + 2), 400);
+
+  // HLG says so; light levels nobody measured are left out.
+  video.color.transfer = PhColorTransfer::Hlg;
+  video.hdr.maxContentLightLevel = 0.0f;
+  video.hdr.maxFrameAverageLightLevel = 0.0f;
+  const auto hlg = PhCmafMuxer({video}).initSegment();
+  const auto hlgEntry = boxes(
+      hlg, path(hlg, boxes(hlg)[1], kToSampleEntry)->offset + kStsdChildren)[0];
+  const auto hlgInner = boxes(hlg, hlgEntry.offset + kVisualEntryChildren,
+                              hlgEntry.offset + hlgEntry.size);
+  ASSERT_EQ(types(hlgInner),
+            (std::vector<std::string>{"hvcC", "colr", "mdcv"}));
+  EXPECT_EQ(be16(hlg, hlgInner[1].offset + 8 + 6), 18);
+
+  // SDR H.264 is as it always was: avcC alone.
+  PhCmafTrack sdr;
+  sdr.width = 64;
+  sdr.height = 48;
+  sdr.config = {1, 66, 0xc0, 30, 0xff, 0xe0, 0};
+  const auto plain = PhCmafMuxer({sdr}).initSegment();
+  const auto plainEntry =
+      boxes(plain, path(plain, boxes(plain)[1], kToSampleEntry)->offset +
+                       kStsdChildren)[0];
+  EXPECT_EQ(plainEntry.type, "avc1");
+  EXPECT_EQ(types(boxes(plain, plainEntry.offset + kVisualEntryChildren,
+                        plainEntry.offset + plainEntry.size)),
+            (std::vector<std::string>{"avcC"}));
+}
+
+TEST(PhantomHlsTest, CodecNamesFollowRfc6381) {
+  EXPECT_EQ(PhHlsStream::codecName(PhMediaVideoCodec::H264,
+                                   {1, 0x64, 0x00, 0x28, 0xff}),
+            "avc1.640028");
+  // Main 10, Main tier, level 4 (120): compatible with Main 10 (flag 2),
+  // progressive source only.
+  std::vector<uint8_t> hvcC(23, 0);
+  hvcC[0] = 1;
+  hvcC[1] = 0x02;
+  hvcC[2] = 0x20; // flag 2 of 32, counted from the top
+  hvcC[6] = 0xb0;
+  hvcC[12] = 120;
+  EXPECT_EQ(PhHlsStream::codecName(PhMediaVideoCodec::HEVC, hvcC),
+            "hvc1.2.4.L120.B0");
+  // Main, High tier, also Main-compatible; constraint bytes up to the last
+  // that is not zero.
+  hvcC[1] = 0x21;
+  hvcC[2] = 0x60;
+  hvcC[8] = 0x01;
+  hvcC[12] = 153;
+  EXPECT_EQ(PhHlsStream::codecName(PhMediaVideoCodec::HEVC, hvcC),
+            "hvc1.1.6.H153.B0.0.1");
+  EXPECT_EQ(PhHlsStream::codecName(PhMediaVideoCodec::HEVC, {1, 2}), "");
+  EXPECT_EQ(PhHlsStream::audioCodecName({0x11, 0x90}), "mp4a.40.2");
+  EXPECT_EQ(PhHlsStream::audioCodecName({0x29, 0x90}), "mp4a.40.5");
+}
+
+// An HDR picture over HLS: HEVC Main 10 in hvc1, and a multivariant
+// playlist saying PQ -- what an Apple player needs to show it as HDR.
+TEST(PhantomHlsTest, AnHdrStreamIsHevcMain10WithItsRange) {
+  std::string why;
+  if (!PhCanvasEncoder::canEncodeHdr(kWidth, kHeight, &why))
+    GTEST_SKIP() << "no HEVC Main 10 encoder here: " << why;
+  PhHlsStream::Settings settings;
+  settings.bandwidth = 1128000;
+  auto stream = std::make_shared<PhHlsStream>(settings);
+  PhHlsEncoder::Settings config;
+  config.width = kWidth;
+  config.height = kHeight;
+  config.bitrate = 1000000;
+  config.color = {PhColorPrimaries::BT2020, PhColorTransfer::Pq};
+  config.hdr.maxContentLightLevel = 600.0f;
+  config.hdr.maxFrameAverageLightLevel = 200.0f;
+  PhHlsEncoder encoder(config, stream);
+  feed(encoder, 0, 150, true);
+  ASSERT_TRUE(stream->started());
+
+  const std::string main = stream->multivariantPlaylist("index.m3u8");
+  EXPECT_NE(main.find("VIDEO-RANGE=PQ"), std::string::npos) << main;
+  EXPECT_NE(main.find("RESOLUTION=320x240"), std::string::npos) << main;
+  EXPECT_NE(main.find("FRAME-RATE=30.000"), std::string::npos) << main;
+  EXPECT_TRUE(std::regex_search(
+      main,
+      std::regex(R"re(CODECS="hvc1\.2\.\w+\.[LH]\d+[.\w]*,mp4a\.40\.2")re")))
+      << main;
+  EXPECT_TRUE(main.ends_with("\nindex.m3u8\n")) << main;
+
+  std::vector<uint8_t> init;
+  ASSERT_TRUE(stream->initSegment(1, init));
+  const auto stsd = path(init, boxes(init)[1], kToSampleEntry);
+  ASSERT_TRUE(stsd);
+  const Box entry = boxes(init, stsd->offset + kStsdChildren)[0];
+  ASSERT_EQ(entry.type, "hvc1");
+  const auto inner = boxes(init, entry.offset + kVisualEntryChildren,
+                           entry.offset + entry.size);
+  ASSERT_EQ(types(inner),
+            (std::vector<std::string>{"hvcC", "colr", "mdcv", "clli"}));
+  const size_t hvcC = inner[0].offset + 8;
+  EXPECT_EQ(init[hvcC + 1] & 0x1f, 2) << "Main 10";
+  EXPECT_EQ(init[hvcC + 17] & 0x07, 2) << "10-bit luma";
+  EXPECT_EQ(be16(init, inner[1].offset + 8 + 6), 16) << "PQ";
+
+  // PH_HLS_TEST_KEEP leaves init + segments for ffprobe to judge.
+  if (std::getenv("PH_HLS_TEST_KEEP")) {
+    std::vector<uint8_t> file = init, bytes;
+    for (int64_t msn = 0; msn < 2 && stream->segment(msn, bytes); ++msn)
+      file.insert(file.end(), bytes.begin(), bytes.end());
+    const auto keep =
+        std::filesystem::temp_directory_path() / "phantom_hls_hdr_test.mp4";
+    std::ofstream out(keep, std::ios::binary);
+    out.write(reinterpret_cast<const char *>(file.data()),
+              static_cast<std::streamsize>(file.size()));
+    std::printf("kept %s\n", keep.string().c_str());
+  }
 }
 
 TEST(PhantomHlsTest, SegmentsPlayBackAsMp4) {
@@ -282,6 +494,17 @@ TEST(PhantomHlsTest, BlockingReloadAndPreloadHintOverHttp) {
   EXPECT_EQ(http.get("/hls/show/init1.mp4").status, 200);
   EXPECT_EQ(http.get("/hls/show/seg0.m4s").status, 200);
   EXPECT_EQ(http.get("/hls/nobody/index.m3u8").status, 404);
+  // The player page starts from the multivariant playlist, which names the
+  // media one and says what it holds.
+  EXPECT_NE(page.body.find("main.m3u8"), std::string::npos);
+  const auto main = http.get("/hls/show/main.m3u8");
+  ASSERT_EQ(main.status, 200);
+  EXPECT_EQ(main.header("Access-Control-Allow-Origin"), "*");
+  EXPECT_NE(main.body.find("#EXT-X-STREAM-INF:"), std::string::npos)
+      << main.body;
+  EXPECT_NE(main.body.find("VIDEO-RANGE=SDR"), std::string::npos) << main.body;
+  EXPECT_NE(main.body.find("CODECS=\"avc1."), std::string::npos) << main.body;
+  EXPECT_NE(main.body.find("\nindex.m3u8\n"), std::string::npos) << main.body;
 
   // The hinted part and the next segment do not exist yet: both requests wait
   // for them, and come back once the encoder has made them.

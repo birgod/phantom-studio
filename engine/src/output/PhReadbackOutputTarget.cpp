@@ -38,6 +38,9 @@ struct PhReadbackOutputTarget::Impl {
   std::unique_ptr<PhGpuTexture> surface;
   int surfaceWidth = 0;
   int surfaceHeight = 0;
+  // What frames are composited for: SDR, or the HDR signal the subclass
+  // carries. Fixed from open to close.
+  PhColorSpace signal;
 
   PhOutputSender thread;
   // Read on the sender thread, replaced on the main thread while it is parked.
@@ -48,7 +51,9 @@ struct PhReadbackOutputTarget::Impl {
     if (surface && surfaceWidth == w && surfaceHeight == h)
       return true;
     auto texture = device.newTexture();
-    texture->setFormat(PhGpuTextureFormat::RGBA8);
+    // Eight bits band PQ and HLG visibly.
+    texture->setFormat(signal.isHdr() ? PhGpuTextureFormat::RGB10A2
+                                      : PhGpuTextureFormat::RGBA8);
     texture->setSize(static_cast<uint32_t>(w), static_cast<uint32_t>(h));
     texture->setUsage(PhGpuTextureUsage::ColorTarget |
                       PhGpuTextureUsage::Sampler);
@@ -90,11 +95,18 @@ bool PhReadbackOutputTarget::open() {
     return true;
   if (!openOutput())
     return false;
-  // Frames go out as RGBA8, which carries no HDR signal.
-  if (outputColor() != PhOutputColor::Sdr)
-    PH_LOG_WARN("{} sends SDR: an HDR signal is for outputs that carry one "
-                "(an HDR window, AJA, DeckLink)",
-                describe());
+  _impl->signal = {};
+  if (outputColor() != PhOutputColor::Sdr) {
+    if (carriesHdr())
+      _impl->signal = phOutputColorSpace(outputColor());
+    else
+      PH_LOG_WARN("{} sends SDR: an HDR signal is for outputs that carry one "
+                  "(an HDR window, AJA, DeckLink, LL-HLS)",
+                  describe());
+  }
+  setSignalColor(_impl->signal);
+  // The surface follows the signal; one from an earlier open may not.
+  _impl->surface.reset();
   _impl->start = std::chrono::steady_clock::now();
   _impl->open = true;
   Impl *impl = _impl.get();
@@ -181,7 +193,8 @@ void PhReadbackOutputTarget::present(PhOutputCompositor &compositor,
   auto cb = device->acquireCommandBuffer();
   if (!cb || !cb->isValid())
     return;
-  if (!compositor.render(*cb, *_impl->surface, layers))
+  if (!compositor.render(*cb, *_impl->surface, layers,
+                         PhColor(0.0f, 0.0f, 0.0f, 1.0f), _impl->signal))
     return;
   // Invalid while the pipelined readback primes.
   const auto frame = _impl->surface->downloadBorrowed(*cb);

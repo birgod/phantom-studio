@@ -304,8 +304,8 @@ bool PhRtmpPublisher::session(std::stop_token stop) {
         streamId,
         {PhAmf0::str("@setDataFrame"), PhAmf0::str("onMetaData"), meta},
         PhRtmpConnection::DataAmf0);
-    const auto avc =
-        phflv::video(true, true, 0, config->avcC.data(), config->avcC.size());
+    const auto avc = phflv::video(true, true, 0, config->videoConfig.data(),
+                                  config->videoConfig.size());
     connection->send(PhRtmpConnection::kVideoChunk, PhRtmpConnection::Video,
                      streamId, 0, avc.data(), avc.size());
     const auto aac = phflv::audio(true, config->audioSpecificConfig.data(),

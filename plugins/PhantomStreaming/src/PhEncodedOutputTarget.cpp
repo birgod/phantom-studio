@@ -21,6 +21,19 @@ PhEncodedOutputTarget::PhEncodedOutputTarget(PhCanvasEncoder::Settings settings)
 PhEncodedOutputTarget::~PhEncodedOutputTarget() = default;
 
 bool PhEncodedOutputTarget::openOutput() {
+  // Decided before the sink opens, which may describe the stream by it.
+  _hdr = false;
+  if (outputColor() != PhOutputColor::Sdr && protocolCarriesHdr()) {
+    std::string why;
+    _hdr =
+        PhCanvasEncoder::canEncodeHdr(_settings.width, _settings.height, &why);
+    if (!_hdr)
+      PH_LOG_WARN("PhantomStreaming: no HEVC Main 10 encoder for {} ({}); "
+                  "it sends SDR",
+                  describe(), why);
+  }
+  _settings.color = _hdr ? phOutputColorSpace(outputColor()) : PhColorSpace{};
+  _settings.hdr = hdrMetadata();
   std::string error;
   if (!openSink(error)) {
     PH_LOG_ERROR("PhantomStreaming: {}", error);
@@ -36,7 +49,7 @@ void PhEncodedOutputTarget::closeOutput() {
   closeSink();
 }
 
-void PhEncodedOutputTarget::sendVideo(const uint8_t *rgba, int width, int) {
+void PhEncodedOutputTarget::sendVideo(const uint8_t *pixels, int width, int) {
   if (!_encoder) {
     // The scene's rate is known by the first frame.
     PhCanvasEncoder::Settings s = _settings;
@@ -45,7 +58,8 @@ void PhEncodedOutputTarget::sendVideo(const uint8_t *rgba, int width, int) {
   }
   if (_keyframe.exchange(false))
     _encoder->requestKeyframe();
-  _encoder->sendVideo(rgba, width * 4, secondsSinceOpen());
+  // RGBA8 or, for HDR, RGB10A2: four bytes a pixel either way.
+  _encoder->sendVideo(pixels, width * 4, secondsSinceOpen());
 }
 
 void PhEncodedOutputTarget::sendAudio(const float *interleaved, int frames,

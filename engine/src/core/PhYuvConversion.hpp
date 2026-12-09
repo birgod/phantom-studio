@@ -60,6 +60,15 @@ PH_API bool phConvertRgb10a2ToV210(const uint8_t *source, int sourceStride,
                                    uint8_t *destination, int destinationStride,
                                    int width, int height,
                                    const PhYuvEncoding &encoding);
+// P010, 10-bit 4:2:0, from the same RGB10A2: what an HDR stream's encoder
+// (HEVC Main 10) takes. A plane of 16-bit little-endian luma samples, then one
+// of interleaved Cb Cr at half size each way, each sample's ten bits at the
+// top. A chroma sample is the average of its 2x2 block; an odd width or height
+// repeats the last column or row into it.
+PH_API bool phConvertRgb10a2ToP010(const uint8_t *source, int sourceStride,
+                                   uint8_t *luma, int lumaStride,
+                                   uint8_t *chroma, int chromaStride, int width,
+                                   int height, const PhYuvEncoding &encoding);
 PH_API bool phConvertArgbToBgra(const uint8_t *source, int sourceStride,
                                 uint8_t *destination, int destinationStride,
                                 int width, int height);

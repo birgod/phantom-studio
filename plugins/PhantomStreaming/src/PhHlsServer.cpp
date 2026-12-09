@@ -98,7 +98,7 @@ std::string playerPage(const std::string &name) {
          "const "
          "v=document.getElementById('v'),status=s=>document.getElementById('"
          "status').textContent=s;"
-         "const src='index.m3u8';"
+         "const src='main.m3u8';"
          "if(v.canPlayType('application/"
          "vnd.apple.mpegurl')){v.src=src;status('native HLS');}"
          "else if(window.Hls&&Hls.isSupported()){"
@@ -225,6 +225,15 @@ bool PhHlsServer::start(std::string *error) {
         return;
       }
       reply.set(200, playerPage(name), "text/html; charset=utf-8");
+      return;
+    }
+    // The multivariant playlist, which says what the media playlist
+    // (index.m3u8) holds: codecs, and the video range HDR needs stated.
+    if (file == "main.m3u8") {
+      reply.set(200, stream->multivariantPlaylist("index.m3u8"),
+                "application/vnd.apple.mpegurl");
+      reply.headers.emplace_back("Cache-Control", "no-cache");
+      allowAnyOrigin(reply);
       return;
     }
     if (file == "index.m3u8") {

@@ -23,6 +23,8 @@ protected:
   bool openSink(std::string &error) override;
   PhCanvasEncoder::Sink &sink() override { return *_sink; }
   void closeSink() override;
+  // HEVC Main 10 in fMP4, with VIDEO-RANGE in the multivariant playlist.
+  bool protocolCarriesHdr() const override { return true; }
 
 private:
   std::string _streamName;

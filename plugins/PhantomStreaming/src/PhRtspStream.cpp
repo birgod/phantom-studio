@@ -259,7 +259,7 @@ PhRtspStream::~PhRtspStream() {
 void PhRtspStream::configure(const PhCanvasEncoder::Config &config) {
   std::lock_guard lock(_mutex);
   _config = config;
-  parameterSets(config.avcC, _sps, _pps);
+  parameterSets(config.videoConfig, _sps, _pps);
   _configured.notify_all();
 }
 

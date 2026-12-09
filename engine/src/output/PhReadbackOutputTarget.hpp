@@ -23,6 +23,11 @@
  * Because composited pictures are read back, crop, placement and edge blend
  * are already applied to what leaves the machine, as they are on a screen.
  *
+ * A subclass whose signal can carry HDR says so with carriesHdr(); then, when
+ * outputColor() asks for PQ or HLG, frames are composited for that signal
+ * into a 10-bit surface and signalColor() reports it. Otherwise everything
+ * goes out SDR.
+ *
  * ⚠️ A subclass calls close() in its own destructor: closing calls back into
  * closeOutput(), which belongs to the subclass.
  */
@@ -50,9 +55,14 @@ protected:
   virtual bool openOutput() = 0;
   // Main thread, at close, once the sender thread has stopped.
   virtual void closeOutput() = 0;
-  // Sender thread: one composited frame, packed RGBA8 (stride width * 4),
-  // valid until this returns. May block -- that is what the thread is for.
-  virtual void sendVideo(const uint8_t *rgba, int width, int height) = 0;
+  // Main thread, at open, right after openOutput() succeeded: whether the
+  // signal as opened can carry HDR. Asked only when outputColor() is HDR.
+  virtual bool carriesHdr() const { return false; }
+  // Sender thread: one composited frame, valid until this returns. Packed
+  // RGBA8 (stride width * 4) for SDR; when signalColor() is HDR, packed
+  // RGB10A2 words (R in the low ten bits, PhGpuTextureFormat::RGB10A2) in
+  // that space, same stride. May block -- that is what the thread is for.
+  virtual void sendVideo(const uint8_t *pixels, int width, int height) = 0;
   // Sender thread, on every wake-up there is sound: interleaved float as the
   // bus has it. The default drops it.
   virtual void sendAudio(const float *interleaved, int frames, int channels,

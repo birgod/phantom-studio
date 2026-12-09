@@ -26,6 +26,7 @@ enum class PhMediaVideoProfile : uint8_t {
   H264Main,
   H264High,
   HevcMain,
+  HevcMain10, // 10-bit, from P010: HDR video
 };
 
 // Whether the codec runs on the GPU / a hardware block. Prefer falls back to

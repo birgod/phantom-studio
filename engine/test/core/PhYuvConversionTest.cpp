@@ -402,6 +402,98 @@ TEST(PhYuvConversionTest, Rgb10a2ToV210FollowsTheDefinition) {
     }
 }
 
+// P010 from the same ten bits, over noise and odd sizes, against the same
+// definition: luma per pixel, chroma from each 2x2 block's average (an odd
+// edge repeating its last column or row), every sample within one step, its
+// ten bits at the top of sixteen, and the rows' padding left alone.
+TEST(PhYuvConversionTest, Rgb10a2ToP010FollowsTheDefinition) {
+  for (const PhYuvEncoding &encoding : kEveryEncoding)
+    for (int width : {1, 2, 5, 6, 37})
+      for (int height : {1, 2, 3}) {
+        const int chromaWidth = (width + 1) / 2;
+        const int chromaHeight = (height + 1) / 2;
+        const int lumaStride = width * 2 + 6;
+        const int chromaStride = chromaWidth * 4 + 6;
+        std::vector<uint8_t> words =
+            noise(static_cast<size_t>(width) * height * 4, width * 7 + height);
+        if (width >= 2) {
+          const uint32_t black = 0, white = 0x3fffffffu;
+          std::memcpy(words.data(), &black, 4);
+          std::memcpy(words.data() + 4, &white, 4);
+        }
+        std::vector<uint8_t> luma(static_cast<size_t>(lumaStride) * height, 7);
+        std::vector<uint8_t> chroma(
+            static_cast<size_t>(chromaStride) * chromaHeight, 7);
+        ASSERT_TRUE(phConvertRgb10a2ToP010(
+            words.data(), width * 4, luma.data(), lumaStride, chroma.data(),
+            chromaStride, width, height, encoding));
+        const auto channels = [&](int x, int y) {
+          uint32_t word;
+          std::memcpy(
+              &word,
+              words.data() +
+                  (static_cast<size_t>(std::min(y, height - 1)) * width +
+                   std::min(x, width - 1)) *
+                      4,
+              4);
+          return std::array<double, 3>{(word & 0x3ff) * 255.0 / 1023.0,
+                                       (word >> 10 & 0x3ff) * 255.0 / 1023.0,
+                                       (word >> 20 & 0x3ff) * 255.0 / 1023.0};
+        };
+        const auto sampleAt = [](const uint8_t *at) {
+          uint16_t value;
+          std::memcpy(&value, at, 2);
+          return value;
+        };
+        const auto inRange = [](int value) {
+          return std::clamp(value, 0, 1023);
+        };
+        const std::string size =
+            std::format("{}, {}x{}", nameOf(encoding), width, height);
+        for (int y = 0; y < height; ++y) {
+          const uint8_t *row =
+              luma.data() + static_cast<size_t>(y) * lumaStride;
+          for (int x = 0; x < width; ++x) {
+            const auto rgb = channels(x, y);
+            const int expected =
+                inRange(encodeReference10(rgb[0], rgb[1], rgb[2], encoding)[0]);
+            const uint16_t sample = sampleAt(row + x * 2);
+            ASSERT_EQ(sample & 0x3f, 0) << size << ": luma " << x << "," << y;
+            ASSERT_LE(std::abs((sample >> 6) - expected), 1)
+                << size << ": luma " << x << "," << y;
+          }
+          for (int pad = width * 2; pad < lumaStride; ++pad)
+            ASSERT_EQ(row[pad], 7) << size << ": luma padding";
+        }
+        for (int cy = 0; cy < chromaHeight; ++cy) {
+          const uint8_t *row =
+              chroma.data() + static_cast<size_t>(cy) * chromaStride;
+          for (int cx = 0; cx < chromaWidth; ++cx) {
+            std::array<double, 3> sum{};
+            for (int i = 0; i < 4; ++i) {
+              const auto rgb = channels(cx * 2 + (i & 1), cy * 2 + (i >> 1));
+              for (int c = 0; c < 3; ++c)
+                sum[c] += rgb[c] / 4.0;
+            }
+            const auto expected =
+                encodeReference10(sum[0], sum[1], sum[2], encoding);
+            const uint16_t cb = sampleAt(row + cx * 4);
+            const uint16_t cr = sampleAt(row + cx * 4 + 2);
+            ASSERT_EQ(cb & 0x3f, 0) << size << ": Cb " << cx << "," << cy;
+            ASSERT_LE(std::abs((cb >> 6) - inRange(expected[1])), 1)
+                << size << ": Cb " << cx << "," << cy;
+            ASSERT_LE(std::abs((cr >> 6) - inRange(expected[2])), 1)
+                << size << ": Cr " << cx << "," << cy;
+          }
+          for (int pad = chromaWidth * 4; pad < chromaStride; ++pad)
+            ASSERT_EQ(row[pad], 7) << size << ": chroma padding";
+        }
+      }
+  uint8_t pixel[4] = {}, out[4] = {};
+  EXPECT_FALSE(phConvertRgb10a2ToP010(pixel, 4, out, 1, out, 4, 1, 1, {}))
+      << "a luma row shorter than the picture";
+}
+
 // Ten bits are worked out, not eight shifted up: the grey one step above
 // black is luma 67 (64 + 876/255), where 8 bits' 17 shifted is 68, and the
 // next 71, not 72.

@@ -14,14 +14,24 @@ PhHlsEncoder::canvasSettings(const Settings &settings) {
   canvas.keyframeInterval = settings.segmentDuration;
   canvas.lowLatency = settings.lowLatency;
   canvas.profile = PhMediaVideoProfile::H264High;
-  // fMP4 keeps the parameter sets in the init segment's avcC.
+  // fMP4 keeps the parameter sets in the init segment's avcC / hvcC (hvc1
+  // has them there only, as Apple's players want).
   canvas.bitstream = PhMediaBitstream::LengthPrefixed;
   canvas.repeatParameterSets = false;
+  canvas.color = settings.color;
+  canvas.hdr = settings.hdr;
   return canvas;
 }
 
 void PhHlsSink::configure(const PhCanvasEncoder::Config &config) {
-  PhHlsStream::Video video{config.width, config.height, config.avcC};
+  PhHlsStream::Video video;
+  video.width = config.width;
+  video.height = config.height;
+  video.frameRate = config.frameRate;
+  video.codec = config.codec;
+  video.config = config.videoConfig;
+  video.color = config.color;
+  video.hdr = config.hdr;
   PhHlsStream::Audio audio{config.sampleRate, config.channels,
                            config.audioSpecificConfig};
   _stream->configure(video, audio);

@@ -19,18 +19,29 @@
 //
 // Fed encoded packets from one thread; read from the HTTP server's threads.
 // A plain HLS client reads the same playlist and ignores the parts.
+//
+// A multivariant playlist names the one rendition with what a player decides
+// by before it loads anything: codecs, size, rate, bandwidth and the video
+// range. Apple's players need VIDEO-RANGE=PQ or HLG there to show HDR as HDR.
 class PhHlsStream {
 public:
   struct Settings {
     double segmentDuration = 2.0; // the encoder puts a keyframe at each
     double partDuration = 0.334;
     int window = 6; // complete segments listed
+    // Bits per second the multivariant playlist declares at least (the
+    // encoder's target); the segments made so far can raise it.
+    int bandwidth = 0;
   };
 
   struct Video {
     int width = 0;
     int height = 0;
-    std::vector<uint8_t> avcC;
+    double frameRate = 0.0;
+    PhMediaVideoCodec codec = PhMediaVideoCodec::H264;
+    std::vector<uint8_t> config; // avcC or hvcC
+    PhColorSpace color;          // SDR, or PQ / HLG on BT.2020
+    PhHdrMetadata hdr;
     bool operator==(const Video &) const = default;
   };
   struct Audio {
@@ -48,8 +59,8 @@ public:
   // (a size change); the same ones change nothing.
   void configure(const Video &video, const std::optional<Audio> &audio);
 
-  // H.264 access units, length-prefixed, ticks of 1/90000 s. Nothing is kept
-  // before the first keyframe.
+  // H.264 or HEVC access units, length-prefixed, ticks of 1/90000 s. Nothing
+  // is kept before the first keyframe.
   void addVideo(const uint8_t *data, size_t size, int64_t pts, int64_t dts,
                 bool keyframe);
   // Raw AAC frames, ticks of 1/sampleRate.
@@ -65,6 +76,15 @@ public:
   // The media playlist. With msn >= 0 it blocks until that segment exists
   // (part < 0: complete; else that part of it), or the wait times out.
   std::string playlist(int64_t msn = -1, int part = -1);
+  // The multivariant playlist, pointing at `mediaPlaylist`. Blocks until the
+  // tracks are known (their codecs are listed), or the wait times out.
+  std::string multivariantPlaylist(const std::string &mediaPlaylist);
+  // RFC 6381 codec names, as a CODECS attribute lists them: avc1.PPCCLL from
+  // an avcC, hvc1.... from an hvcC (ISO/IEC 14496-15 annex E), mp4a.40.n
+  // from an AudioSpecificConfig. Empty where the record is too short.
+  static std::string codecName(PhMediaVideoCodec codec,
+                               const std::vector<uint8_t> &config);
+  static std::string audioCodecName(const std::vector<uint8_t> &asc);
   bool initSegment(int id, std::vector<uint8_t> &out);
   bool segment(int64_t msn, std::vector<uint8_t> &out);
   // Blocks for a part not yet made, as a preload hint asks. False once it is
@@ -95,6 +115,8 @@ private:
   Segment *find(int64_t msn);
   bool ready(int64_t msn, int part);
   std::chrono::milliseconds waitLimit() const;
+  // The most bits per second a complete segment took.
+  int peakBandwidth() const;
 
   Settings _settings;
   mutable std::mutex _mutex;

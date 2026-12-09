@@ -22,7 +22,7 @@ private:
 };
 
 // A canvas into an HLS stream: a keyframe at every segment boundary,
-// length-prefixed H.264 for fMP4.
+// length-prefixed H.264 (HEVC Main 10 for HDR) for fMP4.
 class PhHlsEncoder {
 public:
   struct Settings {
@@ -33,6 +33,9 @@ public:
     int audioBitrate = 128000;
     double segmentDuration = 2.0;
     bool lowLatency = true; // no B-frames: parts can be cut at any frame
+    // HDR (PQ or HLG): frames are RGB10A2 words, encoded HEVC Main 10.
+    PhColorSpace color;
+    PhHdrMetadata hdr;
   };
 
   static PhCanvasEncoder::Settings canvasSettings(const Settings &settings);
@@ -40,8 +43,8 @@ public:
   PhHlsEncoder(Settings settings, std::shared_ptr<PhHlsStream> stream)
       : _sink(std::move(stream)), _encoder(canvasSettings(settings), _sink) {}
 
-  bool sendVideo(const uint8_t *rgba, int stride, double ptsSec) {
-    return _encoder.sendVideo(rgba, stride, ptsSec);
+  bool sendVideo(const uint8_t *pixels, int stride, double ptsSec) {
+    return _encoder.sendVideo(pixels, stride, ptsSec);
   }
   void sendAudio(const float *interleaved, int frames, int channels,
                  int sampleRate) {

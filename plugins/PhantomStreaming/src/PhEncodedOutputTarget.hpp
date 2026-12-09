@@ -27,6 +27,10 @@ protected:
   // After the sender thread stopped and the encoder flushed into the sink.
   virtual void closeSink() = 0;
 
+  // Whether the protocol carries HEVC Main 10, and so HDR. Only HLS does;
+  // the others send SDR whatever the device asks for.
+  virtual bool protocolCarriesHdr() const { return false; }
+
   // The next frame becomes a keyframe: a client that just started needs one.
   // Any thread.
   void requestKeyframe() { _keyframe = true; }
@@ -35,11 +39,15 @@ protected:
 private:
   bool openOutput() final;
   void closeOutput() final;
-  void sendVideo(const uint8_t *rgba, int width, int height) final;
+  bool carriesHdr() const final { return _hdr; }
+  void sendVideo(const uint8_t *pixels, int width, int height) final;
   void sendAudio(const float *interleaved, int frames, int channels,
                  int sampleRate) final;
 
   PhCanvasEncoder::Settings _settings;
+  // Decided at open: the protocol carries HDR, one is asked for, and the
+  // machine can encode it.
+  bool _hdr = false;
   std::unique_ptr<PhCanvasEncoder>
       _encoder; // sender thread, made at the first frame
   std::atomic<bool> _keyframe{false};

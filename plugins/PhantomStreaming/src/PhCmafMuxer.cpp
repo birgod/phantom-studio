@@ -1,5 +1,7 @@
 #include "PhCmafMuxer.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace {
@@ -96,9 +98,73 @@ void esds(Writer &w, const std::vector<uint8_t> &asc) {
   w.end(box);
 }
 
+// ISO/IEC 23091-2 code points, as the colr box and the HEVC VUI carry them.
+uint16_t primariesCode(PhColorPrimaries primaries) {
+  return primaries == PhColorPrimaries::BT2020 ? 9 : 1;
+}
+
+uint16_t transferCode(PhColorTransfer transfer) {
+  switch (transfer) {
+  case PhColorTransfer::Pq:
+    return 16;
+  case PhColorTransfer::Hlg:
+    return 18;
+  default:
+    return 1;
+  }
+}
+
+uint16_t chromaticity(double v) {
+  return static_cast<uint16_t>(
+      std::clamp(std::lround(v / 0.00002), 0l, 50000l));
+}
+
+uint32_t luminance(double nits) {
+  return static_cast<uint32_t>(
+      std::clamp(std::llround(nits / 0.0001), 0ll, 0xffffffffll));
+}
+
+uint16_t lightLevel(float nits) {
+  return static_cast<uint16_t>(std::clamp(std::lround(nits), 0l, 65535l));
+}
+
+// colr (nclx), mdcv and clli: how an HDR track says what its samples are.
+void hdrBoxes(Writer &w, const PhCmafTrack &t) {
+  const size_t colr = w.begin("colr");
+  w.bytes("nclx", 4);
+  w.u16(primariesCode(t.color.primaries));
+  w.u16(transferCode(t.color.transfer));
+  w.u16(t.color.primaries == PhColorPrimaries::BT2020 ? 9 : 1); // matrix
+  w.u8(0);                                                      // limited range
+  w.end(colr);
+
+  // SMPTE ST 2086 as HEVC's SEI orders it: green, blue, red, then white.
+  const PhHdrMasteringPrimaries display =
+      phHdrMasteringPrimaries(t.hdr.masteringDisplay);
+  const size_t mdcv = w.begin("mdcv");
+  for (const PhChromaticity &c :
+       {display.green, display.blue, display.red, display.white}) {
+    w.u16(chromaticity(c.x));
+    w.u16(chromaticity(c.y));
+  }
+  w.u32(luminance(t.hdr.maxMasteringLuminance));
+  w.u32(luminance(t.hdr.minMasteringLuminance));
+  w.end(mdcv);
+
+  // Zero is "not known" for either; left out when neither is.
+  if (t.hdr.maxContentLightLevel > 0.0f ||
+      t.hdr.maxFrameAverageLightLevel > 0.0f) {
+    const size_t clli = w.begin("clli");
+    w.u16(lightLevel(t.hdr.maxContentLightLevel));
+    w.u16(lightLevel(t.hdr.maxFrameAverageLightLevel));
+    w.end(clli);
+  }
+}
+
 void sampleEntry(Writer &w, const PhCmafTrack &t) {
   if (t.video) {
-    const size_t avc1 = w.begin("avc1");
+    const bool hevc = t.codec == PhMediaVideoCodec::HEVC;
+    const size_t entry = w.begin(hevc ? "hvc1" : "avc1");
     w.zeros(6);
     w.u16(1); // data_reference_index
     w.zeros(16);
@@ -111,10 +177,12 @@ void sampleEntry(Writer &w, const PhCmafTrack &t) {
     w.zeros(32); // compressor name
     w.u16(0x0018);
     w.u16(0xffff);
-    const size_t avcC = w.begin("avcC");
+    const size_t config = w.begin(hevc ? "hvcC" : "avcC");
     w.bytes(t.config.data(), t.config.size());
-    w.end(avcC);
-    w.end(avc1);
+    w.end(config);
+    if (t.color.isHdr())
+      hdrBoxes(w, t);
+    w.end(entry);
     return;
   }
   const size_t mp4a = w.begin("mp4a");

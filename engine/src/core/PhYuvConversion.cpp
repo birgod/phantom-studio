@@ -478,6 +478,84 @@ bool phConvertRgb10a2ToV210(const uint8_t *source, int sourceStride,
   return true;
 }
 
+bool phConvertRgb10a2ToP010(const uint8_t *source, int sourceStride,
+                            uint8_t *luma, int lumaStride, uint8_t *chroma,
+                            int chromaStride, int width, int height,
+                            const PhYuvEncoding &encoding) {
+  const int chromaWidth = (width + 1) / 2;
+  if (!source || !luma || !chroma || width <= 0 || height <= 0 ||
+      sourceStride < static_cast<int64_t>(width) * 4 ||
+      lumaStride < static_cast<int64_t>(width) * 2 ||
+      chromaStride < static_cast<int64_t>(chromaWidth) * 4)
+    return false;
+
+  // As phConvertRgb10a2ToV210 works the samples out, in 16.16 fixed point; a
+  // chroma sample is taken from the sum of its block's four pixels, so its
+  // factors are read two bits further down.
+  const Weights w = weightsFor(encoding.matrix);
+  const double lumaSpan10 = encoding.fullRange ? 1.0 : 876.0 / 1023.0;
+  const double chromaSpan10 = encoding.fullRange ? 1.0 : 896.0 / 1023.0;
+  const double cb = chromaSpan10 / (2.0 * (1.0 - w.kb));
+  const double cr = chromaSpan10 / (2.0 * (1.0 - w.kr));
+  constexpr double kOne = 65536.0;
+  const int64_t lumaBias = (encoding.fullRange ? 0 : 64) * 65536 + 32768;
+  const int64_t lumaR = fixedPoint(w.kr * lumaSpan10, kOne);
+  const int64_t lumaG = fixedPoint(w.kg * lumaSpan10, kOne);
+  const int64_t lumaB = fixedPoint(w.kb * lumaSpan10, kOne);
+  const int64_t cbR = fixedPoint(-w.kr * cb, kOne);
+  const int64_t cbG = fixedPoint(-w.kg * cb, kOne);
+  const int64_t cbB = fixedPoint((1.0 - w.kb) * cb, kOne);
+  const int64_t crR = fixedPoint((1.0 - w.kr) * cr, kOne);
+  const int64_t crG = fixedPoint(-w.kg * cr, kOne);
+  const int64_t crB = fixedPoint(-w.kb * cr, kOne);
+  const int64_t chromaBias = int64_t{512} * 262144 + 131072;
+  // Ten bits at the top of sixteen.
+  const auto store = [](uint8_t *at, int64_t fixed, int shift) {
+    const auto sample = static_cast<uint16_t>(
+        std::clamp<int64_t>(fixed >> shift, 0, 1023) << 6);
+    std::memcpy(at, &sample, sizeof(sample));
+  };
+  const auto channels = [&](int x, int y, int64_t &r, int64_t &g, int64_t &b) {
+    uint32_t word;
+    std::memcpy(
+        &word,
+        source + static_cast<size_t>(std::min(y, height - 1)) * sourceStride +
+            static_cast<size_t>(std::min(x, width - 1)) * 4,
+        sizeof(word));
+    r = word & 0x3ffu;
+    g = (word >> 10) & 0x3ffu;
+    b = (word >> 20) & 0x3ffu;
+  };
+
+  for (int y = 0; y < height; ++y) {
+    uint8_t *out = luma + static_cast<size_t>(y) * lumaStride;
+    for (int x = 0; x < width; ++x) {
+      int64_t r, g, b;
+      channels(x, y, r, g, b);
+      store(out + static_cast<size_t>(x) * 2,
+            lumaBias + lumaR * r + lumaG * g + lumaB * b, 16);
+    }
+  }
+  for (int cy = 0; cy < (height + 1) / 2; ++cy) {
+    uint8_t *out = chroma + static_cast<size_t>(cy) * chromaStride;
+    for (int cx = 0; cx < chromaWidth; ++cx) {
+      int64_t sr = 0, sg = 0, sb = 0;
+      for (int i = 0; i < 4; ++i) {
+        int64_t r, g, b;
+        channels(cx * 2 + (i & 1), cy * 2 + (i >> 1), r, g, b);
+        sr += r;
+        sg += g;
+        sb += b;
+      }
+      store(out + static_cast<size_t>(cx) * 4,
+            chromaBias + cbR * sr + cbG * sg + cbB * sb, 18);
+      store(out + static_cast<size_t>(cx) * 4 + 2,
+            chromaBias + crR * sr + crG * sg + crB * sb, 18);
+    }
+  }
+  return true;
+}
+
 bool phConvertArgbToBgra(const uint8_t *source, int sourceStride,
                          uint8_t *destination, int destinationStride, int width,
                          int height) {

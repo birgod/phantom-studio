@@ -2,6 +2,8 @@
 
 #include "core/PhLog.hpp"
 
+#include <cmath>
+
 #include <avbridge.h>
 
 namespace {
@@ -38,9 +40,68 @@ avb_video_profile toAvb(PhMediaVideoProfile profile) {
     return AVB_VIDEO_PROFILE_H264_HIGH;
   case PhMediaVideoProfile::HevcMain:
     return AVB_VIDEO_PROFILE_HEVC_MAIN;
+  case PhMediaVideoProfile::HevcMain10:
+    return AVB_VIDEO_PROFILE_HEVC_MAIN10;
   default:
     return AVB_VIDEO_PROFILE_AUTO;
   }
+}
+
+avb_pixel_format toAvb(PhPixelFormat format) {
+  switch (format) {
+  case PhPixelFormat::BGRA8:
+    return AVB_PIXEL_FORMAT_BGRA8;
+  case PhPixelFormat::NV12:
+    return AVB_PIXEL_FORMAT_NV12;
+  case PhPixelFormat::P010:
+    return AVB_PIXEL_FORMAT_P010;
+  default:
+    return AVB_PIXEL_FORMAT_RGBA8;
+  }
+}
+
+// The stream's signal description, as the VUI will state it.
+void setColor(avb_video_stream_encode_params &p, const PhColorSpace &color,
+              const PhYuvEncoding &yuv) {
+  p.color_primaries = color.primaries == PhColorPrimaries::BT2020
+                          ? AVB_COLOR_PRIMARIES_BT2020
+                          : AVB_COLOR_PRIMARIES_BT709;
+  p.color_transfer =
+      color.transfer == PhColorTransfer::Pq    ? AVB_COLOR_TRANSFER_PQ
+      : color.transfer == PhColorTransfer::Hlg ? AVB_COLOR_TRANSFER_HLG
+                                               : AVB_COLOR_TRANSFER_SDR;
+  p.color_matrix = yuv.matrix == PhYuvMatrix::BT2020
+                       ? AVB_COLOR_MATRIX_BT2020_NCL
+                   : yuv.matrix == PhYuvMatrix::BT601 ? AVB_COLOR_MATRIX_BT601
+                                                      : AVB_COLOR_MATRIX_BT709;
+  p.color_range =
+      yuv.fullRange ? AVB_COLOR_RANGE_FULL : AVB_COLOR_RANGE_LIMITED;
+}
+
+avb_hdr_metadata toAvb(const PhHdrMetadata &hdr) {
+  avb_hdr_metadata out{};
+  const PhHdrMasteringPrimaries display =
+      phHdrMasteringPrimaries(hdr.masteringDisplay);
+  out.has_mastering_display = 1;
+  out.red_x = display.red.x;
+  out.red_y = display.red.y;
+  out.green_x = display.green.x;
+  out.green_y = display.green.y;
+  out.blue_x = display.blue.x;
+  out.blue_y = display.blue.y;
+  out.white_x = display.white.x;
+  out.white_y = display.white.y;
+  out.max_luminance = hdr.maxMasteringLuminance;
+  out.min_luminance = hdr.minMasteringLuminance;
+  // Zero is CTA-861.3's "not known" for either level; both unknown leaves the
+  // message out.
+  out.has_content_light_level =
+      hdr.maxContentLightLevel > 0.0f || hdr.maxFrameAverageLightLevel > 0.0f;
+  out.max_content_light_level =
+      static_cast<int>(std::lround(hdr.maxContentLightLevel));
+  out.max_frame_average_light_level =
+      static_cast<int>(std::lround(hdr.maxFrameAverageLightLevel));
+  return out;
 }
 
 avb_rate_control toAvb(PhMediaRateControl control) {
@@ -111,8 +172,9 @@ bool PhMediaStreamEncoder::openVideo(const VideoConfig &config) {
   close();
   if (config.inputFormat != PhPixelFormat::RGBA8 &&
       config.inputFormat != PhPixelFormat::BGRA8 &&
-      config.inputFormat != PhPixelFormat::NV12) {
-    _impl->error = "video input must be RGBA8, BGRA8 or NV12";
+      config.inputFormat != PhPixelFormat::NV12 &&
+      config.inputFormat != PhPixelFormat::P010) {
+    _impl->error = "video input must be RGBA8, BGRA8, NV12 or P010";
     return false;
   }
   avb_video_stream_encode_params p = avb_video_stream_encode_params_default();
@@ -121,11 +183,12 @@ bool PhMediaStreamEncoder::openVideo(const VideoConfig &config) {
   p.video.height = config.height;
   p.video.frame_rate = config.frameRate;
   p.video.bitrate = config.bitrate;
-  p.video.input_format =
-      config.inputFormat == PhPixelFormat::NV12    ? AVB_PIXEL_FORMAT_NV12
-      : config.inputFormat == PhPixelFormat::BGRA8 ? AVB_PIXEL_FORMAT_BGRA8
-                                                   : AVB_PIXEL_FORMAT_RGBA8;
+  p.video.input_format = toAvb(config.inputFormat);
   p.video.input_memory = AVB_VIDEO_MEMORY_CPU;
+  if (config.color)
+    setColor(p, *config.color, config.yuv);
+  if (config.hdr)
+    p.hdr = toAvb(*config.hdr);
   p.video.hardware_policy = toAvb(config.hardware);
   p.profile = toAvb(config.profile);
   p.gop_size = config.gopSize;
@@ -201,10 +264,7 @@ PhMediaStreamResult PhMediaStreamEncoder::sendVideo(const PhImage &image,
         phImageRowBytes(phImagePlaneWidth(w, v.inputFormat, plane),
                         phImagePlaneFormat(v.inputFormat, plane)));
   }
-  frame.format = v.inputFormat == PhPixelFormat::NV12 ? AVB_PIXEL_FORMAT_NV12
-                 : v.inputFormat == PhPixelFormat::BGRA8
-                     ? AVB_PIXEL_FORMAT_BGRA8
-                     : AVB_PIXEL_FORMAT_RGBA8;
+  frame.format = toAvb(v.inputFormat);
   frame.data = frame.plane_data[0];
   frame.stride = frame.plane_stride[0];
   frame.data_size = static_cast<int>(image.totalBytes());

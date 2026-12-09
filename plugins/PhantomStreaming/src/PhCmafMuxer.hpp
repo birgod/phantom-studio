@@ -1,5 +1,8 @@
 #pragma once
 
+#include <core/PhColorSpace.hpp>
+#include <media/PhMediaStream.hpp>
+
 #include <cstdint>
 #include <vector>
 
@@ -12,14 +15,22 @@ struct PhCmafTrack {
   uint32_t timescale = 90000;
   int width = 0; // video
   int height = 0;
+  // H.264 goes in an avc1 sample entry, HEVC in hvc1 (parameter sets only
+  // in the hvcC, which is what Apple's players ask for).
+  PhMediaVideoCodec codec = PhMediaVideoCodec::H264;
+  // An HDR track states its colour (colr), mastering display (mdcv) and,
+  // where known, light levels (clli) beside the decoder config; an SDR one
+  // states nothing and is taken for BT.709.
+  PhColorSpace color;
+  PhHdrMetadata hdr;
   int sampleRate = 0; // audio
   int channels = 0;
-  // avcC for H.264 video, AudioSpecificConfig for AAC.
+  // avcC or hvcC for video, AudioSpecificConfig for AAC.
   std::vector<uint8_t> config;
 };
 
 struct PhCmafSample {
-  std::vector<uint8_t> data; // H.264: length-prefixed NAL units
+  std::vector<uint8_t> data; // H.264/HEVC: length-prefixed NAL units
   int64_t dts = 0;           // track timescale
   int32_t ctsOffset = 0;     // pts - dts
   uint32_t duration = 0;

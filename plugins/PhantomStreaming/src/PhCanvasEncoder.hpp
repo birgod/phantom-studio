@@ -1,6 +1,7 @@
 #pragma once
 
 #include <audio/PhResample.hpp>
+#include <core/PhImage.hpp>
 #include <media/PhMediaStreamEncoder.hpp>
 
 #include <cstdint>
@@ -9,6 +10,8 @@
 
 // A canvas and its sound into H.264 + AAC packets, for every protocol this
 // plugin serves (HLS, RTMP, RTSP), through the engine's platform encoders.
+// An HDR picture (PQ or HLG) goes out HEVC Main 10 instead, which only HLS
+// carries.
 //
 // Audio is always a track: AAC 48 kHz stereo. Where no sound comes in, or it
 // stops, silence fills it up to the picture's time -- a player waits for both
@@ -28,15 +31,23 @@ public:
     PhMediaVideoProfile profile = PhMediaVideoProfile::H264High;
     PhMediaBitstream bitstream = PhMediaBitstream::LengthPrefixed;
     bool repeatParameterSets = false;
+    // SDR is H.264 (`profile`) from RGBA8. PQ or HLG on BT.2020 is HEVC
+    // Main 10 from RGB10A2 words, made P010 here; `hdr` rides along as SEI.
+    PhColorSpace color;
+    PhHdrMetadata hdr;
   };
 
   // What the packets need to be understood: known once the first keyframe
-  // carried its SPS/PPS.
+  // carried its parameter sets.
   struct Config {
     int width = 0;
     int height = 0;
     double frameRate = 0.0;
-    std::vector<uint8_t> avcC;
+    PhMediaVideoCodec codec = PhMediaVideoCodec::H264;
+    // avcC for H.264, hvcC for HEVC.
+    std::vector<uint8_t> videoConfig;
+    PhColorSpace color;
+    PhHdrMetadata hdr;
     int sampleRate = 48000;
     int channels = 2;
     std::vector<uint8_t> audioSpecificConfig;
@@ -55,8 +66,13 @@ public:
 
   PhCanvasEncoder(Settings settings, Sink &sink);
 
-  // Packed RGBA8 of the configured size; ptsSec increasing.
-  bool sendVideo(const uint8_t *rgba, int stride, double ptsSec);
+  // Whether this machine encodes HEVC Main 10 at that size: an encoder is
+  // opened and closed again. `error` says why not.
+  static bool canEncodeHdr(int width, int height, std::string *error = nullptr);
+
+  // Pixels of the configured size, ptsSec increasing: packed RGBA8, or
+  // RGB10A2 words (R in the low bits) in `color` when that is HDR.
+  bool sendVideo(const uint8_t *pixels, int stride, double ptsSec);
   // Interleaved float at any rate and channel count.
   void sendAudio(const float *interleaved, int frames, int channels,
                  int sampleRate);
@@ -71,8 +87,10 @@ private:
   bool open(double ptsSec);
   void pushAudio48k(const float *stereo, int frames);
   void drain();
+  bool hdr() const { return _settings.color.isHdr(); }
 
   Settings _settings;
+  PhImage _p010; // HDR: the frame as the encoder takes it
   Sink &_sink;
   PhMediaStreamEncoder _video;
   PhMediaStreamEncoder _audio;

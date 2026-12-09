@@ -20,7 +20,70 @@ std::string fixed(double value, int digits) {
   return buf;
 }
 
+std::string hex(unsigned value, bool pad) {
+  char buf[16];
+  std::snprintf(buf, sizeof(buf), pad ? "%02x" : "%X", value);
+  return buf;
+}
+
+const char *videoRange(const PhColorSpace &color) {
+  switch (color.transfer) {
+  case PhColorTransfer::Pq:
+    return "PQ";
+  case PhColorTransfer::Hlg:
+    return "HLG";
+  default:
+    return "SDR";
+  }
+}
+
 } // namespace
+
+std::string PhHlsStream::codecName(PhMediaVideoCodec codec,
+                                   const std::vector<uint8_t> &config) {
+  if (codec == PhMediaVideoCodec::H264) {
+    // profile_idc, constraint flags, level_idc.
+    if (config.size() < 4)
+      return {};
+    return "avc1." + hex(config[1], true) + hex(config[2], true) +
+           hex(config[3], true);
+  }
+  if (codec != PhMediaVideoCodec::HEVC || config.size() < 13)
+    return {};
+  // hvcC: profile space, tier and profile, 32 compatibility flags, 48 bits of
+  // constraint flags, level.
+  const uint8_t profile = config[1];
+  static constexpr const char *kSpace[] = {"", "A", "B", "C"};
+  uint32_t flags = (uint32_t(config[2]) << 24) | (uint32_t(config[3]) << 16) |
+                   (uint32_t(config[4]) << 8) | config[5];
+  // Listed bit-reversed: flag j of the record is bit j of the number.
+  uint32_t reversed = 0;
+  for (int bit = 0; bit < 32; ++bit, flags >>= 1)
+    reversed = (reversed << 1) | (flags & 1);
+  std::string out = std::string("hvc1.") + kSpace[profile >> 6] +
+                    std::to_string(profile & 0x1f) + "." +
+                    hex(reversed, false) + "." +
+                    ((profile & 0x20) ? "H" : "L") + std::to_string(config[12]);
+  // Constraint bytes, trailing zero ones left out.
+  int last = 11;
+  while (last >= 6 && config[last] == 0)
+    --last;
+  for (int i = 6; i <= last; ++i)
+    out += "." + hex(config[i], false);
+  return out;
+}
+
+std::string PhHlsStream::audioCodecName(const std::vector<uint8_t> &asc) {
+  if (asc.empty())
+    return {};
+  int objectType = asc[0] >> 3;
+  if (objectType == 31) { // escaped: six more bits
+    if (asc.size() < 2)
+      return {};
+    objectType = 32 + (((asc[0] & 0x07) << 3) | (asc[1] >> 5));
+  }
+  return "mp4a.40." + std::to_string(objectType);
+}
 
 PhHlsStream::PhHlsStream(Settings settings) : _settings(settings) {}
 
@@ -58,7 +121,10 @@ void PhHlsStream::configure(const Video &video,
   v.timescale = static_cast<uint32_t>(kVideoTimescale);
   v.width = video.width;
   v.height = video.height;
-  v.config = video.avcC;
+  v.codec = video.codec;
+  v.color = video.color;
+  v.hdr = video.hdr;
+  v.config = video.config;
   tracks.push_back(std::move(v));
   if (audio) {
     PhCmafTrack a;
@@ -315,6 +381,45 @@ std::string PhHlsStream::playlist(int64_t msn, int part) {
   }
   if (_ended)
     out += "#EXT-X-ENDLIST\n";
+  return out;
+}
+
+int PhHlsStream::peakBandwidth() const {
+  double peak = 0.0;
+  for (const auto &s : _segments) {
+    if (!s.complete || s.duration <= 0.0)
+      continue;
+    size_t bytes = 0;
+    for (const auto &p : s.parts)
+      bytes += p.bytes.size();
+    peak = std::max(peak, bytes * 8.0 / s.duration);
+  }
+  return static_cast<int>(std::min(peak, 2.0e9));
+}
+
+std::string
+PhHlsStream::multivariantPlaylist(const std::string &mediaPlaylist) {
+  std::unique_lock lock(_mutex);
+  _changed.wait_for(lock, waitLimit(),
+                    [&] { return _aborted || _ended || _video.has_value(); });
+  std::string out = "#EXTM3U\n#EXT-X-VERSION:9\n#EXT-X-INDEPENDENT-SEGMENTS\n";
+  out += "#EXT-X-STREAM-INF:BANDWIDTH=" +
+         std::to_string(std::max({1, _settings.bandwidth, peakBandwidth()}));
+  if (_video) {
+    std::string codecs = codecName(_video->codec, _video->config);
+    const std::string audio =
+        _audio ? audioCodecName(_audio->audioSpecificConfig) : std::string();
+    if (!audio.empty())
+      codecs += (codecs.empty() ? "" : ",") + audio;
+    if (!codecs.empty())
+      out += ",CODECS=\"" + codecs + "\"";
+    out += ",RESOLUTION=" + std::to_string(_video->width) + "x" +
+           std::to_string(_video->height);
+    if (_video->frameRate > 0.0)
+      out += ",FRAME-RATE=" + fixed(_video->frameRate, 3);
+    out += std::string(",VIDEO-RANGE=") + videoRange(_video->color);
+  }
+  out += "\n" + mediaPlaylist + "\n";
   return out;
 }
 

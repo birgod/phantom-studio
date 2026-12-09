@@ -1,9 +1,11 @@
 #pragma once
 
+#include "core/PhColorSpace.hpp"
 #include "core/PhImage.hpp"
 #include "media/PhMediaStream.hpp"
 
 #include <memory>
+#include <optional>
 #include <string>
 
 /**
@@ -29,8 +31,18 @@ public:
     int width = 0;
     int height = 0;
     double frameRate = 30.0;
-    // Format of the images sendVideo() takes: RGBA8, BGRA8 or NV12.
+    // Format of the images sendVideo() takes: RGBA8, BGRA8, NV12, or P010
+    // for HEVC Main 10 (and only for it).
     PhPixelFormat inputFormat = PhPixelFormat::RGBA8;
+    // What the input's colours mean, stated in the stream's VUI. Unset leaves
+    // the encoder's own guess, SDR on BT.709 at HD sizes and BT.601 below.
+    // With it set, YUV input is taken to be in `yuv`'s matrix and range, and
+    // RGB input is converted with them (BT.709 or BT.601 only). HDR is BT.2020
+    // with PQ or HLG, from P010 in BT.2020's matrix.
+    std::optional<PhColorSpace> color;
+    PhYuvEncoding yuv;
+    // HEVC: the mastering display and light levels, as SEI on every keyframe.
+    std::optional<PhHdrMetadata> hdr;
     int bitrate = 2000000;
     int maxBitrate = 0; // VBR peak, 0 = unset
     PhMediaRateControl rateControl = PhMediaRateControl::Auto;

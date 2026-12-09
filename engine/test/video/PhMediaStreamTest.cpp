@@ -1,4 +1,5 @@
 #include "core/PhImage.hpp"
+#include "core/PhYuvConversion.hpp"
 #include "media/PhMediaStreamDecoder.hpp"
 #include "media/PhMediaStreamEncoder.hpp"
 
@@ -205,6 +206,92 @@ TEST(PhMediaStreamTest, AJoiningDecoderWaitsForAKeyframe) {
   // From the keyframe at frame 10 on.
   EXPECT_EQ(frames, kFrames - 10);
   EXPECT_GE(first, 10.0 / kFps - 1e-3) << "decoding began before a keyframe";
+}
+
+// An HDR output's picture -- RGB10A2 words in BT.2020 PQ, as an HDR surface
+// reads back -- through P010 into HEVC Main 10. What a player needs to show
+// it as HDR is in the stream itself: a 10-bit profile in the hvcC and the
+// mastering display as SEI on every keyframe.
+TEST(PhMediaStreamTest, HevcMain10CarriesHdr10) {
+  std::vector<uint32_t> words(static_cast<size_t>(kWidth) * kHeight);
+  PhImage p010(kWidth, kHeight, PhPixelFormat::P010);
+  const PhYuvEncoding encoding{PhYuvMatrix::BT2020, false};
+  auto paint = [&](int index) {
+    for (int y = 0; y < kHeight; ++y)
+      for (int x = 0; x < kWidth; ++x) {
+        const uint32_t r = static_cast<uint32_t>(x * 1023 / kWidth);
+        const uint32_t g = static_cast<uint32_t>((index * 30) % 1024);
+        const uint32_t b = static_cast<uint32_t>(y * 1023 / kHeight);
+        words[static_cast<size_t>(y) * kWidth + x] =
+            r | (g << 10) | (b << 20) | (3u << 30);
+      }
+    const PhPixelFormat f = PhPixelFormat::P010;
+    return phConvertRgb10a2ToP010(
+        reinterpret_cast<const uint8_t *>(words.data()), kWidth * 4,
+        p010.data() + phImagePlaneOffset(kWidth, kHeight, f, 0),
+        static_cast<int>(phImageRowBytes(phImagePlaneWidth(kWidth, f, 0),
+                                         phImagePlaneFormat(f, 0))),
+        p010.data() + phImagePlaneOffset(kWidth, kHeight, f, 1),
+        static_cast<int>(phImageRowBytes(phImagePlaneWidth(kWidth, f, 1),
+                                         phImagePlaneFormat(f, 1))),
+        kWidth, kHeight, encoding);
+  };
+
+  PhMediaStreamEncoder encoder;
+  PhMediaStreamEncoder::VideoConfig config;
+  config.codec = PhMediaVideoCodec::HEVC;
+  config.profile = PhMediaVideoProfile::HevcMain10;
+  config.inputFormat = PhPixelFormat::P010;
+  config.width = kWidth;
+  config.height = kHeight;
+  config.frameRate = kFps;
+  config.bitrate = 2000000;
+  config.gopSize = 10;
+  config.lowLatency = true;
+  config.color = PhColorSpace{PhColorPrimaries::BT2020, PhColorTransfer::Pq};
+  config.yuv = encoding;
+  PhHdrMetadata hdr;
+  hdr.masteringDisplay = PhHdrMasteringDisplay::P3D65;
+  hdr.maxContentLightLevel = 1000.0f;
+  hdr.maxFrameAverageLightLevel = 400.0f;
+  config.hdr = hdr;
+  if (!encoder.openVideo(config))
+    GTEST_SKIP() << "no HEVC Main 10 stream encoder: " << encoder.lastError();
+
+  std::vector<PhMediaPacket> packets;
+  for (int i = 0; i < kFrames; ++i) {
+    ASSERT_TRUE(paint(i));
+    ASSERT_EQ(encoder.sendVideo(p010, i / kFps), PhMediaStreamResult::Ok)
+        << encoder.lastError();
+    drain(encoder, packets);
+  }
+  finish(encoder, packets);
+  ASSERT_EQ(packets.size(), static_cast<size_t>(kFrames));
+  EXPECT_TRUE(packets[0].keyframe);
+
+  // HEVC NAL types are bits 1-6 of the header's first byte.
+  auto hevcNal = [](const PhMediaPacket &packet, int type) {
+    const auto &d = packet.data;
+    for (size_t i = 0; i + 4 < d.size(); ++i)
+      if (d[i] == 0 && d[i + 1] == 0 && d[i + 2] == 1 &&
+          ((d[i + 3] >> 1) & 0x3f) == type)
+        return true;
+    return false;
+  };
+  int keyframes = 0;
+  for (const PhMediaPacket &packet : packets) {
+    if (!packet.keyframe)
+      continue;
+    ++keyframes;
+    EXPECT_TRUE(hevcNal(packet, 39)) << "a keyframe without its HDR SEI";
+  }
+  EXPECT_GE(keyframes, 3);
+
+  const PhMediaStreamInfo info = encoder.info();
+  ASSERT_GE(info.extraData.size(), 23u) << "hvcC";
+  EXPECT_EQ(info.extraData[0], 1);
+  EXPECT_EQ(info.extraData[1] & 0x1f, 2) << "Main 10";
+  EXPECT_EQ(info.extraData[17] & 0x07, 2) << "10-bit luma";
 }
 
 TEST(PhMediaStreamTest, AacRoundTrip) {
