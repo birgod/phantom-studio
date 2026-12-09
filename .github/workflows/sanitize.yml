@@ -1,5 +1,6 @@
 # Run by hand (Actions > Sanitize > Run workflow): the tests that match a regex,
-# built with a sanitizer, for a crash the plain build only says happened.
+# our code built with debug information and a sanitizer, or with none (the
+# optimized build as CI makes it), for a crash CI only says happened.
 name: Sanitize
 
 on:
@@ -10,8 +11,8 @@ on:
         required: true
         default: PhOutputBindingModelTest
       sanitize:
-        description: -fsanitize= (address, thread, undefined, or a list)
-        required: true
+        description: -fsanitize= (address, thread, undefined, or a list); empty for none
+        required: false
         default: address
       platform:
         description: Where to run
@@ -24,7 +25,7 @@ permissions:
 
 jobs:
   sanitize:
-    name: ${{ inputs.sanitize }} on ${{ inputs.platform }}
+    name: ${{ inputs.sanitize || 'debug info' }} on ${{ inputs.platform }}
     runs-on: ${{ inputs.platform == 'linux-arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 360
     env:
@@ -74,7 +75,9 @@ jobs:
       - name: Configure
         env:
           SANITIZE: ${{ inputs.sanitize }}
-        run: cmake -S . -B build -G "Unix Makefiles" -C tools/ci/pr.cmake -DPH_SANITIZE="$SANITIZE"
+        run: |
+          cmake -S . -B build -G "Unix Makefiles" -C tools/ci/pr.cmake \
+            -DPH_SANITIZE="$SANITIZE" -DPH_DEBUG_INFO=ON
       - name: Build
         run: |
           ccache --zero-stats
@@ -84,6 +87,9 @@ jobs:
         env:
           TESTS: ${{ inputs.tests }}
         run: ctest --test-dir build -R "$TESTS" -j 1 --timeout 3600 --output-on-failure
+      - name: Backtraces of the failed tests
+        if: failure()
+        run: bash tools/ci/backtraces.sh build
       - name: Upload test log
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

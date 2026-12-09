@@ -7,21 +7,36 @@
 
 set(PH_SANITIZE "" CACHE STRING "Sanitizers for our own code (-fsanitize=)")
 
+# PH_DEBUG_INFO: debug information for our own code, in an optimized build. The
+# code is the same as without it, so a crash only the optimized build has stays,
+# and the debugger can say on which line and with what. Compressed: a whole
+# build's worth does not fit on a CI runner otherwise.
+option(PH_DEBUG_INFO "Debug information for our own code (-g)" OFF)
+
 # Called once, after ph_precompile_headers(): its shared headers are compiled
 # with the flags of the targets that read them, or GCC refuses them.
 function(ph_sanitize)
-    if(NOT PH_SANITIZE)
+    if(NOT PH_SANITIZE AND NOT PH_DEBUG_INFO)
         return()
     endif()
     if(MSVC)
-        message(FATAL_ERROR "PH_SANITIZE is for GCC and Clang")
+        message(FATAL_ERROR "PH_SANITIZE and PH_DEBUG_INFO are for GCC and Clang")
     endif()
-    message(STATUS "Sanitizers: ${PH_SANITIZE}")
-    # ⚠️ undefined's vptr check reads the typeinfo of every class it casts, and
-    # packages built without RTTI (Jolt) have none: the link fails.
-    set(NO_VPTR "")
-    if(PH_SANITIZE MATCHES "undefined")
-        set(NO_VPTR -fno-sanitize=vptr)
+    set(COMPILE "")
+    set(LINK "")
+    if(PH_SANITIZE)
+        message(STATUS "Sanitizers: ${PH_SANITIZE}")
+        list(APPEND COMPILE -fsanitize=${PH_SANITIZE} -fno-omit-frame-pointer)
+        list(APPEND LINK -fsanitize=${PH_SANITIZE})
+        # ⚠️ undefined's vptr check reads the typeinfo of every class it casts,
+        # and packages built without RTTI (Jolt) have none: the link fails.
+        if(PH_SANITIZE MATCHES "undefined")
+            list(APPEND COMPILE -fno-sanitize=vptr)
+            list(APPEND LINK -fno-sanitize=vptr)
+        endif()
+    endif()
+    if(PH_DEBUG_INFO)
+        list(APPEND COMPILE -g -gz)
     endif()
     ph_own_targets(TARGETS)
     list(APPEND TARGETS
@@ -34,9 +49,7 @@ function(ph_sanitize)
         if(NOT TYPE MATCHES "^(EXECUTABLE|SHARED_LIBRARY|MODULE_LIBRARY|STATIC_LIBRARY|OBJECT_LIBRARY)$")
             continue()
         endif()
-        target_compile_options(${TARGET_NAME} PRIVATE
-            -fsanitize=${PH_SANITIZE} ${NO_VPTR} -fno-omit-frame-pointer)
-        target_link_options(${TARGET_NAME} PRIVATE
-            -fsanitize=${PH_SANITIZE} ${NO_VPTR})
+        target_compile_options(${TARGET_NAME} PRIVATE ${COMPILE})
+        target_link_options(${TARGET_NAME} PRIVATE ${LINK})
     endforeach()
 endfunction()

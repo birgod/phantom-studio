@@ -22,9 +22,11 @@ while IFS=: read -r _ name; do
     echo "::group::$name"
     if command -v gdb >/dev/null; then
         # The crashed thread's registers and code first: without debug
-        # information they are what says which pointer was bad.
+        # information they are what says which pointer was bad (with it,
+        # bt full says so by name).
         timeout 300 gdb -batch -q -ex run -ex "info registers" -ex 'x/12i $pc-24' \
-            -ex "frame 1" -ex 'x/24i $pc-64' -ex "thread apply all bt 30" --args "${command[@]}"
+            -ex "bt full 4" -ex "frame 1" -ex 'x/24i $pc-64' \
+            -ex "thread apply all bt 30" --args "${command[@]}"
     elif command -v lldb >/dev/null; then
         timeout 300 lldb -b -o run -o "bt all" -- "${command[@]}"
     fi
