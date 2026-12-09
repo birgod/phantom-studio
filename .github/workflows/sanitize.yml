@@ -10,10 +10,11 @@ on:
         description: ctest regex of the tests to run
         required: true
         default: PhOutputBindingModelTest
+      # Empty by default: an input sent empty takes its default.
       sanitize:
         description: -fsanitize= (address, thread, undefined, or a list); empty for none
         required: false
-        default: address
+        default: ""
       platform:
         description: Where to run
         type: choice
