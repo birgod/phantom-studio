@@ -171,14 +171,17 @@ struct PhPhotoReconstructionResource::Impl {
   std::jthread drawing;
   std::atomic<bool> busy{false};
 
+  void stopDrawing() {
+    drawing.request_stop();
+    if (drawing.joinable())
+      drawing.join();
+  }
+
   // The photos as a picture, on a thread of its own: reading them takes a
   // while.
   void drawPicture() {
     std::lock_guard drawingLock(drawingMutex);
-    if (drawing.joinable()) {
-      drawing.request_stop();
-      drawing.join();
-    }
+    stopDrawing();
     std::string folder;
     std::vector<std::string> names;
     std::vector<int> placed;
@@ -549,9 +552,7 @@ PhPhotoReconstructionResource::~PhPhotoReconstructionResource() {
   if (_impl->job.joinable())
     _impl->job.join();
   std::lock_guard drawingLock(_impl->drawingMutex);
-  _impl->drawing.request_stop();
-  if (_impl->drawing.joinable())
-    _impl->drawing.join();
+  _impl->stopDrawing();
 }
 
 const std::string &PhPhotoReconstructionResource::getPhotos() const {
@@ -1003,6 +1004,12 @@ void PhPhotoReconstructionResource::onEnable() {
 }
 
 void PhPhotoReconstructionResource::onDisable() {
+  // ⚠️ Left reading, the drawing outlives whoever let go of the photos: a test
+  // that deletes them, or the process exiting under it.
+  {
+    std::lock_guard drawingLock(_impl->drawingMutex);
+    _impl->stopDrawing();
+  }
   PhWorkflowResource::onDisable();
 }
 

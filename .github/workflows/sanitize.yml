@@ -34,7 +34,8 @@ jobs:
       # A leak at exit is not what this looks for, and the engine's singletons
       # make plenty.
       ASAN_OPTIONS: detect_leaks=0
-      UBSAN_OPTIONS: print_stacktrace=1
+      # Undefined behaviour fails the test rather than scrolling past.
+      UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
       TSAN_OPTIONS: second_deadlock_stack=1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -17,6 +17,12 @@ function(ph_sanitize)
         message(FATAL_ERROR "PH_SANITIZE is for GCC and Clang")
     endif()
     message(STATUS "Sanitizers: ${PH_SANITIZE}")
+    # ⚠️ undefined's vptr check reads the typeinfo of every class it casts, and
+    # packages built without RTTI (Jolt) have none: the link fails.
+    set(NO_VPTR "")
+    if(PH_SANITIZE MATCHES "undefined")
+        set(NO_VPTR -fno-sanitize=vptr)
+    endif()
     ph_own_targets(TARGETS)
     list(APPEND TARGETS
         PhPrecompiledLibrary PhPrecompiledExecutable PhPrecompiledEditor)
@@ -29,7 +35,8 @@ function(ph_sanitize)
             continue()
         endif()
         target_compile_options(${TARGET_NAME} PRIVATE
-            -fsanitize=${PH_SANITIZE} -fno-omit-frame-pointer)
-        target_link_options(${TARGET_NAME} PRIVATE -fsanitize=${PH_SANITIZE})
+            -fsanitize=${PH_SANITIZE} ${NO_VPTR} -fno-omit-frame-pointer)
+        target_link_options(${TARGET_NAME} PRIVATE
+            -fsanitize=${PH_SANITIZE} ${NO_VPTR})
     endforeach()
 endfunction()

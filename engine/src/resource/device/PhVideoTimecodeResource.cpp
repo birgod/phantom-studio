@@ -195,9 +195,12 @@ struct PhVideoTimecodeResource::Impl {
         auto source = playback.getSource();
         from = source.get();
         if (from) {
-          // Acquire first, then compare (PhMediaPlayback::acquire).
-          frame = playback.acquire();
+          // Counted before the acquire, which still happens every pass
+          // (PhMediaPlayback::acquire). Counted after it, a frame published in
+          // between is counted but not held, and never read. The other way a
+          // frame may be read twice, which take() sees as standing still.
           count = playback.frameCount();
+          frame = playback.acquire();
           name = from->getName();
         }
       }

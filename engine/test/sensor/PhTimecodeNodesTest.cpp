@@ -189,16 +189,20 @@ public:
   }
   PhVideoFrame acquireFrame() override {
     std::lock_guard lock(mutex);
+    // Asked again after taking the newest: the reader is done with it.
+    if (taken == count)
+      read = count;
     taken = latest.sequence;
-    takenChanged.notify_all();
+    readChanged.notify_all();
     return latest;
   }
-  // Until the reader has the newest frame: a sleep is no measure of that,
-  // Windows' lasting 15 ms for 4 asked.
-  void waitTaken() {
+  // Until the reader has read the newest frame and published what it says. A
+  // sleep is no measure of that: Windows' lasts 15 ms for 4 asked, and a
+  // loaded runner is slower still.
+  void waitRead() {
     std::unique_lock lock(mutex);
-    takenChanged.wait_for(lock, std::chrono::seconds(1),
-                          [this] { return taken == count; });
+    readChanged.wait_for(lock, std::chrono::seconds(1),
+                         [this] { return read == count; });
   }
   void push(std::optional<PhTimecode> timecode, int64_t timeNs) {
     PhVideoFrame frame;
@@ -213,10 +217,11 @@ public:
 
 private:
   mutable std::mutex mutex;
-  std::condition_variable takenChanged;
+  std::condition_variable readChanged;
   PhVideoFrame latest;
   uint64_t count = 0;
   uint64_t taken = 0;
+  uint64_t read = 0;
 };
 
 class Card : public PhDeviceResource {
@@ -243,15 +248,14 @@ struct VideoTimecode : public ::testing::Test {
   }
   void TearDown() override { use.setActive(false); }
 
-  // One frame a `fps`-th of a second after the last, once the reader has
-  // seen the one before.
+  // One frame a `fps`-th of a second after the last, returning once the
+  // reader has read it.
   void frame(std::optional<PhTimecode> timecode, double fps) {
     clock += static_cast<int64_t>(1e9 / fps);
     card->feed->push(timecode, clock);
-    card->feed->waitTaken();
+    card->feed->waitRead();
   }
   PhTimecodeSensor::FramePtr newest() {
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
     return reader->find<PhTimecodeSensor>()->latest();
   }
 };
@@ -301,7 +305,6 @@ TEST_F(VideoTimecode, APairedSignalIsReadAtHalfItsRate) {
 TEST_F(VideoTimecode, SaysWhenTheFramesCarryNone) {
   for (int i = 0; i < 40; ++i)
     frame(std::nullopt, 25.0);
-  std::this_thread::sleep_for(std::chrono::milliseconds(20));
   EXPECT_NE(reader->getStatus().message.find("carry no timecode"),
             std::string::npos)
       << reader->getStatus().message;

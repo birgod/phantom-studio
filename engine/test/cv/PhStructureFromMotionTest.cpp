@@ -16,6 +16,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <random>
 #include <sstream>
 #include <thread>
 
@@ -83,12 +84,12 @@ PhSfmReconstruction someReconstruction() {
   return made;
 }
 
+// This process's own: gtest's random seed is the time, which two processes
+// started in the same millisecond share.
 fs::path scratch(const std::string &name) {
-  const fs::path folder =
-      fs::temp_directory_path() /
-      ("ph-sfm-" +
-       std::to_string(::testing::UnitTest::GetInstance()->random_seed()) + "-" +
-       name);
+  static const unsigned run = std::random_device{}();
+  const fs::path folder = fs::temp_directory_path() /
+                          ("ph-sfm-" + std::to_string(run) + "-" + name);
   fs::remove_all(folder);
   fs::create_directories(folder);
   return folder;
