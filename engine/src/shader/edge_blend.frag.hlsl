@@ -14,6 +14,8 @@ cbuffer BlendBlock : register(b0, space3)
     float4 source;
     // What the output carries: x = transfer (PH_TRANSFER_*), y = primaries.
     // SDR is the signal as a canvas holds it; PQ and HLG are encoded here.
+    // z: 1 to leave an HDR layer as light -- drawn into the compositor's
+    // float accumulator, which is encoded once all the layers are in it.
     float4 output;
 };
 
@@ -36,11 +38,17 @@ float4 linearToSdr(float4 color)
 // A layer for an HDR output, which carries light encoded (PQ or HLG) rather
 // than a power law: the canvas's colour as light -- an SDR one decoded, its
 // white reference white -- with its coverage divided out, scaled by the edge
-// blend there, and encoded. The modes are the SDR ones', taken in light.
+// blend there, and encoded -- or left as light (output.z), for the
+// accumulator. The modes are the SDR ones', taken in light.
+float3 encodeHdr(float3 light)
+{
+    if (output.z > 0.5)
+        return light;
+    return linearToSignal(light, (int)output.x, (int)output.y);
+}
+
 float4 toHdr(float4 texColor, float factor, int mode)
 {
-    int transfer = (int)output.x;
-    int primaries = (int)output.y;
     float alpha = saturate(texColor.a);
     if (mode == 3)
         return float4((float3)(alpha * factor), 1.0);
@@ -50,10 +58,9 @@ float4 toHdr(float4 texColor, float factor, int mode)
     float3 rgb = alpha > 0.0 ? texColor.rgb / alpha : texColor.rgb;
     float3 light = source.x > 0.5 ? max(rgb, 0.0) : pow(max(rgb, 0.0), 2.2);
     if (mode == 2)
-        return float4(linearToSignal(light * factor, transfer, primaries), 1.0);
+        return float4(encodeHdr(light * factor), 1.0);
     float3 shaped = (alpha > 0.0 ? light * alpha : light) * factor;
-    float3 encoded = linearToSignal(shaped, transfer, primaries);
-    return float4(encoded, mode == 1 ? 1.0 : alpha);
+    return float4(encodeHdr(shaped), mode == 1 ? 1.0 : alpha);
 }
 
 float4 main(Input input) : SV_Target

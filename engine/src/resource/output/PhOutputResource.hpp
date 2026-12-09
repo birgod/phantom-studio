@@ -103,6 +103,23 @@ public:
   // texture -- sends SDR whatever this says.
   PhOutputColor getOutputColor() const;
   void setOutputColor(PhOutputColor color);
+  bool outputIsHdr() const;
+
+  // What an HDR signal declares besides its EOTF: the mastering display (SMPTE
+  // ST 2086) and the content's light levels (CTA-861.3), for receivers that
+  // tone-map by them. One property each, so the panel can show them.
+  PhHdrMetadata getHdrMetadata() const;
+  void setHdrMetadata(const PhHdrMetadata &metadata);
+  PhHdrMasteringDisplay getHdrMasteringDisplay() const;
+  void setHdrMasteringDisplay(PhHdrMasteringDisplay display);
+  float getHdrMaxMasteringLuminance() const;
+  void setHdrMaxMasteringLuminance(float luminance);
+  float getHdrMinMasteringLuminance() const;
+  void setHdrMinMasteringLuminance(float luminance);
+  float getHdrMaxContentLightLevel() const;
+  void setHdrMaxContentLightLevel(float level);
+  float getHdrMaxFrameAverageLightLevel() const;
+  void setHdrMaxFrameAverageLightLevel(float level);
 
 protected:
   // Anything a live target was built from has changed, so it has to be built

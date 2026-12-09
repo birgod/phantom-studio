@@ -58,8 +58,9 @@ public:
   // encoded from light: an SDR canvas decoded so its white is reference
   // white, an HDR one as it is. For those the edge blend scales light rather
   // than signal, and the target wants 10 bits a channel (RGB10A2). Layers
-  // still sum as signal where they overlap. The clear colour is an SDR one,
-  // encoded the same way.
+  // add up as light where they overlap -- in a float accumulator the size of
+  // the target, encoded once -- so edge-blended projectors meet at the light
+  // either gives alone. The clear colour is an SDR one, decoded the same way.
   bool render(PhGpuCommandBuffer &commandBuffer, PhGpuTexture &target,
               const std::vector<PhOutputFeed> &layers,
               const PhColor &clearColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f),

@@ -1,6 +1,7 @@
 #include "PhAjaApi.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <mutex>
 #include <unordered_map>
 
@@ -372,6 +373,49 @@ PhColorSpace phAjaColorSpace(NTV2VPIDColorimetry colorimetry,
   else if (transfer == NTV2_VPID_TC_HLG)
     space.transfer = PhColorTransfer::Hlg;
   return space;
+}
+
+PhAjaVpidColor phAjaVpidColor(const PhColorSpace &signal) {
+  PhAjaVpidColor vpid;
+  if (signal.transfer == PhColorTransfer::Pq)
+    vpid.transfer = NTV2_VPID_TC_PQ;
+  else if (signal.transfer == PhColorTransfer::Hlg)
+    vpid.transfer = NTV2_VPID_TC_HLG;
+  if (signal.primaries == PhColorPrimaries::BT2020)
+    vpid.colorimetry = NTV2_VPID_Color_UHDTV;
+  return vpid;
+}
+
+HDRRegValues phAjaHdrInfoFrame(const PhColorSpace &signal,
+                               const PhHdrMetadata &metadata) {
+  // Rounded to the field's unit and held to what sixteen bits take, so a
+  // value outside the range a field can say is sent as its nearest.
+  const auto field = [](double value, double unit) {
+    return static_cast<uint16_t>(
+        std::clamp(std::lround(value / unit), 0L, 65535L));
+  };
+  constexpr double kChromaticity = 0.00002;
+  const auto primaries = phHdrMasteringPrimaries(metadata.masteringDisplay);
+  HDRRegValues values;
+  values.zero();
+  values.redPrimaryX = field(primaries.red.x, kChromaticity);
+  values.redPrimaryY = field(primaries.red.y, kChromaticity);
+  values.greenPrimaryX = field(primaries.green.x, kChromaticity);
+  values.greenPrimaryY = field(primaries.green.y, kChromaticity);
+  values.bluePrimaryX = field(primaries.blue.x, kChromaticity);
+  values.bluePrimaryY = field(primaries.blue.y, kChromaticity);
+  values.whitePointX = field(primaries.white.x, kChromaticity);
+  values.whitePointY = field(primaries.white.y, kChromaticity);
+  values.maxMasteringLuminance = field(metadata.maxMasteringLuminance, 1.0);
+  values.minMasteringLuminance = field(metadata.minMasteringLuminance, 0.0001);
+  values.maxContentLightLevel = field(metadata.maxContentLightLevel, 1.0);
+  values.maxFrameAverageLightLevel =
+      field(metadata.maxFrameAverageLightLevel, 1.0);
+  // CTA-861.3's EOTF numbering: 2 SMPTE ST 2084, 3 HLG.
+  values.electroOpticalTransferFunction =
+      signal.transfer == PhColorTransfer::Hlg ? 0x03 : 0x02;
+  values.staticMetadataDescriptorID = 0x00; // type 1
+  return values;
 }
 
 NTV2VPIDXferChars phAjaInputTransfer(CNTV2Card &card, NTV2InputSource source) {

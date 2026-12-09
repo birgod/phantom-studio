@@ -6,6 +6,7 @@
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuTexture.hpp"
+#include "os/PhDisplay.hpp"
 #include "os/PhWindow.hpp"
 #include "output/PhDisplayClock.hpp"
 #include "render/PhOutputCompositor.hpp"
@@ -41,6 +42,15 @@ void applyCursor() {
     SDL_HideCursor();
   else
     SDL_ShowCursor();
+}
+
+// Whether the screen (0 = the primary one) shows HDR, by its own word where
+// the platform gives one; otherwise assumed, and the swapchain decides.
+bool screenShowsHdr(uint32_t displayId) {
+  for (const PhDisplayInfo &display : PhDisplay::list())
+    if (displayId ? display.id == displayId : display.primary)
+      return display.hdr.value_or(true);
+  return true;
 }
 
 } // namespace
@@ -171,27 +181,38 @@ bool PhCompositeWindow::open() {
   // Mailbox (tear-free triple buffer) preferred; fall back to Immediate, else
   // vsync.
   //
-  // HDR is an HDR10 swapchain, which only a display in HDR mode offers. A
-  // display takes PQ, so an HLG output is shown as PQ here: the same light,
-  // which is what the screen is for. Without one the window shows SDR.
+  // HDR is an HDR10 swapchain on a screen showing HDR. A display takes PQ, so
+  // an HLG output is shown as PQ here: the same light, which is what the
+  // screen is for. Anywhere else the window shows SDR.
+  //
+  // The screen's own word comes first: Windows offers an HDR10 swapchain on a
+  // screen whose HDR is off as well, and shows it as SDR -- reference white
+  // above SDR's white, so the picture is blown out.
   void *native = _impl->window.nativeWindow();
   _impl->signal = {};
   if (outputColor() != PhOutputColor::Sdr) {
     using Color = PhGpuDevice::SwapchainColor;
     using Mode = PhGpuDevice::PresentMode;
-    if (device->setSwapchainParameters(native, Color::Hdr10, Mode::Mailbox) ||
-        device->setSwapchainParameters(native, Color::Hdr10, Mode::Immediate) ||
-        device->setSwapchainParameters(native, Color::Hdr10, Mode::Vsync))
+    if (!screenShowsHdr(_impl->displayId))
+      PH_LOG_WARN("PhCompositeWindow: HDR is off for display {} in the "
+                  "display settings -- '{}' shows SDR",
+                  _impl->displayId, _impl->title);
+    else if (device->setSwapchainParameters(native, Color::Hdr10,
+                                            Mode::Mailbox) ||
+             device->setSwapchainParameters(native, Color::Hdr10,
+                                            Mode::Immediate) ||
+             device->setSwapchainParameters(native, Color::Hdr10, Mode::Vsync))
       _impl->signal = phOutputColorSpace(PhOutputColor::Pq);
     else
       PH_LOG_WARN("PhCompositeWindow: display {} takes no HDR10 swapchain "
-                  "(is HDR on in the display settings?) -- '{}' shows SDR",
+                  "-- '{}' shows SDR",
                   _impl->displayId, _impl->title);
   }
   if (!_impl->signal.isHdr() && !device->setSwapchainPresentMode(
                                     native, PhGpuDevice::PresentMode::Mailbox))
     device->setSwapchainPresentMode(native,
                                     PhGpuDevice::PresentMode::Immediate);
+  setSignalColor(_impl->signal);
   SDL_AddEventWatch(eventWatch, &_impl->watch);
   g_openWindows.push_back(&_impl->window);
   return true;

@@ -1741,8 +1741,14 @@ type Resource.OpticalFlowResource : ProcessorResource
   property source: Ref<Resource>
 type Resource.OutputResource : Resource [abstract]
   property audioBus: string
+  property hdrMasteringDisplay: HdrMasteringDisplay
+  property hdrMaxContentLightLevel: float [cd/m2]
+  property hdrMaxFrameAverageLightLevel: float [cd/m2]
+  property hdrMaxMasteringLuminance: float [cd/m2]
+  property hdrMinMasteringLuminance: float [cd/m2]
   property occupiesDisplay: bool [readonly]
   property outputColor: OutputColor
+  property outputIsHdr: bool [readonly] [transient]
   property timecode: Ref<SensorSourceResource>
 type Resource.PaintMaskResource : TextureResource
   constructor()
@@ -5054,6 +5060,7 @@ enum GpuTextureType: Texture2D=0 Texture2DArray=1 Texture3D=2 Cube=3 CubeArray=4
 enum GpuTextureUsage: None=0 Sampler=1 ColorTarget=2 DepthStencilTarget=4 GraphicsStorage=8 ComputeStorageRead=16 ComputeStorageWrite=32
 enum GraphPortDirection: Input=0 Output=1
 enum GraphPortKind: Data=0 Exec=1
+enum HdrMasteringDisplay: BT.2020=0 P3-D65=1
 enum HmacAlgorithm: Sha256=0 Sha1=1 Sha512=2
 enum HttpMethod: GET=0 POST=1 PUT=2 PATCH=3 DELETE=4
 enum HumanoidBone: Hips=0 Spine=1 Chest=2 UpperChest=3 Neck=4 Head=5 LeftEye=6 RightEye=7 Jaw=8 LeftUpperLeg=9 LeftLowerLeg=10 LeftFoot=11 LeftToes=12 RightUpperLeg=13 RightLowerLeg=14 RightFoot=15 RightToes=16 LeftShoulder=17 LeftUpperArm=18 LeftLowerArm=19 LeftHand=20 RightShoulder=21 RightUpperArm=22 RightLowerArm=23 RightHand=24 LeftThumbMetacarpal=25 LeftThumbProximal=26 LeftThumbDistal=27 LeftIndexProximal=28 LeftIndexIntermediate=29 LeftIndexDistal=30 LeftMiddleProximal=31 LeftMiddleIntermediate=32 LeftMiddleDistal=33 LeftRingProximal=34 LeftRingIntermediate=35 LeftRingDistal=36 LeftLittleProximal=37 LeftLittleIntermediate=38 LeftLittleDistal=39 RightThumbMetacarpal=40 RightThumbProximal=41 RightThumbDistal=42 RightIndexProximal=43 RightIndexIntermediate=44 RightIndexDistal=45 RightMiddleProximal=46 RightMiddleIntermediate=47 RightMiddleDistal=48 RightRingProximal=49 RightRingIntermediate=50 RightRingDistal=51 RightLittleProximal=52 RightLittleIntermediate=53 RightLittleDistal=54

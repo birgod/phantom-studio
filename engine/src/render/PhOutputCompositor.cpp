@@ -14,6 +14,8 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <memory>
+#include <mutex>
 
 namespace {
 
@@ -30,9 +32,16 @@ struct BlendUniform {
   float gammas[4]; // L, R, T, B
   float signal[4]; // x = PhOutputSignal
   float source[4]; // x = 1 when the texture holds linear light
-  float output[4]; // x = PhColorTransfer, y = PhColorPrimaries of the signal
+  // x = PhColorTransfer, y = PhColorPrimaries of the signal; z = 1 to leave
+  // an HDR layer as light, unencoded (drawing into the accumulator).
+  float output[4];
 };
 static_assert(sizeof(BlendUniform) == 80);
+
+// What a layer is drawn as for an HDR signal: light added up in the
+// accumulator, or encoded into the target -- the accumulator itself, and the
+// key, which is coverage rather than light.
+enum class HdrStage { Light, Encoded };
 
 } // namespace
 
@@ -46,11 +55,109 @@ struct PhOutputCompositor::Impl {
   // pipeline.
   std::vector<std::pair<PhGpuTextureFormat, std::unique_ptr<PhGpuPipeline>>>
       pipelines;
+  // For an HDR signal: the layers' light, added up at the target's size
+  // before it is encoded once. Encoded layers would add as signal, and PQ's
+  // half is a hundredth of its whole. One per size, since one compositor
+  // serves every target (PhOutputServer); two of one size share one, which
+  // each command buffer clears before it draws.
+  // Shared, so one dropped from the cache outlives the render using it.
+  std::vector<std::shared_ptr<PhGpuTexture>> accumulators;
+  // Targets present from the main thread and the output worker both, and
+  // either may be the first to want a pipeline or an accumulator.
+  std::mutex cacheMutex;
 
   bool ensureShared(PhGpuDevice *device);
   PhGpuPipeline *ensurePipeline(PhGpuDevice *device,
                                 PhGpuTextureFormat targetFormat);
+  std::shared_ptr<PhGpuTexture>
+  ensureAccumulator(PhGpuDevice *device, uint32_t width, uint32_t height);
+  // Draw `layers` into the render pass open on a target of tw x th.
+  void drawLayers(PhGpuCommandBuffer &commandBuffer,
+                  const std::vector<const PhOutputFeed *> &layers, int tw,
+                  int th, const PhColorSpace &output, HdrStage stage);
 };
+
+std::shared_ptr<PhGpuTexture>
+PhOutputCompositor::Impl::ensureAccumulator(PhGpuDevice *device, uint32_t width,
+                                            uint32_t height) {
+  std::lock_guard lock(cacheMutex);
+  for (const auto &accumulator : accumulators)
+    if (accumulator->width() == width && accumulator->height() == height)
+      return accumulator;
+  // A few sizes at most: outputs that have closed are not worth a texture
+  // the size of a screen each. One released here may still be in a command
+  // buffer in flight; SDL keeps it until that has run.
+  constexpr size_t kMaxSizes = 4;
+  if (accumulators.size() >= kMaxSizes)
+    accumulators.erase(accumulators.begin());
+  auto texture = device->newTexture();
+  texture->setFormat(PhGpuTextureFormat::RGBA16F);
+  texture->setSize(width, height);
+  texture->setUsage(PhGpuTextureUsage::ColorTarget |
+                    PhGpuTextureUsage::Sampler);
+  if (!texture->create())
+    return nullptr;
+  accumulators.push_back(std::move(texture));
+  return accumulators.back();
+}
+
+void PhOutputCompositor::Impl::drawLayers(
+    PhGpuCommandBuffer &commandBuffer,
+    const std::vector<const PhOutputFeed *> &layers, int tw, int th,
+    const PhColorSpace &output, HdrStage stage) {
+  commandBuffer.bindVertexBuffer(0, *vb, 0);
+  commandBuffer.bindIndexBuffer(*ib, 0, true);
+  for (const PhOutputFeed *layer : layers) {
+    const PhOutputFeed &l = *layer;
+    if (!l.texture || !l.texture->isValid())
+      continue;
+    const auto placed = PhOutputCompositor::placement(
+        l, static_cast<float>(l.texture->width()),
+        static_cast<float>(l.texture->height()), static_cast<float>(tw),
+        static_cast<float>(th));
+    if (!placed)
+      continue;
+    // Normalized crop (offset, scale); <= 0 width/height means whole source.
+    float offX = l.srcX, offY = l.srcY, scaleX = l.srcW, scaleY = l.srcH;
+    if (scaleX <= 0.0f) {
+      offX = 0.0f;
+      scaleX = 1.0f;
+    }
+    if (scaleY <= 0.0f) {
+      offY = 0.0f;
+      scaleY = 1.0f;
+    }
+
+    PhGpuViewport vp;
+    vp.x = placed->x;
+    vp.y = placed->y;
+    vp.w = placed->w;
+    vp.h = placed->h;
+    commandBuffer.setViewport(vp);
+    commandBuffer.setScissor(
+        PhGpuScissor{static_cast<int32_t>(vp.x), static_cast<int32_t>(vp.y),
+                     static_cast<int32_t>(vp.w), static_cast<int32_t>(vp.h)});
+
+    CropUniform cu{{offX, offY, scaleX, scaleY}};
+    commandBuffer.pushVertexUniformData(
+        0, PhByteArray(reinterpret_cast<const uint8_t *>(&cu), sizeof(cu)));
+
+    BlendUniform bu{
+        {l.blend.widthL, l.blend.widthR, l.blend.widthT, l.blend.widthB},
+        {l.blend.gammaL, l.blend.gammaR, l.blend.gammaT, l.blend.gammaB},
+        {static_cast<float>(l.signal), 0.0f, 0.0f, 0.0f},
+        {phHoldsLinearLight(l.texture->format()) ? 1.0f : 0.0f, 0.0f, 0.0f,
+         0.0f},
+        {static_cast<float>(output.transfer),
+         static_cast<float>(output.primaries),
+         stage == HdrStage::Light ? 1.0f : 0.0f, 0.0f}};
+    commandBuffer.pushFragmentUniformData(
+        0, PhByteArray(reinterpret_cast<const uint8_t *>(&bu), sizeof(bu)));
+
+    commandBuffer.bindFragmentSampler(0, *l.texture, *sampler);
+    commandBuffer.drawIndexed(6, 1, 0, 0, 0);
+  }
+}
 
 bool PhOutputCompositor::Impl::ensureShared(PhGpuDevice *device) {
   if (shader)
@@ -110,6 +217,7 @@ bool PhOutputCompositor::Impl::ensureShared(PhGpuDevice *device) {
 PhGpuPipeline *
 PhOutputCompositor::Impl::ensurePipeline(PhGpuDevice *device,
                                          PhGpuTextureFormat targetFormat) {
+  std::lock_guard lock(cacheMutex);
   for (const auto &entry : pipelines)
     if (entry.first == targetFormat)
       return entry.second.get();
@@ -172,6 +280,7 @@ void PhOutputCompositor::invalidate() {
   _impl->vb.reset();
   _impl->ib.reset();
   _impl->sampler.reset();
+  _impl->accumulators.clear();
 }
 
 std::optional<PhOutputPlacement>
@@ -225,9 +334,9 @@ bool PhOutputCompositor::render(PhGpuCommandBuffer &commandBuffer,
   auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->getDevice())
     return false;
+  PhGpuDevice *device = gs->getDevice();
 
-  PhGpuPipeline *pipeline =
-      _impl->ensurePipeline(gs->getDevice(), target.format());
+  PhGpuPipeline *pipeline = _impl->ensurePipeline(device, target.format());
   if (!pipeline)
     return false;
 
@@ -236,75 +345,69 @@ bool PhOutputCompositor::render(PhGpuCommandBuffer &commandBuffer,
   if (tw <= 0 || th <= 0)
     return false;
 
-  // One render pass: clear the target once, then draw each layer into its own
-  // aspect-fit viewport cell with crop + edge-blend applied in the shader.
+  std::vector<const PhOutputFeed *> drawn;
+  drawn.reserve(layers.size() + 1);
+
+  // SDR: one render pass -- clear the target once, then draw each layer into
+  // its own aspect-fit viewport cell with crop + edge blend in the shader.
+  if (!output.isHdr()) {
+    for (const auto &l : layers)
+      drawn.push_back(&l);
+    PhGpuColorTargetInfo color;
+    color.texture = &target;
+    color.clearColor = clearColor;
+    color.clear = true;
+    color.store = true;
+    if (!commandBuffer.beginRenderPass(&color, 1))
+      return false;
+    commandBuffer.bindGraphicsPipeline(*pipeline);
+    _impl->drawLayers(commandBuffer, drawn, tw, th, output, HdrStage::Encoded);
+    commandBuffer.endRenderPass();
+    return true;
+  }
+
+  // HDR: the layers' light is added up first, over the clear colour's, and
+  // encoded once -- so overlapping edge blends sum as the light of two
+  // projectors does. A key is coverage, not light, and is drawn after.
+  const std::shared_ptr<PhGpuTexture> accumulator = _impl->ensureAccumulator(
+      device, static_cast<uint32_t>(tw), static_cast<uint32_t>(th));
+  PhGpuPipeline *lightPipeline =
+      accumulator ? _impl->ensurePipeline(device, accumulator->format())
+                  : nullptr;
+  if (!lightPipeline)
+    return false;
+
+  std::vector<const PhOutputFeed *> keys;
+  for (const auto &l : layers)
+    (l.signal == PhOutputSignal::Key ? keys : drawn).push_back(&l);
+
+  const PhRgbF clearLight =
+      phSignalToLinear({clearColor.r, clearColor.g, clearColor.b}, {});
+  PhGpuColorTargetInfo light;
+  light.texture = accumulator.get();
+  light.clearColor =
+      PhColor(clearLight.r, clearLight.g, clearLight.b, clearColor.a);
+  light.clear = true;
+  light.store = true;
+  if (!commandBuffer.beginRenderPass(&light, 1))
+    return false;
+  commandBuffer.bindGraphicsPipeline(*lightPipeline);
+  _impl->drawLayers(commandBuffer, drawn, tw, th, output, HdrStage::Light);
+  commandBuffer.endRenderPass();
+
+  PhOutputFeed whole;
+  whole.texture = accumulator.get();
+  drawn.assign(1, &whole);
+  drawn.insert(drawn.end(), keys.begin(), keys.end());
   PhGpuColorTargetInfo color;
   color.texture = &target;
-  color.clearColor = clearColor;
-  if (output.isHdr()) {
-    const PhRgbF signal = phLinearToSignal(
-        phSignalToLinear({clearColor.r, clearColor.g, clearColor.b}, {}),
-        output);
-    color.clearColor = PhColor(signal.r, signal.g, signal.b, clearColor.a);
-  }
+  color.clearColor = PhColor(0.0f, 0.0f, 0.0f, 0.0f);
   color.clear = true;
   color.store = true;
   if (!commandBuffer.beginRenderPass(&color, 1))
     return false;
-
   commandBuffer.bindGraphicsPipeline(*pipeline);
-  commandBuffer.bindVertexBuffer(0, *_impl->vb, 0);
-  commandBuffer.bindIndexBuffer(*_impl->ib, 0, true);
-
-  for (const auto &l : layers) {
-    if (!l.texture || !l.texture->isValid())
-      continue;
-    const auto placed =
-        placement(l, static_cast<float>(l.texture->width()),
-                  static_cast<float>(l.texture->height()),
-                  static_cast<float>(tw), static_cast<float>(th));
-    if (!placed)
-      continue;
-    // Normalized crop (offset, scale); <= 0 width/height means whole source.
-    float offX = l.srcX, offY = l.srcY, scaleX = l.srcW, scaleY = l.srcH;
-    if (scaleX <= 0.0f) {
-      offX = 0.0f;
-      scaleX = 1.0f;
-    }
-    if (scaleY <= 0.0f) {
-      offY = 0.0f;
-      scaleY = 1.0f;
-    }
-
-    PhGpuViewport vp;
-    vp.x = placed->x;
-    vp.y = placed->y;
-    vp.w = placed->w;
-    vp.h = placed->h;
-    commandBuffer.setViewport(vp);
-    commandBuffer.setScissor(
-        PhGpuScissor{static_cast<int32_t>(vp.x), static_cast<int32_t>(vp.y),
-                     static_cast<int32_t>(vp.w), static_cast<int32_t>(vp.h)});
-
-    CropUniform cu{{offX, offY, scaleX, scaleY}};
-    commandBuffer.pushVertexUniformData(
-        0, PhByteArray(reinterpret_cast<const uint8_t *>(&cu), sizeof(cu)));
-
-    BlendUniform bu{
-        {l.blend.widthL, l.blend.widthR, l.blend.widthT, l.blend.widthB},
-        {l.blend.gammaL, l.blend.gammaR, l.blend.gammaT, l.blend.gammaB},
-        {static_cast<float>(l.signal), 0.0f, 0.0f, 0.0f},
-        {phHoldsLinearLight(l.texture->format()) ? 1.0f : 0.0f, 0.0f, 0.0f,
-         0.0f},
-        {static_cast<float>(output.transfer),
-         static_cast<float>(output.primaries), 0.0f, 0.0f}};
-    commandBuffer.pushFragmentUniformData(
-        0, PhByteArray(reinterpret_cast<const uint8_t *>(&bu), sizeof(bu)));
-
-    commandBuffer.bindFragmentSampler(0, *l.texture, *_impl->sampler);
-    commandBuffer.drawIndexed(6, 1, 0, 0, 0);
-  }
-
+  _impl->drawLayers(commandBuffer, drawn, tw, th, output, HdrStage::Encoded);
   commandBuffer.endRenderPass();
   return true;
 }

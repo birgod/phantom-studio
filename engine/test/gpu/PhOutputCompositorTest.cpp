@@ -123,26 +123,38 @@ std::unique_ptr<PhGpuTexture> makeLinearSource(PhGpuDevice &device,
   return texture;
 }
 
-// The centre of `layer` composited for `output` into RGB10A2.
-PhRgbF compositeCentre(PhGpuDevice &device, const PhOutputFeed &layer,
-                       const PhColorSpace &output) {
-  constexpr int kSize = 16;
+// The middle row of `layers` composited for `output` into a size x size
+// RGB10A2 target.
+std::vector<PhRgbF> compositeRow(PhGpuDevice &device,
+                                 const std::vector<PhOutputFeed> &layers,
+                                 const PhColorSpace &output, int size = 16) {
   auto target = device.newTexture();
   target->setFormat(PhGpuTextureFormat::RGB10A2);
-  target->setSize(kSize, kSize);
+  target->setSize(size, size);
   target->setUsage(PhGpuTextureUsage::ColorTarget | PhGpuTextureUsage::Sampler);
   EXPECT_TRUE(target->create());
 
   PhOutputCompositor compositor;
   auto cb = device.acquireCommandBuffer();
-  EXPECT_TRUE(compositor.render(*cb, *target, {layer},
+  EXPECT_TRUE(compositor.render(*cb, *target, layers,
                                 PhColor(0.0f, 0.0f, 0.0f, 1.0f), output));
-  std::vector<uint32_t> words(kSize * kSize, 0);
+  std::vector<uint32_t> words(static_cast<size_t>(size) * size, 0);
   EXPECT_TRUE(target->download(*cb, words.data()));
   compositor.invalidate();
-  const uint32_t word = words[(kSize / 2) * kSize + kSize / 2];
-  return {(word & 0x3ff) / 1023.0f, (word >> 10 & 0x3ff) / 1023.0f,
-          (word >> 20 & 0x3ff) / 1023.0f};
+  std::vector<PhRgbF> row;
+  for (int x = 0; x < size; ++x) {
+    const uint32_t word = words[static_cast<size_t>(size / 2) * size + x];
+    row.push_back({(word & 0x3ff) / 1023.0f, (word >> 10 & 0x3ff) / 1023.0f,
+                   (word >> 20 & 0x3ff) / 1023.0f});
+  }
+  return row;
+}
+
+// The centre of `layer` composited for `output` into RGB10A2.
+PhRgbF compositeCentre(PhGpuDevice &device, const PhOutputFeed &layer,
+                       const PhColorSpace &output) {
+  constexpr int kSize = 16;
+  return compositeRow(device, {layer}, output, kSize)[kSize / 2];
 }
 
 const PhColorSpace kPq{PhColorPrimaries::BT2020, PhColorTransfer::Pq};
@@ -369,6 +381,50 @@ TEST_F(PhOutputCompositorRender, AnSdrOutputIsUnchanged) {
   layer.texture = source.get();
   const PhRgbF got = compositeCentre(*_device, layer, {});
   EXPECT_NEAR(got.g, 128.0f / 255.0f, kTenBitTolerance);
+}
+
+// Two layers over each other on an HDR output give the light of both, as two
+// projectors on one screen do: half and half is reference white. Added as
+// signal instead, two PQ halves (0.51 each) would be past 1.0 -- white clipped.
+TEST_F(PhOutputCompositorRender, OverlappingLayersAddAsLightOnHdr) {
+  auto source = makeLinearSource(*_device, 0.5f);
+  ASSERT_NE(source, nullptr);
+  PhOutputFeed layer;
+  layer.texture = source.get();
+  for (const PhColorSpace &output : {kPq, kHlg}) {
+    const PhRgbF got = compositeRow(*_device, {layer, layer}, output)[8];
+    expectSignal(got, phLinearToSignal({1, 1, 1}, output),
+                 output == kPq ? "PQ" : "HLG");
+  }
+}
+
+// The soft edge on an HDR output: the two ramps meet at the light either
+// projector gives alone, all along the overlap -- no bright or dark band.
+TEST_F(PhOutputCompositorRender, PairedEdgeRampsMeetAtWhiteOnHdr) {
+  auto source = makeSource(solidImage(64, 64, 255, 255, 255));
+  ASSERT_NE(source, nullptr);
+  PhOutputFeed left;
+  left.texture = source.get();
+  left.blend.widthL = 1.0f;
+  PhOutputFeed right;
+  right.texture = source.get();
+  right.blend.widthR = 1.0f;
+  const auto row = compositeRow(*_device, {left, right}, kPq, 64);
+  const PhRgbF white = phLinearToSignal({1, 1, 1}, kPq);
+  for (int x : {0, 8, 16, 32, 48, 56, 63})
+    EXPECT_NEAR(row[x].g, white.g, kTenBitTolerance) << "seam at x=" << x;
+}
+
+// A key is how much covers, not light: it goes out as it is on an HDR output
+// too, beside pictures that are encoded.
+TEST_F(PhOutputCompositorRender, AKeyIsNotEncodedOnHdr) {
+  auto source = makeSource(solidImage(16, 16, 255, 255, 255));
+  ASSERT_NE(source, nullptr);
+  PhOutputFeed key;
+  key.texture = source.get();
+  key.signal = PhOutputSignal::Key;
+  const PhRgbF got = compositeCentre(*_device, key, kPq);
+  expectSignal(got, {1, 1, 1}, "key");
 }
 
 // Different gammas on the two edges still sum to one -- the identity does not

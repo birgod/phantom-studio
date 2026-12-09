@@ -1,6 +1,7 @@
 #include "os/PhDisplay.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <string_view>
 
 #include <SDL3/SDL.h>
@@ -16,6 +17,7 @@ namespace {
 struct Port {
   std::string key;
   std::string label;
+  std::optional<bool> hdr;
 };
 
 #if defined(_WIN32)
@@ -105,14 +107,27 @@ Ports activePorts() {
     if (DisplayConfigGetDeviceInfo(&target.header) != ERROR_SUCCESS)
       continue;
 
+    // Windows' HDR switch for the screen. Advanced colour is also on for an
+    // SDR screen under automatic colour management, which enforces wide colour
+    // instead; HDR is advanced colour without that.
+    DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO color{};
+    color.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO;
+    color.header.size = sizeof(color);
+    color.header.adapterId = path.targetInfo.adapterId;
+    color.header.id = path.targetInfo.id;
+    std::optional<bool> hdr;
+    if (DisplayConfigGetDeviceInfo(&color.header) == ERROR_SUCCESS)
+      hdr = color.advancedColorEnabled && !color.wideColorEnforced;
+
     // The monitor's device path: its hardware id, and a UID the connector it
     // hangs off decides -- so it stays put across reboots and tells two of one
     // model apart. A mirrored desktop has several targets to its one source;
     // SDL lists it as one display, and the first target stands for it.
-    ports.try_emplace(source.viewGdiDeviceName,
-                      Port{toUtf8(target.monitorDevicePath),
-                           connectorLabel(target.outputTechnology,
-                                          target.connectorInstance)});
+    ports.try_emplace(
+        source.viewGdiDeviceName,
+        Port{toUtf8(target.monitorDevicePath),
+             connectorLabel(target.outputTechnology, target.connectorInstance),
+             hdr});
   }
   return ports;
 }
@@ -152,7 +167,7 @@ Port portOf(SDL_DisplayID id, const Ports &) {
     if (const char *name = SDL_GetDisplayName(id))
       connector = name;
   }
-  return {connector, connector};
+  return {connector, connector, std::nullopt};
 }
 
 #endif
@@ -177,6 +192,7 @@ PhDisplayInfo describe(SDL_DisplayID id, SDL_DisplayID primaryId,
   Port port = portOf(id, ports);
   info.port = std::move(port.key);
   info.portLabel = std::move(port.label);
+  info.hdr = port.hdr;
   // Nothing said which connector. Where on the desktop it sits is the next
   // thing that stays put between runs.
   if (info.port.empty())

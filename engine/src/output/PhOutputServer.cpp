@@ -585,6 +585,7 @@ uint64_t PhOutputServer::addOutput(const std::string &sceneId,
     if (!created)
       return 0;
     created->setOutputColor(target->getOutputColor());
+    created->setHdrMetadata(target->getHdrMetadata());
     if (!created->open())
       return 0;
     TargetEntry entry;

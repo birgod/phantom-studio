@@ -307,6 +307,77 @@ TEST(PhantomAJANTV2Formats, VpidNamesTheColorSpace) {
             (PhColorSpace{PhColorPrimaries::BT2020, PhColorTransfer::Sdr}));
 }
 
+// What leaves on SDI has to read back as what was meant: the output's VPID is
+// the input's, the other way round.
+TEST(PhantomAJANTV2Formats, AnOutputsVpidSaysWhatItSends) {
+  for (const auto color :
+       {PhOutputColor::Sdr, PhOutputColor::Pq, PhOutputColor::Hlg}) {
+    const PhColorSpace signal = phOutputColorSpace(color);
+    const PhAjaVpidColor vpid = phAjaVpidColor(signal);
+    EXPECT_EQ(phAjaColorSpace(vpid.colorimetry, vpid.transfer), signal)
+        << static_cast<int>(color);
+    EXPECT_EQ(vpid.luminance, NTV2_VPID_Luminance_YCbCr);
+  }
+  const PhAjaVpidColor pq =
+      phAjaVpidColor(phOutputColorSpace(PhOutputColor::Pq));
+  EXPECT_EQ(pq.transfer, NTV2_VPID_TC_PQ);
+  EXPECT_EQ(pq.colorimetry, NTV2_VPID_Color_UHDTV);
+  const PhAjaVpidColor sdr = phAjaVpidColor({});
+  EXPECT_EQ(sdr.transfer, NTV2_VPID_TC_SDR_TV);
+  EXPECT_EQ(sdr.colorimetry, NTV2_VPID_Color_Rec709);
+}
+
+namespace {
+
+// The primaries and white point of two InfoFrames, which AJA's own presets
+// (setBT2020, setDCIP3) give in register units.
+void expectSamePrimaries(const HDRRegValues &actual,
+                         const HDRRegValues &expected) {
+  EXPECT_EQ(actual.redPrimaryX, expected.redPrimaryX);
+  EXPECT_EQ(actual.redPrimaryY, expected.redPrimaryY);
+  EXPECT_EQ(actual.greenPrimaryX, expected.greenPrimaryX);
+  EXPECT_EQ(actual.greenPrimaryY, expected.greenPrimaryY);
+  EXPECT_EQ(actual.bluePrimaryX, expected.bluePrimaryX);
+  EXPECT_EQ(actual.bluePrimaryY, expected.bluePrimaryY);
+  EXPECT_EQ(actual.whitePointX, expected.whitePointX);
+  EXPECT_EQ(actual.whitePointY, expected.whitePointY);
+}
+
+} // namespace
+
+TEST(PhantomAJANTV2Formats, HdmiHdrInfoFrameCarriesTheMetadata) {
+  const PhColorSpace pq = phOutputColorSpace(PhOutputColor::Pq);
+  const HDRRegValues defaults = phAjaHdrInfoFrame(pq, PhHdrMetadata{});
+  HDRRegValues bt2020;
+  bt2020.setBT2020();
+  expectSamePrimaries(defaults, bt2020);
+  EXPECT_EQ(defaults.maxMasteringLuminance, 1000);
+  EXPECT_EQ(defaults.minMasteringLuminance, 1); // 0.0001 cd/m2
+  EXPECT_EQ(defaults.maxContentLightLevel, 0);
+  EXPECT_EQ(defaults.maxFrameAverageLightLevel, 0);
+  EXPECT_EQ(defaults.electroOpticalTransferFunction, 0x02);
+  EXPECT_EQ(defaults.staticMetadataDescriptorID, 0x00);
+
+  PhHdrMetadata graded;
+  graded.masteringDisplay = PhHdrMasteringDisplay::P3D65;
+  graded.maxMasteringLuminance = 4000.0f;
+  graded.minMasteringLuminance = 0.005f;
+  graded.maxContentLightLevel = 1200.0f;
+  graded.maxFrameAverageLightLevel = 400.0f;
+  const HDRRegValues p3 = phAjaHdrInfoFrame(pq, graded);
+  HDRRegValues dciP3;
+  dciP3.setDCIP3();
+  expectSamePrimaries(p3, dciP3);
+  EXPECT_EQ(p3.maxMasteringLuminance, 4000);
+  EXPECT_EQ(p3.minMasteringLuminance, 50);
+  EXPECT_EQ(p3.maxContentLightLevel, 1200);
+  EXPECT_EQ(p3.maxFrameAverageLightLevel, 400);
+
+  const HDRRegValues hlg =
+      phAjaHdrInfoFrame(phOutputColorSpace(PhOutputColor::Hlg), graded);
+  EXPECT_EQ(hlg.electroOpticalTransferFunction, 0x03);
+}
+
 TEST_F(PhantomAJANTV2Test, OutputAdvancesPastAutoCirculatePreroll) {
   const auto devices = phAjaOutputDevices();
   if (devices.empty())

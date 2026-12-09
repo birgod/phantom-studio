@@ -1,6 +1,7 @@
 #pragma once
 
 #include <core/PhImage.hpp>
+#include <render/PhOutputColor.hpp>
 
 #include <string>
 #include <vector>
@@ -94,6 +95,22 @@ PhColorSpace phAjaColorSpace(NTV2VPIDColorimetry colorimetry,
 // What an SDI input's VPID says of its transfer (SDR, HLG, PQ), or
 // Unspecified when there is no VPID to read.
 NTV2VPIDXferChars phAjaInputTransfer(CNTV2Card &card, NTV2InputSource source);
+
+// The other way: what an output's VPID (SMPTE ST 352) says of `signal`, which
+// an SDI receiver reads to tell HDR from SDR. Always YCbCr luminance, the only
+// form an HDR signal leaves the card in.
+struct PhAjaVpidColor {
+  NTV2VPIDXferChars transfer = NTV2_VPID_TC_SDR_TV;
+  NTV2VPIDColorimetry colorimetry = NTV2_VPID_Color_Rec709;
+  NTV2VPIDLuminance luminance = NTV2_VPID_Luminance_YCbCr;
+};
+PhAjaVpidColor phAjaVpidColor(const PhColorSpace &signal);
+
+// HDMI's HDR InfoFrame for an HDR `signal` (CTA-861.3, static metadata type
+// 1), in the card's register units: chromaticities in 0.00002, the mastering
+// display's peak and the light levels in cd/m2, its black in 0.0001 cd/m2.
+HDRRegValues phAjaHdrInfoFrame(const PhColorSpace &signal,
+                               const PhHdrMetadata &metadata);
 // The matrix for the card's own converter (CSC), used when a frame buffer is
 // RGB and the wire YCbCr. It has BT.601 and BT.709 only.
 NTV2ColorSpaceMatrixType phAjaCscMatrix(NTV2VideoFormat format);

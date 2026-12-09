@@ -39,44 +39,6 @@ bool isYuv(BMDPixelFormat format) {
   return format == bmdFormat8BitYUV || format == bmdFormat10BitYUV;
 }
 
-// What an HDR signal says of itself, on every frame: the EOTF (CTA-861.3's
-// numbering: 2 PQ, 3 HLG), BT.2020, and a mastering display of BT.2020 at
-// 1000 cd/m2. Content light levels are left unknown (0): what the scenes
-// will show is not known ahead.
-bool stampHdrMetadata(IDeckLinkMutableVideoFrame &frame,
-                      const PhColorSpace &signal) {
-  IDeckLinkVideoFrameMutableMetadataExtensions *metadata = nullptr;
-  if (frame.QueryInterface(IID_IDeckLinkVideoFrameMutableMetadataExtensions,
-                           reinterpret_cast<void **>(&metadata)) != S_OK ||
-      !metadata)
-    return false;
-  const int64_t eotf = signal.transfer == PhColorTransfer::Hlg ? 3 : 2;
-  bool ok =
-      metadata->SetInt(bmdDeckLinkFrameMetadataColorspace,
-                       bmdColorspaceRec2020) == S_OK &&
-      metadata->SetInt(bmdDeckLinkFrameMetadataHDRElectroOpticalTransferFunc,
-                       eotf) == S_OK;
-  const std::pair<BMDDeckLinkFrameMetadataID, double> values[] = {
-      {bmdDeckLinkFrameMetadataHDRDisplayPrimariesRedX, 0.708},
-      {bmdDeckLinkFrameMetadataHDRDisplayPrimariesRedY, 0.292},
-      {bmdDeckLinkFrameMetadataHDRDisplayPrimariesGreenX, 0.170},
-      {bmdDeckLinkFrameMetadataHDRDisplayPrimariesGreenY, 0.797},
-      {bmdDeckLinkFrameMetadataHDRDisplayPrimariesBlueX, 0.131},
-      {bmdDeckLinkFrameMetadataHDRDisplayPrimariesBlueY, 0.046},
-      {bmdDeckLinkFrameMetadataHDRWhitePointX, 0.3127},
-      {bmdDeckLinkFrameMetadataHDRWhitePointY, 0.3290},
-      {bmdDeckLinkFrameMetadataHDRMaxDisplayMasteringLuminance, 1000.0},
-      {bmdDeckLinkFrameMetadataHDRMinDisplayMasteringLuminance, 0.0001},
-      {bmdDeckLinkFrameMetadataHDRMaximumContentLightLevel, 0.0},
-      {bmdDeckLinkFrameMetadataHDRMaximumFrameAverageLightLevel, 0.0}};
-  for (const auto &[id, value] : values)
-    ok = metadata->SetFloat(id, value) == S_OK && ok;
-  metadata->Release();
-  if (ok)
-    frame.SetFlags(frame.GetFlags() | bmdFrameContainsHDRMetadata);
-  return ok;
-}
-
 } // namespace
 
 struct PhDeckLinkOutputTarget::Impl {
@@ -536,7 +498,9 @@ bool PhDeckLinkOutputTarget::open() {
     }
     // Once a frame: the frames are reused, and the metadata stays with them.
     if (_impl->signal.isHdr() &&
-        !stampHdrMetadata(*card.frame, _impl->signal) && i == 0)
+        !phDeckLinkStampHdrMetadata(
+            *card.frame, phDeckLinkHdrMetadata(_impl->signal, hdrMetadata())) &&
+        i == 0)
       PH_LOG_WARN("PhantomDeckLink: '{}' takes no HDR metadata; a receiver "
                   "may take the signal for SDR",
                   _impl->resolvedName);
@@ -572,6 +536,7 @@ bool PhDeckLinkOutputTarget::open() {
     return false;
   }
   _impl->playing = true;
+  setSignalColor(_impl->signal);
 
   PH_LOG_INFO("PhantomDeckLink: sending on '{}' ({}, {})", _impl->resolvedName,
               _impl->modeName.empty() ? "unknown mode" : _impl->modeName,

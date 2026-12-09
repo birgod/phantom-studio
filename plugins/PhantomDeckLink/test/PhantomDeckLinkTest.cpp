@@ -14,7 +14,10 @@
 #include <array>
 #include <chrono>
 #include <iostream>
+#include <optional>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -98,6 +101,82 @@ TEST_F(PhantomDeckLinkTest, PixelFormatNamesRoundTripToTheSdk) {
             "8-bit RGB 4:4:4");
   EXPECT_EQ(phDeckLinkPixelFormatToString(bmdFormat10BitRGB),
             "10-bit RGB 4:4:4");
+  // What an HDR output forces, by that name.
+  EXPECT_EQ(phDeckLinkPixelFormatFromString("10-bit YUV 4:2:2"),
+            bmdFormat10BitYUV);
+  EXPECT_EQ(phDeckLinkPixelFormatToString(bmdFormat10BitYUV),
+            "10-bit YUV 4:2:2");
+}
+
+namespace {
+
+template <typename Value>
+std::optional<Value> findMetadata(
+    const std::vector<std::pair<BMDDeckLinkFrameMetadataID, Value>> &values,
+    BMDDeckLinkFrameMetadataID id) {
+  for (const auto &[key, value] : values)
+    if (key == id)
+      return value;
+  return std::nullopt;
+}
+
+} // namespace
+
+// What every HDR frame is stamped with: the card's driver turns it into the
+// VPID and HDMI's InfoFrame, so a wrong number here is a wrong picture there.
+TEST_F(PhantomDeckLinkTest, HdrFramesSayWhatTheyCarry) {
+  const PhColorSpace pq = phOutputColorSpace(PhOutputColor::Pq);
+  const auto defaults = phDeckLinkHdrMetadata(pq, PhHdrMetadata{});
+  EXPECT_EQ(findMetadata(defaults.ints, bmdDeckLinkFrameMetadataColorspace),
+            int64_t{bmdColorspaceRec2020});
+  EXPECT_EQ(findMetadata(defaults.ints,
+                         bmdDeckLinkFrameMetadataHDRElectroOpticalTransferFunc),
+            int64_t{2});
+  const std::array<std::pair<BMDDeckLinkFrameMetadataID, double>, 12> bt2020{
+      {{bmdDeckLinkFrameMetadataHDRDisplayPrimariesRedX, 0.708},
+       {bmdDeckLinkFrameMetadataHDRDisplayPrimariesRedY, 0.292},
+       {bmdDeckLinkFrameMetadataHDRDisplayPrimariesGreenX, 0.170},
+       {bmdDeckLinkFrameMetadataHDRDisplayPrimariesGreenY, 0.797},
+       {bmdDeckLinkFrameMetadataHDRDisplayPrimariesBlueX, 0.131},
+       {bmdDeckLinkFrameMetadataHDRDisplayPrimariesBlueY, 0.046},
+       {bmdDeckLinkFrameMetadataHDRWhitePointX, 0.3127},
+       {bmdDeckLinkFrameMetadataHDRWhitePointY, 0.3290},
+       {bmdDeckLinkFrameMetadataHDRMaxDisplayMasteringLuminance, 1000.0},
+       {bmdDeckLinkFrameMetadataHDRMinDisplayMasteringLuminance, 0.0001},
+       {bmdDeckLinkFrameMetadataHDRMaximumContentLightLevel, 0.0},
+       {bmdDeckLinkFrameMetadataHDRMaximumFrameAverageLightLevel, 0.0}}};
+  EXPECT_EQ(defaults.floats.size(), bt2020.size());
+  for (const auto &[id, expected] : bt2020) {
+    const auto actual = findMetadata(defaults.floats, id);
+    ASSERT_TRUE(actual) << id;
+    EXPECT_NEAR(*actual, expected, 1e-6) << id;
+  }
+
+  PhHdrMetadata graded;
+  graded.masteringDisplay = PhHdrMasteringDisplay::P3D65;
+  graded.maxMasteringLuminance = 4000.0f;
+  graded.minMasteringLuminance = 0.005f;
+  graded.maxContentLightLevel = 1200.0f;
+  graded.maxFrameAverageLightLevel = 400.0f;
+  const auto hlg =
+      phDeckLinkHdrMetadata(phOutputColorSpace(PhOutputColor::Hlg), graded);
+  EXPECT_EQ(findMetadata(hlg.ints,
+                         bmdDeckLinkFrameMetadataHDRElectroOpticalTransferFunc),
+            int64_t{3});
+  const std::array<std::pair<BMDDeckLinkFrameMetadataID, double>, 8> p3{
+      {{bmdDeckLinkFrameMetadataHDRDisplayPrimariesRedX, 0.680},
+       {bmdDeckLinkFrameMetadataHDRDisplayPrimariesGreenY, 0.690},
+       {bmdDeckLinkFrameMetadataHDRDisplayPrimariesBlueX, 0.150},
+       {bmdDeckLinkFrameMetadataHDRWhitePointX, 0.3127},
+       {bmdDeckLinkFrameMetadataHDRMaxDisplayMasteringLuminance, 4000.0},
+       {bmdDeckLinkFrameMetadataHDRMinDisplayMasteringLuminance, 0.005},
+       {bmdDeckLinkFrameMetadataHDRMaximumContentLightLevel, 1200.0},
+       {bmdDeckLinkFrameMetadataHDRMaximumFrameAverageLightLevel, 400.0}}};
+  for (const auto &[id, expected] : p3) {
+    const auto actual = findMetadata(hlg.floats, id);
+    ASSERT_TRUE(actual) << id;
+    EXPECT_NEAR(*actual, expected, 1e-6) << id;
+  }
 }
 
 TEST_F(PhantomDeckLinkTest, R210VideoRangeConvertsToBgra) {

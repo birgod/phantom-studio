@@ -463,29 +463,19 @@ bool PhAjaOutputTarget::open() {
   _impl->card.SetVideoFormat(_impl->videoFormat, false, false, _impl->channel);
   // The VPID the SDI output inserts says what the signal is; a receiver
   // takes an HDR signal it is not told about for SDR.
-  const NTV2VPIDTransferCharacteristics transfer =
-      _impl->signal.transfer == PhColorTransfer::Pq    ? NTV2_VPID_TC_PQ
-      : _impl->signal.transfer == PhColorTransfer::Hlg ? NTV2_VPID_TC_HLG
-                                                       : NTV2_VPID_TC_SDR_TV;
-  const NTV2VPIDColorimetry colorimetry =
-      _impl->signal.primaries == PhColorPrimaries::BT2020
-          ? NTV2_VPID_Color_UHDTV
-          : NTV2_VPID_Color_Rec709;
+  const PhAjaVpidColor vpid = phAjaVpidColor(_impl->signal);
   _impl->card.SetFrameBufferFormat(_impl->channel, _impl->pixelFormat,
-                                   AJA_RETAIL_DEFAULT, transfer, colorimetry,
-                                   NTV2_VPID_Luminance_YCbCr);
+                                   AJA_RETAIL_DEFAULT, vpid.transfer,
+                                   vpid.colorimetry, vpid.luminance);
   _impl->card.SetReference(NTV2_REFERENCE_FREERUN);
-  // HDMI says it in its HDR InfoFrame instead (CTA-861.3): the EOTF, and a
-  // mastering display of BT.2020 at 1000 cd/m2.
+  // HDMI says it in its HDR InfoFrame instead (CTA-861.3): the EOTF, the
+  // mastering display and the light levels (hdrMetadata()).
   if (NTV2_OUTPUT_DEST_IS_HDMI(_impl->outputDestination)) {
     const NTV2Channel hdmi = NTV2_CHANNEL1;
     _impl->card.EnableHDMIHDR(false, hdmi);
     if (_impl->signal.isHdr()) {
-      HDRRegValues metadata;
-      metadata.setBT2020();
-      metadata.maxMasteringLuminance = 1000;
-      metadata.electroOpticalTransferFunction =
-          _impl->signal.transfer == PhColorTransfer::Hlg ? 0x03 : 0x02;
+      const HDRRegValues metadata =
+          phAjaHdrInfoFrame(_impl->signal, hdrMetadata());
       _impl->hdmiHdr = _impl->card.SetHDRData(metadata, hdmi) &&
                        _impl->card.EnableHDMIHDR(true, hdmi);
       if (!_impl->hdmiHdr)
@@ -555,7 +545,7 @@ bool PhAjaOutputTarget::open() {
       !_impl->videoConverter.prepare(
           _impl->width, _impl->height, _impl->deviceStride,
           descriptor.GetTotalBytes(), _impl->pixelFormat,
-          phAjaYuvEncoding(_impl->videoFormat, colorimetry),
+          phAjaYuvEncoding(_impl->videoFormat, vpid.colorimetry),
           _impl->signal.isHdr())) {
     PH_LOG_ERROR("PhantomAJANTV2: could not prepare {} conversion",
                  pixelFormatName(_impl->pixelFormat));
@@ -611,6 +601,7 @@ bool PhAjaOutputTarget::open() {
       std::jthread([impl = _impl.get()](std::stop_token stop) {
         impl->run(std::move(stop));
       });
+  setSignalColor(_impl->signal);
   PH_LOG_INFO("PhantomAJANTV2: sending on '{}' {} ({}, {}{})",
               _impl->resolvedReference, _impl->destinationName, _impl->modeName,
               pixelFormatName(_impl->pixelFormat),

@@ -163,6 +163,30 @@ TEST_F(PhReadbackOutputTargetTest, CompositedPicturesReachTheSenderThread) {
   compositor.invalidate();
 }
 
+// A stream carries SDR whatever its device asks for, and says so: the picture
+// is not encoded for a receiver that would take it for SDR anyway.
+TEST_F(PhReadbackOutputTargetTest, AnHdrRequestIsSentAsSdr) {
+  auto source = solid(64, 36, 30, 200, 90);
+  ASSERT_NE(source, nullptr);
+  Recorder target(64, 36);
+  target.setOutputColor(PhOutputColor::Pq);
+  ASSERT_TRUE(target.open());
+  EXPECT_EQ(target.signalColor(), PhColorSpace{});
+  PhOutputCompositor compositor;
+  PhOutputFeed layer;
+  layer.texture = source.get();
+  EXPECT_TRUE(presentUntil(target, compositor, layer,
+                           [&] { return target.frames >= 1; }));
+  {
+    std::lock_guard lock(target.mutex);
+    ASSERT_EQ(target.lastPixel.size(), 4u);
+    EXPECT_NEAR(target.lastPixel[0], 30, 2);
+    EXPECT_NEAR(target.lastPixel[1], 200, 2);
+    EXPECT_NEAR(target.lastPixel[2], 90, 2);
+  }
+  target.close();
+}
+
 TEST_F(PhReadbackOutputTargetTest, NothingIsCompositedWhileUnwanted) {
   auto source = solid(32, 32, 255, 0, 0);
   ASSERT_NE(source, nullptr);

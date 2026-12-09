@@ -609,6 +609,54 @@ bool phDeckLinkResolveInputMode(IDeckLinkInput &input,
   return true;
 }
 
+PhDeckLinkHdrMetadata phDeckLinkHdrMetadata(const PhColorSpace &signal,
+                                            const PhHdrMetadata &metadata) {
+  PhDeckLinkHdrMetadata result;
+  result.ints = {{bmdDeckLinkFrameMetadataColorspace,
+                  signal.primaries == PhColorPrimaries::BT2020
+                      ? bmdColorspaceRec2020
+                      : bmdColorspaceRec709},
+                 {bmdDeckLinkFrameMetadataHDRElectroOpticalTransferFunc,
+                  signal.transfer == PhColorTransfer::Hlg ? 3 : 2}};
+  const auto primaries = phHdrMasteringPrimaries(metadata.masteringDisplay);
+  result.floats = {
+      {bmdDeckLinkFrameMetadataHDRDisplayPrimariesRedX, primaries.red.x},
+      {bmdDeckLinkFrameMetadataHDRDisplayPrimariesRedY, primaries.red.y},
+      {bmdDeckLinkFrameMetadataHDRDisplayPrimariesGreenX, primaries.green.x},
+      {bmdDeckLinkFrameMetadataHDRDisplayPrimariesGreenY, primaries.green.y},
+      {bmdDeckLinkFrameMetadataHDRDisplayPrimariesBlueX, primaries.blue.x},
+      {bmdDeckLinkFrameMetadataHDRDisplayPrimariesBlueY, primaries.blue.y},
+      {bmdDeckLinkFrameMetadataHDRWhitePointX, primaries.white.x},
+      {bmdDeckLinkFrameMetadataHDRWhitePointY, primaries.white.y},
+      {bmdDeckLinkFrameMetadataHDRMaxDisplayMasteringLuminance,
+       metadata.maxMasteringLuminance},
+      {bmdDeckLinkFrameMetadataHDRMinDisplayMasteringLuminance,
+       metadata.minMasteringLuminance},
+      {bmdDeckLinkFrameMetadataHDRMaximumContentLightLevel,
+       metadata.maxContentLightLevel},
+      {bmdDeckLinkFrameMetadataHDRMaximumFrameAverageLightLevel,
+       metadata.maxFrameAverageLightLevel}};
+  return result;
+}
+
+bool phDeckLinkStampHdrMetadata(IDeckLinkMutableVideoFrame &frame,
+                                const PhDeckLinkHdrMetadata &metadata) {
+  IDeckLinkVideoFrameMutableMetadataExtensions *extensions = nullptr;
+  if (frame.QueryInterface(IID_IDeckLinkVideoFrameMutableMetadataExtensions,
+                           reinterpret_cast<void **>(&extensions)) != S_OK ||
+      !extensions)
+    return false;
+  bool ok = true;
+  for (const auto &[id, value] : metadata.ints)
+    ok = extensions->SetInt(id, value) == S_OK && ok;
+  for (const auto &[id, value] : metadata.floats)
+    ok = extensions->SetFloat(id, value) == S_OK && ok;
+  phDeckLinkRelease(extensions);
+  if (ok)
+    frame.SetFlags(frame.GetFlags() | bmdFrameContainsHDRMetadata);
+  return ok;
+}
+
 std::vector<PhDeckLinkDeviceInfo> phDeckLinkDevices(REFIID interfaceId) {
   std::vector<PhDeckLinkDeviceInfo> devices;
   IDeckLinkIterator *iterator = makeIterator();

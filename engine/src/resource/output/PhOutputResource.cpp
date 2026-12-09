@@ -10,6 +10,7 @@ struct PhOutputResource::Impl {
   mutable std::mutex mutex; // the device, read by the output thread
   PhRef<PhSensorSourceResource> timecode;
   PhOutputColor outputColor = PhOutputColor::Sdr;
+  PhHdrMetadata hdrMetadata;
 };
 
 PhOutputResource::PhOutputResource() : _impl(std::make_unique<Impl>()) {}
@@ -66,12 +67,60 @@ void PhOutputResource::setOutputColor(PhOutputColor color) {
   notifyPropertyChanged("outputColor");
 }
 
+bool PhOutputResource::outputIsHdr() const {
+  return getOutputColor() != PhOutputColor::Sdr;
+}
+
+PhHdrMetadata PhOutputResource::getHdrMetadata() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->hdrMetadata;
+}
+
+void PhOutputResource::setHdrMetadata(const PhHdrMetadata &metadata) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->hdrMetadata == metadata)
+      return;
+    _impl->hdrMetadata = metadata;
+  }
+  // Cards take it at open: AJA's HDMI InfoFrame is set once, DeckLink's frames
+  // are stamped when they are made.
+  invalidateTarget();
+}
+
+#define PH_HDR_METADATA_FIELD(Name, field, Type)                               \
+  Type PhOutputResource::getHdr##Name() const {                                \
+    return getHdrMetadata().field;                                             \
+  }                                                                            \
+  void PhOutputResource::setHdr##Name(Type value) {                            \
+    auto metadata = getHdrMetadata();                                          \
+    if (metadata.field == value)                                               \
+      return;                                                                  \
+    metadata.field = value;                                                    \
+    setHdrMetadata(metadata);                                                  \
+    notifyPropertyChanged("hdr" #Name);                                        \
+  }
+
+PH_HDR_METADATA_FIELD(MasteringDisplay, masteringDisplay, PhHdrMasteringDisplay)
+PH_HDR_METADATA_FIELD(MaxMasteringLuminance, maxMasteringLuminance, float)
+PH_HDR_METADATA_FIELD(MinMasteringLuminance, minMasteringLuminance, float)
+PH_HDR_METADATA_FIELD(MaxContentLightLevel, maxContentLightLevel, float)
+PH_HDR_METADATA_FIELD(MaxFrameAverageLightLevel, maxFrameAverageLightLevel,
+                      float)
+
+#undef PH_HDR_METADATA_FIELD
+
 PH_REGISTRATION {
   PhEnum<PhOutputColor>("OutputColor")
       .module("Resource")
       .value("SDR", PhOutputColor::Sdr)
       .value("HDR PQ", PhOutputColor::Pq)
       .value("HDR HLG", PhOutputColor::Hlg);
+
+  PhEnum<PhHdrMasteringDisplay>("HdrMasteringDisplay")
+      .module("Resource")
+      .value("BT.2020", PhHdrMasteringDisplay::Bt2020)
+      .value("P3-D65", PhHdrMasteringDisplay::P3D65);
 
   PhType<PhOutputResource>("OutputResource")
       .module("Resource")
@@ -99,6 +148,60 @@ PH_REGISTRATION {
             "output window needs the display in HDR mode, an AJA or DeckLink "
             "output sends 10-bit YCbCr with the signal's metadata. Other "
             "devices send SDR.")
+      .readonly_property("outputIsHdr", &PhOutputResource::outputIsHdr)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::EditorVisible, false)
+      .property("hdrMasteringDisplay",
+                &PhOutputResource::getHdrMasteringDisplay,
+                &PhOutputResource::setHdrMasteringDisplay)
+      .meta(PhMeta::EditorVisibleWhen, "outputIsHdr")
+      .meta(PhMeta::Description,
+            "The primaries of the monitor the show was graded on, as the HDR "
+            "metadata declares them (SMPTE ST 2086). Most HDR is graded on a "
+            "P3 monitor; the signal is BT.2020 either way.")
+      .property("hdrMaxMasteringLuminance",
+                &PhOutputResource::getHdrMaxMasteringLuminance,
+                &PhOutputResource::setHdrMaxMasteringLuminance)
+      .meta(PhMeta::Min, 1.0f)
+      .meta(PhMeta::Max, 10000.0f)
+      .meta(PhMeta::Step, 1.0f)
+      .meta(PhMeta::Unit, "cd/m2")
+      .meta(PhMeta::EditorVisibleWhen, "outputIsHdr")
+      .meta(PhMeta::Description,
+            "The grading monitor's peak luminance. A PQ display tone-maps "
+            "what is brighter than itself by it.")
+      .property("hdrMinMasteringLuminance",
+                &PhOutputResource::getHdrMinMasteringLuminance,
+                &PhOutputResource::setHdrMinMasteringLuminance)
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Max, 1.0f)
+      .meta(PhMeta::Step, 0.0001f)
+      .meta(PhMeta::Decimals, 4)
+      .meta(PhMeta::Unit, "cd/m2")
+      .meta(PhMeta::EditorVisibleWhen, "outputIsHdr")
+      .meta(PhMeta::Description, "The grading monitor's black level.")
+      .property("hdrMaxContentLightLevel",
+                &PhOutputResource::getHdrMaxContentLightLevel,
+                &PhOutputResource::setHdrMaxContentLightLevel)
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Max, 10000.0f)
+      .meta(PhMeta::Step, 1.0f)
+      .meta(PhMeta::Unit, "cd/m2")
+      .meta(PhMeta::EditorVisibleWhen, "outputIsHdr")
+      .meta(PhMeta::Description,
+            "MaxCLL: the brightest pixel the show contains. 0 means not "
+            "known, which is what a live show usually has to say.")
+      .property("hdrMaxFrameAverageLightLevel",
+                &PhOutputResource::getHdrMaxFrameAverageLightLevel,
+                &PhOutputResource::setHdrMaxFrameAverageLightLevel)
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Max, 10000.0f)
+      .meta(PhMeta::Step, 1.0f)
+      .meta(PhMeta::Unit, "cd/m2")
+      .meta(PhMeta::EditorVisibleWhen, "outputIsHdr")
+      .meta(PhMeta::Description,
+            "MaxFALL: the brightest frame average the show contains. 0 means "
+            "not known.")
       // Reflected so anything can ask a device kind what it is without knowing
       // the class: the settings page shows a screen picker for one and a
       // device-name field for the other, and reflection is how it tells them

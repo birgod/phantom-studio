@@ -239,6 +239,12 @@ TEST_F(PhWindowOutputResourceTest, WhatIsAuthoredSurvivesTheProjectClosing) {
     device->setScreenPort("desktop:3840,0");
     device->setFullscreen(true);
     device->setWindowSize({640, 480});
+    device->setOutputColor(PhOutputColor::Pq);
+    device->setHdrMasteringDisplay(PhHdrMasteringDisplay::P3D65);
+    device->setHdrMaxMasteringLuminance(4000.0f);
+    device->setHdrMinMasteringLuminance(0.005f);
+    device->setHdrMaxContentLightLevel(1200.0f);
+    device->setHdrMaxFrameAverageLightLevel(400.0f);
     ASSERT_TRUE(assets->saveInstanceAsset(path));
   }
 
@@ -253,4 +259,30 @@ TEST_F(PhWindowOutputResourceTest, WhatIsAuthoredSurvivesTheProjectClosing) {
       << "without the connector, two of one model are one again";
   EXPECT_TRUE(reopened->getFullscreen());
   EXPECT_EQ(reopened->getWindowSize(), PhVector2i(640, 480));
+  EXPECT_EQ(reopened->getOutputColor(), PhOutputColor::Pq);
+  PhHdrMetadata graded;
+  graded.masteringDisplay = PhHdrMasteringDisplay::P3D65;
+  graded.maxMasteringLuminance = 4000.0f;
+  graded.minMasteringLuminance = 0.005f;
+  graded.maxContentLightLevel = 1200.0f;
+  graded.maxFrameAverageLightLevel = 400.0f;
+  EXPECT_EQ(reopened->getHdrMetadata(), graded);
+}
+
+// What an HDR signal declares is read when the device opens, so changing it
+// rebuilds the target -- and leaves it alone when nothing changed.
+TEST_F(PhWindowOutputResourceTest, HdrMetadataEditsRebuildTheTarget) {
+  EXPECT_EQ(_device->getHdrMetadata(), PhHdrMetadata{});
+  EXPECT_FALSE(_device->outputIsHdr());
+  _device->setOutputColor(PhOutputColor::Hlg);
+  EXPECT_TRUE(_device->outputIsHdr());
+
+  uint64_t before = _device->getVersion();
+  _device->setHdrMaxContentLightLevel(1000.0f);
+  EXPECT_NE(_device->getVersion(), before);
+  EXPECT_EQ(_device->getHdrMetadata().maxContentLightLevel, 1000.0f);
+
+  before = _device->getVersion();
+  _device->setHdrMaxContentLightLevel(1000.0f);
+  EXPECT_EQ(_device->getVersion(), before);
 }

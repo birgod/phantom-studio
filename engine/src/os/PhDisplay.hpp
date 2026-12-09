@@ -3,6 +3,7 @@
 #include "reflection/PhApi.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -31,6 +32,10 @@ struct PhDisplayInfo {
   int height = 0;
   float refreshRate = 0.0f;
   bool primary = false;
+  // Whether the screen shows HDR now -- on Windows, its HDR switch. Empty
+  // where the platform does not say; there, an HDR swapchain being offered
+  // is the only answer.
+  std::optional<bool> hdr;
 };
 
 class PH_API PhDisplay {

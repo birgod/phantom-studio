@@ -142,6 +142,25 @@ public:
   void setOutputColor(PhOutputColor color) { _outputColor = color; }
   PhOutputColor outputColor() const { return _outputColor; }
 
+  // The mastering display and light levels an HDR signal declares
+  // (PhOutputResource's hdr* properties), set by the server with the colour.
+  void setHdrMetadata(const PhHdrMetadata &metadata) {
+    _hdrMetadata = metadata;
+  }
+  const PhHdrMetadata &hdrMetadata() const { return _hdrMetadata; }
+
+  // What the signal carries once open: outputColor()'s space, or SDR where
+  // the target could not carry that -- a window on a display not in HDR mode,
+  // a device that sends SDR only. What the editor reports, and what a test
+  // asks of a target. Read on the thread that opened it.
+  PhColorSpace signalColor() const { return _signalColor; }
+
+protected:
+  // A target that carries HDR states it in open(), when it knows.
+  void setSignalColor(const PhColorSpace &color) { _signalColor = color; }
+
 private:
   PhOutputColor _outputColor = PhOutputColor::Sdr;
+  PhHdrMetadata _hdrMetadata;
+  PhColorSpace _signalColor;
 };

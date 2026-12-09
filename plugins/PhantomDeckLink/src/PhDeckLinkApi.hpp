@@ -2,9 +2,13 @@
 
 // The one place the SDK headers are pulled in, so their prerequisites and the
 // platform differences are stated once.
+#include <core/PhImage.hpp>
+#include <render/PhOutputColor.hpp>
+
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -140,6 +144,21 @@ bool phDeckLinkResolveInputMode(IDeckLinkInput &input,
                                 BMDDisplayMode preferredMode,
                                 PhDeckLinkInputModeInfo &resolvedMode,
                                 BMDPixelFormat &resolvedPixelFormat);
+
+// What an HDR frame says of itself, as DeckLink frame metadata: the EOTF in
+// CTA-861.3's numbering (2 PQ, 3 HLG), the colorspace, and SMPTE ST 2086's
+// mastering display with CTA-861.3's light levels from `metadata`.
+struct PhDeckLinkHdrMetadata {
+  std::vector<std::pair<BMDDeckLinkFrameMetadataID, int64_t>> ints;
+  std::vector<std::pair<BMDDeckLinkFrameMetadataID, double>> floats;
+};
+PhDeckLinkHdrMetadata phDeckLinkHdrMetadata(const PhColorSpace &signal,
+                                            const PhHdrMetadata &metadata);
+
+// Write it into a frame and flag the frame as carrying it. False when the
+// driver takes none of it, or not all.
+bool phDeckLinkStampHdrMetadata(IDeckLinkMutableVideoFrame &frame,
+                                const PhDeckLinkHdrMetadata &metadata);
 
 // Devices carrying the given interface, in driver order. Empty when the Desktop
 // Video driver is not installed or no card is fitted -- both are ordinary
