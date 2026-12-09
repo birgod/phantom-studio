@@ -4622,6 +4622,8 @@ type SceneGraph.SineNode : GraphNode
   property frequency: double
 type SceneGraph.SpeechToTextNode : AsyncGraphNode
   constructor()
+  property awakeFor: double [s]
+  property wakeWords: string
 type SceneGraph.SpiNode : PinNode
   constructor()
   property bus: int
@@ -6020,12 +6022,16 @@ node SineNode
   output out: number
 node SpeechToTextNode
   input audio: audio
+  input awake: bool
   input transcriber: transcriber
   output busy: bool
   output error: string
   output failed: exec
   output heard: exec
+  output ignored: exec
+  output overheard: string
   output text: string
+  output woke: exec
 node SpiNode
   input trigger: exec
   input tx: string

@@ -648,29 +648,35 @@ public:
   std::vector<Heard> heard;
 };
 
-// A transcriber node of the test's own: its one setting is a language.
+// A transcriber node of the test's own: its one setting is a language. It
+// hears "hello robot", or `says` in turn.
 class TestTranscriberNode : public PhTranscriberNode {
 public:
   std::shared_ptr<Listener> listener = std::make_shared<Listener>();
   std::string language;
+  std::vector<std::string> says;
 
   std::shared_ptr<PhTranscriber> transcriber() const override {
     class Ears : public PhTranscriber {
     public:
       std::shared_ptr<Listener> listener;
       std::string language;
+      std::vector<std::string> says;
       PhAiResponse transcribe(std::span<const float> samples,
                               int sampleRate) override {
         std::lock_guard lock(listener->mutex);
         listener->heard.push_back(
             {std::vector<float>(samples.begin(), samples.end()), sampleRate,
              language});
-        return say("hello robot");
+        if (says.empty())
+          return say("hello robot");
+        return say(says[(listener->heard.size() - 1) % says.size()]);
       }
     };
     auto made = std::make_shared<Ears>();
     made->listener = listener;
     made->language = language;
+    made->says = says;
     return made;
   }
 };
@@ -884,6 +890,86 @@ TEST_F(AgentGraph, SpeechToTextTakesAClipWhole) {
   EXPECT_EQ(listener->heard[0].sampleRate, 22050);
   EXPECT_EQ(listener->heard[0].samples.size(), 22050u);
   EXPECT_FLOAT_EQ(listener->heard[0].samples[100], 0.25f);
+}
+
+// A wake word is found in either case, and taken off a line it begins.
+TEST(PhWakeWord, IsFoundAndTakenOffTheLineItBegins) {
+  EXPECT_FALSE(phFindWakeWord("立って", "ロボ").found);
+  auto match = phFindWakeWord("ロボ、立って", "ロボ");
+  EXPECT_TRUE(match.found);
+  EXPECT_EQ(match.rest, "立って");
+  match = phFindWakeWord("ねえ、ロボ。お座り", " ロボ , robo");
+  EXPECT_TRUE(match.found);
+  EXPECT_EQ(match.rest, "ねえ、ロボ。お座り"); // not at the start: kept whole
+  match = phFindWakeWord("  Robo, sit!", "ロボ,robo");
+  EXPECT_TRUE(match.found);
+  EXPECT_EQ(match.rest, "sit!");
+  match = phFindWakeWord("ロボ。", "ロボ");
+  EXPECT_TRUE(match.found);
+  EXPECT_EQ(match.rest, "");
+  EXPECT_FALSE(phFindWakeWord("ロボ", " , ").found); // no words
+}
+
+// With wake words, a line is heard when it holds one, when it began within
+// awakeFor of the last line heard, or while `awake` is true; anything else is
+// overheard.
+TEST_F(AgentGraph, SpeechToTextHearsOnlyWhatIsForItWithWakeWords) {
+  auto *transcriber = add<TestTranscriberNode>();
+  transcriber->says = {"今日は暑いね", "ロボ、立って", "お座り",
+                       "お座り",       "Robo",         "伏せて",
+                       "伏せて",       "ロボ、立って", "立って"};
+  auto *ears = add<PhSpeechToTextNode>();
+  ears->setWakeWords("ロボ, robo");
+  ears->setAwakeFor(0.3);
+  wire(transcriber, "transcriber", ears, "transcriber");
+  startGraph();
+  int64_t heard = 0, ignored = 0, woke = 0;
+  auto line = [&](double seconds = 0.25) {
+    std::vector<float> clip(static_cast<size_t>(seconds * 22050), 0.25f);
+    ears->findInput("audio")->setValue(
+        PhVariant(std::make_shared<PhAudioBuffer>(std::move(clip), 1, 22050)));
+    EXPECT_TRUE(runUntil([&] {
+      return pulses(ears, "heard") + pulses(ears, "ignored") +
+                 pulses(ears, "woke") >
+             heard + ignored + woke;
+    }));
+    for (int i = 0; i < 3; ++i) // a line with a wake word fires two
+      scene.process();
+    const bool wasHeard = pulses(ears, "heard") > heard;
+    heard = pulses(ears, "heard");
+    ignored = pulses(ears, "ignored");
+    woke = pulses(ears, "woke");
+    return wasHeard;
+  };
+  const auto pause = [] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(700));
+  };
+
+  EXPECT_FALSE(line()); // someone else's
+  EXPECT_EQ(output(ears, "overheard").toString(), "今日は暑いね");
+  EXPECT_TRUE(line()); // its name
+  EXPECT_EQ(output(ears, "text").toString(), "立って");
+  EXPECT_EQ(woke, 1);
+  EXPECT_TRUE(line()); // the conversation goes on
+  EXPECT_EQ(output(ears, "text").toString(), "お座り");
+  pause();
+  EXPECT_FALSE(line()); // and ends
+  EXPECT_FALSE(line()); // the name alone: woken, nothing heard
+  EXPECT_EQ(woke, 2);
+  EXPECT_TRUE(line()); // listening now
+  EXPECT_EQ(output(ears, "text").toString(), "伏せて");
+  pause();
+  ears->findInput("awake")->setValue(PhVariant(true)); // push to talk
+  scene.process();
+  ears->findInput("awake")->setValue(PhVariant(false));
+  EXPECT_TRUE(line());
+  // Begun within the window, though it arrives after it closed (a long line,
+  // or a slow transcription): heard.
+  pause();
+  EXPECT_TRUE(line()); // its name
+  std::this_thread::sleep_for(std::chrono::milliseconds(400));
+  EXPECT_TRUE(line(1.0)); // began 0.6 s before it arrived
+  EXPECT_EQ(ignored, 2);
 }
 
 // With no transcriber wired in, a recording fails and says why.

@@ -335,6 +335,8 @@ public:
         rtabmap::SensorData mapped = data;
         if (!_lastImu.empty())
           mapped.setIMU(_lastImu);
+        else if (!legs.isNull())
+          mapped.setIMU(levelOf(legs));
         _job = Job{mapped, odometry, info.reg.covariance, seen};
         _lastMapped = stamp;
         _wake.notify_one();
@@ -454,6 +456,19 @@ private:
     for (int i = 3; i < 6; ++i)
       covariance.at<double>(i, i) = 0.01 + 0.01 * seconds;
     return covariance;
+  }
+
+  // Without an IMU of its own, the keyframe's way up is the legs': their
+  // odometry is level as the robot's body IMU has it (its gravity estimate).
+  // Without it nothing held the keyframes to gravity, and the visual
+  // odometry's tilt -- a few degrees after a turn -- stayed in the map: its
+  // floor rose 8 cm and more 3 m off, and the occupancy grid took that floor
+  // for something in the way.
+  static rtabmap::IMU levelOf(const Transform &legs) {
+    const Eigen::Quaterniond q = legs.getQuaterniond();
+    return rtabmap::IMU(cv::Vec4d(q.x(), q.y(), q.z(), q.w()), covariance(0.01),
+                        cv::Vec3d(0, 0, 0), cv::Mat(), cv::Vec3d(0, 0, 0),
+                        cv::Mat());
   }
 
   // The IMU's samples, each with the orientation the filter makes of them so
