@@ -57,6 +57,18 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_compile_options("$<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-ffp-contract=off>"
                     "$<$<COMPILE_LANG_AND_ID:C,GNU,Clang,AppleClang>:-ffp-contract=off>")
 
+# ⚠️ GCC 14's arm64 load/store pair fusion (new in 14, on from -O2) drops a
+# store: assigning a QString into a QVariantMap's new entry left the entry's
+# data pointers zero and its length set (PhOutputBindingModelTest crashed on
+# reading it). Without the pass the same code is right. Everything built here
+# goes without it, the vendored code too; the Conan packages do not. Bound the
+# version once a GCC that fixes it is the one CI builds with.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND
+   CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 14 AND
+   CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+    add_compile_options(-mno-early-ldp-fusion -mno-late-ldp-fusion)
+endif()
+
 option(PH_USE_CONAN "Enable this to run 'conan install' automatically." ON)
 option(PH_USE_SYSTEM_QT "Use system-installed Qt instead of conan's Qt" OFF)
 option(PH_ENABLE_TESTING "Build and enable tests" ON)
