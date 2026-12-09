@@ -2,6 +2,7 @@
 
 #include "core/PhString.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -224,6 +225,11 @@ std::optional<std::string> convert(std::string_view bytes,
   std::wstring text(static_cast<size_t>(wide), L'\0');
   MultiByteToWideChar(charset.codePage, 0, bytes.data(),
                       static_cast<int>(bytes.size()), text.data(), wide);
+  // ⚠️ Windows reads CP932's lone 0xA0 and 0xFD-0xFF, which are no
+  // characters, as U+F8F0-U+F8F3 (private use) rather than U+FFFD.
+  if (charset.codePage == 932)
+    std::ranges::replace_if(
+        text, [](wchar_t c) { return c >= 0xF8F0 && c <= 0xF8F3; }, L'\xFFFD');
   const int length = WideCharToMultiByte(CP_UTF8, 0, text.data(), wide, nullptr,
                                          0, nullptr, nullptr);
   std::string out(static_cast<size_t>(length), '\0');

@@ -390,6 +390,8 @@ TEST(PhSensorRecording, ADepthCameraAndItsImuReadBack) {
         << i;
   EXPECT_EQ(got->color->format(), PhPixelFormat::RGB8);
   EXPECT_NEAR(got->color->data()[1], 120, 6);
+  // Windows deletes no file that is open.
+  reader.close();
   std::filesystem::remove(file);
 }
 

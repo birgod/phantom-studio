@@ -1,0 +1,92 @@
+# Run by hand (Actions > Sanitize > Run workflow): the tests that match a regex,
+# built with a sanitizer, for a crash the plain build only says happened.
+name: Sanitize
+
+on:
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: ctest regex of the tests to run
+        required: true
+        default: PhOutputBindingModelTest
+      sanitize:
+        description: -fsanitize= (address, thread, undefined, or a list)
+        required: true
+        default: address
+      platform:
+        description: Where to run
+        type: choice
+        options: [linux-arm64, linux-x64]
+        default: linux-arm64
+
+permissions:
+  contents: read
+
+jobs:
+  sanitize:
+    name: ${{ inputs.sanitize }} on ${{ inputs.platform }}
+    runs-on: ${{ inputs.platform == 'linux-arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 360
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 3000M
+      QT_QPA_PLATFORM: offscreen
+      # A leak at exit is not what this looks for, and the engine's singletons
+      # make plenty.
+      ASAN_OPTIONS: detect_leaks=0
+      UBSAN_OPTIONS: print_stacktrace=1
+      TSAN_OPTIONS: second_deadlock_stack=1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch submodules
+        run: git submodule update --init --depth 1 3rdparty/QFlexDock 3rdparty/libavbridge
+      - name: Fetch SDL_shadercross
+        if: inputs.platform == 'linux-arm64'
+        run: git submodule update --init --recursive --depth 1 3rdparty/SDL_shadercross
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/share/swift
+          df -h /
+      - name: Set up
+        run: bash tools/ci/setup-ubuntu.sh "$RUNNER_TEMP/ph-ci"
+
+      # The CI build's caches, read only. Its ccache still serves the vendored
+      # shader compiler, which is built without the sanitizer; nothing is saved,
+      # so these runs crowd no one out of the 10 GB.
+      - name: Restore Conan packages
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.conan2/p
+          key: conan-${{ inputs.platform }}-${{ hashFiles('tools/ci/conan/**', 'tools/ci/requirements.txt', 'tools/ci/pr.cmake', '**/conanfile.py', '**/conan/recipes/**', 'plugins/conan/**') }}
+          restore-keys: conan-${{ inputs.platform }}-
+      - name: Restore ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-${{ inputs.platform }}-${{ github.sha }}
+          restore-keys: ccache-${{ inputs.platform }}-
+
+      - name: Configure
+        env:
+          SANITIZE: ${{ inputs.sanitize }}
+        run: cmake -S . -B build -G "Unix Makefiles" -C tools/ci/pr.cmake -DPH_SANITIZE="$SANITIZE"
+      - name: Build
+        run: |
+          ccache --zero-stats
+          cmake --build build -j 4
+          ccache --show-stats
+      - name: Test
+        env:
+          TESTS: ${{ inputs.tests }}
+        run: ctest --test-dir build -R "$TESTS" -j 1 --timeout 3600 --output-on-failure
+      - name: Upload test log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sanitize-${{ inputs.platform }}-test-log
+          path: build/Testing/Temporary/
+          retention-days: 7

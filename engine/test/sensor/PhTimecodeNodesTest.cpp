@@ -11,6 +11,7 @@
 #include <scene/graph/nodes/time/PhTimecodeNodes.hpp>
 
 #include <chrono>
+#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -188,7 +189,16 @@ public:
   }
   PhVideoFrame acquireFrame() override {
     std::lock_guard lock(mutex);
+    taken = latest.sequence;
+    takenChanged.notify_all();
     return latest;
+  }
+  // Until the reader has the newest frame: a sleep is no measure of that,
+  // Windows' lasting 15 ms for 4 asked.
+  void waitTaken() {
+    std::unique_lock lock(mutex);
+    takenChanged.wait_for(lock, std::chrono::seconds(1),
+                          [this] { return taken == count; });
   }
   void push(std::optional<PhTimecode> timecode, int64_t timeNs) {
     PhVideoFrame frame;
@@ -203,8 +213,10 @@ public:
 
 private:
   mutable std::mutex mutex;
+  std::condition_variable takenChanged;
   PhVideoFrame latest;
   uint64_t count = 0;
+  uint64_t taken = 0;
 };
 
 class Card : public PhDeviceResource {
@@ -231,12 +243,12 @@ struct VideoTimecode : public ::testing::Test {
   }
   void TearDown() override { use.setActive(false); }
 
-  // One frame a `fps`-th of a second after the last, slow enough for the
-  // reader to see every one.
+  // One frame a `fps`-th of a second after the last, once the reader has
+  // seen the one before.
   void frame(std::optional<PhTimecode> timecode, double fps) {
     clock += static_cast<int64_t>(1e9 / fps);
     card->feed->push(timecode, clock);
-    std::this_thread::sleep_for(std::chrono::milliseconds(4));
+    card->feed->waitTaken();
   }
   PhTimecodeSensor::FramePtr newest() {
     std::this_thread::sleep_for(std::chrono::milliseconds(20));

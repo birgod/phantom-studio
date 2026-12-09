@@ -211,9 +211,14 @@ TEST(PhPanasonicPtzCamera, NoCameraSaysSo) {
   // Nothing listens on port 1.
   camera->setPort(1);
   camera->enable();
-  EXPECT_TRUE(waitFor([&] {
-    return camera->getStatus().message.find("no answer") != std::string::npos;
-  })) << camera->getStatus().message;
+  // Windows retries the connection a refused port answers for about 2 s.
+  EXPECT_TRUE(waitFor(
+      [&] {
+        return camera->getStatus().message.find("no answer") !=
+               std::string::npos;
+      },
+      10000))
+      << camera->getStatus().message;
   EXPECT_FALSE(camera->isStreaming());
   camera->disable();
 }

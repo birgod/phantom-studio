@@ -1,0 +1,20 @@
+# Tests that keep real time: a runtime's rate, a device's pace, a sleep of a
+# few milliseconds. Hosted macOS runners are VMs whose sleeps end tens of
+# milliseconds late (a 60 fps scene steps at 19), and a Windows test that does
+# not start the engine sleeps at 15.6 ms, so these fail there alone and say
+# nothing about the code. Linux runs them all. One ctest regex a line.
+PhSceneRuntimeTest\.ThreadedRuntimeHoldsTargetRate
+PhSceneRuntimeStepTest\.WithoutOneTheSceneKeepsItsOwnRate
+PhSceneDependencyRender\.AStepWaitsForItsSourceAndGoesOnTheMomentItIsDone
+PhSceneDependencyRender\.AFreshSourceIsUsedWithoutWaiting
+PhSceneDependencyRender\.AThreadedSceneKeepsItsRateWhenItsSourceStops
+PhSceneDependencyRender\.AThreadedSceneKeepsItsPlaceInTheRefresh
+PhPlateMatchRender\.TheyStayTogetherUnderRealTiming
+PhPlateMatchRender\.AScenesRateSurvivesAPlateThatStops
+PhTrackObjectsNode\.KeepsEachBoxsIdAsTheyCross
+PhChangeDetectorResource\.AMovingCameraIsHeldUpToASlamsMap
+PhSensorRecordingAssets\.ADeviceIsRecordedAndPlayedBackInItsPlace
+PhLocomotionPolicyRuntime\.FeedsThePolicyAndCommandsTheJoints
+PhLtcDeviceTest\.AFramesTimeIsWhenItWasHeard
+PhLtcDeviceTest\.AGeneratorFollowsATimecodeDevice
+PhFeetechBusResource\.AWheelNotToldAgainStopsAndATurnedOffTimeoutLetsItRun

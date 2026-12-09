@@ -145,6 +145,7 @@ include(PhConanInstall)
 include(PhWindowsQt)
 include(PhPlugin)
 include(PhPrecompiledHeaders)
+include(PhSanitize)
 include(PhShaders)
 
 if(PH_USE_SYSTEM_QT)
@@ -208,6 +209,7 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/plugins)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/3rdparty)
 
 ph_precompile_headers()
+ph_sanitize()
 
 # The licences of everything this build links against, per component: the
 # engine, the editor and each enabled plugin, each resolved from its own

@@ -360,10 +360,11 @@ TEST(PhSlamResource, HandsOnWhereTheLegsHadTheCamera) {
     ASSERT_TRUE(waitFor([&] { return pose->frameCount() > before; }))
         << i << ": " << slam.getStatus().message;
   }
+  // Copied before disable(), which destroys the session.
+  ASSERT_TRUE(provider->session);
+  const auto seen = provider->session->odometry;
   slam.disable();
 
-  ASSERT_TRUE(provider->session);
-  const auto &seen = provider->session->odometry;
   ASSERT_EQ(seen.size(), 4u);
   for (int i = 0; i < 4; ++i) {
     ASSERT_TRUE(seen[i]) << i;
