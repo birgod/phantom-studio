@@ -8,3 +8,6 @@ author = "birgod.com and Phantom Studio contributors"
 description = "SQLite for Database assets: a database in one file inside the project, with nothing to install or run beside it."
 category = "Data"
 default_enabled = false
+
+[build]
+ci = "pr"

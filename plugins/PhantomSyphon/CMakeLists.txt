@@ -4,12 +4,6 @@ project(PhantomSyphon CXX)
 
 ph_plugin_begin(Syphon)
 
-# Syphon shares IOSurfaces between processes, so there is nothing to build
-# anywhere but macOS.
-if(NOT APPLE)
-    return()
-endif()
-
 if(PH_USE_CONAN)
     ph_conan_install()
 endif()

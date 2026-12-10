@@ -8,3 +8,7 @@ author = "birgod.com and Phantom Studio contributors"
 description = "SDI / HDMI video and audio output through Blackmagic DeckLink hardware."
 category = "Media"
 default_enabled = false
+
+[build]
+requires = ["sdk:DECKLINK_SDK_DIR"]
+ci = "manual"

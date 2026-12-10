@@ -69,10 +69,27 @@ function(ph_conan_install)
         _ph_conan_export_recipes("${plugins_dir}/conan/recipes")
     endif()
     _ph_conan_export_recipes("${conanfile_dir}/conan/recipes")
+    # PH_CONAN_GRAPH_DIR (relative to the build tree): each install's graph,
+    # named for its conanfile's folder (plugins-PhantomOpenCV), for
+    # tools/ci/deps.py to store what it used.
+    set(graph_output "")
+    if(PH_CONAN_GRAPH_DIR)
+        file(RELATIVE_PATH bundle "${CMAKE_SOURCE_DIR}" "${conanfile_dir}")
+        string(REPLACE "/" "-" bundle "${bundle}")
+        if(NOT bundle)
+            set(bundle "root")
+        endif()
+        get_filename_component(graph_dir "${PH_CONAN_GRAPH_DIR}" ABSOLUTE
+                               BASE_DIR "${CMAKE_BINARY_DIR}")
+        file(MAKE_DIRECTORY "${graph_dir}")
+        list(APPEND cmd --format=json)
+        set(graph_output OUTPUT_FILE "${graph_dir}/${bundle}.json")
+    endif()
     execute_process(
         COMMAND ${cmd}
         WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
         RESULT_VARIABLE result
+        ${graph_output}
     )
     if(NOT result EQUAL 0)
         message(FATAL_ERROR "Conan install failed")

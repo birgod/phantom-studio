@@ -8,3 +8,8 @@ author = "birgod.com and Phantom Studio contributors"
 description = "Streaming protocols: serve a canvas over low-latency HLS and RTSP, publish it over RTMP (YouTube, Twitch), and receive streams from OBS over RTMP."
 category = "Media"
 default_enabled = false
+
+# Off CI until Ubuntu's GStreamer encodes past a few frames (RTMP and
+# RTSP then wait out the timeout).
+[build]
+ci = "manual"

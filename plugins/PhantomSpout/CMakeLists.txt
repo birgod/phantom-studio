@@ -4,12 +4,6 @@ project(PhantomSpout CXX)
 
 ph_plugin_begin(Spout)
 
-# Spout shares Direct3D 11 textures between processes, so there is nothing to
-# build anywhere but Windows.
-if(NOT WIN32)
-    return()
-endif()
-
 if(PH_USE_CONAN)
     ph_conan_install()
 endif()

@@ -32,6 +32,15 @@ description = "One sentence, shown in the plugin list."
 category = "Hardware"      # Media, Hardware, Data, Physics, AI, Vision, ...
 default_enabled = false
 
+# Where it builds and when CI builds it; the engine does not read this.
+[build]
+platforms = ["windows-x64"]  # leave out for all: linux-x64, linux-arm64, windows-x64,
+                             # macos-arm64. Elsewhere it has no PH_ENABLE_ option.
+requires = ["sdk:FOO_SDK_DIR"]  # what CI would need, for whoever reads it
+ci = "changed"   # pr: with every change to the engine (light, no heavy dependencies)
+                 # changed: when it changes, and every night (the default)
+                 # manual: only when asked (an SDK CI does not have)
+
 # Optional: another plugin it needs. link = true links that plugin's library
 # and turns it on with this one.
 [[depends]]

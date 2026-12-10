@@ -8,3 +8,6 @@ author = "birgod.com and Phantom Studio contributors"
 description = "RoboSense LiDARs (Airy, Helios, Bpearl, Ruby, M1/M2/M3, E1 and the others rs_driver decodes) as point cloud and IMU sensors, live over the network or replayed from a packet capture."
 category = "Hardware"
 default_enabled = false
+
+[build]
+ci = "changed"

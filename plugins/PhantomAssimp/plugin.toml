@@ -9,6 +9,9 @@ description = "Mesh formats the engine does not read itself (STL), via the Open 
 category = "Data"
 default_enabled = false
 
+[build]
+ci = "changed"
+
 [[license]]
 name = "assimp"
 spdx = "BSD-3-Clause"

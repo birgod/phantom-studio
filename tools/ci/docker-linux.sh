@@ -27,6 +27,7 @@ set -euo pipefail
 tools/ci/setup-ubuntu.sh /opt/ph-ci > /work/setup.log 2>&1
 source /opt/ph-ci/env.sh
 export CCACHE_DIR=/work/ccache CCACHE_MAXSIZE=1500M QT_QPA_PLATFORM=offscreen
+export PH_CI_PLUGINS="$(python3 tools/ci/plan.py --list linux-x64)"
 step() { local name=$1; shift; local t0=$(date +%s); "$@" > /work/$name.log 2>&1
          local status=$?; echo "$name $(( $(date +%s) - t0 )) s (exit $status)" | tee -a /work/times.txt
          return $status; }

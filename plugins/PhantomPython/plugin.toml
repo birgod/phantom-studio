@@ -9,6 +9,9 @@ description = "Python scripting language, bound from reflection."
 category = "Scripting"
 default_enabled = false
 
+[build]
+ci = "changed"
+
 [extensions.python]
 # Consumed by the plugin itself, never by the engine: the
 # interpreter's search path additions live here once the

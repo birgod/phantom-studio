@@ -90,7 +90,7 @@ function(ph_read_plugin_manifest MANIFEST_DIR)
     foreach(VARIABLE
             PH_PLUGIN_ID PH_PLUGIN_NAME PH_PLUGIN_VERSION PH_PLUGIN_MODULE
             PH_PLUGIN_DESCRIPTION PH_PLUGIN_CATEGORY PH_PLUGIN_DEFAULT_ENABLED
-            PH_PLUGIN_DEPENDS PH_PLUGIN_LINK_DEPENDS)
+            PH_PLUGIN_DEPENDS PH_PLUGIN_LINK_DEPENDS PH_PLUGIN_PLATFORMS)
         set(${VARIABLE} "${${VARIABLE}}" PARENT_SCOPE)
     endforeach()
 endfunction()
@@ -103,6 +103,7 @@ endfunction()
 # makes that possible -- the same property that makes the runtime side work.
 function(ph_add_plugin_directory PLUGINS_DIR)
     file(GLOB ENTRIES ${PLUGINS_DIR}/*)
+    ph_platform_tag(PH_PLATFORM_TAG)
 
     set(PLUGIN_IDS "")
     foreach(ENTRY ${ENTRIES})
@@ -110,6 +111,12 @@ function(ph_add_plugin_directory PLUGINS_DIR)
             continue()
         endif()
         ph_read_plugin_manifest("${ENTRY}")
+        # Not even an option where [build].platforms leaves this one out: a
+        # project or a CI set can enable it everywhere and mean "where it can".
+        if(NOT PH_PLATFORM_TAG IN_LIST PH_PLUGIN_PLATFORMS)
+            message(STATUS "Phantom${PH_PLUGIN_ID} does not build on ${PH_PLATFORM_TAG}")
+            continue()
+        endif()
         list(APPEND PLUGIN_IDS "${PH_PLUGIN_ID}")
         set(DIR_${PH_PLUGIN_ID} "${ENTRY}")
         set(LINKS_${PH_PLUGIN_ID} "${PH_PLUGIN_LINK_DEPENDS}")
@@ -132,6 +139,11 @@ function(ph_add_plugin_directory PLUGINS_DIR)
                 continue()
             endif()
             foreach(DEPENDENCY ${LINKS_${PLUGIN_ID}})
+                if(NOT DEPENDENCY IN_LIST PLUGIN_IDS)
+                    message(FATAL_ERROR "Phantom${PLUGIN_ID} links Phantom${DEPENDENCY}, "
+                        "which does not build on ${PH_PLATFORM_TAG}: leave it out "
+                        "of [build].platforms too")
+                endif()
                 string(TOUPPER "${DEPENDENCY}" DEPENDENCY_UPPER)
                 if(NOT PH_ENABLE_${DEPENDENCY_UPPER})
                     message(STATUS
@@ -188,6 +200,11 @@ macro(ph_plugin_begin)
         message(FATAL_ERROR
             "ph_plugin_begin(${ARGV0}) does not match plugin.toml id "
             "'${PH_PLUGIN_ID}'")
+    endif()
+
+    ph_platform_tag(PH_PLATFORM_TAG)
+    if(NOT PH_PLATFORM_TAG IN_LIST PH_PLUGIN_PLATFORMS)
+        return()
     endif()
 
     string(TOUPPER "${PH_PLUGIN_ID}" PH_PLUGIN_UPPER)

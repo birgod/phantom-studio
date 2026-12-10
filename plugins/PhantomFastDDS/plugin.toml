@@ -8,3 +8,6 @@ author = "birgod.com and Phantom Studio contributors"
 description = "DDS topics as graph nodes, through eProsima Fast DDS: subscribe to and publish any type, learnt from the other side (ROS 2 nodes included) or from an IDL file, as JSON; or send bytes from Pack Binary to other programs. No ROS installation needed."
 category = "Network"
 default_enabled = false
+
+[build]
+ci = "changed"

@@ -4,12 +4,6 @@ project(PhantomOpenXR CXX)
 
 ph_plugin_begin(OpenXR)
 
-# No runtime on macOS, and so nothing to talk to.
-if(APPLE)
-    message(STATUS "PhantomOpenXR: there is no OpenXR runtime on macOS")
-    return()
-endif()
-
 if(PH_USE_CONAN)
     ph_conan_install()
 endif()

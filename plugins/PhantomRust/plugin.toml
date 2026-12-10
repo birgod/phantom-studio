@@ -8,3 +8,7 @@ author = "birgod.com and Phantom Studio contributors"
 description = "Rust scripting, compiled to a cdylib the engine loads."
 category = "Scripting"
 default_enabled = false
+
+[build]
+requires = ["tool:cargo"]
+ci = "changed"

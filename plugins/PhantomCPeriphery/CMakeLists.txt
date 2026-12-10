@@ -7,11 +7,6 @@ project(PhantomCPeriphery C CXX)
 # link = true (see cmake/PhPlugin.cmake).
 ph_plugin_begin(CPeriphery)
 
-if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    message(STATUS "PhantomCPeriphery requires Linux; skipping")
-    return()
-endif()
-
 if(PH_USE_CONAN)
     ph_conan_install()
 endif()

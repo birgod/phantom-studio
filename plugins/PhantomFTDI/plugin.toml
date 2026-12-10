@@ -8,3 +8,6 @@ author = "birgod.com and Phantom Studio contributors"
 description = "FTDI USB pin header: GPIO, SPI and I2C over MPSSE (FT232H / FT2232H / FT4232H / FT2232D) and bit-bang GPIO on the rest."
 category = "Hardware"
 default_enabled = false
+
+[build]
+ci = "changed"

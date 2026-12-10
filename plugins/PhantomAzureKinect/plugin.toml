@@ -8,3 +8,8 @@ author = "birgod.com and Phantom Studio contributors"
 description = "Azure Kinect DK cameras as sensors: depth, colour, infrared and IMU, wired together for several cameras, or replayed from a recording."
 category = "Hardware"
 default_enabled = false
+
+# The depth engine Microsoft ships has no macOS build.
+[build]
+platforms = ["linux-x64", "linux-arm64", "windows-x64"]
+ci = "changed"

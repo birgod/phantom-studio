@@ -9,6 +9,10 @@ description = "NVIDIA Jetson peripheral provider."
 category = "Hardware"
 default_enabled = false
 
+[build]
+platforms = ["linux-x64", "linux-arm64"]
+ci = "changed"
+
 [[depends]]
 id = "CPeriphery"
 link = true

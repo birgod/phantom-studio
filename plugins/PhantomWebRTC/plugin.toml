@@ -8,3 +8,8 @@ author = "birgod.com and Phantom Studio contributors"
 description = "WebRTC output and input: send a canvas to browsers over WHEP, and receive a stream from a browser or OBS over WHIP."
 category = "Media"
 default_enabled = false
+
+# Off CI until Ubuntu's GStreamer encodes past a few frames (WHEP decodes
+# nothing).
+[build]
+ci = "manual"

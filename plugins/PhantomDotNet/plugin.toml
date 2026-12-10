@@ -8,3 +8,7 @@ author = "birgod.com and Phantom Studio contributors"
 description = "Hosts the .NET runtime so scripts can be written in C#."
 category = "Scripting"
 default_enabled = false
+
+[build]
+requires = ["tool:dotnet"]
+ci = "changed"

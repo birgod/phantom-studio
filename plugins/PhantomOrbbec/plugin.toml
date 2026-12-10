@@ -8,3 +8,6 @@ author = "birgod.com and Phantom Studio contributors"
 description = "Orbbec depth cameras (Femto, Gemini, Astra and the others the Orbbec SDK drives) as sensors: depth, colour, infrared and IMU, over USB or the network, or replayed from a recording."
 category = "Hardware"
 default_enabled = false
+
+[build]
+ci = "changed"

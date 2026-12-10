@@ -4,12 +4,6 @@ project(PhantomGPhoto2 CXX)
 
 ph_plugin_begin(GPhoto2)
 
-# libgphoto2 does not build with MSVC. Canon bodies on Windows are PhantomEDSDK's.
-if(WIN32)
-    message(STATUS "PhantomGPhoto2: libgphoto2 has no Windows build; skipped")
-    return()
-endif()
-
 if(PH_USE_CONAN)
     ph_conan_install()
 endif()

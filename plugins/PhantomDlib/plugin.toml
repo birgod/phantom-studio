@@ -8,3 +8,6 @@ author = "birgod.com and Phantom Studio contributors"
 description = "dlib's ways of finding faces: HOG and CNN detectors, 5 and 68 point landmarks, and the ResNet that tells people apart."
 category = "Vision"
 default_enabled = false
+
+[build]
+ci = "changed"

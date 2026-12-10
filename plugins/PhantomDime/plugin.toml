@@ -9,6 +9,9 @@ description = "AutoCAD DXF drawings as 3D line meshes, via the dime library."
 category = "Data"
 default_enabled = false
 
+[build]
+ci = "pr"
+
 [[license]]
 name = "dime"
 spdx = "BSD-3-Clause"

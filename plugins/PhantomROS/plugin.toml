@@ -8,3 +8,7 @@ author = "birgod.com and Phantom Studio contributors"
 description = "Runs ROS 2 composable nodes inside Phantom Studio and turns their topics into sensors (camera, depth, IMU, range, laser scan, point cloud), and imports URDF robots. Running nodes needs a ROS 2 installation on this machine; reading a URDF does not."
 category = "Hardware"
 default_enabled = false
+
+[build]
+requires = ["ros"]
+ci = "manual"

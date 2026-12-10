@@ -8,3 +8,6 @@ author = "birgod.com and Phantom Studio contributors"
 description = "Panasonic's PTZ cameras (AW-HE / AW-UE series) over their HTTP control interface: where the head points and its lens as a device, and pan, tilt, zoom and focus to command."
 category = "Hardware"
 default_enabled = false
+
+[build]
+ci = "pr"

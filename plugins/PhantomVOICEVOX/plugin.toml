@@ -8,3 +8,6 @@ author = "birgod.com and Phantom Studio contributors"
 description = "Text to speech in VOICEVOX voices: VOICEVOX CORE in process, or a running VOICEVOX engine."
 category = "AI"
 default_enabled = false
+
+[build]
+ci = "changed"

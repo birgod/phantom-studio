@@ -8,3 +8,6 @@ author = "birgod.com and Phantom Studio contributors"
 description = "SDI video and audio capture/output through AJA NTV2 hardware."
 category = "Media"
 default_enabled = false
+
+[build]
+ci = "changed"

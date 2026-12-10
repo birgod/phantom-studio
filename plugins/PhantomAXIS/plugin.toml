@@ -8,3 +8,6 @@ author = "birgod.com and Phantom Studio contributors"
 description = "AXIS network cameras over VAPIX: the picture (Motion JPEG over HTTP, or H.264 over RTSP) as a camera device, a motorised lens's zoom and focus, and the camera's events (tampering, digital inputs, day and night) in a graph, behind Digest or Basic authentication."
 category = "Hardware"
 default_enabled = false
+
+[build]
+ci = "pr"

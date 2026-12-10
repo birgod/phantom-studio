@@ -8,3 +8,6 @@ author = "birgod.com and Phantom Studio contributors"
 description = "Ouster LiDARs (OS0, OS1, OS2, OSDome) as point cloud and IMU sensors, live over the network or replayed from a packet capture."
 category = "Hardware"
 default_enabled = false
+
+[build]
+ci = "changed"

@@ -8,3 +8,6 @@ author = "birgod.com and Phantom Studio contributors"
 description = "Open3D for surfaces through point clouds (Poisson, ball pivoting) and for finding one point cloud in another from scratch (FPFH with RANSAC or Fast Global Registration)."
 category = "Data"
 default_enabled = false
+
+[build]
+ci = "changed"

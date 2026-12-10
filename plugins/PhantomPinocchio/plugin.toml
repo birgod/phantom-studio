@@ -8,3 +8,6 @@ author = "birgod.com and Phantom Studio contributors"
 description = "Pinocchio's rigid body kinematics as a kinematics provider (\"pinocchio\"): inverse kinematics on its forward kinematics and Jacobians."
 category = "Robotics"
 default_enabled = false
+
+[build]
+ci = "changed"

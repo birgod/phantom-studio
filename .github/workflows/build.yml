@@ -1,0 +1,155 @@
+# One build per platform of the matrix tools/ci/plan.py wrote, for ci.yml and
+# nightly.yml. The Conan packages come from the ci-deps release
+# (tools/ci/deps.py); what this build had to make itself goes up as an artifact
+# for the caller's publish job, which alone may write the release.
+name: Build
+
+on:
+  workflow_call:
+    inputs:
+      matrix:
+        description: The plan's matrix (JSON)
+        type: string
+        required: true
+      deps-only:
+        description: Configure and pack the packages, nothing after
+        type: boolean
+        default: false
+      pack:
+        description: Hand on the packages this build had to make
+        type: boolean
+        default: false
+      save-ccache:
+        type: boolean
+        default: false
+      artifact:
+        description: Name the packages' artifacts start with, unique in the run
+        type: string
+        default: deps
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(inputs.matrix) }}
+    # Bash on Windows too (Git's): a multi-line PowerShell step fails only on
+    # its last command.
+    defaults:
+      run:
+        shell: bash
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      # Room for DXC's objects where shadercross is built.
+      CCACHE_MAXSIZE: ${{ matrix.shadercross && '2500M' || '1500M' }}
+      QT_QPA_PLATFORM: offscreen
+      PH_CI_PLUGINS: ${{ matrix.plugins }}
+      # Windows has no python3 but the Store's stub.
+      PYTHON: ${{ startsWith(matrix.platform, 'windows') && 'python' || 'python3' }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch submodules
+        run: git submodule update --init --depth 1 3rdparty/QFlexDock 3rdparty/libavbridge
+      # The shader compiler where no prebuilt dxc serves: macOS (Metal needs
+      # shadercross's remapping) and Linux arm64 (Microsoft builds dxc for x64
+      # only). It vendors DXC, which ccache keeps after the first build.
+      - name: Fetch SDL_shadercross
+        if: matrix.shadercross
+        run: git submodule update --init --recursive --depth 1 3rdparty/SDL_shadercross
+
+      # 14 GB is all a runner promises; the build tree, the Conan packages and
+      # Qt need more than that.
+      - name: Free disk space
+        if: runner.os == 'Linux'
+        run: |
+          sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/share/swift
+          df -h /
+
+      - name: Set up (Linux)
+        if: runner.os == 'Linux'
+        run: bash tools/ci/setup-ubuntu.sh "$RUNNER_TEMP/ph-ci"
+      - name: Set up (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tools/ci/setup-windows.ps1 "$env:RUNNER_TEMP\ph-ci"
+      - name: Set up (macOS)
+        if: runner.os == 'macOS'
+        run: bash tools/ci/setup-macos.sh "$RUNNER_TEMP/ph-ci"
+
+      - name: Restore Conan packages
+        run: $PYTHON tools/ci/deps.py restore ${{ matrix.platform }} "$PH_CI_PLUGINS"
+      - name: Restore ccache
+        if: ${{ !inputs.deps-only }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.platform }}-${{ github.sha }}
+          restore-keys: ccache-${{ matrix.platform }}-
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G "${{ matrix.generator }}" -C tools/ci/pr.cmake \
+            -DPH_CONAN_GRAPH_DIR=conan-graphs
+      # Handed on as soon as the packages are made, so a later failure does
+      # not throw hours of them away.
+      - name: Pack Conan packages
+        if: inputs.pack
+        run: $PYTHON tools/ci/deps.py pack ${{ matrix.platform }} build/conan-graphs "$RUNNER_TEMP/deps"
+      - name: Upload Conan packages
+        if: inputs.pack
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.artifact }}-${{ matrix.platform }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/deps/
+          if-no-files-found: ignore
+          retention-days: 1
+          compression-level: 0
+
+      - name: Build
+        if: ${{ !inputs.deps-only }}
+        run: |
+          ccache --zero-stats
+          cmake --build build -j ${{ matrix.jobs }}
+          ccache --show-stats
+      - name: Save ccache
+        if: ${{ always() && !inputs.deps-only && inputs.save-ccache }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.platform }}-${{ github.sha }}
+
+      # What fails beside the others runs again alone: a test that keeps time
+      # (a runtime's rate, a tracker's speed) misses it on a runner whose few
+      # cores the rest of the suite is using, and passes by itself.
+      - name: Test
+        if: ${{ !inputs.deps-only }}
+        run: |
+          skip=()
+          if [ "${{ matrix.realtime }}" = false ]; then
+            skip=(-E "$(grep -v '^#' tools/ci/realtime-tests.txt | paste -sd '|' -)")
+          fi
+          # ⚠️ The rerun leaves out the same tests: --rerun-failed goes by
+          # number, and without them the numbers name other tests.
+          ctest --test-dir build -j ${{ matrix.jobs }} --timeout 900 --output-on-failure "${skip[@]}" ||
+            ctest --test-dir build --rerun-failed -j 1 --timeout 900 --output-on-failure \
+              --repeat until-pass:2 "${skip[@]}"
+      - name: Backtraces of the failed tests
+        if: ${{ failure() && !inputs.deps-only && runner.os != 'Windows' }}
+        run: bash tools/ci/backtraces.sh build
+      - name: Upload test log
+        if: ${{ failure() && !inputs.deps-only }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.platform }}-${{ strategy.job-index }}-test-log
+          path: build/Testing/Temporary/
+          retention-days: 7

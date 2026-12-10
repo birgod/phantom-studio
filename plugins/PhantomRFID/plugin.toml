@@ -9,6 +9,9 @@ description = "RFID/NFC readers: chips driven directly (RC-S380, MFRC522, RDM630
 category = "Hardware"
 default_enabled = false
 
+[build]
+ci = "changed"
+
 [[license]]
 name = "liblogicalaccess"
 spdx = "LGPL-3.0-or-later"

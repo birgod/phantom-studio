@@ -8,3 +8,6 @@ author = "birgod.com and Phantom Studio contributors"
 description = "VRM avatars (0.x and 1.0): the model with its humanoid bones and terms of use, following a motion capture through a retarget, its expressions driven by a face tracker or a VMC performer app, its eyes on what it looks at, its hair and skirt swaying as VRM sways them, and drawn in its own toon shading (MToon) with its outline."
 category = "Character"
 default_enabled = false
+
+[build]
+ci = "pr"

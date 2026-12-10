@@ -22,6 +22,25 @@ def cmake_list(values: list[str]) -> str:
     return cmake_string(";".join(values))
 
 
+PLATFORMS = ("linux-x64", "linux-arm64", "windows-x64", "macos-arm64")
+CI = ("pr", "changed", "manual")
+
+
+def build_section(source: Path, manifest: dict) -> dict:
+    """[build]: where the plugin builds and when CI builds it (tools/ci/plan.py).
+    The runtime does not read it."""
+    build = manifest.get("build", {})
+    platforms = build.get("platforms", list(PLATFORMS))
+    unknown = [p for p in platforms if p not in PLATFORMS]
+    if unknown or not platforms:
+        raise ValueError(f"{source}: build.platforms: {unknown or 'empty'}; "
+                         f"one or more of {', '.join(PLATFORMS)}")
+    if build.get("ci", "changed") not in CI:
+        raise ValueError(f"{source}: build.ci is one of {', '.join(CI)}")
+    return {"platforms": platforms, "requires": build.get("requires", []),
+            "ci": build.get("ci", "changed")}
+
+
 def main() -> int:
     if len(sys.argv) != 3:
         print(__doc__, file=sys.stderr)
@@ -34,6 +53,12 @@ def main() -> int:
     plugin = manifest.get("plugin", {})
     if "id" not in plugin:
         print(f"{source}: plugin.id is missing", file=sys.stderr)
+        return 1
+
+    try:
+        build = build_section(source, manifest)
+    except ValueError as error:
+        print(error, file=sys.stderr)
         return 1
 
     depends = manifest.get("depends", [])
@@ -54,6 +79,7 @@ def main() -> int:
         f"{'ON' if plugin.get('default_enabled', True) else 'OFF'})",
         f"set(PH_PLUGIN_DEPENDS {cmake_list(ordinary)})",
         f"set(PH_PLUGIN_LINK_DEPENDS {cmake_list(linked)})",
+        f"set(PH_PLUGIN_PLATFORMS {cmake_list(build['platforms'])})",
         "",
     ]
 

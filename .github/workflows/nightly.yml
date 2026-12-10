@@ -1,0 +1,102 @@
+# Every night main has moved: every plugin CI can build, on every platform it
+# builds on. First the Conan packages no release asset holds, one plugin a job
+# (the heaviest take hours, and a job has six); then the builds, from them.
+name: Nightly
+
+on:
+  schedule:
+    - cron: "0 18 * * *" # 03:00 in Japan
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.moved.outputs.run }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      deps-matrix: ${{ steps.deps.outputs.matrix }}
+      deps: ${{ steps.deps.outputs.build }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Has main moved since the last nightly
+        id: moved
+        run: |
+          last=$(gh run list --workflow nightly.yml --branch main --status success \
+            --limit 1 --json headSha --jq '.[0].headSha // ""')
+          if [ "${{ github.event_name }}" = schedule ] && [ "$last" = "$GITHUB_SHA" ]; then
+            echo "Nothing new since $last"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.moved.outputs.run == 'true'
+        with:
+          persist-credentials: false
+      - name: Plan
+        id: plan
+        if: steps.moved.outputs.run == 'true'
+        run: python3 tools/ci/plan.py --all
+      - name: Packages to build
+        id: deps
+        if: steps.moved.outputs.run == 'true'
+        env:
+          MATRIX: ${{ steps.plan.outputs.matrix }}
+        run: python3 tools/ci/deps.py missing "$MATRIX"
+
+  deps:
+    name: Dependencies
+    needs: plan
+    if: needs.plan.outputs.deps == 'true'
+    uses: ./.github/workflows/build.yml
+    with:
+      matrix: ${{ needs.plan.outputs.deps-matrix }}
+      deps-only: true
+      pack: true
+      artifact: deps-first
+
+  publish-deps:
+    name: Publish dependencies
+    needs: deps
+    if: always() && needs.deps.result != 'skipped'
+    uses: ./.github/workflows/publish-deps.yml
+    with:
+      artifact: deps-first
+    permissions:
+      contents: write
+
+  build:
+    name: Build
+    needs: [plan, publish-deps]
+    if: always() && needs.plan.outputs.run == 'true'
+    uses: ./.github/workflows/build.yml
+    with:
+      matrix: ${{ needs.plan.outputs.matrix }}
+      pack: true
+      artifact: deps-then
+
+  # What the builds still had to make: a dependency of the engine's that no
+  # main push stored yet.
+  publish-more:
+    name: Publish dependencies
+    needs: build
+    if: always() && needs.build.result != 'skipped'
+    uses: ./.github/workflows/publish-deps.yml
+    with:
+      artifact: deps-then
+    permissions:
+      contents: write

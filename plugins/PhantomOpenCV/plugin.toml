@@ -8,3 +8,6 @@ author = "birgod.com and Phantom Studio contributors"
 description = "OpenCV image processing nodes for the node graph, and camera calibration."
 category = "Vision"
 default_enabled = false
+
+[build]
+ci = "changed"

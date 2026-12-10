@@ -8,3 +8,7 @@ author = "birgod.com and Phantom Studio contributors"
 description = "NDI video/audio output over the network."
 category = "Media"
 default_enabled = false
+
+[build]
+requires = ["sdk:NDI_SDK_DIR"]
+ci = "manual"

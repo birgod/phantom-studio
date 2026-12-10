@@ -8,3 +8,8 @@ author = "birgod.com and Phantom Studio contributors"
 description = "GPU texture sharing with other applications on this computer through Syphon (macOS): canvases out as servers, servers in as textures."
 category = "Media"
 default_enabled = false
+
+# Syphon shares IOSurfaces between processes.
+[build]
+platforms = ["macos-arm64"]
+ci = "changed"

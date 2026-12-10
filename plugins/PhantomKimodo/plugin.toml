@@ -8,3 +8,6 @@ author = "birgod.com and Phantom Studio contributors"
 description = "Text to motion with NVIDIA Kimodo, run locally on the CPU or any Vulkan GPU (kimodo.cpp)."
 category = "AI"
 default_enabled = false
+
+[build]
+ci = "changed"

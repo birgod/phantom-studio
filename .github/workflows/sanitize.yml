@@ -57,15 +57,16 @@ jobs:
       - name: Set up
         run: bash tools/ci/setup-ubuntu.sh "$RUNNER_TEMP/ph-ci"
 
-      # The CI build's caches, read only. Its ccache still serves the vendored
+      # CI's packages and ccache, read only. The ccache still serves the vendored
       # shader compiler, which is built without the sanitizer; nothing is saved,
       # so these runs crowd no one out of the 10 GB.
+      - name: Plugins
+        run: echo "PH_CI_PLUGINS=$(python3 tools/ci/plan.py --list ${{ inputs.platform }})" >> "$GITHUB_ENV"
       - name: Restore Conan packages
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.conan2/p
-          key: conan-${{ inputs.platform }}-${{ hashFiles('tools/ci/conan/**', 'tools/ci/requirements.txt', 'tools/ci/pr.cmake', '**/conanfile.py', '**/conan/recipes/**', 'plugins/conan/**') }}
-          restore-keys: conan-${{ inputs.platform }}-
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 tools/ci/deps.py restore ${{ inputs.platform }} "$PH_CI_PLUGINS"
       - name: Restore ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
