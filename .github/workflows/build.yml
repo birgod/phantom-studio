@@ -97,16 +97,20 @@ jobs:
           restore-keys: ccache-${{ matrix.platform }}-
 
       - name: Configure
+        id: configure
         run: |
           cmake -S . -B build -G "${{ matrix.generator }}" -C tools/ci/pr.cmake \
             -DPH_CONAN_GRAPH_DIR=conan-graphs
       # Handed on as soon as the packages are made, so a later failure does
-      # not throw hours of them away.
+      # not throw hours of them away; after a failed configure, the installs
+      # that went through before it.
       - name: Pack Conan packages
-        if: inputs.pack
+        if: ${{ !cancelled() && inputs.pack && steps.configure.outcome != 'skipped' }}
+        env:
+          PH_CI_CONFIGURED: ${{ steps.configure.outcome }}
         run: $PYTHON tools/ci/deps.py pack ${{ matrix.platform }} build/conan-graphs "$RUNNER_TEMP/deps"
       - name: Upload Conan packages
-        if: inputs.pack
+        if: ${{ !cancelled() && inputs.pack && steps.configure.outcome != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.artifact }}-${{ matrix.platform }}-${{ strategy.job-index }}

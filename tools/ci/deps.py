@@ -4,7 +4,7 @@
 
     tools/ci/deps.py restore <platform> <plugins>   before configure
     tools/ci/deps.py pack <platform> <graphs> <out> after configure (PH_CONAN_GRAPH_DIR,
-                                                    PH_CI_PLUGINS)
+                                                    PH_CI_PLUGINS, PH_CI_CONFIGURED)
     tools/ci/deps.py publish <dir>                  upload what pack made
     tools/ci/deps.py missing <plan matrix>          what no asset holds yet, one plugin each
     tools/ci/deps.py ready <plan matrix>            the plan without what has no packages
@@ -143,9 +143,13 @@ def pack(platform: str, graphs: str, out: str) -> int:
     held = assets()
     Path(out).mkdir(parents=True, exist_ok=True)
     installed = {graph.stem for graph in Path(graphs).glob("*.json")}
+    # After a configure that failed, what was not installed may only not have
+    # been reached: the installs that went through are packed, nothing is
+    # marked as never installed.
+    configured = os.environ.get("PH_CI_CONFIGURED", "success") == "success"
     for bundle in bundles_for(os.environ.get("PH_CI_PLUGINS", "").split(";")):
         stem = asset_stem(platform, bundle)
-        if bundle not in installed and not stored(held, stem):
+        if configured and bundle not in installed and not stored(held, stem):
             print(f"{bundle}: not installed on {platform}")
             (Path(out) / f"{stem}.none").touch()
     for graph in sorted(Path(graphs).glob("*.json")):

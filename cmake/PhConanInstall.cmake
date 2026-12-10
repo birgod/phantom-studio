@@ -92,6 +92,10 @@ function(ph_conan_install)
         ${graph_output}
     )
     if(NOT result EQUAL 0)
+        # A failed install's graph names packages that were never made.
+        if(PH_CONAN_GRAPH_DIR)
+            file(REMOVE "${graph_dir}/${bundle}.json")
+        endif()
         message(FATAL_ERROR "Conan install failed")
     endif()
 endfunction()

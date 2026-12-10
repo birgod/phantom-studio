@@ -159,6 +159,10 @@ class OpenMvgConan(ConanFile):
         # Dozens of its sources use assert without <cassert> too.
         if self.settings.compiler == "msvc":
             tc.extra_cxxflags.append("/FIcassert")
+            # The VLFeat SIFT it carries checks __SSE2__, which MSVC never
+            # defines: x64 always has SSE2.
+            if str(self.settings.arch) == "x86_64":
+                tc.extra_cflags.append("/D__SSE2__")
         tc.generate()
         deps = CMakeDeps(self)
         deps.set_property("eigen", "cmake_config_version_compat", "AnyNewerVersion")
@@ -167,7 +171,10 @@ class OpenMvgConan(ConanFile):
     def build(self):
         cmake = CMake(self)
         cmake.configure(build_script_folder=os.path.join(self.source_folder, "src"))
-        cmake.build()
+        # Ninja goes on past a failed source, so a port's errors come in one
+        # build rather than one a build.
+        ninja = self.conf.get("tools.cmake.cmaketoolchain:generator") == "Ninja"
+        cmake.build(build_tool_args=["-k", "0"] if ninja else None)
 
     def package(self):
         copy(self, "LICENSE", src=self.source_folder,
