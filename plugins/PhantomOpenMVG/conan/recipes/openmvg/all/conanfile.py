@@ -96,6 +96,12 @@ class OpenMvgConan(ConanFile):
         tc.cache_variables["CMAKE_POLICY_VERSION_MINIMUM"] = "3.5"
         # Warnings stay warnings: GCC 16 finds plenty in code this old.
         tc.cache_variables["CMAKE_COMPILE_WARNING_AS_ERROR"] = False
+        # The Osi/Clp it carries uses std::bind2nd, which C++17 removed: libc++
+        # and MSVC's library leave it out unless asked (libstdc++ keeps it).
+        if self.settings.get_safe("compiler.libcxx") == "libc++":
+            tc.preprocessor_definitions["_LIBCPP_ENABLE_CXX17_REMOVED_BINDERS"] = 1
+        elif self.settings.compiler == "msvc":
+            tc.preprocessor_definitions["_HAS_AUTO_PTR_ETC"] = 1
         tc.generate()
         deps = CMakeDeps(self)
         deps.set_property("eigen", "cmake_config_version_compat", "AnyNewerVersion")

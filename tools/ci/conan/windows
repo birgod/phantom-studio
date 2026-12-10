@@ -10,3 +10,10 @@ compiler=msvc
 compiler.version={{ detect_api.default_compiler_version(compiler, version) }}
 compiler.runtime=dynamic
 compiler.cppstd=20
+
+[conf]
+# Ninja, not the Visual Studio generator Conan picks for the compiler: a recipe
+# that pins an older CMake (openblas: <4) does not know the runner's Visual
+# Studio, and the build fails before it starts. Ninja comes with the pinned
+# tools; Conan sets up MSVC's environment for it.
+tools.cmake.cmaketoolchain:generator=Ninja

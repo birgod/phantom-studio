@@ -40,6 +40,9 @@ PACKAGES=(
     libxkbcommon-dev libxkbcommon-x11-0 libxcb-cursor0 libwayland-dev libdecor-0-dev
     wayland-protocols
     libegl-dev libgl-dev libgles-dev libdbus-1-dev libudev-dev
+    # GLVND's libOpenGL, which Open3D's build looks for (its viewer, which
+    # PhantomOpen3D leaves unlinked).
+    libopengl-dev
     libasound2-dev libpulse-dev libfontconfig-dev libglib2.0-0t64
     # libavbridge decodes and encodes through GStreamer on Linux; the plugins
     # are what the media tests play their movies with.

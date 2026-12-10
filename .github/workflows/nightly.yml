@@ -79,13 +79,33 @@ jobs:
     permissions:
       contents: write
 
-  build:
-    name: Build
+  ready:
+    name: Ready
     needs: [plan, publish-deps]
     if: always() && needs.plan.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.ready.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Leave out the plugins with no packages
+        id: ready
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+        run: python3 tools/ci/deps.py ready "$MATRIX"
+
+  build:
+    name: Build
+    needs: ready
+    if: always() && needs.ready.result == 'success'
     uses: ./.github/workflows/build.yml
     with:
-      matrix: ${{ needs.plan.outputs.matrix }}
+      matrix: ${{ needs.ready.outputs.matrix }}
       pack: true
       artifact: deps-then
 

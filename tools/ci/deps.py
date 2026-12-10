@@ -7,6 +7,7 @@
                                                     PH_CI_PLUGINS)
     tools/ci/deps.py publish <dir>                  upload what pack made
     tools/ci/deps.py missing <plan matrix>          what no asset holds yet, one plugin each
+    tools/ci/deps.py ready <plan matrix>            the plan without what has no packages
 
 One asset per conanfile and platform (a bundle): every package that
 conanfile's install used, <platform>-<bundle>-<hash>.tgz. The hash is of what
@@ -199,18 +200,43 @@ def missing(matrix: str) -> int:
                 include.append({**entry, "plugins": plugin,
                                 "name": f"{entry['name']} {plugin}"})
     print(f"{len(include)} bundles to build", file=sys.stderr)
-    outputs = {"matrix": json.dumps({"include": include}),
-               "build": "true" if include else "false"}
+    write_outputs({"matrix": json.dumps({"include": include}),
+                   "build": "true" if include else "false"})
+    return 0
+
+
+def ready(matrix: str) -> int:
+    """The plan's matrix without the plugins whose packages are not stored
+    (their dependency job failed): one plugin whose install fails would stop
+    the configure of all the others."""
+    held = assets()
+    include = []
+    for entry in json.loads(matrix)["include"]:
+        kept = []
+        for plugin in filter(None, entry["plugins"].split(";")):
+            absent = [b for b in bundles_for([plugin]) if b not in ("root", "engine", "editor")
+                      and not stored(held, asset_stem(entry["platform"], b))]
+            if absent:
+                print(f"::warning::{entry['platform']}: {plugin} left out, no packages "
+                      f"for {', '.join(absent)}")
+            else:
+                kept.append(plugin)
+        include.append({**entry, "plugins": ";".join(kept)})
+    write_outputs({"matrix": json.dumps({"include": include}),
+                   "build": "true" if include else "false"})
+    return 0
+
+
+def write_outputs(outputs: dict[str, str]) -> None:
     target = os.environ.get("GITHUB_OUTPUT")
     with open(target, "a", encoding="utf-8") if target else sys.stdout as handle:
         for key, value in outputs.items():
             handle.write(f"{key}={value}\n")
-    return 0
 
 
 def main() -> int:
     commands = {"restore": (restore, 2), "pack": (pack, 3), "publish": (publish, 1),
-                "missing": (missing, 1)}
+                "missing": (missing, 1), "ready": (ready, 1)}
     if len(sys.argv) < 2 or sys.argv[1] not in commands:
         print(__doc__, file=sys.stderr)
         return 2
