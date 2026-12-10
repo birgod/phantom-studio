@@ -17,3 +17,9 @@ find_package(OpenMVG CONFIG REQUIRED)
 ph_add_plugin(OpenMVG
     LINK OpenMVG::openMVG_sfm OpenMVG::openMVG_matching_image_collection
          OpenMVG::openMVG_features OpenMVG::openMVG_exif)
+
+# On MSVC, OpenMVG's targets define _USE_MATH_DEFINES for M_PI, which the
+# shared precompiled header read <cmath> without.
+if(MSVC)
+    set_target_properties(PhantomOpenMVG PROPERTIES PH_NO_SHARED_PCH ON)
+endif()
