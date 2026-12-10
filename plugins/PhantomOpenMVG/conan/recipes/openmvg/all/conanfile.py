@@ -103,6 +103,11 @@ class OpenMvgConan(ConanFile):
                             f"std::random_shuffle({values}.begin(), {values}.end());",
                             f"for (size_t i = 1; i < {values}.size(); ++i) "
                             f"std::swap({values}[i], {values}[std::rand() % (i + 1)]);")
+        # Without __GNUC__ its Hamming distance counts bits with a table, and
+        # passes a byte count times a type the branch never declares.
+        replace_in_file(self, os.path.join(flann, "algorithms", "dist.h"),
+                        "reinterpret_cast<const unsigned char*> (b), size * sizeof(pop_t));",
+                        "reinterpret_cast<const unsigned char*> (b), static_cast<int>(size));")
         # Its libpng takes any Apple target for classic Mac OS and asks for
         # <fp.h>, which no SDK has had for decades.
         replace_in_file(self, os.path.join(self.source_folder, "src", "third_party", "png",
