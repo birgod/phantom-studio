@@ -1,5 +1,6 @@
 import os
 import re
+from pathlib import Path
 
 from conan import ConanFile
 from conan.tools.build import check_min_cppstd
@@ -80,6 +81,40 @@ class OpenMvgConan(ConanFile):
             replace_in_file(self, os.path.join(coin, "CoinPackedVector.cpp"),
                             f"std::bind2nd(std::{function}<double>(), value)",
                             f"[value](double x) {{ return x {operator} value; }}")
+        # The FLANN it carries shuffles with std::random_shuffle and derives
+        # from std::binary_function, both gone since C++17 from libc++ and
+        # MSVC's library. The shuffles become the loop libstdc++'s
+        # random_shuffle runs, so the same seed shuffles the same.
+        flann = os.path.join(self.source_folder, "src", "third_party", "flann", "src",
+                             "cpp", "flann")
+        replace_in_file(self, os.path.join(flann, "util", "heap.h"),
+                        "struct CompareT : public std::binary_function<T,T,bool>",
+                        "struct CompareT")
+        replace_in_file(self, os.path.join(flann, "util", "random.h"),
+                        "std::random_shuffle(vals_.begin(), vals_.end(), generator);",
+                        "for (int i = 1; i < size_; ++i) "
+                        "std::swap(vals_[i], vals_[generator(i + 1)]);")
+        for header, values in ((os.path.join("algorithms", "kdtree_index.h"), "ind"),
+                               (os.path.join("util", "lsh_table.h"), "indices")):
+            path = os.path.join(flann, header)
+            replace_in_file(self, path, "#include <algorithm>",
+                            "#include <algorithm>\n#include <cstdlib>")
+            replace_in_file(self, path,
+                            f"std::random_shuffle({values}.begin(), {values}.end());",
+                            f"for (size_t i = 1; i < {values}.size(); ++i) "
+                            f"std::swap({values}[i], {values}[std::rand() % (i + 1)]);")
+        # Its libpng takes any Apple target for classic Mac OS and asks for
+        # <fp.h>, which no SDK has had for decades.
+        replace_in_file(self, os.path.join(self.source_folder, "src", "third_party", "png",
+                                           "pngpriv.h"),
+                        "defined(THINK_C) || defined(__SC__) || defined(TARGET_OS_MAC)",
+                        "defined(THINK_C) || defined(__SC__)")
+        # Its headers use assert without <cassert>, which MSVC's library does
+        # not bring in along the way; the plugin includes them too.
+        for header in Path(self.source_folder, "src", "openMVG").rglob("*.hpp"):
+            text = load(self, header)
+            if "assert(" in text and "<cassert>" not in text and "<assert.h>" not in text:
+                save(self, header, text.replace("#include", "#include <cassert>\n#include", 1))
         # The image libraries OpenMVG carries, never the machine's.
         for package in ("JPEG", "PNG", "TIFF"):
             replace_in_file(self, cmake, f"find_package({package} QUIET)", "")
@@ -109,13 +144,6 @@ class OpenMvgConan(ConanFile):
         tc.cache_variables["CMAKE_POLICY_VERSION_MINIMUM"] = "3.5"
         # Warnings stay warnings: GCC 16 finds plenty in code this old.
         tc.cache_variables["CMAKE_COMPILE_WARNING_AS_ERROR"] = False
-        # The FLANN it carries shuffles with std::random_shuffle and derives
-        # from std::binary_function, both gone since C++17 from libc++ and
-        # MSVC's library unless asked for (libstdc++ keeps them).
-        if self.settings.get_safe("compiler.libcxx") == "libc++":
-            tc.preprocessor_definitions["_LIBCPP_ENABLE_CXX17_REMOVED_FEATURES"] = 1
-        elif self.settings.compiler == "msvc":
-            tc.preprocessor_definitions["_HAS_AUTO_PTR_ETC"] = 1
         tc.generate()
         deps = CMakeDeps(self)
         deps.set_property("eigen", "cmake_config_version_compat", "AnyNewerVersion")
