@@ -16,6 +16,8 @@
 #include <cmath>
 #include <format>
 #include <numbers>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -30,6 +32,17 @@ constexpr float kRadians = std::numbers::pi_v<float> / 180.0f;
 constexpr float kTrailStep = 0.1f;
 constexpr size_t kTrailPoints = 4000;
 constexpr float kTrailSkip = 0.4f;
+// How a thing has looked: frames looking like legs against frames surely not
+// a person, each frame's count kept this much the next. A person is one that
+// has looked like legs (kPersonLegs) twice as often as not; a frame cut off by
+// the view's side counts for neither. A box looks like legs at the one
+// distance where its top meets the view's, and close by, where it goes on up
+// out of the view; a person half out of view, or turning, does not look like
+// one every frame.
+constexpr float kLookMemory = 0.9f;
+// A person's legs are this far apart at most, walking.
+constexpr float kStride = 0.5f;
+constexpr float kPersonLegs = 2.0f;
 } // namespace
 
 struct PhFollowTargetComponent3d::Impl {
@@ -48,8 +61,17 @@ struct PhFollowTargetComponent3d::Impl {
   float predictTime = 2.0f;
   float keepDistance = 1.0f;
   float trailRadius = 0.3f;
+  bool peopleOnly = false;
+  float legWidth = 0.25f;
 
   PhObjectTracker tracker;
+  // How each thing has looked (kLookMemory).
+  struct Looks {
+    float legs = 0.0f;
+    float nots = 0.0f;
+  };
+  std::unordered_map<int, Looks> looks;
+  int peopleSeen = 0;
   int64_t lastDepthNs = -1;
   int objects = 0;
   int targetId = 0;
@@ -69,8 +91,16 @@ struct PhFollowTargetComponent3d::Impl {
   float bearing = 0.0f;
   PhStatus status;
 
+  bool isPerson(int id) const {
+    const auto it = looks.find(id);
+    return it != looks.end() && it->second.legs >= kPersonLegs &&
+           it->second.legs >= 2.0f * it->second.nots;
+  }
+
   void reset() {
     tracker.reset();
+    looks.clear();
+    peopleSeen = 0;
     lastDepthNs = -1;
     objects = 0;
     targetId = 0;
@@ -167,10 +197,29 @@ PH_FOLLOW_VALUE(getKeepDistance, setKeepDistance, keepDistance, "keepDistance",
                 std::max(0.0f, value))
 PH_FOLLOW_VALUE(getTrailRadius, setTrailRadius, trailRadius, "trailRadius",
                 std::max(0.0f, value))
+PH_FOLLOW_VALUE(getLegWidth, setLegWidth, legWidth, "legWidth",
+                std::max(0.0f, value))
 
 #undef PH_FOLLOW_VALUE
 
+bool PhFollowTargetComponent3d::isPeopleOnly() const {
+  return _impl->peopleOnly;
+}
+
+void PhFollowTargetComponent3d::setPeopleOnly(bool only) {
+  if (_impl->peopleOnly == only)
+    return;
+  _impl->peopleOnly = only;
+  notifyPropertyChanged("peopleOnly");
+}
+
 bool PhFollowTargetComponent3d::isTracking() const { return _impl->tracking; }
+bool PhFollowTargetComponent3d::isTargetPerson() const {
+  return _impl->targetId != 0 && _impl->isPerson(_impl->targetId);
+}
+int PhFollowTargetComponent3d::getPeopleSeen() const {
+  return _impl->peopleSeen;
+}
 int PhFollowTargetComponent3d::getTargetId() const { return _impl->targetId; }
 PhVector3f PhFollowTargetComponent3d::getTarget() const {
   return _impl->target;
@@ -252,10 +301,16 @@ void PhFollowTargetComponent3d::onUpdate(double) {
         phLevelledDepth(*depth, pose->position, pose->rotation, grid->floorY,
                         kDepthStride, impl.range);
     PhFloorGrid cells(impl.cellSize);
-    for (const PhVector3f &p : seen.points) {
+    std::vector<PhVector3f> standing;
+    std::vector<PhViewMargins> margins;
+    for (size_t i = 0; i < seen.points.size(); ++i) {
+      const PhVector3f &p = seen.points[i];
       const float height = p.y() - seen.floorY;
-      if (height >= impl.low && height <= impl.high)
-        cells.add(PhVector3f(p.x(), height, p.z()));
+      if (height < impl.low || height > impl.high)
+        continue;
+      standing.emplace_back(p.x(), height, p.z());
+      margins.push_back(phViewMargins(depth->intrinsics, seen.inCamera[i]));
+      cells.add(standing.back());
     }
     std::vector<PhPointGroup> groups;
     for (const PhPointGroup &group :
@@ -265,12 +320,45 @@ void PhFollowTargetComponent3d::onUpdate(double) {
           std::max(size.x(), size.y()) <= impl.largest)
         groups.push_back(group);
     }
+    PhLegsOptions legsOptions;
+    legsOptions.legWidth = impl.legWidth;
+    legsOptions.high = impl.high;
+    std::vector<PhLegsLook> groupLooks =
+        phLooksLikeLegs(standing, margins, groups, legsOptions);
+    phPairLegs(groups, groupLooks, kStride, legsOptions.personWidth);
     const auto &objects = impl.tracker.update(groups, std::max(dt, 1e-3f));
     impl.objects = static_cast<int>(objects.size());
+    const std::vector<int> &ids = impl.tracker.groupIds();
+    std::unordered_map<int, PhLegsLook> lookNow;
+    for (size_t g = 0; g < groups.size() && g < ids.size(); ++g)
+      if (ids[g] != 0)
+        lookNow[ids[g]] = groupLooks[g];
+    for (const auto &[id, look] : lookNow) {
+      Impl::Looks &tally = impl.looks[id];
+      if (look == PhLegsLook::Maybe)
+        continue; // cut off by the view's side: says nothing
+      tally.legs = tally.legs * kLookMemory + (look == PhLegsLook::Legs);
+      tally.nots = tally.nots * kLookMemory + (look == PhLegsLook::Not);
+    }
+    // Forget what the tracker has.
+    std::unordered_set<int> known;
+    for (const PhTrackedObject &object : objects)
+      known.insert(object.id);
+    for (const int id : ids)
+      known.insert(id);
+    std::erase_if(impl.looks, [&](const auto &entry) {
+      return !known.contains(entry.first);
+    });
+    impl.peopleSeen = 0;
+    for (const PhTrackedObject &object : objects)
+      impl.peopleSeen += object.seen && impl.isPerson(object.id);
+    const auto wanted = [&](const PhTrackedObject &object) {
+      return !impl.peopleOnly || impl.isPerson(object.id);
+    };
 
     const PhTrackedObject *kept = nullptr;
     for (const PhTrackedObject &object : objects)
-      if (object.id == impl.targetId)
+      if (object.id == impl.targetId && wanted(object))
         kept = &object;
     const auto at = [](const PhTrackedObject &object) {
       return PhVector2f(object.position.x(), object.position.z());
@@ -282,7 +370,8 @@ void PhFollowTargetComponent3d::onUpdate(double) {
       const PhVector2f expected = impl.lastSeen + impl.velocity * ahead;
       float best = impl.reacquireDistance + impl.velocity.length() * ahead;
       for (const PhTrackedObject &object : objects)
-        if (const float d = (at(object) - expected).length(); d <= best) {
+        if (const float d = (at(object) - expected).length();
+            wanted(object) && d <= best) {
           best = d;
           kept = &object;
         }
@@ -293,7 +382,7 @@ void PhFollowTargetComponent3d::onUpdate(double) {
       float best = impl.acquireRange;
       for (const PhTrackedObject &object : objects) {
         const float d = (at(object) - base).length();
-        if (object.seen && d <= best &&
+        if (object.seen && wanted(object) && d <= best &&
             std::abs(bearingTo(at(object))) <= impl.acquireAngle * kRadians) {
           best = d;
           kept = &object;
@@ -307,7 +396,19 @@ void PhFollowTargetComponent3d::onUpdate(double) {
       impl.target =
           PhVector3f(kept->position.x(), seen.floorY, kept->position.z());
       impl.targetSpeed = std::hypot(kept->velocity.x(), kept->velocity.z());
-      if (kept->seen) {
+      const auto now = lookNow.find(kept->id);
+      const bool hijacked = impl.peopleOnly && kept->seen &&
+                            now != lookNow.end() &&
+                            now->second == PhLegsLook::Not;
+      if (hijacked) {
+        // Taken over for a frame by what is no person (a wall beside them):
+        // where it was going, not where that is.
+        impl.lostFor += dt;
+        const PhVector2f expected =
+            impl.lastSeen +
+            impl.velocity * std::min(impl.lostFor, impl.predictTime);
+        impl.target = PhVector3f(expected.x(), seen.floorY, expected.y());
+      } else if (kept->seen) {
         impl.lastSeen = at(*kept);
         if (impl.trail.empty() ||
             (impl.lastSeen - impl.trail.back()).length() >= kTrailStep) {
@@ -333,9 +434,10 @@ void PhFollowTargetComponent3d::onUpdate(double) {
 
   if (!impl.everTracked)
     return say(PhDiagnostic::info(std::format(
-        "Looking for something to follow within {:.1f} m ahead; {} things "
-        "seen.",
-        impl.acquireRange, impl.objects)));
+        "Looking for {} to follow within {:.1f} m ahead; {} things seen, {} "
+        "of them people.",
+        impl.peopleOnly ? "someone" : "something", impl.acquireRange,
+        impl.objects, impl.peopleSeen)));
 
   const PhVector2f target(impl.target.x(), impl.target.z());
   if (impl.trailRadius > 0.0f) {
@@ -358,10 +460,11 @@ void PhFollowTargetComponent3d::onUpdate(double) {
         "would be now.",
         impl.targetId, impl.lostFor, impl.distance, impl.bearing / kRadians)));
   impl.status.report(PhDiagnostic::ok(std::format(
-      "Following #{}: {:.2f} m away, {:+.0f} deg, at {:.2f} m/s; {} things "
-      "seen.",
-      impl.targetId, impl.distance, impl.bearing / kRadians, impl.targetSpeed,
-      impl.objects)));
+      "Following #{} ({}): {:.2f} m away, {:+.0f} deg, at {:.2f} m/s; {} "
+      "things seen, {} of them people.",
+      impl.targetId, isTargetPerson() ? "a person" : "a thing", impl.distance,
+      impl.bearing / kRadians, impl.targetSpeed, impl.objects,
+      impl.peopleSeen)));
 }
 
 PH_REGISTRATION {
@@ -373,8 +476,8 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Unique, true)
       .type_meta(PhMeta::Description,
                  "Something for a robot to follow, found by its depth camera "
-                 "alone: the nearest thing ahead that moves, kept by its id, "
-                 "and a goal short of it for a navigator.")
+                 "alone: the nearest thing ahead (or person, by their legs), "
+                 "kept by its id, and a goal short of it for a navigator.")
       .method("getDepthSensorListStr",
               &PhFollowTargetComponent3d::getDepthSensorListStr)
       .property("active", &PhFollowTargetComponent3d::isActive,
@@ -482,6 +585,17 @@ PH_REGISTRATION {
             "The map keeps the target in the way wherever a keyframe saw it: "
             "the Clearance component takes the cells this near its trail as "
             "free (not where it is now); 0 leaves them.")
+      .property("peopleOnly", &PhFollowTargetComponent3d::isPeopleOnly,
+                &PhFollowTargetComponent3d::setPeopleOnly)
+      .meta(PhMeta::Description,
+            "Takes only what looks like a person's legs: narrow, and going "
+            "on up out of the view (a camera low over the floor). A pole or a "
+            "chair's leg looks the same. Off, anything can be taken.")
+      .property("legWidth", &PhFollowTargetComponent3d::getLegWidth,
+                &PhFollowTargetComponent3d::setLegWidth)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Description, "A leg is at most this wide.")
       .readonly_property("tracking", &PhFollowTargetComponent3d::isTracking)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "A target is kept now.")
@@ -511,6 +625,15 @@ PH_REGISTRATION {
       .meta(PhMeta::Unit, "s")
       .meta(PhMeta::Description,
             "For how long the target has not been seen; 0 seen now.")
+      .readonly_property("targetIsPerson",
+                         &PhFollowTargetComponent3d::isTargetPerson)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Description, "The target has looked like a person.")
+      .readonly_property("peopleSeen",
+                         &PhFollowTargetComponent3d::getPeopleSeen)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Description,
+            "Things seen in the last frame that have looked like people.")
       .readonly_property("objects", &PhFollowTargetComponent3d::getObjects)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "Things found in the last frame.")

@@ -3,6 +3,7 @@
 #include "calibration/PhCalibrationSolve.hpp"
 #include "core/PhImage.hpp"
 #include "math/PhAssignment.hpp"
+#include "math/PhCameraIntrinsics.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -581,6 +582,158 @@ phGroupCells(const PhFloorGrid &grid, float distance, int fewest,
   if (groupOfCell)
     *groupOfCell = std::move(label);
   return groups;
+}
+
+// ── Legs ─────────────────────────────────────────────────────────────────
+
+PhViewMargins phViewMargins(const PhCameraIntrinsics &lens,
+                            const PhVector3f &inCamera) {
+  const float z = inCamera.z();
+  if (z <= 0.0f || lens.fx <= 0.0f || lens.fy <= 0.0f)
+    return {-1.0f, -1.0f};
+  // Pixel rows run down from the top edge, so a point's row is
+  // cy - fy * y / z: lens.cy rows of the view above the axis.
+  PhViewMargins margins;
+  margins.top = lens.cy / lens.fy * z - inCamera.y();
+  const float left = lens.cx / lens.fx * z + inCamera.x();
+  const float right =
+      (static_cast<float>(lens.width) - lens.cx) / lens.fx * z - inCamera.x();
+  margins.side = std::min(left, right);
+  return margins;
+}
+
+std::vector<PhLegsLook> phLooksLikeLegs(std::span<const PhVector3f> points,
+                                        std::span<const PhViewMargins> margins,
+                                        std::span<const PhPointGroup> groups,
+                                        const PhLegsOptions &options) {
+  std::vector<PhLegsLook> looks(groups.size(), PhLegsLook::Maybe);
+  if (groups.empty() || points.size() != margins.size())
+    return looks;
+  // The parts, and how near each came to the view's top and side.
+  PhFloorGrid grid(std::max(options.cellSize, 0.005f));
+  std::unordered_map<int64_t, PhViewMargins> nearest;
+  for (size_t i = 0; i < points.size(); ++i) {
+    const PhVector3f &p = points[i];
+    grid.add(p);
+    const int64_t key =
+        PhFloorGrid::key(grid.cellOf(p.x()), grid.cellOf(p.z()));
+    const auto [at, added] = nearest.try_emplace(key, margins[i]);
+    if (!added) {
+      at->second.top = std::min(at->second.top, margins[i].top);
+      at->second.side = std::min(at->second.side, margins[i].side);
+    }
+  }
+  std::unordered_map<int64_t, int> partOfCell;
+  const std::vector<PhPointGroup> parts = phGroupCells(
+      grid, grid.cellSize(), std::max(options.fewestPoints, 1), &partOfCell);
+  std::vector<PhViewMargins> partMargins(parts.size(), {1e9f, 1e9f});
+  for (const auto &[key, part] : partOfCell) {
+    const PhViewMargins &m = nearest.at(key);
+    partMargins[part].top = std::min(partMargins[part].top, m.top);
+    partMargins[part].side = std::min(partMargins[part].side, m.side);
+  }
+  const auto widthOf = [](const PhPointGroup &g) {
+    const PhVector2f size = g.max - g.min;
+    return std::max(size.x(), size.y());
+  };
+  // Each part: a leg, cut off by the view's side (it may be anything), or
+  // not a leg.
+  std::vector<PhLegsLook> partLooks(parts.size(), PhLegsLook::Not);
+  for (size_t k = 0; k < parts.size(); ++k)
+    if (partMargins[k].side <= options.sideMargin ||
+        parts[k].height + partMargins[k].top < options.lowestTop)
+      partLooks[k] = PhLegsLook::Maybe;
+    else if (widthOf(parts[k]) <= options.legWidth &&
+             (partMargins[k].top <= options.topMargin ||
+              parts[k].height >= options.high - options.topMargin))
+      partLooks[k] = PhLegsLook::Legs;
+
+  const float edge = grid.cellSize();
+  for (size_t g = 0; g < groups.size(); ++g) {
+    const PhPointGroup &group = groups[g];
+    if (widthOf(group) > options.personWidth) {
+      looks[g] = PhLegsLook::Not;
+      continue;
+    }
+    int legCount = 0, legPoints = 0, notPoints = 0, allPoints = 0;
+    for (size_t k = 0; k < parts.size(); ++k) {
+      const PhVector2f &c = parts[k].centre;
+      if (c.x() < group.min.x() - edge || c.x() > group.max.x() + edge ||
+          c.y() < group.min.y() - edge || c.y() > group.max.y() + edge)
+        continue;
+      allPoints += parts[k].points;
+      if (partLooks[k] == PhLegsLook::Legs) {
+        ++legCount;
+        legPoints += parts[k].points;
+      } else if (partLooks[k] == PhLegsLook::Not) {
+        notPoints += parts[k].points;
+      }
+    }
+    const float share = options.legShare * static_cast<float>(allPoints);
+    if (static_cast<float>(notPoints) > static_cast<float>(allPoints) - share)
+      looks[g] = PhLegsLook::Not;
+    else if (legCount >= 1 && legCount <= options.legs &&
+             static_cast<float>(legPoints) >= share)
+      looks[g] = PhLegsLook::Legs;
+  }
+  return looks;
+}
+
+void phPairLegs(std::vector<PhPointGroup> &groups,
+                std::vector<PhLegsLook> &looks, float distance,
+                float personWidth) {
+  if (groups.size() != looks.size())
+    return;
+  const auto joined = [](const PhPointGroup &a, const PhPointGroup &b) {
+    PhPointGroup both;
+    both.min = PhVector2f(std::min(a.min.x(), b.min.x()),
+                          std::min(a.min.y(), b.min.y()));
+    both.max = PhVector2f(std::max(a.max.x(), b.max.x()),
+                          std::max(a.max.y(), b.max.y()));
+    both.points = a.points + b.points;
+    const float wa = static_cast<float>(a.points) /
+                     static_cast<float>(std::max(both.points, 1));
+    both.centre = a.centre * wa + b.centre * (1.0f - wa);
+    both.height = std::max(a.height, b.height);
+    return both;
+  };
+  // The nearest pairs first.
+  struct Pair {
+    float apart;
+    size_t a, b;
+  };
+  std::vector<Pair> pairs;
+  for (size_t a = 0; a < groups.size(); ++a)
+    for (size_t b = a + 1; b < groups.size(); ++b) {
+      if (looks[a] == PhLegsLook::Not || looks[b] == PhLegsLook::Not ||
+          (looks[a] != PhLegsLook::Legs && looks[b] != PhLegsLook::Legs))
+        continue;
+      const float apart = (groups[a].centre - groups[b].centre).length();
+      if (apart > distance)
+        continue;
+      const PhPointGroup both = joined(groups[a], groups[b]);
+      const PhVector2f size = both.max - both.min;
+      if (std::max(size.x(), size.y()) <= personWidth)
+        pairs.push_back({apart, a, b});
+    }
+  std::ranges::sort(pairs, {}, &Pair::apart);
+  std::vector<char> used(groups.size(), 0);
+  std::vector<PhPointGroup> outGroups;
+  std::vector<PhLegsLook> outLooks;
+  for (const Pair &pair : pairs) {
+    if (used[pair.a] || used[pair.b])
+      continue;
+    used[pair.a] = used[pair.b] = 1;
+    outGroups.push_back(joined(groups[pair.a], groups[pair.b]));
+    outLooks.push_back(PhLegsLook::Legs);
+  }
+  for (size_t g = 0; g < groups.size(); ++g)
+    if (!used[g]) {
+      outGroups.push_back(groups[g]);
+      outLooks.push_back(looks[g]);
+    }
+  groups = std::move(outGroups);
+  looks = std::move(outLooks);
 }
 
 // ── Zones ──────────────────────────────────────────────────────────────────

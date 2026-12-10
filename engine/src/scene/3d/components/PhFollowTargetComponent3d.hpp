@@ -27,9 +27,11 @@ class PhSensorSourceResource;
 // `reacquireDistance` plus how far it would have walked. It says where the
 // target is (or would be), for a navigator to go to and stop `keepDistance`
 // short of along its path (the navigator's stopShort); and how far it is and
-// how far to the left of the robot's heading (`bearing`), to face it. It
-// knows nothing of what a person looks like: anything that moves can be
-// taken.
+// how far to the left of the robot's heading (`bearing`), to face it.
+// `peopleOnly` takes only what looks like a person's legs (phLooksLikeLegs):
+// narrow, and going on up out of the view of a camera low over the floor,
+// seen so a few times; what is surely no person is not followed then. A pole
+// or a chair's leg looks the same.
 class PH_API PhFollowTargetComponent3d : public PhComponent3d {
 private:
   struct Impl;
@@ -97,6 +99,12 @@ public:
   // setPassedBy), not those where it is now. 0 leaves them.
   float getTrailRadius() const;
   void setTrailRadius(float metres);
+  // Only what has looked like a person's legs is taken; a leg is at most
+  // `legWidth` wide.
+  bool isPeopleOnly() const;
+  void setPeopleOnly(bool only);
+  float getLegWidth() const;
+  void setLegWidth(float metres);
 
   // A target is kept now (seen, or where it was going for up to lostTime).
   bool isTracking() const;
@@ -111,6 +119,10 @@ public:
   // For how long the target has not been seen (hidden, out of view, or
   // lost); 0 while it is.
   float getLostFor() const;
+  // The target has looked like a person; things seen in the last frame that
+  // have.
+  bool isTargetPerson() const;
+  int getPeopleSeen() const;
   // Things found in the last frame.
   int getObjects() const;
   PhDiagnostic getStatus() const;

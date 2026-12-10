@@ -21,6 +21,9 @@ struct PhLevelledDepth {
   // The scene's axes in the map's frame; a point's height over the floor is
   // y - floorY.
   std::vector<PhVector3f> points;
+  // Each point as the camera saw it, in its scene axes (x right, y up, z
+  // forward): where it was in the view.
+  std::vector<PhVector3f> inCamera;
   float floorY = 0.0f;
   // The floor's height under the camera as the depth sees it (the map's when
   // not seen), and how far the plane it lies on leans against the pose's up,

@@ -22,11 +22,14 @@ PhLevelledDepth phLevelledDepth(const PhDepthFrame &depth,
   params.axes = PhSensorAxes::Scene;
   const PhPointCloud cloud = PhDepthOps::depthToPointCloud(depth, params);
   out.points.reserve(cloud.getPointCount());
+  out.inCamera.reserve(cloud.getPointCount());
   const PhQuaternionf turn = cameraRotation.normalized();
   PhVector3f p;
   for (uint32_t k = 0; k < cloud.getPointCount(); ++k)
-    if (cloud.readPosition(k, p))
+    if (cloud.readPosition(k, p)) {
       out.points.push_back(cameraPosition + turn * p);
+      out.inCamera.push_back(p);
+    }
 
   if (const auto plane = phFloorPlane(out.points)) {
     const PhVector3f &n = plane->normal;

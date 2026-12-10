@@ -388,6 +388,216 @@ TEST(PhFloorBackgroundTest, WhatIsAlwaysThereIsLeftOutAndKept) {
   EXPECT_TRUE(loaded.empty());
 }
 
+TEST(PhViewMarginsTest, HowFarInsideTheViewAPointIs) {
+  const PhCameraIntrinsics lens =
+      PhCameraIntrinsics::fromFovY(160, 120, 2.0f * std::atan(0.5f));
+  // The view's top edge rises cy / fy for each metre out, its sides cx / fx
+  // and (width - cx) / fx.
+  const float up = lens.cy / lens.fy;
+  const float left = lens.cx / lens.fx;
+  const float right = (160.0f - lens.cx) / lens.fx;
+  EXPECT_NEAR(up, 0.5f, 0.01f);
+  const PhViewMargins middle =
+      phViewMargins(lens, PhVector3f(0.0f, 0.0f, 2.0f));
+  EXPECT_NEAR(middle.top, 2.0f * up, 1e-4f);
+  EXPECT_NEAR(middle.side, 2.0f * std::min(left, right), 1e-4f);
+  // On the top edge, and past it; to the right, near the side; behind.
+  EXPECT_NEAR(phViewMargins(lens, PhVector3f(0.0f, 2.0f * up, 2.0f)).top, 0.0f,
+              1e-4f);
+  EXPECT_LT(phViewMargins(lens, PhVector3f(0.0f, 1.2f, 2.0f)).top, 0.0f);
+  EXPECT_NEAR(phViewMargins(lens, PhVector3f(1.3f, 0.0f, 2.0f)).side,
+              2.0f * right - 1.3f, 1e-4f);
+  EXPECT_NEAR(phViewMargins(lens, PhVector3f(-1.3f, 0.0f, 2.0f)).side,
+              2.0f * left - 1.3f, 1e-4f);
+  EXPECT_LT(phViewMargins(lens, PhVector3f(0.0f, 0.0f, -1.0f)).top, 0.0f);
+}
+
+namespace {
+
+// A small robot's depth camera: a quarter of a 424 x 240 picture each way,
+// 25 cm over the floor and looking 15 degrees down, at (0, 0) along +z. What
+// it sees from 10 cm to 1.2 m over the floor, grouped as the Follow Target
+// component groups it; and which groups look like legs.
+struct LegsSeen {
+  std::vector<PhPointGroup> groups;
+  std::vector<PhLegsLook> looks;
+};
+
+LegsSeen legsSeenIn(const World &world) {
+  Camera camera;
+  camera.lens = PhCameraIntrinsics::fromFovY(106, 60, 42.0f * kPi / 180.0f);
+  camera.place.height = 0.245f;
+  camera.place.tilt = 15.0f;
+  const Axes axes = axesOf(camera.place);
+  std::vector<PhVector3f> points;
+  std::vector<PhViewMargins> margins;
+  PhFloorGrid cells(0.05f);
+  for (const PhVector3f &optical : opticalPointsOf(world, camera)) {
+    const PhVector3f p = onFloor(axes, optical);
+    if (p.y() < 0.1f || p.y() > 1.2f)
+      continue;
+    points.push_back(p);
+    margins.push_back(phViewMargins(
+        camera.lens, PhVector3f(optical.x(), -optical.y(), optical.z())));
+    cells.add(p);
+  }
+  LegsSeen seen;
+  for (const PhPointGroup &group : phGroupCells(cells, 0.12f, 2))
+    if (group.points >= 8)
+      seen.groups.push_back(group);
+  seen.looks = phLooksLikeLegs(points, margins, seen.groups);
+  return seen;
+}
+
+// How the group nearest (x, z) looks.
+PhLegsLook lookAt(const LegsSeen &seen, float x, float z) {
+  int best = -1;
+  float bestDistance = 0.3f;
+  for (size_t i = 0; i < seen.groups.size(); ++i) {
+    const PhVector2f &c = seen.groups[i].centre;
+    if (const float d = std::hypot(c.x() - x, c.y() - z); d < bestDistance) {
+      bestDistance = d;
+      best = static_cast<int>(i);
+    }
+  }
+  EXPECT_GE(best, 0) << "nothing seen at " << x << ", " << z;
+  return best >= 0 ? seen.looks[best] : PhLegsLook::Not;
+}
+
+bool legsAt(const LegsSeen &seen, float x, float z) {
+  return lookAt(seen, x, z) == PhLegsLook::Legs;
+}
+
+Box legAt(float x, float z) { return boxAt(x, z, 0.12f, 0.85f); }
+
+} // namespace
+
+TEST(PhLegsTest, APersonsLegsAreAPersonAndABoxIsNot) {
+  World world;
+  // Someone 1.3 m ahead; a crate, a low narrow box and a pole beside them.
+  world.boxes = {
+      legAt(-0.09f, 1.3f), legAt(0.09f, 1.3f), boxAt(0.5f, 1.7f, 0.45f, 0.6f),
+      boxAt(0.35f, 0.9f, 0.15f, 0.2f), boxAt(-0.6f, 1.2f, 0.05f, 1.0f)};
+  const LegsSeen seen = legsSeenIn(world);
+  EXPECT_EQ(lookAt(seen, 0.0f, 1.3f), PhLegsLook::Legs);
+  EXPECT_EQ(lookAt(seen, 0.5f, 1.65f), PhLegsLook::Not);
+  EXPECT_EQ(lookAt(seen, 0.35f, 0.9f), PhLegsLook::Not);
+  // A pole looks the same.
+  EXPECT_EQ(lookAt(seen, -0.6f, 1.2f), PhLegsLook::Legs);
+}
+
+TEST(PhLegsTest, ALegOrTwoAtAnyDistanceTheyCanBeFollowedFrom) {
+  // From the keepDistance (1 m) out: nearer than about 0.8 m the view's top
+  // is under lowestTop (0.32 m).
+  for (float z : {1.0f, 1.5f, 2.0f, 2.5f}) {
+    World one, apart;
+    one.boxes = {legAt(0.0f, z)};
+    // Striding: one ahead of the other.
+    apart.boxes = {legAt(-0.08f, z - 0.12f), legAt(0.08f, z + 0.12f)};
+    EXPECT_TRUE(legsAt(legsSeenIn(one), 0.0f, z)) << z;
+    EXPECT_TRUE(legsAt(legsSeenIn(apart), 0.0f, z)) << z;
+  }
+}
+
+TEST(PhLegsTest, WalkingAcrossTheViewOneLegHidesTheOther) {
+  // To the right, 25 degrees off, walking right: one leg behind the other,
+  // swinging. Never not a person, and a person in most steps.
+  int legs = 0, steps = 0;
+  for (float swing = -0.12f; swing <= 0.121f; swing += 0.03f) {
+    World world;
+    world.boxes = {legAt(0.6f + swing, 1.21f), legAt(0.6f - swing, 1.39f)};
+    const LegsSeen seen = legsSeenIn(world);
+    // (A sliver of the hidden leg, its top hidden too, may be apart.)
+    EXPECT_NE(lookAt(seen, 0.6f, 1.3f), PhLegsLook::Not) << swing;
+    legs += legsAt(seen, 0.6f, 1.3f) ? 1 : 0;
+    ++steps;
+  }
+  EXPECT_GE(legs, steps - 2);
+}
+
+TEST(PhLegsTest, ABoxSeenBetweenSomeonesLegsIsNotALeg) {
+  // A 0.4 m crate 1.9 m out, the view's top 0.45 m over the floor there,
+  // seen in slices between the legs of someone 1.3 m out.
+  World world;
+  world.boxes = {legAt(-0.09f, 1.3f), legAt(0.09f, 1.3f),
+                 boxAt(0.0f, 2.1f, 0.4f, 0.4f)};
+  const LegsSeen seen = legsSeenIn(world);
+  EXPECT_EQ(lookAt(seen, 0.0f, 1.3f), PhLegsLook::Legs);
+  EXPECT_NE(lookAt(seen, 0.0f, 1.95f), PhLegsLook::Legs);
+}
+
+TEST(PhLegsTest, CloseByEveryBoxGoesUpOutOfTheView) {
+  // 0.55 m out the view's top is 0.3 m over the floor: a 0.3 m box goes on
+  // up out of it, as a leg would. Seen from 1.3 m, it does not.
+  World close, far;
+  close.boxes = {boxAt(0.0f, 0.65f, 0.2f, 0.3f)};
+  far.boxes = {boxAt(0.0f, 1.4f, 0.2f, 0.3f)};
+  EXPECT_EQ(lookAt(legsSeenIn(close), 0.0f, 0.6f), PhLegsLook::Maybe);
+  EXPECT_EQ(lookAt(legsSeenIn(far), 0.0f, 1.35f), PhLegsLook::Not);
+  // Legs that close are no different.
+  World legs;
+  legs.boxes = {legAt(0.0f, 0.6f)};
+  EXPECT_EQ(lookAt(legsSeenIn(legs), 0.0f, 0.6f), PhLegsLook::Maybe);
+}
+
+TEST(PhLegsTest, WhatTheViewsSideCutsOffMayBeAnything) {
+  // The view's top reaches 0.64 m to the side at 1 m out; a leg's top 1.5 m
+  // out is cut off from 0.95 m.
+  World inside, cut, wide;
+  inside.boxes = {legAt(0.7f, 1.5f)};
+  cut.boxes = {legAt(1.02f, 1.5f)};
+  wide.boxes = {boxAt(0.95f, 1.5f, 0.4f, 1.0f)};
+  EXPECT_EQ(lookAt(legsSeenIn(inside), 0.7f, 1.5f), PhLegsLook::Legs);
+  EXPECT_EQ(lookAt(legsSeenIn(cut), 0.98f, 1.5f), PhLegsLook::Maybe);
+  EXPECT_EQ(lookAt(legsSeenIn(wide), 0.9f, 1.45f), PhLegsLook::Maybe);
+}
+
+TEST(PhLegsTest, AWideThingThatGoesUpOutOfTheViewIsNotAPerson) {
+  World world;
+  world.boxes = {boxAt(0.0f, 1.3f, 0.4f, 1.0f)};
+  EXPECT_EQ(lookAt(legsSeenIn(world), 0.0f, 1.3f), PhLegsLook::Not);
+  // Nor a wall.
+  World wall;
+  wall.boxes = {{PhVector3f(-1.5f, 0.0f, 2.0f), PhVector3f(1.5f, 1.0f, 2.1f)}};
+  EXPECT_EQ(lookAt(legsSeenIn(wall), 0.0f, 2.0f), PhLegsLook::Not);
+}
+
+TEST(PhLegsTest, TwoLegsAStrideApartAreOnePerson) {
+  const auto group = [](float x, float z, int points) {
+    PhPointGroup g;
+    g.centre = PhVector2f(x, z);
+    g.min = PhVector2f(x - 0.06f, z - 0.06f);
+    g.max = PhVector2f(x + 0.06f, z + 0.06f);
+    g.points = points;
+    g.height = 0.4f;
+    return g;
+  };
+  // Two legs 0.3 m apart, a leg cut off by the view's side beside a third,
+  // and a box beside a fourth.
+  std::vector<PhPointGroup> groups = {
+      group(0.0f, 1.0f, 100), group(0.2f, 1.22f, 300), group(1.5f, 1.0f, 50),
+      group(1.5f, 1.3f, 50),  group(-1.5f, 1.0f, 50),  group(-1.5f, 1.3f, 50)};
+  std::vector<PhLegsLook> looks = {PhLegsLook::Legs, PhLegsLook::Legs,
+                                   PhLegsLook::Legs, PhLegsLook::Maybe,
+                                   PhLegsLook::Legs, PhLegsLook::Not};
+  phPairLegs(groups, looks);
+  ASSERT_EQ(groups.size(), 4u);
+  EXPECT_EQ(std::ranges::count(looks, PhLegsLook::Legs), 3);
+  EXPECT_EQ(std::ranges::count(looks, PhLegsLook::Not), 1);
+  const auto pairAt = std::ranges::find_if(
+      groups, [](const PhPointGroup &g) { return g.points == 400; });
+  ASSERT_NE(pairAt, groups.end());
+  EXPECT_NEAR(pairAt->centre.x(), 0.15f, 1e-5f);
+  EXPECT_NEAR(pairAt->min.x(), -0.06f, 1e-5f);
+  EXPECT_NEAR(pairAt->max.y(), 1.28f, 1e-5f);
+  // Further apart than a stride, they stay two.
+  std::vector<PhPointGroup> apart = {group(0.0f, 1.0f, 100),
+                                     group(0.0f, 1.6f, 100)};
+  std::vector<PhLegsLook> both = {PhLegsLook::Legs, PhLegsLook::Legs};
+  phPairLegs(apart, both);
+  EXPECT_EQ(apart.size(), 2u);
+}
+
 TEST(PhTrackerGroups, SaysWhichGroupItTook) {
   PhObjectTracker tracker;
   tracker.options.appearTime = 0.0f;

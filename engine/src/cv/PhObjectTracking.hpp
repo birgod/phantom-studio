@@ -157,6 +157,68 @@ PH_API std::vector<PhPointGroup>
 phGroupCells(const PhFloorGrid &grid, float distance, int fewest,
              std::unordered_map<int64_t, int> *groupOfCell = nullptr);
 
+// ── Legs ─────────────────────────────────────────────────────────────────
+// What a depth camera low over the floor -- a small robot's -- sees of a
+// person: their legs, two narrow posts that go on up out of the top of the
+// view. A box is wider or ends inside the view; a wall is wider still. A
+// pole, a chair's or a table's leg looks the same.
+
+struct PhCameraIntrinsics;
+
+// How far inside a depth camera's view a point is, in metres across the view
+// at its depth: under the top edge, and in from the nearer side. Negative
+// outside. The point is in the camera's scene axes (x right, y up, z
+// forward); the lens's distortion is left out.
+struct PhViewMargins {
+  float top = 0.0f;
+  float side = 0.0f;
+};
+PH_API PhViewMargins phViewMargins(const PhCameraIntrinsics &lens,
+                                   const PhVector3f &inCamera);
+
+struct PhLegsOptions {
+  // A group is looked at in parts: cells this size, joined where they touch,
+  // with at least `fewestPoints` points.
+  float cellSize = 0.03f;
+  int fewestPoints = 2;
+  // A leg is a part at most this wide that goes on up out of the view: its
+  // top within `topMargin` of the view's top edge, or of `high`, above which
+  // the points were left out.
+  float legWidth = 0.25f;
+  float topMargin = 0.03f;
+  float high = 1.2f;
+  // A part this near the view's side may be cut off by it: anything. Nor does
+  // going on up out of the view say anything where the view's top is lower
+  // than `lowestTop` over the floor -- close by, every box does.
+  float sideMargin = 0.02f;
+  float lowestTop = 0.32f;
+  // A person is a group at most this wide, of one leg or two (`legs`) that
+  // hold `legShare` of its points. What is not a leg and not cut off holding
+  // more than the rest of its points, it is not a person.
+  float personWidth = 0.7f;
+  int legs = 2;
+  float legShare = 0.8f;
+};
+
+// For each of `groups` (phGroupCells of `points`), whether it looks like a
+// person's legs: Legs; Not -- wider than a person, or most of it is no leg
+// (too wide, or ending inside the view); or Maybe, cut off by the view's side.
+// `points` are in the floor's frame, `margins` each one's (phViewMargins).
+enum class PhLegsLook : uint8_t { Not, Maybe, Legs };
+PH_API std::vector<PhLegsLook> phLooksLikeLegs(
+    std::span<const PhVector3f> points, std::span<const PhViewMargins> margins,
+    std::span<const PhPointGroup> groups, const PhLegsOptions &options = {});
+
+// A person's two legs a stride apart are two groups, and two things to
+// follow that swap and come apart again. Each group that looks like legs is
+// joined to the nearest other that looks like legs or may (cut off by the
+// view's side), centres within `distance`, the two no wider than
+// `personWidth` together: one group, its centre between theirs by their
+// points, its corners both's, and Legs. `groups` and `looks` change in place.
+PH_API void phPairLegs(std::vector<PhPointGroup> &groups,
+                       std::vector<PhLegsLook> &looks, float distance = 0.5f,
+                       float personWidth = 0.7f);
+
 // ── Zones ──────────────────────────────────────────────────────────────────
 // Parts of the plane (or the floor's space) that mean something: where to look,
 // where not to (a door, a moving fan, a plinth), and numbered places a content
