@@ -690,8 +690,15 @@ TEST(PhPhysicsRuntimeTest, SceneTimeWaitsForAnInFlightPhysicsTick) {
     runtime.update();
   EXPECT_EQ(scene->updateCount(), 1);
 
-  std::this_thread::sleep_for(std::chrono::milliseconds(25));
-  runtime.update();
+  // Polled, not one sleep past the 18 ms solve: a hosted macOS VM's sleeps end
+  // tens of milliseconds late. Each update advances the scene at most once.
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (scene->updateCount() < 2 &&
+         std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    runtime.update();
+  }
   EXPECT_EQ(scene->updateCount(), 2);
 
   runtime.stop();

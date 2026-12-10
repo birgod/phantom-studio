@@ -109,6 +109,12 @@ class OpenMvgConan(ConanFile):
                                            "pngpriv.h"),
                         "defined(THINK_C) || defined(__SC__) || defined(TARGET_OS_MAC)",
                         "defined(THINK_C) || defined(__SC__)")
+        # Ceres writes the angle-axis into const Eigen locals left
+        # uninitialized, which MSVC refuses: they are written, so not const.
+        rotation_l1 = os.path.join(self.source_folder, "src", "openMVG", "multiview",
+                                   "rotation_averaging_l1.cpp")
+        replace_in_file(self, rotation_l1, "const openMVG::Vec3 erij;", "openMVG::Vec3 erij;")
+        replace_in_file(self, rotation_l1, "const Mat3 eRi;", "Mat3 eRi;")
         # Its headers use assert without <cassert>, which MSVC's library does
         # not bring in along the way; the plugin includes them too.
         for header in Path(self.source_folder, "src", "openMVG").rglob("*.hpp"):
