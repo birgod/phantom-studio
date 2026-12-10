@@ -22,4 +22,10 @@ set_target_properties(PhantomOpenMVGTest PROPERTIES
 # nothing. This keeps the test from passing against a stale module.
 add_dependencies(PhantomOpenMVGTest PhantomOpenMVG)
 
+# Not linking the plugin, it does not inherit the plugin's opt-out from the
+# shared precompiled header (M_PI on MSVC).
+if(MSVC)
+    set_target_properties(PhantomOpenMVGTest PROPERTIES PH_NO_SHARED_PCH ON)
+endif()
+
 ph_gtest_discover_tests(PhantomOpenMVGTest)

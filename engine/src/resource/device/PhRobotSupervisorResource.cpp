@@ -342,8 +342,10 @@ private:
       if (impl.mode == PhRobotSupervisorMode::Active && impl.trip.empty() &&
           impl.commandTimeout > 0.0f &&
           (now - impl.lastCommandNs.load()) * 1e-9f > impl.commandTimeout)
-        trip(std::format("no command for {} s", impl.commandTimeout),
-             After::Hold);
+        // Not a cause: it holds only in Active, which the trip leaves. As one,
+        // clearTrip() would refuse until the next turn noticed it was gone.
+        impl.tripFor(std::format("no command for {} s", impl.commandTimeout),
+                     After::Hold);
       impl.cause = cause;
       if (!impl.entered) {
         impl.entered = true;
