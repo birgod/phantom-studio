@@ -157,8 +157,14 @@ def pack(platform: str, graphs: str, out: str) -> int:
             continue
         print(f"{bundle}: {name}" + (f" (built {len(built)})" if built else ""))
         listing = Path(out) / f"{bundle}.list.json"
-        listing.write_text(conan("list", f"--graph={graph}", "--graph-binaries=cache,build,download",
+        # ⚠️ One --graph-binaries per status: Conan takes "cache,build" for a
+        # single status no package has, and lists recipes alone.
+        listing.write_text(conan("list", f"--graph={graph}", "--graph-binaries=cache",
+                                 "--graph-binaries=build", "--graph-binaries=download",
                                  "--graph-recipes=*", "--format=json"))
+        held_binaries = [n for n in nodes if n.get("binary") in ("Cache", "Build", "Download")]
+        if held_binaries and '"packages"' not in listing.read_text():
+            raise SystemExit(f"{bundle}: Conan listed no packages for {graph}")
         conan("cache", "save", f"--list={listing}", f"--file={Path(out) / name}")
         listing.unlink()
     return 0

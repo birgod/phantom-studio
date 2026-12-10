@@ -67,6 +67,19 @@ class OpenMvgConan(ConanFile):
         replace_in_file(self, os.path.join(self.source_folder, "src", "third_party",
                                            "zlib", "CMakeLists.txt"),
                         "minigzip.c", "")
+        # The Osi/Clp it carries binds with std::bind2nd, which C++17 removed
+        # and the argument typedefs it reads, which C++20 did: libc++ and
+        # MSVC's library have neither (libstdc++ keeps both).
+        coin = os.path.join(self.source_folder, "src", "dependencies", "osi_clp",
+                            "CoinUtils", "src")
+        replace_in_file(self, os.path.join(coin, "CoinPackedMatrix.cpp"),
+                        "std::bind2nd(std::plus<int>(), minorDim_)",
+                        "[this](int i) { return i + minorDim_; }")
+        for function, operator in (("plus", "+"), ("minus", "-"),
+                                   ("multiplies", "*"), ("divides", "/")):
+            replace_in_file(self, os.path.join(coin, "CoinPackedVector.cpp"),
+                            f"std::bind2nd(std::{function}<double>(), value)",
+                            f"[value](double x) {{ return x {operator} value; }}")
         # The image libraries OpenMVG carries, never the machine's.
         for package in ("JPEG", "PNG", "TIFF"):
             replace_in_file(self, cmake, f"find_package({package} QUIET)", "")
@@ -96,10 +109,11 @@ class OpenMvgConan(ConanFile):
         tc.cache_variables["CMAKE_POLICY_VERSION_MINIMUM"] = "3.5"
         # Warnings stay warnings: GCC 16 finds plenty in code this old.
         tc.cache_variables["CMAKE_COMPILE_WARNING_AS_ERROR"] = False
-        # The Osi/Clp it carries uses std::bind2nd, which C++17 removed: libc++
-        # and MSVC's library leave it out unless asked (libstdc++ keeps it).
+        # The FLANN it carries shuffles with std::random_shuffle and derives
+        # from std::binary_function, both gone since C++17 from libc++ and
+        # MSVC's library unless asked for (libstdc++ keeps them).
         if self.settings.get_safe("compiler.libcxx") == "libc++":
-            tc.preprocessor_definitions["_LIBCPP_ENABLE_CXX17_REMOVED_BINDERS"] = 1
+            tc.preprocessor_definitions["_LIBCPP_ENABLE_CXX17_REMOVED_FEATURES"] = 1
         elif self.settings.compiler == "msvc":
             tc.preprocessor_definitions["_HAS_AUTO_PTR_ETC"] = 1
         tc.generate()
