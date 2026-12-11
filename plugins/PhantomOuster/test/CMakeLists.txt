@@ -7,7 +7,14 @@ target_include_directories(PhantomOusterTest PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 
 target_compile_definitions(PhantomOusterTest PRIVATE
-    PH_OUSTER_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
+    PH_OUSTER_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data"
+    ${PH_OUSTER_DEFINITIONS})
+
+# Not linking the plugin, it does not inherit the plugin's opt-out from the
+# shared precompiled header (M_PI on MSVC).
+if(MSVC)
+    set_target_properties(PhantomOusterTest PROPERTIES PH_NO_SHARED_PCH ON)
+endif()
 
 target_link_libraries(PhantomOusterTest PRIVATE
     PhEngine
