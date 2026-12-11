@@ -159,17 +159,6 @@ std::vector<Backend> backends() {
   return all;
 }
 
-// Every model on every backend, listed here rather than by testing::Combine:
-// GCC 14 on arm64 crashes instantiating Combine's iterator for these types.
-std::vector<std::tuple<std::string, Backend>> modelsOnBackends() {
-  std::vector<std::tuple<std::string, Backend>> all;
-  const auto onto = backends();
-  for (const auto &model : modelFiles())
-    for (const auto &backend : onto)
-      all.emplace_back(model, backend);
-  return all;
-}
-
 // What a backend is known to get wrong, and why. A listed case is asserted to
 // still fail, so an entry cannot outlive the bug it records.
 const char *knownFailure(const std::string &model, std::string_view backend) {
@@ -514,7 +503,8 @@ INSTANTIATE_TEST_SUITE_P(Models, PhantomMujocoModelTest,
                          [](const auto &info) { return caseName(info.param); });
 
 INSTANTIATE_TEST_SUITE_P(Models, PhantomMujocoModelSimulationTest,
-                         testing::ValuesIn(modelsOnBackends()),
+                         testing::Combine(testing::ValuesIn(modelFiles()),
+                                          testing::ValuesIn(backends())),
                          [](const auto &info) {
                            return caseName(std::get<0>(info.param)) + "_" +
                                   std::get<1>(info.param).name;

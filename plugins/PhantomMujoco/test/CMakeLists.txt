@@ -66,6 +66,18 @@ set_target_properties(PhantomMujocoTest PROPERTIES
 
 ph_gtest_discover_tests(PhantomMujocoTest)
 
+# GCC 14 on arm64 crashes compiling this file (a segfault in
+# comp_type_attributes, instantiating gtest's parameter iterators at the end of
+# the file, where it collects garbage between instantiations). It compiles
+# without collecting, which this file can afford.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND
+   CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+    set_source_files_properties(
+        ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoModelTest.cpp
+        PROPERTIES COMPILE_OPTIONS
+            "--param=ggc-min-expand=100000;--param=ggc-min-heapsize=8388608")
+endif()
+
 add_executable(PhantomMujocoRenderTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMujocoRenderTest.cpp
     ${PH_MUJOCO_PLUGIN_SOURCES}
