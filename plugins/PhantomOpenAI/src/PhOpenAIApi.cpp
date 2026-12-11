@@ -7,7 +7,6 @@
 #include <settings/PhSettingsServer.hpp>
 #include "PhOpenAISettings.hpp"
 
-
 using Json = PhArchive;
 
 namespace {

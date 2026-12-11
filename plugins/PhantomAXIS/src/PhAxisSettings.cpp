@@ -4,7 +4,6 @@
 #include <reflection/PhReflection.hpp>
 #include <settings/PhSettingsServer.hpp>
 
-
 std::string phAxisPassword(const std::string &user, const std::string &host) {
   if (const auto *settings = PhSettingsServer::section<PhAxisSettings>()) {
     for (const std::string &key : {user + "@" + host, host})

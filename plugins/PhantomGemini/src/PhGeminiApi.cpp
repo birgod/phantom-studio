@@ -6,7 +6,6 @@
 #include <settings/PhSettingsServer.hpp>
 #include "PhGeminiSettings.hpp"
 
-
 using Json = PhArchive;
 
 namespace {

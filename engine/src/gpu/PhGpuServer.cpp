@@ -7,7 +7,6 @@
 #include "reflection/PhReflection.hpp"
 #include "settings/PhSettingsServer.hpp"
 
-
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
 
