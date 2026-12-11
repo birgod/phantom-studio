@@ -6,7 +6,7 @@ class PhantomSQLiteConan(ConanFile):
     settings = "os", "compiler", "build_type", "arch"
 
     def requirements(self):
-        self.requires("sqlite3/3.54.1")
+        self.requires("sqlite3/3.55.0")
 
     def configure(self):
         sqlite = self.options["sqlite3"]
