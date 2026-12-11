@@ -317,10 +317,19 @@ function(ph_add_plugin PLUGIN_ID)
             list(APPEND PAYLOAD_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/${PAYLOAD}")
         endif()
     endforeach()
-    string(REPLACE ";" "|" PAYLOAD_ARG "${PAYLOAD_DIRS}")
-    string(REPLACE ";" "|" RUNTIME_DIRS_ARG "${ARG_RUNTIME_DIRS}")
-    string(REPLACE ";" "|" RUNTIME_FILES_ARG "${ARG_RUNTIME_FILES}")
-    string(REPLACE ";" "|" PRELOADS_ARG "${ARG_PRELOADS}")
+    # ⚠️ The lists go to the bundling step in a file, not on its command line.
+    # Ninja on Windows runs the link and this step as one
+    # `cmd /C "... && cmd /C "...""`, where the nested quotes leave a quoted
+    # argument unquoted to the outer cmd: a |-joined list was split into a pipe
+    # there (RFID's 36 backends: "'C:' is not recognized"), and that many paths
+    # also run toward cmd's 8191-character limit.
+    set(BUNDLE_LISTS "${CMAKE_CURRENT_BINARY_DIR}/${TARGET_NAME}-bundle-lists.cmake")
+    file(CONFIGURE OUTPUT "${BUNDLE_LISTS}" CONTENT
+"set(PAYLOAD_DIRS [==[@PAYLOAD_DIRS@]==])
+set(RUNTIME_DIRS [==[@ARG_RUNTIME_DIRS@]==])
+set(RUNTIME_FILES [==[@ARG_RUNTIME_FILES@]==])
+set(PRELOADS [==[@ARG_PRELOADS@]==])
+" @ONLY)
 
     add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND}
@@ -329,10 +338,7 @@ function(ph_add_plugin PLUGIN_ID)
             -DMODULE_FILE=$<TARGET_FILE:${TARGET_NAME}>
             -DPLATFORM_TAG=${PLATFORM_TAG}
             -DVENDOR_DEPS=${VENDOR_DEPS}
-            -DPAYLOAD_DIRS=${PAYLOAD_ARG}
-            -DRUNTIME_DIRS=${RUNTIME_DIRS_ARG}
-            -DRUNTIME_FILES=${RUNTIME_FILES_ARG}
-            -DPRELOADS=${PRELOADS_ARG}
+            -DBUNDLE_LISTS=${BUNDLE_LISTS}
             -DCMAKE_OBJDUMP=${CMAKE_OBJDUMP}
             -P "${CMAKE_SOURCE_DIR}/cmake/PhPluginBundle.cmake"
         COMMENT "Bundling ${PLUGIN_ID}"

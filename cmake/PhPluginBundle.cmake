@@ -8,15 +8,20 @@
 #   MODULE_FILE      the built shared object
 #   PLATFORM_TAG     linux-x64, windows-x64, ...
 #   VENDOR_DEPS      ON/OFF
-#   PAYLOAD_DIRS     ;-list of source directories copied verbatim (assets, ...)
-#   RUNTIME_DIRS     ;-list of directories the vendored libraries are looked for
+#   BUNDLE_LISTS     a file ph_add_plugin wrote at configure time, which sets:
+#     PAYLOAD_DIRS   ;-list of source directories copied verbatim (assets, ...)
+#     RUNTIME_DIRS   ;-list of directories the vendored libraries are looked for
 #                    in, beyond the module's own rpath
-#   RUNTIME_FILES    ;-list of libraries copied beside the module that it opens
+#     RUNTIME_FILES  ;-list of libraries copied beside the module that it opens
 #                    itself rather than links (not preloaded)
-#   PRELOADS         ;-list of libraries, relative to the bundle (or absolute),
+#     PRELOADS       ;-list of libraries, relative to the bundle (or absolute),
 #                    preloaded ahead of the vendored ones; not copied
+#   (Lists on the command line do not survive Ninja's nested cmd /C on
+#   Windows: see ph_add_plugin.)
 
 cmake_minimum_required(VERSION 3.27)
+
+include("${BUNDLE_LISTS}")
 
 get_filename_component(MODULE_NAME "${MODULE_FILE}" NAME)
 set(BIN_DIR "${BUNDLE_DIR}/bin/${PLATFORM_TAG}")
@@ -59,7 +64,6 @@ endfunction()
 set(PRELOAD_ENTRIES "")
 
 # Named by the plugin, so first: what is vendored may need them.
-string(REPLACE "|" ";" PRELOADS "${PRELOADS}")
 foreach(PRELOAD ${PRELOADS})
     list(APPEND PRELOAD_ENTRIES "  \"${PRELOAD}\",")
 endforeach()
@@ -85,7 +89,6 @@ if(VENDOR_DEPS)
     # moved to another machine. System libraries are excluded (they are the
     # host's job), and so is anything of ours: PhEngine is the process that
     # loads us, and a sibling plugin is reached through its own bundle.
-    string(REPLACE "|" ";" RUNTIME_DIRS "${RUNTIME_DIRS}")
 
     # Windows looks in its own folders before ours, so a library the system
     # ships under the same name resolves there: since 24H2, Windows ML puts an
@@ -146,14 +149,11 @@ if(VENDOR_DEPS)
 endif()
 
 # Asked for by name, so copied whether or not the rest is vendored.
-string(REPLACE "|" ";" RUNTIME_FILES "${RUNTIME_FILES}")
 foreach(RUNTIME_FILE ${RUNTIME_FILES})
     file(COPY "${RUNTIME_FILE}" DESTINATION "${BIN_DIR}" FOLLOW_SYMLINK_CHAIN)
     ph_bundle_licence("${RUNTIME_FILE}")
 endforeach()
 
-# Passed as a |-separated list: a ;-list would be split by the -D argument.
-string(REPLACE "|" ";" PAYLOAD_DIRS "${PAYLOAD_DIRS}")
 foreach(PAYLOAD ${PAYLOAD_DIRS})
     if(EXISTS "${PAYLOAD}")
         file(COPY "${PAYLOAD}" DESTINATION "${BUNDLE_DIR}")
