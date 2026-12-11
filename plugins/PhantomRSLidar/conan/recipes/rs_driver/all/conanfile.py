@@ -1,7 +1,7 @@
 import os
 
 from conan import ConanFile
-from conan.tools.files import copy, get
+from conan.tools.files import copy, get, replace_in_file
 from conan.tools.layout import basic_layout
 
 required_conan_version = ">=2.1"
@@ -29,6 +29,20 @@ class RsDriverConan(ConanFile):
 
     def source(self):
         get(self, **self.conan_data["sources"][self.version], strip_root=True)
+        # macOS has no recvmmsg: the loop over recvmsg the driver keeps for
+        # QNX stands in, which it ships turned off.
+        unix = os.path.join(self.source_folder, "src", "rs_driver", "driver",
+                            "input", "unix")
+        shim = os.path.join(unix, "qnx_recvmmsg.hpp")
+        replace_in_file(self, shim, "#ifdef __QNX__",
+                        "#if defined(__QNX__) || defined(__APPLE__)")
+        replace_in_file(self, shim, "#if 0", "#ifdef __APPLE__")
+        replace_in_file(self, os.path.join(unix, "input_sock_select.hpp"),
+                        "#include <rs_driver/driver/input/input.hpp>",
+                        "#ifdef __APPLE__\n"
+                        "#include <rs_driver/driver/input/unix/qnx_recvmmsg.hpp>\n"
+                        "#endif\n"
+                        "#include <rs_driver/driver/input/input.hpp>")
 
     def package(self):
         copy(self, "LICENSE", src=self.source_folder,
