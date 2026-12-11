@@ -1,7 +1,7 @@
 import os
 
 from conan import ConanFile
-from conan.errors import ConanInvalidConfiguration
+from conan.errors import ConanException, ConanInvalidConfiguration
 from conan.tools.files import copy, get, save
 
 required_conan_version = ">=2.1"
@@ -44,10 +44,20 @@ class OrbbecSdkConan(ConanFile):
         del self.info.settings.build_type
 
     def build(self):
-        get(self, **self._source(), strip_root=True)
+        # Not strip_root: a release's archive may hold more than the SDK's
+        # folder at its root (the Windows one does).
+        get(self, **self._source(), destination="sdk")
+
+    @property
+    def _sdk_folder(self):
+        root = os.path.join(self.build_folder, "sdk")
+        for folder in [root] + sorted(os.path.join(root, name) for name in os.listdir(root)):
+            if os.path.isdir(os.path.join(folder, "include")):
+                return folder
+        raise ConanException(f"No SDK folder (with include/) in {root}")
 
     def package(self):
-        src = self.build_folder
+        src = self._sdk_folder
         dst = self.package_folder
         licenses = os.path.join(dst, "licenses")
         copy(self, "LICENSE.txt", src, licenses)
