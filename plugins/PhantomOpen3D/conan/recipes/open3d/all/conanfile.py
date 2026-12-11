@@ -130,6 +130,9 @@ class Open3DConan(ConanFile):
             "CMAKE_POLICY_VERSION_MINIMUM": "3.5",
         }.items():
             tc.cache_variables[name] = value
+        # Its GLEW includes GLU, which nothing calls and a machine may not
+        # have the headers of.
+        tc.preprocessor_definitions["GLEW_NO_GLU"] = "1"
         tc.generate()
         deps = CMakeDeps(self)
         deps.set_property("eigen", "cmake_config_version_compat", "AnyNewerVersion")
