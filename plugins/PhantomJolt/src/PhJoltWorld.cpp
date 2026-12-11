@@ -620,7 +620,7 @@ struct PhJoltWorld::Impl {
   }
 
   void clearBodies() {
-    auto &bodyInterface = physics.GetBodyInterface();
+    auto &bodyInterface = physics.GetBodyInterfaceNoLock();
     for (const auto &[_, record] : deformablesById) {
       if (!record.joltId.IsInvalid()) {
         bodyInterface.RemoveBody(record.joltId);
@@ -826,7 +826,7 @@ struct PhJoltWorld::Impl {
   }
 
   void createDeformables(const PhPhysicsSceneSnapshot &snapshot) {
-    auto &bodyInterface = physics.GetBodyInterface();
+    auto &bodyInterface = physics.GetBodyInterfaceNoLock();
     for (const auto &deformable : snapshot.deformables) {
       // Interpolated controls need coherent recovery in addition to Jolt's
       // per-edge constraints. Strain volumes use a direct pass so pinned
@@ -1312,7 +1312,7 @@ struct PhJoltWorld::Impl {
   void applyInterpolatedShapeMatching(float timestep, bool directPass) {
     if (timestep <= 0.0f)
       return;
-    auto &bodyLock = physics.GetBodyLockInterface();
+    auto &bodyLock = physics.GetBodyLockInterfaceNoLock();
     for (auto &[_, record] : deformablesById) {
       if (record.shapeMatching <= 0.0f || record.restVertices.empty())
         continue;
@@ -1449,7 +1449,7 @@ struct PhJoltWorld::Impl {
   void stabilizeDirectShapeMatchedVolumesOnContact(float timestep) {
     if (timestep <= 0.0f)
       return;
-    auto &bodyLock = physics.GetBodyLockInterface();
+    auto &bodyLock = physics.GetBodyLockInterfaceNoLock();
     for (const auto &[_, record] : deformablesById) {
       if (!record.directShapeMatching)
         continue;
@@ -1555,7 +1555,7 @@ struct PhJoltWorld::Impl {
     constexpr float obstacleDampingDuration = 0.25f;
     if (timestep <= 0.0f)
       return;
-    auto &bodyLock = physics.GetBodyLockInterface();
+    auto &bodyLock = physics.GetBodyLockInterfaceNoLock();
     for (auto &[_, record] : deformablesById) {
       if (!record.directShapeMatching)
         continue;
@@ -1713,7 +1713,7 @@ struct PhJoltWorld::Impl {
   }
 
   void captureSurfaceContactState() {
-    auto &bodyInterface = physics.GetBodyInterface();
+    auto &bodyInterface = physics.GetBodyInterfaceNoLock();
     for (auto &[_, rigid] : bodiesById)
       if (!rigid.sphereColliders.empty() || !rigid.cylinderColliders.empty())
         rigid.previousWorldTransform =
@@ -1722,8 +1722,8 @@ struct PhJoltWorld::Impl {
 
   void resolveSurfaceRigidContacts() {
     constexpr float correctionFraction = 0.8f;
-    auto &bodyInterface = physics.GetBodyInterface();
-    auto &bodyLock = physics.GetBodyLockInterface();
+    auto &bodyInterface = physics.GetBodyInterfaceNoLock();
+    auto &bodyLock = physics.GetBodyLockInterfaceNoLock();
     for (auto &[_, deformable] : deformablesById) {
       if (!deformable.stiffPinnedSurface || deformable.elements.size() < 3)
         continue;
@@ -1957,7 +1957,7 @@ struct PhJoltWorld::Impl {
   void stabilizeClosedCablePulleys() {
     if (toJolt(desc.gravity).LengthSq() > 1.0e-8f)
       return;
-    auto &bodyInterface = physics.GetBodyInterface();
+    auto &bodyInterface = physics.GetBodyInterfaceNoLock();
     for (const auto &[_, deformable] : deformablesById) {
       if (deformable.dimension != 1 || deformable.restLength <= 0.0f ||
           !deformable.pins.empty())
@@ -2139,7 +2139,7 @@ struct PhJoltWorld::Impl {
     };
 
     std::vector<WorldCylinder> cylinders;
-    auto &bodyLock = physics.GetBodyLockInterface();
+    auto &bodyLock = physics.GetBodyLockInterfaceNoLock();
     for (const auto &[_, record] : bodiesById) {
       if (record.cylinderColliders.empty())
         continue;
@@ -2195,7 +2195,7 @@ struct PhJoltWorld::Impl {
     for (const auto &[_, record] : deformablesById) {
       if (record.dimension != 1 || record.elements.size() < 2)
         continue;
-      physics.GetBodyInterface().ActivateBody(record.joltId);
+      physics.GetBodyInterfaceNoLock().ActivateBody(record.joltId);
       JPH::BodyLockWrite lock(bodyLock, record.joltId);
       if (!lock.Succeeded() || !lock.GetBody().IsSoftBody())
         continue;
@@ -2285,7 +2285,7 @@ struct PhJoltWorld::Impl {
     constexpr float groundedFrictionRate = 100.0f;
     if (planeSurfaces.empty() || timestep <= 0.0f)
       return;
-    auto &bodyLock = physics.GetBodyLockInterface();
+    auto &bodyLock = physics.GetBodyLockInterfaceNoLock();
     for (const auto &[_, record] : deformablesById) {
       if (record.dimension != 3 || record.contactFriction <= 0.0f)
         continue;
@@ -2356,8 +2356,8 @@ struct PhJoltWorld::Impl {
         });
     if (!hasStrainGrip)
       return;
-    auto &bodyInterface = physics.GetBodyInterface();
-    auto &bodyLock = physics.GetBodyLockInterface();
+    auto &bodyInterface = physics.GetBodyInterfaceNoLock();
+    auto &bodyLock = physics.GetBodyLockInterfaceNoLock();
     const JPH::Vec3 gravity = toJolt(desc.gravity);
     const JPH::Vec3 gravityDirection =
         gravity.NormalizedOr(JPH::Vec3::sAxisY());
@@ -2452,8 +2452,8 @@ struct PhJoltWorld::Impl {
   }
 
   void applyDeformableFluidDrag(float timestep) {
-    auto &bodyInterface = physics.GetBodyInterface();
-    auto &bodyLock = physics.GetBodyLockInterface();
+    auto &bodyInterface = physics.GetBodyInterfaceNoLock();
+    auto &bodyLock = physics.GetBodyLockInterfaceNoLock();
     for (const auto &[_, record] : deformablesById) {
       if (record.fluidDampingRate <= 0.0f)
         continue;
@@ -2477,8 +2477,8 @@ struct PhJoltWorld::Impl {
   }
 
   void applyDeformablePins() {
-    auto &bodyInterface = physics.GetBodyInterface();
-    auto &bodyLock = physics.GetBodyLockInterface();
+    auto &bodyInterface = physics.GetBodyInterfaceNoLock();
+    auto &bodyLock = physics.GetBodyLockInterfaceNoLock();
     for (const auto &[_, record] : deformablesById) {
       if (record.pins.empty())
         continue;
@@ -2519,8 +2519,8 @@ struct PhJoltWorld::Impl {
   void applyDeformableWind(float timestep) {
     if (desc.fluidDensity <= 0.0f || desc.fluidVelocity.squaredNorm() <= 0.0f)
       return;
-    auto &bodyInterface = physics.GetBodyInterface();
-    auto &bodyLock = physics.GetBodyLockInterface();
+    auto &bodyInterface = physics.GetBodyInterfaceNoLock();
+    auto &bodyLock = physics.GetBodyLockInterfaceNoLock();
     for (const auto &[_, record] : deformablesById) {
       bodyInterface.ActivateBody(record.joltId);
       JPH::BodyLockWrite lock(bodyLock, record.joltId);
@@ -2718,7 +2718,7 @@ struct PhJoltWorld::Impl {
   }
 
   void allowSleepingNearPlane() {
-    auto &bodyLock = physics.GetBodyLockInterface();
+    auto &bodyLock = physics.GetBodyLockInterfaceNoLock();
     for (const auto &[_, record] : bodiesById) {
       if (!record.thin)
         continue;
@@ -2754,7 +2754,7 @@ struct PhJoltWorld::Impl {
     if (gravity.LengthSq() <= 1.0e-8f)
       return;
     const JPH::Vec3 up = -gravity.Normalized();
-    auto &bodyInterface = physics.GetBodyInterface();
+    auto &bodyInterface = physics.GetBodyInterfaceNoLock();
     for (const auto &[_, record] : bodiesById) {
       if (!record.thin || record.directStaticUpSupportAlignment <= 0.995f ||
           !bodyInterface.IsActive(record.joltId))
@@ -3042,7 +3042,7 @@ struct PhJoltWorld::Impl {
     objectPairFilter.setMode(desc.collisionFilterMode);
     objectPairFilter.reset();
 
-    auto &bodyInterface = physics.GetBodyInterface();
+    auto &bodyInterface = physics.GetBodyInterfaceNoLock();
     for (const auto &body : snapshot.bodies) {
       auto colliderIt = collidersByBodyId.find(body.bodyId);
 
@@ -3258,7 +3258,7 @@ struct PhJoltWorld::Impl {
   }
 
   void applyFluidForces() {
-    auto &bodyInterface = physics.GetBodyInterface();
+    auto &bodyInterface = physics.GetBodyInterfaceNoLock();
     for (const auto &[_, record] : bodiesById) {
       if (record.motion != PhPhysicsBodyMotion::Dynamic ||
           record.fluidDesc.fluidModel == PhPhysicsFluidModel::Disabled ||
@@ -3313,11 +3313,6 @@ struct PhJoltWorld::Impl {
   // in the child body's local frame, so it is placed through that body's
   // transform to give both sides the same world point.
   void createConstraints(const PhPhysicsSceneSnapshot &snapshot) {
-    // NoLock: this runs synchronously during rebuild/sync, never alongside a
-    // physics.Update() on another thread, and two single-body locks held at
-    // once (child + parent) can deadlock against each other through Jolt's
-    // bucket-hashed body mutex pool if they happen to share a bucket -- the
-    // locking interface only pays for a guarantee this call site doesn't need.
     auto &bodyLock = physics.GetBodyLockInterfaceNoLock();
     // Jointed bodies pass through each other, except where the parent does not
     // move: a pendulum still hits the ground its pivot stands on.
@@ -3516,8 +3511,6 @@ struct PhJoltWorld::Impl {
   // holds the path's overall length but lets each leg act independently, so a
   // cord cannot slide around its waypoints the way a real one does.
   void createTendons(const PhPhysicsSceneSnapshot &snapshot) {
-    // NoLock: see createConstraints -- two single-body locks (a leg's two
-    // endpoints) held at once, synchronously during rebuild/sync.
     auto &bodyLock = physics.GetBodyLockInterfaceNoLock();
     for (const auto &tendon : snapshot.tendons) {
       if (!tendon.jointTerms.empty()) {
@@ -3621,8 +3614,6 @@ struct PhJoltWorld::Impl {
     settings.mHingeAxis2 = second->second.axis;
     settings.mRatio = -tendon.jointTerms[1].coefficient / lead;
 
-    // NoLock: see createConstraints -- two single-body locks held at once,
-    // synchronously during rebuild/sync.
     auto &bodyLock = physics.GetBodyLockInterfaceNoLock();
     JPH::BodyLockWrite a(bodyLock, first->second.child);
     JPH::BodyLockWrite b(bodyLock, second->second.child);
@@ -3683,7 +3674,7 @@ struct PhJoltWorld::Impl {
   }
 
   float jointVelocity(const JointConstraintRecord &joint) const {
-    auto &bodyInterface = physics.GetBodyInterface();
+    auto &bodyInterface = physics.GetBodyInterfaceNoLock();
     if (joint.type == PhPhysicsJointType::Slider)
       return joint.axis.Dot(bodyInterface.GetLinearVelocity(joint.child) -
                             bodyInterface.GetLinearVelocity(joint.parent));
@@ -3697,7 +3688,7 @@ struct PhJoltWorld::Impl {
     if (timestep <= 0.0f)
       return;
     constexpr float correctionFraction = 0.2f;
-    auto &bodyInterface = physics.GetBodyInterface();
+    auto &bodyInterface = physics.GetBodyInterfaceNoLock();
     for (const auto &coupling : jointCouplings) {
       if (!coupling.dependent || !coupling.driver)
         continue;
@@ -3730,7 +3721,7 @@ struct PhJoltWorld::Impl {
         });
     if (!hasCable)
       return;
-    auto &bodyInterface = physics.GetBodyInterface();
+    auto &bodyInterface = physics.GetBodyInterfaceNoLock();
     for (const auto &[_, joint] : jointConstraintsById) {
       if (joint.sixDofAxis < 0)
         continue;
@@ -3776,7 +3767,7 @@ struct PhJoltWorld::Impl {
     bodyWrenches.clear();
     const auto configure = [&](const PhPhysicsActuatorDesc &act,
                                JointConstraintRecord &rec, float target) {
-      physics.GetBodyInterface().ActivateBody(rec.child);
+      physics.GetBodyInterfaceNoLock().ActivateBody(rec.child);
       if (act.type == PhPhysicsActuatorType::Motor) {
         if (target != 0.0f)
           motorForceByJoint.push_back({rec.child, rec.axis, target,
@@ -3893,7 +3884,7 @@ struct PhJoltWorld::Impl {
                                 toJolt(act.wrenchFrame.position()),
                                 frame * toJolt(act.forceGear) * ctrl,
                                 frame * toJolt(act.torqueGear) * ctrl});
-        physics.GetBodyInterface().ActivateBody(body->second.joltId);
+        physics.GetBodyInterfaceNoLock().ActivateBody(body->second.joltId);
         continue;
       }
 
@@ -3987,7 +3978,7 @@ struct PhJoltWorld::Impl {
   }
 
   void applySpatialTendonActuators(float timestep) {
-    auto &bodyInterface = physics.GetBodyInterface();
+    auto &bodyInterface = physics.GetBodyInterfaceNoLock();
     for (const auto &actuator : spatialTendonActuators) {
       std::vector<JPH::RVec3> points;
       points.reserve(actuator.points.size());
@@ -4067,7 +4058,7 @@ struct PhJoltWorld::Impl {
   }
 
   void applySliderCrankActuators() {
-    auto &bodyInterface = physics.GetBodyInterface();
+    auto &bodyInterface = physics.GetBodyInterfaceNoLock();
     for (const auto &actuator : sliderCrankActuators) {
       const JPH::RMat44 crankTransform =
           bodyInterface.GetWorldTransform(actuator.crankBody);
@@ -4126,7 +4117,7 @@ struct PhJoltWorld::Impl {
     if (motorForceByJoint.empty() && jointVelocityDrives.empty() &&
         bodyWrenches.empty())
       return;
-    auto &bodyInterface = physics.GetBodyInterface();
+    auto &bodyInterface = physics.GetBodyInterfaceNoLock();
     for (const auto &wrench : bodyWrenches) {
       JPH::RVec3 position;
       JPH::Quat rotation;
@@ -4194,7 +4185,7 @@ struct PhJoltWorld::Impl {
     std::lock_guard lock(contactMutex);
     if (adhesionForceByBody.empty() || adhesionContactsByBody.empty())
       return;
-    auto &bodyInterface = physics.GetBodyInterface();
+    auto &bodyInterface = physics.GetBodyInterfaceNoLock();
     for (auto &[bodyId, contacts] : adhesionContactsByBody) {
       auto force = adhesionForceByBody.find(bodyId);
       if (force == adhesionForceByBody.end() || contacts.empty())
@@ -4244,6 +4235,12 @@ struct PhJoltWorld::Impl {
   ObjectPairFilter objectPairFilter;
   JPH::TempAllocatorImpl tempAllocator;
   JPH::JobSystemThreadPool jobSystem;
+  // Reached only through the NoLock body interfaces: every call is on this
+  // world's thread and outside physics.Update(), and the contact callbacks use
+  // only the bodies Jolt hands them. The locking ones map bodies onto a pool of
+  // 2 mutexes per core: touching one body while holding another throws
+  // "Resource deadlock avoided" when the two share a mutex, which only a
+  // machine with few cores makes likely.
   JPH::PhysicsSystem physics;
   ContactSink contactSink;
   std::unordered_map<std::string, BodyRecord> bodiesById;
@@ -4327,7 +4324,7 @@ void PhJoltWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
   _impl->configureSliderCrankActuators(snapshot);
   _impl->physics.SetGravity(toJolt(snapshot.world.gravity));
 
-  auto &bodyInterface = _impl->physics.GetBodyInterface();
+  auto &bodyInterface = _impl->physics.GetBodyInterfaceNoLock();
   for (const auto &body : snapshot.bodies) {
     auto recordIt = _impl->bodiesById.find(body.bodyId);
     if (recordIt == _impl->bodiesById.end())
@@ -4346,7 +4343,7 @@ void PhJoltWorld::syncFromScene(const PhPhysicsSceneSnapshot &snapshot) {
           toJolt(body.worldTransform.rotation()), 1.0f / 60.0f);
     }
     bodyInterface.SetGravityFactor(record.joltId, body.gravityScale);
-    JPH::BodyLockWrite lock(_impl->physics.GetBodyLockInterface(),
+    JPH::BodyLockWrite lock(_impl->physics.GetBodyLockInterfaceNoLock(),
                             record.joltId);
     if (lock.Succeeded() && lock.GetBody().GetMotionProperties()) {
       auto *motion = lock.GetBody().GetMotionProperties();
@@ -4397,7 +4394,7 @@ void PhJoltWorld::step(double fixedDt) {
 }
 
 void PhJoltWorld::writeBack(PhPhysicsWriteBack &out) {
-  auto &bodyInterface = _impl->physics.GetBodyInterface();
+  auto &bodyInterface = _impl->physics.GetBodyInterfaceNoLock();
   for (const auto &[_, record] : _impl->bodiesById) {
     if (record.motion == PhPhysicsBodyMotion::Static)
       continue;
@@ -4422,7 +4419,7 @@ void PhJoltWorld::writeBack(PhPhysicsWriteBack &out) {
     out.bodies.push_back(std::move(body));
   }
   for (const auto &[_, record] : _impl->deformablesById) {
-    JPH::BodyLockRead lock(_impl->physics.GetBodyLockInterface(),
+    JPH::BodyLockRead lock(_impl->physics.GetBodyLockInterfaceNoLock(),
                            record.joltId);
     if (!lock.Succeeded() || !lock.GetBody().IsSoftBody())
       continue;
