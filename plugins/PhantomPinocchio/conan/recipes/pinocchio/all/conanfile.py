@@ -83,5 +83,9 @@ class PinocchioConan(ConanFile):
             # Its headers call min and max, which windows.h (brought in ahead
             # of them) makes macros of.
             self.cpp_info.defines.append("NOMINMAX")
+            # Boost's headers there name its compiled libraries to the linker
+            # (serialization's, through Pinocchio's), and a header-only Boost
+            # package neither builds them nor turns that off.
+            self.cpp_info.defines.append("BOOST_ALL_NO_LIB")
         self.cpp_info.set_property("cmake_file_name", "pinocchio")
         self.cpp_info.set_property("cmake_target_name", "pinocchio::pinocchio")
