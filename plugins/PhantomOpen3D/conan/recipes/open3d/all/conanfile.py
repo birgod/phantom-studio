@@ -134,8 +134,23 @@ class Open3DConan(ConanFile):
             # Some of what the superbuild fetches asks for a CMake older than
             # 3.5, which CMake 4 no longer pretends to be.
             "CMAKE_POLICY_VERSION_MINIMUM": "3.5",
+            # The DLL runtime its consumers use (/MD); a static build defaults
+            # to /MT, which they cannot link.
+            "STATIC_WINDOWS_RUNTIME": False,
         }.items():
             tc.cache_variables[name] = value
+        if self.settings.compiler != "msvc":
+            # As the engine builds: no multiply and add fused into one
+            # rounding. PoissonRecon's surface extraction meets the same value
+            # computed fused in one cell and not in the next, and stops on a
+            # loop that does not close (arm64, where GCC fuses).
+            flags = ["-ffp-contract=off"]
+            if (self.settings.compiler == "gcc" and self.settings.arch == "armv8"
+                    and int(str(self.settings.compiler.version).split(".")[0]) >= 14):
+                # GCC 14's arm64 load/store pair fusion drops stores.
+                flags += ["-mno-early-ldp-fusion", "-mno-late-ldp-fusion"]
+            tc.extra_cflags += flags
+            tc.extra_cxxflags += flags
         # Its GLEW includes GLU, which nothing calls and a machine may not
         # have the headers of.
         tc.preprocessor_definitions["GLEW_NO_GLU"] = "1"
