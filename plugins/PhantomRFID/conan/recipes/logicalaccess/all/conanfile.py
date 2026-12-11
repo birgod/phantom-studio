@@ -55,6 +55,13 @@ class LogicalAccessConan(ConanFile):
 
     def source(self):
         get(self, **self.conan_data["sources"][self.version], strip_root=True)
+        # Its settings find their own bundle through CoreFoundation on macOS,
+        # which nothing links.
+        save(self, os.path.join(self.source_folder, "plugins", "logicalaccess", "plugins",
+                                "llacommon", "CMakeLists.txt"),
+             "\nif(APPLE)\n"
+             "    target_link_libraries(llacommon PRIVATE \"-framework CoreFoundation\")\n"
+             "endif()\n", append=True)
 
     def generate(self):
         tc = CMakeToolchain(self)
