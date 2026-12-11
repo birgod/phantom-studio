@@ -68,6 +68,10 @@ class KimodoCppConan(ConanFile):
         # A package is built once and run elsewhere: not -march=native.
         tc.cache_variables["GGML_NATIVE"] = False
         tc.cache_variables["GGML_OPENMP"] = False
+        # The CPU and Vulkan backends alone, as the C API offers: GGML would
+        # otherwise build Metal and BLAS on Apple, which nothing links.
+        tc.cache_variables["GGML_METAL"] = False
+        tc.cache_variables["GGML_BLAS"] = False
         if self.options.with_vulkan:
             glslc = os.path.join(self.dependencies.build["shaderc"].cpp_info.bindir, "glslc")
             tc.cache_variables["Vulkan_GLSLC_EXECUTABLE"] = glslc.replace("\\", "/")
@@ -101,3 +105,6 @@ class KimodoCppConan(ConanFile):
         self.cpp_info.libs += ["ggml-cpu", "ggml-base"]
         if self.settings.os in ("Linux", "FreeBSD"):
             self.cpp_info.system_libs.extend(["dl", "m", "pthread"])
+        elif self.settings.os == "Macos":
+            # ggml-cpu's vDSP, GGML_ACCELERATE being on by default on Apple.
+            self.cpp_info.frameworks.append("Accelerate")
