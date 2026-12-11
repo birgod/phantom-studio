@@ -1,3 +1,4 @@
+import glob
 import os
 
 from conan import ConanFile
@@ -53,6 +54,15 @@ class VoicevoxCoreConan(ConanFile):
         copy(self, "*.dylib", lib, os.path.join(self.package_folder, "lib"))
         copy(self, "*.lib", lib, os.path.join(self.package_folder, "lib"))
         copy(self, "*.dll", lib, os.path.join(self.package_folder, "bin"))
+        if self.settings.os == "Macos":
+            # The release names its library by where its CI built it, which a
+            # module linked to it would look for: @rpath finds it beside the
+            # module. The edit voids the signature, which arm64 will not load.
+            for dylib in glob.glob(os.path.join(self.package_folder, "lib", "*.dylib")):
+                if not os.path.islink(dylib):
+                    name = os.path.basename(dylib)
+                    self.run(f'install_name_tool -id "@rpath/{name}" "{dylib}"')
+                    self.run(f'codesign --force --sign - "{dylib}"')
 
     def package_info(self):
         self.cpp_info.set_property("cmake_file_name", "voicevox_core")

@@ -37,10 +37,15 @@ if(WIN32)
     set_target_properties(PhVoicevoxCoreLibrary PROPERTIES
         IMPORTED_LOCATION "${VOICEVOX_CORE_DIR}/bin/voicevox_core.dll"
         IMPORTED_IMPLIB "${VOICEVOX_CORE_DIR}/lib/voicevox_core.lib")
+elseif(APPLE)
+    # The recipe names it by @rpath; told so, CMake puts its folder in the
+    # build's rpath (the test runs from there).
+    set_target_properties(PhVoicevoxCoreLibrary PROPERTIES
+        IMPORTED_LOCATION "${VOICEVOX_CORE_DIR}/lib/libvoicevox_core.dylib"
+        IMPORTED_SONAME "@rpath/libvoicevox_core.dylib")
 else()
     set_target_properties(PhVoicevoxCoreLibrary PROPERTIES
-        IMPORTED_LOCATION
-            "${VOICEVOX_CORE_DIR}/lib/${CMAKE_SHARED_LIBRARY_PREFIX}voicevox_core${CMAKE_SHARED_LIBRARY_SUFFIX}"
+        IMPORTED_LOCATION "${VOICEVOX_CORE_DIR}/lib/libvoicevox_core.so"
         IMPORTED_NO_SONAME TRUE)
 endif()
 
