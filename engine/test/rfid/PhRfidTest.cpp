@@ -343,7 +343,12 @@ TEST(PhRfidReaderResource, AReaderThatFailsAtOnceDoesNotSpin) {
   std::this_thread::sleep_for(std::chrono::milliseconds(500));
   const int polled = device.polls.load() - before;
   EXPECT_LE(polled, 8) << "the loop spun";
-  EXPECT_GE(polled, 3) << "the loop stopped polling";
+  // Still polling, at whatever pace the machine keeps: a count in the window
+  // fails on a hosted macOS runner, whose waits end so late there that two
+  // polls fit in half a second, run alone.
+  const int after = device.polls.load();
+  EXPECT_TRUE(waitFor([&] { return device.polls.load() >= after + 2; }))
+      << "the loop stopped polling";
 
   const auto start = std::chrono::steady_clock::now();
   EXPECT_TRUE(device.findService<PhRfidAccess>()->run([](PhRfidReader &) {}));
