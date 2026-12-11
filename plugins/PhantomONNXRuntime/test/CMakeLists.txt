@@ -23,17 +23,6 @@ set_target_properties(PhantomONNXRuntimeTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Beside the test, or Windows finds System32's onnxruntime.dll (Windows ML's
-# 1.17) before the one the test was built against.
-if(WIN32)
-    add_custom_command(TARGET PhantomONNXRuntimeTest POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            $<TARGET_RUNTIME_DLLS:PhantomONNXRuntimeTest>
-            $<TARGET_FILE_DIR:PhantomONNXRuntimeTest>
-        COMMAND_EXPAND_LISTS
-    )
-endif()
-
 # The test compiles the backend's sources rather than linking the module, so
 # without this it could pass against code the shipped module does not contain.
 add_dependencies(PhantomONNXRuntimeTest PhantomONNXRuntime)
