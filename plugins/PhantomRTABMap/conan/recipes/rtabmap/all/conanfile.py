@@ -128,7 +128,9 @@ class RtabmapConan(ConanFile):
 
     def generate(self):
         tc = CMakeToolchain(self)
-        comma = os.path.join(self.source_folder, "opencv5_comma.hpp")
+        # Forward slashes: the toolchain puts it in a CMake string, where a
+        # Windows path's backslashes are escapes.
+        comma = os.path.join(self.source_folder, "opencv5_comma.hpp").replace("\\", "/")
         tc.extra_cxxflags = [f"/FI{comma}" if self.settings.compiler == "msvc"
                              else f"-include {comma}"]
         tc.cache_variables["BUILD_SHARED_LIBS"] = bool(self.options.shared)
