@@ -79,5 +79,9 @@ class PinocchioConan(ConanFile):
         self.cpp_info.libdirs = []
         self.cpp_info.requires = ["eigen::eigen", "boost::headers"]
         self.cpp_info.defines = ["PINOCCHIO_STATIC"]
+        if self.settings.os == "Windows":
+            # Its headers call min and max, which windows.h (brought in ahead
+            # of them) makes macros of.
+            self.cpp_info.defines.append("NOMINMAX")
         self.cpp_info.set_property("cmake_file_name", "pinocchio")
         self.cpp_info.set_property("cmake_target_name", "pinocchio::pinocchio")
