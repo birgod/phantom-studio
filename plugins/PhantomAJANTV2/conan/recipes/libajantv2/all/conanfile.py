@@ -4,8 +4,7 @@ from conan import ConanFile
 from conan.tools.apple import XCRun, is_apple_os
 from conan.tools.build import check_min_cppstd
 from conan.tools.cmake import CMake, CMakeToolchain, cmake_layout
-from conan.tools.files import collect_libs, copy, get, rmdir
-from conan.tools.microsoft import is_msvc
+from conan.tools.files import collect_libs, copy, get, rmdir, save
 
 required_conan_version = ">=2.1"
 
@@ -43,6 +42,14 @@ class LibAjaNtv2Conan(ConanFile):
 
     def source(self):
         get(self, **self.conan_data["sources"][self.version], strip_root=True)
+        # Its Windows system-info code jumps to one cleanup label across POD
+        # declarations, which /permissive- rejects since VS 2022 17.8. On the
+        # target: in CMAKE_CXX_FLAGS it comes before -std:c++20, whose implied
+        # /permissive- takes it back.
+        save(self, os.path.join(self.source_folder, "ajantv2", "CMakeLists.txt"),
+             "\nif(MSVC)\n"
+             "    target_compile_options(ajantv2 PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/Zc:gotoScope->)\n"
+             "endif()\n", append=True)
 
     def generate(self):
         tc = CMakeToolchain(self)
@@ -61,10 +68,6 @@ class LibAjaNtv2Conan(ConanFile):
             # The project parses the SDK directory name, which CMake 4 leaves
             # empty unless someone selected an SDK.
             tc.cache_variables["CMAKE_OSX_SYSROOT"] = XCRun(self).sdk_path
-        if is_msvc(self):
-            # Its Windows system-info code jumps to one cleanup label across POD
-            # declarations, which /permissive- rejects since VS 2022 17.8.
-            tc.extra_cxxflags.append("/Zc:gotoScope-")
         tc.generate()
 
     def build(self):
