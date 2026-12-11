@@ -1,0 +1,350 @@
+diff --git a/include/logicalaccess/dynlibrary/windowsdynlibrary.hpp b/include/logicalaccess/dynlibrary/windowsdynlibrary.hpp
+index 9d2a4d8..c793ca6 100644
+--- a/include/logicalaccess/dynlibrary/windowsdynlibrary.hpp
++++ b/include/logicalaccess/dynlibrary/windowsdynlibrary.hpp
+@@ -1,4 +1,4 @@
+-#ifndef __unix__
++#if !defined(__unix__) && !defined(__APPLE__)
+ 
+ #ifndef WINDOWSDYNLIBRARY_HPP__
+ #define WINDOWSDYNLIBRARY_HPP__
+diff --git a/include/logicalaccess/myexception.hpp b/include/logicalaccess/myexception.hpp
+index 059ce82..d2210a5 100644
+--- a/include/logicalaccess/myexception.hpp
++++ b/include/logicalaccess/myexception.hpp
+@@ -5,7 +5,7 @@
+ #include <exception>
+ #include <functional>
+ 
+-#if defined(__linux__) || _MSC_VER >= 1900 || defined(ANDROID)
++#if defined(__linux__) || defined(__APPLE__) || _MSC_VER >= 1900 || defined(ANDROID)
+ #define NOEXCEPT noexcept
+ #else
+ #define NOEXCEPT
+diff --git a/plugins/logicalaccess/plugins/cards/generictag/generictagaccesscontrolcardservice.cpp b/plugins/logicalaccess/plugins/cards/generictag/generictagaccesscontrolcardservice.cpp
+index 9a3cdc6..6ba1e1e 100644
+--- a/plugins/logicalaccess/plugins/cards/generictag/generictagaccesscontrolcardservice.cpp
++++ b/plugins/logicalaccess/plugins/cards/generictag/generictagaccesscontrolcardservice.cpp
+@@ -9,7 +9,7 @@
+ #include <logicalaccess/cards/readercardadapter.hpp>
+ #include <logicalaccess/services/accesscontrol/formats/bithelper.hpp>
+ 
+-#if defined(__unix__)
++#if (defined(__unix__) || defined(__APPLE__))
+ #include <cstring>
+ #endif
+ 
+diff --git a/plugins/logicalaccess/plugins/cards/prox/proxaccesscontrolcardservice.cpp b/plugins/logicalaccess/plugins/cards/prox/proxaccesscontrolcardservice.cpp
+index 25d647e..1547878 100644
+--- a/plugins/logicalaccess/plugins/cards/prox/proxaccesscontrolcardservice.cpp
++++ b/plugins/logicalaccess/plugins/cards/prox/proxaccesscontrolcardservice.cpp
+@@ -11,7 +11,7 @@
+ #include <logicalaccess/services/accesscontrol/formats/bithelper.hpp>
+ #include <logicalaccess/services/accesscontrol/formats/rawformat.hpp>
+ 
+-#if defined(__unix__)
++#if (defined(__unix__) || defined(__APPLE__))
+ #include <cstring>
+ #endif
+ 
+diff --git a/plugins/logicalaccess/plugins/cards/twic/twicaccesscontrolcardservice.cpp b/plugins/logicalaccess/plugins/cards/twic/twicaccesscontrolcardservice.cpp
+index bd32886..34709d7 100644
+--- a/plugins/logicalaccess/plugins/cards/twic/twicaccesscontrolcardservice.cpp
++++ b/plugins/logicalaccess/plugins/cards/twic/twicaccesscontrolcardservice.cpp
+@@ -12,7 +12,7 @@
+ #include <logicalaccess/services/accesscontrol/formats/fascn200bitformat.hpp>
+ #include <logicalaccess/services/storage/storagecardservice.hpp>
+ 
+-#if defined(__unix__)
++#if (defined(__unix__) || defined(__APPLE__))
+ #include <cstring>
+ #endif
+ 
+diff --git a/plugins/logicalaccess/plugins/cards/yubikey/yubikeychallengecardservice.cpp b/plugins/logicalaccess/plugins/cards/yubikey/yubikeychallengecardservice.cpp
+index 98c2c58..8f9438a 100644
+--- a/plugins/logicalaccess/plugins/cards/yubikey/yubikeychallengecardservice.cpp
++++ b/plugins/logicalaccess/plugins/cards/yubikey/yubikeychallengecardservice.cpp
+@@ -9,7 +9,7 @@
+ #include <logicalaccess/plugins/llacommon/logs.hpp>
+ #include <logicalaccess/myexception.hpp>
+ 
+-#if defined(__unix__)
++#if (defined(__unix__) || defined(__APPLE__))
+ #include <cstring>
+ #endif
+ 
+diff --git a/plugins/logicalaccess/plugins/llacommon/settings.cpp b/plugins/logicalaccess/plugins/llacommon/settings.cpp
+index 02cf462..d558e13 100644
+--- a/plugins/logicalaccess/plugins/llacommon/settings.cpp
++++ b/plugins/logicalaccess/plugins/llacommon/settings.cpp
+@@ -110,7 +110,7 @@ void Settings::LoadSettings()
+         // (cannot open file, parse error), an exception is thrown.
+         std::list<std::string> configfolder;
+         configfolder.push_back(getDllPath() + "/liblogicalaccess.config");
+-#if defined(__unix__) && !defined(ANDROID)
++#if (defined(__unix__) || defined(__APPLE__)) && !defined(ANDROID)
+         configfolder.push_back("/etc/liblogicalaccess.config");
+ #endif
+         for (std::list<std::string>::iterator it = configfolder.begin();
+diff --git a/plugins/logicalaccess/plugins/readers/deister/deisterreaderprovider.cpp b/plugins/logicalaccess/plugins/readers/deister/deisterreaderprovider.cpp
+index f1df077..17b55e6 100644
+--- a/plugins/logicalaccess/plugins/readers/deister/deisterreaderprovider.cpp
++++ b/plugins/logicalaccess/plugins/readers/deister/deisterreaderprovider.cpp
+@@ -8,7 +8,7 @@
+ #include <logicalaccess/readerproviders/serialportdatatransport.hpp>
+ #include <logicalaccess/myexception.hpp>
+ 
+-#ifdef __unix__
++#if defined(__unix__) || defined(__APPLE__)
+ #include <stdlib.h>
+ #include <sys/time.h>
+ #endif
+diff --git a/plugins/logicalaccess/plugins/readers/elatec/elatecreaderprovider.cpp b/plugins/logicalaccess/plugins/readers/elatec/elatecreaderprovider.cpp
+index aa788c8..492fbb0 100644
+--- a/plugins/logicalaccess/plugins/readers/elatec/elatecreaderprovider.cpp
++++ b/plugins/logicalaccess/plugins/readers/elatec/elatecreaderprovider.cpp
+@@ -8,7 +8,7 @@
+ #include <logicalaccess/readerproviders/serialportdatatransport.hpp>
+ #include <logicalaccess/myexception.hpp>
+ 
+-#ifdef __unix__
++#if defined(__unix__) || defined(__APPLE__)
+ #include <stdlib.h>
+ #include <sys/time.h>
+ #endif
+diff --git a/plugins/logicalaccess/plugins/readers/gunnebo/gunneboreaderprovider.cpp b/plugins/logicalaccess/plugins/readers/gunnebo/gunneboreaderprovider.cpp
+index 3366d12..ce59ab2 100644
+--- a/plugins/logicalaccess/plugins/readers/gunnebo/gunneboreaderprovider.cpp
++++ b/plugins/logicalaccess/plugins/readers/gunnebo/gunneboreaderprovider.cpp
+@@ -8,7 +8,7 @@
+ #include <logicalaccess/readerproviders/serialportdatatransport.hpp>
+ #include <logicalaccess/myexception.hpp>
+ 
+-#ifdef __unix__
++#if defined(__unix__) || defined(__APPLE__)
+ #include <stdlib.h>
+ #include <sys/time.h>
+ #endif
+diff --git a/plugins/logicalaccess/plugins/readers/gunnebo/gunneboreaderunit.cpp b/plugins/logicalaccess/plugins/readers/gunnebo/gunneboreaderunit.cpp
+index 7aa5b6e..abff1f1 100644
+--- a/plugins/logicalaccess/plugins/readers/gunnebo/gunneboreaderunit.cpp
++++ b/plugins/logicalaccess/plugins/readers/gunnebo/gunneboreaderunit.cpp
+@@ -266,7 +266,7 @@ ByteVector GunneboReaderUnit::processCardId(ByteVector &rawSerialData) const
+                           hexSerialData[4];
+ 
+                 memset(bufTmpId, 0x00, sizeof(bufTmpId));
+-#if defined(__linux__)
++#if defined(__linux__) || defined(__APPLE__)
+                 snprintf(bufTmpId, sizeof(bufTmpId), "%04ld%03ld%06ld",
+                          static_cast<long>(cc), static_cast<long>(ci1),
+                          static_cast<long>(ci2));
+@@ -278,7 +278,7 @@ ByteVector GunneboReaderUnit::processCardId(ByteVector &rawSerialData) const
+         }
+ 
+         memset(bufTmpId, 0x00, sizeof(bufTmpId));
+-#if defined(__linux__)
++#if defined(__linux__) || defined(__APPLE__)
+         snprintf(bufTmpId, sizeof(bufTmpId), "%012llx", l);
+ #else
+         sprintf_s(bufTmpId, sizeof(bufTmpId), "%012llx", l);
+diff --git a/plugins/logicalaccess/plugins/readers/ok5553/ok5553readerprovider.cpp b/plugins/logicalaccess/plugins/readers/ok5553/ok5553readerprovider.cpp
+index 844fb00..e46761b 100644
+--- a/plugins/logicalaccess/plugins/readers/ok5553/ok5553readerprovider.cpp
++++ b/plugins/logicalaccess/plugins/readers/ok5553/ok5553readerprovider.cpp
+@@ -6,7 +6,7 @@
+ 
+ #include <logicalaccess/plugins/readers/ok5553/ok5553readerprovider.hpp>
+ 
+-#ifdef __unix__
++#if defined(__unix__) || defined(__APPLE__)
+ #include <stdlib.h>
+ #include <sys/time.h>
+ #endif
+diff --git a/plugins/logicalaccess/plugins/readers/osdp/osdpreaderprovider.cpp b/plugins/logicalaccess/plugins/readers/osdp/osdpreaderprovider.cpp
+index c4ff867..bd1d036 100644
+--- a/plugins/logicalaccess/plugins/readers/osdp/osdpreaderprovider.cpp
++++ b/plugins/logicalaccess/plugins/readers/osdp/osdpreaderprovider.cpp
+@@ -8,7 +8,7 @@
+ #include <logicalaccess/plugins/readers/osdp/osdpreaderprovider.hpp>
+ #include <logicalaccess/readerproviders/serialportdatatransport.hpp>
+ 
+-#ifdef __unix__
++#if defined(__unix__) || defined(__APPLE__)
+ #include <stdlib.h>
+ #include <sys/time.h>
+ #endif
+diff --git a/plugins/logicalaccess/plugins/readers/pcsc/pcsc_ctl_datatransport.cpp b/plugins/logicalaccess/plugins/readers/pcsc/pcsc_ctl_datatransport.cpp
+index 42645b5..cad2797 100644
+--- a/plugins/logicalaccess/plugins/readers/pcsc/pcsc_ctl_datatransport.cpp
++++ b/plugins/logicalaccess/plugins/readers/pcsc/pcsc_ctl_datatransport.cpp
+@@ -12,6 +12,11 @@
+ // http://tech.springcard.com/tags/scard_ctl_code/
+ #ifdef WIN32
+ #define IOCTL_CCID_ESCAPE SCARD_CTL_CODE(3500)
++#elif defined(__APPLE__)
++#ifndef SCARD_CTL_CODE
++#define SCARD_CTL_CODE(code) (0x42000000 + (code))
++#endif
++#define IOCTL_CCID_ESCAPE SCARD_CTL_CODE(1)
+ #else
+ #include <reader.h>
+ #define IOCTL_CCID_ESCAPE SCARD_CTL_CODE(1)
+diff --git a/plugins/logicalaccess/plugins/readers/pcsc/pcscreaderprovider.cpp b/plugins/logicalaccess/plugins/readers/pcsc/pcscreaderprovider.cpp
+index 798c53e..6c218a9 100644
+--- a/plugins/logicalaccess/plugins/readers/pcsc/pcscreaderprovider.cpp
++++ b/plugins/logicalaccess/plugins/readers/pcsc/pcscreaderprovider.cpp
+@@ -6,7 +6,7 @@
+ 
+ #include <logicalaccess/plugins/readers/pcsc/pcscreaderprovider.hpp>
+ 
+-#if defined(__unix__)
++#if (defined(__unix__) || defined(__APPLE__))
+ #include <stdlib.h>
+ #include <sys/time.h>
+ #endif
+diff --git a/plugins/logicalaccess/plugins/readers/pcsc/pcscreaderunit.cpp b/plugins/logicalaccess/plugins/readers/pcsc/pcscreaderunit.cpp
+index 4cefbd5..f378667 100644
+--- a/plugins/logicalaccess/plugins/readers/pcsc/pcscreaderunit.cpp
++++ b/plugins/logicalaccess/plugins/readers/pcsc/pcscreaderunit.cpp
+@@ -111,6 +111,10 @@
+ #ifdef __linux__
+ // Include for SCARD_ATTR_VENDOR_IFD_SERIAL_NO
+ #include <reader.h>
++#elif defined(__APPLE__)
++#ifndef SCARD_ATTR_VENDOR_IFD_SERIAL_NO
++#define SCARD_ATTR_VENDOR_IFD_SERIAL_NO ((1UL << 16) | 0x0103)
++#endif
+ #endif
+ 
+ namespace logicalaccess
+diff --git a/plugins/logicalaccess/plugins/readers/pcsc/pcscreaderunitconfiguration.hpp b/plugins/logicalaccess/plugins/readers/pcsc/pcscreaderunitconfiguration.hpp
+index 526d7ac..c9c98ab 100644
+--- a/plugins/logicalaccess/plugins/readers/pcsc/pcscreaderunitconfiguration.hpp
++++ b/plugins/logicalaccess/plugins/readers/pcsc/pcscreaderunitconfiguration.hpp
+@@ -14,6 +14,9 @@
+ 
+ #if defined(__linux__)
+ #include <pcsclite.h>
++#elif defined(__APPLE__)
++#include <PCSC/wintypes.h>
++#include <PCSC/pcsclite.h>
+ #endif
+ 
+ #include <logicalaccess/plugins/readers/pcsc/lla_readers_pcsc_api.hpp>
+diff --git a/plugins/logicalaccess/plugins/readers/rfideas/rfideasreaderprovider.cpp b/plugins/logicalaccess/plugins/readers/rfideas/rfideasreaderprovider.cpp
+index e2872aa..96c4fa7 100644
+--- a/plugins/logicalaccess/plugins/readers/rfideas/rfideasreaderprovider.cpp
++++ b/plugins/logicalaccess/plugins/readers/rfideas/rfideasreaderprovider.cpp
+@@ -6,7 +6,7 @@
+ 
+ #include <logicalaccess/plugins/readers/rfideas/rfideasreaderprovider.hpp>
+ 
+-#ifdef __unix__
++#if defined(__unix__) || defined(__APPLE__)
+ #include <stdlib.h>
+ #include <sys/time.h>
+ #endif
+diff --git a/plugins/logicalaccess/plugins/readers/stidstr/stidstrreaderprovider.cpp b/plugins/logicalaccess/plugins/readers/stidstr/stidstrreaderprovider.cpp
+index 6d29fbc..022b6ce 100644
+--- a/plugins/logicalaccess/plugins/readers/stidstr/stidstrreaderprovider.cpp
++++ b/plugins/logicalaccess/plugins/readers/stidstr/stidstrreaderprovider.cpp
+@@ -7,7 +7,7 @@
+ #include <logicalaccess/plugins/readers/stidstr/stidstrreaderprovider.hpp>
+ #include <logicalaccess/readerproviders/serialportdatatransport.hpp>
+ 
+-#ifdef __unix__
++#if defined(__unix__) || defined(__APPLE__)
+ #include <stdlib.h>
+ #include <sys/time.h>
+ #endif
+diff --git a/src/dynlibrary/posixdynlibrary.cpp b/src/dynlibrary/posixdynlibrary.cpp
+index 8484ea3..f76d5ee 100644
+--- a/src/dynlibrary/posixdynlibrary.cpp
++++ b/src/dynlibrary/posixdynlibrary.cpp
+@@ -1,4 +1,4 @@
+-#ifdef __linux__
++#if defined(__linux__) || defined(__APPLE__)
+ 
+ #include <dlfcn.h>
+ #include <logicalaccess/plugins/llacommon/logs.hpp>
+diff --git a/src/dynlibrary/winclass.cpp b/src/dynlibrary/winclass.cpp
+index f4619af..f779caa 100644
+--- a/src/dynlibrary/winclass.cpp
++++ b/src/dynlibrary/winclass.cpp
+@@ -1,4 +1,4 @@
+-#ifndef __unix__
++#if !defined(__unix__) && !defined(__APPLE__)
+ 
+ #include <windows.h>
+ #include <sstream>
+diff --git a/src/dynlibrary/windowsdynlibrary.cpp b/src/dynlibrary/windowsdynlibrary.cpp
+index 3570803..fcfbe71 100644
+--- a/src/dynlibrary/windowsdynlibrary.cpp
++++ b/src/dynlibrary/windowsdynlibrary.cpp
+@@ -6,7 +6,7 @@
+ 
+ namespace logicalaccess
+ {
+-#ifndef __unix__
++#if !defined(__unix__) && !defined(__APPLE__)
+ IDynLibrary *newDynLibrary(const std::string &dlName)
+ {
+     return new WindowsDynLibrary(dlName);
+diff --git a/src/readerproviders/serialportxml.cpp b/src/readerproviders/serialportxml.cpp
+index 0cbcc92..6f97959 100644
+--- a/src/readerproviders/serialportxml.cpp
++++ b/src/readerproviders/serialportxml.cpp
+@@ -7,11 +7,12 @@
+ #include <logicalaccess/readerproviders/serialportxml.hpp>
+ #include <logicalaccess/myexception.hpp>
+ 
+-#ifdef __linux__
++#if defined(__linux__) || defined(__APPLE__)
+ #include <fcntl.h>
+ #include <unistd.h>
+ #include <sys/types.h>
+ #include <dirent.h>
++#include <cstring>
+ #endif
+ 
+ #include <logicalaccess/plugins/llacommon/logs.hpp>
+@@ -64,16 +65,25 @@ bool SerialPortXml::EnumerateUsingCreateFile(
+     std::vector<std::shared_ptr<SerialPortXml>> &ports)
+ {
+     ports.clear();
+-#ifdef __linux__
++#if defined(__linux__) || defined(__APPLE__)
+     DIR *pdir = opendir("/dev");
+     if (pdir)
+     {
+         struct dirent *pent;
+         while ((pent = readdir(pdir)) != NULL)
+         {
++#if defined(__APPLE__)
++            // macOS names USB serial adapters cu.usbserial-* / cu.usbmodem*
++            // (and a tty.* twin that blocks on open until carrier detect).
++            // The other two are the system's own, on every Mac.
++            if (strncmp(pent->d_name, "cu.", 3) == 0 &&
++                strcmp(pent->d_name, "cu.Bluetooth-Incoming-Port") != 0 &&
++                strcmp(pent->d_name, "cu.debug-console") != 0)
++#else
+             if ((strstr(pent->d_name, "ttyS") != 0) ||
+                 (strstr(pent->d_name, "ttyUSB") != 0) ||
+                 (strstr(pent->d_name, "ttyACM") != 0))
++#endif
+             {
+                 std::string p = ("/dev/");
+                 p.append(pent->d_name);
+diff --git a/src/services/accesscontrol/encodings/bigendiandatarepresentation.cpp b/src/services/accesscontrol/encodings/bigendiandatarepresentation.cpp
+index 30e2331..d8ecb4e 100644
+--- a/src/services/accesscontrol/encodings/bigendiandatarepresentation.cpp
++++ b/src/services/accesscontrol/encodings/bigendiandatarepresentation.cpp
+@@ -7,7 +7,7 @@
+ #include <logicalaccess/services/accesscontrol/encodings/bigendiandatarepresentation.hpp>
+ #include <logicalaccess/services/accesscontrol/formats/bithelper.hpp>
+ 
+-#ifdef __unix__
++#if defined(__unix__) || defined(__APPLE__)
+ #include <cstring>
+ #endif
+ 

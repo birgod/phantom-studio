@@ -6,7 +6,7 @@ import textwrap
 from conan import ConanFile
 from conan.tools.apple import is_apple_os
 from conan.tools.cmake import CMake, CMakeDeps, CMakeToolchain, cmake_layout
-from conan.tools.files import copy, get, rm, rmdir, save
+from conan.tools.files import apply_conandata_patches, copy, export_conandata_patches, get, rm, rmdir, save
 
 required_conan_version = ">=2.1"
 
@@ -50,11 +50,17 @@ class LogicalAccessConan(ConanFile):
         self.requires("openssl/3.5.4", transitive_headers=True)
         self.requires("nlohmann_json/3.12.0", transitive_headers=True)
 
+    def export_sources(self):
+        export_conandata_patches(self)
+
     def layout(self):
         cmake_layout(self, src_folder="src")
 
     def source(self):
         get(self, **self.conan_data["sources"][self.version], strip_root=True)
+        # Upstream builds on Linux and Windows only: most of its POSIX code is
+        # behind __linux__ or __unix__, neither of which clang defines on macOS.
+        apply_conandata_patches(self)
         # Its settings find their own bundle through CoreFoundation on macOS,
         # which nothing links.
         save(self, os.path.join(self.source_folder, "plugins", "logicalaccess", "plugins",

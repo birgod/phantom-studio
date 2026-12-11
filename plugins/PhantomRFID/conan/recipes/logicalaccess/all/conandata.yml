@@ -2,3 +2,8 @@ sources:
   "3.8.1":
     url: "https://github.com/liblogicalaccess/liblogicalaccess/archive/refs/tags/3.8.1.tar.gz"
     sha256: "5d7b1951aaa121694918edbe069af32c298e73e5300d4d5de627c2e77cf38d35"
+patches:
+  "3.8.1":
+    - patch_file: "patches/3.8.1-0001-macos.patch"
+      patch_description: "Build and run on macOS: take the POSIX paths where only __linux__/__unix__ was checked, Apple's PC/SC types and missing reader.h names, cu.* serial ports"
+      patch_type: "portability"
