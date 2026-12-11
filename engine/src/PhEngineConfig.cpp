@@ -1,21 +1,14 @@
 #include "PhEngineConfig.hpp"
 
+#include "os/PhEnvironment.hpp"
 #include "reflection/PhReflection.hpp"
 
-#include <cstdlib>
 #include <string_view>
-
-#if defined(__APPLE__)
-#include <crt_externs.h>
-#elif !defined(_WIN32)
-extern char **environ;
-#endif
 
 namespace {
 
-std::string_view variable(const char *name) {
-  const char *value = std::getenv(name);
-  return value ? std::string_view(value) : std::string_view();
+std::string variable(const char *name) {
+  return PhEnvironment::get(name).value_or("");
 }
 
 bool isOn(std::string_view value) { return !value.empty() && value != "0"; }
@@ -39,16 +32,6 @@ std::vector<std::string> list(std::string_view value) {
 }
 
 constexpr std::string_view kSecretPrefix = "PH_SECRET_";
-
-char **environment() {
-#if defined(__APPLE__)
-  return *_NSGetEnviron();
-#elif defined(_WIN32)
-  return _environ;
-#else
-  return environ;
-#endif
-}
 
 } // namespace
 
@@ -83,13 +66,9 @@ PhEngineConfig PhEngineConfig::fromEnvironment() {
     config.gpu = PhEngineGpu::Off;
   config.gpuValidation = variable("PH_GPU_VALIDATION") == "1";
   config.sceneThreads = variable("PH_SCENE_THREADED") != "0";
-  for (char **entry = environment(); entry && *entry; ++entry) {
-    const std::string_view line(*entry);
-    const size_t equals = line.find('=');
-    if (line.starts_with(kSecretPrefix) && equals != std::string_view::npos)
-      config.secrets[std::string(line.substr(0, equals))] =
-          std::string(line.substr(equals + 1));
-  }
+  for (auto &[name, value] : PhEnvironment::all())
+    if (name.starts_with(kSecretPrefix))
+      config.secrets[std::move(name)] = std::move(value);
   return config;
 }
 

@@ -15,10 +15,10 @@
 #if defined(__linux__)
 
 #include "core/PhLog.hpp"
+#include "os/PhEnvironment.hpp"
 
 #include <atomic>
 #include <cstddef>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <format>
@@ -146,8 +146,7 @@ Slot *correctedListener(Slot *implementation) {
 
 bool correctsFeedback() {
   static const bool corrects = [] {
-    const char *setting = std::getenv("PH_WAYLAND_MAIN_DEVICE");
-    return !setting || std::strcmp(setting, "0") != 0;
+    return PhEnvironment::get("PH_WAYLAND_MAIN_DEVICE") != "0";
   }();
   return corrects;
 }

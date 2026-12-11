@@ -1,12 +1,12 @@
 #include "PhUrdfPaths.hpp"
 
+#include <os/PhEnvironment.hpp>
 #include <os/PhFilePath.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include "PhRosRuntime.hpp"
 #include "PhRosSettings.hpp"
 
 #include <cctype>
-#include <cstdlib>
 #include <filesystem>
 #include <string_view>
 
@@ -45,8 +45,7 @@ std::vector<std::string> splitPaths(std::string_view list, char separator) {
 }
 
 std::vector<std::string> envPaths(const char *name) {
-  const char *value = std::getenv(name);
-  return value ? splitPaths(value, kPathSeparator) : std::vector<std::string>{};
+  return splitPaths(PhEnvironment::get(name).value_or(""), kPathSeparator);
 }
 
 bool isFile(const fs::path &path) {
@@ -106,8 +105,8 @@ std::vector<std::string> rosPrefixes() {
   if (const auto *settings = PhSettingsServer::section<PhRosSettings>();
       settings && !settings->rosRoot.empty())
     prefixes.push_back(settings->rosRoot);
-  if (const char *root = std::getenv("PH_ROS_ROOT"); root && *root)
-    prefixes.emplace_back(root);
+  if (auto root = PhEnvironment::get("PH_ROS_ROOT"))
+    prefixes.push_back(std::move(*root));
   if (std::string root = PhRosRuntime::rosRoot(); !root.empty())
     prefixes.push_back(std::move(root));
 #ifdef PH_ROS_BUILD_ROOT

@@ -7,6 +7,7 @@
 #include <network/PhTcpListener.hpp>
 #include <network/PhTcpSocket.hpp>
 #include <network/PhWebSocket.hpp>
+#include <os/PhEnvironment.hpp>
 #include <serialization/PhArchive.hpp>
 #include "PhAxisAuth.hpp"
 #include "PhAxisCameraResource.hpp"
@@ -343,11 +344,7 @@ TEST(PhAxisClient, AnswersTheCamerasDigestAndReadsWhatItIs) {
 // for, what it is in the panel, and nothing once it is no longer used.
 TEST(PhAxisCameraResource, PublishesTheCamerasPictures) {
   FakeCamera fake;
-#ifdef _WIN32
-  _putenv_s("PHANTOM_AXIS_PASSWORD", "pass");
-#else
-  setenv("PHANTOM_AXIS_PASSWORD", "pass", 1);
-#endif
+  PhEnvironment::set("PHANTOM_AXIS_PASSWORD", "pass");
   PhAxisCameraResource camera;
   camera.setHost("127.0.0.1");
   camera.setPort(fake.port());
@@ -403,11 +400,7 @@ TEST(PhAxisCameraResource, ReceivesH264OverRtsp) {
   if (!rtspPort || !*rtspPort)
     GTEST_SKIP() << "PHANTOM_AXIS_RTSP_PORT is not set";
   FakeCamera fake; // the VAPIX side: what the camera is
-#ifdef _WIN32
-  _putenv_s("PHANTOM_AXIS_PASSWORD", "pass");
-#else
-  setenv("PHANTOM_AXIS_PASSWORD", "pass", 1);
-#endif
+  PhEnvironment::set("PHANTOM_AXIS_PASSWORD", "pass");
   PhAxisCameraResource camera;
   camera.setHost("127.0.0.1");
   camera.setPort(fake.port());
@@ -475,11 +468,7 @@ TEST(PhAxisOptics, ReadsAndMovesTheLens) {
 // after; the actuators as a PTZ head's; the lens read back.
 TEST(PhAxisCameraResource, PutsTheLensWhereTheAssetSays) {
   FakeCamera fake;
-#ifdef _WIN32
-  _putenv_s("PHANTOM_AXIS_PASSWORD", "pass");
-#else
-  setenv("PHANTOM_AXIS_PASSWORD", "pass", 1);
-#endif
+  PhEnvironment::set("PHANTOM_AXIS_PASSWORD", "pass");
   PhAxisCameraResource camera;
   camera.setHost("127.0.0.1");
   camera.setPort(fake.port());
@@ -780,11 +769,7 @@ TEST(PhAxisLiveCamera, AssetZoomMovesTheLens) {
   const char *password = std::getenv("PHANTOM_AXIS_LIVE_PASSWORD");
   if (!host || !*host || !password)
     GTEST_SKIP() << "PHANTOM_AXIS_LIVE_HOST is not set";
-#ifdef _WIN32
-  _putenv_s("PHANTOM_AXIS_PASSWORD", password);
-#else
-  setenv("PHANTOM_AXIS_PASSWORD", password, 1);
-#endif
+  PhEnvironment::set("PHANTOM_AXIS_PASSWORD", password);
   PhAxisClient client(host, 80, "root", password);
   PhAxisOptics was;
   std::string error;

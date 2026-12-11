@@ -1,10 +1,10 @@
 #include "simd/PhSimd.hpp"
 
 #include "core/PhLog.hpp"
+#include "os/PhEnvironment.hpp"
 #include "simd/PhSimdTargets.hpp"
 
 #include <atomic>
-#include <cstdlib>
 #include <mutex>
 
 #include <hwy/highway.h>
@@ -27,12 +27,12 @@ std::vector<int64_t> compiledTargets() {
 void decideOnce() {
   static std::once_flag once;
   std::call_once(once, [] {
-    const char *asked = std::getenv("PH_SIMD_TARGET");
+    const auto asked = PhEnvironment::get("PH_SIMD_TARGET");
     // Not through phSimdTarget(), which would wait on this very call.
-    if (asked && *asked && !phSimdUseTarget(asked))
+    if (asked && !phSimdUseTarget(*asked))
       PH_LOG_WARN("PH_SIMD_TARGET={} is not a set this machine has; using "
                   "the best ({})",
-                  asked, phSimdTargets().front());
+                  *asked, phSimdTargets().front());
   });
 }
 

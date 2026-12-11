@@ -2,13 +2,13 @@
 
 #include <ai/PhAiTypes.hpp>
 #include <core/PhLog.hpp>
+#include <os/PhEnvironment.hpp>
 #include <resource/ai/PhAiModelResource.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include "PhLlamaSettings.hpp"
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <filesystem>
 #include <mutex>
 #include <string>
@@ -68,8 +68,8 @@ std::string fallbackModel() {
   if (const auto *settings = PhSettingsServer::section<PhLlamaSettings>();
       settings && !settings->modelPath.empty())
     return settings->modelPath;
-  if (const char *env = std::getenv("PHANTOM_LLAMA_MODEL"); env && *env)
-    return env;
+  if (auto env = PhEnvironment::get("PHANTOM_LLAMA_MODEL"))
+    return std::move(*env);
   const auto assets = phAiModelAssets("LlamaModelResource");
   return assets.empty() ? std::string() : assets.front();
 }

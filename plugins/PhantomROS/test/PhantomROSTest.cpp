@@ -3,6 +3,7 @@
 #include <device/range/PhRange.hpp>
 #include <device/sensor/PhTrackedObjects.hpp>
 #include <math/PhQuaternion.hpp>
+#include <os/PhEnvironment.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/graph/PhGraphPort.hpp>
 #include <PhRosBackend.hpp>
@@ -476,13 +477,8 @@ protected:
   static void SetUpTestSuite() {
     // A domain of its own, on this machine only, so a robot on the network
     // neither sees the test nor feeds it.
-#if defined(_WIN32)
-    _putenv_s("ROS_DOMAIN_ID", "87");
-    _putenv_s("ROS_AUTOMATIC_DISCOVERY_RANGE", "LOCALHOST");
-#else
-    setenv("ROS_DOMAIN_ID", "87", 1);
-    setenv("ROS_AUTOMATIC_DISCOVERY_RANGE", "LOCALHOST", 1);
-#endif
+    PhEnvironment::set("ROS_DOMAIN_ID", "87");
+    PhEnvironment::set("ROS_AUTOMATIC_DISCOVERY_RANGE", "LOCALHOST");
     PhRosRuntime::setBridgeDirectory(PH_ROS_TEST_BRIDGE_DIR);
   }
 

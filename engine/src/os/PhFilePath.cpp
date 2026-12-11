@@ -1,16 +1,13 @@
 #include "os/PhFilePath.hpp"
 
+#include "os/PhEnvironment.hpp"
+
 #include <algorithm>
-#include <cstdlib>
 #include <map>
 #include <mutex>
 
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_stdinc.h>
-
-#if defined(PH_PLATFORM_WINDOWS)
-#include <windows.h>
-#endif
 
 namespace {
 
@@ -52,47 +49,25 @@ std::filesystem::path joinRoot(std::filesystem::path root,
   return std::move(root) / PhFilePath::fromUtf8(normalized);
 }
 
-#if defined(PH_PLATFORM_WINDOWS)
-std::filesystem::path windowsKnownFolderEnv(const wchar_t *name) {
-  const DWORD size = GetEnvironmentVariableW(name, nullptr, 0);
-  if (size == 0)
-    return {};
-  std::wstring value(size, L'\0');
-  const DWORD written = GetEnvironmentVariableW(name, value.data(), size);
-  if (written == 0 || written >= size)
-    return {};
-  value.resize(written);
-  return std::filesystem::path(value);
-}
-#endif
-
 std::filesystem::path userHome() {
 #if defined(PH_PLATFORM_WINDOWS)
-  if (auto profile = windowsKnownFolderEnv(L"USERPROFILE"); !profile.empty())
-    return profile;
+  const auto home = PhEnvironment::get("USERPROFILE");
+#else
+  const auto home = PhEnvironment::get("HOME");
 #endif
-  if (const char *home = std::getenv("HOME"); home && *home)
-    return PhFilePath::fromUtf8(home);
-  if (const char *profile = std::getenv("USERPROFILE"); profile && *profile)
-    return PhFilePath::fromUtf8(profile);
-  return std::filesystem::current_path();
+  return home ? PhFilePath::fromUtf8(*home) : std::filesystem::current_path();
 }
 
 std::filesystem::path userCacheRoot(const std::string &appName) {
 #if defined(PH_PLATFORM_WINDOWS)
-  if (auto localAppData = windowsKnownFolderEnv(L"LOCALAPPDATA");
-      !localAppData.empty())
-    return localAppData / PhFilePath::fromUtf8(appName);
-  if (const char *localAppData = std::getenv("LOCALAPPDATA");
-      localAppData && *localAppData)
-    return PhFilePath::fromUtf8(localAppData) / PhFilePath::fromUtf8(appName);
+  if (const auto localAppData = PhEnvironment::get("LOCALAPPDATA"))
+    return PhFilePath::fromUtf8(*localAppData) / PhFilePath::fromUtf8(appName);
   return userHome() / "AppData" / "Local" / PhFilePath::fromUtf8(appName);
 #elif defined(PH_PLATFORM_MACOS)
   return userHome() / "Library" / "Caches" / PhFilePath::fromUtf8(appName);
 #else
-  if (const char *xdgCacheHome = std::getenv("XDG_CACHE_HOME");
-      xdgCacheHome && *xdgCacheHome)
-    return PhFilePath::fromUtf8(xdgCacheHome) / PhFilePath::fromUtf8(appName);
+  if (const auto xdgCacheHome = PhEnvironment::get("XDG_CACHE_HOME"))
+    return PhFilePath::fromUtf8(*xdgCacheHome) / PhFilePath::fromUtf8(appName);
   return userHome() / ".cache" / PhFilePath::fromUtf8(appName);
 #endif
 }

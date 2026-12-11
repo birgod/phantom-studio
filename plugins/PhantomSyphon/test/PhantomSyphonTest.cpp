@@ -4,6 +4,7 @@
 #include <gpu/PhGpuDevice.hpp>
 #include <gpu/PhGpuServer.hpp>
 #include <gpu/PhGpuTexture.hpp>
+#include <os/PhEnvironment.hpp>
 #include <render/PhOutputCompositor.hpp>
 #include "PhSyphonOutputTarget.hpp"
 #include "PhSyphonReceiver.hpp"
@@ -40,7 +41,7 @@ protected:
     // The plugin's sources are built into this test. Loading the plugin too
     // would put a second copy of every Syphon class in the process, and the
     // runtime would pick one of each for both.
-    setenv("PH_SAFE_MODE", "1", 1);
+    PhEnvironment::set("PH_SAFE_MODE", "1");
     _engineReady = PhEngine::getInstance().initialize();
   }
   static void TearDownTestSuite() {

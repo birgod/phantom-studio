@@ -1,10 +1,10 @@
 #include "PhGPhoto2Library.hpp"
 
 #include <core/PhLog.hpp>
+#include <os/PhEnvironment.hpp>
 
 #include <chrono>
 #include <cstdio>
-#include <cstdlib>
 #include <filesystem>
 #include <format>
 
@@ -15,8 +15,8 @@
 void phGPhoto2UseLibraries(const std::string &camlibs,
                            const std::string &iolibs) {
   // The library's own names for them are behind _GPHOTO2_INTERNAL_CODE.
-  setenv("CAMLIBS", camlibs.c_str(), 1);
-  setenv("IOLIBS", iolibs.c_str(), 1);
+  PhEnvironment::set("CAMLIBS", camlibs);
+  PhEnvironment::set("IOLIBS", iolibs);
 }
 
 bool phGPhoto2UseBundledLibraries() {

@@ -3,10 +3,10 @@
 #include <ai/PhAiProvider.hpp>
 #include <audio/PhPcm16Decoder.hpp>
 #include <math/PhRandom.hpp>
+#include <os/PhEnvironment.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include "PhOpenAISettings.hpp"
 
-#include <cstdlib>
 
 using Json = PhArchive;
 
@@ -19,8 +19,7 @@ std::string PhOpenAIApi::key() {
       settings && !settings->apiKey.empty())
     return settings->apiKey;
   // How CI and headless runs supply one without a settings file to write to.
-  const char *env = std::getenv("OPENAI_API_KEY");
-  return env ? env : std::string{};
+  return PhEnvironment::get("OPENAI_API_KEY").value_or("");
 }
 
 std::string PhOpenAIApi::base() {

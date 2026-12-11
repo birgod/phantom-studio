@@ -1,12 +1,12 @@
 #include "PhRosRuntime.hpp"
 
 #include <core/PhLog.hpp>
+#include <os/PhEnvironment.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include "PhRosBackend.hpp"
 #include "PhRosSettings.hpp"
 
 #include <chrono>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -49,8 +49,7 @@ PhRosCreateBackendFn g_create = nullptr;
 std::string g_bridgeDirectory;
 
 std::string envOf(const char *name) {
-  const char *value = std::getenv(name);
-  return value ? value : "";
+  return PhEnvironment::get(name).value_or("");
 }
 
 std::vector<std::string> splitPaths(const std::string &list) {
@@ -120,13 +119,9 @@ void prependEnv(const char *name, const std::vector<std::string> &values) {
   if (joined.empty())
     return;
   joined += envOf(name);
-#if defined(_WIN32)
-  // The CRT's environment, which is also the process's: rcutils reads the one,
-  // LoadLibrary the other, and _putenv_s updates both.
-  _putenv_s(name, joined.c_str());
-#else
-  setenv(name, joined.c_str(), 1);
-#endif
+  // rcutils reads the C runtime's copy, LoadLibrary the system's: set() updates
+  // both.
+  PhEnvironment::set(name, joined);
 }
 
 // The Python an installation's console launchers run with: the first line of

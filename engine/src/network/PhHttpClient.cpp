@@ -3,12 +3,12 @@
 #include "network/PhIpAddress.hpp"
 #include "network/PhRetry.hpp"
 #include "network/PhUrl.hpp"
+#include "os/PhEnvironment.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <condition_variable>
-#include <cstdlib>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -66,8 +66,7 @@ std::string lower(std::string text) {
 }
 
 std::string environment(const char *name) {
-  const char *value = std::getenv(name);
-  return value ? std::string(value) : std::string();
+  return PhEnvironment::get(name).value_or("");
 }
 
 // "https://user@host:8443" -> "host".

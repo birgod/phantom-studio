@@ -2,6 +2,7 @@
 
 #include <core/PhLog.hpp>
 #include <core/PhMesh3d.hpp>
+#include <os/PhEnvironment.hpp>
 #include "PhMujocoContactSettingsResource.hpp"
 #include "PhMujocoImporter.hpp"
 #include "PhMujocoPluginSettingsResource.hpp"
@@ -2537,7 +2538,7 @@ struct PhMujocoWorld::Impl {
     // PhSceneRuntime's per-body position log) also prints a counter here, so a
     // suspiciously fast-climbing count is the first thing to check when a body
     // that should be settling instead thrashes.
-    if (std::getenv("PH_DEBUG_BODYPOS")) {
+    if (PhEnvironment::get("PH_DEBUG_BODYPOS")) {
       static int rebuilds = 0;
       std::fprintf(stderr,
                    "[MJREBUILD] #%d (topology changed -> model "
@@ -2562,13 +2563,13 @@ struct PhMujocoWorld::Impl {
     // source MJCF loaded directly: diff this against the original to catch
     // what the snapshot round-trip lost or duplicated (this is how a
     // multi-joint body being emitted three times, once per joint, was found).
-    if (std::getenv("PH_MUJOCO_DUMP_XML"))
+    if (PhEnvironment::get("PH_MUJOCO_DUMP_XML"))
       std::fprintf(stderr, "%s\n", xml.c_str());
     // PH_MUJOCO_DUMP_XML_TO=<path> writes the same text to a file instead, so
     // two rebuilds (e.g. two play sessions of the same scene) can be diffed
     // directly against each other rather than eyeballed from a log.
-    if (const char *dumpPath = std::getenv("PH_MUJOCO_DUMP_XML_TO")) {
-      if (std::FILE *f = std::fopen(dumpPath, "w")) {
+    if (const auto dumpPath = PhEnvironment::get("PH_MUJOCO_DUMP_XML_TO")) {
+      if (std::FILE *f = std::fopen(dumpPath->c_str(), "w")) {
         std::fwrite(xml.data(), 1, xml.size(), f);
         std::fclose(f);
       }
@@ -2747,8 +2748,8 @@ struct PhMujocoWorld::Impl {
   std::unordered_map<std::string, MeshData> meshDataByName;
 
   static bool dumpingXml() {
-    return std::getenv("PH_MUJOCO_DUMP_XML") ||
-           std::getenv("PH_MUJOCO_DUMP_XML_TO");
+    return PhEnvironment::get("PH_MUJOCO_DUMP_XML") ||
+           PhEnvironment::get("PH_MUJOCO_DUMP_XML_TO");
   }
 
   // Fill in the collision meshes the XML names but does not spell out.

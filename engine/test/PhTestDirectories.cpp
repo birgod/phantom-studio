@@ -1,3 +1,4 @@
+#include "os/PhEnvironment.hpp"
 #include "os/PhFilePath.hpp"
 
 #include <cstdlib>
@@ -60,13 +61,9 @@ private:
 // when asked for (PhGpuServer.cpp): what it reports is a bug whether or not a
 // test's own checks notice. Left alone when already set either way.
 [[maybe_unused]] const bool gpuValidation = [] {
-  if (std::getenv("PH_GPU_VALIDATION"))
+  if (PhEnvironment::get("PH_GPU_VALIDATION"))
     return false;
-#ifdef _WIN32
-  _putenv_s("PH_GPU_VALIDATION", "1");
-#else
-  setenv("PH_GPU_VALIDATION", "1", 0);
-#endif
+  PhEnvironment::set("PH_GPU_VALIDATION", "1");
   return true;
 }();
 

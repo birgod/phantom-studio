@@ -2,6 +2,7 @@
 
 #include <core/PhLog.hpp>
 #include <core/PhTensor.hpp>
+#include <os/PhEnvironment.hpp>
 #include <os/PhFilePath.hpp>
 
 #include <algorithm>
@@ -32,25 +33,21 @@ namespace {
 // of them is added to the search once, ahead of the first session.
 void addGpuLibraryDirectories() {
   static const bool added = [] {
-    const DWORD size = GetEnvironmentVariableW(L"PATH", nullptr, 0);
-    if (size == 0)
-      return false;
-    std::wstring path(size, L'\0');
-    path.resize(GetEnvironmentVariableW(L"PATH", path.data(), size));
+    const std::string path = PhEnvironment::get("PATH").value_or("");
     const wchar_t *const libraries[] = {L"cudart64_*.dll", L"cudnn64_*.dll",
                                         L"nvinfer_*.dll"};
     size_t begin = 0;
     while (begin <= path.size()) {
-      size_t end = path.find(L';', begin);
-      if (end == std::wstring::npos)
+      size_t end = path.find(';', begin);
+      if (end == std::string::npos)
         end = path.size();
-      std::wstring directory = path.substr(begin, end - begin);
+      std::string entry = path.substr(begin, end - begin);
       begin = end + 1;
-      while (!directory.empty() &&
-             (directory.back() == L'\\' || directory.back() == L'/'))
-        directory.pop_back();
-      if (directory.empty())
+      while (!entry.empty() && (entry.back() == '\\' || entry.back() == '/'))
+        entry.pop_back();
+      if (entry.empty())
         continue;
+      const std::wstring directory = PhFilePath::fromUtf8(entry).wstring();
       for (const wchar_t *library : libraries) {
         WIN32_FIND_DATAW found;
         const HANDLE search =

@@ -3,6 +3,7 @@
 #include <core/PhImage.hpp>
 #include <core/PhImageOps.hpp>
 #include <device/sensor/PhSensors.hpp>
+#include <os/PhEnvironment.hpp>
 #include <resource/device/PhStillCameraResource.hpp>
 #include "PhGPhoto2Camera.hpp"
 #include "PhGPhoto2Library.hpp"
@@ -70,7 +71,7 @@ protected:
     std::ofstream(_dir / "camera" / "DSC_0001.JPG", std::ios::binary)
         .write(reinterpret_cast<const char *>(bytes.data()),
                static_cast<std::streamsize>(bytes.size()));
-    setenv("VCAMERADIR", (_dir / "camera").c_str(), 1);
+    PhEnvironment::set("VCAMERADIR", (_dir / "camera").string());
     phGPhoto2UseLibraries(PH_GPHOTO2_CAMLIBS, PH_GPHOTO2_VIRTUAL_IOLIBS);
   }
 

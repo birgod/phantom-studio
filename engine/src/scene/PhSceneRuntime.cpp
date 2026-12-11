@@ -14,6 +14,7 @@
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuSharedSwapchain.hpp"
 #include "gpu/PhGpuTexture.hpp"
+#include "os/PhEnvironment.hpp"
 #include "os/PhThread.hpp"
 #include "output/PhDisplayClock.hpp"
 #include "physics/PhPhysicsProvider.hpp"
@@ -688,14 +689,14 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
   auto applyResult = [&](const PhPhysicsWriteBack &writeBack,
                          double resultSimTime) {
     scene3d->applyPhysicsWriteBack(writeBack);
-    // Debug aid: PH_DEBUG_BODYPOS=<name substring> (empty = every body) logs
+    // Debug aid: PH_DEBUG_BODYPOS=<name substring> (* = every body) logs
     // that body's physics-world position/velocity each sim-second (plus every
     // step for the first 1.5s, to catch a startup transient). Reach for this
     // when something looks wrong only in the running editor: it tells a real
     // physics drift/kick apart from a display-only artifact (the interpolation
     // or a stale scene snapshot), which a headless repro of the same scene can
     // otherwise fail to show.
-    if (const char *want = std::getenv("PH_DEBUG_BODYPOS")) {
+    if (const auto want = PhEnvironment::get("PH_DEBUG_BODYPOS")) {
       static double lastLog = -1e9;
       // Log every step for the first 1.5 s (to catch a startup transient), then
       // throttle to ~1 Hz.
@@ -705,7 +706,7 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
           auto *node =
               dynamic_cast<PhNode3d *>(scene3d->findObjectById(body.nodeId));
           const std::string name = node ? node->getName() : body.nodeId;
-          if (*want == '\0' || name.find(want) != std::string::npos) {
+          if (*want == "*" || name.find(*want) != std::string::npos) {
             const auto &p = body.worldTransform.position();
             const auto &v = body.linearVelocity;
             PH_LOG_INFO("[BODYPOS] t={:.2f} {} pos=({:.4f}, {:.4f}, {:.4f}) "
@@ -796,7 +797,7 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
     // Compare against the resolved name: an empty request follows the default
     // provider, which can change under us.
     const std::string backendName = provider->name();
-    const bool profile = std::getenv("PH_DEBUG_PHYSPERF") != nullptr;
+    const bool profile = PhEnvironment::get("PH_DEBUG_PHYSPERF").has_value();
     const uint64_t snapshotStart = profile ? SDL_GetPerformanceCounter() : 0;
     PhPhysicsSceneSnapshot snapshot = scene3d->buildPhysicsSnapshot(world);
     dropUnsupported(snapshot, provider->capabilities(), world->getId(),

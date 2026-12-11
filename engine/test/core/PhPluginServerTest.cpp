@@ -1,5 +1,6 @@
 #include <PhEngine.hpp>
 #include <core/PhProvided.hpp>
+#include <os/PhEnvironment.hpp>
 #include <os/PhFilePath.hpp>
 #include <plugin/PhPluginAbi.hpp>
 #include <plugin/PhPluginManifest.hpp>
@@ -29,22 +30,6 @@ fs::path testPath(const char *name) {
   std::error_code error;
   fs::remove_all(path, error);
   return path;
-}
-
-void setTestEnvironment(const char *name, const std::string &value) {
-#ifdef _WIN32
-  _putenv_s(name, value.c_str());
-#else
-  setenv(name, value.c_str(), 1);
-#endif
-}
-
-void unsetTestEnvironment(const char *name) {
-#ifdef _WIN32
-  _putenv_s(name, "");
-#else
-  unsetenv(name);
-#endif
 }
 
 long currentPid() {
@@ -89,14 +74,14 @@ protected:
     fs::remove_all(_cache, error);
     PhFilePath::setCacheRoot(_cache);
     fs::remove(_log, error);
-    setTestEnvironment("PH_TEST_PLUGIN_LOG", _log.string());
+    PhEnvironment::set("PH_TEST_PLUGIN_LOG", _log.string());
   }
 
   void TearDown() override {
     std::error_code error;
     fs::remove(_log, error);
     fs::remove_all(_cache, error);
-    unsetTestEnvironment("PH_TEST_PLUGIN_LOG");
+    PhEnvironment::unset("PH_TEST_PLUGIN_LOG");
   }
 
   std::vector<std::string> events() const {
@@ -397,7 +382,7 @@ TEST_F(PluginLifecycle, UnloadFinalizesAnInitializedPlugin) {
 // the plugin takes it down -- before the plugin's own finalize(), and before
 // its code is unmapped -- without the plugin saying so.
 TEST_F(PluginLifecycle, UnloadTakesThePluginsSubsystemsFirst) {
-  setTestEnvironment("PH_TEST_PLUGIN_SUBSYSTEM", "1");
+  PhEnvironment::set("PH_TEST_PLUGIN_SUBSYSTEM", "1");
   auto &engine = PhEngine::getInstance();
   const size_t before = engine.getSubsystemTypeNames().size();
   {
@@ -409,7 +394,7 @@ TEST_F(PluginLifecycle, UnloadTakesThePluginsSubsystemsFirst) {
     server.unloadPlugin("TestA");
     EXPECT_EQ(engine.getSubsystemTypeNames().size(), before);
   }
-  unsetTestEnvironment("PH_TEST_PLUGIN_SUBSYSTEM");
+  PhEnvironment::unset("PH_TEST_PLUGIN_SUBSYSTEM");
 
   const auto log = events();
   const auto at = [&](const std::string &event) {
@@ -523,9 +508,9 @@ TEST_F(PluginLifecycle, SafeModeLoadsNothing) {
 
 TEST_F(PluginLifecycle, NamedPluginsCanBeKeptOut) {
   // Through the variable, as a person rescuing a build would say it.
-  setTestEnvironment("PH_DISABLE_PLUGINS", "TestA, TestC");
+  PhEnvironment::set("PH_DISABLE_PLUGINS", "TestA, TestC");
   PhPluginServer server(PhEngineConfig::fromEnvironment());
-  unsetTestEnvironment("PH_DISABLE_PLUGINS");
+  PhEnvironment::unset("PH_DISABLE_PLUGINS");
   server.loadPluginsFromDirectory(PH_TEST_PLUGIN_DIR);
 
   EXPECT_FALSE(server.isLoaded("TestA"));

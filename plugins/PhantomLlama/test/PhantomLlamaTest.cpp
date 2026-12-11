@@ -5,6 +5,7 @@
 #include <ai/PhEmbedder.hpp>
 #include <ai/PhKnowledgeBase.hpp>
 #include <ai/PhMemoryVectorIndex.hpp>
+#include <os/PhEnvironment.hpp>
 #include <reflection/PhReflection.hpp>
 #include <resource/PhResourceServer.hpp>
 #include "PhLlamaModelNodes.hpp"
@@ -13,6 +14,7 @@
 #include "PhTestProviders.hpp"
 
 #include <cstdlib>
+#include <string>
 
 #include <gtest/gtest.h>
 
@@ -26,9 +28,9 @@ TEST(PhLlamaProviderTest, Metadata) {
 TEST(PhLlamaProviderTest, NoModelFailsGracefully) {
   // Temporarily clear the model env for this case, then restore it so other
   // (env-gated) tests in the same process still see it.
-  const char *saved = std::getenv("PHANTOM_LLAMA_MODEL");
-  const std::string savedVal = saved ? saved : "";
-  unsetenv("PHANTOM_LLAMA_MODEL");
+  const std::string savedVal =
+      PhEnvironment::get("PHANTOM_LLAMA_MODEL").value_or("");
+  PhEnvironment::unset("PHANTOM_LLAMA_MODEL");
 
   PhLlamaProvider provider;
   PhAiRequest req;
@@ -37,8 +39,7 @@ TEST(PhLlamaProviderTest, NoModelFailsGracefully) {
   EXPECT_FALSE(res.ok);
   EXPECT_FALSE(res.errorMessage.empty());
 
-  if (!savedVal.empty())
-    setenv("PHANTOM_LLAMA_MODEL", savedVal.c_str(), 1);
+  PhEnvironment::set("PHANTOM_LLAMA_MODEL", savedVal);
 }
 
 // Real generation against a GGUF model. Set PHANTOM_LLAMA_MODEL to a small

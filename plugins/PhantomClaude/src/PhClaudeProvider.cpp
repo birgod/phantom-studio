@@ -2,12 +2,12 @@
 
 #include <ai/PhAgentAttachment.hpp>
 #include <network/PhHttpClient.hpp>
+#include <os/PhEnvironment.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include "PhClaudeCodeAgent.hpp"
 #include "PhClaudeCodeSignIn.hpp"
 #include "PhClaudeSettings.hpp"
 
-#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -29,8 +29,7 @@ std::string resolveApiKey() {
   if (const auto *settings = PhSettingsServer::section<PhClaudeSettings>();
       settings && !settings->apiKey.empty())
     return settings->apiKey;
-  const char *env = std::getenv("ANTHROPIC_API_KEY");
-  return env ? env : std::string{};
+  return PhEnvironment::get("ANTHROPIC_API_KEY").value_or("");
 }
 
 std::string configuredModel() {

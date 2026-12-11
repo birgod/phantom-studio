@@ -7,6 +7,8 @@
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <core/PhRef.hpp>
 #include <math/PhTransform.hpp>
+#include <os/PhEnvironment.hpp>
+#include <os/PhFilePath.hpp>
 #include <reflection/PhReflection.hpp>
 #include <resource/3d/PhCollisionShapeResource.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
@@ -157,8 +159,8 @@ void loadMujocoPluginsFrom(const std::filesystem::path &directory) {
 }
 
 void loadBundledMujocoPlugins() {
-  if (const char *directory = std::getenv("MUJOCO_PLUGIN_DIR"))
-    loadMujocoPluginsFrom(directory);
+  if (const auto directory = PhEnvironment::get("MUJOCO_PLUGIN_DIR"))
+    loadMujocoPluginsFrom(PhFilePath::fromUtf8(*directory));
   loadMujocoPluginsFrom(mujocoModuleDirectory() / "mujoco_plugin");
 }
 

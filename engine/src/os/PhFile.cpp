@@ -1,5 +1,6 @@
 #include "os/PhFile.hpp"
 
+#include "os/PhEnvironment.hpp"
 #include "os/PhFilePath.hpp"
 
 #include <cctype>
@@ -13,7 +14,6 @@
 // clang-format on
 #elif defined(PH_PLATFORM_LINUX) || defined(PH_PLATFORM_MACOS)
 #include <chrono>
-#include <cstdlib>
 #include <ctime>
 #include <fstream>
 #endif
@@ -98,10 +98,10 @@ std::string urlEncodePath(const std::string &p) {
 bool trashLinux(const std::filesystem::path &src) {
   namespace fs = std::filesystem;
   std::error_code ec;
-  const char *xdg = std::getenv("XDG_DATA_HOME");
-  const char *home = std::getenv("HOME");
-  fs::path dataHome = (xdg && *xdg) ? PhFilePath::fromUtf8(xdg)
-                      : home ? PhFilePath::fromUtf8(home) / ".local" / "share"
+  const auto xdg = PhEnvironment::get("XDG_DATA_HOME");
+  const auto home = PhEnvironment::get("HOME");
+  fs::path dataHome = xdg    ? PhFilePath::fromUtf8(*xdg)
+                      : home ? PhFilePath::fromUtf8(*home) / ".local" / "share"
                              : fs::path{};
   if (dataHome.empty())
     return false;
@@ -150,10 +150,10 @@ bool trashLinux(const std::filesystem::path &src) {
 #if defined(PH_PLATFORM_MACOS)
 bool trashMacOS(const std::filesystem::path &src) {
   namespace fs = std::filesystem;
-  const char *home = std::getenv("HOME");
+  const auto home = PhEnvironment::get("HOME");
   if (!home)
     return false;
-  const fs::path trashDir = PhFilePath::fromUtf8(home) / ".Trash";
+  const fs::path trashDir = PhFilePath::fromUtf8(*home) / ".Trash";
   std::error_code ec;
   fs::create_directories(trashDir, ec);
   const fs::path abs = fs::absolute(src, ec);

@@ -2,6 +2,7 @@
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <device/sensor/PhSensors.hpp>
 #include <gpu/PhGpuServer.hpp>
+#include <os/PhEnvironment.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhUnlitMaterial3dResource.hpp>
 #include <resource/device/PhGamepadResource.hpp>
@@ -37,16 +38,6 @@
 #endif
 
 namespace {
-
-// The environment the loader reads, and the runtime it loads, the way each
-// platform says it.
-void setEnvironment(const char *name, const char *value) {
-#if defined(_WIN32)
-  _putenv_s(name, value);
-#else
-  setenv(name, value, 1);
-#endif
-}
 
 void *openLibrary(const char *path) {
 #if defined(_WIN32)
@@ -97,7 +88,7 @@ PhFakeXrControl *useFakeRuntime() {
                         << PH_FAKE_XR_RUNTIME << "\"}}";
     return path.string();
   }();
-  setEnvironment("XR_RUNTIME_JSON", manifest.c_str());
+  PhEnvironment::set("XR_RUNTIME_JSON", manifest.c_str());
   void *library = openLibrary(PH_FAKE_XR_RUNTIME);
   if (!library)
     return nullptr;
@@ -421,7 +412,7 @@ TEST_F(PhOpenXr, APictureThatComesLateIsHandedInWithThePlaceItWasDrawnFrom) {
 }
 
 TEST_F(PhOpenXr, WithNoRuntimeItSaysSoAndTheSceneGoesOn) {
-  setEnvironment("XR_RUNTIME_JSON", "/nonexistent/phantom_openxr.json");
+  PhEnvironment::set("XR_RUNTIME_JSON", "/nonexistent/phantom_openxr.json");
   XrStage stage;
   ASSERT_TRUE(stage.open());
   EXPECT_TRUE(within(5.0, [&] {
@@ -566,7 +557,7 @@ TEST(PhOpenXrRealRuntime, TakesWhatItIsGiven) {
   const char *manifest = std::getenv("PHANTOM_OPENXR_REAL");
   if (!manifest || !*manifest)
     GTEST_SKIP() << "set PHANTOM_OPENXR_REAL to a runtime's manifest";
-  setEnvironment("XR_RUNTIME_JSON", manifest);
+  PhEnvironment::set("XR_RUNTIME_JSON", manifest);
   ASSERT_TRUE(PhEngine::getInstance().initialize());
   // However this test ends: left to the engine's static destruction, it
   // finalizes after the plugins' statics have gone.

@@ -1,5 +1,6 @@
 #include "PhRaspberryPiHeaderResource.hpp"
 
+#include <os/PhEnvironment.hpp>
 #include <reflection/PhReflection.hpp>
 
 #include <cstdlib>
@@ -28,8 +29,7 @@ constexpr HeaderPin kHeader[] = {
 };
 
 std::string envOr(const char *name, const char *fallback) {
-  const char *value = std::getenv(name);
-  return value ? std::string(value) : std::string(fallback);
+  return PhEnvironment::get(name).value_or(fallback);
 }
 
 PhCPeripheryHeaderResource::Config makeConfig() {

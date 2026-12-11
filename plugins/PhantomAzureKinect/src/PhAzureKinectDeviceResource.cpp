@@ -3,6 +3,7 @@
 #include <core/PhImage.hpp>
 #include <core/PhLog.hpp>
 #include <device/depthcamera/PhDepthCamera.hpp>
+#include <os/PhEnvironment.hpp>
 #include <os/PhFilePath.hpp>
 #include <os/PhThread.hpp>
 #include <reflection/PhReflection.hpp>
@@ -11,7 +12,6 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <cstdlib>
 #include <filesystem>
 #include <map>
 #include <mutex>
@@ -79,12 +79,8 @@ void routeSdkLog() {
   // Each SDK library also logs to stdout unless told otherwise, read once
   // before it first logs. k4arecord has no callback to offer, so its errors go
   // no further than the reason a recording did not open.
-  if (!std::getenv("K4A_ENABLE_LOG_TO_STDOUT"))
-#ifdef _WIN32
-    _putenv_s("K4A_ENABLE_LOG_TO_STDOUT", "0");
-#else
-    setenv("K4A_ENABLE_LOG_TO_STDOUT", "0", 0);
-#endif
+  if (!PhEnvironment::get("K4A_ENABLE_LOG_TO_STDOUT"))
+    PhEnvironment::set("K4A_ENABLE_LOG_TO_STDOUT", "0");
   g_logRouted = K4A_SUCCEEDED(
       k4a_set_debug_message_handler(logFromSdk, nullptr, K4A_LOG_LEVEL_ERROR));
 }

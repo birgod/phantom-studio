@@ -3,10 +3,10 @@
 #include "core/PhLog.hpp"
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuSettings.hpp"
+#include "os/PhEnvironment.hpp"
 #include "reflection/PhReflection.hpp"
 #include "settings/PhSettingsServer.hpp"
 
-#include <cstdlib>
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
@@ -37,7 +37,7 @@ PhGpuSampleCount queryMsaaSampleCount(PhGpuDevice &device) {
     mode = settings->msaa;
   // Measurement override, deliberately above the setting: it exists to pin one
   // run without editing anyone's settings.
-  if (const char *env = std::getenv("PH_MSAA"); env && env[0] == '1')
+  if (PhEnvironment::get("PH_MSAA").value_or("").starts_with('1'))
     mode = PhMsaaMode::Off;
 
   if (mode == PhMsaaMode::Off)

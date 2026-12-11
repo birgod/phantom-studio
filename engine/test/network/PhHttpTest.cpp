@@ -5,6 +5,7 @@
 #include "network/PhIpAddress.hpp"
 #include "network/PhTcpListener.hpp"
 #include "network/PhTcpSocket.hpp"
+#include "os/PhEnvironment.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -428,14 +429,7 @@ protected:
       set(name, nullptr);
   }
   static void set(const char *name, const char *value) {
-#ifdef _WIN32
-    _putenv_s(name, value ? value : "");
-#else
-    if (value)
-      setenv(name, value, 1);
-    else
-      unsetenv(name);
-#endif
+    PhEnvironment::set(name, value ? value : "");
   }
 };
 

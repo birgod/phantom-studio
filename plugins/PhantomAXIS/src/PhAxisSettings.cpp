@@ -1,9 +1,9 @@
 #include "PhAxisSettings.hpp"
 
+#include <os/PhEnvironment.hpp>
 #include <reflection/PhReflection.hpp>
 #include <settings/PhSettingsServer.hpp>
 
-#include <cstdlib>
 
 std::string phAxisPassword(const std::string &user, const std::string &host) {
   if (const auto *settings = PhSettingsServer::section<PhAxisSettings>()) {
@@ -12,8 +12,7 @@ std::string phAxisPassword(const std::string &user, const std::string &host) {
           it != settings->passwords.end())
         return it->second;
   }
-  const char *env = std::getenv("PHANTOM_AXIS_PASSWORD");
-  return env ? env : std::string();
+  return PhEnvironment::get("PHANTOM_AXIS_PASSWORD").value_or("");
 }
 
 PH_REGISTRATION {

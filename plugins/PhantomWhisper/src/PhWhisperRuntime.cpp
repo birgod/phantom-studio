@@ -5,6 +5,7 @@
 #include <asset/PhAssetServer.hpp>
 #include <audio/PhResample.hpp>
 #include <audio/PhVoiceDetector.hpp>
+#include <os/PhEnvironment.hpp>
 #include <os/PhThread.hpp>
 #include <resource/ai/PhAiModelResource.hpp>
 #include <settings/PhSettingsServer.hpp>
@@ -12,7 +13,6 @@
 #include "PhWhisperSettings.hpp"
 
 #include <algorithm>
-#include <cstdlib>
 #include <filesystem>
 #include <mutex>
 
@@ -41,10 +41,9 @@ std::string fallbackModel(bool voiceDetector) {
     if (!path.empty())
       return path;
   }
-  if (const char *env = std::getenv(voiceDetector ? "PHANTOM_WHISPER_VAD_MODEL"
-                                                  : "PHANTOM_WHISPER_MODEL");
-      env && *env)
-    return env;
+  if (auto env = PhEnvironment::get(voiceDetector ? "PHANTOM_WHISPER_VAD_MODEL"
+                                                  : "PHANTOM_WHISPER_MODEL"))
+    return std::move(*env);
   const auto assets = modelAssets(voiceDetector);
   return assets.empty() ? std::string() : assets.front();
 }

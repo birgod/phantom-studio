@@ -1,4 +1,5 @@
 #include <os/PhAtomicFile.hpp>
+#include <os/PhEnvironment.hpp>
 #include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
 
@@ -166,7 +167,7 @@ TEST(PhFileTest, MoveToTrashRemovesSourceAndRecords) {
   PhFilePath::setTrashRoot({});
   const auto xdg = root / "data";
   fs::create_directories(xdg);
-  setenv("XDG_DATA_HOME", xdg.string().c_str(), 1);
+  PhEnvironment::set("XDG_DATA_HOME", xdg.string());
 
   const auto file = root / "victim.txt";
   {
@@ -179,7 +180,7 @@ TEST(PhFileTest, MoveToTrashRemovesSourceAndRecords) {
   EXPECT_TRUE(fs::exists(xdg / "Trash" / "files" / "victim.txt"));
   EXPECT_TRUE(fs::exists(xdg / "Trash" / "info" / "victim.txt.trashinfo"));
 
-  unsetenv("XDG_DATA_HOME");
+  PhEnvironment::unset("XDG_DATA_HOME");
   PhFilePath::setTrashRoot(trashRoot);
 }
 #endif

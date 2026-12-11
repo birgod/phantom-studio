@@ -2,10 +2,10 @@
 
 #include <ai/PhAiProvider.hpp>
 #include <network/PhHttpClient.hpp>
+#include <os/PhEnvironment.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include "PhGeminiSettings.hpp"
 
-#include <cstdlib>
 
 using Json = PhArchive;
 
@@ -32,10 +32,9 @@ std::string PhGeminiApi::key() {
       settings && !settings->apiKey.empty())
     return settings->apiKey;
   // How CI and headless runs supply one without a settings file to write to.
-  if (const char *key = std::getenv("GEMINI_API_KEY"); key && *key)
-    return key;
-  const char *fallback = std::getenv("GOOGLE_API_KEY");
-  return fallback ? fallback : std::string{};
+  if (auto key = PhEnvironment::get("GEMINI_API_KEY"))
+    return std::move(*key);
+  return PhEnvironment::get("GOOGLE_API_KEY").value_or("");
 }
 
 std::string PhGeminiApi::defaultModel() {

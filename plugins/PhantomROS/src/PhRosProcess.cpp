@@ -1,11 +1,11 @@
 #include "PhRosProcess.hpp"
 
 #include <core/PhLog.hpp>
+#include <os/PhEnvironment.hpp>
 #include <os/PhProcess.hpp>
 #include "PhRosRuntime.hpp"
 
 #include <atomic>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -170,10 +170,9 @@ bool PhRosProcess::start(const std::string &command, const std::string &rosRoot,
   _impl->process = std::make_unique<PhProcess>();
   _impl->process->setProcessGroup(true);
 #if defined(_WIN32)
-  const char *comspec = std::getenv("ComSpec");
   const bool started = _impl->process->start(
-      comspec ? comspec : "cmd.exe", {"/d", "/c", _impl->scriptPath.string()},
-      set, unset);
+      PhEnvironment::get("ComSpec").value_or("cmd.exe"),
+      {"/d", "/c", _impl->scriptPath.string()}, set, unset);
 #else
   const bool started =
       _impl->process->start("sh", {_impl->scriptPath.string()}, set, unset);
