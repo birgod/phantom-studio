@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Prepares a macOS arm64 runner to build and test: the pinned Python tools,
-# ccache, and the Conan profile. The compiler is the image's Xcode; shaders
-# compile through the vendored SDL_shadercross (Metal needs its remapping).
+# ccache, and the Conan profile. The compiler is the image's Xcode.
 #
 #   tools/ci/setup-macos.sh [tools dir]     default: ~/.local/ph-ci
 #

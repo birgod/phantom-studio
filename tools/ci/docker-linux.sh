@@ -13,10 +13,9 @@ WORK="$(realpath "$1")"
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 mkdir -p "$WORK/src" "$WORK/run" "$WORK/home"
 
-# The checkout CI makes: tracked files and the two submodules, not
-# SDL_shadercross (dxc comes prebuilt).
+# The checkout CI makes: tracked files and the submodules.
 (cd "$SRC" && {
-    git ls-files --recurse-submodules | grep -v '^3rdparty/SDL_shadercross/'
+    git ls-files --recurse-submodules
     git ls-files --others --exclude-standard
 } | rsync -a --files-from=- . "$WORK/src/")
 

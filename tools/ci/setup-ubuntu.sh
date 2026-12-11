@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prepares Ubuntu 24.04 (a GitHub runner, or the same image under docker) to
-# build and test: the compiler, the pinned Python tools, dxc, and what the
+# build and test: the compiler, the pinned Python tools, and what the
 # build and the tests find on the system rather than through Conan.
 #
 #   tools/ci/setup-ubuntu.sh [tools dir]     default: ~/.local/ph-ci
@@ -70,27 +70,14 @@ for TOOL in conan cmake ctest cpack clang-format; do
     ln -sf "$TOOLS_DIR/venv/bin/$TOOL" "$TOOLS_DIR/bin/$TOOL"
 done
 
-# dxc from Microsoft's release: the engine compiles its shaders with whatever
-# dxc is on PATH, and building the vendored one takes longer than the engine.
-DXC_URL=https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.10.2611/linux_dxc_2026_11_25.x86_x64.tar.gz
-DXC_SHA256=71ee050836a94a9086dd8dfae37c7aa82e7bec55743f4601c3c38d6fb648f005
-if [ "$(uname -m)" = x86_64 ] && [ ! -x "$TOOLS_DIR/dxc/bin/dxc" ]; then
-    curl -fsSL -o "$TOOLS_DIR/dxc.tar.gz" "$DXC_URL"
-    echo "$DXC_SHA256  $TOOLS_DIR/dxc.tar.gz" | sha256sum -c -
-    mkdir -p "$TOOLS_DIR/dxc"
-    tar -xzf "$TOOLS_DIR/dxc.tar.gz" -C "$TOOLS_DIR/dxc"
-    rm "$TOOLS_DIR/dxc.tar.gz"
-fi
-
 # The build runs `conan install` with no profile, so CI's is the default.
 CONAN_HOME="$("$TOOLS_DIR/bin/conan" config home)"
 mkdir -p "$CONAN_HOME/profiles"
 cp "$HERE/conan/linux" "$CONAN_HOME/profiles/default"
 
 cat > "$TOOLS_DIR/env.sh" <<EOF
-export PATH="$TOOLS_DIR/bin:$TOOLS_DIR/dxc/bin:\$PATH"
+export PATH="$TOOLS_DIR/bin:\$PATH"
 EOF
 if [ -n "${GITHUB_PATH:-}" ]; then
     echo "$TOOLS_DIR/bin" >> "$GITHUB_PATH"
-    echo "$TOOLS_DIR/dxc/bin" >> "$GITHUB_PATH"
 fi

@@ -6,19 +6,20 @@
 #   ph_compile_shaders(<target>
 #       SOURCE_DIR <dir>          every *.hlsl in it, but the variant sources
 #       OUTPUT_DIR <dir>
-#       [INCLUDE_DIRS <dir>...]   searched after SOURCE_DIR (by shadercross,
-#                                 only the first)
+#       [INCLUDE_DIRS <dir>...]   only the first is searched: shadercross
+#                                 takes one, and a shader's own headers are
+#                                 found beside it
 #       [VARIANTS "<output name>|<source file>|<space-separated defines>"...])
 #
 # A variant source is compiled only as its variants. The output names its
-# stage: "*.vert", "*.frag" or "*.comp". Needs the compiler the engine found
-# (PH_DXC_EXECUTABLE, or the vendored shadercross target).
+# stage: "*.vert", "*.frag" or "*.comp". Runs shadercross::shadercross, which
+# the engine finds.
 function(ph_compile_shaders TARGET_NAME)
     cmake_parse_arguments(ARG "" "SOURCE_DIR;OUTPUT_DIR" "INCLUDE_DIRS;VARIANTS"
                           ${ARGN})
 
     file(GLOB SOURCES CONFIGURE_DEPENDS ${ARG_SOURCE_DIR}/*.hlsl)
-    # Neither compiler reports what a shader pulled in, so every header is a
+    # shadercross does not report what a shader pulled in, so every header is a
     # dependency of every shader.
     set(INCLUDES)
     foreach(DIR ${ARG_SOURCE_DIR} ${ARG_INCLUDE_DIRS})
@@ -43,13 +44,10 @@ function(ph_compile_shaders TARGET_NAME)
         list(APPEND JOBS "${NAME}|${FILE}|")
     endforeach()
 
-    if(PH_DXC_EXECUTABLE)
-        set(COMPILER_DEPENDS)
-    elseif(TARGET shadercross)
-        set(COMPILER_DEPENDS shadercross)
+    if(ARG_INCLUDE_DIRS)
+        list(GET ARG_INCLUDE_DIRS 0 INCLUDE_DIR)
     else()
-        message(FATAL_ERROR "No shader compiler: install `dxc` (PATH) or "
-                            "initialize 3rdparty/SDL_shadercross with submodules.")
+        set(INCLUDE_DIR ${ARG_SOURCE_DIR})
     endif()
 
     set(BINARIES)
@@ -64,8 +62,7 @@ function(ph_compile_shaders TARGET_NAME)
         if(PART_COUNT GREATER 2)
             list(GET PARTS 2 DEFINE_NAMES)
             string(REPLACE " " ";" DEFINE_NAMES "${DEFINE_NAMES}")
-            # -D<name> with no space: dxc and shadercross both accept that
-            # spelling, and shadercross accepts only that one.
+            # -D<name> with no space: the only spelling shadercross accepts.
             foreach(DEFINE IN LISTS DEFINE_NAMES)
                 list(APPEND DEFINES "-D${DEFINE}")
             endforeach()
@@ -73,13 +70,10 @@ function(ph_compile_shaders TARGET_NAME)
 
         if(NAME MATCHES "\\.vert$")
             set(STAGE vertex)
-            set(PROFILE vs_6_0)
         elseif(NAME MATCHES "\\.frag$")
             set(STAGE fragment)
-            set(PROFILE ps_6_0)
         elseif(NAME MATCHES "\\.comp$")
             set(STAGE compute)
-            set(PROFILE cs_6_0)
         else()
             message(FATAL_ERROR "Unsupported shader name for ${FILE}")
         endif()
@@ -96,40 +90,13 @@ function(ph_compile_shaders TARGET_NAME)
         endif()
 
         set(SOURCE ${ARG_SOURCE_DIR}/${FILE})
-        set(INCLUDE_FLAGS)
-        if(PH_DXC_EXECUTABLE)
-            # Direct dxc invocation, mirroring shadercross's own DXC arguments.
-            set(COMMAND ${PH_DXC_EXECUTABLE} -E main -T ${PROFILE})
-            if(NOT WIN32)
-                # SPIR-V (Vulkan): HLSL register spaces map straight to
-                # descriptor sets, matching SDL GPU's expected layout.
-                list(APPEND COMMAND -spirv -fspv-flatten-resource-arrays
-                     -fspv-preserve-bindings -fspv-preserve-interface)
-            endif()
-            foreach(DIR ${ARG_SOURCE_DIR} ${ARG_INCLUDE_DIRS})
-                list(APPEND INCLUDE_FLAGS -I ${DIR})
-            endforeach()
-            list(APPEND COMMAND ${INCLUDE_FLAGS} ${DEFINES} -Fo ${BINARY}
-                 ${SOURCE})
-        else()
-            # shadercross takes one include directory: the shared headers'.
-            # A shader's own headers are found beside it, as with dxc.
-            if(ARG_INCLUDE_DIRS)
-                list(GET ARG_INCLUDE_DIRS 0 INCLUDE_DIR)
-            else()
-                set(INCLUDE_DIR ${ARG_SOURCE_DIR})
-            endif()
-            set(INCLUDE_FLAGS --include ${INCLUDE_DIR})
-            set(COMMAND $<TARGET_FILE:shadercross> ${SOURCE} --source HLSL
-                --dest ${DEST} --stage ${STAGE} --entrypoint main
-                ${INCLUDE_FLAGS} ${DEFINES} --output ${BINARY})
-        endif()
-
         add_custom_command(
             OUTPUT ${BINARY}
             COMMAND ${CMAKE_COMMAND} -E make_directory ${ARG_OUTPUT_DIR}
-            COMMAND ${COMMAND}
-            DEPENDS ${SOURCE} ${INCLUDES} ${COMPILER_DEPENDS}
+            COMMAND shadercross::shadercross ${SOURCE} --source HLSL
+                    --dest ${DEST} --stage ${STAGE} --entrypoint main
+                    --include ${INCLUDE_DIR} ${DEFINES} --output ${BINARY}
+            DEPENDS ${SOURCE} ${INCLUDES} shadercross::shadercross
             COMMENT "Compiling ${DEST} shader: ${NAME}"
         )
         list(APPEND BINARIES ${BINARY})

@@ -1,0 +1,12 @@
+sources:
+  "1.10.2611":
+    url: "https://github.com/microsoft/DirectXShaderCompiler/archive/refs/tags/v1.10.2611.tar.gz"
+    sha256: "52fa48dad10bed4e995ff78d1336a6497501b5e8c219bf91e968207d65dbee99"
+patches:
+  "1.10.2611":
+    - patch_file: "patches/0001-use-conan-dependencies.patch"
+      patch_description: "Use packaged SPIRV-Tools and install the Windows import library"
+      patch_type: "conan"
+    - patch_file: "patches/0002-directx-headers-rpc-compat.patch"
+      patch_description: "Keep DXC WinAdapter types when using recent DirectX-Headers on Linux"
+      patch_type: "conan"

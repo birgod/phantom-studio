@@ -45,9 +45,6 @@ jobs:
           persist-credentials: false
       - name: Fetch submodules
         run: git submodule update --init --depth 1 3rdparty/QFlexDock 3rdparty/libavbridge
-      - name: Fetch SDL_shadercross
-        if: inputs.platform == 'linux-arm64'
-        run: git submodule update --init --recursive --depth 1 3rdparty/SDL_shadercross
 
       - name: Free disk space
         run: |
@@ -57,9 +54,8 @@ jobs:
       - name: Set up
         run: bash tools/ci/setup-ubuntu.sh "$RUNNER_TEMP/ph-ci"
 
-      # CI's packages and ccache, read only. The ccache still serves the vendored
-      # shader compiler, which is built without the sanitizer; nothing is saved,
-      # so these runs crowd no one out of the 10 GB.
+      # CI's packages and ccache, read only: nothing is saved, so these runs
+      # crowd no one out of the 10 GB.
       - name: Plugins
         run: echo "PH_CI_PLUGINS=$(python3 tools/ci/plan.py --list ${{ inputs.platform }})" >> "$GITHUB_ENV"
       - name: Restore Conan packages

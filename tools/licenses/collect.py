@@ -48,7 +48,6 @@ PACKAGE_FOLDER = re.compile(
 # when a submodule is added; an unmapped one still appears, under the engine.
 SUBMODULE_COMPONENTS = {
     "QFlexDock": "Editor",
-    "SDL_shadercross": "Engine",
     "libavbridge": "Engine",
 }
 

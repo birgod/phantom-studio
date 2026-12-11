@@ -32,6 +32,11 @@ class PhantomEngineConan(ConanFile):
         self.requires("highway/1.4.0")
         self.requires("sdl/3.4.22")
 
+    def build_requirements(self):
+        # The shader compiler, built once for the build machine (Release,
+        # whatever this build's type or sanitizer).
+        self.tool_requires("sdl_shadercross/cci.20261202")
+
     def configure(self):
         self.options["libyuv"].with_jpeg = "libjpeg-turbo"
         self.options["spdlog"].use_std_fmt = True
@@ -41,6 +46,8 @@ class PhantomEngineConan(ConanFile):
 
     def generate(self):
         deps = CMakeDeps(self)
+        deps.build_context_activated = ["sdl_shadercross"]
+        deps.build_context_build_modules = ["sdl_shadercross"]
         deps.generate()
 
         tc = CMakeToolchain(self)

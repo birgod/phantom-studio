@@ -45,8 +45,7 @@ jobs:
         shell: bash
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
-      # Room for DXC's objects where shadercross is built.
-      CCACHE_MAXSIZE: ${{ matrix.shadercross && '2500M' || '1500M' }}
+      CCACHE_MAXSIZE: 1500M
       QT_QPA_PLATFORM: offscreen
       PH_CI_PLUGINS: ${{ matrix.plugins }}
       # Windows has no python3 but the Store's stub.
@@ -59,12 +58,6 @@ jobs:
           persist-credentials: false
       - name: Fetch submodules
         run: git submodule update --init --depth 1 3rdparty/QFlexDock 3rdparty/libavbridge
-      # The shader compiler where no prebuilt dxc serves: macOS (Metal needs
-      # shadercross's remapping) and Linux arm64 (Microsoft builds dxc for x64
-      # only). It vendors DXC, which ccache keeps after the first build.
-      - name: Fetch SDL_shadercross
-        if: matrix.shadercross
-        run: git submodule update --init --recursive --depth 1 3rdparty/SDL_shadercross
 
       # 14 GB is all a runner promises; the build tree, the Conan packages and
       # Qt need more than that.

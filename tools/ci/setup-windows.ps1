@@ -1,5 +1,5 @@
 # Prepares a windows-2025 runner to build and test: the pinned Python tools,
-# ccache, dxc, the Conan profile, and the MSVC environment.
+# ccache, the Conan profile, and the MSVC environment.
 #
 #   pwsh tools/ci/setup-windows.ps1 [tools dir]     default: $env:RUNNER_TEMP\ph-ci
 #
@@ -32,17 +32,6 @@ if (-not (Test-Path (Join-Path $CcacheDir "ccache.exe"))) {
     Remove-Item $zip
 }
 
-# dxc from Microsoft's release: the engine compiles its shaders with whatever
-# dxc is on PATH, and the Windows SDK's is older than the shaders need.
-$DxcDir = Join-Path $ToolsDir "dxc"
-if (-not (Test-Path (Join-Path $DxcDir "bin\x64\dxc.exe"))) {
-    $zip = Join-Path $ToolsDir "dxc.zip"
-    Get-Verified "https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.10.2611/dxc_2026_11_26.zip" `
-        "C3A3A2AE487B80907671EB2B141749A875FE316F50DE228D1BF20EB96374F113" $zip
-    Expand-Archive -Force $zip $DxcDir
-    Remove-Item $zip
-}
-
 # FFmpeg's headers and DLLs: libavbridge loads FFmpeg at run time where Media
 # Foundation cannot read a stream (Hap), and is compiled against its headers.
 $FfmpegVersion = "9.1"
@@ -70,7 +59,7 @@ foreach ($line in (cmd /c "`"$vcvars`" >nul && set")) {
     if ($line -match '^([^=]+)=(.*)$') { $environment[$Matches[1]] = $Matches[2] }
 }
 if (-not $environment.ContainsKey("VCToolsInstallDir")) { throw "vcvars64.bat set up no MSVC" }
-$environment["Path"] = (@($Scripts, $CcacheDir, (Join-Path $DxcDir "bin\x64"), (Join-Path $FfmpegDir "bin")) -join ";") + ";" + $environment["Path"]
+$environment["Path"] = (@($Scripts, $CcacheDir, (Join-Path $FfmpegDir "bin")) -join ";") + ";" + $environment["Path"]
 $environment["FFMPEG_ROOT"] = $FfmpegDir
 
 # Only what vcvars changed: the runner refuses some of its own variables

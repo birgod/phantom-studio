@@ -49,59 +49,9 @@ find_package(zstd REQUIRED CONFIG)
 find_package(lz4 REQUIRED CONFIG)
 find_package(highway REQUIRED CONFIG)
 
-# Shader compiler selection. Shaders are authored in HLSL (the SDL GPU canonical
-# form). Windows (DXIL) and Linux (SPIR-V) only need the standalone `dxc` CLI, so
-# prefer a system dxc to avoid building DXC from source. macOS (MSL) additionally
-# needs SPIRV-Cross with SDL GPU's Metal binding remap, which only SDL_shadercross
-# provides, so Apple always falls back to the vendored shadercross.
-if(NOT APPLE)
-    find_program(PH_DXC_EXECUTABLE NAMES dxc)
-endif()
-
-if(PH_DXC_EXECUTABLE)
-    message(STATUS "Shader compiler: dxc (${PH_DXC_EXECUTABLE})")
-else()
-    # Fall back to building the vendored SDL_shadercross (bundles DXC).
-    if(EXISTS "${PROJECT_SOURCE_DIR}/3rdparty/SDL_shadercross/CMakeLists.txt" AND NOT TARGET shadercross)
-        if(WIN32 AND NOT D3D12_INCLUDE_DIR)
-            file(GLOB PH_WINDOWS_KIT_INCLUDE_DIRS
-                LIST_DIRECTORIES true
-                "C:/Program Files (x86)/Windows Kits/10/Include/10.*"
-            )
-            if(PH_WINDOWS_KIT_INCLUDE_DIRS)
-                list(SORT PH_WINDOWS_KIT_INCLUDE_DIRS)
-                list(POP_BACK PH_WINDOWS_KIT_INCLUDE_DIRS PH_WINDOWS_KIT_INCLUDE_DIR)
-                set(D3D12_INCLUDE_DIR "${PH_WINDOWS_KIT_INCLUDE_DIR}/um" CACHE PATH "path to WIN10 SDK d3d12 headers" FORCE)
-                set(DXGI_INCLUDE_DIR "${PH_WINDOWS_KIT_INCLUDE_DIR}/shared" CACHE PATH "path to WIN10 SDK dxgi headers" FORCE)
-            endif()
-        endif()
-
-        set(SDLSHADERCROSS_DXC ON CACHE BOOL "Enable HLSL compilation via DXC" FORCE)
-        set(SDLSHADERCROSS_SHARED OFF CACHE BOOL "Build shared SDL_shadercross library" FORCE)
-        set(SDLSHADERCROSS_STATIC ON CACHE BOOL "Build static SDL_shadercross library" FORCE)
-        set(SDLSHADERCROSS_SPIRVCROSS_SHARED OFF CACHE BOOL "Link to shared library variants of dependencies" FORCE)
-        set(SDLSHADERCROSS_VENDORED ON CACHE BOOL "Use vendored SDL_shadercross dependencies" FORCE)
-        set(SDLSHADERCROSS_CLI ON CACHE BOOL "Build shadercross command line executable" FORCE)
-        set(SDLSHADERCROSS_CLI_STATIC OFF CACHE BOOL "Link shadercross CLI with static SDL3" FORCE)
-        set(SDLSHADERCROSS_INSTALL OFF CACHE BOOL "Install SDL_shadercross" FORCE)
-        set(SDLSHADERCROSS_TESTS OFF CACHE BOOL "Build SDL_shadercross tests" FORCE)
-        set(SPIRV_SKIP_TESTS ON CACHE BOOL "Skip vendored SPIRV-Tools tests" FORCE)
-        # SPIRV-Tools enables -Werror; newer GCC's spurious -Warray-bounds in
-        # timer.h then breaks the build. Disable -Werror for the vendored copy.
-        set(SPIRV_WERROR OFF CACHE BOOL "Disable -Werror in vendored SPIRV-Tools" FORCE)
-        add_subdirectory(
-            "${PROJECT_SOURCE_DIR}/3rdparty/SDL_shadercross"
-            "${CMAKE_BINARY_DIR}/3rdparty/SDL_shadercross"
-            EXCLUDE_FROM_ALL
-        )
-    endif()
-
-    if(NOT TARGET shadercross)
-        message(FATAL_ERROR "No shader compiler: install `dxc` (PATH) or initialize 3rdparty/SDL_shadercross with submodules.")
-    endif()
-
-    message(STATUS "Shader compiler: shadercross (3rdparty/SDL_shadercross)")
-endif()
+# The shader compiler (shadercross::shadercross), a Conan tool: HLSL to SPIR-V,
+# DXIL or MSL with SDL GPU's bindings, on every platform alike.
+find_package(shadercross REQUIRED CONFIG)
 
 # Sources compiled more than once, each time with different defines. One source
 # per material family beats one file per variant: the lighting loop and the

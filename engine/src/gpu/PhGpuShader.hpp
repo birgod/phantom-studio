@@ -25,8 +25,8 @@ public:
   PhGpuShader &operator=(PhGpuShader &&) noexcept;
 
   // Load shader bytecode from files. Shaders are authored in HLSL and compiled
-  // by shadercross to the platform artifact: .spv paths resolve as .dxil on
-  // Windows and .msl on Apple.
+  // to the platform's form: .spv paths resolve as .dxil on Windows and .msl on
+  // Apple.
   bool loadVertexBytecodeFromFile(const std::string &path,
                                   const std::string &entryPoint = "main");
   bool loadFragmentBytecodeFromFile(const std::string &path,

@@ -1,6 +1,3 @@
-[submodule "3rdparty/SDL_shadercross"]
-	path = 3rdparty/SDL_shadercross
-	url = https://github.com/libsdl-org/SDL_shadercross.git
 [submodule "3rdparty/libavbridge"]
 	path = 3rdparty/libavbridge
 	url = https://github.com/buresu/libavbridge.git
