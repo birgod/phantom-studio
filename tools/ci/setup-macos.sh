@@ -28,3 +28,9 @@ cp "$HERE/conan/macos" "$CONAN_HOME/profiles/default"
 if [ -n "${GITHUB_PATH:-}" ]; then
     echo "$TOOLS_DIR/bin" >> "$GITHUB_PATH"
 fi
+
+# The image's .NET is in ~/.dotnet, where nethost does not look for hostfxr:
+# the DotNet plugin builds, then finds no runtime to start.
+if [ -n "${GITHUB_ENV:-}" ] && [ -z "${DOTNET_ROOT:-}" ] && [ -x "$HOME/.dotnet/dotnet" ]; then
+    echo "DOTNET_ROOT=$HOME/.dotnet" >> "$GITHUB_ENV"
+fi
