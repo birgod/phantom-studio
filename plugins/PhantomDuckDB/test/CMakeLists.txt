@@ -16,6 +16,6 @@ set_target_properties(PhantomDuckDBTest PROPERTIES
 
 # The test compiles the plugin's sources rather than linking the module (a
 # Windows plugin exports nothing).
-add_dependencies(PhantomDuckDBTest PhantomSQLite)
+add_dependencies(PhantomDuckDBTest PhantomDuckDB)
 
 ph_gtest_discover_tests(PhantomDuckDBTest)
