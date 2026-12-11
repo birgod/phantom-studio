@@ -118,6 +118,10 @@ class LlamaCppConan(ConanFile):
             shaderc_bin_path = os.path.join(self.dependencies.build["shaderc"].cpp_info.bindir, "glslc").replace("\\", "/")
             tc.variables["Vulkan_GLSLC_EXECUTABLE"] = shaderc_bin_path
         tc.cache_variables["LLAMA_BUILD_IS_DEV"] = False
+        # Its u8"" literals are cast to char only where __cplusplus says C++20,
+        # which MSVC reports as 199711L unless told otherwise.
+        if self.settings.compiler == "msvc":
+            tc.extra_cxxflags.append("/Zc:__cplusplus")
 
         tc.generate()
 
