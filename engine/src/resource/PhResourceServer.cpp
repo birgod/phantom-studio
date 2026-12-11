@@ -84,7 +84,9 @@ std::shared_ptr<PhResource> createResourceInstance(PhTypeInfo &typeInfo) {
 } // namespace
 
 PhResourceServer::PhResourceServer() : _impl(std::make_unique<Impl>()) {}
-PhResourceServer::~PhResourceServer() = default;
+// The workers stop first: they reach their queue through _impl, which libc++'s
+// unique_ptr empties before it destroys what it held.
+PhResourceServer::~PhResourceServer() { _impl->workers.clear(); }
 
 bool PhResourceServer::initialize() {
   if (_impl->initialized)

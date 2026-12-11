@@ -73,7 +73,9 @@ PhFileWatcher::PhFileWatcher() : _impl(std::make_unique<Impl>()) {
   });
 }
 
-PhFileWatcher::~PhFileWatcher() = default;
+// The thread stops first: it reaches the watched files through _impl, which
+// libc++'s unique_ptr empties before it destroys what it held.
+PhFileWatcher::~PhFileWatcher() { _impl->thread = {}; }
 
 bool PhFileWatcher::watch(const std::string &path) {
   if (path.empty())

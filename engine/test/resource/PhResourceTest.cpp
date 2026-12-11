@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -1242,20 +1243,25 @@ TEST(PhResourceServerTest, ARequestedLoadIsToldWhenItIsReady) {
       "requested", [] { return std::make_shared<SlowReloadResource>(); },
       PhResourceLoad::InBackground);
   std::mutex heardMutex;
+  std::condition_variable heardSome;
   std::vector<PhResourceStatus> heard;
   const uint64_t listening =
       resource->changed().connect([&](const PhResourceChangedEvent &event) {
         const std::lock_guard lock(heardMutex);
         heard.push_back(event.status);
+        heardSome.notify_all();
       });
   EXPECT_TRUE(resource->waitLoaded(std::chrono::seconds(5)));
   EXPECT_EQ(resource->getStatus(), PhResourceStatus::Ready);
-  resource->changed().disconnect(listening);
   {
-    const std::lock_guard lock(heardMutex);
-    ASSERT_FALSE(heard.empty());
-    EXPECT_EQ(heard.back(), PhResourceStatus::Ready);
+    // Told just after the waiters wake, from the loading thread: it may still
+    // be on its way.
+    std::unique_lock lock(heardMutex);
+    EXPECT_TRUE(heardSome.wait_for(lock, std::chrono::seconds(5), [&] {
+      return !heard.empty() && heard.back() == PhResourceStatus::Ready;
+    }));
   }
+  resource->changed().disconnect(listening);
   server.finalize();
 }
 
