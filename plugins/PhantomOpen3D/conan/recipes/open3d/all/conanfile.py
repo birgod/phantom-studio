@@ -97,6 +97,12 @@ class Open3DConan(ConanFile):
                         "    cmake_policy(SET CMP0072 @CMP0072_VALUE@)\n"
                         "endif()\n", "")
 
+        # Its config where it is on every system (Windows puts it in CMake/):
+        # package() and package_info() name it there.
+        replace_in_file(self, os.path.join(here, "CMakeLists.txt"),
+                        "set(Open3D_INSTALL_CMAKE_DIR CMake)",
+                        "set(Open3D_INSTALL_CMAKE_DIR lib/cmake/${PROJECT_NAME})")
+
         # The library only: no command line tools, no apps.
         replace_in_file(self, os.path.join(here, "cpp", "CMakeLists.txt"),
                         "    add_subdirectory(tools)\n    add_subdirectory(apps)\n", "")
