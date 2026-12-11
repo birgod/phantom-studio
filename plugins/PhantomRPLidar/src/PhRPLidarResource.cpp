@@ -363,10 +363,12 @@ PhRPLidarResource::Impl::start(std::string &why) {
   sl_lidar_response_device_health_t health{};
   if (SL_IS_OK(link->driver->getHealth(health, kAskMs)) &&
       health.status == SL_LIDAR_STATUS_ERROR) {
-    // Its self-protection: a reset is what brings it out.
+    // Its self-protection: a reset is what brings it out. The code is copied
+    // out: std::format takes a reference, which a packed field cannot give.
+    const sl_u16 code = health.error_code;
     why = std::format("{} on {} reports error {:#x}; it is reset and tried "
                       "again.",
-                      name, where, health.error_code);
+                      name, where, code);
     link->driver->reset();
     return nullptr;
   }
