@@ -133,6 +133,12 @@ class Open3DConan(ConanFile):
         # Its GLEW includes GLU, which nothing calls and a machine may not
         # have the headers of.
         tc.preprocessor_definitions["GLEW_NO_GLU"] = "1"
+        if self.settings.compiler == "msvc":
+            # OpenBLAS's lapack.h makes its complex types C99's _Complex, which
+            # MSVC's C++ does not parse, unless it reads lapacke_config.h, whose
+            # MSVC branch makes them std::complex.
+            tc.preprocessor_definitions["HAVE_LAPACK_CONFIG_H"] = "1"
+            tc.preprocessor_definitions["LAPACK_COMPLEX_CPP"] = "1"
         tc.generate()
         deps = CMakeDeps(self)
         deps.set_property("eigen", "cmake_config_version_compat", "AnyNewerVersion")
@@ -141,7 +147,10 @@ class Open3DConan(ConanFile):
     def build(self):
         cmake = CMake(self)
         cmake.configure()
-        cmake.build()
+        # Ninja goes on past a failed source, so a port's errors come in one
+        # build rather than one a build.
+        ninja = self.conf.get("tools.cmake.cmaketoolchain:generator") == "Ninja"
+        cmake.build(build_tool_args=["-k", "0"] if ninja else None)
 
     def package(self):
         copy(self, "LICENSE", src=self.source_folder,
