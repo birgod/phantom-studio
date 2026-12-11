@@ -44,6 +44,8 @@ PACKAGES=(
     # PhantomOpen3D leaves unlinked).
     libopengl-dev
     libasound2-dev libpulse-dev libfontconfig-dev libglib2.0-0t64
+    # LogicalAccess's PC/SC readers talk to the system's pcscd through it.
+    libpcsclite-dev
     # libavbridge decodes and encodes through GStreamer on Linux; the plugins
     # are what the media tests play their movies with.
     libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
