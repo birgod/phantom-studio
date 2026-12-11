@@ -100,7 +100,9 @@ class SDLShadercrossConan(ConanFile):
         bindir = os.path.join(self.package_folder, "bin")
         copy(self, "shadercross", self.build_folder, bindir, keep_path=False)
         copy(self, "shadercross.exe", self.build_folder, bindir, keep_path=False)
-        for pattern in ("dxcompiler.dll", "dxil.dll", "libdxcompiler.*", "libdxil.*"):
+        # Not dxil: dxcompiler signs with its own validator, and dxil is only
+        # what the find module asks for at configure.
+        for pattern in ("dxcompiler.dll", "libdxcompiler.*"):
             copy(self, pattern, os.path.join(dxc.package_folder, self._dxc_libdir),
                  os.path.join(self.package_folder, self._dxc_libdir), keep_path=False)
         # The target a consumer runs: IMPORTED GLOBAL so a plugin's directory sees it too.
