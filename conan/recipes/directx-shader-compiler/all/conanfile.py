@@ -95,6 +95,10 @@ class DirectXShaderCompilerConan(ConanFile):
             tc.variables["DIRECTX_HEADER_INCLUDE_DIR"] = self.dependencies["directx-headers"].cpp_info.includedirs[0]
         if self.options.with_spirv:
             tc.variables["SPIRV_HEADER_INCLUDE_DIR"] = self.dependencies["spirv-headers"].cpp_info.includedirs[0]
+            # LLVM links a static library's LINK_LIBS as INTERFACE only, so
+            # clangSPIRV gets no include path from SPIRV-Tools-opt: the patched
+            # external/ no longer sets this as the vendored build did.
+            tc.variables["SPIRV_TOOLS_INCLUDE_DIR"] = self.dependencies["spirv-tools"].cpp_info.includedirs[0]
         tc.generate()
         CMakeDeps(self).generate()
 

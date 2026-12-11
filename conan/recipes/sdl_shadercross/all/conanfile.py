@@ -57,6 +57,12 @@ class SDLShadercrossConan(ConanFile):
         tc.cache_variables["SDLSHADERCROSS_CLI"] = True
         tc.cache_variables["SDLSHADERCROSS_INSTALL"] = False
         tc.cache_variables["SDLSHADERCROSS_TESTS"] = False
+        # Before spirv_cross_c, the build looks for each SPIRV-Cross library on
+        # its own, quietly: CMakeDeps writes only spirv_cross_c, which brings
+        # them all, so these find the system's (Homebrew's) instead, and two
+        # SPIRV-Cross versions link into the tool, which then crashes.
+        for lib in ("core", "glsl", "hlsl", "msl", "cpp", "reflect"):
+            tc.cache_variables[f"CMAKE_DISABLE_FIND_PACKAGE_spirv_cross_{lib}"] = True
         # FindDirectXShaderCompiler looks in a vendored binaries' folder and
         # then the system: a dxc installed there would win over the package.
         dxc = self.dependencies["directx-shader-compiler"].package_folder
