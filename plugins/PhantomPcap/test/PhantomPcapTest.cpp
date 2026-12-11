@@ -48,9 +48,13 @@
 #include <pcap/dlt.h>
 
 #ifndef _WIN32
+#include <csignal>
+
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -2131,7 +2135,7 @@ TEST_F(PhantomPcapRecorderTest, CountsWhatWasLostWhoeverLostIt) {
 
 namespace {
 // Where writing fails partway, as on a disk that fills up: a pipe whose other
-// end goes away, or Linux's device for exactly this.
+// end goes away, or Linux's device for exactly this (macOS has none).
 class FailingTarget {
 public:
   FailingTarget() {
@@ -2142,17 +2146,37 @@ public:
                                PIPE_TYPE_BYTE, 1, 1 << 20, 1 << 20, 0, nullptr);
     EXPECT_NE(_server, INVALID_HANDLE_VALUE);
     path = name;
+#elif defined(__APPLE__)
+    path = std::filesystem::temp_directory_path() /
+           ("PhantomPcapTest-" + std::to_string(getpid()));
+    std::filesystem::remove(path);
+    EXPECT_EQ(mkfifo(path.c_str(), 0600), 0);
+    // Opened first, so that the writer's open does not wait for one.
+    _reader = ::open(path.c_str(), O_RDONLY | O_NONBLOCK);
+    EXPECT_GE(_reader, 0);
+    // A write with no reader left fails with EPIPE, after raising this.
+    std::signal(SIGPIPE, SIG_IGN);
 #else
     path = "/dev/full";
 #endif
   }
-  ~FailingTarget() { startFailing(); }
+  ~FailingTarget() {
+    startFailing();
+#ifdef __APPLE__
+    std::error_code ignored;
+    std::filesystem::remove(path, ignored);
+#endif
+  }
 
   void startFailing() {
 #ifdef _WIN32
     if (_server != INVALID_HANDLE_VALUE)
       CloseHandle(_server);
     _server = INVALID_HANDLE_VALUE;
+#elif defined(__APPLE__)
+    if (_reader >= 0)
+      ::close(_reader);
+    _reader = -1;
 #endif
   }
 
@@ -2161,6 +2185,8 @@ public:
 private:
 #ifdef _WIN32
   HANDLE _server = INVALID_HANDLE_VALUE;
+#elif defined(__APPLE__)
+  int _reader = -1;
 #endif
 };
 } // namespace
@@ -3570,9 +3596,14 @@ public:
   PortHolder(uint16_t port, bool allowSharing) {
     _socket = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     const int on = 1;
-    if (allowSharing)
+    if (allowSharing) {
       setsockopt(_socket, SOL_SOCKET, SO_REUSEADDR,
                  reinterpret_cast<const char *>(&on), sizeof(on));
+#ifdef __APPLE__
+      // Sharing on BSD: see PhUdpSocket::bind.
+      setsockopt(_socket, SOL_SOCKET, SO_REUSEPORT, &on, sizeof(on));
+#endif
+    }
     sockaddr_in address{};
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = htonl(INADDR_ANY);
