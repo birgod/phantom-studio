@@ -25,8 +25,8 @@ PH_REGISTRATION {
       .value("Vulkan", PhKimodoSettings::Device::Vulkan)
       .end_enum()
       .begin_enum<PhKimodoTextQuantization>("KimodoTextQuantization")
-      .value("Q8_0 (8.1 GB)", PhKimodoTextQuantization::Q8_0)
-      .value("Q4_K_M (5.1 GB)", PhKimodoTextQuantization::Q4_K_M)
+      .value("Q8_0", PhKimodoTextQuantization::Q8_0)
+      .value("Q4_K_M", PhKimodoTextQuantization::Q4_K_M)
       .end_enum()
       .property("motionModel", &PhKimodoSettings::motionModel)
       .meta(PhMeta::Widget, "path")
@@ -83,7 +83,8 @@ PH_REGISTRATION {
             s.textQuantization = static_cast<PhKimodoTextQuantization>(v);
           })
       .meta(PhMeta::Enum, "KimodoTextQuantization")
-      .meta(PhMeta::Description,
-            "The text encoder Download Models fetches: Q8_0 is Kimodo's own; "
-            "Q4_K_M is smaller, for a computer short of memory.");
+      .meta(
+          PhMeta::Description,
+          "The text encoder Download Models fetches: Q8_0 (8.1 GB) is Kimodo's "
+          "own; Q4_K_M (5.1 GB) is smaller, for a computer short of memory.");
 }

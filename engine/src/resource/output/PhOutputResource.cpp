@@ -114,13 +114,13 @@ PH_REGISTRATION {
   PhEnum<PhOutputColor>("OutputColor")
       .module("Resource")
       .value("SDR", PhOutputColor::Sdr)
-      .value("HDR PQ", PhOutputColor::Pq)
-      .value("HDR HLG", PhOutputColor::Hlg);
+      .value("PQ", PhOutputColor::Pq)
+      .value("HLG", PhOutputColor::Hlg);
 
   PhEnum<PhHdrMasteringDisplay>("HdrMasteringDisplay")
       .module("Resource")
-      .value("BT.2020", PhHdrMasteringDisplay::Bt2020)
-      .value("P3-D65", PhHdrMasteringDisplay::P3D65);
+      .value("BT2020", PhHdrMasteringDisplay::Bt2020)
+      .value("P3D65", PhHdrMasteringDisplay::P3D65);
 
   PhType<PhOutputResource>("OutputResource")
       .module("Resource")

@@ -5041,8 +5041,8 @@ enum CompareOperation: Greater=0 Less=1 GreaterEqual=2 LessEqual=3 Equal=4 NotEq
 enum ComponentFlag [flags]: EditorOnly=1
 enum ContainerType: Sequential=0 Associative=1 Set=2
 enum DatabaseLocation: Project=0 UserData=1
-enum DetectionMerge: NMS=0 Soft-NMS=1 WBF=2
-enum DetectionTrackerMethod: ByteTrack=0 OC-SORT=1 BoT-SORT=2
+enum DetectionMerge: NMS=0 SoftNMS=1 WBF=2
+enum DetectionTrackerMethod: ByteTrack=0 OCSORT=1 BoTSORT=2
 enum DetectorResize: Native=0 Letterbox=1 Stretch=2
 enum DigestEncoding: Hex=0 Base64=1
 enum EngineDisplay: Auto=0 Off=1
@@ -5066,7 +5066,7 @@ enum GpuTextureType: Texture2D=0 Texture2DArray=1 Texture3D=2 Cube=3 CubeArray=4
 enum GpuTextureUsage: None=0 Sampler=1 ColorTarget=2 DepthStencilTarget=4 GraphicsStorage=8 ComputeStorageRead=16 ComputeStorageWrite=32
 enum GraphPortDirection: Input=0 Output=1
 enum GraphPortKind: Data=0 Exec=1
-enum HdrMasteringDisplay: BT.2020=0 P3-D65=1
+enum HdrMasteringDisplay: BT2020=0 P3D65=1
 enum HmacAlgorithm: Sha256=0 Sha1=1 Sha512=2
 enum HttpMethod: GET=0 POST=1 PUT=2 PATCH=3 DELETE=4
 enum HumanoidBone: Hips=0 Spine=1 Chest=2 UpperChest=3 Neck=4 Head=5 LeftEye=6 RightEye=7 Jaw=8 LeftUpperLeg=9 LeftLowerLeg=10 LeftFoot=11 LeftToes=12 RightUpperLeg=13 RightLowerLeg=14 RightFoot=15 RightToes=16 LeftShoulder=17 LeftUpperArm=18 LeftLowerArm=19 LeftHand=20 RightShoulder=21 RightUpperArm=22 RightLowerArm=23 RightHand=24 LeftThumbMetacarpal=25 LeftThumbProximal=26 LeftThumbDistal=27 LeftIndexProximal=28 LeftIndexIntermediate=29 LeftIndexDistal=30 LeftMiddleProximal=31 LeftMiddleIntermediate=32 LeftMiddleDistal=33 LeftRingProximal=34 LeftRingIntermediate=35 LeftRingDistal=36 LeftLittleProximal=37 LeftLittleIntermediate=38 LeftLittleDistal=39 RightThumbMetacarpal=40 RightThumbProximal=41 RightThumbDistal=42 RightIndexProximal=43 RightIndexIntermediate=44 RightIndexDistal=45 RightMiddleProximal=46 RightMiddleIntermediate=47 RightMiddleDistal=48 RightRingProximal=49 RightRingIntermediate=50 RightRingDistal=51 RightLittleProximal=52 RightLittleIntermediate=53 RightLittleDistal=54
@@ -5100,7 +5100,7 @@ enum NoiseType: White=0 Value=1 Perlin=2 Cellular=3
 enum OAuth2Grant: AuthorizationCode=0 ClientCredentials=1
 enum OAuth2Provider: Custom=0 Google=1 Microsoft=2
 enum ObjectMotion: Moving=0 Settling=1 Stopped=2
-enum OutputColor: SDR=0 HDR PQ=1 HDR HLG=2
+enum OutputColor: SDR=0 PQ=1 HLG=2
 enum OutputSignal: Picture=0 Fill=1 UnshapedFill=2 Key=3
 enum PanoramicProjectorBlendMode: Normal=0 Additive=1 Multiply=2
 enum PanoramicProjectorShadingMode: Light=0 Decal=1

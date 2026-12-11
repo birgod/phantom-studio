@@ -247,8 +247,8 @@ PH_REGISTRATION {
   PhEnum<PhDetectionTrackerMethod>("DetectionTrackerMethod")
       .module("SceneGraph")
       .value("ByteTrack", PhDetectionTrackerMethod::ByteTrack)
-      .value("OC-SORT", PhDetectionTrackerMethod::OcSort)
-      .value("BoT-SORT", PhDetectionTrackerMethod::BotSort);
+      .value("OCSORT", PhDetectionTrackerMethod::OcSort)
+      .value("BoTSORT", PhDetectionTrackerMethod::BotSort);
 
   PhType<PhTrackDetectionsNode>("TrackDetectionsNode")
       .module("SceneGraph")

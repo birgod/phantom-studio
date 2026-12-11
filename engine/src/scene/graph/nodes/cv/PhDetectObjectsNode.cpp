@@ -328,7 +328,7 @@ PH_REGISTRATION {
   PhEnum<PhDetectionMerge>("DetectionMerge")
       .module("SceneGraph")
       .value("NMS", PhDetectionMerge::Nms)
-      .value("Soft-NMS", PhDetectionMerge::SoftNms)
+      .value("SoftNMS", PhDetectionMerge::SoftNms)
       .value("WBF", PhDetectionMerge::Wbf);
 
   PhType<PhDetectObjectsNode>("DetectObjectsNode")

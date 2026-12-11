@@ -107,6 +107,15 @@ bool upperCamel(const std::string &name) {
              name, [](unsigned char c) { return std::isalnum(c) != 0; });
 }
 
+// A name every binding can spell: letters, digits and underscores, not
+// starting with a digit.
+bool identifier(const std::string &name) {
+  return !name.empty() && !std::isdigit(static_cast<unsigned char>(name[0])) &&
+         std::ranges::all_of(name, [](unsigned char c) {
+           return std::isalnum(c) != 0 || c == '_';
+         });
+}
+
 bool startsWithWord(const std::string &name, const std::string &word) {
   return name.size() > word.size() && name.starts_with(word) &&
          std::isupper(static_cast<unsigned char>(name[word.size()]));
@@ -123,6 +132,23 @@ bool isAngle(const PhPropertyInfo &property) {
                       type.starts_with("Vector2") ||
                       type.starts_with("Vector3");
   return number && std::regex_search(property.getName(), angle);
+}
+
+// The enums of the modules, the inner ones of their types too, by name.
+std::vector<PhEnumInfo *> enumsOf(const std::vector<std::string> &modules) {
+  std::set<PhEnumInfo *> found;
+  for (PhTypeInfo *type : PhTypeRegistry::getAllTypes()) {
+    if (!wanted(type->getModule(), modules))
+      continue;
+    if (type->isEnum() && type->getEnumInfo())
+      found.insert(type->getEnumInfo());
+    if (!type->isEnum())
+      for (PhEnumInfo *inner : type->getInnerEnums())
+        found.insert(inner);
+  }
+  std::vector<PhEnumInfo *> enums(found.begin(), found.end());
+  std::ranges::sort(enums, {}, &PhEnumInfo::getName);
+  return enums;
 }
 
 } // namespace
@@ -195,18 +221,7 @@ std::string phApiSnapshot(const std::vector<std::string> &modules) {
       out << line << '\n';
   }
 
-  std::set<PhEnumInfo *> enumSet;
-  for (PhTypeInfo *type : PhTypeRegistry::getAllTypes()) {
-    if (type->isEnum() && type->getEnumInfo() &&
-        wanted(type->getModule(), modules))
-      enumSet.insert(type->getEnumInfo());
-    if (!type->isEnum() && wanted(type->getModule(), modules))
-      for (PhEnumInfo *inner : type->getInnerEnums())
-        enumSet.insert(inner);
-  }
-  std::vector<PhEnumInfo *> enums(enumSet.begin(), enumSet.end());
-  std::ranges::sort(enums, {}, &PhEnumInfo::getName);
-  for (PhEnumInfo *enumInfo : enums) {
+  for (PhEnumInfo *enumInfo : enumsOf(modules)) {
     out << "enum " << enumInfo->getName()
         << flags({{enumInfo->isFlags(), "flags"}}) << ':';
     for (const auto &value : enumInfo->getValues())
@@ -275,6 +290,13 @@ std::vector<PhApiFinding> phApiLint(const std::vector<std::string> &modules) {
                "a parameter is named in lowerCamelCase");
     }
   }
+  // A script spells an enum's values as identifiers: the bindings leave out
+  // one that is not, and an enum left with none breaks the Rust crate.
+  for (PhEnumInfo *enumInfo : enumsOf(modules))
+    for (const auto &value : enumInfo->getValues())
+      if (!identifier(value.getName()))
+        find(enumInfo->getName() + "." + value.getName(),
+             "an enum value is named as an identifier");
   return findings;
 }
 
