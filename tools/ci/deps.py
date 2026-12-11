@@ -30,11 +30,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 RELEASE = "ci-deps"
+# What a .none marker says: a release refuses an empty asset.
+NONE = "Not installed on this platform.\n"
 OS = {"linux": "linux", "windows": "windows", "macos": "macos"}
 
 
 def gh(*args: str, check: bool = True) -> subprocess.CompletedProcess:
-    return subprocess.run(["gh", *args], check=check, capture_output=True, text=True)
+    result = subprocess.run(["gh", *args], capture_output=True, text=True)
+    if check and result.returncode != 0:
+        sys.stderr.write(result.stderr)
+        result.check_returncode()
+    return result
 
 
 def conan(*args: str) -> str:
@@ -151,7 +157,7 @@ def pack(platform: str, graphs: str, out: str) -> int:
         stem = asset_stem(platform, bundle)
         if configured and bundle not in installed and not stored(held, stem):
             print(f"{bundle}: not installed on {platform}")
-            (Path(out) / f"{stem}.none").touch()
+            (Path(out) / f"{stem}.none").write_text(NONE)
     for graph in sorted(Path(graphs).glob("*.json")):
         bundle = graph.stem
         nodes = json.loads(graph.read_text())["graph"]["nodes"].values()
@@ -183,6 +189,8 @@ def publish(directory: str) -> int:
            "--notes", "Conan packages CI builds with (tools/ci/deps.py). Not a release.")
     for path in files:
         print(f"Uploading {path.name}")
+        if path.suffix == ".none" and path.stat().st_size == 0:
+            path.write_text(NONE)
         gh("release", "upload", RELEASE, str(path), "--clobber")
     # Only the newest of each platform and bundle is ever restored.
     newest: dict[str, tuple[str, str]] = {}

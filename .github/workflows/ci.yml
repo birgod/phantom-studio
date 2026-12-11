@@ -86,6 +86,7 @@ jobs:
     uses: ./.github/workflows/publish-deps.yml
     permissions:
       contents: write
+      actions: read
 
   # Each main push saves a ccache per platform; only the newest is ever
   # restored. Left to the 10 GB limit, the oldest go first whatever they are.

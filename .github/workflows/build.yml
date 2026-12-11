@@ -116,7 +116,8 @@ jobs:
           name: ${{ inputs.artifact }}-${{ matrix.platform }}-${{ strategy.job-index }}
           path: ${{ runner.temp }}/deps/
           if-no-files-found: ignore
-          retention-days: 1
+          # Days, to publish them by hand when the run's publish failed.
+          retention-days: 3
           compression-level: 0
 
       - name: Build

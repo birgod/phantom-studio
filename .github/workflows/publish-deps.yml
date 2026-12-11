@@ -10,9 +10,19 @@ on:
         description: Name the packages' artifacts start with (build.yml's artifact)
         type: string
         default: deps
+  # Another run's packages, when its publish failed: its artifacts outlive it.
+  workflow_dispatch:
+    inputs:
+      run-id:
+        description: The run whose packages to publish
+        required: true
+      artifact:
+        description: Name the packages' artifacts start with (deps, deps-first, deps-then)
+        default: deps
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   publish:
@@ -24,10 +34,19 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ !inputs.run-id }}
         with:
           pattern: ${{ inputs.artifact }}-*
           path: deps
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ inputs.run-id }}
+        with:
+          pattern: ${{ inputs.artifact }}-*
+          path: deps
+          merge-multiple: true
+          run-id: ${{ inputs.run-id }}
+          github-token: ${{ github.token }}
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

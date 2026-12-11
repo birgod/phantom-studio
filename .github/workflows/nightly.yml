@@ -78,6 +78,7 @@ jobs:
       artifact: deps-first
     permissions:
       contents: write
+      actions: read
 
   ready:
     name: Ready
@@ -120,3 +121,4 @@ jobs:
       artifact: deps-then
     permissions:
       contents: write
+      actions: read
