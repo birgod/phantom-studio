@@ -1694,8 +1694,11 @@ TEST_F(PhantomPythonTest, AssetServerSnapshotsArePythonAccessible) {
   ASSERT_NE(assetServer, nullptr);
 
   const auto oldAssetsRoot = PhFilePath::assetsRoot();
+  // Canonical, as the server lists its assets: macOS's temp folder is behind a
+  // link (/var is /private/var).
   const auto root =
-      std::filesystem::temp_directory_path() / "PhantomPythonAssetServerTest";
+      std::filesystem::canonical(std::filesystem::temp_directory_path()) /
+      "PhantomPythonAssetServerTest";
   const auto assets = root / "assets";
   const auto assetPath = assets / "Scripts" / "python_snapshot.asset";
 

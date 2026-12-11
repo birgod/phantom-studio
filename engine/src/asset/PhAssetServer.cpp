@@ -60,13 +60,14 @@ fs::path pathFromString(const std::string &path) {
   return PhFilePath::fromUtf8(path);
 }
 
+// Weakly: a descriptor about to be written has no file yet, and its folder has
+// to read as the registered ones do (/var is /private/var on macOS, and a
+// short 8.3 name is a long one on Windows).
 std::string canonicalPath(const std::string &path) {
   const fs::path resolved = PhFilePath::resolve(path);
-  try {
-    return pathString(fs::canonical(resolved));
-  } catch (...) {
-    return pathString(resolved);
-  }
+  std::error_code ec;
+  const fs::path canonical = fs::weakly_canonical(resolved, ec);
+  return pathString(ec ? resolved : canonical);
 }
 
 bool isPathInside(const fs::path &path, const fs::path &root,
