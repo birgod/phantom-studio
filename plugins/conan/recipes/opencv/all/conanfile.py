@@ -264,9 +264,12 @@ class OpenCVConan(ConanFile):
         v["CV_TRACE"] = False
         if is_msvc(self):
             v["BUILD_WITH_STATIC_CRT"] = "MT" in msvc_runtime_flag(self)
-        if self.options.cpu_baseline is not None:
+        # By .value: an option is never None itself, and an unset one would
+        # pass "None", which turns off the SIMD code OpenCV's own sources
+        # still call (dnn's NEON kernels on arm64).
+        if self.options.cpu_baseline.value is not None:
             v["CPU_BASELINE"] = self.options.cpu_baseline
-        if self.options.cpu_dispatch is not None:
+        if self.options.cpu_dispatch.value is not None:
             v["CPU_DISPATCH"] = self.options.cpu_dispatch
 
         for flag in ("DOCS", "EXAMPLES", "TESTS", "PERF_TESTS", "PACKAGE", "JAVA", "OBJC",
