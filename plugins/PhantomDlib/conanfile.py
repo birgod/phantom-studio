@@ -20,8 +20,9 @@ class PhantomDlibConan(ConanFile):
         o.with_webp = False
         o.with_sqlite3 = False
         # The networks' convolutions are matrix products: without a BLAS dlib
-        # multiplies them itself, several times slower.
-        o.with_openblas = True
+        # multiplies them itself, several times slower. Not with MSVC: OpenBLAS
+        # builds assembly, and CMake has no runtime library flags for MSVC's.
+        o.with_openblas = self.settings.compiler != "msvc"
         # "auto" asks the CPU that builds it: a package that runs only where it
         # was built.
         if str(self.settings.arch) in ("x86", "x86_64"):
