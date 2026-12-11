@@ -122,7 +122,7 @@ class OpenMvgConan(ConanFile):
         replace_in_file(self, rotation_l1, "const Mat3 eRi;", "Mat3 eRi;")
         # Its headers use assert without <cassert>, which MSVC's library does
         # not bring in along the way; the plugin includes them too (its own
-        # sources get /FIcassert, see generate()).
+        # sources get /FIassert.h, see generate()).
         for header in Path(self.source_folder, "src", "openMVG").rglob("*.hpp"):
             text = load(self, header)
             if "assert(" in text and "<cassert>" not in text and "<assert.h>" not in text:
@@ -156,9 +156,12 @@ class OpenMvgConan(ConanFile):
         tc.cache_variables["CMAKE_POLICY_VERSION_MINIMUM"] = "3.5"
         # Warnings stay warnings: GCC 16 finds plenty in code this old.
         tc.cache_variables["CMAKE_COMPILE_WARNING_AS_ERROR"] = False
-        # Dozens of its sources use assert without <cassert> too.
+        # Dozens of its sources use assert without <cassert> too. <assert.h>,
+        # which C takes as well: the Visual Studio generator makes a C++ flag
+        # the project's ForcedIncludeFiles, and its libtiff (C with one .cxx)
+        # then has <cassert> forced into C sources.
         if self.settings.compiler == "msvc":
-            tc.extra_cxxflags.append("/FIcassert")
+            tc.extra_cxxflags.append("/FIassert.h")
             # The VLFeat SIFT it carries checks __SSE2__, which MSVC never
             # defines: x64 always has SSE2.
             if str(self.settings.arch) == "x86_64":
