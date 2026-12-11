@@ -133,7 +133,10 @@ inline PhVariant resultToVariant(ResultType &&result) {
     return PhVariant(std::forward<ResultType>(result));
   } else if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {
     return PhVariant(std::make_shared<D>(std::forward<ResultType>(result)));
-  } else if constexpr (PhVariantBasicType<D>) {
+  } else if constexpr (PhVariantBasicType<D> || std::is_integral_v<D>) {
+    // Every integer as a number: size_t is unsigned long on macOS, not the
+    // uint64_t of the basic types, and no binding reads one wrapped as an
+    // object.
     return PhVariant(std::forward<ResultType>(result));
   } else {
     return PhVariant(std::make_shared<D>(std::forward<ResultType>(result)));

@@ -43,6 +43,8 @@ public:
   float constMethod(float x) const { return _speed * x; }
   static int32_t staticMethod(int32_t a, int32_t b) { return a + b; }
   static void staticVoidMethod() {}
+  static unsigned long countLong() { return 7; }
+  static unsigned long long countLongLong() { return 8; }
   std::string getClassName() const override { return "TestClass"; }
 };
 
@@ -292,6 +294,8 @@ PH_REGISTRATION {
       .method("constMethod", &TestClass::constMethod)
       .static_method("staticMethod", &TestClass::staticMethod)
       .static_method("staticVoidMethod", &TestClass::staticVoidMethod)
+      .static_method("countLong", &TestClass::countLong)
+      .static_method("countLongLong", &TestClass::countLongLong)
       .base_class<TestBase>()
       .type_meta("version", 1.0);
 
@@ -724,6 +728,20 @@ TEST(PhTypeTest, StaticMethod) {
   EXPECT_EQ(result.toInt32(), 30);
 
   type->invoke("staticVoidMethod", nullptr);
+}
+
+// One of these is not uint64_t on each platform (size_t is unsigned long on
+// macOS): it has to come back as a number all the same.
+TEST(PhTypeTest, EveryIntegerResultIsANumber) {
+  auto *type = PhTypeRegistry::getType<TestClass>();
+  ASSERT_NE(type, nullptr);
+
+  PhVariant asLong = type->invoke("countLong", nullptr);
+  EXPECT_TRUE(asLong.isUInt64());
+  EXPECT_EQ(asLong.toInt64(), 7);
+  PhVariant asLongLong = type->invoke("countLongLong", nullptr);
+  EXPECT_TRUE(asLongLong.isUInt64());
+  EXPECT_EQ(asLongLong.toInt64(), 8);
 }
 
 TEST(PhTypeTest, Inheritance) {
