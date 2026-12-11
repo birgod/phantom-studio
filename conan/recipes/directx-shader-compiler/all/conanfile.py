@@ -91,14 +91,19 @@ class DirectXShaderCompilerConan(ConanFile):
         tc.variables["HLSL_ENABLE_DEBUG_ITERATORS"] = True
         tc.variables["ENABLE_SPIRV_CODEGEN"] = self.options.with_spirv
         tc.variables["SPIRV_BUILD_TESTS"] = False
+        # Forward slashes: a Windows path in the toolchain reads as escapes
+        # ("\U"), and CMake stops at a syntax error.
+        def include_dir(name):
+            return self.dependencies[name].cpp_info.includedirs[0].replace("\\", "/")
+
         if self.settings.os != "Windows":
-            tc.variables["DIRECTX_HEADER_INCLUDE_DIR"] = self.dependencies["directx-headers"].cpp_info.includedirs[0]
+            tc.variables["DIRECTX_HEADER_INCLUDE_DIR"] = include_dir("directx-headers")
         if self.options.with_spirv:
-            tc.variables["SPIRV_HEADER_INCLUDE_DIR"] = self.dependencies["spirv-headers"].cpp_info.includedirs[0]
+            tc.variables["SPIRV_HEADER_INCLUDE_DIR"] = include_dir("spirv-headers")
             # LLVM links a static library's LINK_LIBS as INTERFACE only, so
             # clangSPIRV gets no include path from SPIRV-Tools-opt: the patched
             # external/ no longer sets this as the vendored build did.
-            tc.variables["SPIRV_TOOLS_INCLUDE_DIR"] = self.dependencies["spirv-tools"].cpp_info.includedirs[0]
+            tc.variables["SPIRV_TOOLS_INCLUDE_DIR"] = include_dir("spirv-tools")
         tc.generate()
         CMakeDeps(self).generate()
 
