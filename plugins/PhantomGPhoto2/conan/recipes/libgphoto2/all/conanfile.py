@@ -120,10 +120,11 @@ class LibGphoto2Conan(ConanFile):
         virtual = os.path.join(pkg, "iolibs-virtual")
         for folder in (camlibs, iolibs, virtual):
             mkdir(self, folder)
-        suffix = ".dylib" if self.settings.os == "Macos" else ".so"
-        for path in glob.glob(os.path.join(pkg, "lib", "libgphoto2", "*", f"*{suffix}")):
+        # .so on macOS too: libtool names a loadable module so there, keeping
+        # .dylib for the libraries that are linked.
+        for path in glob.glob(os.path.join(pkg, "lib", "libgphoto2", "*", "*.so")):
             shutil.move(path, camlibs)
-        for path in glob.glob(os.path.join(pkg, "lib", "libgphoto2_port", "*", f"*{suffix}")):
+        for path in glob.glob(os.path.join(pkg, "lib", "libgphoto2_port", "*", "*.so")):
             name = os.path.basename(path)
             if name.startswith("vusb"):
                 shutil.move(path, virtual)
