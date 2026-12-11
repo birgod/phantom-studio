@@ -24,6 +24,14 @@ bool PhUdpSocket::bind(const PhEndpoint &endpoint) {
     return false;
   }
   setReuseAddress(true);
+#ifdef __APPLE__
+  // What SO_REUSEADDR alone does for UDP on Linux and Windows: share the port
+  // with the others that allow it. A BSD socket also needs this, and so do
+  // they.
+  const int on = 1;
+  setsockopt(phnet::toNative(_handle), SOL_SOCKET, SO_REUSEPORT, &on,
+             sizeof(on));
+#endif
 
   sockaddr_storage ss;
   socklen_t len = 0;
