@@ -27,6 +27,7 @@
 #include <numbers>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <gtest/gtest.h>
 #if defined(_WIN32)
@@ -64,6 +65,38 @@ std::string libraryError() {
   return error ? error : "";
 #endif
 }
+
+// ⚠️ Elevated, the Windows loader ignores XR_RUNTIME_JSON (a medium-integrity
+// process could otherwise choose the DLL an administrator's process loads) and
+// takes only the registry's active runtime. Hosted Windows runners run every
+// step elevated. The same test as the loader's: the token's integrity level.
+bool loaderIgnoresRuntimeJson() {
+#if defined(_WIN32)
+  HANDLE token = nullptr;
+  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+    return false;
+  DWORD size = 0;
+  GetTokenInformation(token, TokenIntegrityLevel, nullptr, 0, &size);
+  std::vector<unsigned char> buffer(size);
+  bool high = false;
+  if (size && GetTokenInformation(token, TokenIntegrityLevel, buffer.data(),
+                                  size, &size)) {
+    const auto *label =
+        reinterpret_cast<const TOKEN_MANDATORY_LABEL *>(buffer.data());
+    const DWORD rid = *GetSidSubAuthority(
+        label->Label.Sid, *GetSidSubAuthorityCount(label->Label.Sid) - 1);
+    high = rid >= SECURITY_MANDATORY_HIGH_RID;
+  }
+  CloseHandle(token);
+  return high;
+#else
+  return false;
+#endif
+}
+
+constexpr const char *kElevated =
+    "elevated: the OpenXR loader ignores XR_RUNTIME_JSON, so no runtime of "
+    "the test's choosing can be reached";
 
 // Time for what is asynchronous to happen, without sleeping a fixed time.
 bool within(double seconds, const std::function<bool()> &condition) {
@@ -173,6 +206,9 @@ protected:
   static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
 
   void SetUp() override {
+    // Even "no runtime" is the registry's to say then, not the test's.
+    if (loaderIgnoresRuntimeJson())
+      GTEST_SKIP() << kElevated;
     control = useFakeRuntime();
     ASSERT_NE(control, nullptr) << libraryError();
   }
@@ -557,6 +593,8 @@ TEST(PhOpenXrRealRuntime, TakesWhatItIsGiven) {
   const char *manifest = std::getenv("PHANTOM_OPENXR_REAL");
   if (!manifest || !*manifest)
     GTEST_SKIP() << "set PHANTOM_OPENXR_REAL to a runtime's manifest";
+  if (loaderIgnoresRuntimeJson())
+    GTEST_SKIP() << kElevated;
   PhEnvironment::set("XR_RUNTIME_JSON", manifest);
   ASSERT_TRUE(PhEngine::getInstance().initialize());
   // However this test ends: left to the engine's static destruction, it

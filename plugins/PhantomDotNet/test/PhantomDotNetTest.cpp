@@ -509,21 +509,32 @@ TEST_F(PhantomDotNetTest, CarriesExportedStateAcrossAReload) {
 TEST_F(PhantomDotNetTest, CompilesOffTheCallingThread) {
   // What a save costs the editor: the poll that notices it must not wait on a
   // compiler, and the change lands on the frame the build finishes.
-  const char *code = R"(using PhantomEngine;
+  const auto codeWith = [](const char *value) {
+    return std::string(R"(using PhantomEngine;
 using PhantomEngine.Scene3d;
 
 public class Deferred : PhComponent3d
 {
-    [Export] public double Value = 1.0;
-}
-)";
+    [Export] public double Value = )") +
+           value + ";\n}\n";
+  };
   const fs::path file = projectRoot / "assets" / "scripts" / "Deferred.cs";
-  writeScript(file, code);
+  writeScript(file, codeWith("1.0"));
 
   PhScriptModuleSource source;
   source.id = "scripts/Deferred";
-  source.code = code;
+  source.code = codeWith("1.0");
   source.path = file.string();
+  domain->stageModule(source);
+
+  // ⚠️ A save, so not the domain's first build: that one also writes the
+  // engine API it compiles against, on this thread and once -- with every
+  // plugin loaded 75 files, a fifth of a second of disk on its own, which
+  // timed the file system rather than whether the compiler ran here.
+  ASSERT_TRUE(domain->prepareBuild(true));
+
+  writeScript(file, codeWith("2.0"));
+  source.code = codeWith("2.0");
   domain->stageModule(source);
 
   const auto started = std::chrono::steady_clock::now();

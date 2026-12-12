@@ -61,6 +61,12 @@ foreach ($line in (cmd /c "`"$vcvars`" >nul && set")) {
 if (-not $environment.ContainsKey("VCToolsInstallDir")) { throw "vcvars64.bat set up no MSVC" }
 $environment["Path"] = (@($Scripts, $CcacheDir, (Join-Path $FfmpegDir "bin")) -join ";") + ";" + $environment["Path"]
 $environment["FFMPEG_ROOT"] = $FfmpegDir
+# ⚠️ With vcvars' VCINSTALLDIR set, rustc takes link.exe from PATH, and the
+# bash steps put Git's usr\bin -- and its coreutils link.exe -- first. CMake
+# found MSVC's at configure; cargo, run from the PhantomRust tests, must too.
+$linker = Join-Path $environment["VCToolsInstallDir"] "bin\Hostx64\x64\link.exe"
+if (-not (Test-Path $linker)) { throw "no MSVC link.exe at $linker" }
+$environment["CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER"] = $linker
 
 # Only what vcvars changed: the runner refuses some of its own variables
 # (NODE_OPTIONS) through GITHUB_ENV.

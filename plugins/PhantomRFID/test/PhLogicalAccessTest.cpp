@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <filesystem>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -14,6 +15,11 @@
 #include <gtest/gtest.h>
 #include <logicalaccess/dynlibrary/librarymanager.hpp>
 #include <logicalaccess/plugins/llacommon/settings.hpp>
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
 
 // What can be checked without a reader plugged in.
 //
@@ -32,6 +38,19 @@ protected:
     auto *settings = logicalaccess::Settings::getInstance();
     settings->PluginFolders.insert(settings->PluginFolders.begin(),
                                    PH_LLA_BACKEND_DIR);
+#if defined(_WIN32)
+    // ⚠️ And what PhPluginServer does on loading the bundle, which this test
+    // never does: LLA opens a backend with a plain LoadLibrary, and Windows
+    // looks for that DLL's dependencies -- pcscreaders.dll needs
+    // iso7816readers.dll and a dozen other siblings -- not in its folder but
+    // in the process's search directories.
+    SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    const auto backends = std::filesystem::path(PH_LLA_BACKEND_DIR)
+                              .lexically_normal()
+                              .make_preferred();
+    ASSERT_NE(AddDllDirectory(backends.c_str()), nullptr)
+        << backends << ": error " << GetLastError();
+#endif
   }
 };
 

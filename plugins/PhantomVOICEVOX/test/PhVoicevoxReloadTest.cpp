@@ -80,5 +80,8 @@ TEST(PhVoicevoxReload, UnloadingAndLoadingAgainRunsTheCoreBothTimes) {
     EXPECT_NE(maps.str().find("libvoicevox_core"), std::string::npos) << round;
 #endif
   }
-  fs::remove_all(bundle.parent_path());
+  // ⚠️ Not on Windows, not yet: the pinned core is still mapped from the copy,
+  // and a mapped DLL cannot be deleted. The next run's bundleAlone() clears it.
+  std::error_code ignored;
+  fs::remove_all(bundle.parent_path(), ignored);
 }
