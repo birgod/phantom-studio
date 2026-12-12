@@ -108,8 +108,10 @@ class SDLShadercrossConan(ConanFile):
         copy(self, "LICENSE.TXT", os.path.join(dxc.package_folder, "licenses"),
              os.path.join(self.package_folder, "licenses", "directx-shader-compiler"))
         bindir = os.path.join(self.package_folder, "bin")
-        copy(self, "shadercross", self.build_folder, bindir, keep_path=False)
-        copy(self, "shadercross.exe", self.build_folder, bindir, keep_path=False)
+        # The pattern matches the whole relative path: the build folder, or
+        # Release/ under a multi-config generator (Visual Studio's).
+        for pattern in ("shadercross", "*/shadercross", "shadercross.exe", "*/shadercross.exe"):
+            copy(self, pattern, self.build_folder, bindir, keep_path=False)
         # Not dxil: dxcompiler signs with its own validator, and dxil is only
         # what the find module asks for at configure.
         for pattern in ("dxcompiler.dll", "libdxcompiler.*"):
