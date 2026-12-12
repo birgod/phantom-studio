@@ -30,15 +30,9 @@ set_target_properties(PhantomStudio PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-if(WIN32)
-    add_custom_command(TARGET PhantomStudio POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            $<TARGET_RUNTIME_DLLS:PhantomStudio>
-            $<TARGET_FILE_DIR:PhantomStudio>
-        COMMAND_EXPAND_LISTS
-        COMMENT "Copying PhantomStudio runtime DLLs"
-    )
+ph_copy_runtime_dlls(PhantomStudio COMMENT "Copying PhantomStudio runtime DLLs")
 
+if(WIN32)
     # One set of options for the build tree and for an installed copy, so what
     # ships is deployed the way the build a developer ran was.
     set(PH_WINDEPLOYQT_OPTIONS

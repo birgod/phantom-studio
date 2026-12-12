@@ -3,14 +3,13 @@
 # editor, and Qt then looks for its plugins there rather than in its install,
 # where a deployment only brings the "windows" platform: without "offscreen"
 # the test aborts before it starts.
+#
+# Every such test copies the same file into the same folder, so it is copied
+# the way that survives two of them at once (cmake/PhRuntimeDlls.cmake).
 function(ph_test_use_offscreen_platform target)
     if(WIN32)
-        add_custom_command(TARGET ${target} POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E make_directory "${PH_BIN_DIR}/platforms"
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "$<TARGET_FILE:Qt6::QOffscreenIntegrationPlugin>"
-                "${PH_BIN_DIR}/platforms"
-        )
+        ph_copy_after_build(${target} "${PH_BIN_DIR}/platforms"
+            "$<TARGET_FILE:Qt6::QOffscreenIntegrationPlugin>")
     endif()
 endfunction()
 

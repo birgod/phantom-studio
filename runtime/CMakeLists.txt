@@ -12,14 +12,7 @@ set_target_properties(PhantomRuntime PROPERTIES
     BUILD_RPATH "$<$<NOT:$<BOOL:${APPLE}>>:$ORIGIN>"
 )
 
-if(WIN32)
-    add_custom_command(TARGET PhantomRuntime POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            $<TARGET_RUNTIME_DLLS:PhantomRuntime>
-            $<TARGET_FILE_DIR:PhantomRuntime>
-        COMMAND_EXPAND_LISTS
-    )
-endif()
+ph_copy_runtime_dlls(PhantomRuntime)
 
 ph_install_target(PhantomRuntime)
 

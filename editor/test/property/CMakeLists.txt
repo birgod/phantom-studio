@@ -29,8 +29,7 @@ ph_test_use_offscreen_platform(PhPropertyControlsTest)
 # QtTest is not one of the editor's own libraries, so a deployment of them
 # beside it leaves this one out.
 if(WIN32)
-    add_custom_command(TARGET PhPropertyControlsTest POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "$<TARGET_FILE:Qt6::Test>" "${PH_BIN_DIR}")
+    ph_copy_after_build(PhPropertyControlsTest "${PH_BIN_DIR}"
+        "$<TARGET_FILE:Qt6::Test>")
 endif()
 ph_gtest_discover_tests(PhPropertyControlsTest)
