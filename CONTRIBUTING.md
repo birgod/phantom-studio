@@ -21,6 +21,14 @@ Do not add large files to the repository, such as videos, trained models,
 datasets or build outputs. Keep test data small. If your change needs a large
 file, link to where it can be downloaded instead, or ask in an issue first.
 
+## Dependencies
+
+Do not add a dependency licensed under the GPL or the AGPL, including code
+copied into the repository, even as an optional plugin. These licenses are
+not compatible with the Apache License 2.0 under which Phantom Studio is
+distributed. Prefer permissive licenses such as MIT, BSD or Apache 2.0. If
+you are unsure whether a license is acceptable, ask in an issue first.
+
 ## Use of AI tools
 
 Contributions made with the help of LLMs or other AI tools are welcome.
