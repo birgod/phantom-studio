@@ -31,7 +31,7 @@
 #include <set>
 #include <string>
 #include <string_view>
-#include <tuple>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -232,26 +232,53 @@ std::string caseName(const std::string &model) {
   return name;
 }
 
-class PhantomMujocoModelTest : public testing::TestWithParam<std::string> {};
+// Registered by hand at the end of the file rather than as TEST_P: GCC 14 on
+// arm64 crashes instantiating gtest's parameter generators in this file.
+class PhantomMujocoModelTest : public testing::Test {
+public:
+  explicit PhantomMujocoModelTest(std::string model)
+      : _model(std::move(model)) {}
 
-class PhantomMujocoModelSimulationTest
-    : public testing::TestWithParam<std::tuple<std::string, Backend>> {};
+protected:
+  const std::string _model;
+};
+
+class PhantomMujocoModelSimulationTest : public testing::Test {
+public:
+  PhantomMujocoModelSimulationTest(std::string model, Backend backend)
+      : _model(std::move(model)), _backend(backend) {}
+
+protected:
+  const std::string _model;
+  const Backend _backend;
+};
+
+#define PH_MODEL_CASE(Fixture, Name)                                           \
+  class Name : public Fixture {                                                \
+  public:                                                                      \
+    using Fixture::Fixture;                                                    \
+    void TestBody() override;                                                  \
+  };
+
+PH_MODEL_CASE(PhantomMujocoModelTest, Imports)
+PH_MODEL_CASE(PhantomMujocoModelTest, TracksNative)
+PH_MODEL_CASE(PhantomMujocoModelTest, VisualsSurviveReload)
+PH_MODEL_CASE(PhantomMujocoModelSimulationTest, Simulates)
 
 } // namespace
 
 // What "the importer supports MuJoCo's models" means, stated over all of them:
 // each official model becomes a scene that says what MuJoCo says, and that
 // scene is the same one after a save.
-TEST_P(PhantomMujocoModelTest, Imports) {
+void Imports::TestBody() {
   PhScene3d scene;
-  importModel(GetParam(), scene);
+  importModel(_model, scene);
   if (IsSkipped() || HasFatalFailure())
     return;
 
   char error[1024]{};
   const std::unique_ptr<mjModel, decltype(&mj_deleteModel)> native(
-      mj_loadXML(phMujocoModel(GetParam()).c_str(), nullptr, error,
-                 sizeof(error)),
+      mj_loadXML(phMujocoModel(_model).c_str(), nullptr, error, sizeof(error)),
       &mj_deleteModel);
   ASSERT_NE(native, nullptr) << error;
 
@@ -306,10 +333,10 @@ TEST_P(PhantomMujocoModelTest, Imports) {
 // The criterion the importer and the MuJoCo backend answer to: the scene, run
 // by that backend, is where MuJoCo itself puts the model. Nothing here is a
 // number someone chose for one model.
-TEST_P(PhantomMujocoModelTest, TracksNative) {
-  const std::string path = phMujocoModel(GetParam());
+void TracksNative::TestBody() {
+  const std::string path = phMujocoModel(_model);
   PhScene3d scene;
-  importModel(GetParam(), scene);
+  importModel(_model, scene);
   if (IsSkipped() || HasFatalFailure())
     return;
 
@@ -402,7 +429,7 @@ TEST_P(PhantomMujocoModelTest, TracksNative) {
   const float tolerance = std::max(1.0e-3f, 2.0f * static_cast<float>(drift));
 
   const bool tracks = worst < tolerance;
-  if (const char *reason = knownDeviation(GetParam()))
+  if (const char *reason = knownDeviation(_model))
     EXPECT_FALSE(tracks) << "this tracks now; take it off knownDeviations ("
                          << reason << ")";
   else
@@ -421,17 +448,17 @@ void forEachComponent(PhNode3d *node, const Visit &visit) {
 
 // What the scene shows is built from the sub-resources the model's asset
 // publishes, and a saved scene has to find every one of them again.
-TEST_P(PhantomMujocoModelTest, VisualsSurviveReload) {
+void VisualsSurviveReload::TestBody() {
   PhResourceServer resources;
   ASSERT_TRUE(resources.initialize());
   const auto visuals = std::make_shared<PhMujocoContainer3dResource>();
   visuals->setId("model");
   // A model MuJoCo cannot load here publishes nothing; importModel says why.
-  if (visuals->loadSource(phMujocoModel(GetParam())))
+  if (visuals->loadSource(phMujocoModel(_model)))
     visuals->publishInto(resources);
 
   PhScene3d scene;
-  importModel(GetParam(), scene, visuals.get());
+  importModel(_model, scene, visuals.get());
   if (IsSkipped() || HasFatalFailure())
     return;
 
@@ -462,8 +489,9 @@ TEST_P(PhantomMujocoModelTest, VisualsSurviveReload) {
 
 // ...and every backend can run it: the world is built, and a quarter second
 // later everything in it is still somewhere.
-TEST_P(PhantomMujocoModelSimulationTest, Simulates) {
-  const auto &[model, backend] = GetParam();
+void Simulates::TestBody() {
+  const std::string &model = _model;
+  const Backend &backend = _backend;
   PhScene3d scene;
   importModel(model, scene);
   if (IsSkipped() || HasFatalFailure())
@@ -498,14 +526,37 @@ TEST_P(PhantomMujocoModelSimulationTest, Simulates) {
     EXPECT_TRUE(problem.empty()) << problem;
 }
 
-INSTANTIATE_TEST_SUITE_P(Models, PhantomMujocoModelTest,
-                         testing::ValuesIn(modelFiles()),
-                         [](const auto &info) { return caseName(info.param); });
+namespace {
 
-INSTANTIATE_TEST_SUITE_P(Models, PhantomMujocoModelSimulationTest,
-                         testing::Combine(testing::ValuesIn(modelFiles()),
-                                          testing::ValuesIn(backends())),
-                         [](const auto &info) {
-                           return caseName(std::get<0>(info.param)) + "_" +
-                                  std::get<1>(info.param).name;
-                         });
+// What INSTANTIATE_TEST_SUITE_P would register, under the same names.
+template <class Fixture, class Case, class... Args>
+void registerCase(const char *suite, const char *test,
+                  const std::string &suffix, const std::string &model,
+                  Args... args) {
+  testing::RegisterTest(
+      suite, (test + ("/" + suffix)).c_str(), nullptr, model.c_str(), __FILE__,
+      __LINE__, [=]() -> Fixture * { return new Case(model, args...); });
+}
+
+[[maybe_unused]] const bool registered = [] {
+  constexpr const char *models = "Models/PhantomMujocoModelTest";
+  constexpr const char *simulations = "Models/PhantomMujocoModelSimulationTest";
+  const std::vector<std::string> files = modelFiles();
+  for (const std::string &model : files)
+    registerCase<PhantomMujocoModelTest, Imports>(models, "Imports",
+                                                  caseName(model), model);
+  for (const std::string &model : files)
+    registerCase<PhantomMujocoModelTest, TracksNative>(models, "TracksNative",
+                                                       caseName(model), model);
+  for (const std::string &model : files)
+    registerCase<PhantomMujocoModelTest, VisualsSurviveReload>(
+        models, "VisualsSurviveReload", caseName(model), model);
+  for (const std::string &model : files)
+    for (const Backend &backend : backends())
+      registerCase<PhantomMujocoModelSimulationTest, Simulates>(
+          simulations, "Simulates", caseName(model) + "_" + backend.name, model,
+          backend);
+  return true;
+}();
+
+} // namespace
