@@ -1,3 +1,14 @@
+# A render test holds a GPU device of its own. RESOURCE_LOCK gpu runs them
+# one at a time, as RUN_SERIAL did, but beside the tests that need no GPU:
+# alone, the 400 of them left three of a CI runner's four cores idle for over
+# three minutes. ⚠️ The COST puts them first: ctest starts tests in order of
+# cost, then of number, and theirs come late; reached after the rest had
+# finished, they ran one at a time with nothing beside them all the same.
+# RUN_SERIAL is kept where a test needs the machine to itself:
+# PhProjectorRenderTest (it tears its device down and brings it back up) and
+# the render tests that keep real time (tools/ci/realtime-tests.txt).
+set(PH_GPU_TEST RESOURCE_LOCK gpu COST 1000)
+
 add_executable(PhWindowOutputTest ${CMAKE_CURRENT_SOURCE_DIR}/PhWindowOutputTest.cpp)
 
 target_link_libraries(PhWindowOutputTest PRIVATE
@@ -24,8 +35,8 @@ set_target_properties(PhLightingRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the projector render tests.
-ph_gtest_discover_tests(PhLightingRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhLightingRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhLightGizmoRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLightGizmoRenderTest.cpp)
 
@@ -37,8 +48,8 @@ set_target_properties(PhLightGizmoRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the projector render tests.
-ph_gtest_discover_tests(PhLightGizmoRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhLightGizmoRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhProjectorLightRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhProjectorLightRenderTest.cpp)
 
@@ -50,8 +61,8 @@ set_target_properties(PhProjectorLightRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the projector render tests.
-ph_gtest_discover_tests(PhProjectorLightRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhProjectorLightRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhPanoramicCameraRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPanoramicCameraRenderTest.cpp)
 
@@ -63,8 +74,8 @@ set_target_properties(PhPanoramicCameraRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the projector render tests.
-ph_gtest_discover_tests(PhPanoramicCameraRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhPanoramicCameraRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhPanoramicProjectorRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPanoramicProjectorRenderTest.cpp)
 
@@ -76,8 +87,8 @@ set_target_properties(PhPanoramicProjectorRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the projector render tests.
-ph_gtest_discover_tests(PhPanoramicProjectorRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhPanoramicProjectorRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhShadowRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhShadowRenderTest.cpp)
 
@@ -89,8 +100,8 @@ set_target_properties(PhShadowRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the projector render tests.
-ph_gtest_discover_tests(PhShadowRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhShadowRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhShadingModeRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhShadingModeRenderTest.cpp)
 
@@ -102,8 +113,8 @@ set_target_properties(PhShadingModeRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the projector render tests.
-ph_gtest_discover_tests(PhShadingModeRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhShadingModeRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhEnvironmentRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhEnvironmentRenderTest.cpp)
 
@@ -115,8 +126,8 @@ set_target_properties(PhEnvironmentRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the projector render tests.
-ph_gtest_discover_tests(PhEnvironmentRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhEnvironmentRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhPostProcessRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPostProcessRenderTest.cpp)
 
@@ -128,8 +139,8 @@ set_target_properties(PhPostProcessRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the projector render tests.
-ph_gtest_discover_tests(PhPostProcessRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhPostProcessRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhSurfaceMaterialRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSurfaceMaterialRenderTest.cpp)
 
@@ -141,8 +152,8 @@ set_target_properties(PhSurfaceMaterialRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the projector render tests.
-ph_gtest_discover_tests(PhSurfaceMaterialRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhSurfaceMaterialRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhProjectorRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhProjectorRenderTest.cpp)
 
@@ -169,7 +180,7 @@ set_target_properties(PhLightMapBakerTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-ph_gtest_discover_tests(PhLightMapBakerTest PROPERTIES RUN_SERIAL TRUE)
+ph_gtest_discover_tests(PhLightMapBakerTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhNamedCameraRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhNamedCameraRenderTest.cpp)
 
@@ -181,7 +192,7 @@ set_target_properties(PhNamedCameraRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-ph_gtest_discover_tests(PhNamedCameraRenderTest PROPERTIES RUN_SERIAL TRUE)
+ph_gtest_discover_tests(PhNamedCameraRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhLensWarpRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLensWarpRenderTest.cpp)
 
@@ -193,7 +204,7 @@ set_target_properties(PhLensWarpRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-ph_gtest_discover_tests(PhLensWarpRenderTest PROPERTIES RUN_SERIAL TRUE)
+ph_gtest_discover_tests(PhLensWarpRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhBlockTextureRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhBlockTextureRenderTest.cpp)
 
@@ -205,8 +216,8 @@ set_target_properties(PhBlockTextureRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the projector render tests.
-ph_gtest_discover_tests(PhBlockTextureRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhBlockTextureRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhOutputCompositorTest ${CMAKE_CURRENT_SOURCE_DIR}/PhOutputCompositorTest.cpp)
 
@@ -218,8 +229,8 @@ set_target_properties(PhOutputCompositorTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the projector render tests.
-ph_gtest_discover_tests(PhOutputCompositorTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhOutputCompositorTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhReadbackOutputTargetTest ${CMAKE_CURRENT_SOURCE_DIR}/PhReadbackOutputTargetTest.cpp)
 
@@ -231,7 +242,7 @@ set_target_properties(PhReadbackOutputTargetTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-ph_gtest_discover_tests(PhReadbackOutputTargetTest PROPERTIES RUN_SERIAL TRUE)
+ph_gtest_discover_tests(PhReadbackOutputTargetTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhGpuTextureUploadTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGpuTextureUploadTest.cpp)
 
@@ -243,8 +254,8 @@ set_target_properties(PhGpuTextureUploadTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the other render tests.
-ph_gtest_discover_tests(PhGpuTextureUploadTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhGpuTextureUploadTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhGpuFenceTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGpuFenceTest.cpp)
 
@@ -256,8 +267,8 @@ set_target_properties(PhGpuFenceTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the other render tests.
-ph_gtest_discover_tests(PhGpuFenceTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhGpuFenceTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhGpuMemoryMoveTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGpuMemoryMoveTest.cpp)
 
@@ -269,8 +280,8 @@ set_target_properties(PhGpuMemoryMoveTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the other render tests.
-ph_gtest_discover_tests(PhGpuMemoryMoveTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhGpuMemoryMoveTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhGpuSharedTextureTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGpuSharedTextureTest.cpp)
 
@@ -305,8 +316,8 @@ set_target_properties(PhGpuSharedTextureTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the other render tests.
-ph_gtest_discover_tests(PhGpuSharedTextureTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhGpuSharedTextureTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhYuvTextureRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhYuvTextureRenderTest.cpp)
 
@@ -318,8 +329,8 @@ set_target_properties(PhYuvTextureRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the other render tests.
-ph_gtest_discover_tests(PhYuvTextureRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhYuvTextureRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhQuadOrientationRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhQuadOrientationRenderTest.cpp)
 
@@ -331,8 +342,8 @@ set_target_properties(PhQuadOrientationRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the other render tests.
-ph_gtest_discover_tests(PhQuadOrientationRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhQuadOrientationRenderTest PROPERTIES ${PH_GPU_TEST})
 
 
 add_executable(PhLayerBlendRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLayerBlendRenderTest.cpp)
@@ -345,8 +356,8 @@ set_target_properties(PhLayerBlendRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the other render tests.
-ph_gtest_discover_tests(PhLayerBlendRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhLayerBlendRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhLayerCropRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLayerCropRenderTest.cpp)
 
@@ -358,7 +369,7 @@ set_target_properties(PhLayerCropRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-ph_gtest_discover_tests(PhLayerCropRenderTest PROPERTIES RUN_SERIAL TRUE)
+ph_gtest_discover_tests(PhLayerCropRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhStructuredLightRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhStructuredLightRenderTest.cpp)
 
@@ -370,7 +381,7 @@ set_target_properties(PhStructuredLightRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-ph_gtest_discover_tests(PhStructuredLightRenderTest PROPERTIES RUN_SERIAL TRUE)
+ph_gtest_discover_tests(PhStructuredLightRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhProceduralLayerRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhProceduralLayerRenderTest.cpp)
 
@@ -382,7 +393,7 @@ set_target_properties(PhProceduralLayerRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-ph_gtest_discover_tests(PhProceduralLayerRenderTest PROPERTIES RUN_SERIAL TRUE)
+ph_gtest_discover_tests(PhProceduralLayerRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhSwitcherRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSwitcherRenderTest.cpp)
 
@@ -394,7 +405,7 @@ set_target_properties(PhSwitcherRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-ph_gtest_discover_tests(PhSwitcherRenderTest PROPERTIES RUN_SERIAL TRUE)
+ph_gtest_discover_tests(PhSwitcherRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhCanvasSourceRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhCanvasSourceRenderTest.cpp)
 
@@ -406,8 +417,8 @@ set_target_properties(PhCanvasSourceRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the other render tests.
-ph_gtest_discover_tests(PhCanvasSourceRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhCanvasSourceRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhCanvasTargetRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhCanvasTargetRenderTest.cpp)
 
@@ -419,7 +430,7 @@ set_target_properties(PhCanvasTargetRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-ph_gtest_discover_tests(PhCanvasTargetRenderTest PROPERTIES RUN_SERIAL TRUE)
+ph_gtest_discover_tests(PhCanvasTargetRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhHdrCanvasRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhHdrCanvasRenderTest.cpp)
 
@@ -431,7 +442,7 @@ set_target_properties(PhHdrCanvasRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-ph_gtest_discover_tests(PhHdrCanvasRenderTest PROPERTIES RUN_SERIAL TRUE)
+ph_gtest_discover_tests(PhHdrCanvasRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhVideoWallPipelineRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhVideoWallPipelineRenderTest.cpp)
 
@@ -443,7 +454,7 @@ set_target_properties(PhVideoWallPipelineRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-ph_gtest_discover_tests(PhVideoWallPipelineRenderTest PROPERTIES RUN_SERIAL TRUE)
+ph_gtest_discover_tests(PhVideoWallPipelineRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhCameraSourceRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhCameraSourceRenderTest.cpp)
 
@@ -455,7 +466,7 @@ set_target_properties(PhCameraSourceRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-ph_gtest_discover_tests(PhCameraSourceRenderTest PROPERTIES RUN_SERIAL TRUE)
+ph_gtest_discover_tests(PhCameraSourceRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhSceneDependencyRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSceneDependencyRenderTest.cpp)
 
@@ -467,6 +478,7 @@ set_target_properties(PhSceneDependencyRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
+# Keeps real time (tools/ci/realtime-tests.txt): alone, not beside the rest.
 ph_gtest_discover_tests(PhSceneDependencyRenderTest PROPERTIES RUN_SERIAL TRUE)
 
 add_executable(PhGuideOverlayRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGuideOverlayRenderTest.cpp)
@@ -479,8 +491,8 @@ set_target_properties(PhGuideOverlayRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the other render tests.
-ph_gtest_discover_tests(PhGuideOverlayRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhGuideOverlayRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhGridStabilityRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGridStabilityRenderTest.cpp)
 
@@ -492,8 +504,8 @@ set_target_properties(PhGridStabilityRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the other render tests.
-ph_gtest_discover_tests(PhGridStabilityRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhGridStabilityRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhMeshPreviewRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMeshPreviewRenderTest.cpp)
 
@@ -517,8 +529,8 @@ set_target_properties(PhLineMeshRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the projector render tests.
-ph_gtest_discover_tests(PhLineMeshRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhLineMeshRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhSceneCaptureRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSceneCaptureRenderTest.cpp)
 
@@ -542,8 +554,8 @@ set_target_properties(PhLayerColorAdjustRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the other render tests.
-ph_gtest_discover_tests(PhLayerColorAdjustRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhLayerColorAdjustRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhSensorRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSensorRenderTest.cpp)
 
@@ -555,8 +567,8 @@ set_target_properties(PhSensorRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the other render tests.
-ph_gtest_discover_tests(PhSensorRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhSensorRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhSkinnedMeshRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSkinnedMeshRenderTest.cpp)
 
@@ -568,8 +580,8 @@ set_target_properties(PhSkinnedMeshRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the other render tests.
-ph_gtest_discover_tests(PhSkinnedMeshRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhSkinnedMeshRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhPlateMatchRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPlateMatchRenderTest.cpp)
 
@@ -581,6 +593,7 @@ set_target_properties(PhPlateMatchRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
+# Keeps real time (tools/ci/realtime-tests.txt): alone, not beside the rest.
 ph_gtest_discover_tests(PhPlateMatchRenderTest PROPERTIES RUN_SERIAL TRUE)
 
 add_executable(PhHoldoutRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhHoldoutRenderTest.cpp)
@@ -593,7 +606,7 @@ set_target_properties(PhHoldoutRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-ph_gtest_discover_tests(PhHoldoutRenderTest PROPERTIES RUN_SERIAL TRUE)
+ph_gtest_discover_tests(PhHoldoutRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhFillKeyRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhFillKeyRenderTest.cpp)
 
@@ -605,7 +618,7 @@ set_target_properties(PhFillKeyRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-ph_gtest_discover_tests(PhFillKeyRenderTest PROPERTIES RUN_SERIAL TRUE)
+ph_gtest_discover_tests(PhFillKeyRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhProjectorLensRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhProjectorLensRenderTest.cpp)
 
@@ -617,7 +630,7 @@ set_target_properties(PhProjectorLensRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-ph_gtest_discover_tests(PhProjectorLensRenderTest PROPERTIES RUN_SERIAL TRUE)
+ph_gtest_discover_tests(PhProjectorLensRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhShapeRenderer2dRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhShapeRenderer2dRenderTest.cpp)
 
@@ -629,8 +642,8 @@ set_target_properties(PhShapeRenderer2dRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the projector render tests.
-ph_gtest_discover_tests(PhShapeRenderer2dRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhShapeRenderer2dRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhScene2dRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhScene2dRenderTest.cpp)
 
@@ -642,8 +655,8 @@ set_target_properties(PhScene2dRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the projector render tests.
-ph_gtest_discover_tests(PhScene2dRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhScene2dRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhObjectDetectorRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhObjectDetectorRenderTest.cpp)
 
@@ -655,7 +668,7 @@ set_target_properties(PhObjectDetectorRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-ph_gtest_discover_tests(PhObjectDetectorRenderTest PROPERTIES RUN_SERIAL TRUE)
+ph_gtest_discover_tests(PhObjectDetectorRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhPointCloudRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPointCloudRenderTest.cpp)
 
@@ -667,8 +680,8 @@ set_target_properties(PhPointCloudRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the other render tests.
-ph_gtest_discover_tests(PhPointCloudRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhPointCloudRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhGaussianSplatRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGaussianSplatRenderTest.cpp)
 target_link_libraries(PhGaussianSplatRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
@@ -677,8 +690,8 @@ set_target_properties(PhGaussianSplatRenderTest PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
-# Holds its own GPU device, like the other render tests.
-ph_gtest_discover_tests(PhGaussianSplatRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhGaussianSplatRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhSimulatedCameraRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSimulatedCameraRenderTest.cpp)
 
@@ -690,5 +703,5 @@ set_target_properties(PhSimulatedCameraRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# Holds its own GPU device, like the projector render tests.
-ph_gtest_discover_tests(PhSimulatedCameraRenderTest PROPERTIES RUN_SERIAL TRUE)
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhSimulatedCameraRenderTest PROPERTIES ${PH_GPU_TEST})
