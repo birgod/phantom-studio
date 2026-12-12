@@ -131,7 +131,7 @@ file(GENERATE
 file(GENERATE
     OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/PhAppVersion.hpp"
     CONTENT "#pragma once
-#define PH_APP_VERSION \"${PROJECT_VERSION}\"
+#define PH_APP_VERSION \"${PH_VERSION}\"
 "
 )
 

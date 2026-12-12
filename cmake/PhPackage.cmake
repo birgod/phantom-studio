@@ -16,15 +16,13 @@
 # maintenance fee from v6 on, and Inno Setup asks commercial users to buy a
 # licence from 6.5 on.
 #
-# A Linux package is for the distribution it was built on, and for nothing
-# older: the binaries ask for the C library they were linked against, and Qt
-# is the distribution's own rather than a copy carried along. So a .deb for
-# Raspberry Pi OS is built on Raspberry Pi OS.
+# No plugin goes in: a set chosen for everyone grows with every plugin (Torch
+# alone is 400 MB). Each ships on its own instead, as a .phplugin:
 #
-# A macOS one carries its Qt with it, and runs on whatever that Qt and the
-# libraries under it were built for (cmake/PhMacDeploy.cmake says which). For
-# Homebrew's that is the macOS of the machine that built the package; Qt's own
-# binaries reach back further.
+#   cmake --build <build dir> --target package_plugins
+#
+# Every package carries its Qt (cmake/PhLinuxQt.cmake on Linux), so a Linux one
+# runs on any distribution whose C library is as new as the build machine's.
 #
 # Included last, after every directory has declared its install rules.
 
@@ -35,7 +33,7 @@ set(CPACK_PACKAGE_VENDOR "${PH_APP_VENDOR}")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY
     "Plugin-extensible platform integrating 3D / 2D / node-graph scenes")
 set(CPACK_PACKAGE_FILE_NAME
-    "${PROJECT_NAME}-${PROJECT_VERSION}-${PH_PACKAGE_PLATFORM}")
+    "${PROJECT_NAME}-${PH_VERSION}-${PH_PACKAGE_PLATFORM}")
 # Beside the sources rather than in the build directory, to keep the path
 # short. CPack stages the tree under here before wrapping it, makensis cannot
 # open a path past 260 characters, and the Qt Quick Controls style images are
@@ -79,11 +77,6 @@ if(WIN32)
     set(CPACK_NSIS_MANIFEST_DPI_AWARE ON)
     set(CPACK_NSIS_COMPRESSOR "/SOLID lzma")
 elseif(UNIX AND NOT APPLE)
-    if(NOT PH_USE_SYSTEM_QT)
-        message(WARNING
-            "A Linux package does not carry Qt along, and Conan's Qt is not the "
-            "distribution's: configure with PH_USE_SYSTEM_QT=ON to package")
-    endif()
     set(CPACK_GENERATOR "TGZ")
     find_program(PH_DPKG dpkg)
     if(PH_DPKG)
@@ -91,36 +84,20 @@ elseif(UNIX AND NOT APPLE)
     endif()
 
     # phantomstudio_<version>_<architecture>.deb, as every other .deb is named.
+    # "~" sorts a prerelease before the release it leads to.
     set(CPACK_DEBIAN_FILE_NAME "DEB-DEFAULT")
+    if(PH_VERSION_SUFFIX)
+        set(CPACK_DEBIAN_PACKAGE_VERSION "${PROJECT_VERSION}~${PH_VERSION_SUFFIX}")
+    endif()
     set(CPACK_PACKAGE_CONTACT "${CPACK_PACKAGE_VENDOR}")
     set(CPACK_DEBIAN_PACKAGE_SECTION "graphics")
-    # What the binaries link, read out of them by dpkg-shlibdeps. It finds our
-    # own libraries through $ORIGIN. The ones a plugin carries have none: they
-    # find one another because the engine loads them in order (the manifest's
-    # preload), which nothing reading the files can know, so it is told where
-    # they are. Relative to the package's root, and /usr is where CPack roots a
-    # .deb.
+    # What the binaries link, read out of them by dpkg-shlibdeps: the system's
+    # libraries under the Qt that travels along (X11, Wayland, fontconfig ...)
+    # included. Relative to the package's root, and /usr is where CPack roots
+    # a .deb.
     set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
-    get_property(PH_PLUGIN_LIBRARY_DIRS GLOBAL PROPERTY PH_PLUGIN_LIBRARY_DIRS)
-    foreach(PH_LIBRARY_DIR ${PH_PLUGIN_LIBRARY_DIRS})
-        list(APPEND CPACK_DEBIAN_PACKAGE_SHLIBDEPS_PRIVATE_DIRS
-            "usr/${PH_LIBRARY_DIR}")
-    endforeach()
-
-    # What Qt loads by name instead, which no binary records: handed to
-    # PhPackageDeb.cmake, which turns it into package names when the .deb is
-    # made.
-    find_package(Qt6 QUIET COMPONENTS Qml)
-    if(TARGET Qt6::qmlimportscanner)
-        get_target_property(CPACK_PH_QML_IMPORT_SCANNER
-            Qt6::qmlimportscanner LOCATION)
-    endif()
-    set(CPACK_PH_QML_SOURCES
-        "${CMAKE_SOURCE_DIR}/editor/src"
-        "${CMAKE_SOURCE_DIR}/editor/styles")
-    set(CPACK_PH_QT_QML_DIR "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_QML}")
-    set(CPACK_PH_QT_PLUGINS_DIR "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_PLUGINS}")
-    set(CPACK_PROJECT_CONFIG_FILE "${CMAKE_CURRENT_LIST_DIR}/PhPackageDeb.cmake")
+    set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS_PRIVATE_DIRS
+        "usr/${PH_INSTALL_DIR}" "usr/${PH_INSTALL_DIR}/qt/lib")
 elseif(APPLE)
     # The bundle is made and signed as it is installed (cmake/PhMacBundle.cmake),
     # so what goes into the image is the application as it will run.
@@ -133,3 +110,21 @@ elseif(APPLE)
 endif()
 
 include(CPack)
+
+# One .phplugin per plugin built here, from its installed (stripped) bundle.
+get_property(PH_PACKAGED_PLUGINS GLOBAL PROPERTY PH_ENABLED_PLUGINS)
+file(WRITE "${CMAKE_BINARY_DIR}/PhPackagePluginList.cmake"
+    "set(PLUGINS \"${PH_PACKAGED_PLUGINS}\")\n")
+add_custom_target(package_plugins
+    COMMAND "${CMAKE_COMMAND}"
+        -DBUILD_DIR=${CMAKE_BINARY_DIR}
+        -DCONFIG=$<CONFIG>
+        -DPLUGIN_LIST=${CMAKE_BINARY_DIR}/PhPackagePluginList.cmake
+        -DPLUGINS_DIR=${PH_INSTALL_DIR}/plugins
+        -DOUT_DIR=${CPACK_PACKAGE_DIRECTORY}
+        -DPYTHON=${Python3_EXECUTABLE}
+        -DPACKAGER=${CMAKE_SOURCE_DIR}/tools/plugin/package.py
+        -P "${CMAKE_SOURCE_DIR}/cmake/PhPackagePlugins.cmake"
+    COMMENT "Packaging the plugins as .phplugin"
+    VERBATIM
+)

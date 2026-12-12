@@ -1,0 +1,147 @@
+# Every plugin CI can build, on every platform it builds on, packaged as it is
+# handed out: for nightly.yml and release.yml, which publish what this leaves
+# as the dist-* artifacts. First the Conan packages no release asset holds, one
+# plugin a job (the heaviest take hours, and a job has six); then the builds,
+# from them.
+name: Dist
+
+on:
+  workflow_call:
+    inputs:
+      version-suffix:
+        description: What follows the version ("nightly", "rc.1"); empty for a release
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      deps-matrix: ${{ steps.deps.outputs.matrix }}
+      deps: ${{ steps.deps.outputs.build }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Plan
+        id: plan
+        run: python3 tools/ci/plan.py --all
+      - name: Packages to build
+        id: deps
+        env:
+          MATRIX: ${{ steps.plan.outputs.matrix }}
+        run: python3 tools/ci/deps.py missing "$MATRIX"
+
+  deps:
+    name: Dependencies
+    needs: plan
+    if: needs.plan.outputs.deps == 'true'
+    uses: ./.github/workflows/build.yml
+    with:
+      matrix: ${{ needs.plan.outputs.deps-matrix }}
+      deps-only: true
+      pack: true
+      artifact: deps-first
+
+  publish-deps:
+    name: Publish dependencies
+    needs: deps
+    if: always() && needs.deps.result != 'skipped'
+    uses: ./.github/workflows/publish-deps.yml
+    with:
+      artifact: deps-first
+    permissions:
+      contents: write
+      actions: read
+
+  ready:
+    name: Ready
+    needs: [plan, publish-deps]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.ready.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Leave out the plugins with no packages
+        id: ready
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+        run: python3 tools/ci/deps.py ready "$MATRIX"
+
+  build:
+    name: Build
+    needs: ready
+    if: always() && needs.ready.result == 'success'
+    uses: ./.github/workflows/build.yml
+    with:
+      matrix: ${{ needs.ready.outputs.matrix }}
+      pack: true
+      artifact: deps-then
+      dist: true
+      version-suffix: ${{ inputs.version-suffix }}
+
+  # What the builds still had to make: a dependency of the engine's that no
+  # main push stored yet.
+  publish-more:
+    name: Publish dependencies
+    needs: build
+    if: always() && needs.build.result != 'skipped'
+    uses: ./.github/workflows/publish-deps.yml
+    with:
+      artifact: deps-then
+    permissions:
+      contents: write
+      actions: read
+
+
+  # The packages on runners that never built them.
+  smoke:
+    name: Smoke ${{ matrix.name }}
+    needs: [ready, build]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.ready.outputs.matrix) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-${{ matrix.platform }}-*
+          path: dist
+          merge-multiple: true
+      - name: Start what the packages hold
+        run: bash tools/ci/smoke.sh dist ${{ matrix.platform }}
+      - name: Upload what it logged
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-${{ matrix.platform }}-log
+          path: |
+            ${{ runner.temp }}/ph-smoke/editor.out
+            ${{ runner.temp }}/ph-smoke/user/logs/
+          retention-days: 7

@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Starts what a package holds, on a machine that never built it: the runtime
+# on an empty project, the export it writes, and the editor until its window
+# is up. What it catches is what a build tree hides: a library, a Qt plugin or
+# a QML module the package does not carry.
+#
+#   tools/ci/smoke.sh <folder with the packages> <platform>
+#
+# On Linux the .deb is installed (sudo), so its dependencies are tried too.
+set -euo pipefail
+
+DIST="$(cd "$1" && pwd)"
+PLATFORM="$2"
+WORK="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/ph-smoke"
+rm -rf "$WORK"
+mkdir -p "$WORK/project/assets"
+printf '[phantom]\nname = "Smoke"\n\n[paths]\nassets = "assets"\n' \
+    > "$WORK/project/phantom.toml"
+
+export PH_USER_DIR="$WORK/user"
+export SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy
+
+EXE=""
+case "$PLATFORM" in
+linux-*)
+    sudo apt-get update -q
+    sudo apt-get install -y -q --no-install-recommends "$DIST"/*.deb
+    APP=/usr/lib/phantomstudio
+    EDITOR=/usr/bin/PhantomStudio
+    # No display; Windows and macOS runners have a desktop.
+    export QT_QPA_PLATFORM=offscreen
+    ;;
+windows-*)
+    unzip -q "$DIST"/PhantomStudio-*.zip -d "$WORK/app"
+    APP="$(find "$WORK/app" -name PhantomStudio.exe -printf '%h\n' | head -n 1)"
+    EDITOR="$APP/PhantomStudio.exe"
+    EXE=.exe
+    ;;
+macos-*)
+    hdiutil attach -nobrowse -readonly -mountpoint "$WORK/image" "$DIST"/*.dmg
+    cp -R "$WORK/image/Phantom Studio.app" "$WORK/"
+    hdiutil detach "$WORK/image"
+    APP="$WORK/Phantom Studio.app/Contents/MacOS"
+    EDITOR="$APP/PhantomStudio"
+    ;;
+*)
+    echo "Unknown platform $PLATFORM" >&2
+    exit 64
+    ;;
+esac
+
+expect() {
+    local want="$1"
+    shift
+    local got=0
+    "$@" || got=$?
+    if [ "$got" -ne "$want" ]; then
+        echo "::error::$* exited with $got, not $want"
+        exit 1
+    fi
+}
+
+# 2: it started, and the project runs nothing.
+expect 2 "$APP/PhantomRuntime$EXE" "$WORK/project" --headless --gpu off
+# Not on macOS, which the export does not handle yet (the bundle's layout).
+if [[ "$PLATFORM" != macos-* ]]; then
+    expect 0 "$APP/PhantomRuntime$EXE" "$WORK/project" --headless --gpu off \
+        --export "$WORK/export"
+    expect 2 "$WORK/export/PhantomRuntime$EXE" --headless --gpu off
+fi
+
+# The editor has no way to be told to quit: it passes when it is still up
+# after this long, and nothing it logged says it went without a part.
+"$EDITOR" > "$WORK/editor.out" 2>&1 &
+EDITOR_PID=$!
+sleep 45
+if ! kill -0 "$EDITOR_PID" 2>/dev/null; then
+    code=0
+    wait "$EDITOR_PID" || code=$?
+    cat "$WORK/editor.out"
+    echo "::error::the editor quit with $code"
+    exit 1
+fi
+kill "$EDITOR_PID"
+wait "$EDITOR_PID" || true
+if grep -rsEi 'is not installed|is not a type|cannot load library|qt platform plugin' \
+    "$WORK/editor.out" "$PH_USER_DIR/logs"; then
+    echo "::error::the editor went without a part (above)"
+    exit 1
+fi
+echo "Smoke test passed on $PLATFORM"

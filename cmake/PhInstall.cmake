@@ -112,6 +112,10 @@ endfunction()
 # and a Mach-O one is signed as it is installed (cmake/PhMacBundle.cmake),
 # which a strip afterwards would break.
 function(ph_install_strip DESTINATION)
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "COMPONENT" "")
+    if(NOT ARG_COMPONENT)
+        set(ARG_COMPONENT ${PH_INSTALL_COMPONENT})
+    endif()
     if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_STRIP)
         return()
     endif()
@@ -119,6 +123,6 @@ function(ph_install_strip DESTINATION)
         set(PH_STRIP \"${CMAKE_STRIP}\")
         set(PH_STRIP_DIR \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${DESTINATION}\")
         include(\"${CMAKE_SOURCE_DIR}/cmake/PhStrip.cmake\")"
-        COMPONENT ${PH_INSTALL_COMPONENT}
+        COMPONENT ${ARG_COMPONENT}
     )
 endfunction()

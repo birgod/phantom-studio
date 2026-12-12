@@ -40,6 +40,15 @@ endif()
 
 project(PhantomStudio VERSION 0.1.0 LANGUAGES C CXX)
 
+# What follows the number in a prerelease or a nightly ("rc.1", "nightly"):
+# VERSION takes numbers only. The About dialog and the file names carry it; the
+# file properties of Windows and macOS take numbers only, and keep the number.
+set(PH_VERSION_SUFFIX "" CACHE STRING "Prerelease suffix of the version, without the dash")
+set(PH_VERSION "${PROJECT_VERSION}")
+if(PH_VERSION_SUFFIX)
+    string(APPEND PH_VERSION "-${PH_VERSION_SUFFIX}")
+endif()
+
 # Who makes it. The About dialog, the package vendor and the copyright the
 # macOS / Windows file properties show all read these; NOTICE says the same.
 set(PH_APP_VENDOR "birgod.com")
@@ -164,7 +173,7 @@ if(PH_GIT_REFLOG)
             "${PH_GIT_REFLOG}")
     endif()
 endif()
-message(STATUS "Build stamp: ${PROJECT_NAME} ${PROJECT_VERSION} (${PH_GIT_COMMIT})")
+message(STATUS "Build stamp: ${PROJECT_NAME} ${PH_VERSION} (${PH_GIT_COMMIT})")
 
 set(PH_BIN_DIR "${CMAKE_BINARY_DIR}/bin/$<0:>")
 set(PH_PLUGIN_DIR "${CMAKE_BINARY_DIR}/bin/plugins/$<0:>")

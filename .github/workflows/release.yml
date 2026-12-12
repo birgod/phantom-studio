@@ -1,0 +1,85 @@
+# A version tag (tools/release.py makes it): everything built, tested and
+# packaged (dist.yml), then a draft release for a person to read and publish.
+# A tag with a dash (v0.2.0-rc.1) is a prerelease.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check the version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      suffix: ${{ steps.version.outputs.suffix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag names the version CMakeLists.txt has
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(sed -n 's/^project(PhantomStudio VERSION \([0-9.]*\) .*/\1/p' CMakeLists.txt)
+          number="${TAG#v}"
+          number="${number%%-*}"
+          if [ "$number" != "$version" ]; then
+            echo "::error::$TAG is not the version in CMakeLists.txt ($version)"
+            exit 1
+          fi
+          suffix=""
+          case "$TAG" in *-*) suffix="${TAG#*-}" ;; esac
+          echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
+
+  dist:
+    name: Dist
+    needs: check
+    uses: ./.github/workflows/dist.yml
+    with:
+      version-suffix: ${{ needs.check.outputs.suffix }}
+    permissions:
+      contents: write
+      actions: read
+
+  publish:
+    name: Draft the release
+    needs: dist
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The notes are the commits since the last tag.
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - name: Checksums and the plugin index
+        env:
+          GH_REPO: ${{ github.repository }}
+        run: python3 -B tools/ci/release.py index dist --tag "${{ github.ref_name }}"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+      - name: Draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 -B tools/ci/release.py draft dist --tag "${{ github.ref_name }}"

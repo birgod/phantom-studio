@@ -1,6 +1,6 @@
-# Every night main has moved: every plugin CI can build, on every platform it
-# builds on. First the Conan packages no release asset holds, one plugin a job
-# (the heaviest take hours, and a job has six); then the builds, from them.
+# Every night main has moved: everything built, tested and packaged
+# (dist.yml), then handed out as the "nightly" prerelease, one release that
+# each night replaces.
 name: Nightly
 
 on:
@@ -16,23 +16,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  plan:
-    name: Plan
+  moved:
+    name: Has main moved
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     permissions:
-      contents: read
       actions: read
     outputs:
       run: ${{ steps.moved.outputs.run }}
-      matrix: ${{ steps.plan.outputs.matrix }}
-      deps-matrix: ${{ steps.deps.outputs.matrix }}
-      deps: ${{ steps.deps.outputs.build }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - name: Has main moved since the last nightly
+      - name: Since the last nightly
         id: moved
         run: |
           last=$(gh run list --workflow nightly.yml --branch main --status success \
@@ -43,82 +39,47 @@ jobs:
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.moved.outputs.run == 'true'
-        with:
-          persist-credentials: false
-      - name: Plan
-        id: plan
-        if: steps.moved.outputs.run == 'true'
-        run: python3 tools/ci/plan.py --all
-      - name: Packages to build
-        id: deps
-        if: steps.moved.outputs.run == 'true'
-        env:
-          MATRIX: ${{ steps.plan.outputs.matrix }}
-        run: python3 tools/ci/deps.py missing "$MATRIX"
 
-  deps:
-    name: Dependencies
-    needs: plan
-    if: needs.plan.outputs.deps == 'true'
-    uses: ./.github/workflows/build.yml
+  dist:
+    name: Dist
+    needs: moved
+    if: needs.moved.outputs.run == 'true'
+    uses: ./.github/workflows/dist.yml
     with:
-      matrix: ${{ needs.plan.outputs.deps-matrix }}
-      deps-only: true
-      pack: true
-      artifact: deps-first
-
-  publish-deps:
-    name: Publish dependencies
-    needs: deps
-    if: always() && needs.deps.result != 'skipped'
-    uses: ./.github/workflows/publish-deps.yml
-    with:
-      artifact: deps-first
+      version-suffix: nightly
     permissions:
       contents: write
       actions: read
 
-  ready:
-    name: Ready
-    needs: [plan, publish-deps]
-    if: always() && needs.plan.outputs.run == 'true'
+  # Only what every platform built, passed and packaged: a night that fails
+  # leaves the last good one up.
+  publish:
+    name: Publish
+    needs: dist
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    outputs:
-      matrix: ${{ steps.ready.outputs.matrix }}
+    timeout-minutes: 120
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Leave out the plugins with no packages
-        id: ready
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - name: Checksums and the plugin index
+        env:
+          GH_REPO: ${{ github.repository }}
+        run: python3 -B tools/ci/release.py index dist --tag nightly
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+      - name: Replace the nightly release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          MATRIX: ${{ needs.plan.outputs.matrix }}
-        run: python3 tools/ci/deps.py ready "$MATRIX"
-
-  build:
-    name: Build
-    needs: ready
-    if: always() && needs.ready.result == 'success'
-    uses: ./.github/workflows/build.yml
-    with:
-      matrix: ${{ needs.ready.outputs.matrix }}
-      pack: true
-      artifact: deps-then
-
-  # What the builds still had to make: a dependency of the engine's that no
-  # main push stored yet.
-  publish-more:
-    name: Publish dependencies
-    needs: build
-    if: always() && needs.build.result != 'skipped'
-    uses: ./.github/workflows/publish-deps.yml
-    with:
-      artifact: deps-then
-    permissions:
-      contents: write
-      actions: read
+        run: python3 -B tools/ci/release.py nightly dist

@@ -26,6 +26,14 @@ on:
         description: Name the packages' artifacts start with, unique in the run
         type: string
         default: deps
+      dist:
+        description: Also make what is handed out (the packages and every .phplugin), with LTO
+        type: boolean
+        default: false
+      version-suffix:
+        description: What follows the version in a prerelease ("nightly", "rc.1")
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -92,8 +100,12 @@ jobs:
       - name: Configure
         id: configure
         run: |
+          dist=()
+          if [ "${{ inputs.dist }}" = true ]; then
+            dist=(-DPH_LTO=ON "-DPH_VERSION_SUFFIX=${{ inputs.version-suffix }}")
+          fi
           cmake -S . -B build -G "${{ matrix.generator }}" -C tools/ci/pr.cmake \
-            -DPH_CONAN_GRAPH_DIR=conan-graphs
+            -DPH_CONAN_GRAPH_DIR=conan-graphs "${dist[@]}"
       # Handed on as soon as the packages are made, so a later failure does
       # not throw hours of them away; after a failed configure, the installs
       # that went through before it.
@@ -141,6 +153,35 @@ jobs:
           ctest --test-dir build -j ${{ matrix.jobs }} --timeout 900 --output-on-failure "${skip[@]}" ||
             ctest --test-dir build --rerun-failed -j 1 --timeout 900 --output-on-failure \
               --repeat until-pass:2 "${skip[@]}"
+      # After the tests: nothing is handed out that failed them.
+      - name: Install NSIS
+        if: ${{ inputs.dist && runner.os == 'Windows' }}
+        shell: pwsh
+        run: |
+          choco install nsis --version=3.13.0 --no-progress -y
+          "${env:ProgramFiles(x86)}\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Package
+        if: ${{ inputs.dist }}
+        run: |
+          cmake --build build --target package -j ${{ matrix.jobs }}
+          cmake --build build --target package_plugins
+          ls -l dist
+      - name: Upload packages
+        if: ${{ inputs.dist }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.platform }}-${{ strategy.job-index }}
+          path: |
+            dist/*.tar.gz
+            dist/*.deb
+            dist/*.exe
+            dist/*.zip
+            dist/*.dmg
+            dist/*.phplugin
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
       - name: Backtraces of the failed tests
         if: ${{ failure() && !inputs.deps-only && runner.os != 'Windows' }}
         run: bash tools/ci/backtraces.sh build

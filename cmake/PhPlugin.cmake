@@ -348,17 +348,16 @@ set(PRELOADS [==[@ARG_PRELOADS@]==])
     # The bundle installs as the directory that step assembled: the layout that
     # runs from <plugins>/<Id>/ is the layout that ships. Debugger files are
     # the one thing in it that belongs to the build rather than to the bundle.
+    # A component of its own: the application's package carries no plugin, and
+    # each ships as a .phplugin (cmake/PhPackage.cmake).
     install(DIRECTORY "${BUNDLE_DIR}"
         DESTINATION "${PH_INSTALL_DIR}/plugins"
-        COMPONENT ${PH_INSTALL_COMPONENT}
+        COMPONENT Plugin${PLUGIN_ID}
         PATTERN "*.pdb" EXCLUDE
         PATTERN "*.ilk" EXCLUDE
     )
-    ph_install_strip("${PH_INSTALL_DIR}/plugins/${PLUGIN_ID}")
-    # Where the libraries it carries end up, for a packager that has to be
-    # told: see cmake/PhPackage.cmake.
-    set_property(GLOBAL APPEND PROPERTY PH_PLUGIN_LIBRARY_DIRS
-        "${PH_INSTALL_DIR}/plugins/${PLUGIN_ID}/bin/${PLATFORM_TAG}")
+    ph_install_strip("${PH_INSTALL_DIR}/plugins/${PLUGIN_ID}"
+        COMPONENT Plugin${PLUGIN_ID})
 
     # Recorded for the licence collector: only an enabled plugin's dependencies
     # are shipped, so only those are credited.
