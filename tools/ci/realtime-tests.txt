@@ -4,6 +4,7 @@
 # not start the engine sleeps at 15.6 ms, so these fail there alone and say
 # nothing about the code. Linux runs them all. One ctest regex a line.
 PhSceneRuntimeTest\.ThreadedRuntimeHoldsTargetRate
+PhSceneRuntimeTest\.StepsOncePerRequestAndGoesBackWhenTheyStop
 PhSceneRuntimeStepTest\.WithoutOneTheSceneKeepsItsOwnRate
 PhSceneDependencyRender\.AStepWaitsForItsSourceAndGoesOnTheMomentItIsDone
 PhSceneDependencyRender\.AFreshSourceIsUsedWithoutWaiting
