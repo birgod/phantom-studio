@@ -1,5 +1,5 @@
 from conan import ConanFile
-from conan.tools.cmake import CMakeDeps, CMakeToolchain
+from conan.tools.cmake import CMakeDeps
 
 # Formats this plugin imports. Everything else stays out of the build: glTF,
 # FBX and OBJ are the engine's own, PLY is the point cloud resource's, DXF is
@@ -44,4 +44,3 @@ class PhantomAssimpConan(ConanFile):
 
     def generate(self):
         CMakeDeps(self).generate()
-        CMakeToolchain(self).generate()

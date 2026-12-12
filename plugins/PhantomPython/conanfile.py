@@ -1,5 +1,5 @@
 from conan import ConanFile
-from conan.tools.cmake import CMakeDeps, CMakeToolchain
+from conan.tools.cmake import CMakeDeps
 
 class PhantomPythonConan(ConanFile):
     settings = "os", "compiler", "build_type", "arch"
@@ -25,6 +25,3 @@ class PhantomPythonConan(ConanFile):
     def generate(self):
         deps = CMakeDeps(self)
         deps.generate()
-
-        tc = CMakeToolchain(self)
-        tc.generate()

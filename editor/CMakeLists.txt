@@ -4,7 +4,7 @@ if(PH_USE_CONAN)
         OPTIONS
             &:use_system_qt=${PH_CONAN_USE_SYSTEM_QT}
     )
-    include("${CMAKE_BINARY_DIR}/conan_qt.cmake")
+    include("${PH_CONAN_OUTPUT_DIR}/conan_qt.cmake")
     if(PH_CONAN_QT_PREFIX)
         list(PREPEND CMAKE_PREFIX_PATH "${PH_CONAN_QT_PREFIX}")
     endif()

@@ -1,5 +1,5 @@
 from conan import ConanFile
-from conan.tools.cmake import CMakeDeps, CMakeToolchain
+from conan.tools.cmake import CMakeDeps
 
 
 class PhantomGPhoto2Conan(ConanFile):
@@ -19,4 +19,3 @@ class PhantomGPhoto2Conan(ConanFile):
 
     def generate(self):
         CMakeDeps(self).generate()
-        CMakeToolchain(self).generate()

@@ -20,16 +20,14 @@ find_package(TinyGLTF REQUIRED CONFIG)
 find_package(tomlplusplus REQUIRED CONFIG)
 find_package(nlohmann_json REQUIRED CONFIG)
 find_package(yaml-cpp REQUIRED CONFIG)
-# Global: the plugins that read XML themselves (URDF, MJCF) link this one. A
-# find_package of their own would read the generated config at the top of the
-# build tree, which every plugin's conan install rewrites -- by the time they
-# look, it may describe another version, or one with nothing to link.
+# Global: the plugins that read XML themselves (URDF, MJCF) link this target;
+# their conanfiles do not carry pugixml.
 find_package(pugixml REQUIRED CONFIG GLOBAL)
 find_package(freetype REQUIRED CONFIG)
 # Linux uses the system's fontconfig: Qt loads it into the same process, and it
 # reads the system's fonts.conf and cache, which a copy of another version
 # misreads. Through pkg-config: find_package would also take a Conan-generated
-# FindFontconfig.cmake left in the build folder.
+# config a dependency brought.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(PH_FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)

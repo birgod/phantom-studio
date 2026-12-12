@@ -79,7 +79,7 @@ VENDORED_ASSETS = {
 def package_folders(build_dir: Path) -> dict[str, Path]:
     """conan package name -> package folder, from what CMakeDeps generated."""
     folders: dict[str, Path] = {}
-    for data in sorted(build_dir.glob("*-release-*-data.cmake")):
+    for data in sorted(build_dir.glob("conan/*/*-release-*-data.cmake")):
         text = data.read_text(encoding="utf-8", errors="replace")
         for match in PACKAGE_FOLDER.finditer(text):
             folders[match.group("name")] = Path(match.group("path"))

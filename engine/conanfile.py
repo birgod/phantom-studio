@@ -1,5 +1,5 @@
 from conan import ConanFile
-from conan.tools.cmake import CMakeDeps, CMakeToolchain
+from conan.tools.cmake import CMakeDeps
 
 class PhantomEngineConan(ConanFile):
     settings = "os", "compiler", "build_type", "arch"
@@ -49,6 +49,3 @@ class PhantomEngineConan(ConanFile):
         deps.build_context_activated = ["sdl_shadercross"]
         deps.build_context_build_modules = ["sdl_shadercross"]
         deps.generate()
-
-        tc = CMakeToolchain(self)
-        tc.generate()

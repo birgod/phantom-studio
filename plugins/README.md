@@ -62,7 +62,7 @@ project(PhantomFoo CXX)
 ph_plugin_begin(Foo)          # leaves here when PH_ENABLE_FOO is OFF
 
 if(PH_USE_CONAN)
-    ph_conan_install()        # installs conanfile.py
+    ph_conan_install()        # installs conanfile.py into build/conan/plugins-PhantomFoo
 endif()
 find_package(foo CONFIG REQUIRED)
 
@@ -77,7 +77,7 @@ uses only the engine.
 
 ```python
 from conan import ConanFile
-from conan.tools.cmake import CMakeDeps, CMakeToolchain
+from conan.tools.cmake import CMakeDeps
 
 
 class PhantomFooConan(ConanFile):
@@ -88,7 +88,6 @@ class PhantomFooConan(ConanFile):
 
     def generate(self):
         CMakeDeps(self).generate()
-        CMakeToolchain(self).generate()
 ```
 
 `src/PhFooPlugin.hpp` and `.cpp`:

@@ -1,5 +1,5 @@
 from conan import ConanFile
-from conan.tools.cmake import CMakeDeps, CMakeToolchain
+from conan.tools.cmake import CMakeDeps
 
 
 class PhantomOpen3DConan(ConanFile):
@@ -16,4 +16,3 @@ class PhantomOpen3DConan(ConanFile):
         deps = CMakeDeps(self)
         deps.set_property("eigen", "cmake_config_version_compat", "AnyNewerVersion")
         deps.generate()
-        CMakeToolchain(self).generate()

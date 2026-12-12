@@ -1,7 +1,7 @@
 import os
 
 from conan import ConanFile
-from conan.tools.cmake import CMakeDeps, CMakeToolchain
+from conan.tools.cmake import CMakeDeps
 from conan.tools.files import save
 
 class PhantomEditorConan(ConanFile):
@@ -21,12 +21,8 @@ class PhantomEditorConan(ConanFile):
         deps = CMakeDeps(self)
         deps.generate()
 
-        tc = CMakeToolchain(self)
-        tc.generate()
-
         # Qt is found through its own CMake package, which CMakeDeps does not
-        # write, and the toolchain is read before ph_conan_install runs: say
-        # where the kit is (nothing for a system Qt).
+        # write: say where the kit is (nothing for a system Qt).
         prefix = ""
         if not self.options.use_system_qt:
             prefix = self.dependencies["qt"].package_folder.replace("\\", "/")
