@@ -78,9 +78,15 @@ function(ph_compile_shaders TARGET_NAME)
             message(FATAL_ERROR "Unsupported shader name for ${FILE}")
         endif()
 
+        set(DEST_FLAGS)
         if(WIN32)
             set(DEST DXIL)
             set(BINARY ${ARG_OUTPUT_DIR}/${NAME}.dxil)
+            # Straight from HLSL, as dxc compiles it: through SPIR-V, a fragment
+            # shader loses the inputs it does not read, and D3D12 then finds its
+            # TEXCOORDs in other registers than the vertex shader wrote them to.
+            # Vulkan and Metal match by location, so only DXIL is hurt.
+            set(DEST_FLAGS --skip-spirv-roundtrip)
         elseif(APPLE)
             set(DEST MSL)
             set(BINARY ${ARG_OUTPUT_DIR}/${NAME}.msl)
@@ -94,7 +100,7 @@ function(ph_compile_shaders TARGET_NAME)
             OUTPUT ${BINARY}
             COMMAND ${CMAKE_COMMAND} -E make_directory ${ARG_OUTPUT_DIR}
             COMMAND shadercross::shadercross ${SOURCE} --source HLSL
-                    --dest ${DEST} --stage ${STAGE} --entrypoint main
+                    --dest ${DEST} ${DEST_FLAGS} --stage ${STAGE} --entrypoint main
                     --include ${INCLUDE_DIR} ${DEFINES} --output ${BINARY}
             DEPENDS ${SOURCE} ${INCLUDES} shadercross::shadercross
             COMMENT "Compiling ${DEST} shader: ${NAME}"

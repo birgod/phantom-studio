@@ -2,7 +2,7 @@ from conan import ConanFile
 from conan.errors import ConanException
 from conan.tools.apple import is_apple_os
 from conan.tools.cmake import CMake, CMakeDeps, CMakeToolchain, cmake_layout
-from conan.tools.files import copy, get, rmdir, save
+from conan.tools.files import apply_conandata_patches, copy, export_conandata_patches, get, rmdir, save
 import os
 
 required_conan_version = ">=2.4"
@@ -31,6 +31,9 @@ class SDLShadercrossConan(ConanFile):
             self.options["sdl"].dbus = False
             self.options["sdl"].libudev = False
 
+    def export_sources(self):
+        export_conandata_patches(self)
+
     def layout(self):
         cmake_layout(self, src_folder="src")
 
@@ -41,6 +44,7 @@ class SDLShadercrossConan(ConanFile):
 
     def source(self):
         get(self, **self.conan_data["sources"][self.version], strip_root=True)
+        apply_conandata_patches(self)
         rmdir(self, os.path.join(self.source_folder, "external"))
 
     @property

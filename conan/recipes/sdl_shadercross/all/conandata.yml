@@ -2,3 +2,8 @@ sources:
   "cci.20261202":
     url: "https://github.com/libsdl-org/SDL_shadercross/archive/44d743a8035bb1fb888ffd86c3b1ec30d4ddb2a6.tar.gz"
     sha256: "4e925454b492e255ed9f0fc4196d244424a175949ee89438230c454281ccd073"
+patches:
+  "cci.20261202":
+    - patch_file: "patches/0001-cli-skip-spirv-roundtrip.patch"
+      patch_description: "Let the command line compile HLSL to DXIL without the SPIR-V roundtrip"
+      patch_type: "conan"

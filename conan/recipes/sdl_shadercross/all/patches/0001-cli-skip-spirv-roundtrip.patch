@@ -1,0 +1,38 @@
+--- a/src/cli.c
++++ b/src/cli.c
+@@ -56,6 +56,7 @@ void print_help(void)
+     SDL_Log("  %-*s %s", column_width, "-c | --cull", "Allow the compiler to cull unused resource bindings. This may lead to surprising binding behavior so be careful when enabling this!");
+     SDL_Log("  %-*s %s", column_width, "-g | --debug", "Generate debug information when possible. Shaders are valid only when graphics debuggers are attached.");
+     SDL_Log("  %-*s %s", column_width, "-p | --pssl", "Generate PSSL-compatible shader. Destination format should be HLSL.");
++    SDL_Log("  %-*s %s", column_width, "--skip-spirv-roundtrip", "Compile HLSL to DXIL directly, not through SPIR-V. Do not use it with Structured Buffers.");
+ }
+ 
+ static const char* io_var_type_to_string(SDL_ShaderCross_IOVarType io_var_type, Uint32 vector_size)
+@@ -247,6 +248,7 @@ int main(int argc, char *argv[])
+     char *mslVersion = NULL;
+ 
+     bool psslCompat = false;
++    bool skipSpirvRoundtrip = false;
+ 
+ #ifdef LEAKCHECK
+     SDLTest_TrackAllocations();
+@@ -386,6 +388,8 @@ int main(int argc, char *argv[])
+                 enableDebug = true;
+             } else if (SDL_strcmp(arg, "-p") == 0 || SDL_strcmp(arg, "--pssl") == 0) {
+                 psslCompat = true;
++            } else if (SDL_strcmp(arg, "--skip-spirv-roundtrip") == 0) {
++                skipSpirvRoundtrip = true;
+             } else if (SDL_strcmp(arg, "--") == 0) {
+                 accept_optionals = false;
+             } else {
+@@ -623,6 +627,10 @@ int main(int argc, char *argv[])
+             SDL_SetBooleanProperty(hlslInfo.props, SDL_SHADERCROSS_PROP_SHADER_CULL_UNUSED_BINDINGS_BOOLEAN, true);
+         }
+ 
++        if (skipSpirvRoundtrip) {
++            SDL_SetBooleanProperty(hlslInfo.props, SDL_SHADERCROSS_PROP_HLSL_SKIP_SPIRV_ROUNDTRIP_BOOLEAN, true);
++        }
++
+         switch (destinationFormat) {
+             case SHADERFORMAT_DXBC: {
+                 Uint8 *buffer = SDL_ShaderCross_CompileDXBCFromHLSL(

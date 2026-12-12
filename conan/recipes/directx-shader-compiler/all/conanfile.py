@@ -3,6 +3,7 @@ from conan.errors import ConanInvalidConfiguration
 from conan.tools.build import check_min_cppstd, cross_building
 from conan.tools.cmake import CMake, CMakeDeps, CMakeToolchain, cmake_layout
 from conan.tools.files import apply_conandata_patches, copy, export_conandata_patches, get
+from conan.tools.scm import Version
 import os
 
 
@@ -55,7 +56,48 @@ class DirectXShaderCompilerConan(ConanFile):
             raise ConanInvalidConfiguration("Cross-building DXC requires native LLVM TableGen tools")
 
     def build_requirements(self):
-        self.tool_requires("cmake/[>=3.17.2 <4]")
+        # CMake 3 has no generator for Visual Studio 2026 (msvc 195). Others
+        # keep CMake 3, which DXC is known to build with.
+        if self.settings.os == "Windows" and Version(str(self.settings.compiler.version)) >= "195":
+            self.tool_requires("cmake/[>=4 <5]")
+        else:
+            self.tool_requires("cmake/[>=3.17.2 <4]")
+
+    def _windows_sdk_include_dir(self):
+        # FindD3D12 reads KitsRoot10 from the 64-bit registry view, which can
+        # name a kit without the headers (C:\Program Files\Windows Kits\10 with
+        # only the debuggers and test tools). Look in both views and the usual place,
+        # for the asked-for SDK version or else the newest that has d3d12.h.
+        roots = []
+        try:
+            import winreg
+            for view in (winreg.KEY_WOW64_32KEY, winreg.KEY_WOW64_64KEY):
+                try:
+                    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                                        r"SOFTWARE\Microsoft\Windows Kits\Installed Roots",
+                                        0, winreg.KEY_READ | view) as key:
+                        roots.append(winreg.QueryValueEx(key, "KitsRoot10")[0])
+                except OSError:
+                    pass
+        except ImportError:
+            pass
+        roots.append(os.path.join(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+                                  "Windows Kits", "10"))
+        wanted = self.conf.get("tools.microsoft:winsdk_version")
+        for root in roots:
+            include = os.path.join(root, "Include")
+            if not os.path.isdir(include):
+                continue
+            versions = sorted((v for v in os.listdir(include) if v.startswith("10.")),
+                              key=lambda v: Version(v), reverse=True)
+            if wanted:
+                versions = [v for v in versions if v.startswith(wanted)] + versions
+            for version in versions:
+                candidate = os.path.join(include, version)
+                if (os.path.isfile(os.path.join(candidate, "um", "d3d12.h")) and
+                        os.path.isfile(os.path.join(candidate, "shared", "dxgi1_4.h"))):
+                    return candidate
+        return None
 
     def source(self):
         get(self, **self.conan_data["sources"][self.version], strip_root=True)
@@ -98,6 +140,12 @@ class DirectXShaderCompilerConan(ConanFile):
 
         if self.settings.os != "Windows":
             tc.variables["DIRECTX_HEADER_INCLUDE_DIR"] = include_dir("directx-headers")
+        else:
+            sdk = self._windows_sdk_include_dir()
+            if sdk:
+                # Found already, so FindD3D12 keeps these.
+                tc.cache_variables["D3D12_INCLUDE_DIR"] = os.path.join(sdk, "um").replace("\\", "/")
+                tc.cache_variables["DXGI_INCLUDE_DIR"] = os.path.join(sdk, "shared").replace("\\", "/")
         if self.options.with_spirv:
             tc.variables["SPIRV_HEADER_INCLUDE_DIR"] = include_dir("spirv-headers")
             # LLVM links a static library's LINK_LIBS as INTERFACE only, so
