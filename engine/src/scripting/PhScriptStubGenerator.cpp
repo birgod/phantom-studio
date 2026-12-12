@@ -22,6 +22,7 @@
 #include <map>
 #include <set>
 #include <sstream>
+#include <vector>
 
 namespace {
 
@@ -627,18 +628,62 @@ bool writeStubFile(const std::filesystem::path &path,
   return PhFile::writeTextIfChanged(PhFilePath::toUtf8(path), contents);
 }
 
+// A generated tree, written over the one already there. Not from an empty
+// directory: a file deleted and written again is new to everything that goes
+// by time -- the C# and Rust projects call themselves up to date by comparing
+// their inputs' times with the build's, so clearing the tree first was a full
+// compile at every launch. What a pass did not write, it removes afterwards
+// (a module whose plugin is gone must not keep compiling), which leaves the
+// tree exactly as an empty start would have.
+class GeneratedTree {
+public:
+  explicit GeneratedTree(std::filesystem::path root) : _root(std::move(root)) {}
+
+  bool write(const std::filesystem::path &path, const std::string &contents) {
+    _written.insert(path.lexically_normal());
+    return writeStubFile(path, contents);
+  }
+
+  bool written(const std::filesystem::path &path) const {
+    return _written.contains(path.lexically_normal());
+  }
+
+  void removeTheRest() const {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    std::vector<fs::path> files;
+    std::vector<fs::path> directories;
+    for (const auto &entry : fs::recursive_directory_iterator(_root, ec)) {
+      std::error_code entryEc;
+      if (entry.is_directory(entryEc))
+        directories.push_back(entry.path());
+      else if (!written(entry.path()))
+        files.push_back(entry.path());
+    }
+    for (const fs::path &file : files)
+      fs::remove(file, ec);
+    // Deepest first, so a folder emptied above goes with its parent; one
+    // still holding a written file stays, since remove() leaves those.
+    std::ranges::sort(directories, std::greater<>());
+    for (const fs::path &directory : directories)
+      fs::remove(directory, ec);
+  }
+
+private:
+  std::filesystem::path _root;
+  std::set<std::filesystem::path> _written;
+};
+
 } // namespace
 
 bool PhScriptStubGenerator::writePython(const std::string &projectRoot) {
   namespace fs = std::filesystem;
   const fs::path package = fs::path(pythonStubPath(projectRoot));
 
-  // Start clean: a type or module that no longer exists must not keep
-  // answering completions.
-  std::error_code ec;
-  fs::remove_all(package, ec);
-
-  if (!writeStubFile(package / "__init__.pyi", generatePython()))
+  // A type or module that no longer exists must not keep answering
+  // completions: whatever this does not write is removed at the end.
+  GeneratedTree tree(package);
+  if (!tree.write(package / "__init__.pyi", generatePython()))
     return false;
 
   for (PhModuleInfo *module : PhTypeRegistry::getAllModules()) {
@@ -654,13 +699,14 @@ bool PhScriptStubGenerator::writePython(const std::string &projectRoot) {
         break;
       path /= remaining.substr(0, dot);
       remaining = remaining.substr(dot + 1);
-      if (!fs::exists(path / "__init__.pyi"))
-        writeStubFile(path / "__init__.pyi", "from typing import Any\n");
+      if (!tree.written(path / "__init__.pyi"))
+        tree.write(path / "__init__.pyi", "from typing import Any\n");
     }
-    if (!writeStubFile(path / (remaining + ".pyi"),
-                       generatePythonModule(module->getName())))
+    if (!tree.write(path / (remaining + ".pyi"),
+                    generatePythonModule(module->getName())))
       return false;
   }
+  tree.removeTheRest();
   return true;
 }
 
@@ -1209,22 +1255,20 @@ bool PhScriptStubGenerator::writeCSharp(const std::string &projectRoot) {
   namespace fs = std::filesystem;
   const fs::path directory = fs::path(csharpApiPath(projectRoot));
 
-  // Start clean, or a module a plugin no longer provides would keep compiling
-  // into the script assembly and answering completions for types the engine
-  // cannot resolve.
-  std::error_code ec;
-  fs::remove_all(directory, ec);
-
+  // A module a plugin no longer provides would keep compiling into the script
+  // assembly and answering completions for types the engine cannot resolve:
+  // whatever this does not write is removed at the end.
+  GeneratedTree tree(directory);
   for (const auto &[module, types] : typesByModule()) {
     if (!module.empty() && !isEmittableName(module))
       continue;
     // "Scene.Graph" is a namespace either way; the file is named flat. The
     // module-less types land in PhantomEngine.g.cs, at the root namespace.
     const std::string file = module.empty() ? "PhantomEngine" : module;
-    if (!writeStubFile(directory / (file + ".g.cs"),
-                       csharpModule(module, &types)))
+    if (!tree.write(directory / (file + ".g.cs"), csharpModule(module, &types)))
       return false;
   }
+  tree.removeTheRest();
   return true;
 }
 
@@ -1781,11 +1825,10 @@ bool PhScriptStubGenerator::writeRust(const std::string &projectRoot,
   namespace fs = std::filesystem;
   const fs::path directory = fs::path(rustApiPath(projectRoot));
 
-  // Start clean, or a module a plugin no longer provides would keep compiling
-  // into the crate and resolving completions for types the engine cannot reach.
-  std::error_code ec;
-  fs::remove_all(directory, ec);
-
+  // A module a plugin no longer provides would keep compiling into the crate
+  // and resolving completions for types the engine cannot reach: whatever this
+  // does not write is removed at the end.
+  GeneratedTree tree(directory);
   std::vector<std::string> modules;
   std::string rootTypes;
   for (const auto &[module, types] : typesByModule()) {
@@ -1796,8 +1839,8 @@ bool PhScriptStubGenerator::writeRust(const std::string &projectRoot,
       continue;
     }
     const std::string file = rustModuleName(module);
-    if (!writeStubFile(directory / "src" / (file + ".rs"),
-                       rustModule(module, &types)))
+    if (!tree.write(directory / "src" / (file + ".rs"),
+                    rustModule(module, &types)))
       return false;
     modules.push_back(file);
   }
@@ -1835,7 +1878,7 @@ bool PhScriptStubGenerator::writeRust(const std::string &projectRoot,
         << (body == std::string::npos ? rootTypes : rootTypes.substr(body + 2));
   }
 
-  if (!writeStubFile(directory / "src" / "lib.rs", lib.str()))
+  if (!tree.write(directory / "src" / "lib.rs", lib.str()))
     return false;
 
   std::ostringstream manifest;
@@ -1854,7 +1897,10 @@ bool PhScriptStubGenerator::writeRust(const std::string &projectRoot,
            // outside the project, so there is no relative path from here that
            // means anything. The script manifest names it the same way.
            << "phantom = { path = \"" << runtimeCratePath << "\" }\n";
-  return writeStubFile(directory / "Cargo.toml", manifest.str());
+  if (!tree.write(directory / "Cargo.toml", manifest.str()))
+    return false;
+  tree.removeTheRest();
+  return true;
 }
 
 std::string PhScriptStubGenerator::rustAnnotation(const PhTypeInfo *type) {

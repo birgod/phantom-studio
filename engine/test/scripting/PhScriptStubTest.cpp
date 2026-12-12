@@ -5,8 +5,10 @@
 #include <scripting/PhScriptStubGenerator.hpp>
 #include <scripting/PhScriptType.hpp>
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <set>
 #include <sstream>
 #include <string>
@@ -258,6 +260,69 @@ TEST(PhScriptStubTest, WritesWhereTheToolingLooks) {
   // Machine-managed state, not part of the asset tree.
   EXPECT_TRUE(contains(path, ".phantom"));
 
+  std::filesystem::remove_all(root);
+}
+
+namespace {
+
+// Writing the API again over itself, as every launch does. What did not change
+// keeps its time: the C# and Rust projects call themselves up to date by
+// comparing their inputs' times with the build's, so a file rewritten with the
+// same bytes is a full compile at every start. And what this pass did not write
+// -- a module whose plugin is gone -- is gone too, or it would keep compiling.
+void expectRewritesOnlyWhatChanged(const std::filesystem::path &directory,
+                                   const std::filesystem::path &kept,
+                                   const std::string &stale,
+                                   const std::function<bool()> &write) {
+  namespace fs = std::filesystem;
+  ASSERT_TRUE(write());
+  ASSERT_TRUE(fs::exists(kept)) << kept;
+
+  const auto before = fs::last_write_time(kept) - std::chrono::hours(1);
+  fs::last_write_time(kept, before);
+  fs::create_directories(directory / "Gone");
+  std::ofstream(directory / stale) << "left by a plugin that is not loaded";
+  std::ofstream(directory / "Gone" / stale) << "nor this";
+
+  ASSERT_TRUE(write());
+  EXPECT_EQ(fs::last_write_time(kept), before)
+      << kept << " was rewritten with what it already held";
+  EXPECT_FALSE(fs::exists(directory / stale));
+  EXPECT_FALSE(fs::exists(directory / "Gone"));
+}
+
+} // namespace
+
+TEST(PhScriptStubTest, WritingTheCSharpApiAgainRewritesOnlyWhatChanged) {
+  const auto root = std::filesystem::temp_directory_path() / "phantom-stub-cs";
+  std::filesystem::remove_all(root);
+  const std::filesystem::path api =
+      PhScriptStubGenerator::csharpApiPath(root.string());
+  expectRewritesOnlyWhatChanged(api, api / "Math.g.cs", "Gone.g.cs", [&] {
+    return PhScriptStubGenerator::writeCSharp(root.string());
+  });
+  std::filesystem::remove_all(root);
+}
+
+TEST(PhScriptStubTest, WritingTheRustApiAgainRewritesOnlyWhatChanged) {
+  const auto root = std::filesystem::temp_directory_path() / "phantom-stub-rs";
+  std::filesystem::remove_all(root);
+  const std::filesystem::path api =
+      PhScriptStubGenerator::rustApiPath(root.string());
+  expectRewritesOnlyWhatChanged(api, api / "src" / "math.rs", "gone.rs", [&] {
+    return PhScriptStubGenerator::writeRust(root.string(), "/phantom");
+  });
+  std::filesystem::remove_all(root);
+}
+
+TEST(PhScriptStubTest, WritingThePythonStubsAgainRewritesOnlyWhatChanged) {
+  const auto root = std::filesystem::temp_directory_path() / "phantom-stub-py";
+  std::filesystem::remove_all(root);
+  const std::filesystem::path package =
+      PhScriptStubGenerator::pythonStubPath(root.string());
+  expectRewritesOnlyWhatChanged(package, package / "Math.pyi", "Gone.pyi", [&] {
+    return PhScriptStubGenerator::writePython(root.string());
+  });
   std::filesystem::remove_all(root);
 }
 
