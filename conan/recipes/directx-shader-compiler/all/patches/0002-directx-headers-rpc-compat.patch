@@ -1,20 +1,16 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -688,6 +688,11 @@
+@@ -688,6 +688,13 @@
  if(EXISTS "${LLVM_MAIN_SRC_DIR}/external")
    add_subdirectory(external) # SPIRV change
  endif()
 +if(NOT WIN32)
 +  # WinAdapter already supplies Windows types; newer DirectX-Headers rpcndr.h
-+  # supplies a second, incompatible set via basetsd.h.
-+  configure_file(include/dxc/Support/rpcndr.h ${LLVM_INCLUDE_DIR}/rpcndr.h COPYONLY)
++  # supplies a second, incompatible set via basetsd.h. Written here, not kept
++  # in the source: MSVC looks for a quoted include beside every file being
++  # included, and the stub would win over the SDK's rpcndr.h.
++  file(WRITE ${LLVM_INCLUDE_DIR}/rpcndr.h "#pragma once\n#define __RPCNDR_H_VERSION__ 500\n")
 +endif()
  include_directories(AFTER ${DIRECTX_HEADER_INCLUDE_DIR}/directx ${DIRECTX_HEADER_INCLUDE_DIR}/wsl/stubs)
  
  # HLSL - Change End
---- /dev/null
-+++ b/include/dxc/Support/rpcndr.h
-@@ -0,0 +1,3 @@
-+#pragma once
-+// Windows types and UUID emulation are provided by dxc/WinAdapter.h.
-+#define __RPCNDR_H_VERSION__ 500
