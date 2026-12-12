@@ -24,8 +24,10 @@ import json
 import os
 import subprocess
 import sys
+import tarfile
 import tempfile
 import tomllib
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -44,8 +46,22 @@ def gh(*args: str, check: bool = True) -> subprocess.CompletedProcess:
 
 
 def conan(*args: str) -> str:
-    return subprocess.run(["conan", *args], check=True, capture_output=True,
-                          text=True).stdout
+    result = subprocess.run(["conan", *args], capture_output=True, text=True)
+    if result.returncode != 0:
+        sys.stderr.write(result.stderr)
+        result.check_returncode()
+    return result.stdout
+
+
+def intact(path: Path) -> bool:
+    """Reads the whole archive: a bundle has reached the release corrupt."""
+    try:
+        with tarfile.open(path, "r:gz") as archive:
+            for _ in archive:
+                pass
+        return True
+    except (OSError, EOFError, zlib.error, tarfile.TarError):
+        return False
 
 
 def assets() -> dict[str, str]:
@@ -140,6 +156,10 @@ def restore(platform: str, plugins: str) -> int:
                 continue
             print(f"{bundle}: {name}{'' if name == exact else ' (an older one)'}")
             gh("release", "download", RELEASE, "--pattern", name, "--dir", temporary)
+            if not intact(Path(temporary) / name):
+                print(f"::warning::{name} is corrupt, Conan builds {bundle}")
+                (Path(temporary) / name).unlink()
+                continue
             conan("cache", "restore", str(Path(temporary) / name))
             (Path(temporary) / name).unlink()
     return 0
@@ -188,6 +208,9 @@ def publish(directory: str) -> int:
         gh("release", "create", RELEASE, "--prerelease", "--title", "CI dependencies",
            "--notes", "Conan packages CI builds with (tools/ci/deps.py). Not a release.")
     for path in files:
+        if path.suffix == ".tgz" and not intact(path):
+            print(f"::warning::{path.name} is corrupt, not uploaded")
+            continue
         print(f"Uploading {path.name}")
         if path.suffix == ".none" and path.stat().st_size == 0:
             path.write_text(NONE)
