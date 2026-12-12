@@ -19,6 +19,7 @@ under the same profile changes package ids, and the store follows.
 gh does the talking (GH_TOKEN, GH_REPO).
 """
 
+import gzip
 import hashlib
 import json
 import os
@@ -54,8 +55,13 @@ def conan(*args: str) -> str:
 
 
 def intact(path: Path) -> bool:
-    """Reads the whole archive: a bundle has reached the release corrupt."""
+    """Reads the whole archive: a bundle has reached the release corrupt.
+    Through to the end of the stream, where gzip checks its CRC: tarfile takes
+    the first header it cannot read for the end of the archive."""
     try:
+        with gzip.open(path) as stream:
+            while stream.read(1 << 20):
+                pass
         with tarfile.open(path, "r:gz") as archive:
             for _ in archive:
                 pass
@@ -201,16 +207,21 @@ def pack(platform: str, graphs: str, out: str) -> int:
 
 
 def publish(directory: str) -> int:
-    files = sorted(p for p in Path(directory).rglob("*") if p.suffix in (".tgz", ".none"))
+    # The same bundle from every job that packed it: one intact copy of each.
+    files: dict[str, Path] = {}
+    for path in sorted(p for p in Path(directory).rglob("*") if p.suffix in (".tgz", ".none")):
+        if path.name in files:
+            continue
+        if path.suffix == ".tgz" and not intact(path):
+            print(f"::warning::{path.parent.name}/{path.name} is corrupt")
+            continue
+        files[path.name] = path
     if not files:
         return 0
     if gh("release", "view", RELEASE, check=False).returncode != 0:
         gh("release", "create", RELEASE, "--prerelease", "--title", "CI dependencies",
            "--notes", "Conan packages CI builds with (tools/ci/deps.py). Not a release.")
-    for path in files:
-        if path.suffix == ".tgz" and not intact(path):
-            print(f"::warning::{path.name} is corrupt, not uploaded")
-            continue
+    for path in files.values():
         print(f"Uploading {path.name}")
         if path.suffix == ".none" and path.stat().st_size == 0:
             path.write_text(NONE)
