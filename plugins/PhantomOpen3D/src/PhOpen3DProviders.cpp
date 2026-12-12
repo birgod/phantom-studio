@@ -181,9 +181,18 @@ bool PhOpen3DSurfaceProvider::build(const PhPointCloud &points,
     mesh = o3d::TriangleMesh::CreateFromPointCloudBallPivoting(
         cloud, {ball, 2.0 * ball, 4.0 * ball});
   } else {
+    // One thread off x86: its surface extraction guards edges with plain
+    // flags, which only x86's ordering of stores keeps two threads from both
+    // claiming, and it then stops on a loop that does not close.
+#if defined(__x86_64__) || defined(_M_X64)
+    constexpr int threads = -1;
+#else
+    constexpr int threads = 1;
+#endif
     std::vector<double> density;
     std::tie(mesh, density) = o3d::TriangleMesh::CreateFromPointCloudPoisson(
-        cloud, size_t(std::clamp(settings.depth, 4, 13)));
+        cloud, size_t(std::clamp(settings.depth, 4, 13)), 0.0f, 1.1f, false,
+        threads);
     if (stop.stop_requested())
       return false;
     // The least supported of what it made: where no point was.

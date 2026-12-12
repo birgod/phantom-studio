@@ -304,11 +304,19 @@ namespace {
 struct Box {
   Eigen::Vector3f low, high;
 };
-const Box kTable{{1.0f, 0.0f, 0.5f}, {2.2f, 0.75f, 1.3f}};
-const Box kShelf{{-2.3f, 0.0f, -1.8f}, {-1.5f, 1.8f, -1.4f}};
-const Box kSofa{{-2.2f, 0.0f, 0.6f}, {-1.4f, 0.8f, 1.8f}};
-const Box kChair{{0.8f, 0.0f, -1.2f}, {1.3f, 0.9f, -0.7f}};
-const Box kCrate{{-0.6f, 0.0f, -0.3f}, {-0.1f, 0.5f, 0.2f}};
+// The room stands off the maps' 5 cm grid. A surface exactly on a voxel
+// boundary lands on one side of it or the other with the last bit of rounding
+// (aarch64 fuses multiplies and adds), and the map changes with it.
+const Eigen::Vector3f kOffGrid(0.017f, 0.013f, 0.021f);
+Box offGrid(const Eigen::Vector3f &low, const Eigen::Vector3f &high) {
+  return {low + kOffGrid, high + kOffGrid};
+}
+const Box kRoom = offGrid({-2.5f, 0.0f, -2.0f}, {2.5f, 2.5f, 2.0f});
+const Box kTable = offGrid({1.0f, 0.0f, 0.5f}, {2.2f, 0.75f, 1.3f});
+const Box kShelf = offGrid({-2.3f, 0.0f, -1.8f}, {-1.5f, 1.8f, -1.4f});
+const Box kSofa = offGrid({-2.2f, 0.0f, 0.6f}, {-1.4f, 0.8f, 1.8f});
+const Box kChair = offGrid({0.8f, 0.0f, -1.2f}, {1.3f, 0.9f, -0.7f});
+const Box kCrate = offGrid({-0.6f, 0.0f, -0.3f}, {-0.1f, 0.5f, 0.2f});
 
 PhCameraIntrinsics lens() {
   return PhCameraIntrinsics::fromFovY(200, 150, 1.0f);
@@ -330,7 +338,7 @@ PhImage depthOf(const Eigen::Matrix4f &pose, const std::vector<Box> &boxes) {
   PhImage depth(k.width, k.height, PhPixelFormat::R32F);
   auto *values = reinterpret_cast<float *>(depth.data());
   const Eigen::Vector3f from = pose.topRightCorner<3, 1>();
-  const float lo[3] = {-2.5f, 0.0f, -2.0f}, hi[3] = {2.5f, 2.5f, 2.0f};
+  const Eigen::Vector3f &lo = kRoom.low, &hi = kRoom.high;
   for (int v = 0; v < k.height; ++v)
     for (int u = 0; u < k.width; ++u) {
       const PhVector3f o = k.deproject(float(u), float(v), 1.0f);
