@@ -61,6 +61,32 @@ function(ph_bundle_licence LIBRARY)
     endforeach()
 endfunction()
 
+# macOS: a vendored library names its own dependencies by @rpath and keeps the
+# run paths of the machine that built it, so preloaded on its own -- before
+# the module whose @loader_path would answer for it -- it finds none of the
+# libraries beside it. It is given the folder it sits in, and signed again:
+# the edit voids the linker's signature, and arm64 runs nothing unsigned.
+function(ph_bundle_rpath LIBRARY)
+    if(NOT CMAKE_HOST_APPLE)
+        return()
+    endif()
+    file(REAL_PATH "${LIBRARY}" LIBRARY)
+    execute_process(COMMAND otool -l "${LIBRARY}"
+        OUTPUT_VARIABLE LOAD_COMMANDS RESULT_VARIABLE RESULT)
+    if(NOT RESULT EQUAL 0 OR NOT LOAD_COMMANDS MATCHES "LC_ID_DYLIB")
+        return()
+    endif()
+    if(LOAD_COMMANDS MATCHES "path @loader_path \\(offset")
+        return()
+    endif()
+    execute_process(
+        COMMAND install_name_tool -add_rpath @loader_path "${LIBRARY}"
+        COMMAND_ERROR_IS_FATAL ANY)
+    execute_process(
+        COMMAND codesign --force --sign - "${LIBRARY}"
+        OUTPUT_QUIET ERROR_QUIET COMMAND_ERROR_IS_FATAL ANY)
+endfunction()
+
 set(PRELOAD_ENTRIES "")
 
 # Named by the plugin, so first: what is vendored may need them.
@@ -136,6 +162,7 @@ if(VENDOR_DEPS)
             endforeach()
         endif()
         file(COPY "${DEPENDENCY}" DESTINATION "${BIN_DIR}" FOLLOW_SYMLINK_CHAIN)
+        ph_bundle_rpath("${BIN_DIR}/${DEPENDENCY_NAME}")
         list(APPEND PRELOAD_ENTRIES "  \"bin/${PLATFORM_TAG}/${DEPENDENCY_NAME}\",")
 
         ph_bundle_licence("${DEPENDENCY}")

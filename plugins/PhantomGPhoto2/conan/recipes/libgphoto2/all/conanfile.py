@@ -3,10 +3,11 @@ import os
 import re
 import shutil
 import textwrap
+from io import StringIO
 
 from conan import ConanFile
 from conan.errors import ConanInvalidConfiguration
-from conan.tools.apple import fix_apple_shared_install_name
+from conan.tools.apple import fix_apple_shared_install_name, is_apple_os
 from conan.tools.build import cross_building
 from conan.tools.env import Environment, VirtualBuildEnv, VirtualRunEnv
 from conan.tools.files import copy, get, mkdir, rm, rmdir, save
@@ -89,6 +90,10 @@ class LibGphoto2Conan(ConanFile):
             "udevscriptdir=${prefix}/res",
             "utilsdir=${prefix}/bin",
         ])
+        if is_apple_os(self):
+            # Room for _fix_apple_loadable to rename what the modules link; by
+            # -Wl, or libtool drops it.
+            tc.extra_ldflags.append("-Wl,-headerpad_max_install_names")
         tc.generate()
         AutotoolsDeps(self).generate()
         PkgConfigDeps(self).generate()
@@ -133,6 +138,25 @@ class LibGphoto2Conan(ConanFile):
         rmdir(self, os.path.join(pkg, "lib", "libgphoto2"))
         rmdir(self, os.path.join(pkg, "lib", "libgphoto2_port"))
 
+    def _fix_apple_loadable(self):
+        """⚠️ macOS: the modules link libgphoto2 by the path --prefix=/ installed
+        it at (/lib/libgphoto2.6.dylib), on no Mac, and fix_apple_shared_install_name
+        only sees lib/. By @rpath instead, found beside them in either place they
+        live: the package (../lib) and a plugin bundle (.., the module's folder)."""
+        if not is_apple_os(self):
+            return
+        pkg = self.package_folder
+        for folder in ("camlibs", "iolibs", "iolibs-virtual"):
+            for path in glob.glob(os.path.join(pkg, folder, "*.so")):
+                out = StringIO()
+                self.run(f'otool -L "{path}"', stdout=out)
+                changes = [f'-change "{dep}" "@rpath/{os.path.basename(dep)}"'
+                           for dep in re.findall(r"^\s+(/lib/\S+)", out.getvalue(), re.M)]
+                self.run(f'install_name_tool {" ".join(changes)} '
+                         f'-add_rpath @loader_path/../lib -add_rpath @loader_path/.. "{path}"')
+                # The edit voids the linker's signature, and arm64 runs nothing unsigned.
+                self.run(f'codesign --force --sign - "{path}"')
+
     def _write_udev_rules(self):
         """The tool that writes them is built here and asks the drivers built here.
 
@@ -158,6 +182,7 @@ class LibGphoto2Conan(ConanFile):
         Autotools(self).install()
         rm(self, "*.la", os.path.join(self.package_folder, "lib"), recursive=True)
         self._collect_loadable()
+        self._fix_apple_loadable()
         fix_apple_shared_install_name(self)
         self._write_udev_rules()
         rmdir(self, os.path.join(self.package_folder, "bin"))

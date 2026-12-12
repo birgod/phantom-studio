@@ -196,6 +196,10 @@ class OpenMvgConan(ConanFile):
                         "${_IMPORT_PREFIX}", strict=False)
         text = load(self, targets)
         text = re.sub(r';[^;"]*/eigen3(?=[;"])', "", text)
+        # macOS: the SDK of that machine's Xcode, whose path a runner image or
+        # another Mac does not have, and make then has no rule for the file.
+        text = re.sub(r'[^;"]*/SDKs/MacOSX[0-9.]*\.sdk/usr/lib/lib([A-Za-z0-9_]+)\.tbd',
+                      r"\1", text)
         save(self, targets, text)
         replace_in_file(self, targets, "/usr/lib/libm.so", "m", strict=False)
         replace_in_file(self, targets, "/usr/lib64/libm.so", "m", strict=False)

@@ -192,6 +192,14 @@ const char *knownDeviation(const std::string &model) {
        "a mesh hull rebuilt from its vertices yields other contact points"},
       {"flex/cloth_sdf.xml",
        "a cloth settling on a distance field amplifies its rounded vertices"},
+#if defined(__APPLE__)
+      // A foot lands edge-on on one of a letter's convex pieces, and whether
+      // MuJoCo makes a second contact there turns on the rebuilt vertices'
+      // rounding (5e-8 m): on macOS it makes one fewer. Linux tracks it.
+      {"welcome/welcome.xml",
+       "a capsule edge-on on a mesh hull rebuilt from its vertices makes one "
+       "contact fewer"},
+#endif
   };
 
   for (const auto &entry : known)
