@@ -29,4 +29,16 @@ set_target_properties(PhantomTorchTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
+# Windows looks beside the executable, and libtorch's imported targets name no
+# DLLs to copy there: the module has them beside it, the test does not.
+if(WIN32)
+    file(GLOB PH_TORCH_DLLS "${TORCH_LIBRARY_DIR}/*.dll")
+    if(PH_TORCH_DLLS)
+        add_custom_command(TARGET PhantomTorchTest POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${PH_TORCH_DLLS} "$<TARGET_FILE_DIR:PhantomTorchTest>"
+            VERBATIM)
+    endif()
+endif()
+
 ph_gtest_discover_tests(PhantomTorchTest)
