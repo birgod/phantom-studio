@@ -417,6 +417,11 @@ class SDLConan(ConanFile):
 
         if self.settings.os in ("Linux", "FreeBSD", "Macos"):
             self.cpp_info.components["sdl3"].system_libs.append("pthread")
+        # The static library calls libm itself: with --as-needed (Ubuntu's
+        # default) a -lm that a dependency put earlier is dropped, and a C
+        # program has no libstdc++ to bring it.
+        if self.settings.os in ("Linux", "FreeBSD") and not self.options.shared:
+            self.cpp_info.components["sdl3"].system_libs.extend(["m", "dl"])
 
         if self.options.get_safe("libiconv"):
             self.cpp_info.components["sdl3"].requires.append("libiconv::libiconv")
