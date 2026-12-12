@@ -100,6 +100,12 @@ if(NOT DEFINED CMAKE_CXX_COMPILER_LAUNCHER)
             "${PH_CCACHE}")
         set(CMAKE_C_COMPILER_LAUNCHER ${PH_CCACHE_LAUNCHER})
         set(CMAKE_CXX_COMPILER_LAUNCHER ${PH_CCACHE_LAUNCHER})
+        # Clang writes the headers' times into a PCH, and ccache caches no
+        # compile that makes or uses one with them: every file built again.
+        if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+            add_compile_options(
+                "$<$<COMPILE_LANGUAGE:C,CXX>:SHELL:-Xclang -fno-pch-timestamp>")
+        endif()
     endif()
 endif()
 
