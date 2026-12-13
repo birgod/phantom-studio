@@ -671,7 +671,8 @@ public static class ScriptLoader
             var built = Activator.CreateInstance(target)
                         as System.Collections.IDictionary;
             foreach (System.Collections.DictionaryEntry entry in entries)
-                built?.Add(Coerce(entry.Key, types.Key),
+                // A key is never null, and coercing one does not make it so.
+                built?.Add(Coerce(entry.Key, types.Key)!,
                            Coerce(entry.Value, types.Value));
             return built;
         }

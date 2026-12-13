@@ -198,7 +198,7 @@ PhPointCloud PhVoxelGrid::toPointCloud(PhVoxelPoint point,
     packed.color[2] = PhColor::floatToByte(voxel.color.b);
     packed.color[3] = PhColor::floatToByte(voxel.color.a);
     packed.intensity = static_cast<float>(voxel.count);
-    std::memcpy(&out[i], &packed, sizeof(packed));
+    std::memcpy(static_cast<void *>(&out[i]), &packed, sizeof(packed));
   }
   PhPointCloud cloud;
   cloud.setPackedPoints(std::move(data), static_cast<uint32_t>(list.size()));

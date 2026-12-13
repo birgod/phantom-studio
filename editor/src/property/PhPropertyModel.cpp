@@ -5271,9 +5271,13 @@ makeRefPropertyEdit(PhObject *comp, std::string propName,
     return std::nullopt;
 
   auto *propType = prop->getType();
-  const std::type_info *valueType =
-      propType ? &propType->getTypeInfo()
-               : (resource ? &typeid(*resource) : nullptr);
+  const std::type_info *valueType = nullptr;
+  if (propType) {
+    valueType = &propType->getTypeInfo();
+  } else if (resource) {
+    const PhResource &value = *resource;
+    valueType = &typeid(value);
+  }
   return PhScenePropertyEdit{
       PhRef<PhObject>(comp), std::move(propName),
       PhVariant::fromSharedPtr(std::static_pointer_cast<void>(resource),
@@ -5381,9 +5385,13 @@ phMakeRefEdit(PhObject *object, std::string propName, const std::string &id,
   if (resource && !resourceMatchesRefType(prop, "refType", *resource))
     return std::nullopt;
   auto *propType = prop->getType();
-  const std::type_info *valueType =
-      propType ? &propType->getTypeInfo()
-               : (resource ? &typeid(*resource) : nullptr);
+  const std::type_info *valueType = nullptr;
+  if (propType) {
+    valueType = &propType->getTypeInfo();
+  } else if (resource) {
+    const PhResource &value = *resource;
+    valueType = &typeid(value);
+  }
   return PhScenePropertyEdit{
       PhRef<PhObject>(object), std::move(propName),
       PhVariant::fromSharedPtr(std::static_pointer_cast<void>(resource),

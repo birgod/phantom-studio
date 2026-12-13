@@ -743,7 +743,7 @@ TEST(PhantomRTABMap, ATurnWhileLostIsCarriedByTheImu) {
   };
   auto step = [&](bool blind, float degreesPerSecond) {
     now += kFrameNs;
-    yaw += degreesPerSecond * kFrameNs * 1e-9f;
+    yaw += degreesPerSecond * static_cast<float>(kFrameNs * 1e-9);
     PhSlamFrame frame = frameAt(poseAt(0.0f, 1.2f, 0.0f, yaw), now);
     if (blind) {
       auto depth =

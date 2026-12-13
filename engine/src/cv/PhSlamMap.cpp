@@ -171,7 +171,7 @@ PhSlamMap::classPoints(const std::vector<std::string> &names) const {
       packed.color[0] = packed.color[1] = packed.color[2] = 90;
     }
     packed.intensity = static_cast<float>(voxels[i].label);
-    std::memcpy(&out[i], &packed, sizeof(packed));
+    std::memcpy(static_cast<void *>(&out[i]), &packed, sizeof(packed));
   }
   PhPointCloud cloud;
   cloud.setPackedPoints(std::move(data), static_cast<uint32_t>(voxels.size()));

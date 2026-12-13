@@ -326,7 +326,7 @@ public static unsafe class Native
         var namePtr = Marshal.StringToCoTaskMemUTF8(name);
         var count = args?.Length ?? 0;
         var native = new NativeValue[count == 0 ? 1 : count];
-        var owned = new IntPtr[native.Length][];
+        var owned = new IntPtr[]?[native.Length];
         try
         {
             for (var i = 0; i < count; i++)
@@ -361,7 +361,7 @@ public static unsafe class Native
         var namePtr = Marshal.StringToCoTaskMemUTF8(typeName);
         var count = args?.Length ?? 0;
         var native = new NativeValue[count == 0 ? 1 : count];
-        var owned = new IntPtr[native.Length][];
+        var owned = new IntPtr[]?[native.Length];
         try
         {
             for (var i = 0; i < count; i++)

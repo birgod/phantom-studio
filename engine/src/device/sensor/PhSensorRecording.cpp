@@ -843,9 +843,9 @@ bool PhSensorRecordingReader::read(
     PH_LOG_WARN("Sensor recording: {}", status.message);
     ok = false;
   };
-  mcap::ReadMessageOptions options(
-      static_cast<mcap::Timestamp>(std::max<int64_t>(fromNs, 0)),
-      mcap::MaxTime);
+  mcap::ReadMessageOptions options;
+  options.startingAt(
+      static_cast<mcap::Timestamp>(std::max<int64_t>(fromNs, 0)));
   options.readOrder = mcap::ReadMessageOptions::ReadOrder::LogTimeOrder;
   for (const auto &view : _impl->reader.readMessages(onProblem, options)) {
     const auto found = _impl->index.find(view.message.channelId);

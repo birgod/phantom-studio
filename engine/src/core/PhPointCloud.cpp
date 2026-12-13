@@ -40,7 +40,7 @@ bool readValue(const PhByteArray &data, size_t offset, T &out) {
   if (offset + sizeof(T) > data.size()) {
     return false;
   }
-  std::memcpy(&out, data.data() + offset, sizeof(T));
+  std::memcpy(static_cast<void *>(&out), data.data() + offset, sizeof(T));
   return true;
 }
 

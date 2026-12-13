@@ -33,7 +33,8 @@ struct PhSceneNode::Impl {
   void reindex(std::type_index type) {
     std::vector<PhNodeComponent *> ofType;
     for (const auto &c : components)
-      if (std::type_index(typeid(*c)) == type)
+      if (const PhNodeComponent &each = *c;
+          std::type_index(typeid(each)) == type)
         ofType.push_back(c.get());
     if (ofType.empty())
       componentsByType.erase(type);
@@ -331,7 +332,8 @@ void PhSceneNode::insertNodeComponent(
   _impl->components.insert(_impl->components.begin() +
                                static_cast<std::ptrdiff_t>(index),
                            component);
-  _impl->reindex(typeid(*component));
+  const PhNodeComponent &added = *component;
+  _impl->reindex(typeid(added));
   _impl->componentPropertyChangeConnections[component.get()] =
       component->onPropertyChanged([this](const PhPropertyChangeEvent &event) {
         notifyPropertyChanged(std::string("component.") + event.propertyPath);
