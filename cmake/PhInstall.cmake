@@ -79,6 +79,13 @@ function(ph_link_time_optimize TARGET_NAME)
         file(MAKE_DIRECTORY "${TEMP_DIR}")
         set_property(TARGET ${TARGET_NAME} PROPERTY CXX_LINKER_LAUNCHER
             "${CMAKE_COMMAND};-E;env;TMPDIR=${TEMP_DIR}")
+        # The link inlines across sources again and repeats the compile's
+        # late warnings, but no longer knows which code came from a library's
+        # header: a string concatenation in mcap or dlib's array then warns
+        # here, never in a build without LTO. Every source has had these
+        # warnings once already, when it was compiled.
+        target_link_options(${TARGET_NAME} PRIVATE
+            -Wno-stringop-overflow -Wno-alloc-size-larger-than)
     endif()
 endfunction()
 

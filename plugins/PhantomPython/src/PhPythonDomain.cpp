@@ -706,7 +706,13 @@ struct Module {
 
 } // namespace
 
+// Hidden, as pybind11 makes its own types: GCC warns of a type with default
+// visibility holding a field of hidden type (-Wattributes).
+#if defined(__GNUC__)
+struct __attribute__((visibility("hidden"))) PhPythonDomain::Impl {
+#else
 struct PhPythonDomain::Impl {
+#endif
   std::map<std::string, Module> modules;
   // className -> the Python class object, for instantiate().
   std::map<std::string, py::object> classes;

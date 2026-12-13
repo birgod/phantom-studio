@@ -61,6 +61,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <functional>
 #include <memory>
 #include <numbers>
@@ -2155,9 +2156,9 @@ TEST_F(PhCvCalibrationRender, EveryPatternPrintsTheSizeItSays) {
     ASSERT_TRUE(board.isValid()) << c.name;
 
     const std::filesystem::path out = folder / c.name;
-    const std::string command = "pdftoppm -png -singlefile -r " +
-                                std::to_string(kDpi) + " \"" + pdf.string() +
-                                "\" \"" + out.string() + "\"";
+    const std::string command =
+        std::format("pdftoppm -png -singlefile -r {} \"{}\" \"{}\"", kDpi,
+                    pdf.string(), out.string());
     ASSERT_EQ(std::system(command.c_str()), 0) << c.name;
     PhImage page((out.string() + ".png").c_str());
     ASSERT_TRUE(page.isValid()) << c.name;
