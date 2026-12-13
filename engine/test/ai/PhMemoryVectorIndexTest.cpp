@@ -1,5 +1,8 @@
 #include "ai/PhMemoryVectorIndex.hpp"
 
+#include "os/PhFilePath.hpp"
+#include "PhTestDirectories.hpp"
+
 #include <cstdio>
 
 #include <gtest/gtest.h>
@@ -33,8 +36,7 @@ TEST(PhMemoryVectorIndex, SkipsDimensionMismatchAndEmpty) {
 }
 
 TEST(PhMemoryVectorIndex, SaveLoadRoundTrip) {
-  const std::string path =
-      std::string(std::tmpnam(nullptr)) + "_phvecindex.bin";
+  const std::string path = PhFilePath::toUtf8(phTestFile("index.bin"));
 
   PhMemoryVectorIndex src;
   src.add("a", "along x", {1.0f, 0.0f, 0.0f});
@@ -56,8 +58,7 @@ TEST(PhMemoryVectorIndex, SaveLoadRoundTrip) {
 }
 
 TEST(PhMemoryVectorIndex, LoadRejectsBadFileAndKeepsContents) {
-  const std::string path =
-      std::string(std::tmpnam(nullptr)) + "_phvecindex_bad.bin";
+  const std::string path = PhFilePath::toUtf8(phTestFile("bad.bin"));
   FILE *f = std::fopen(path.c_str(), "wb");
   ASSERT_NE(f, nullptr);
   std::fputs("not a vector index", f);

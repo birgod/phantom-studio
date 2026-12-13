@@ -1,3 +1,5 @@
+#include "PhTestDirectories.hpp"
+
 #include "os/PhEnvironment.hpp"
 #include "os/PhFilePath.hpp"
 
@@ -68,3 +70,9 @@ private:
 }();
 
 } // namespace
+
+std::filesystem::path phTestFile(std::string_view name) {
+  const std::filesystem::path folder = PhFilePath::userRoot();
+  std::filesystem::create_directories(folder);
+  return folder / name;
+}

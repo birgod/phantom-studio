@@ -3,7 +3,9 @@
 #include "PhEngine.hpp"
 #include "core/PhTensor.hpp"
 #include "ml/PhMlBackend.hpp"
+#include "os/PhFilePath.hpp"
 #include "scene/graph/PhGraphPort.hpp"
+#include "PhTestDirectories.hpp"
 #include "PhTestProviders.hpp"
 
 #include <cstdio>
@@ -65,7 +67,7 @@ template <typename Pred> bool driveUntil(PhTrainNode &node, Pred pred) {
 
 TEST(PhTrainNode, TrainsAndSavesModel) {
   ensureMlBackend();
-  const std::string path = std::string(std::tmpnam(nullptr)) + ".model";
+  const std::string path = PhFilePath::toUtf8(phTestFile("trained.model"));
 
   {
     PhTrainNode node;

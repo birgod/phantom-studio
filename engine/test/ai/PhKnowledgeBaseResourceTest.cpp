@@ -4,6 +4,8 @@
 #include "ai/PhAiProvider.hpp"
 #include "ai/PhAiServer.hpp"
 #include "ai/PhAiTypes.hpp"
+#include "os/PhFilePath.hpp"
+#include "PhTestDirectories.hpp"
 #include "PhTestProviders.hpp"
 
 #include <cstdio>
@@ -43,7 +45,7 @@ PhAiServer *freshAiServerWithEmbedder(bool withProvider) {
 
 TEST(PhKnowledgeBaseResource, BuildSaveLoadRetrieve) {
   freshAiServerWithEmbedder(true);
-  const std::string path = std::string(std::tmpnam(nullptr)) + ".phkb";
+  const std::string path = PhFilePath::toUtf8(phTestFile("kb.phkb"));
 
   {
     PhKnowledgeBaseResource kb;
