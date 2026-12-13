@@ -33,6 +33,8 @@ find_package(Qt6 6.9 COMPONENTS Widgets Quick QuickControls2 QuickWidgets Svg RE
 #     already defined above and has no component config to find.
 # Requesting it as an OPTIONAL_COMPONENT loads the config where it exists and is
 # a no-op where it does not, so the target-existence check below covers both.
+# Private on purpose; Qt warns about that at every configure.
+set(QT_NO_PRIVATE_MODULE_WARNING ON)
 find_package(Qt6 6.9 QUIET OPTIONAL_COMPONENTS QuickPrivate)
 if(NOT TARGET Qt6::QuickPrivate)
     message(FATAL_ERROR
