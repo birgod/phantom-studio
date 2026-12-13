@@ -64,6 +64,12 @@ class LibAjaNtv2Conan(ConanFile):
         tc.cache_variables["AJA_INSTALL_CMAKE"] = False
         tc.cache_variables["AJA_INSTALL_MISC"] = False
         tc.cache_variables["AJA_INSTALL_SOURCES"] = False
+        if self.settings.compiler != "msvc":
+            # Its sources predate C++20 (compound assignment to volatile,
+            # arithmetic between enums): a hundred warnings that are the SDK's
+            # to fix, and would bury ours in the build log.
+            tc.extra_cflags.append("-w")
+            tc.extra_cxxflags.append("-w")
         if is_apple_os(self):
             # The project parses the SDK directory name, which CMake 4 leaves
             # empty unless someone selected an SDK.
