@@ -121,5 +121,5 @@ class LibAjaNtv2Conan(ConanFile):
             self.cpp_info.system_libs = ["rt", "pthread", "dl", "udev"]
         elif is_apple_os(self):
             self.cpp_info.includedirs.append(os.path.join(include, "ajantv2", "src", "mac"))
-            self.cpp_info.defines += ["AJAMac", "AJA_MAC", "__STDC_CONSTANT_MACROS"]
+            self.cpp_info.defines += ["AJAMac", "AJA_MAC"]
             self.cpp_info.frameworks = ["CoreFoundation", "Foundation", "IOKit"]
