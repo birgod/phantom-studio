@@ -21,7 +21,6 @@ bool isEditorWindow(const QWindow *window) {
   switch (window->type()) {
   case Qt::Popup:
   case Qt::ToolTip:
-  case Qt::Desktop:
   case Qt::ForeignWindow:
     return false;
   default:
