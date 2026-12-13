@@ -696,7 +696,14 @@ void PhOutputServer::clear() {
   _impl->canvasCopies.clear();
   // After the targets, before the device: the compositor's pipelines outlive
   // any one target but not the GPU.
-  _impl->compositor.invalidate();
+  // ⚠️ Under the GPU render lock: the output worker may be presenting a
+  // selfSynchronized target right now, without the server lock, and every use
+  // of the compositor is under that lock (see presentTargets). Freed without
+  // it, the pipelines went out from under a render in progress.
+  {
+    std::lock_guard gpuLock(PhGpuServer::renderMutex());
+    _impl->compositor.invalidate();
+  }
   // No display is gone out on any more; the clocks' watchers stop with them.
   if (!_impl->publishedOutputScenes.empty()) {
     _impl->publishedOutputScenes.clear();

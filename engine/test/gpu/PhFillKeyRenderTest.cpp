@@ -92,7 +92,13 @@ public:
   ReadingTarget(std::shared_ptr<Received> received, bool onWorker, int delayMs)
       : _received(std::move(received)), _worker(onWorker), _delayMs(delayMs) {}
   bool open() override { return true; }
-  void close() override { _texture.reset(); }
+  // On the worker it may be presenting when the main thread closes it (see
+  // PhOutputTargetCaps::selfSynchronized): the texture went out from under a
+  // download in progress, and the test crashed on its way out.
+  void close() override {
+    std::lock_guard lock(_presentMutex);
+    _texture.reset();
+  }
   PhOutputTargetCaps caps() const override {
     PhOutputTargetCaps caps;
     caps.requiresMainThread = !_worker;
@@ -109,6 +115,7 @@ public:
         std::make_shared<PhImage>(kWidth, kHeight, PhPixelFormat::RGBA8);
     auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
     {
+      std::lock_guard presentLock(_presentMutex);
       std::lock_guard lock(PhGpuServer::renderMutex());
       if (!_texture) {
         _texture = gs->getDevice()->newTexture();
@@ -135,6 +142,7 @@ private:
   std::shared_ptr<Received> _received;
   bool _worker;
   int _delayMs;
+  std::mutex _presentMutex;
   std::unique_ptr<PhGpuTexture> _texture;
 };
 

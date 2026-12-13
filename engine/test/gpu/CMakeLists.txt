@@ -5,8 +5,9 @@
 # cost, then of number, and theirs come late; reached after the rest had
 # finished, they ran one at a time with nothing beside them all the same.
 # RUN_SERIAL is kept where a test needs the machine to itself:
-# PhProjectorRenderTest (it tears its device down and brings it back up) and
-# the render tests that keep real time (tools/ci/realtime-tests.txt).
+# PhProjectorRenderTest (it tears its device down and brings it back up),
+# PhFillKeyRenderTest (it counts frames against the clock) and the render tests
+# that keep real time (tools/ci/realtime-tests.txt).
 set(PH_GPU_TEST RESOURCE_LOCK gpu COST 1000)
 
 add_executable(PhWindowOutputTest ${CMAKE_CURRENT_SOURCE_DIR}/PhWindowOutputTest.cpp)
@@ -618,7 +619,11 @@ set_target_properties(PhFillKeyRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-ph_gtest_discover_tests(PhFillKeyRenderTest PROPERTIES ${PH_GPU_TEST})
+# FillAndKeyAreOfOneFrame pairs the two cables' frames by when they began,
+# 12 ms apart at most, and wants over 40 pairs in 2.5 s. Beside the rest on a
+# CI runner's WARP it got 9 pairs, or 2 split ones. Alone it passes, so it runs
+# alone.
+ph_gtest_discover_tests(PhFillKeyRenderTest PROPERTIES RUN_SERIAL TRUE)
 
 add_executable(PhProjectorLensRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhProjectorLensRenderTest.cpp)
 
