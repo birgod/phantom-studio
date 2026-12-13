@@ -56,6 +56,9 @@ PACKAGES=(
     mesa-vulkan-drivers libvulkan1
     # Some tests read a TrueType font or make a movie with ffmpeg.
     fonts-dejavu-core ffmpeg
+    # NDI finds its senders through Avahi's daemon on Linux; without one
+    # running, its tests see no sender.
+    avahi-daemon
 )
 $SUDO apt-get update -q
 $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -q \
@@ -64,6 +67,10 @@ $SUDO update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-14 140 \
     --slave /usr/bin/g++ g++ /usr/bin/g++-14
 $SUDO update-alternatives --install /usr/bin/cc cc /usr/bin/gcc-14 140
 $SUDO update-alternatives --install /usr/bin/c++ c++ /usr/bin/g++-14 140
+# Under docker there is no systemd to start it, and the NDI tests fail there.
+if [ -d /run/systemd/system ]; then
+    $SUDO systemctl start avahi-daemon
+fi
 
 mkdir -p "$TOOLS_DIR/bin"
 python3 -m venv "$TOOLS_DIR/venv"

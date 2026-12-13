@@ -28,6 +28,7 @@ if(NOT EDSDK_LIBRARY)
     if(PH_ENABLE_TESTING)
         add_subdirectory(test)
     endif()
+    set_property(GLOBAL APPEND PROPERTY PH_TESTS_ONLY_PLUGINS EDSDK)
     return()
 endif()
 

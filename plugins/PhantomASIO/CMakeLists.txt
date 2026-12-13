@@ -13,6 +13,7 @@ if(NOT WIN32)
     if(PH_ENABLE_TESTING)
         add_subdirectory(test)
     endif()
+    set_property(GLOBAL APPEND PROPERTY PH_TESTS_ONLY_PLUGINS ASIO)
     return()
 endif()
 

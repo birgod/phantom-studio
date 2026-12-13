@@ -275,6 +275,19 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/studio)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/plugins)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/3rdparty)
 
+# CI names the plugins it builds (tools/ci/pr.cmake). One that skips itself
+# when its SDK or toolchain is not found would otherwise pass, built and tested
+# nowhere. A plugin with only its tests here says so (PH_TESTS_ONLY_PLUGINS).
+if(PH_CI_PLUGINS)
+    get_property(_ph_built GLOBAL PROPERTY PH_ENABLED_PLUGINS)
+    get_property(_ph_tests_only GLOBAL PROPERTY PH_TESTS_ONLY_PLUGINS)
+    set(_ph_unbuilt ${PH_CI_PLUGINS})
+    list(REMOVE_ITEM _ph_unbuilt ${_ph_built} ${_ph_tests_only})
+    if(_ph_unbuilt)
+        message(FATAL_ERROR "Planned and not built: ${_ph_unbuilt} (see each plugin's message above)")
+    endif()
+endif()
+
 ph_precompile_headers()
 ph_sanitize()
 
