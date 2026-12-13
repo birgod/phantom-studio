@@ -4448,7 +4448,7 @@ TEST(PhantomPcapSerialTake, ASerialTakeGoesBackToASerialPort) {
   PhSerialReadNode reader;
   reader.setSerialServer(&server);
   reader.setPath(device.path);
-  reader.start();
+  reader.sceneStart();
   WritingNode writer;
   std::error_code ignored;
   std::filesystem::remove_all(scratchFile("serial"), ignored);
@@ -4476,7 +4476,7 @@ TEST(PhantomPcapSerialTake, ASerialTakeGoesBackToASerialPort) {
   }
   writer.onUnload(); // finished and on the disk
   const std::string take = writer.lastFile();
-  reader.stop();
+  reader.sceneStop();
 
   LoadedNode player;
   player.setPath(take);
@@ -4485,7 +4485,7 @@ TEST(PhantomPcapSerialTake, ASerialTakeGoesBackToASerialPort) {
   sender.setSerialServer(&server);
   sender.setPath(replayed.path);
   sender.setAppendNewline(false); // the take has its own line endings
-  sender.start();
+  sender.sceneStart();
   auto *played = player.findOutput("played");
   uint64_t heard = played->revision();
   player.onLoad();
@@ -4508,7 +4508,7 @@ TEST(PhantomPcapSerialTake, ASerialTakeGoesBackToASerialPort) {
     all += piece;
   EXPECT_EQ(replayed.read(all.size()), all);
 
-  sender.stop();
+  sender.sceneStop();
   player.onStop();
   player.onUnload();
   server.finalize();
