@@ -64,7 +64,7 @@ cbuffer MaterialBlock : register(b0, space3)
     int4 maps;            // x: bit per map, in register order
 };
 
-bool hasMap(int bit) { return (maps.x & (1 << bit)) != 0; }
+bool hasMap(int bit) { return ((maps.x >> bit) & 1) != 0; }
 
 float3 decoded(float3 c) { return pow(max(c, 0.0), 2.2); }
 
