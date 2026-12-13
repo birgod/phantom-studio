@@ -829,12 +829,12 @@ TEST(PhSensorComponent3d, TurnsEachSensorIntoPoints) {
   scan.ranges = {1.0f, 2.0f};
   device->lidar->publish(scan);
 
-  component.updateContent();
+  component.sceneUpdateContent();
   EXPECT_EQ(component.getPointCount(), 7u + 1u + 2u);
 
   // Only the one sensor when one is named.
   component.setSensor("Beam");
-  component.updateContent();
+  component.sceneUpdateContent();
   EXPECT_EQ(component.getPointCount(), 1u);
   EXPECT_EQ(component.getSensorListStr(),
             "Color\nInfrared 1\nDepth\nIMU\nBeam\nScanner");
@@ -842,7 +842,7 @@ TEST(PhSensorComponent3d, TurnsEachSensorIntoPoints) {
   // A device that changes its sensors is followed.
   component.setSensor("");
   device->dropLidar();
-  component.updateContent();
+  component.sceneUpdateContent();
   EXPECT_EQ(component.getPointCount(), 7u + 1u);
 
   component.sceneUnload();
@@ -930,7 +930,7 @@ TEST(PhSensorKinds, APluginKindIsShownWithoutTheEngineKnowingIt) {
   TestSonarFrame ping;
   ping.echoes = {1.0f, 2.5f};
   sonar->publish(ping);
-  component.updateContent();
+  component.sceneUpdateContent();
   EXPECT_EQ(component.getPointCount(), 2u);
   component.sceneUnload();
 }

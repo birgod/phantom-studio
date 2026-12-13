@@ -128,16 +128,6 @@ void PhSceneNode::releaseLifecycleFor(PhSceneNode &child,
     child.sceneUnload();
 }
 
-void PhSceneNode::syncLifecycleTo(PhSceneNode &child,
-                                  const PhSceneNode *parent) {
-  if (!parent || !parent->isLoaded())
-    return;
-  if (!child.isLoaded())
-    child.sceneLoad();
-  if (parent->isStarted() && !child.isStarted())
-    child.sceneStart();
-}
-
 void PhSceneNode::refreshChildren() {
   for (const auto &child : _impl->children)
     child->refreshActivity();
@@ -179,7 +169,7 @@ void PhSceneNode::adoptChildNode(std::unique_ptr<PhSceneNode> child,
   raw->_impl->parent = this;
   raw->onParentChanged();
   raw->setScene(getScene());
-  syncLifecycleTo(*raw, this);
+  syncDriven(*raw);
   if (_impl->choosesChildren())
     refreshChildren();
   else
@@ -214,7 +204,7 @@ void PhSceneNode::moveNodeTo(PhSceneNode &parent, size_t index) {
   _impl->parent = &parent;
   onParentChanged();
   setScene(parent.getScene());
-  syncLifecycleTo(*this, &parent);
+  parent.syncDriven(*this);
   if (oldParent != &parent && oldParent->_impl->choosesChildren())
     oldParent->refreshChildren();
   if (parent._impl->choosesChildren())
@@ -339,10 +329,7 @@ void PhSceneNode::insertNodeComponent(
         notifyPropertyChanged(std::string("component.") + event.propertyPath);
       });
   onComponentAdded(*component);
-  if (isLoaded())
-    component->sceneLoad();
-  if (isStarted() && isEnabled() && isActiveInHierarchy())
-    component->sceneStart();
+  syncDriven(*component);
   component->noteActivity(_impl->activeInHierarchy);
   if (component->choosesChildren())
     refreshChildren();
@@ -524,65 +511,17 @@ PhSceneNode::findNodeComponentInParent(const std::string &typeName) const {
 
 // --- Lifecycle --------------------------------------------------------------
 
-void PhSceneNode::sceneLoad() {
-  if (isLoaded())
-    return;
-  PhSceneObject::sceneLoad();
-  for (auto &c : _impl->components)
-    c->sceneLoad();
-  for (const auto &child : _impl->children)
-    child->sceneLoad();
+size_t PhSceneNode::drivenCount() const {
+  return _impl->components.size() + _impl->children.size();
 }
 
-void PhSceneNode::sceneUnload() {
-  if (!isLoaded())
-    return;
-  for (const auto &child : _impl->children)
-    child->sceneUnload();
-  for (auto &c : _impl->components)
-    c->sceneUnload();
-  PhSceneObject::sceneUnload();
-}
-
-void PhSceneNode::sceneStart() {
-  if (isStarted())
-    return;
-  PhSceneObject::sceneStart();
-  if (isEnabled() && isActiveInHierarchy())
-    for (auto &c : _impl->components)
-      c->sceneStart();
-  for (const auto &child : _impl->children)
-    child->sceneStart();
-}
-
-void PhSceneNode::sceneStop() {
-  if (!isStarted())
-    return;
-  for (const auto &child : _impl->children)
-    child->sceneStop();
-  for (auto &c : _impl->components)
-    c->sceneStop();
-  PhSceneObject::sceneStop();
-}
-
-void PhSceneNode::sceneUpdate(double deltaTime) {
-  if (!isStarted() || !isEnabled() || !isActiveInHierarchy())
-    return;
-  // The node's own turn, which the base would have taken had this override
-  // called it. It does not -- it drives components and children instead -- so
-  // a script on the node itself would never tick without this line.
-  //
-  // First, before the components it owns: a node script setting up state its
-  // components read should have run by the time they do.
-  onUpdate(deltaTime);
-  for (auto &c : _impl->components)
-    if (c->isEnabled())
-      c->sceneUpdate(deltaTime);
-  for (const auto &child : _impl->children)
-    child->sceneUpdate(deltaTime);
-  for (auto &c : _impl->components)
-    if (c->isEnabled())
-      c->sceneLateUpdate(deltaTime);
+PhSceneObject *PhSceneNode::drivenAt(size_t index) const {
+  const size_t components = _impl->components.size();
+  if (index < components)
+    return _impl->components[index].get();
+  index -= components;
+  return index < _impl->children.size() ? _impl->children[index].get()
+                                        : nullptr;
 }
 
 bool PhSceneNode::onEvent(const PhEvent &event) {
@@ -632,6 +571,8 @@ void PhSceneNode::refreshActivity() {
     _impl->activeInHierarchy = active;
     for (auto &c : _impl->components)
       c->noteActivity(active);
+    if (active)
+      drivenRuns();
   }
   refreshChildren();
 }

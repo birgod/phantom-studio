@@ -37,10 +37,6 @@ public:
   // whenever the scene is shown, whether or not anyone clicked it.
   virtual bool drawsSceneOverlay() const { return false; }
 
-  // Whether this component shows live streaming content (video / webcam), so
-  // the owning scene must keep redrawing even while stopped.
-  virtual bool hasLiveContent() const { return false; }
-
   // --- Children -------------------------------------------------------------
 
   // Whether this component draws its node's children itself right now, into a

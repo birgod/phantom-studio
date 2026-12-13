@@ -91,7 +91,7 @@ struct Stage {
   ~Stage() { world->sceneUnload(); }
   void step() {
     world->sceneLoad();
-    feet->updateContent();
+    feet->sceneUpdateContent();
   }
 };
 
@@ -234,7 +234,7 @@ TEST(PhFootPlacementComponent3d, LeavesThePoseUnderItAlone) {
 
   // Again and again: it does not sink a little more each step.
   for (int i = 0; i < 5; ++i)
-    s.feet->updateContent();
+    s.feet->sceneUpdateContent();
   EXPECT_NEAR(s.figure.at("Hips").y(), 0.85f, kTolerance);
 
   s.feet->setEnabled(false);
@@ -302,7 +302,7 @@ TEST(PhFootPlacementComponent3d, ARealRigDancesOverAStep) {
   character->addComponent(component);
   feet->setSmoothing(0.0);
   world->sceneLoad();
-  feet->updateContent(); // taken up at rest, as in the editor
+  feet->sceneUpdateContent(); // taken up at rest, as in the editor
 
   PhAnimationPlayer player;
   player.setClip(container->getAnimations()[0].clip->clip());
@@ -320,7 +320,7 @@ TEST(PhFootPlacementComponent3d, ARealRigDancesOverAStep) {
       shin[s] = (worldOf(*feetNodes[s]) - worldOf(*knees[s])).norm();
       thigh[s] = (worldOf(*knees[s]) - worldOf(*thighs[s])).norm();
     }
-    feet->updateContent();
+    feet->sceneUpdateContent();
     for (int s = 0; s < 2; ++s) {
       if (std::abs(under[s].x()) < 0.05f)
         continue; // over the step's edge: either height is fair

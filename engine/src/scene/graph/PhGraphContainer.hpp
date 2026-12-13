@@ -29,6 +29,8 @@ public:
   std::vector<PhGraphNode *> getNodes() const;
   std::shared_ptr<PhGraphNode> nodeShared(const PhGraphNode *node) const;
   size_t getNodeCount() const;
+  // Null past the end.
+  PhGraphNode *nodeAt(size_t index) const;
   PhGraphNode *findNode(const std::string &id) const;
   PhGraphPort *findPortLocal(const std::string &portId) const;
 

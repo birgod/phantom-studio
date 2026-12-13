@@ -383,7 +383,7 @@ TEST(PhHumanoidComponent3d, GuessesAndTakesCorrections) {
   PhHumanoidComponent3d *h = humanoid.get();
   figure->addComponent(humanoid);
   world.sceneLoad();
-  h->updateContent();
+  h->sceneUpdateContent();
   EXPECT_EQ(h->figure().nodes[static_cast<size_t>(Bone::LeftUpperArm)],
             nodes[Bone::LeftUpperArm]);
   EXPECT_EQ(h->getMapping().at("leftUpperArm"), "mixamorig:LeftArm");
@@ -394,7 +394,7 @@ TEST(PhHumanoidComponent3d, GuessesAndTakesCorrections) {
   EXPECT_EQ(h->figure().nodes[static_cast<size_t>(Bone::LeftUpperArm)],
             nodes[Bone::LeftShoulder]);
   EXPECT_EQ(h->figure().nodes[static_cast<size_t>(Bone::Head)], nullptr);
-  h->updateContent();
+  h->sceneUpdateContent();
   EXPECT_NE(h->getStatus().message.find("missing head"), std::string::npos)
       << h->getStatus().message;
   world.sceneUnload();
@@ -416,7 +416,7 @@ TEST(PhRetargetComponent3d, AFigureOfOtherNamesAndJointsFollowsAnother) {
   retarget->setSource(PhRef<PhNode3d>(sourceRoot));
   world.sceneLoad();
   // Both taken up at rest, as in the editor.
-  retarget->updateContent();
+  retarget->sceneUpdateContent();
 
   // The source raises its left arm forward, bends its elbow and leans.
   turnInFrame(*sourceRoot, *source[Bone::LeftUpperArm],
@@ -426,7 +426,7 @@ TEST(PhRetargetComponent3d, AFigureOfOtherNamesAndJointsFollowsAnother) {
   turnInFrame(*sourceRoot, *source[Bone::Chest],
               Quat(Eigen::AngleAxisf(0.3f, Vec3::UnitX())));
   source[Bone::Hips]->transform().setPosition(PhVector3f(0.5f, 0.9f, 0));
-  retarget->updateContent();
+  retarget->sceneUpdateContent();
   EXPECT_NE(retarget->getStatus().message.find("Following 22 bones"),
             std::string::npos)
       << retarget->getStatus().message;
@@ -509,7 +509,7 @@ TEST(PhRetargetComponent3d, TheFingersFollow) {
   targetRoot->addComponent(component);
   retarget->setSource(PhRef<PhNode3d>(sourceRoot));
   world.sceneLoad();
-  retarget->updateContent();
+  retarget->sceneUpdateContent();
 
   using B = PhHumanoidBone;
   // The index finger curls down at each joint, the thumb across the palm.
@@ -519,7 +519,7 @@ TEST(PhRetargetComponent3d, TheFingersFollow) {
                 Quat(Eigen::AngleAxisf(-0.6f, Vec3::UnitZ())));
   turnInFrame(*sourceRoot, *source[B::LeftThumbProximal],
               Quat(Eigen::AngleAxisf(0.7f, Vec3::UnitY())));
-  retarget->updateContent();
+  retarget->sceneUpdateContent();
 
   for (auto [from, to] :
        {std::pair{B::LeftIndexProximal, B::LeftIndexIntermediate},
@@ -559,7 +559,7 @@ TEST(PhRetargetComponent3d, LongerArmsBendToBringTheHandsTogether) {
   targetRoot->addComponent(component);
   retarget->setSource(PhRef<PhNode3d>(sourceRoot));
   world.sceneLoad();
-  retarget->updateContent();
+  retarget->sceneUpdateContent();
 
   const auto apart = [&] {
     return (inFrame(*targetRoot, *target[Bone::LeftHand]) -
@@ -573,7 +573,7 @@ TEST(PhRetargetComponent3d, LongerArmsBendToBringTheHandsTogether) {
 
   // Held out in a T, the arms stay straight with or without reaching.
   retarget->setReachHands(1.0);
-  retarget->updateContent();
+  retarget->sceneUpdateContent();
   EXPECT_NE(retarget->getStatus().message.find("2 hands reaching"),
             std::string::npos)
       << retarget->getStatus().message;
@@ -598,13 +598,13 @@ TEST(PhRetargetComponent3d, LongerArmsBendToBringTheHandsTogether) {
 
   // Turning the bones alone, the longer arms cross over.
   retarget->setReachHands(0.0);
-  retarget->updateContent();
+  retarget->sceneUpdateContent();
   EXPECT_GT(apart(), 0.1f);
   const Quat handTurn = rotationOf(target[Bone::LeftHand]->getWorldMatrix());
 
   // Reaching, the elbows bend and the hands meet, turned as they were.
   retarget->setReachHands(1.0);
-  retarget->updateContent();
+  retarget->sceneUpdateContent();
   EXPECT_LT(apart(), 1e-3f);
   EXPECT_GT(
       straightness(Bone::LeftUpperArm, Bone::LeftLowerArm, Bone::LeftHand),
@@ -624,7 +624,7 @@ TEST(PhRetargetComponent3d, LongerArmsBendToBringTheHandsTogether) {
   // Many steps on, still there: the layer reads the pose under it each step.
   for (int i = 0; i < 5; ++i) {
     retarget->peelPose();
-    retarget->updateContent();
+    retarget->sceneUpdateContent();
   }
   EXPECT_LT(apart(), 1e-3f);
 
@@ -675,7 +675,7 @@ TEST(PhRetargetComponent3d, FollowsADevicesSkeleton) {
   retarget->setDevice(PhRef<PhSensorSourceResource>(device));
   EXPECT_EQ(retarget->getSensorListStr(), "Body");
   world.sceneLoad();
-  retarget->updateContent();
+  retarget->sceneUpdateContent();
   EXPECT_NE(retarget->getStatus().message.find("Following"), std::string::npos)
       << retarget->getStatus().message;
   EXPECT_LT(angle(bone(*targetRoot, target[Bone::LeftUpperArm],
@@ -756,7 +756,7 @@ struct Follower {
   ~Follower() { world.sceneUnload(); }
   void step() {
     retarget->peelPose();
-    retarget->updateContent();
+    retarget->sceneUpdateContent();
   }
   Vec3 direction(Bone from, Bone to) const {
     return bone(*root, nodes.at(from), nodes.at(to));
@@ -1112,7 +1112,7 @@ TEST(PhRetargetComponent3d, UnseenHipsCanTakeTheirHeightFromThePoseUnder) {
       Bone::LeftLowerLeg, Bone::RightLowerLeg, Bone::LeftFoot,
       Bone::RightFoot,    Bone::LeftToes,      Bone::RightToes};
   body.publish(at, legs);
-  f.retarget->updateContent();
+  f.retarget->sceneUpdateContent();
   // Held (the default): standing as it stood.
   EXPECT_LT((inFrame(*f.root, *hips) - (standingAt + Vec3(0.3f, 0, 0))).norm(),
             1e-4f);
@@ -1439,8 +1439,8 @@ TEST(PhRetargetComponent3d, AnFbxTakeRetargetsAndRecords) {
   world.sceneLoad();
 
   // Taken up at rest, as in the editor before playing.
-  retarget->updateContent();
-  recorder->updateContent();
+  retarget->sceneUpdateContent();
+  recorder->sceneUpdateContent();
 
   PhAnimationPlayer player;
   player.setClip(container->getAnimations()[0].clip->clip());
@@ -1455,7 +1455,7 @@ TEST(PhRetargetComponent3d, AnFbxTakeRetargetsAndRecords) {
   for (double time : {0.0, 1.3, 2.9, 4.4, 6.1}) {
     player.setTime(time);
     player.evaluate(nullptr, findNode);
-    retarget->updateContent();
+    retarget->sceneUpdateContent();
     for (auto [from, to] : {std::pair{Bone::LeftUpperArm, Bone::LeftLowerArm},
                             std::pair{Bone::LeftLowerArm, Bone::LeftHand},
                             std::pair{Bone::RightUpperArm, Bone::RightLowerArm},
@@ -1507,7 +1507,7 @@ TEST(PhRetargetComponent3d, AnFbxTakeRetargetsAndRecords) {
   for (double time : {0.7, 2.2, 3.6, 5.3}) {
     player.setTime(time);
     player.evaluate(nullptr, findNode);
-    retarget->updateContent();
+    retarget->sceneUpdateContent();
     EXPECT_NE(retarget->getStatus().message.find("2 hands reaching"),
               std::string::npos);
     for (Bone hand : {Bone::LeftHand, Bone::RightHand}) {

@@ -468,7 +468,7 @@ struct IkArm : SceneArm {
     target->transform().setPosition(PhVector3f(
         5.0f + static_cast<float>(inArm.x()), static_cast<float>(inArm.y()),
         static_cast<float>(inArm.z())));
-    ik->updateContent();
+    ik->sceneUpdateContent();
   }
 };
 
@@ -696,7 +696,7 @@ TEST(PhInverseKinematicsComponent3d, TurnsASkeletonsBones) {
   s.world.sceneLoad();
   const PhVector3f goal(0.2f, 1.3f, 0.25f);
   s.aim(goal);
-  component->updateContent();
+  component->sceneUpdateContent();
   EXPECT_TRUE(component->isReached()) << component->getStatus().message;
   EXPECT_LT((worldPos(*s.hand) - goal).norm(), 2e-3f);
   // The pose saved is the one the author left.
@@ -726,7 +726,7 @@ TEST(PhTwoBoneIkComponent3d, PutsTheHandOnTheTarget) {
   TwoBone s;
   const PhVector3f goal(0.25f, 1.2f, 0.2f);
   s.aim(goal);
-  s.ik->updateContent();
+  s.ik->sceneUpdateContent();
   EXPECT_LT((worldPos(*s.hand) - goal).norm(), 1e-4f)
       << s.ik->getStatus().message;
   // The bones keep their lengths.
@@ -741,7 +741,7 @@ TEST(PhTwoBoneIkComponent3d, TheElbowPointsAtThePole) {
   s.aim(PhVector3f(0.4f, 1.0f, 0.0f)); // straight out along X, within reach
   for (const float side : {1.0f, -1.0f}) {
     pole->transform().setPosition(PhVector3f(0.2f, 1.0f, side));
-    s.ik->updateContent();
+    s.ik->sceneUpdateContent();
     EXPECT_LT((worldPos(*s.hand) - PhVector3f(0.4f, 1.0f, 0.0f)).norm(), 1e-4f);
     EXPECT_GT(worldPos(*s.fore).z() * side, 0.05f) << "pole on " << side;
     EXPECT_NEAR(worldPos(*s.fore).y(), 1.0f, 1e-4f)
@@ -752,7 +752,7 @@ TEST(PhTwoBoneIkComponent3d, TheElbowPointsAtThePole) {
 TEST(PhTwoBoneIkComponent3d, PointsStraightAtATargetOutOfReach) {
   TwoBone s;
   s.aim(PhVector3f(0.0f, 3.0f, 0.0f));
-  s.ik->updateContent();
+  s.ik->sceneUpdateContent();
   const PhVector3f shoulder = worldPos(*s.upper);
   const PhVector3f toHand = worldPos(*s.hand) - shoulder;
   EXPECT_NEAR(toHand.norm(), 0.55f, 1e-3f);
@@ -768,7 +768,7 @@ TEST(PhTwoBoneIkComponent3d, StretchesToATargetOutOfReach) {
   const PhVector3f goal = shoulder + PhVector3f(0, 0.55f * 1.3f, 0);
   s.aim(goal);
   s.ik->setMaxStretch(1.5);
-  s.ik->updateContent();
+  s.ik->sceneUpdateContent();
   EXPECT_LT((worldPos(*s.hand) - goal).norm(), 1e-3f)
       << s.ik->getStatus().message;
   EXPECT_NEAR((worldPos(*s.fore) - worldPos(*s.upper)).norm(), 0.3f * 1.3f,
@@ -780,14 +780,14 @@ TEST(PhTwoBoneIkComponent3d, StretchesToATargetOutOfReach) {
 
   // Allowed less, as far as it may and no further.
   s.ik->setMaxStretch(1.1);
-  s.ik->updateContent();
+  s.ik->sceneUpdateContent();
   EXPECT_NEAR((worldPos(*s.hand) - shoulder).norm(), 0.55f * 1.1f, 2e-3f);
   // Within reach it keeps its length; off, it is as long as it was.
   s.aim(shoulder + PhVector3f(0.2f, 0.2f, 0.1f));
-  s.ik->updateContent();
+  s.ik->sceneUpdateContent();
   EXPECT_NEAR((worldPos(*s.fore) - worldPos(*s.upper)).norm(), 0.3f, 1e-5f);
   s.aim(goal);
-  s.ik->updateContent();
+  s.ik->sceneUpdateContent();
   s.ik->setEnabled(false);
   EXPECT_LT((s.fore->transform().position() - lowerAt).norm(), 1e-6f);
 }
@@ -799,10 +799,10 @@ TEST(PhTwoBoneIkComponent3d, SquashesToATargetNearerThanItFolds) {
   const PhVector3f shoulder = worldPos(*s.upper);
   const PhVector3f goal = shoulder + PhVector3f(0, 0.03f, 0); // fold: 0.05
   s.aim(goal);
-  s.ik->updateContent();
+  s.ik->sceneUpdateContent();
   EXPECT_GT((worldPos(*s.hand) - goal).norm(), 0.01f) << "folded, not there";
   s.ik->setMaxStretch(2.0);
-  s.ik->updateContent();
+  s.ik->sceneUpdateContent();
   EXPECT_LT((worldPos(*s.hand) - goal).norm(), 1e-3f)
       << s.ik->getStatus().message;
   EXPECT_NEAR((worldPos(*s.fore) - worldPos(*s.upper)).norm(), 0.3f * 0.6f,
@@ -816,9 +816,9 @@ TEST(PhTwoBoneIkComponent3d, HalfWeightStaysHalfAndFollowsTheAnimationUnderIt) {
   const PhQuaternionf authored = s.upper->transform().rotation();
   s.ik->setWeight(0.5);
   s.aim(PhVector3f(0.1f, 1.4f, 0.2f));
-  s.ik->updateContent();
+  s.ik->sceneUpdateContent();
   const PhVector3f once = worldPos(*s.hand);
-  s.ik->updateContent();
+  s.ik->sceneUpdateContent();
   // Again with nothing changed: the same, not halfway closer again.
   EXPECT_LT((worldPos(*s.hand) - once).norm(), 1e-6f);
 
@@ -828,7 +828,7 @@ TEST(PhTwoBoneIkComponent3d, HalfWeightStaysHalfAndFollowsTheAnimationUnderIt) {
   s.ik->setWeight(1.0);
   const PhQuaternionf animated(PhVector3f::UnitZ(), -0.6f);
   s.upper->transform().setRotation(animated);
-  s.ik->updateContent();
+  s.ik->sceneUpdateContent();
   EXPECT_LT((worldPos(*s.hand) - PhVector3f(0.1f, 1.4f, 0.2f)).norm(), 1e-4f);
   ASSERT_NE(s.upper->savedPose(), nullptr);
   EXPECT_TRUE(sameRotation(s.upper->savedPose()->rotation(), authored));
@@ -850,12 +850,12 @@ TEST(PhLookAtComponent3d, TurnsTheBonesAxisAtTheTarget) {
   look->setTarget(PhRef<PhNode3d>(target));
   world.sceneLoad();
 
-  look->updateContent();
+  look->sceneUpdateContent();
   EXPECT_GT(worldAxis(*head, PhVector3f::UnitZ()).dot(PhVector3f::UnitX()),
             0.9999f);
 
   look->setMaxAngle(45.0);
-  look->updateContent();
+  look->sceneUpdateContent();
   EXPECT_NEAR(worldAxis(*head, PhVector3f::UnitZ()).dot(PhVector3f::UnitX()),
               std::sqrt(0.5f), 1e-4f);
   world.sceneUnload();
@@ -865,7 +865,7 @@ TEST(PhLookAtComponent3d, TurnsTheBonesAxisAtTheTarget) {
 TEST(PhCreatePoleTargetCommand, PutsThePoleWhereTheElbowAlreadyPoints) {
   TwoBone s;
   s.aim(worldPos(*s.hand)); // the target on the hand: nothing moves
-  s.ik->updateContent();
+  s.ik->sceneUpdateContent();
   const PhVector3f elbow = worldPos(*s.fore);
 
   PhCreatePoleTargetCommand pole(s.ik);
@@ -873,7 +873,7 @@ TEST(PhCreatePoleTargetCommand, PutsThePoleWhereTheElbowAlreadyPoints) {
   ASSERT_NE(s.ik->getPole().get(), nullptr);
   // Under the shoulder's parent: outside the limb it solves.
   EXPECT_EQ(s.ik->getPole().get()->getParent(), s.root);
-  s.ik->updateContent();
+  s.ik->sceneUpdateContent();
   EXPECT_LT((worldPos(*s.fore) - elbow).norm(), 1e-4f)
       << "adding the pole moved the elbow";
 

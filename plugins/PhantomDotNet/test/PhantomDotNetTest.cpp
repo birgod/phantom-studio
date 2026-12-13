@@ -1567,10 +1567,10 @@ public class Finder : PhComponent3d
   ASSERT_TRUE(component->reloadScript())
       << component->ensureScriptHost().scriptDiagnostic();
 
-  component->start();
+  component->sceneStart();
   EXPECT_EQ(component->invoke("Found", {}).toString(), "ResourceServer");
   EXPECT_EQ(component->invoke("Made", {}).toString(), "MeshComponent3d");
-  component->stop();
+  component->sceneStop();
 }
 
 // A script hears what the engine tells, through the typed member the generated
@@ -1617,9 +1617,9 @@ public class Listener : PhComponent3d
   ASSERT_TRUE(component->reloadScript())
       << component->ensureScriptHost().scriptDiagnostic();
 
-  component->start();
+  component->sceneStart();
   EXPECT_EQ(component->invoke("Listen", {}).toString(), "typed 0 0,untyped 0");
-  component->stop();
+  component->sceneStop();
 }
 
 // An enum the script declares becomes a reflected one, so the member gets a
@@ -1666,13 +1666,13 @@ public class Calendar : PhComponent3d
   EXPECT_EQ(property->getMetadata("enum").toString(), "Season");
   EXPECT_EQ(component->getProperty("Current").toInt64(), 3);
 
-  component->start();
+  component->sceneStart();
   // The engine stores a number; the script is handed its own member back.
   EXPECT_EQ(component->invoke("Named", {}).toString(), "Autumn");
   EXPECT_TRUE(component->setProperty("Current", int64_t(1)));
   EXPECT_EQ(component->getProperty("Current").toInt64(), 1);
   EXPECT_EQ(component->invoke("Named", {}).toString(), "Spring");
-  component->stop();
+  component->sceneStop();
 }
 
 TEST_F(PhantomDotNetTest, AnExportedObjectMemberReachesTheScriptAsTheObject) {
@@ -1714,10 +1714,10 @@ public class Watcher : PhComponent3d
   EXPECT_EQ(component->getProperty("Target").toString(), target->getId());
 
   // ...and handed over as the object.
-  component->start();
+  component->sceneStart();
   EXPECT_EQ(component->invoke("TargetName", {}).toString(), "Watched")
       << "the script did not receive the object the id names";
-  component->stop();
+  component->sceneStop();
 }
 
 // A script keeps what it is handed -- here in a plain field, past the call
@@ -1754,7 +1754,7 @@ public class Keeper : PhComponent3d
       << component->ensureScriptHost().scriptDiagnostic();
   ASSERT_TRUE(component->setProperty("Target", target->getId()));
 
-  component->start();
+  component->sceneStart();
   component->invoke("Keep", {});
   EXPECT_EQ(component->invoke("KeptState", {}).toString(), "Kept");
 
@@ -1762,7 +1762,7 @@ public class Keeper : PhComponent3d
   EXPECT_EQ(component->invoke("KeptState", {}).toString(), "gone");
   // Read anyway: nothing comes back, and nothing is touched.
   EXPECT_EQ(component->invoke("ReadKept", {}).toString(), "");
-  component->stop();
+  component->sceneStop();
 }
 
 // A resource member: the other kind of reference. What the panel gives it is an
@@ -1870,16 +1870,16 @@ TEST_F(PhantomDotNetTest, AScriptOfADeletedObjectLeavesTheNextBuild) {
   ASSERT_TRUE(successor->reloadScript())
       << successor->ensureScriptHost().scriptDiagnostic();
   EXPECT_FALSE(loaded(departedModule));
-  successor->start();
+  successor->sceneStart();
   EXPECT_EQ(successor->invoke("Which", {}).toString(), "new");
-  successor->stop();
+  successor->sceneStop();
 
   // The object that is still there kept its script and its class.
   EXPECT_TRUE(loaded(stayerModule));
   EXPECT_NE(PhTypeRegistry::getTypeByName("Stayer"), nullptr);
-  stayer->start();
+  stayer->sceneStart();
   EXPECT_EQ(stayer->invoke("Which", {}).toString(), "stays");
-  stayer->stop();
+  stayer->sceneStop();
 }
 
 // An exported reference is null until the editor fills it, so writing that is
@@ -2047,13 +2047,13 @@ public class Listed : PhComponent3d
   written->push_back(PhVariant(8.5));
   ASSERT_TRUE(component->setProperty("_sizes", PhVariant(written)));
 
-  component->start();
+  component->sceneStart();
   EXPECT_EQ(component->invoke("NameCount", {}).toInteger(), 2);
   EXPECT_DOUBLE_EQ(
       component->invoke("SizeAt", {PhVariant(int64_t{1})}).toDouble(), 8.5);
   EXPECT_DOUBLE_EQ(
       component->invoke("PointY", {PhVariant(int64_t{0})}).toDouble(), 2.0);
-  component->stop();
+  component->sceneStop();
 }
 
 // The list the panel could not offer a row for: references to scene objects.
@@ -2105,11 +2105,11 @@ public class Gathered : PhComponent3d
   ids->push_back(PhVariant(second->getId()));
   ASSERT_TRUE(component->setProperty("_objs", PhVariant(ids)));
 
-  component->start();
+  component->sceneStart();
   EXPECT_EQ(component->invoke("Count", {}).toInteger(), 2);
   EXPECT_EQ(component->invoke("NameAt", {PhVariant(int64_t{1})}).toString(),
             "Second");
-  component->stop();
+  component->sceneStop();
 }
 
 // A dictionary, which crosses as a list does -- key, value, key, value in one
@@ -2182,7 +2182,7 @@ public class Mapped : PhComponent3d
   references->emplace("home", PhVariant(target->getId()));
   ASSERT_TRUE(component->setProperty("_dict", PhVariant(references)));
 
-  component->start();
+  component->sceneStart();
   EXPECT_EQ(component->invoke("ScoreCount", {}).toInteger(), 1);
   EXPECT_DOUBLE_EQ(
       component->invoke("ScoreOf", {PhVariant(std::string("only"))}).toDouble(),
@@ -2191,5 +2191,5 @@ public class Mapped : PhComponent3d
   EXPECT_EQ(
       component->invoke("NameOf", {PhVariant(std::string("home"))}).toString(),
       "Watched");
-  component->stop();
+  component->sceneStop();
 }

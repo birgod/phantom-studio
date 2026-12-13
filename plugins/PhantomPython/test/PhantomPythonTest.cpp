@@ -3296,14 +3296,14 @@ class Ticker(PhLayerComponent):
   ASSERT_TRUE(component.reloadScript())
       << component.ensureScriptHost().scriptDiagnostic();
 
-  component.start();
-  component.update(0.25);
-  component.update(0.25);
+  component.sceneStart();
+  component.sceneUpdate(0.25);
+  component.sceneUpdate(0.25);
 
   EXPECT_EQ(component.getProperty("started").toInteger(), 1);
   EXPECT_DOUBLE_EQ(component.getProperty("elapsed").toDouble(), 0.5);
 
-  component.stop();
+  component.sceneStop();
 }
 
 TEST_F(PhantomPythonTest, ScriptClassSurvivesAReloadWithItsState) {
@@ -3336,9 +3336,9 @@ TEST_F(PhantomPythonTest, ABrokenScriptLeavesTheComponentUsable) {
   EXPECT_FALSE(component.ensureScriptHost().scriptDiagnostic().empty());
   // Still a component, still in the scene, just unscripted.
   EXPECT_EQ(component.getTypeName(), "LayerComponent");
-  component.start();
-  component.update(0.1);
-  component.stop();
+  component.sceneStart();
+  component.sceneUpdate(0.1);
+  component.sceneStop();
 }
 
 TEST_F(PhantomPythonTest, ScriptClassCanTraverseTheNodeHierarchy) {

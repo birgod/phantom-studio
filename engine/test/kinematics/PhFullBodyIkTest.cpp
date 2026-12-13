@@ -80,7 +80,7 @@ struct Stage {
   void step(int times = 1) {
     for (int i = 0; i < times; ++i) {
       ik->peelPose();
-      ik->updateContent();
+      ik->sceneUpdateContent();
     }
   }
 };

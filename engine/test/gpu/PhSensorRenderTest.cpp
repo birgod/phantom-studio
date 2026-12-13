@@ -120,7 +120,7 @@ TEST_F(PhSensorRender, PointsLandInFrontOfTheNodeTheRightWayUp) {
   sensor->setPointSize(8.0f);
   node->addComponent(sensor);
   sensor->sceneLoad();
-  sensor->updateContent();
+  sensor->sceneUpdateContent();
   ASSERT_EQ(sensor->getPointCount(), 96u * 72u);
 
   // Looked at from just behind the sensor, along the way it looks: the wall
@@ -198,7 +198,7 @@ TEST_F(PhSensorRender, ASurfaceFacesWhereItWasSeenFrom) {
   sensor->setDevice(std::shared_ptr<PhSensorSourceResource>(source));
   node->addComponent(sensor);
   sensor->sceneLoad();
-  sensor->updateContent();
+  sensor->sceneUpdateContent();
 
   PhSceneCaptureRequest request;
   request.position = PhVector3f(0.0f, 0.0f, -0.5f);
@@ -275,7 +275,7 @@ TEST_F(PhSensorRender, AnObjectIsTheEdgesOfItsBox) {
   sensor->setDevice(std::shared_ptr<PhSensorSourceResource>(source));
   node->addComponent(sensor);
   sensor->sceneLoad();
-  sensor->updateContent();
+  sensor->sceneUpdateContent();
 
   PhSceneCaptureRequest request;
   request.position = PhVector3f(0.0f, 0.0f, -0.5f);

@@ -300,25 +300,9 @@ void PhSceneComposite::collectRenderLayers(PhLayer *parent,
   }
 }
 
-// Visits exactly what nodeHasLiveContent below asks. The two have to agree: an
-// object that says its content is live but is never updated leaves the scene
-// redrawing an unchanging picture forever, and one updated without saying so
-// changes while nothing redraws.
-//
-// Neither goes below a node that is not shown. Content there is not drawn, and
-// taking its frames anyway is what kept every hidden movie decoding.
-static void updateLayerContent(PhLayer *node) {
-  if (!node || !node->isShown())
-    return;
-  for (auto *comp : node->getAllComponents())
-    if (comp && comp->isEnabled())
-      comp->updateContent();
-  for (size_t i = 0; i < node->getChildCount(); ++i)
-    updateLayerContent(node->getChild(i));
-}
-
 void PhSceneComposite::updateContent() {
-  updateLayerContent(_impl->root.get());
+  if (_impl->root)
+    _impl->root->sceneUpdateContent();
 }
 
 bool PhSceneComposite::saveToFile(const std::string &path) const {
@@ -529,20 +513,8 @@ void PhSceneComposite::renderCanvasTargets(PhGpuCommandBuffer &cb,
 void PhSceneComposite::beginRenderEpoch() { ++_impl->renderEpoch; }
 uint64_t PhSceneComposite::renderEpoch() const { return _impl->renderEpoch; }
 
-static bool nodeHasLiveContent(const PhLayer *node) {
-  if (!node || !node->isShown())
-    return false;
-  for (auto *comp : node->getAllComponents())
-    if (comp && comp->isEnabled() && comp->hasLiveContent())
-      return true;
-  for (size_t i = 0; i < node->getChildCount(); ++i)
-    if (nodeHasLiveContent(node->getChild(i)))
-      return true;
-  return false;
-}
-
 bool PhSceneComposite::hasLiveContent() const {
-  return nodeHasLiveContent(getRootLayer());
+  return getRootLayer() && getRootLayer()->sceneHasLiveContent();
 }
 
 // ---------------------------------------------------------------------------

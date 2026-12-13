@@ -41,6 +41,7 @@ void PhSceneObject::setEnabled(bool enabled) {
 
   if (enabled) {
     onEnable();
+    drivenRuns();
   } else {
     onDisable();
   }
@@ -88,11 +89,17 @@ void PhSceneObject::sceneLoad() {
     _impl->uses = std::make_unique<PhResourceUses>(*this);
   _impl->uses->setActive(true);
   onLoad();
+  for (size_t i = 0; i < drivenCount(); ++i)
+    if (PhSceneObject *driven = drivenAt(i))
+      driven->sceneLoad();
 }
 
 void PhSceneObject::sceneUnload() {
   if (!_impl->loaded)
     return;
+  for (size_t i = drivenCount(); i-- > 0;)
+    if (PhSceneObject *driven = i < drivenCount() ? drivenAt(i) : nullptr)
+      driven->sceneUnload();
   onUnload();
   if (_impl->uses)
     _impl->uses->setActive(false);
@@ -102,29 +109,25 @@ void PhSceneObject::sceneUnload() {
 }
 
 void PhSceneObject::sceneStart() {
-  if (_impl->started) {
+  if (_impl->started)
     return;
-  }
-
   _impl->started = true;
   if (PhScriptHost *host = scriptHost(); host && !host->scriptSource().empty())
     host->attachScript();
   onStart();
-
-  if (isEnabled()) {
+  if (isEnabled())
     onEnable();
-  }
+  drivenRuns();
 }
 
 void PhSceneObject::sceneStop() {
-  if (!_impl->started) {
+  if (!_impl->started)
     return;
-  }
-
-  if (isEnabled()) {
+  for (size_t i = drivenCount(); i-- > 0;)
+    if (PhSceneObject *driven = i < drivenCount() ? drivenAt(i) : nullptr)
+      driven->sceneStop();
+  if (isEnabled())
     onDisable();
-  }
-
   onStop();
   if (PhScriptHost *host = scriptHost())
     host->releaseScriptInstance();
@@ -132,26 +135,57 @@ void PhSceneObject::sceneStop() {
 }
 
 void PhSceneObject::sceneUpdate(double deltaTime) {
-  if (!_impl->started || !isEnabled()) {
+  if (!_impl->started || !isRunning())
     return;
-  }
+  // The object before what it drives: a node script setting up state its
+  // components read has run by the time they do.
   onUpdate(deltaTime);
+  for (size_t i = 0; i < drivenCount(); ++i)
+    if (PhSceneObject *driven = drivenAt(i))
+      driven->sceneUpdate(deltaTime);
 }
 
-void PhSceneObject::updateContent() {
+void PhSceneObject::sceneUpdateContent() {
   // Loaded rather than started: a stopped scene still shows a camera, and the
-  // editor expects the picture to be live before anything is played.
-  if (!_impl->loaded || !isEnabled()) {
+  // editor expects the picture to be live before anything is played. Not
+  // below what does not run: content there is not drawn, and taking its frames
+  // anyway keeps every hidden movie decoding.
+  if (!_impl->loaded || !isRunning())
     return;
-  }
   onUpdateContent();
+  for (size_t i = 0; i < drivenCount(); ++i)
+    if (PhSceneObject *driven = drivenAt(i))
+      driven->sceneUpdateContent();
 }
 
-void PhSceneObject::sceneLateUpdate(double deltaTime) {
-  if (!_impl->started || !isEnabled()) {
+bool PhSceneObject::sceneHasLiveContent() const {
+  if (!_impl->loaded || !isRunning())
+    return false;
+  if (hasLiveContent())
+    return true;
+  for (size_t i = 0; i < drivenCount(); ++i)
+    if (const PhSceneObject *driven = drivenAt(i);
+        driven && driven->sceneHasLiveContent())
+      return true;
+  return false;
+}
+
+bool PhSceneObject::isRunning() const { return isEnabled() && isTakingPart(); }
+
+void PhSceneObject::syncDriven(PhSceneObject &driven) const {
+  if (!_impl->loaded)
     return;
-  }
-  onLateUpdate(deltaTime);
+  driven.sceneLoad();
+  if (_impl->started && isRunning())
+    driven.sceneStart();
+}
+
+void PhSceneObject::drivenRuns() {
+  if (!_impl->started || !isRunning())
+    return;
+  for (size_t i = 0; i < drivenCount(); ++i)
+    if (PhSceneObject *driven = drivenAt(i))
+      driven->sceneStart();
 }
 
 bool PhSceneObject::onEvent(const PhEvent &) { return false; }
@@ -171,9 +205,6 @@ void PhSceneObject::onUpdateContent() {
 }
 void PhSceneObject::onEnable() {}
 void PhSceneObject::onDisable() {}
-void PhSceneObject::onLateUpdate(double) {}
-
-void PhSceneObject::setStarted(bool started) { _impl->started = started; }
 
 PH_REGISTRATION {
   PhType<PhSceneObject>("SceneObject")

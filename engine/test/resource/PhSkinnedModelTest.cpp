@@ -604,7 +604,7 @@ TEST(PhExpressionsComponent3d, ADevicesExpressionsMoveTheBlendShapes) {
   PhExpressionFrame frame;
   frame.weights = {{"reach", 0.5f}, {"Joy", 1.0f}}; // "Joy": no such target
   device->face->publish(frame);
-  expressions->updateContent();
+  expressions->sceneUpdateContent();
   morphs->morph();
   ASSERT_NE(morphs->getMorphedMesh(), nullptr)
       << expressions->getStatus().message;
@@ -617,7 +617,7 @@ TEST(PhExpressionsComponent3d, ADevicesExpressionsMoveTheBlendShapes) {
 
   // Mapped: "Joy" moves Reach; and switched off, the face as it was set.
   expressions->setTargets({{"Joy", "Reach"}, {"reach", ""}});
-  expressions->updateContent();
+  expressions->sceneUpdateContent();
   morphs->morph();
   EXPECT_LT((vertex(*morphs->getMorphedMesh(), 2) - PhVector3f(0, 3, 0)).norm(),
             1e-5f);

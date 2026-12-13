@@ -499,17 +499,12 @@ PhScene2d::feedCameras(const PhSceneObjectDirectory &directory) const {
 // --- Scene ------------------------------------------------------------------
 
 void PhScene2d::updateContent() {
-  std::vector<PhComponent2d *> components;
-  collect(_impl->root.get(), components);
-  for (auto *component : components)
-    component->updateContent();
+  if (_impl->root)
+    _impl->root->sceneUpdateContent();
 }
 
 bool PhScene2d::hasLiveContent() const {
-  std::vector<PhComponent2d *> components;
-  collect(_impl->root.get(), components);
-  return std::ranges::any_of(components,
-                             [](auto *c) { return c->hasLiveContent(); });
+  return _impl->root && _impl->root->sceneHasLiveContent();
 }
 
 bool PhScene2d::saveToFile(const std::string &path) const {

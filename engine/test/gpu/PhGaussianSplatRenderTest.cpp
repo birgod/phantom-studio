@@ -64,7 +64,7 @@ struct Shown {
     renderer->setSplats(PhRef<PhGaussianSplatResource>(resource));
     node->addComponent(renderer);
     renderer->sceneLoad();
-    renderer->updateContent();
+    renderer->sceneUpdateContent();
   }
   ~Shown() { renderer->sceneUnload(); }
 
@@ -256,7 +256,7 @@ TEST_F(PhGaussianSplatRender, RealFilesAreDrawn) {
     renderer->setSplats(PhRef<PhGaussianSplatResource>(resource));
     node->addComponent(renderer);
     renderer->sceneLoad();
-    renderer->updateContent();
+    renderer->sceneUpdateContent();
     PhSceneCaptureRequest request;
     request.position =
         PhVector3f(middle.x(), middle.y(), middle.z() - 1.2f * spread);

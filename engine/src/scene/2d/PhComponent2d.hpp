@@ -74,10 +74,6 @@ public:
   // Editor-only lines over the view (a camera's frame).
   virtual void drawGizmo(const PhGizmo2dContext & /*context*/) {}
 
-  // Whether what this draws changes on its own (a movie, a camera), so a view
-  // of the scene keeps redrawing while it is stopped.
-  virtual bool hasLiveContent() const { return false; }
-
   // The 2D physics, to every component of the two nodes whose bodies (or
   // whose world) began or stopped touching, and of a sensor's and what
   // entered or left it. `other` is the other side's node.

@@ -184,24 +184,9 @@ void PhScene3d::removePriorityEventHandler(PhComponent3d *handler) {
 
 void PhScene3d::onSceneEvent(const PhEvent &event) { dispatchEvent(event); }
 
-namespace {
-
-bool nodeHasLiveContent(const PhNode3d *node) {
-  if (!node || !node->isActiveInHierarchy())
-    return false;
-  for (auto *component : node->getAllComponents())
-    if (component && component->isEnabled() && component->hasLiveContent())
-      return true;
-  for (size_t i = 0; i < node->getChildCount(); ++i)
-    if (nodeHasLiveContent(node->getChild(i)))
-      return true;
-  return false;
-}
-
-} // namespace
-
 bool PhScene3d::hasLiveContent() const {
-  return hasPlate() || nodeHasLiveContent(getRootNode());
+  const PhNode3d *root = getRootNode();
+  return hasPlate() || (root && root->sceneHasLiveContent());
 }
 
 PhRef<PhResource> PhScene3d::getPlate() const {
@@ -321,16 +306,6 @@ void peelNodePoses(PhNode3d *node) {
       (*it)->peelPose();
 }
 
-void updateNodeContent(PhNode3d *node) {
-  if (!node || !node->isActiveInHierarchy())
-    return;
-  for (auto *component : node->getAllComponents())
-    if (component && component->isEnabled())
-      component->updateContent();
-  for (size_t i = 0; i < node->getChildCount(); ++i)
-    updateNodeContent(node->getChild(i));
-}
-
 // After every content update, so after animation (update) and IK (content)
 // have moved the joints, and before anything is drawn: skins bend their meshes,
 // recorders take the pose down.
@@ -362,7 +337,8 @@ void PhScene3d::updateContent() {
     }
   }
   peelNodePoses(getRootNode());
-  updateNodeContent(getRootNode());
+  if (PhNode3d *root = getRootNode())
+    root->sceneUpdateContent();
   lateUpdateNodeContent(getRootNode());
 }
 

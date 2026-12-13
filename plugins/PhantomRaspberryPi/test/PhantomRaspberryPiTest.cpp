@@ -90,8 +90,8 @@ TEST(PhRaspberryPiHeaderResource, BlinksLedThroughNodeStack) {
   PhGpioWriteNode node;
   node.setDevice(std::static_pointer_cast<PhSensorSourceResource>(header));
   node.setPin(pin);
-  node.load();
-  node.start();
+  node.sceneLoad();
+  node.sceneStart();
   ASSERT_TRUE(header->findService<PhPinAccess>()->isGpioAcquired(pin))
       << "could not acquire pin " << pin;
 
@@ -104,6 +104,6 @@ TEST(PhRaspberryPiHeaderResource, BlinksLedThroughNodeStack) {
   node.getInputs()[0]->setValue(PhVariant(false));
   node.process();
 
-  node.stop();
-  node.unload();
+  node.sceneStop();
+  node.sceneUnload();
 }

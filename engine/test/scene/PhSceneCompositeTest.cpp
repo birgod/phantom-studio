@@ -1064,6 +1064,7 @@ TEST(PhSceneCompositeContentTest, AMediaPlayerReportsLiveBeforeItsFirstFrame) {
   auto *media = static_cast<PhMediaPlayerLayerComponent *>(
       node->createComponent("MediaPlayerLayerComponent"));
   ASSERT_NE(media, nullptr);
+  scene.load();
   EXPECT_FALSE(scene.hasLiveContent());
 
   auto source = std::make_shared<EmptyMediaResource>();

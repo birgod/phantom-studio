@@ -45,6 +45,10 @@ PhGraphContainer::nodeShared(const PhGraphNode *node) const {
 
 size_t PhGraphContainer::getNodeCount() const { return _nodes.size(); }
 
+PhGraphNode *PhGraphContainer::nodeAt(size_t index) const {
+  return index < _nodes.size() ? _nodes[index].get() : nullptr;
+}
+
 PhGraphNode *PhGraphContainer::findNode(const std::string &id) const {
   for (const auto &n : _nodes)
     if (n->getId() == id)

@@ -223,11 +223,6 @@ public:
   // first, ties in the tree's order.
   virtual int transparentOrder() const { return 0; }
 
-  // Whether this component's content changes on its own -- a video, a webcam,
-  // a camera feed. A stopped scene renders on demand, so anything that streams
-  // has to say so or its frames never reach the viewport.
-  virtual bool hasLiveContent() const { return false; }
-
   // After every component's content update of the step, and before anything
   // is drawn: the pose is final -- animation (update), then IK and
   // retargeting (content) have moved the nodes. What reads that pose goes

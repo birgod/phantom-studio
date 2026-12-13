@@ -425,7 +425,7 @@ TEST(PhFreeDReceiver, ACameraInASceneLooksWhereTheTrackerSays) {
   PhTrackedLensComponent3d *rings = lensComponent.get();
   node->addComponent(lensComponent);
   rings->setDevice(PhRef<PhSensorSourceResource>(link.receiver));
-  world.load();
+  world.sceneLoad();
 
   PhFreeDPacket p;
   p.pan = 30.0;
@@ -436,8 +436,8 @@ TEST(PhFreeDReceiver, ACameraInASceneLooksWhereTheTrackerSays) {
   p.height = 1500.0;
   p.zoom = 0xFFFFFF; // the long end, with the receiver's ends as they stand
   link.sendUntilHeard(p);
-  pose->updateContent();
-  rings->updateContent();
+  pose->sceneUpdateContent();
+  rings->sceneUpdateContent();
 
   EXPECT_NEAR(camera->getIntrinsics().fy, tele.fy, 1.0f);
 
@@ -469,7 +469,7 @@ TEST(PhFreeDReceiver, ACameraInASceneLooksWhereTheTrackerSays) {
   const Eigen::Vector2f aside = ndc(10.0, 0.5);
   EXPECT_GT(aside.x(), 0.1f);
   EXPECT_NEAR(aside.y(), 0.0f, 1e-3f);
-  world.unload();
+  world.sceneUnload();
 }
 
 // ── A serial line ──────────────────────────────────────────────────────────
@@ -644,9 +644,9 @@ struct SentCamera {
     sender->setHost("127.0.0.1");
     sender->setPort(link.port);
     sender->setCameraId(9);
-    world.load();
+    world.sceneLoad();
   }
-  ~SentCamera() { world.unload(); }
+  ~SentCamera() { world.sceneUnload(); }
 
   // Steps until the receiver has heard a new message.
   void step() {
@@ -753,7 +753,7 @@ TEST(PhFreeDSender, SendsDownASerialLine) {
     sender->setSerialServer(&serial);
     sender->setTransport(PhFreeDTransport::Serial);
     sender->setSerialPort(line.path);
-    world.load();
+    world.sceneLoad();
     for (int i = 0; i < 3; ++i) {
       sender->lateUpdateContent();
       std::this_thread::sleep_for(std::chrono::milliseconds(20));
@@ -765,7 +765,7 @@ TEST(PhFreeDSender, SendsDownASerialLine) {
     EXPECT_NEAR(got.back().x, 500.0, 0.1);
     EXPECT_NEAR(got.back().y, 1000.0, 0.1);
     EXPECT_NEAR(got.back().height, 1500.0, 0.1);
-    world.unload();
+    world.sceneUnload();
   }
   serial.finalize();
 }

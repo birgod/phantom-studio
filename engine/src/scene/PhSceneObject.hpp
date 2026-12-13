@@ -48,31 +48,40 @@ public:
   bool isLoaded() const;
   bool isStarted() const;
 
-  // The scene drives these; an object answers in onLoad(), onStart() and the
-  // rest. Named for the scene so that the plain verbs stay free for what an
-  // object does of its own (a player's stop(), a recorder's start()): taking
-  // one of them would override the scene's call, and the scene would then
-  // stop the playback and never the object.
-  virtual void sceneLoad();
-  virtual void sceneUnload();
-  virtual void sceneStart();
-  virtual void sceneStop();
-  virtual void sceneUpdate(double deltaTime);
-  virtual void sceneLateUpdate(double deltaTime);
-
+  // --- Lifecycle ------------------------------------------------------------
+  //
+  // The scene drives these and an object answers in onLoad(), onStart() and
+  // the rest. Not virtual: an object names what it drives along with itself
+  // in drivenCount() / drivenAt(), and the order, the guards and the hooks
+  // stay here, the same for every kind (an override that forgets to call
+  // through silences every hook below it). Named for the scene so the plain
+  // verbs stay free for what an object does of its own (a player's stop(), a
+  // recorder's start()).
+  //
+  // Load and start reach the object, then what it drives; stop and unload go
+  // the other way round. What it drives starts only while the object runs
+  // (enabled, and isTakingPart()), and starts as soon as it comes to run.
+  void sceneLoad();
+  void sceneUnload();
+  void sceneStart();
+  void sceneStop();
+  // Only while running and started.
+  void sceneUpdate(double deltaTime);
   // Make this object's content current for the step. Content that arrives on
   // its own -- a video, a camera, a stream, a capture card -- keeps arriving
   // whether or not the scene is playing and whether or not anyone is looking,
-  // so this runs every step while loaded, unlike sceneUpdate().
+  // so this runs every step while running and loaded, unlike sceneUpdate().
   //
-  // The other half of the pair is hasLiveContent(), which says an object has
-  // such content and so the viewport must keep redrawing.
+  // The other half of the pair is hasLiveContent().
   //
   // ⚠️ Taking a frame belongs here and **not in render**: a scene is drawn once
   // per view (a 3D panel has a main view and a camera preview), and a source
   // with a playhead advances every time it is asked, so taking frames while
   // drawing consumes one per view and shows one of them.
-  virtual void updateContent();
+  void sceneUpdateContent();
+  // Whether anything sceneUpdateContent() reaches has live content: the
+  // same walk, so what says it is live is what gets updated.
+  bool sceneHasLiveContent() const;
 
   virtual bool onEvent(const PhEvent &event);
 
@@ -88,6 +97,10 @@ public:
   virtual void onStop();
   virtual void onUpdate(double deltaTime);
   virtual void onUpdateContent();
+  // Whether this object's content changes on its own -- a video, a webcam, a
+  // camera feed. A stopped scene renders on demand, so anything that streams
+  // has to say so or its frames never reach the viewport.
+  virtual bool hasLiveContent() const { return false; }
 
 protected:
   virtual void onEnable();
@@ -96,7 +109,24 @@ protected:
   // half; this is for what an object does in the editor too (content that
   // plays while stopped stops when its component is switched off).
   virtual void onEnabledChanged(bool /*enabled*/) {}
-  virtual void onLateUpdate(double deltaTime);
 
-  void setStarted(bool started);
+  // What this object drives along with itself, in the order it loads and
+  // starts them: a node's components then its children, a group's inner
+  // nodes. Asked by index on every pass, so the list may change between two.
+  virtual size_t drivenCount() const { return 0; }
+  virtual PhSceneObject *drivenAt(size_t /*index*/) const { return nullptr; }
+  // Whether it takes part in the scene now, beyond its own `enabled` (a node:
+  // active in hierarchy). A kind whose answer changes calls drivenRuns() when
+  // it starts to.
+  virtual bool isTakingPart() const { return true; }
+
+  // Enabled and taking part: updated, its content kept current, and what it
+  // drives started.
+  bool isRunning() const;
+  // Brings `driven`, newly under this object, level with it: loaded when this
+  // is, started when this is started and running.
+  void syncDriven(PhSceneObject &driven) const;
+  // Starts what it drives that has not started, now that it runs. A no-op
+  // unless it is started and running.
+  void drivenRuns();
 };

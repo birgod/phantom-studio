@@ -545,6 +545,63 @@ TEST(PhNode3dTest, InactiveNodeSkipsUpdate) {
   node.sceneStop();
 }
 
+// Catches a node made active while playing leaving what is under it unstarted:
+// it was inactive when the scene started, so nothing below it had started, and
+// becoming active only told the components, which then never updated.
+TEST(PhNode3dTest, ANodeMadeActiveWhilePlayingStartsWhatIsUnderIt) {
+  PhNode3d root;
+  auto ownedNode = std::make_unique<PhNode3d>("Node");
+  PhNode3d *node = ownedNode.get();
+  auto ownedChild = std::make_unique<PhNode3d>("Child");
+  PhNode3d *child = ownedChild.get();
+  node->addChild(std::move(ownedChild));
+  root.addChild(std::move(ownedNode));
+  auto onNode = std::make_shared<CounterComponent>();
+  auto onChild = std::make_shared<CounterComponent>();
+  node->addComponent(onNode);
+  child->addComponent(onChild);
+  node->setActive(false);
+
+  root.sceneLoad();
+  root.sceneStart();
+  EXPECT_FALSE(onNode->isStarted());
+  EXPECT_FALSE(onChild->isStarted());
+
+  node->setActive(true);
+  EXPECT_EQ(onNode->startCount, 1);
+  EXPECT_EQ(onChild->startCount, 1);
+  root.sceneUpdate(0.016);
+  EXPECT_EQ(onNode->updateCount, 1);
+  EXPECT_EQ(onChild->updateCount, 1);
+
+  // Inactive again: paused, not stopped, and not started twice on return.
+  node->setActive(false);
+  EXPECT_TRUE(onNode->isStarted());
+  root.sceneUpdate(0.016);
+  EXPECT_EQ(onNode->updateCount, 1);
+  node->setActive(true);
+  EXPECT_EQ(onNode->startCount, 1);
+
+  root.sceneStop();
+  EXPECT_EQ(onNode->stopCount, 1);
+  EXPECT_EQ(onChild->stopCount, 1);
+}
+
+// The same for a node switched on with `enabled`.
+TEST(PhNode3dTest, ANodeEnabledWhilePlayingStartsItsComponents) {
+  PhNode3d node;
+  auto comp = std::make_shared<CounterComponent>();
+  node.addComponent(comp);
+  node.setEnabled(false);
+  node.sceneStart();
+  EXPECT_FALSE(comp->isStarted());
+
+  node.setEnabled(true);
+  EXPECT_EQ(comp->startCount, 1);
+  node.sceneStop();
+  EXPECT_EQ(comp->stopCount, 1);
+}
+
 // ============================================================================
 // PhNode3d: tag and layer
 // ============================================================================
@@ -2188,7 +2245,7 @@ TEST(PhScene3dContentTest, FramesAreTakenOncePerStepNotOncePerView) {
 
   auto resource = std::make_shared<CountingMediaResource>();
   media->setSource(std::static_pointer_cast<PhResource>(resource));
-  media->sceneLoad();
+  scene.load();
 
   scene.updateContent();
   EXPECT_EQ(resource->source->acquires, 1);
@@ -2210,11 +2267,16 @@ TEST(PhScene3dContentTest, AMediaPlayerWithASourceReportsLiveContent) {
   auto *media = static_cast<PhMediaPlayerComponent3d *>(
       node->createComponent("MediaPlayerComponent3d"));
   ASSERT_NE(media, nullptr);
+  scene.load();
   EXPECT_FALSE(scene.hasLiveContent());
 
   auto resource = std::make_shared<CountingMediaResource>();
   media->setSource(std::static_pointer_cast<PhResource>(resource));
   EXPECT_TRUE(scene.hasLiveContent());
+
+  // Nor live where it is not updated: under a node that is not active.
+  node->setActive(false);
+  EXPECT_FALSE(scene.hasLiveContent());
 }
 
 // The preview camera is held as a quaternion, so a drag carries it on over the

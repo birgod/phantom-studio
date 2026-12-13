@@ -355,11 +355,11 @@ TEST_F(RealsenseTest, FeedsAMediaPlayerAndTheSensorComponent) {
   PhSensorComponent3d component;
   component.setDevice(std::shared_ptr<PhSensorSourceResource>(device));
   component.setStride(2);
-  component.load();
-  component.updateContent();
+  component.sceneLoad();
+  component.sceneUpdateContent();
   EXPECT_GT(component.getPointCount(), 10000u);
   std::cout << "3D view: " << component.getPointCount() << " points\n";
-  component.unload();
+  component.sceneUnload();
 
   playback.setActive(false);
 }

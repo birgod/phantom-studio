@@ -489,7 +489,7 @@ TEST_F(PhantomAJANTV2Test, HdmiInputReachesMediaPlayerLayer) {
   auto resource = std::make_shared<OpenCaptureResource>(capture);
   PhMediaPlayerLayerComponent player;
   player.setSource(std::static_pointer_cast<PhResource>(resource));
-  player.load();
+  player.sceneLoad();
 
   std::shared_ptr<const PhImage> image;
   for (int attempt = 0; attempt < 120 && !image; ++attempt) {
@@ -504,6 +504,6 @@ TEST_F(PhantomAJANTV2Test, HdmiInputReachesMediaPlayerLayer) {
   EXPECT_GT(image->height(), 0);
   EXPECT_TRUE(player.texture()->isGpuReady());
 
-  player.unload();
+  player.sceneUnload();
   capture->close();
 }

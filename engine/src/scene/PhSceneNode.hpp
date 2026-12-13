@@ -46,7 +46,6 @@ private:
 
   static void releaseLifecycleFor(PhSceneNode &child,
                                   const PhSceneNode *parent);
-  static void syncLifecycleTo(PhSceneNode &child, const PhSceneNode *parent);
   void refreshChildren();
 
 protected:
@@ -93,6 +92,11 @@ public:
                                const PhArchiveRefResolver & /*refs*/) const {}
 
 protected:
+  // Its components, then its children.
+  size_t drivenCount() const override;
+  PhSceneObject *drivenAt(size_t index) const override;
+  bool isTakingPart() const override { return isActiveInHierarchy(); }
+
   void adoptChildNode(std::unique_ptr<PhSceneNode> child, size_t index);
   // The components of exactly `type`, in node order; null when none.
   const std::vector<PhNodeComponent *> *
@@ -165,13 +169,6 @@ public:
   findNodeComponentInChildren(const std::string &typeName) const;
   PhNodeComponent *findNodeComponentInParent(const std::string &typeName) const;
 
-  // --- Lifecycle ----------------------------------------------------------
-
-  void sceneLoad() override;
-  void sceneUnload() override;
-  void sceneStart() override;
-  void sceneStop() override;
-  void sceneUpdate(double deltaTime) override;
   bool onEvent(const PhEvent &event) override;
 
   // --- Activity -----------------------------------------------------------

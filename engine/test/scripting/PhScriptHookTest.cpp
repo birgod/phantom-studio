@@ -145,32 +145,33 @@ TEST_F(PhScriptHookTest, AnObjectRunsAScriptWithNoHostClass) {
   EXPECT_DOUBLE_EQ(instance->lastDelta, 0.25);
 }
 
-// A script on the node itself, not on one of its components.
-//
-// PhNode3d::sceneUpdate() overrides the base and does not call it -- it drives
-// the node's components and children instead. Inheriting the lifecycle is
-// therefore not enough to receive it: an override that does not call through is
-// where a hook stops, and every such override needs the line back.
+// A script on the node itself, not on one of its components. Catches a node
+// driving its components and children without taking its own turn: a script
+// on the node then never ticks, and its content is never made current.
 TEST_F(PhScriptHookTest, AScriptOnANodeReceivesTheLifecycle) {
-  declare("NodeSpinner", "Node3d");
+  declare("NodeSpinner", "Node3d", "method onUpdate\nmethod onUpdateContent\n");
 
   auto node = std::make_unique<PhNode3d>();
   PhScriptHost &host = node->ensureScriptHost();
   host.setScriptMode(PhScriptSourceMode::Embedded);
   host.setScriptLanguage("fake");
-  host.setScriptCode("class NodeSpinner : Node3d\nmethod onUpdate\n");
+  host.setScriptCode(
+      "class NodeSpinner : Node3d\nmethod onUpdate\nmethod onUpdateContent\n");
   host.setScriptClass("NodeSpinner");
   ASSERT_TRUE(host.attachScript()) << host.scriptDiagnostic();
 
   node->sceneLoad();
   node->sceneStart();
   node->sceneUpdate(0.5);
+  node->sceneUpdateContent();
 
   auto *instance = static_cast<FakeInstance *>(host.scriptInstance());
   ASSERT_NE(instance, nullptr);
   EXPECT_EQ(instance->callCounts["onUpdate"], 1)
-      << "PhNode3d::sceneUpdate() skipped the node's own onUpdate";
+      << "sceneUpdate() skipped the node's own onUpdate";
   EXPECT_DOUBLE_EQ(instance->lastDelta, 0.5);
+  EXPECT_EQ(instance->callCounts["onUpdateContent"], 1)
+      << "sceneUpdateContent() skipped the node's own onUpdateContent";
 }
 
 TEST_F(PhScriptHookTest, AnUnscriptedObjectIsUntouched) {

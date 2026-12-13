@@ -189,12 +189,12 @@ TEST(PhTrackedPoseComponent3d, ANodeFollowsAndIsNotEdited) {
   EXPECT_TRUE(tracked->hasLiveContent());
 
   // Nothing yet: it stays.
-  tracked->updateContent();
+  tracked->sceneUpdateContent();
   EXPECT_NE(tracked->getStatus().message.find("Waiting"), std::string::npos);
   EXPECT_EQ(camera->transform().position(), left);
 
   tracker->at(PhVector3f(-2.0f, 1.5f, 4.0f), panned(30.0f));
-  tracked->updateContent();
+  tracked->sceneUpdateContent();
   EXPECT_NE(tracked->getStatus().message.find("Following"), std::string::npos);
   EXPECT_EQ(camera->transform().position(), PhVector3f(-2.0f, 1.5f, 4.0f));
   EXPECT_NEAR(angleBetween(camera->transform().rotation(), panned(30.0f)), 0.0f,
@@ -207,7 +207,7 @@ TEST(PhTrackedPoseComponent3d, ANodeFollowsAndIsNotEdited) {
   // Each step on what comes next, not piling up.
   tracker->at(PhVector3f(0.0f, 0.0f, 1.0f), panned(-10.0f));
   tracked->peelPose();
-  tracked->updateContent();
+  tracked->sceneUpdateContent();
   EXPECT_EQ(camera->transform().position(), PhVector3f(0.0f, 0.0f, 1.0f));
 
   // Let go, it goes back.
@@ -229,12 +229,12 @@ TEST(PhTrackedPoseComponent3d, ADelayReadsTheTrackerBehindNow) {
   const int64_t now = PhFrameStamp::now();
   tracker->at(PhVector3f(0.0f, 0.0f, 0.0f), panned(0.0f), now - kSecond);
   tracker->at(PhVector3f(10.0f, 0.0f, 0.0f), panned(0.0f), now + kSecond);
-  tracked->updateContent();
+  tracked->sceneUpdateContent();
   EXPECT_FLOAT_EQ(node->transform().position().x(), 10.0f);
 
   tracked->setDelay(0.5);
   tracked->peelPose();
-  tracked->updateContent();
+  tracked->sceneUpdateContent();
   // Half way less a quarter: 2.5 m, and the clock has moved on a little since.
   EXPECT_NEAR(node->transform().position().x(), 2.5f, 0.5f);
   world.sceneUnload();
@@ -251,7 +251,7 @@ TEST(PhTrackedPoseComponent3d, HoldsTheLastPoseWhenTheDeviceGoesQuiet) {
   world.sceneLoad();
   tracker->at(PhVector3f(3.0f, 0.0f, 0.0f), panned(0.0f),
               PhFrameStamp::now() - 5 * kSecond);
-  tracked->updateContent();
+  tracked->sceneUpdateContent();
   EXPECT_FLOAT_EQ(node->transform().position().x(), 3.0f);
   EXPECT_NE(tracked->getStatus().message.find("quiet"), std::string::npos);
   world.sceneUnload();
@@ -286,7 +286,7 @@ TEST(PhTrackedLensComponent3d, AnEncoderTurnsTheRingsAndTheSceneIsNotEdited) {
   EXPECT_NEAR(camera->getIntrinsics().fy, typedZoom, 1e-2f);
 
   tracker->rings(1.0f, 0.0f);
-  tracked->updateContent();
+  tracked->sceneUpdateContent();
   EXPECT_NEAR(camera->getIntrinsics().fy, tele.fy, 1.0f);
   EXPECT_NE(tracked->getStatus().message.find("Zoom 1.000"), std::string::npos)
       << tracked->getStatus().message;
@@ -294,7 +294,7 @@ TEST(PhTrackedLensComponent3d, AnEncoderTurnsTheRingsAndTheSceneIsNotEdited) {
   EXPECT_EQ(camera->getZoom(), 0.25f);
 
   tracker->rings(0.0f, 0.0f);
-  tracked->updateContent();
+  tracked->sceneUpdateContent();
   EXPECT_NEAR(camera->getIntrinsics().fy, wide.fy, 1.0f);
 
   tracked->setEnabled(false);
@@ -312,11 +312,11 @@ TEST(PhTrackedLensComponent3d, SaysWhatItIsMissing) {
   PhTrackedLensComponent3d *tracked = component.get();
   node->addComponent(component);
   world.sceneLoad();
-  tracked->updateContent();
+  tracked->sceneUpdateContent();
   EXPECT_NE(tracked->getStatus().message.find("Choose"), std::string::npos);
   tracked->setDevice(PhRef<PhSensorSourceResource>(tracker));
   tracker->rings(0.5f, 0.5f);
-  tracked->updateContent();
+  tracked->sceneUpdateContent();
   EXPECT_NE(tracked->getStatus().message.find("no Lens asset"),
             std::string::npos);
   world.sceneUnload();
