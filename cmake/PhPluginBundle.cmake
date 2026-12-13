@@ -79,6 +79,10 @@ function(ph_bundle_rpath LIBRARY)
     if(LOAD_COMMANDS MATCHES "path @loader_path \\(offset")
         return()
     endif()
+    # A vendor's signature would be broken by the edit anyway (and
+    # install_name_tool warns that it is); the ad-hoc one below replaces it.
+    execute_process(COMMAND codesign --remove-signature "${LIBRARY}"
+        OUTPUT_QUIET ERROR_QUIET)
     execute_process(
         COMMAND install_name_tool -add_rpath @loader_path "${LIBRARY}"
         COMMAND_ERROR_IS_FATAL ANY)

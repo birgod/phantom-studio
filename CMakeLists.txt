@@ -88,6 +88,12 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND
     add_compile_options(-mno-early-ldp-fusion -mno-late-ldp-fusion)
 endif()
 
+# Conan packages name libc++ among their system libraries, and clang links it
+# anyway: Apple's linker warns about the second -lc++ on every such target.
+if(APPLE)
+    add_link_options(LINKER:-no_warn_duplicate_libraries)
+endif()
+
 option(PH_USE_CONAN "Enable this to run 'conan install' automatically." ON)
 option(PH_USE_SYSTEM_QT "Use system-installed Qt instead of conan's Qt" OFF)
 option(PH_ENABLE_TESTING "Build and enable tests" ON)
