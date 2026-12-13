@@ -20,6 +20,12 @@
 #   Windows: see ph_add_plugin.)
 
 cmake_minimum_required(VERSION 3.27)
+# file(GET_RUNTIME_DEPENDENCIES) below matches its filters against paths with
+# forward slashes only (CMake 4.3). Unset, CMake warned once a plugin on Windows.
+# The filters take either separator, so it changes nothing they match.
+if(POLICY CMP0207)
+    cmake_policy(SET CMP0207 NEW)
+endif()
 
 include("${BUNDLE_LISTS}")
 
