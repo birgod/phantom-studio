@@ -680,20 +680,10 @@ PhArchive PhArchive::parse(const std::string &text, Format format, bool *ok,
   try {
     PhArchive result;
     switch (format) {
-    case Format::JSON: {
-      const Json parsed = Json::parse(text, nullptr, false);
-      if (parsed.is_discarded()) {
-        // Parsed again, throwing, only to say why.
-        try {
-          (void)Json::parse(text);
-        } catch (const Json::parse_error &e) {
-          return fail(e.what());
-        }
-        return fail("not JSON");
-      }
-      result = fromNlohmann(parsed);
+    case Format::JSON:
+      // Throws on bad input; the message is what the catch below reports.
+      result = fromNlohmann(Json::parse(text));
       break;
-    }
     case Format::YAML:
       result = fromYaml(YAML::Load(text));
       break;
