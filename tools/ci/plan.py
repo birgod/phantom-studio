@@ -7,6 +7,8 @@
 
     --plugins "A B"   adds plugins, manual ones included (a run started by hand)
     --platform P      that platform alone
+    --secrets "A B"   the secrets this run has: a plugin whose SDK comes with
+                      one it has not is left out (tools/ci/sdk.py)
 
 Writes `matrix` (the build job's strategy) and `build` (whether there is any)
 to $GITHUB_OUTPUT, or prints them.
@@ -14,7 +16,8 @@ to $GITHUB_OUTPUT, or prints them.
 The plugins' plugin.toml [build] says where each builds (platforms) and when
 (ci): "pr" with every change to the engine, "changed" when it or a plugin it
 depends on changed and every night, "manual" only when asked (an SDK CI does
-not have, a toolchain it does not set up).
+not have, a toolchain it does not set up). An SDK CI fetches comes with a
+secret, which a pull request from a fork does not get.
 """
 
 import argparse
@@ -59,6 +62,11 @@ class Plugin:
         self.platforms = build.get("platforms", list(PLATFORMS))
         self.ci = build.get("ci", "changed")
         self.depends = [d["id"] for d in manifest.get("depends", [])]
+        # An SDK with no [build.sdk.<name>] is not CI's: ci = "manual" says so.
+        sdks = build.get("sdk", {})
+        self.secrets = {sdks[need.removeprefix("sdk:")]["secret"]
+                        for need in build.get("requires", [])
+                        if need.startswith("sdk:") and need.removeprefix("sdk:") in sdks}
         conanfile = directory / "conanfile.py"
         self.conanfile = conanfile.read_text() if conanfile.exists() else ""
 
@@ -123,8 +131,9 @@ def touched(plugins: dict[str, Plugin], files: list[str]) -> tuple[bool, set[str
 def plan(plugins: dict[str, Plugin], engine: bool, ids: set[str],
          everything: bool) -> dict[str, list[str]]:
     """Platform -> the plugins to enable there. A platform with nothing to
-    build is left out."""
-    ids = {i for i in dependents(plugins, ids) if plugins[i].ci != "manual"}
+    build is left out. plugins holds only those the run can build."""
+    ids = {i for i in dependents(plugins, ids)
+           if i in plugins and plugins[i].ci != "manual"}
     builds = {}
     for platform in PLATFORMS:
         wanted = set(ids)
@@ -144,6 +153,7 @@ def main() -> int:
     parser.add_argument("--list", metavar="PLATFORM", choices=PLATFORMS)
     parser.add_argument("--plugins", default="")
     parser.add_argument("--platform", choices=PLATFORMS)
+    parser.add_argument("--secrets", default="")
     args = parser.parse_args()
     plugins = read_plugins()
 
@@ -153,19 +163,27 @@ def main() -> int:
         print(f"No such plugin: {' '.join(sorted(unknown))}", file=sys.stderr)
         return 1
 
+    # Left out after touched(): a change to one is still not the engine's.
+    secrets = set(args.secrets.split())
+    without = sorted(i for i, p in plugins.items() if not p.secrets <= secrets)
+    if without:
+        print(f"No SDK for: {' '.join(without)}", file=sys.stderr)
+    buildable = {i: p for i, p in plugins.items() if i not in without}
+    asked -= set(without)
+
     if args.list:
-        print(";".join(plan(plugins, True, set(), False)[args.list]))
+        print(";".join(plan(buildable, True, set(), False)[args.list]))
         return 0
 
     if args.all:
-        builds = plan(plugins, True, set(), True)
+        builds = plan(buildable, True, set(), True)
     else:
         files = changed_files(args.base) if args.base else None
         if files is None:
             engine, ids = True, set()
         else:
             engine, ids = touched(plugins, files)
-        builds = plan(plugins, engine, ids, False)
+        builds = plan(buildable, engine, ids, False)
         print(f"Engine: {'changed' if engine else 'unchanged'}; plugins: "
               f"{' '.join(sorted(ids)) or 'none'}", file=sys.stderr)
 

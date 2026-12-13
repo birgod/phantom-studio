@@ -41,6 +41,12 @@ on:
       test:
         type: boolean
         default: true
+    secrets:
+      # The SDKs plugins build from, each a private repository's URL with a
+      # read-only token (tools/ci/sdk.py). Without one, plan.py leaves the
+      # plugin out.
+      DECKLINK_SDK_URL:
+        required: false
 
 permissions:
   contents: read
@@ -73,6 +79,12 @@ jobs:
           persist-credentials: false
       - name: Fetch submodules
         run: git submodule update --init --depth 1 3rdparty/QFlexDock 3rdparty/libavbridge
+      # Outside the workspace: nothing of an SDK may reach an artifact, the
+      # cache or the ci-deps release, which anyone can read.
+      - name: Fetch SDKs
+        env:
+          DECKLINK_SDK_URL: ${{ secrets.DECKLINK_SDK_URL }}
+        run: $PYTHON tools/ci/sdk.py fetch ${{ matrix.platform }} "$PH_CI_PLUGINS" "$RUNNER_TEMP/sdk"
 
       # 14 GB is all a runner promises; the build tree, the Conan packages and
       # Qt need more than that.

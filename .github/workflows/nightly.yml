@@ -47,6 +47,8 @@ jobs:
     uses: ./.github/workflows/dist.yml
     with:
       version-suffix: nightly
+    secrets:
+      DECKLINK_SDK_URL: ${{ secrets.DECKLINK_SDK_URL }}
     permissions:
       contents: write
       actions: read
@@ -101,7 +103,9 @@ jobs:
           persist-credentials: false
       - name: Plan
         id: plan
-        run: python3 -B tools/ci/plan.py --all --platform linux-x64
+        env:
+          SECRETS: ${{ secrets.DECKLINK_SDK_URL != '' && 'DECKLINK_SDK_URL' || '' }}
+        run: python3 -B tools/ci/plan.py --all --platform linux-x64 --secrets "$SECRETS"
 
   no-pch:
     name: Without precompiled headers
@@ -111,3 +115,5 @@ jobs:
       matrix: ${{ needs.no-pch-plan.outputs.matrix }}
       precompile-headers: false
       test: false
+    secrets:
+      DECKLINK_SDK_URL: ${{ secrets.DECKLINK_SDK_URL }}

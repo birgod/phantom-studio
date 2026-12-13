@@ -12,6 +12,12 @@ on:
         description: What follows the version ("nightly", "rc.1"); empty for a release
         type: string
         default: ""
+    secrets:
+      # The SDKs plugins build from, each a private repository's URL with a
+      # read-only token (tools/ci/sdk.py). Without one, plan.py leaves the
+      # plugin out.
+      DECKLINK_SDK_URL:
+        required: false
 
 permissions:
   contents: read
@@ -37,7 +43,9 @@ jobs:
           persist-credentials: false
       - name: Plan
         id: plan
-        run: python3 tools/ci/plan.py --all
+        env:
+          SECRETS: ${{ secrets.DECKLINK_SDK_URL != '' && 'DECKLINK_SDK_URL' || '' }}
+        run: python3 tools/ci/plan.py --all --secrets "$SECRETS"
       - name: Packages to build
         id: deps
         env:
@@ -54,6 +62,8 @@ jobs:
       deps-only: true
       pack: true
       artifact: deps-first
+    secrets:
+      DECKLINK_SDK_URL: ${{ secrets.DECKLINK_SDK_URL }}
 
   publish-deps:
     name: Publish dependencies
@@ -97,6 +107,8 @@ jobs:
       artifact: deps-then
       dist: true
       version-suffix: ${{ inputs.version-suffix }}
+    secrets:
+      DECKLINK_SDK_URL: ${{ secrets.DECKLINK_SDK_URL }}
 
   # What the builds still had to make: a dependency of the engine's that no
   # main push stored yet.

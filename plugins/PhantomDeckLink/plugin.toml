@@ -11,4 +11,13 @@ default_enabled = false
 
 [build]
 requires = ["sdk:DECKLINK_SDK_DIR"]
-ci = "manual"
+ci = "changed"
+
+# Where CI gets the SDK (tools/ci/sdk.py): the secret is the private
+# repository's https URL with a read-only token as its password.
+[build.sdk.DECKLINK_SDK_DIR]
+secret = "DECKLINK_SDK_URL"
+commit = "c7ca6f688e861186fa67513e44c3c5b75bf012a3" # 16.6
+linux = "Linux/include"
+windows = "Win/include"
+macos = "Mac/include"

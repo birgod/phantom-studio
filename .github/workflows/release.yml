@@ -47,6 +47,8 @@ jobs:
     uses: ./.github/workflows/dist.yml
     with:
       version-suffix: ${{ needs.check.outputs.suffix }}
+    secrets:
+      DECKLINK_SDK_URL: ${{ secrets.DECKLINK_SDK_URL }}
     permissions:
       contents: write
       actions: read

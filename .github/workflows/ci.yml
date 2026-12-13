@@ -60,11 +60,13 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           PLUGINS: ${{ inputs.plugins }}
+          # A pull request from a fork gets no secret, so no plugin that needs one.
+          SECRETS: ${{ secrets.DECKLINK_SDK_URL != '' && 'DECKLINK_SDK_URL' || '' }}
         run: |
           if [ "${{ github.event_name }}" = workflow_dispatch ]; then
-            python3 tools/ci/plan.py --plugins "$PLUGINS"
+            python3 tools/ci/plan.py --plugins "$PLUGINS" --secrets "$SECRETS"
           else
-            python3 tools/ci/plan.py --plugins "$PLUGINS" "$BASE"
+            python3 tools/ci/plan.py --plugins "$PLUGINS" --secrets "$SECRETS" "$BASE"
           fi
 
   build:
@@ -78,6 +80,8 @@ jobs:
       # their code does not get to write the release.
       pack: ${{ github.event_name != 'pull_request' }}
       save-ccache: ${{ github.event_name != 'pull_request' }}
+    secrets:
+      DECKLINK_SDK_URL: ${{ secrets.DECKLINK_SDK_URL }}
 
   publish-deps:
     name: Publish dependencies
