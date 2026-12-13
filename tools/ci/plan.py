@@ -6,6 +6,7 @@
     tools/ci/plan.py --list <platform>    the plugins a change to the engine builds there
 
     --plugins "A B"   adds plugins, manual ones included (a run started by hand)
+    --platform P      that platform alone
 
 Writes `matrix` (the build job's strategy) and `build` (whether there is any)
 to $GITHUB_OUTPUT, or prints them.
@@ -142,6 +143,7 @@ def main() -> int:
     parser.add_argument("--all", action="store_true")
     parser.add_argument("--list", metavar="PLATFORM", choices=PLATFORMS)
     parser.add_argument("--plugins", default="")
+    parser.add_argument("--platform", choices=PLATFORMS)
     args = parser.parse_args()
     plugins = read_plugins()
 
@@ -175,7 +177,8 @@ def main() -> int:
 
     include = [{"platform": platform, **PLATFORMS[platform],
                 "plugins": ";".join(builds[platform])}
-               for platform in PLATFORMS if platform in builds]
+               for platform in PLATFORMS if platform in builds
+               and args.platform in (None, platform)]
     for entry in include:
         print(f"{entry['platform']}: {entry['plugins'] or '(none)'}", file=sys.stderr)
 

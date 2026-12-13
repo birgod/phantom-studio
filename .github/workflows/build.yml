@@ -34,6 +34,13 @@ on:
         description: What follows the version in a prerelease ("nightly", "rc.1")
         type: string
         default: ""
+      precompile-headers:
+        description: Off to find the includes a precompiled header hides
+        type: boolean
+        default: true
+      test:
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -100,12 +107,15 @@ jobs:
       - name: Configure
         id: configure
         run: |
-          dist=()
+          options=()
           if [ "${{ inputs.dist }}" = true ]; then
-            dist=(-DPH_LTO=ON "-DPH_VERSION_SUFFIX=${{ inputs.version-suffix }}")
+            options+=(-DPH_LTO=ON "-DPH_VERSION_SUFFIX=${{ inputs.version-suffix }}")
+          fi
+          if [ "${{ inputs.precompile-headers }}" = false ]; then
+            options+=(-DPH_PRECOMPILE_HEADERS=OFF)
           fi
           cmake -S . -B build -G "${{ matrix.generator }}" -C tools/ci/pr.cmake \
-            -DPH_CONAN_GRAPH_DIR=conan-graphs "${dist[@]}"
+            -DPH_CONAN_GRAPH_DIR=conan-graphs "${options[@]}"
       # Handed on as soon as the packages are made, so a later failure does
       # not throw hours of them away; after a failed configure, the installs
       # that went through before it.
@@ -142,7 +152,7 @@ jobs:
       # (a runtime's rate, a tracker's speed) misses it on a runner whose few
       # cores the rest of the suite is using, and passes by itself.
       - name: Test
-        if: ${{ !inputs.deps-only }}
+        if: ${{ !inputs.deps-only && inputs.test }}
         run: |
           skip=()
           if [ "${{ matrix.realtime }}" = false ]; then

@@ -19,10 +19,14 @@
 //                                          (default: run without drawing)
 //                  [--export <folder>]     write the project as a folder that
 //                                          runs on its own, and stop
+//   PhantomRuntime --install-plugin <file.phplugin>...
+//                                          into this machine's plugins (the
+//                                          user folder), and stop: where no
+//                                          editor is there to install them
 //
 // Without a project it opens the one an export put beside it (project/).
-// Exit codes: 0 stopped as asked, 1 could not start, 2 nothing to run,
-// 64 not used right.
+// Exit codes: 0 stopped as asked (or installed), 1 could not start (or
+// install), 2 nothing to run, 64 not used right.
 
 #include <PhEngine.hpp>
 #include <ai/PhMcpServer.hpp>
@@ -62,6 +66,7 @@ struct Arguments {
   std::string project;
   std::vector<std::string> scenes;
   std::string exportFolder;
+  std::vector<std::string> installs;
   // What the engine is started with; the environment first, the flags over it.
   PhEngineConfig engine = PhEngineConfig::fromEnvironment();
 };
@@ -75,7 +80,9 @@ void printUsage() {
       "                      [--safe-mode] [--disable-plugin <id>]...\n"
       "                      [--secret <name>=<secret>]...\n"
       "                      [--headless] [--gpu required|optional|off]\n"
-      "                      [--export <folder>]\n");
+      "                      [--export <folder>]\n"
+      "       PhantomRuntime --install-plugin <file.phplugin>...\n"
+      "                      [--user-dir <folder>] [--headless]\n");
 }
 
 bool parse(int argc, char *argv[], Arguments &out) {
@@ -87,6 +94,8 @@ bool parse(int argc, char *argv[], Arguments &out) {
       out.engine.userDir = argv[++i];
     else if (argument == "--export" && i + 1 < argc)
       out.exportFolder = argv[++i];
+    else if (argument == "--install-plugin" && i + 1 < argc)
+      out.installs.push_back(argv[++i]);
     else if (argument == "--disable-plugin" && i + 1 < argc)
       out.engine.disabledPlugins.push_back(argv[++i]);
     else if (argument == "--safe-mode")
@@ -122,6 +131,9 @@ bool parse(int argc, char *argv[], Arguments &out) {
       return false;
     }
   }
+  if (!out.installs.empty())
+    return out.project.empty() && out.scenes.empty() &&
+           out.exportFolder.empty();
   // An export puts its project beside the runtime.
   if (out.project.empty()) {
     std::error_code error;
@@ -225,6 +237,23 @@ int exportProject(PhPluginServer &plugins, const std::string &folder) {
   return kStopped;
 }
 
+// Installed means it runs now, or takes the running copy's place on the next
+// start.
+int installPlugins(PhPluginServer &plugins,
+                   const std::vector<std::string> &archives) {
+  int code = kStopped;
+  for (const auto &archive : archives) {
+    const PhPluginInstall result = plugins.install(archive);
+    const PhPluginInfo *info =
+        result.succeeded ? plugins.pluginInfo(result.id) : nullptr;
+    const bool installed = result.restartRequired || (info && info->isActive());
+    std::fprintf(installed ? stdout : stderr, "%s\n", result.message.c_str());
+    if (!installed)
+      code = kCouldNotStart;
+  }
+  return code;
+}
+
 void finished() {
 #ifdef _WIN32
   if (g_finished)
@@ -239,6 +268,17 @@ int main(int argc, char *argv[]) {
   if (!parse(argc, argv, arguments)) {
     printUsage();
     return kUsage;
+  }
+  if (!arguments.installs.empty()) {
+    auto &engine = PhEngine::getInstance();
+    if (!engine.initialize(arguments.engine)) {
+      std::fprintf(stderr, "PhantomRuntime: the engine did not start\n");
+      return kCouldNotStart;
+    }
+    const int code = installPlugins(engine.getSubsystem<PhPluginServer>(),
+                                    arguments.installs);
+    engine.finalize();
+    return code;
   }
   const fs::path projectFile = projectFileOf(arguments.project);
   if (projectFile.empty()) {

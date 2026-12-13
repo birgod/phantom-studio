@@ -69,6 +69,20 @@ if [[ "$PLATFORM" != macos-* ]]; then
     expect 2 "$WORK/export/PhantomRuntime$EXE" --headless --gpu off
 fi
 
+# A plugin as a person adds one, none being in the package: its .phplugin
+# installed (running at once), then found again at the next start, and in the
+# editor below.
+PLUGIN="$(ls "$DIST"/SQLite-*-"$PLATFORM".phplugin)"
+expect 0 "$APP/PhantomRuntime$EXE" --headless --gpu off --install-plugin "$PLUGIN"
+code=0
+"$APP/PhantomRuntime$EXE" "$WORK/project" --headless --gpu off \
+    > "$WORK/runtime.out" 2>&1 || code=$?
+if [ "$code" -ne 2 ] || ! grep -q "loaded SQLite" "$WORK/runtime.out"; then
+    cat "$WORK/runtime.out"
+    echo "::error::the installed plugin did not load at the next start ($code)"
+    exit 1
+fi
+
 # The editor has no way to be told to quit: it passes when it is still up
 # after this long, and nothing it logged says it went without a part.
 "$EDITOR" > "$WORK/editor.out" 2>&1 &
