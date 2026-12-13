@@ -580,9 +580,8 @@ TEST(PhSlamResource, TheRoomAsASurface) {
                     ->latest()
                     ->points->getPointCount()
               : 0);
-  std::vector<PhMesh3d::Vertex> corners(shape->mesh->getVertexCount());
-  std::memcpy(corners.data(), shape->mesh->getVertexData().data(),
-              corners.size() * sizeof(PhMesh3d::Vertex));
+  std::vector<PhMesh3d::Vertex> corners(shape->mesh->getVertices().begin(),
+                                        shape->mesh->getVertices().end());
   for (const PhMesh3d::Vertex &corner : corners)
     EXPECT_LT(offTheRoom(corner.position), 0.05f)
         << corner.position.transpose();
@@ -605,9 +604,8 @@ TEST(PhSlamResource, TheRoomAsASurface) {
   EXPECT_GT(model.primitives[0].mesh.vertices.size(), 500u);
 
   const PhMesh3d &mesh = *latest->mesh;
-  std::vector<PhMesh3d::Vertex> vertices(mesh.getVertexCount());
-  std::memcpy(vertices.data(), mesh.getVertexData().data(),
-              vertices.size() * sizeof(PhMesh3d::Vertex));
+  std::vector<PhMesh3d::Vertex> vertices(mesh.getVertices().begin(),
+                                         mesh.getVertices().end());
   int facingIn = 0;
   for (const PhMesh3d::Vertex &vertex : vertices) {
     EXPECT_LT(offTheRoom(vertex.position), 0.05f)

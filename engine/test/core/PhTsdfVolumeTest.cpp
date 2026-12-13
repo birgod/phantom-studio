@@ -12,9 +12,8 @@
 namespace {
 
 std::vector<PhMesh3d::Vertex> verticesOf(const PhMesh3d &mesh) {
-  std::vector<PhMesh3d::Vertex> out(mesh.getVertexCount());
-  std::memcpy(out.data(), mesh.getVertexData().data(),
-              out.size() * sizeof(PhMesh3d::Vertex));
+  std::vector<PhMesh3d::Vertex> out(mesh.getVertices().begin(),
+                                    mesh.getVertices().end());
   return out;
 }
 

@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -86,6 +87,10 @@ public:
   void setIndexData(PhByteArray data, uint32_t count);
 
   const PhByteArray &getVertexData() const { return _vertexData; }
+  // The same bytes as records.
+  std::span<const Vertex> getVertices() const {
+    return {reinterpret_cast<const Vertex *>(_vertexData.data()), _vertexCount};
+  }
   const PhByteArray &getIndexData() const { return _indexData; }
   uint32_t getVertexCount() const { return _vertexCount; }
   uint32_t getIndexCount() const { return _indexCount; }

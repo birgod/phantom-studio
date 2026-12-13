@@ -480,9 +480,8 @@ TEST(PhGltfWriter, AMeshComesBackAsItWent) {
   ASSERT_EQ(back.vertices.size(), mesh.getVertexCount());
   ASSERT_EQ(back.indices.size(), mesh.getIndexCount());
 
-  std::vector<PhMesh3d::Vertex> sent(mesh.getVertexCount());
-  std::memcpy(sent.data(), mesh.getVertexData().data(),
-              sent.size() * sizeof(PhMesh3d::Vertex));
+  std::vector<PhMesh3d::Vertex> sent(mesh.getVertices().begin(),
+                                     mesh.getVertices().end());
   std::vector<uint32_t> sentIndices(mesh.getIndexCount());
   std::memcpy(sentIndices.data(), mesh.getIndexData().data(),
               sentIndices.size() * sizeof(uint32_t));

@@ -38,9 +38,7 @@ bool phWriteGlb(const PhMesh3d &mesh, const std::string &path,
     return false;
   }
   const uint32_t count = mesh.getVertexCount();
-  std::vector<PhMesh3d::Vertex> vertices(count);
-  std::memcpy(vertices.data(), mesh.getVertexData().data(),
-              count * sizeof(PhMesh3d::Vertex));
+  const std::span<const PhMesh3d::Vertex> vertices = mesh.getVertices();
   std::vector<uint32_t> indices(mesh.getIndexCount());
   std::memcpy(indices.data(), mesh.getIndexData().data(),
               indices.size() * sizeof(uint32_t));

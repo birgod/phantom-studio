@@ -73,9 +73,8 @@ TEST(PhPrimitiveMesh3dTest, EveryFaceIsWoundOutAndTexturedTheRightWayRound) {
       {"ellipsoid", PhPrimitiveMesh3d::makeEllipsoidGeometry()},
   };
   for (const auto &[name, mesh] : meshes) {
-    std::vector<PhMesh3d::Vertex> vertices(mesh->getVertexCount());
-    std::memcpy(vertices.data(), mesh->getVertexData().data(),
-                vertices.size() * sizeof(PhMesh3d::Vertex));
+    std::vector<PhMesh3d::Vertex> vertices(mesh->getVertices().begin(),
+                                           mesh->getVertices().end());
     std::vector<uint32_t> indices(mesh->getIndexCount());
     std::memcpy(indices.data(), mesh->getIndexData().data(),
                 indices.size() * sizeof(uint32_t));
@@ -128,9 +127,8 @@ TEST(PhPrimitiveMesh3dTest, SeamsAndPolesCloseExactly) {
           {"torus", PhPrimitiveMesh3d::makeTorusGeometry()},
   };
   for (const auto &[name, mesh] : meshes) {
-    std::vector<PhMesh3d::Vertex> vertices(mesh->getVertexCount());
-    std::memcpy(vertices.data(), mesh->getVertexData().data(),
-                vertices.size() * sizeof(PhMesh3d::Vertex));
+    std::vector<PhMesh3d::Vertex> vertices(mesh->getVertices().begin(),
+                                           mesh->getVertices().end());
     int seams = 0;
     for (const auto &a : vertices) {
       if (a.texCoord.x() != 0.0f)

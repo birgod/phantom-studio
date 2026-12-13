@@ -18,11 +18,7 @@ const PhVector3f kOutline(0.02f, 0.02f, 0.03f);
 const PhVector3f kGrid(0.25f, 0.75f, 0.95f);
 
 PhVector3f vertexPosition(const PhMesh3d &mesh, uint32_t index) {
-  PhMesh3d::Vertex vertex;
-  std::memcpy(&vertex,
-              mesh.getVertexData().data() + index * sizeof(PhMesh3d::Vertex),
-              sizeof(PhMesh3d::Vertex));
-  return vertex.position;
+  return mesh.getVertices()[index].position;
 }
 
 uint32_t indexAt(const PhMesh3d &mesh, uint32_t i) {
