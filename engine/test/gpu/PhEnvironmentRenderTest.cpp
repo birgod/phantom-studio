@@ -296,6 +296,7 @@ TEST_F(PhEnvironmentRender, BackgroundShowsInTheEditorViewport) {
 // freeze on whatever it convolved first.
 TEST_F(PhEnvironmentRender, LiveEnvironmentKeepsTheSceneRendering) {
   EnvSceneFixture fixture(false);
+  fixture.scene.load();
 
   // A still image is not live: a scene holding one still renders on demand.
   fixture.use(solidTexture(PhColor(0.5f, 0.5f, 0.5f, 1.0f)));
