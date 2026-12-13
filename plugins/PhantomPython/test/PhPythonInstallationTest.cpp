@@ -56,3 +56,28 @@ TEST(PhPythonInstallation, AVirtualEnvironmentsPackagesImport) {
   EXPECT_EQ(result.value.toInteger(), 49);
   engine.finalize();
 }
+
+// Catches an engine module listed in PyImport_Inittab: Py_Finalize keeps the
+// entry, and once the plugin is unmapped the next start reads its freed name
+// and crashes -- only where the plugin really leaves memory (an LTO build), so
+// the entry itself is what is checked.
+TEST(PhPythonInstallation, TheEngineModuleComesBackWhenTheEngineStartsAgain) {
+  auto &engine = PhEngine::getInstance();
+  for (int start = 0; start < 2; ++start) {
+    ASSERT_TRUE(engine.initialize()) << "start " << start;
+    auto *scripting = engine.findSubsystem<PhScriptingServer>();
+    ASSERT_NE(scripting, nullptr);
+    ASSERT_TRUE(scripting->hasLanguage("python"));
+
+    const PhScriptResult result =
+        scripting->runString("import sys, PhantomEngine\n"
+                             "f\"{'PhantomEngine' in sys.builtin_module_names} "
+                             "{PhantomEngine.__name__}\"",
+                             "python");
+    EXPECT_TRUE(result.success)
+        << "start " << start << ": " << result.diagnostic;
+    EXPECT_EQ(result.value.toString(), "False PhantomEngine")
+        << "start " << start;
+    engine.finalize();
+  }
+}

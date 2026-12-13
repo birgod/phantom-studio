@@ -10,6 +10,7 @@
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 #include "plugin/PhPlugin.hpp"
+#include "plugin/PhPluginArchive.hpp"
 #include "plugin/PhPluginSettings.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeRegistry.hpp"
@@ -867,6 +868,184 @@ void PhPluginServer::unloadPlugin(const std::string &id) {
   _impl->refreshInfoView();
 }
 
+namespace {
+
+// Beside the bundles, where discovery passes them by (no plugin.toml).
+constexpr const char *kInstalling = ".installing";
+constexpr const char *kPending = ".pending";
+
+bool samePath(const fs::path &a, const fs::path &b) {
+  std::error_code error;
+  return fs::equivalent(a, b, error);
+}
+
+} // namespace
+
+PhPluginInstall PhPluginServer::install(const std::string &archive) {
+  PhPluginInstall result;
+  const fs::path root = PhFilePath::resolve("user://plugins");
+  const fs::path staging = root / kInstalling;
+  std::error_code error;
+  fs::remove_all(staging, error);
+  fs::create_directories(staging, error);
+  if (error) {
+    result.message = std::format("cannot write to {}: {}",
+                                 PhFilePath::toUtf8(root), error.message());
+    return result;
+  }
+  struct Cleanup {
+    fs::path path;
+    ~Cleanup() {
+      std::error_code ignored;
+      fs::remove_all(path, ignored);
+    }
+  } cleanup{staging};
+
+  std::string why;
+  const std::string id =
+      phUnpackPluginArchive(PhFilePath::fromUtf8(archive), staging, why);
+  if (id.empty()) {
+    result.message = std::format("{} is not a plugin: {}", archive, why);
+    return result;
+  }
+  result.id = id;
+  const fs::path unpacked = staging / PhFilePath::fromUtf8(id);
+  const auto manifest =
+      PhPluginManifest::load(PhFilePath::toUtf8(unpacked), &why);
+  if (!manifest.isValid()) {
+    result.message = std::format("{} has no usable plugin.toml: {}", id, why);
+    return result;
+  }
+  if (manifest.id != id) {
+    result.message = std::format("the archive's folder is {}, but its "
+                                 "plugin.toml names {}",
+                                 id, manifest.id);
+    return result;
+  }
+  const std::string platform = PhPluginManifest::platformTag();
+  if (!manifest.libraryFor(platform)) {
+    result.message = std::format("{} {} ships no binary for {}", manifest.name,
+                                 manifest.version, platform);
+    return result;
+  }
+
+  const fs::path target = root / PhFilePath::fromUtf8(id);
+  if (auto *existing = _impl->find(id)) {
+    const fs::path bundle = PhFilePath::fromUtf8(existing->info.bundleDir);
+    if (!samePath(bundle.parent_path(), root)) {
+      result.message =
+          std::format("{} comes with the application ({}), which is the copy "
+                      "that loads",
+                      id, existing->info.bundleDir);
+      return result;
+    }
+    if (existing->handle) {
+      const fs::path pending = root / kPending / PhFilePath::fromUtf8(id);
+      fs::remove_all(pending, error);
+      fs::create_directories(pending.parent_path(), error);
+      fs::rename(unpacked, pending, error);
+      if (error) {
+        result.message = std::format("cannot set {} aside for the next "
+                                     "start: {}",
+                                     id, error.message());
+        return result;
+      }
+      result.succeeded = true;
+      result.restartRequired = true;
+      result.bundle = PhFilePath::toUtf8(target);
+      result.message =
+          std::format("{} {} replaces the running {} on the "
+                      "next start",
+                      manifest.name, manifest.version, existing->info.version);
+      return result;
+    }
+    // Discovered and never mapped: nothing of it runs, so it goes.
+    _impl->plugins.erase(std::ranges::find(_impl->plugins, id, Impl::idOf));
+    _impl->refreshInfoView();
+  }
+
+  fs::remove_all(target, error);
+  fs::rename(unpacked, target, error);
+  if (error) {
+    result.message = std::format("cannot move {} into {}: {}", id,
+                                 PhFilePath::toUtf8(root), error.message());
+    return result;
+  }
+  result.succeeded = true;
+  result.bundle = PhFilePath::toUtf8(target);
+
+  discoverPlugins(PhFilePath::toUtf8(root));
+  loadDiscoveredPlugins();
+  initializePlugins();
+  const PhPluginInfo *info = pluginInfo(id);
+  result.message = info && info->isActive()
+                       ? std::format("{} {} is installed and running",
+                                     manifest.name, manifest.version)
+                       : std::format("{} {} is installed, and not running: {}",
+                                     manifest.name, manifest.version,
+                                     info ? info->statusMessage : "not found");
+  PH_LOG_INFO("PhPluginServer: {}", result.message);
+  return result;
+}
+
+PhPluginCatalog PhPluginServer::releasedPlugins() const {
+  return phFetchPluginCatalog();
+}
+
+PhPluginInstall PhPluginServer::installReleased(const std::string &id) {
+  PhPluginInstall result;
+  result.id = id;
+  const PhPluginCatalog catalog = phFetchPluginCatalog();
+  if (!catalog.succeeded) {
+    result.message = catalog.message;
+    return result;
+  }
+  const auto offer = std::ranges::find(catalog.plugins, id, &PhPluginOffer::id);
+  if (offer == catalog.plugins.end()) {
+    result.message = std::format("{} offers no {} for {}", catalog.url, id,
+                                 PhPluginManifest::platformTag());
+    return result;
+  }
+  if (!catalog.sameBuild) {
+    result.message = catalog.message;
+    return result;
+  }
+  std::string error;
+  const fs::path file = phDownloadPluginOffer(
+      *offer, PhFilePath::resolve("cache://plugins/downloads"), error);
+  if (file.empty()) {
+    result.message = error;
+    return result;
+  }
+  result = install(PhFilePath::toUtf8(file));
+  std::error_code ignored;
+  fs::remove(file, ignored);
+  return result;
+}
+
+void PhPluginServer::applyPendingInstalls() {
+  const fs::path root = PhFilePath::resolve("user://plugins");
+  std::error_code error;
+  fs::directory_iterator iterator(root / kPending, error);
+  if (error)
+    return;
+  std::vector<fs::path> pending;
+  for (const auto &entry : iterator)
+    pending.push_back(entry.path());
+  for (const auto &bundle : pending) {
+    const fs::path target = root / bundle.filename();
+    fs::remove_all(target, error);
+    fs::rename(bundle, target, error);
+    if (error)
+      PH_LOG_WARN("PhPluginServer: cannot put the new {} in place: {}",
+                  PhFilePath::toUtf8(bundle.filename()), error.message());
+    else
+      PH_LOG_INFO("PhPluginServer: {} replaced by the copy installed last run",
+                  PhFilePath::toUtf8(bundle.filename()));
+  }
+  fs::remove(root / kPending, error);
+}
+
 void PhPluginServer::initializePlugins() {
   auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
 
@@ -968,6 +1147,43 @@ PhPluginServer::typesOf(const std::string &pluginId) const {
 }
 
 PH_REGISTRATION {
+  PhType<PhPluginInstall>("PluginInstall")
+      .module("Plugin")
+      .constructor<>()
+      .property("succeeded", &PhPluginInstall::succeeded)
+      .property("id", &PhPluginInstall::id)
+      .property("bundle", &PhPluginInstall::bundle)
+      .meta(PhMeta::Description, "Where it was unpacked")
+      .property("restartRequired", &PhPluginInstall::restartRequired)
+      .meta(PhMeta::Description,
+            "A copy was running: the new one loads on the next start")
+      .property("message", &PhPluginInstall::message)
+      .meta(PhMeta::Description, "Why it failed, or what became of the plugin");
+
+  PhType<PhPluginOffer>("PluginOffer")
+      .module("Plugin")
+      .constructor<>()
+      .property("id", &PhPluginOffer::id)
+      .property("name", &PhPluginOffer::name)
+      .property("version", &PhPluginOffer::version)
+      .property("description", &PhPluginOffer::description)
+      .property("category", &PhPluginOffer::category)
+      .property("url", &PhPluginOffer::url)
+      .property("sha256", &PhPluginOffer::sha256)
+      .property("size", &PhPluginOffer::size)
+      .meta(PhMeta::Description, "Bytes to download");
+
+  PhType<PhPluginCatalog>("PluginCatalog")
+      .module("Plugin")
+      .constructor<>()
+      .property("succeeded", &PhPluginCatalog::succeeded)
+      .property("url", &PhPluginCatalog::url)
+      .property("message", &PhPluginCatalog::message)
+      .property("sameBuild", &PhPluginCatalog::sameBuild)
+      .meta(PhMeta::Description,
+            "False when the plugins come from another commit than this build")
+      .property("plugins", &PhPluginCatalog::plugins);
+
   PhType<PhPluginServer>("PluginServer")
       .module("Plugin")
       .constructor<>()
@@ -984,6 +1200,27 @@ PH_REGISTRATION {
       .method("loadBundle", &PhPluginServer::loadBundle)
       .meta(PhMeta::Internal, true)
       .method("unloadPlugin", &PhPluginServer::unloadPlugin)
+      .meta(PhMeta::Internal, true)
+      .method("install", &PhPluginServer::install)
+      .params({"archive"})
+      .meta(PhMeta::Description,
+            "Installs a .phplugin (a plugin's bundle, zipped) into the user's "
+            "plugins folder and loads it. When a copy of it is already "
+            "running, the new one takes its place on the next start "
+            "(restartRequired). A plugin the project turned off is installed "
+            "and stays off.")
+      .method("releasedPlugins", &PhPluginServer::releasedPlugins)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "The plugins released with this build that run on this platform, "
+            "read from the release's plugins.json. sameBuild false: they were "
+            "built from another commit (a newer nightly) and may not load.")
+      .method("installReleased", &PhPluginServer::installReleased)
+      .params({"id"})
+      .meta(PhMeta::Description,
+            "Downloads a plugin releasedPlugins lists, checks its SHA-256 and "
+            "installs it as install does. Waits for the download.")
+      .method("applyPendingInstalls", &PhPluginServer::applyPendingInstalls)
       .meta(PhMeta::Internal, true)
       .method("initializePlugins", &PhPluginServer::initializePlugins)
       .meta(PhMeta::Internal, true)

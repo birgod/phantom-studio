@@ -48,6 +48,16 @@ set(PH_VERSION "${PROJECT_VERSION}")
 if(PH_VERSION_SUFFIX)
     string(APPEND PH_VERSION "-${PH_VERSION_SUFFIX}")
 endif()
+# Where the plugins built with this version are listed (plugins.json, written
+# beside them by tools/ci/release.py): the release of its tag, and the nightly's
+# for a nightly.
+set(PH_RELEASES_URL "https://github.com/birgod/phantom-studio/releases/download"
+    CACHE STRING "Where the releases' files are downloaded from")
+if(PH_VERSION_SUFFIX STREQUAL "nightly")
+    set(PH_PLUGIN_INDEX_URL "${PH_RELEASES_URL}/nightly/plugins.json")
+else()
+    set(PH_PLUGIN_INDEX_URL "${PH_RELEASES_URL}/v${PH_VERSION}/plugins.json")
+endif()
 
 # Who makes it. The About dialog, the package vendor and the copyright the
 # macOS / Windows file properties show all read these; NOTICE says the same.

@@ -16,9 +16,12 @@ ColumnLayout {
     // Filter kept deliberately simple: id, name and category, matched as typed.
     property string filter: ""
 
-    readonly property var rows: {
+    readonly property var rows: root.matching(pluginModel.plugins)
+    // What the release offers, under the same filter.
+    readonly property var offers: root.matching(pluginModel.available)
+
+    function matching(all) {
         var out = []
-        var all = pluginModel.plugins
         var needle = root.filter.toLowerCase()
         for (var i = 0; i < all.length; ++i) {
             var plugin = all[i]
@@ -31,6 +34,19 @@ ColumnLayout {
         }
         return out
     }
+
+    function isPluginFile(url) {
+        return String(url).toLowerCase().endsWith(".phplugin")
+    }
+
+    function megabytes(bytes) {
+        return (bytes / (1024 * 1024)).toFixed(1) + " MB"
+    }
+
+    // The list lives on the release, so it is read when the page is opened
+    // rather than at start.
+    Component.onCompleted: if (pluginModel.catalogState === "")
+                               pluginModel.fetchAvailable()
 
     function stateColor(plugin) {
         switch (plugin.state) {
@@ -83,10 +99,36 @@ ColumnLayout {
         }
     }
 
+    // ── The outcome of the last install ─────────────────────────────────────
+    Rectangle {
+        Layout.fillWidth: true
+        visible: pluginModel.installMessage !== ""
+        implicitHeight: installText.implicitHeight + 12
+        radius: theme.metric.radiusSmall
+        color: theme.color.hover
+
+        PhLabel {
+            id: installText
+            anchors.fill: parent
+            anchors.margins: 6
+            wrapMode: Text.WordWrap
+            color: pluginModel.installFailed ? theme.color.error
+                                             : theme.color.textStrong
+            text: pluginModel.installMessage
+        }
+    }
+
     PhTextField {
         Layout.fillWidth: true
-        placeholderText: qsTr("Filter plugins")
+        placeholderText: qsTr("Search plugins")
         onTextChanged: root.filter = text
+    }
+
+    PhLabel {
+        Layout.topMargin: 4
+        text: qsTr("Installed")
+        color: theme.color.textStrong
+        font.bold: true
     }
 
     Repeater {
@@ -296,6 +338,203 @@ ColumnLayout {
         color: theme.color.textFaint
         text: pluginModel.plugins.length === 0
               ? qsTr("No plugins found.")
-              : qsTr("No plugin matches the filter.")
+              : qsTr("No plugin matches the search.")
+    }
+
+    // ── What the release offers ─────────────────────────────────────────────
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.topMargin: 12
+        spacing: 8
+
+        PhLabel {
+            text: qsTr("Available")
+            color: theme.color.textStrong
+            font.bold: true
+        }
+
+        PhLabel {
+            visible: pluginModel.catalogState === "loading"
+            text: qsTr("Reading the release…")
+            color: theme.color.textFaint
+            font.pixelSize: theme.font.size.small
+        }
+
+        Item { Layout.fillWidth: true }
+
+        PhButton {
+            text: qsTr("Refresh")
+            enabled: pluginModel.catalogState !== "loading"
+            onClicked: pluginModel.fetchAvailable()
+        }
+    }
+
+    // Why there is no list, or -- with one -- why it is not offered.
+    PhLabel {
+        Layout.fillWidth: true
+        visible: pluginModel.catalogMessage !== ""
+                 && pluginModel.catalogState !== "loading"
+        text: pluginModel.catalogMessage
+        color: pluginModel.catalogState === "failed" || !pluginModel.catalogSameBuild
+               ? theme.color.warning : theme.color.textMuted
+        font.pixelSize: theme.font.size.small
+        wrapMode: Text.WordWrap
+    }
+
+    Repeater {
+        model: root.offers
+
+        delegate: Rectangle {
+            id: offer
+
+            required property var modelData
+
+            readonly property bool current:
+                modelData.installedVersion === modelData.version
+            readonly property bool downloading:
+                pluginModel.installing === modelData.id
+
+            Layout.fillWidth: true
+            implicitHeight: offerLayout.implicitHeight + 12
+            radius: theme.metric.radiusSmall
+            color: offerHover.hovered ? theme.color.hover : "transparent"
+
+            HoverHandler { id: offerHover }
+
+            ColumnLayout {
+                id: offerLayout
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 6
+                spacing: 2
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    PhLabel {
+                        text: offer.modelData.name
+                        color: theme.color.textStrong
+                        font.bold: true
+                    }
+
+                    PhLabel {
+                        text: offer.modelData.version
+                        color: theme.color.textFaint
+                        font.pixelSize: theme.font.size.small
+                    }
+
+                    PhLabel {
+                        text: root.megabytes(offer.modelData.size)
+                        color: theme.color.textFaint
+                        font.pixelSize: theme.font.size.tiny
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    PhLabel {
+                        visible: offer.current && !offer.downloading
+                        text: qsTr("Installed")
+                        color: theme.color.success
+                        font.pixelSize: theme.font.size.small
+                    }
+
+                    PhLabel {
+                        visible: offer.downloading
+                        text: pluginModel.installProgress < 0
+                              ? qsTr("Downloading…")
+                              : qsTr("Downloading %1%").arg(
+                                    Math.round(pluginModel.installProgress * 100))
+                        color: theme.color.textMuted
+                        font.pixelSize: theme.font.size.small
+                    }
+
+                    PhButton {
+                        visible: offer.downloading
+                        text: qsTr("Cancel")
+                        onClicked: pluginModel.cancelInstall()
+                    }
+
+                    PhButton {
+                        visible: !offer.current && !offer.downloading
+                        text: offer.modelData.installedVersion === ""
+                              ? qsTr("Install") : qsTr("Update")
+                        enabled: pluginModel.catalogSameBuild
+                                 && pluginModel.installing === ""
+                        onClicked: pluginModel.installAvailable(offer.modelData.id)
+                    }
+                }
+
+                PhLabel {
+                    Layout.fillWidth: true
+                    visible: offer.modelData.description !== ""
+                    text: offer.modelData.description
+                    color: theme.color.textMuted
+                    font.pixelSize: theme.font.size.small
+                    wrapMode: Text.WordWrap
+                }
+            }
+        }
+    }
+
+    PhLabel {
+        Layout.fillWidth: true
+        visible: pluginModel.catalogState === "ready" && root.offers.length === 0
+        color: theme.color.textFaint
+        text: pluginModel.available.length === 0
+              ? qsTr("The release offers no plugins for this platform.")
+              : qsTr("No plugin matches the search.")
+    }
+
+    // ── A .phplugin from disk ───────────────────────────────────────────────
+    Item {
+        Layout.fillWidth: true
+        Layout.topMargin: 8
+        implicitHeight: fileRow.implicitHeight + 24
+
+        Rectangle {
+            anchors.fill: parent
+            radius: theme.metric.radiusSmall
+            color: "transparent"
+            border.width: 1
+            border.color: theme.color.divider
+        }
+
+        RowLayout {
+            id: fileRow
+            anchors.centerIn: parent
+            spacing: 8
+
+            PhLabel {
+                text: qsTr("Drop a .phplugin here, or")
+                color: theme.color.textMuted
+            }
+
+            PhButton {
+                text: qsTr("Choose File…")
+                enabled: pluginModel.installing === ""
+                onClicked: {
+                    var path = editor.pickPath("open", qsTr("Install Plugin"),
+                                               qsTr("Plugins (*.phplugin)"))
+                    if (path !== "")
+                        pluginModel.installFile(path)
+                }
+            }
+        }
+
+        PhDropZone {
+            anchors.fill: parent
+            keys: ["text/uri-list"]
+            radius: theme.metric.radiusSmall
+            acceptText: qsTr("Install")
+            rejectText: qsTr("Not a .phplugin")
+            accepts: (descriptor, drag) => drag !== null && drag.hasUrls
+                                           && drag.urls.length === 1
+                                           && root.isPluginFile(drag.urls[0])
+                                           && pluginModel.installing === ""
+            onItemDropped: (descriptor, drop) =>
+                pluginModel.installFile(String(drop.urls[0]))
+        }
     }
 }

@@ -59,6 +59,13 @@ function(ph_link_time_optimize TARGET_NAME)
     if(NOT PH_LTO)
         return()
     endif()
+    # MSVC's /GL objects hold no symbol table, and WINDOWS_EXPORT_ALL_SYMBOLS
+    # reads one from them to write the .def: the link fails ("unrecognized
+    # file format").
+    get_target_property(EXPORT_ALL ${TARGET_NAME} WINDOWS_EXPORT_ALL_SYMBOLS)
+    if(MSVC AND EXPORT_ALL)
+        return()
+    endif()
     set_property(TARGET ${TARGET_NAME} PROPERTY INTERPROCEDURAL_OPTIMIZATION ON)
     if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
         # lld cannot read what GCC compiles for it; mold and the GNU linker can.

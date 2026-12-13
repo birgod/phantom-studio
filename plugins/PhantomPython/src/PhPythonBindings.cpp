@@ -3014,10 +3014,21 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
   return cls;
 }
 
+static void definePhantomEngineModule(py::module_ &m);
+
+// Made here rather than with PYBIND11_EMBEDDED_MODULE: that adds an entry to
+// PyImport_Inittab, which Py_Finalize keeps. Once this plugin is unmapped the
+// entry points into freed memory, and the next Py_Initialize in the process (an
+// engine started again) reads its name and crashes.
 void PhPythonBindings::initializeModule() {
+  static PyModuleDef definition;
   try {
-    py::module_::import("PhantomEngine");
-  } catch (const std::exception &) {
+    py::module_ module = py::module_::create_extension_module(
+        "PhantomEngine", nullptr, &definition);
+    definePhantomEngineModule(module);
+    py::module_::import("sys").attr("modules")["PhantomEngine"] = module;
+  } catch (const std::exception &error) {
+    PH_LOG_ERROR("Python: the PhantomEngine module: {}", error.what());
   }
 }
 
@@ -3166,7 +3177,7 @@ void PhPythonBindings::bindAllModules(py::module_ &m) {
   }
 }
 
-PYBIND11_EMBEDDED_MODULE(PhantomEngine, m) {
+static void definePhantomEngineModule(py::module_ &m) {
   m.doc() = "PhantomStudio Engine Python bindings";
 
   // An engine object a script kept past its end: Python's own word for a

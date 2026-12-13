@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PhSubsystem.hpp"
+#include "plugin/PhPluginCatalog.hpp"
 #include "plugin/PhPluginManifest.hpp"
 #include "plugin/PhPluginTypes.hpp"
 #include "plugin/PhProjectExport.hpp"
@@ -12,6 +13,19 @@
 #include <vector>
 
 class PhPlugin;
+
+// What installing a .phplugin came to.
+struct PH_API PhPluginInstall {
+  bool succeeded = false;
+  std::string id;
+  // Where it was unpacked.
+  std::string bundle;
+  // A copy of it is running, and a mapped library cannot be replaced: the new
+  // one waits beside it and takes its place on the next start.
+  bool restartRequired = false;
+  // For a person: why, when it failed; what became of it, when it did not.
+  std::string message;
+};
 
 // Discovers plugin bundles, resolves what can run, and drives their lifecycle.
 //
@@ -71,6 +85,22 @@ public:
   // Discovers, resolves and loads one bundle by path. Used to install a plugin
   // into a running editor.
   std::shared_ptr<PhPlugin> loadBundle(const std::string &bundleDir);
+
+  // Unpacks a .phplugin into user://plugins and loads it, as enabling one
+  // does. Fails when the archive is not one bundle, has no binary for this
+  // platform, or names a plugin the application itself ships.
+  PhPluginInstall install(const std::string &archive);
+
+  // What this build's release offers for this platform, and installs one of
+  // them by id: downloaded, checked against the list's SHA-256, installed as
+  // install() does. Both wait on the network; a window calls the
+  // phFetchPluginCatalog / phDownloadPluginOffer pair off its thread instead.
+  PhPluginCatalog releasedPlugins() const;
+  PhPluginInstall installReleased(const std::string &id);
+
+  // Moves into place what install() could not replace while it was running.
+  // Before user://plugins is discovered.
+  void applyPendingInstalls();
 
   // Finalizes the plugin (if it was initialized) and unmaps its libraries.
   void unloadPlugin(const std::string &id);

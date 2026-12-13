@@ -1,19 +1,28 @@
 #include <PhEngine.hpp>
 #include <core/PhProvided.hpp>
+#include <core/PhVersion.hpp>
+#include <network/PhEndpoint.hpp>
+#include <network/PhHttpServer.hpp>
+#include <network/PhIpAddress.hpp>
 #include <os/PhEnvironment.hpp>
 #include <os/PhFilePath.hpp>
 #include <plugin/PhPluginAbi.hpp>
+#include <plugin/PhPluginArchive.hpp>
+#include <plugin/PhPluginCatalog.hpp>
 #include <plugin/PhPluginManifest.hpp>
 #include <plugin/PhPluginServer.hpp>
 
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <miniz.h>
+#include <psa/crypto.h>
 
 #ifdef _WIN32
 #include <process.h>
@@ -699,4 +708,291 @@ TEST(PhProvided, ANameIsOwnedByThePluginThatRegisteredIt) {
   EXPECT_EQ(PhProvided::defaultOf("test-physics"), "springy");
   PhProvided::setDefault("test-physics", {});
   EXPECT_EQ(PhProvided::defaultOf("test-physics"), "");
+}
+
+// --- Installing a .phplugin --------------------------------------------------
+
+namespace {
+
+// A zip holding `entries`: archive name -> file on disk, or contents when the
+// name starts with '=' (name after it).
+void writeZip(const fs::path &zip,
+              const std::vector<std::pair<std::string, std::string>> &entries) {
+  mz_zip_archive writer{};
+  ASSERT_TRUE(mz_zip_writer_init_file(&writer, zip.string().c_str(), 0));
+  for (const auto &[name, source] : entries) {
+    if (name.starts_with('='))
+      ASSERT_TRUE(mz_zip_writer_add_mem(&writer, name.substr(1).c_str(),
+                                        source.data(), source.size(),
+                                        MZ_DEFAULT_COMPRESSION));
+    else
+      ASSERT_TRUE(mz_zip_writer_add_file(&writer, name.c_str(), source.c_str(),
+                                         nullptr, 0, MZ_DEFAULT_COMPRESSION));
+  }
+  ASSERT_TRUE(mz_zip_writer_finalize_archive(&writer));
+  mz_zip_writer_end(&writer);
+}
+
+// miniz will not write a name that climbs out or starts with '/', so those
+// archives are written with a harmless name of the same length and patched.
+void patchZip(const fs::path &zip, const std::string &from,
+              const std::string &to) {
+  std::string bytes;
+  {
+    std::ifstream in(zip, std::ios::binary);
+    bytes.assign(std::istreambuf_iterator<char>(in), {});
+  }
+  for (size_t at = bytes.find(from); at != std::string::npos;
+       at = bytes.find(from, at + to.size()))
+    bytes.replace(at, from.size(), to);
+  std::ofstream(zip, std::ios::binary | std::ios::trunc) << bytes;
+}
+
+// The built TestA bundle, zipped as tools/plugin/package.py zips one.
+void zipBundle(const fs::path &zip, const fs::path &bundle,
+               const std::string &id) {
+  std::vector<std::pair<std::string, std::string>> entries;
+  for (const auto &entry : fs::recursive_directory_iterator(bundle))
+    if (entry.is_regular_file())
+      entries.emplace_back(
+          id + "/" + fs::relative(entry.path(), bundle).generic_string(),
+          entry.path().string());
+  writeZip(zip, entries);
+}
+
+class PluginInstall : public PluginLifecycle {
+protected:
+  void SetUp() override {
+    PluginLifecycle::SetUp();
+    _user = testPath(("phantom-user-" + uniqueName()).c_str());
+    fs::create_directories(_user);
+    PhFilePath::setUserRoot(_user);
+    _archive = _user / "TestA.phplugin";
+    zipBundle(_archive, fs::path(PH_TEST_PLUGIN_DIR) / "TestA", "TestA");
+  }
+  void TearDown() override {
+    std::error_code error;
+    fs::remove_all(_user, error);
+    PluginLifecycle::TearDown();
+  }
+
+  fs::path _user;
+  fs::path _archive;
+};
+
+} // namespace
+
+TEST_F(PluginInstall, AnArchiveIsUnpackedIntoTheUsersPluginsAndRuns) {
+  PhPluginServer server;
+  const PhPluginInstall result = server.install(_archive.string());
+
+  EXPECT_TRUE(result.succeeded) << result.message;
+  EXPECT_FALSE(result.restartRequired);
+  EXPECT_EQ(result.id, "TestA");
+  EXPECT_TRUE(fs::exists(_user / "plugins" / "TestA" / "plugin.toml"));
+  EXPECT_TRUE(server.isLoaded("TestA"));
+  EXPECT_EQ(count("A:init"), 1);
+  // Nothing of the unpacking is left beside the bundles.
+  EXPECT_FALSE(fs::exists(_user / "plugins" / ".installing"));
+}
+
+// A mapped library cannot be replaced (Windows will not even delete it): the
+// new copy waits, and the next start puts it in place before discovery.
+TEST_F(PluginInstall, ARunningCopyIsReplacedOnTheNextStart) {
+  PhPluginServer server;
+  ASSERT_TRUE(server.install(_archive.string()).succeeded);
+
+  const PhPluginInstall again = server.install(_archive.string());
+  EXPECT_TRUE(again.succeeded) << again.message;
+  EXPECT_TRUE(again.restartRequired);
+  EXPECT_TRUE(fs::exists(_user / "plugins" / ".pending" / "TestA"));
+
+  server.finalize();
+  PhPluginServer next;
+  next.applyPendingInstalls();
+  EXPECT_FALSE(fs::exists(_user / "plugins" / ".pending"));
+  EXPECT_TRUE(fs::exists(_user / "plugins" / "TestA" / "plugin.toml"));
+}
+
+// The application's own copy is found first and is the one that loads: an
+// installed one would sit there unused.
+TEST_F(PluginInstall, APluginTheApplicationShipsIsNotInstalledOver) {
+  PhPluginServer server;
+  server.discoverPlugins(PH_TEST_PLUGIN_DIR);
+
+  const PhPluginInstall result = server.install(_archive.string());
+  EXPECT_FALSE(result.succeeded);
+  EXPECT_NE(result.message.find("comes with the application"),
+            std::string::npos)
+      << result.message;
+  EXPECT_FALSE(fs::exists(_user / "plugins" / "TestA"));
+}
+
+TEST_F(PluginInstall, APluginForAnotherPlatformIsRefused) {
+  const fs::path zip = _user / "Other.phplugin";
+  writeZip(zip, {{"=Other/plugin.toml",
+                  "[plugin]\nid = \"Other\"\nversion = \"1.0.0\"\n"
+                  "api = \"1\"\n\n[[library]]\nplatform = \"amiga-m68k\"\n"
+                  "module = \"bin/amiga-m68k/Other.so\"\n"}});
+
+  PhPluginServer server;
+  const PhPluginInstall result = server.install(zip.string());
+  EXPECT_FALSE(result.succeeded);
+  EXPECT_NE(result.message.find(PH_TEST_PLATFORM_TAG), std::string::npos)
+      << result.message;
+  EXPECT_FALSE(fs::exists(_user / "plugins" / "Other"));
+}
+
+// Unpacking runs before anything has said the plugin is wanted: nothing may
+// land outside its one folder.
+TEST_F(PluginInstall, AnArchiveThatReachesOutsideItsFolderIsRefused) {
+  const fs::path into = _user / "into";
+  std::string error;
+
+  const fs::path climbing = _user / "climbing.phplugin";
+  writeZip(climbing, {{"=Evil/plugin.toml", "x"}, {"=Evil/QQ/QQ/evil", "x"}});
+  patchZip(climbing, "QQ/QQ", "../..");
+  EXPECT_EQ(phUnpackPluginArchive(climbing, into, error), "");
+  EXPECT_FALSE(error.empty());
+
+  const fs::path absolute = _user / "absolute.phplugin";
+  writeZip(absolute, {{"=Qetc/evil", "x"}});
+  patchZip(absolute, "Qetc/", "/etc/");
+  EXPECT_EQ(phUnpackPluginArchive(absolute, into, error), "");
+  EXPECT_NE(error.find("outside"), std::string::npos) << error;
+
+  const fs::path two = _user / "two.phplugin";
+  writeZip(two, {{"=A/plugin.toml", "x"}, {"=B/plugin.toml", "x"}});
+  EXPECT_EQ(phUnpackPluginArchive(two, into, error), "");
+  EXPECT_NE(error.find("more than one folder"), std::string::npos) << error;
+
+  EXPECT_FALSE(fs::exists(into));
+  EXPECT_FALSE(fs::exists(_user / "evil"));
+}
+
+// --- Plugins the release lists -----------------------------------------------
+
+namespace {
+
+std::string readAll(const fs::path &file) {
+  std::ifstream in(file, std::ios::binary);
+  return {std::istreambuf_iterator<char>(in), {}};
+}
+
+std::string sha256Hex(const std::string &bytes) {
+  EXPECT_EQ(psa_crypto_init(), PSA_SUCCESS);
+  uint8_t digest[32] = {};
+  size_t size = 0;
+  psa_hash_compute(PSA_ALG_SHA_256,
+                   reinterpret_cast<const uint8_t *>(bytes.data()),
+                   bytes.size(), digest, sizeof(digest), &size);
+  std::string out;
+  for (size_t i = 0; i < size; ++i)
+    out += std::format("{:02x}", digest[i]);
+  return out;
+}
+
+// A release as GitHub serves one: the list, and each file behind a redirect to
+// where it is stored.
+class ReleasedPlugins : public PluginInstall {
+protected:
+  void SetUp() override {
+    PluginInstall::SetUp();
+    _bytes = readAll(_archive);
+    _server.get("/plugins.json", [this](const PhHttpServer::Request &,
+                                        PhHttpServer::Reply &reply) {
+      reply.set(200, index(), "application/json");
+    });
+    _server.get("/download/TestA.phplugin", [this](
+                                                const PhHttpServer::Request &,
+                                                PhHttpServer::Reply &reply) {
+      reply.status = 302;
+      reply.headers.emplace_back("Location", base() + "/stored/TestA.phplugin");
+    });
+    _server.get("/stored/TestA.phplugin", [this](const PhHttpServer::Request &,
+                                                 PhHttpServer::Reply &reply) {
+      reply.set(200, _bytes, "application/octet-stream");
+    });
+    ASSERT_TRUE(_server.start(PhEndpoint(PhIpAddress::loopback(), 0)));
+  }
+  void TearDown() override {
+    _server.stop();
+    PluginInstall::TearDown();
+  }
+
+  std::string base() const {
+    return "http://127.0.0.1:" + std::to_string(_server.port());
+  }
+
+  std::string index() const {
+    return std::format(R"({{"tag": "nightly", "commit": "{}", "plugins": [
+      {{"id": "TestA", "name": "Test A", "version": "1.0.0",
+        "platforms": ["{}"], "url": "{}/download/TestA.phplugin",
+        "size": {}, "sha256": "{}"}},
+      {{"id": "Elsewhere", "name": "Elsewhere", "platforms": ["amiga-m68k"],
+        "url": "{}/download/Elsewhere.phplugin", "size": 1, "sha256": "00"}}
+    ]}})",
+                       _commit, PH_TEST_PLATFORM_TAG, base(), _bytes.size(),
+                       _sha256.empty() ? sha256Hex(_bytes) : _sha256, base());
+  }
+
+  PhHttpServer _server;
+  std::string _bytes;
+  std::string _commit = PhVersion::commit();
+  std::string _sha256;
+};
+
+} // namespace
+
+TEST_F(ReleasedPlugins, OneIsListedDownloadedCheckedAndInstalled) {
+  const PhPluginCatalog catalog =
+      phFetchPluginCatalog(base() + "/plugins.json");
+  ASSERT_TRUE(catalog.succeeded) << catalog.message;
+  EXPECT_TRUE(catalog.sameBuild);
+  // Only what runs here.
+  ASSERT_EQ(catalog.plugins.size(), 1u);
+  EXPECT_EQ(catalog.plugins[0].id, "TestA");
+
+  std::string error;
+  int64_t heard = 0;
+  const fs::path file =
+      phDownloadPluginOffer(catalog.plugins[0], _user / "downloads", error,
+                            [&](int64_t received, int64_t) {
+                              heard = received;
+                              return true;
+                            });
+  ASSERT_FALSE(file.empty()) << error;
+  EXPECT_EQ(heard, static_cast<int64_t>(_bytes.size()));
+
+  PhPluginServer server;
+  const PhPluginInstall result = server.install(file.string());
+  EXPECT_TRUE(result.succeeded) << result.message;
+  EXPECT_TRUE(server.isLoaded("TestA"));
+}
+
+TEST_F(ReleasedPlugins, AFileThatIsNotTheOneListedIsThrownAway) {
+  _sha256 = std::string(64, '0');
+  const PhPluginCatalog catalog =
+      phFetchPluginCatalog(base() + "/plugins.json");
+  ASSERT_EQ(catalog.plugins.size(), 1u);
+
+  std::string error;
+  const fs::path file =
+      phDownloadPluginOffer(catalog.plugins[0], _user / "downloads", error);
+  EXPECT_TRUE(file.empty());
+  EXPECT_NE(error.find("SHA-256"), std::string::npos) << error;
+  EXPECT_TRUE(fs::is_empty(_user / "downloads"));
+}
+
+// A nightly's plugins are built against that night's engine.
+TEST_F(ReleasedPlugins, PluginsOfAnotherBuildAreFlagged) {
+  _commit = "0123456789abcdef0123456789abcdef01234567";
+  const PhPluginCatalog catalog =
+      phFetchPluginCatalog(base() + "/plugins.json");
+  ASSERT_TRUE(catalog.succeeded) << catalog.message;
+  if (PhVersion::commit() == "unknown")
+    GTEST_SKIP() << "this build does not know its commit";
+  EXPECT_FALSE(catalog.sameBuild);
+  EXPECT_NE(catalog.message.find("update the application"), std::string::npos)
+      << catalog.message;
 }

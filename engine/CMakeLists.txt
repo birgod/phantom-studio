@@ -46,6 +46,7 @@ find_package(mcap REQUIRED CONFIG)
 find_package(zstd REQUIRED CONFIG)
 find_package(lz4 REQUIRED CONFIG)
 find_package(highway REQUIRED CONFIG)
+find_package(miniz REQUIRED CONFIG)
 
 # The shader compiler (shadercross::shadercross), a Conan tool: HLSL to SPIR-V,
 # DXIL or MSL with SDL GPU's bindings, on every platform alike.
@@ -122,6 +123,7 @@ file(GENERATE
     CONTENT "#define PH_APP_NAME \"Phantom Studio\"
 #define PH_GIT_COMMIT \"${PH_GIT_COMMIT}\"
 #define PH_APP_COPYRIGHT \"${PH_APP_COPYRIGHT}\"
+#define PH_PLUGIN_INDEX_URL \"${PH_PLUGIN_INDEX_URL}\"
 "
 )
 # The version on its own, on the public include path: every plugin stamps the
@@ -191,6 +193,7 @@ target_link_libraries(PhEngine
         zstd::libzstd_static
         LZ4::lz4_static
         highway::hwy
+        miniz::miniz
         Freetype::Freetype
         Fontconfig::Fontconfig
         avbridge

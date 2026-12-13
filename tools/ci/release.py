@@ -69,6 +69,9 @@ def plugin_manifest(path: Path) -> dict:
 
 def index(folder: Path, tag: str) -> None:
     repository = os.environ["GH_REPO"]
+    # What the editor compares its own build with: a nightly's plugins are
+    # built against that night's engine.
+    commit = os.environ.get("GITHUB_SHA") or git("rev-parse", "HEAD")
     files = handed_out(folder)
     sums = {path.name: sha256(path) for path in files}
     (folder / "SHA256SUMS").write_text(
@@ -101,7 +104,8 @@ def index(folder: Path, tag: str) -> None:
             }
         )
     (folder / "plugins.json").write_text(
-        json.dumps({"tag": tag, "plugins": plugins}, indent=2) + "\n"
+        json.dumps({"tag": tag, "commit": commit, "plugins": plugins}, indent=2)
+        + "\n"
     )
     print(f"{len(files)} files, {len(plugins)} plugins")
 
@@ -134,8 +138,9 @@ def nightly(folder: Path) -> None:
         "Unsigned: on macOS run `xattr -dr com.apple.quarantine "
         '"/Applications/Phantom Studio.app"` once, and on Windows let '
         "SmartScreen run it (More info > Run anyway).\n\n"
-        "No plugin is in the application: each comes as a .phplugin (a zip), "
-        "unpacked into the plugins folder of Phantom Studio's user directory. "
+        "No plugin is in the application: each comes as a .phplugin (a zip). "
+        "Settings > Plugins lists the ones built with this night's application "
+        "and installs them, or takes a downloaded .phplugin. "
         "SHA256SUMS lists every file; each is "
         "attested (`gh attestation verify <file> -R " + repository + "`)."
     )

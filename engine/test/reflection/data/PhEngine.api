@@ -970,6 +970,13 @@ type Plugin.LocalPluginSettings : Settings
 type Plugin.Plugin [abstract]
   method finalize() -> void
   method initialize() -> bool
+type Plugin.PluginCatalog
+  constructor()
+  property message: string
+  property plugins: List<PluginOffer>
+  property sameBuild: bool
+  property succeeded: bool
+  property url: string
 type Plugin.PluginDependency
   constructor()
   property id: string
@@ -994,6 +1001,13 @@ type Plugin.PluginInfo
   property state: PluginState
   property statusMessage: string
   property version: string
+type Plugin.PluginInstall
+  constructor()
+  property bundle: string
+  property id: string
+  property message: string
+  property restartRequired: bool
+  property succeeded: bool
 type Plugin.PluginLicense
   constructor()
   property file: string
@@ -1014,8 +1028,19 @@ type Plugin.PluginManifest
   property module: string
   property name: string
   property version: string
+type Plugin.PluginOffer
+  constructor()
+  property category: string
+  property description: string
+  property id: string
+  property name: string
+  property sha256: string
+  property size: long
+  property url: string
+  property version: string
 type Plugin.PluginServer : Subsystem
   constructor()
+  method applyPendingInstalls() -> void [internal]
   method bundleDir(arg0: string) -> string [reads]
   method discoverPlugins(arg0: string) -> void [internal]
   method exportProject(folder: string) -> ExportReport
@@ -1024,6 +1049,8 @@ type Plugin.PluginServer : Subsystem
   method finalizePlugins() -> void [internal]
   method initialize() -> bool
   method initializePlugins() -> void [internal]
+  method install(archive: string) -> PluginInstall
+  method installReleased(id: string) -> PluginInstall
   method isLoaded(arg0: string) -> bool [reads]
   method loadBundle(arg0: string) -> Plugin [internal]
   method loadDiscoveredPlugins() -> void [internal]
@@ -1032,6 +1059,7 @@ type Plugin.PluginServer : Subsystem
   method planExport() -> ExportReport [reads]
   method pluginInfo(id: string) -> PluginInfo [reads]
   method plugins() -> List<PluginInfo> [reads]
+  method releasedPlugins() -> PluginCatalog [reads]
   method unloadPlugin(arg0: string) -> void [internal]
 type Plugin.PluginSettings : Settings
   constructor()

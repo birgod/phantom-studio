@@ -7,7 +7,11 @@
 #include <plugin/PhPluginSettings.hpp>
 #include <settings/PhSettingsServer.hpp>
 
+#include <QCoreApplication>
+#include <QPointer>
+#include <QUrl>
 #include <algorithm>
+#include <atomic>
 
 namespace {
 
@@ -39,6 +43,17 @@ QString stateName(PhPluginState state) {
     return QStringLiteral("Active");
   }
   return {};
+}
+
+// Runs on the GUI thread, and only while `self` is alive.
+template <typename F> void post(QPointer<PhPluginModel> self, F f) {
+  QMetaObject::invokeMethod(
+      QCoreApplication::instance(),
+      [self = std::move(self), f = std::move(f)]() mutable {
+        if (self)
+          f(*self);
+      },
+      Qt::QueuedConnection);
 }
 
 void toggle(std::vector<std::string> &list, const std::string &id,
@@ -182,3 +197,128 @@ void PhPluginModel::clearQuarantine(const QString &id) {
 }
 
 void PhPluginModel::refresh() { emit pluginsChanged(); }
+
+QVariantList PhPluginModel::available() const {
+  QVariantList out;
+  auto *server = pluginServer();
+  for (const PhPluginOffer &offer : _catalog.plugins) {
+    QVariantMap plugin;
+    plugin["id"] = QString::fromStdString(offer.id);
+    plugin["name"] = QString::fromStdString(offer.name);
+    plugin["version"] = QString::fromStdString(offer.version);
+    plugin["description"] = QString::fromStdString(offer.description);
+    plugin["category"] = QString::fromStdString(offer.category);
+    plugin["size"] = static_cast<double>(offer.size);
+    const PhPluginInfo *info = server ? server->pluginInfo(offer.id) : nullptr;
+    plugin["installedVersion"] =
+        info ? QString::fromStdString(info->version) : QString();
+    out.append(plugin);
+  }
+  return out;
+}
+
+void PhPluginModel::fetchAvailable() {
+  if (_catalogState == QStringLiteral("loading"))
+    return;
+  _catalogState = QStringLiteral("loading");
+  _catalogMessage.clear();
+  emit availableChanged();
+
+  _catalogWorker = std::jthread([self = QPointer(this)](std::stop_token stop) {
+    PhPluginCatalog catalog = phFetchPluginCatalog({}, stop);
+    if (stop.stop_requested())
+      return;
+    post(self, [catalog = std::move(catalog)](PhPluginModel &model) mutable {
+      model._catalogState = catalog.succeeded ? QStringLiteral("ready")
+                                              : QStringLiteral("failed");
+      model._catalogMessage = QString::fromStdString(catalog.message);
+      model._catalog = std::move(catalog);
+      emit model.availableChanged();
+    });
+  });
+}
+
+void PhPluginModel::installFile(const QString &path) {
+  auto *server = pluginServer();
+  if (!server || !_installing.isEmpty())
+    return;
+  const QUrl url(path);
+  const QString local = url.isLocalFile() ? url.toLocalFile() : path;
+  finishInstall(server->install(local.toStdString()));
+}
+
+void PhPluginModel::installAvailable(const QString &id) {
+  if (!_installing.isEmpty())
+    return;
+  const auto offer =
+      std::ranges::find(_catalog.plugins, id.toStdString(), &PhPluginOffer::id);
+  if (offer == _catalog.plugins.end())
+    return;
+
+  _installing = id;
+  _installProgress = -1.0;
+  _installMessage.clear();
+  _installFailed = false;
+  emit installChanged();
+
+  _downloadWorker = std::jthread(
+      [self = QPointer(this), offer = *offer](std::stop_token stop) {
+        // Progress arrives far more often than it can be drawn.
+        auto lastPercent = std::make_shared<std::atomic<int>>(-1);
+        std::string error;
+        const auto file = phDownloadPluginOffer(
+            offer, PhFilePath::resolve("cache://plugins/downloads"), error,
+            [self, lastPercent](int64_t received, int64_t total) {
+              const int percent =
+                  total > 0 ? static_cast<int>(received * 100 / total) : -1;
+              if (lastPercent->exchange(percent) != percent)
+                post(self, [percent](PhPluginModel &model) {
+                  model._installProgress = percent < 0 ? -1.0 : percent / 100.0;
+                  emit model.installChanged();
+                });
+              return true;
+            },
+            stop);
+        if (stop.stop_requested())
+          return;
+        post(self, [id = offer.id, file, error](PhPluginModel &model) {
+          std::error_code ignored;
+          // Cancelled after the download had already finished.
+          if (model._installing.toStdString() != id) {
+            std::filesystem::remove(file, ignored);
+            return;
+          }
+          PhPluginInstall result;
+          if (file.empty()) {
+            result.id = id;
+            result.message = error;
+          } else if (auto *server = pluginServer()) {
+            result = server->install(PhFilePath::toUtf8(file));
+          }
+          if (!file.empty())
+            std::filesystem::remove(file, ignored);
+          model._installing.clear();
+          model.finishInstall(result);
+        });
+      });
+}
+
+void PhPluginModel::cancelInstall() {
+  if (_installing.isEmpty())
+    return;
+  _downloadWorker.request_stop();
+  _installing.clear();
+  _installMessage = tr("Download cancelled.");
+  _installFailed = false;
+  emit installChanged();
+}
+
+void PhPluginModel::finishInstall(const PhPluginInstall &result) {
+  _installMessage = QString::fromStdString(result.message);
+  _installFailed = !result.succeeded;
+  if (result.restartRequired)
+    _restartRequired = true;
+  emit installChanged();
+  emit pluginsChanged();
+  emit availableChanged();
+}

@@ -30,6 +30,8 @@ class PhantomEngineConan(ConanFile):
         self.requires("zstd/1.6.0", force=True)
         self.requires("lz4/1.11.1")
         self.requires("highway/1.4.0")
+        # Reads a .phplugin (a zip) to install it.
+        self.requires("miniz/3.1.1")
         self.requires("sdl/3.4.22")
 
     def build_requirements(self):

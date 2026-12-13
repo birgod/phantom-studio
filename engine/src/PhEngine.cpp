@@ -248,6 +248,7 @@ bool PhEngine::initialize(const PhEngineConfig &config) {
   // Discovery is separate from loading because dependencies cannot be resolved
   // one root at a time: a user-installed plugin may depend on a shipped one.
   plugins.discoverPlugins("exe://plugins");
+  plugins.applyPendingInstalls();
   plugins.discoverPlugins("user://plugins");
   plugins.loadDiscoveredPlugins();
 
