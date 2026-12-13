@@ -27,6 +27,20 @@ from pathlib import Path
 
 NIGHTLY = "nightly"
 INDEX_FILES = ("SHA256SUMS", "plugins.json")
+# Package names end in -<platform>.<kind> (cmake/PhPackage.cmake).
+PLATFORMS = {
+    "windows-x64": "Windows x64",
+    "macos-arm64": "macOS (Apple silicon)",
+    "linux-x64": "Linux x64",
+    "linux-arm64": "Linux arm64",
+}
+KINDS = {
+    ".exe": "Installer",
+    ".zip": "Zip (runs from anywhere)",
+    ".dmg": "Disk image",
+    ".tar.gz": "Tarball",
+    ".deb": "Debian package",
+}
 
 
 def gh(*args: str, check: bool = True) -> subprocess.CompletedProcess:
@@ -51,6 +65,28 @@ def handed_out(folder: Path) -> list[Path]:
     )
 
 
+def download_url(tag: str, name: str) -> str:
+    return f"https://github.com/{os.environ['GH_REPO']}/releases/download/{tag}/{name}"
+
+
+def downloads(folder: Path, tag: str) -> str:
+    """The application's packages as links: among hundreds of plugins on the
+    release page they are hard to find."""
+    rows = []
+    for platform, label in PLATFORMS.items():
+        links = [
+            f"[{kind}]({download_url(tag, path.name)})"
+            for path in handed_out(folder)
+            for suffix, kind in KINDS.items()
+            if path.name.endswith(f"-{platform}{suffix}")
+        ]
+        if links:
+            rows.append(f"| {label} | {' · '.join(links)} |\n")
+    if not rows:
+        return ""
+    return "## Download Phantom Studio\n\n| Platform | Download |\n|---|---|\n" + "".join(rows) + "\n"
+
+
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -68,7 +104,6 @@ def plugin_manifest(path: Path) -> dict:
 
 
 def index(folder: Path, tag: str) -> None:
-    repository = os.environ["GH_REPO"]
     # What the editor compares its own build with: a nightly's plugins are
     # built against that night's engine.
     commit = os.environ.get("GITHUB_SHA") or git("rev-parse", "HEAD")
@@ -98,7 +133,7 @@ def index(folder: Path, tag: str) -> None:
                 "category": plugin.get("category", ""),
                 "platforms": platforms,
                 "file": path.name,
-                "url": f"https://github.com/{repository}/releases/download/{tag}/{path.name}",
+                "url": download_url(tag, path.name),
                 "size": path.stat().st_size,
                 "sha256": sums[path.name],
             }
@@ -132,7 +167,7 @@ def nightly(folder: Path) -> None:
            "-f", f"ref=refs/tags/{NIGHTLY}", "-f", f"sha={commit}")
 
     built = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    notes = (
+    notes = downloads(folder, NIGHTLY) + (
         f"Built {built} from {commit[:10]}. Replaced every night main has moved: "
         "for trying what is coming, not for keeping.\n\n"
         "Unsigned: on macOS run `xattr -dr com.apple.quarantine "
@@ -185,7 +220,7 @@ def release_notes(tag: str) -> str:
 
 def draft(folder: Path, tag: str) -> None:
     arguments = ["release", "create", tag, "--draft", "--verify-tag",
-                 "--title", tag, "--notes", release_notes(tag)]
+                 "--title", tag, "--notes", downloads(folder, tag) + release_notes(tag)]
     if "-" in tag:
         arguments.append("--prerelease")
     gh(*arguments)
