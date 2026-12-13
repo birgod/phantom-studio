@@ -503,9 +503,17 @@ TEST_F(PhFillKeyRender, FillAndKeyAreOfOneFrame) {
       std::this_thread::sleep_for(std::chrono::milliseconds(4));
     }
   });
-  const auto until =
-      std::chrono::steady_clock::now() + std::chrono::milliseconds(2500);
-  while (std::chrono::steady_clock::now() < until) {
+  // Until there are passes enough to compare: a macOS runner's sleeps run
+  // long, and it presents a quarter as often as Linux does.
+  const auto start = std::chrono::steady_clock::now();
+  const auto enough = [&] {
+    std::lock_guard lock(key->received->mutex);
+    return key->received->presents >= 80;
+  };
+  while (std::chrono::steady_clock::now() - start <
+             std::chrono::milliseconds(2500) ||
+         (!enough() && std::chrono::steady_clock::now() - start <
+                           std::chrono::seconds(10))) {
     _outputs->present();
     std::this_thread::sleep_for(std::chrono::milliseconds(4));
   }
