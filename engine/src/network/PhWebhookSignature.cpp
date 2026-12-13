@@ -298,6 +298,18 @@ std::string phHmac(PhHmacAlgorithm algorithm, std::string_view key,
   return std::string(reinterpret_cast<const char *>(digest), length);
 }
 
+std::string phSha256(std::string_view data) {
+  if (!phTlsInitialize())
+    return {};
+  uint8_t digest[PSA_HASH_LENGTH(PSA_ALG_SHA_256)] = {};
+  size_t length = 0;
+  if (psa_hash_compute(
+          PSA_ALG_SHA_256, reinterpret_cast<const uint8_t *>(data.data()),
+          data.size(), digest, sizeof(digest), &length) != PSA_SUCCESS)
+    return {};
+  return std::string(reinterpret_cast<const char *>(digest), length);
+}
+
 std::string phWebhookRefusal(const PhWebhookAuth &auth,
                              const PhHttpServer::Request &request,
                              int64_t nowSeconds) {

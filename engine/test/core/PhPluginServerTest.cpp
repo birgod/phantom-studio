@@ -4,6 +4,7 @@
 #include <network/PhEndpoint.hpp>
 #include <network/PhHttpServer.hpp>
 #include <network/PhIpAddress.hpp>
+#include <network/PhWebhookSignature.hpp>
 #include <os/PhEnvironment.hpp>
 #include <os/PhFilePath.hpp>
 #include <plugin/PhPluginAbi.hpp>
@@ -22,7 +23,6 @@
 
 #include <gtest/gtest.h>
 #include <miniz.h>
-#include <psa/crypto.h>
 
 #ifdef _WIN32
 #include <process.h>
@@ -880,16 +880,7 @@ std::string readAll(const fs::path &file) {
 }
 
 std::string sha256Hex(const std::string &bytes) {
-  EXPECT_EQ(psa_crypto_init(), PSA_SUCCESS);
-  uint8_t digest[32] = {};
-  size_t size = 0;
-  psa_hash_compute(PSA_ALG_SHA_256,
-                   reinterpret_cast<const uint8_t *>(bytes.data()),
-                   bytes.size(), digest, sizeof(digest), &size);
-  std::string out;
-  for (size_t i = 0; i < size; ++i)
-    out += std::format("{:02x}", digest[i]);
-  return out;
+  return phHexEncode(phSha256(bytes));
 }
 
 // A release as GitHub serves one: the list, and each file behind a redirect to

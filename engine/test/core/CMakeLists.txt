@@ -28,10 +28,9 @@ target_link_libraries(PhTensorTest PRIVATE PhEngine GTest::gtest GTest::gtest_ma
 target_link_libraries(PhBase64Test PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhStringTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhLogTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
-# miniz writes the archives the install tests unpack, and PSA checks the hash a
-# release lists.
+# miniz writes the archives the install tests unpack.
 target_link_libraries(PhPluginServerTest PRIVATE PhEngine miniz::miniz
-    MbedTLS::tfpsacrypto GTest::gtest GTest::gtest_main)
+    GTest::gtest GTest::gtest_main)
 
 set_target_properties(PhVariantTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"

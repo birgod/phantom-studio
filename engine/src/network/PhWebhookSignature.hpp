@@ -65,6 +65,8 @@ phWebhookSignatureHeaders(const PhWebhookAuth &auth, std::string_view body,
 // The HMAC of `data`, as bytes. Empty when it cannot be made (an empty key).
 PH_API std::string phHmac(PhHmacAlgorithm algorithm, std::string_view key,
                           std::string_view data);
+// The SHA-256 of `data`, as bytes. Empty when the crypto library cannot start.
+PH_API std::string phSha256(std::string_view data);
 PH_API std::string phHexEncode(std::string_view bytes);
 // Takes as long whatever the bytes, so a guess learns nothing from the time
 // its refusal took.
