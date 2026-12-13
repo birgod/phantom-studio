@@ -29,6 +29,8 @@ import sys
 import tomllib
 from pathlib import Path
 
+import sdk
+
 ROOT = Path(__file__).resolve().parents[2]
 
 # A failed realtime test says nothing about the code on a shared VM's clock
@@ -60,13 +62,9 @@ class Plugin:
         self.id = manifest["plugin"]["id"]
         self.directory = directory.name
         self.platforms = build.get("platforms", list(PLATFORMS))
+        self.secrets = {p: sdk.secrets(build, p) for p in self.platforms}
         self.ci = build.get("ci", "changed")
         self.depends = [d["id"] for d in manifest.get("depends", [])]
-        # An SDK with no [build.sdk.<name>] is not CI's: ci = "manual" says so.
-        sdks = build.get("sdk", {})
-        self.secrets = {sdks[need.removeprefix("sdk:")]["secret"]
-                        for need in build.get("requires", [])
-                        if need.startswith("sdk:") and need.removeprefix("sdk:") in sdks}
         conanfile = directory / "conanfile.py"
         self.conanfile = conanfile.read_text() if conanfile.exists() else ""
 
@@ -131,9 +129,8 @@ def touched(plugins: dict[str, Plugin], files: list[str]) -> tuple[bool, set[str
 def plan(plugins: dict[str, Plugin], engine: bool, ids: set[str],
          everything: bool) -> dict[str, list[str]]:
     """Platform -> the plugins to enable there. A platform with nothing to
-    build is left out. plugins holds only those the run can build."""
-    ids = {i for i in dependents(plugins, ids)
-           if i in plugins and plugins[i].ci != "manual"}
+    build is left out."""
+    ids = {i for i in dependents(plugins, ids) if plugins[i].ci != "manual"}
     builds = {}
     for platform in PLATFORMS:
         wanted = set(ids)
@@ -163,27 +160,28 @@ def main() -> int:
         print(f"No such plugin: {' '.join(sorted(unknown))}", file=sys.stderr)
         return 1
 
-    # Left out after touched(): a change to one is still not the engine's.
+    # Where the run has not an SDK's secret the plugin does not build: a change
+    # to it is still the plugin's, not the engine's.
     secrets = set(args.secrets.split())
-    without = sorted(i for i, p in plugins.items() if not p.secrets <= secrets)
-    if without:
-        print(f"No SDK for: {' '.join(without)}", file=sys.stderr)
-    buildable = {i: p for i, p in plugins.items() if i not in without}
-    asked -= set(without)
+    for plugin in plugins.values():
+        missing = [p for p in plugin.platforms if not plugin.secrets[p] <= secrets]
+        if missing:
+            print(f"No SDK for {plugin.id}: {' '.join(missing)}", file=sys.stderr)
+            plugin.platforms = [p for p in plugin.platforms if p not in missing]
 
     if args.list:
-        print(";".join(plan(buildable, True, set(), False)[args.list]))
+        print(";".join(plan(plugins, True, set(), False)[args.list]))
         return 0
 
     if args.all:
-        builds = plan(buildable, True, set(), True)
+        builds = plan(plugins, True, set(), True)
     else:
         files = changed_files(args.base) if args.base else None
         if files is None:
             engine, ids = True, set()
         else:
             engine, ids = touched(plugins, files)
-        builds = plan(buildable, engine, ids, False)
+        builds = plan(plugins, engine, ids, False)
         print(f"Engine: {'changed' if engine else 'unchanged'}; plugins: "
               f"{' '.join(sorted(ids)) or 'none'}", file=sys.stderr)
 

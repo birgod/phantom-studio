@@ -61,7 +61,11 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           PLUGINS: ${{ inputs.plugins }}
           # A pull request from a fork gets no secret, so no plugin that needs one.
-          SECRETS: ${{ secrets.DECKLINK_SDK_URL != '' && 'DECKLINK_SDK_URL' || '' }}
+          SECRETS: >-
+            ${{ secrets.DECKLINK_SDK_URL != '' && 'DECKLINK_SDK_URL' || '' }}
+            ${{ secrets.NDI_SDK_LINUX_URL != '' && 'NDI_SDK_LINUX_URL' || '' }}
+            ${{ secrets.NDI_SDK_MACOS_URL != '' && 'NDI_SDK_MACOS_URL' || '' }}
+            ${{ secrets.NDI_SDK_WINDOWS_URL != '' && 'NDI_SDK_WINDOWS_URL' || '' }}
         run: |
           if [ "${{ github.event_name }}" = workflow_dispatch ]; then
             python3 tools/ci/plan.py --plugins "$PLUGINS" --secrets "$SECRETS"
@@ -82,6 +86,9 @@ jobs:
       save-ccache: ${{ github.event_name != 'pull_request' }}
     secrets:
       DECKLINK_SDK_URL: ${{ secrets.DECKLINK_SDK_URL }}
+      NDI_SDK_LINUX_URL: ${{ secrets.NDI_SDK_LINUX_URL }}
+      NDI_SDK_MACOS_URL: ${{ secrets.NDI_SDK_MACOS_URL }}
+      NDI_SDK_WINDOWS_URL: ${{ secrets.NDI_SDK_WINDOWS_URL }}
 
   publish-deps:
     name: Publish dependencies

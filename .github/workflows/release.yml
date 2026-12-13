@@ -49,6 +49,9 @@ jobs:
       version-suffix: ${{ needs.check.outputs.suffix }}
     secrets:
       DECKLINK_SDK_URL: ${{ secrets.DECKLINK_SDK_URL }}
+      NDI_SDK_LINUX_URL: ${{ secrets.NDI_SDK_LINUX_URL }}
+      NDI_SDK_MACOS_URL: ${{ secrets.NDI_SDK_MACOS_URL }}
+      NDI_SDK_WINDOWS_URL: ${{ secrets.NDI_SDK_WINDOWS_URL }}
     permissions:
       contents: write
       actions: read

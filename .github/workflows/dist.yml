@@ -18,6 +18,12 @@ on:
       # plugin out.
       DECKLINK_SDK_URL:
         required: false
+      NDI_SDK_LINUX_URL:
+        required: false
+      NDI_SDK_MACOS_URL:
+        required: false
+      NDI_SDK_WINDOWS_URL:
+        required: false
 
 permissions:
   contents: read
@@ -44,7 +50,11 @@ jobs:
       - name: Plan
         id: plan
         env:
-          SECRETS: ${{ secrets.DECKLINK_SDK_URL != '' && 'DECKLINK_SDK_URL' || '' }}
+          SECRETS: >-
+            ${{ secrets.DECKLINK_SDK_URL != '' && 'DECKLINK_SDK_URL' || '' }}
+            ${{ secrets.NDI_SDK_LINUX_URL != '' && 'NDI_SDK_LINUX_URL' || '' }}
+            ${{ secrets.NDI_SDK_MACOS_URL != '' && 'NDI_SDK_MACOS_URL' || '' }}
+            ${{ secrets.NDI_SDK_WINDOWS_URL != '' && 'NDI_SDK_WINDOWS_URL' || '' }}
         run: python3 tools/ci/plan.py --all --secrets "$SECRETS"
       - name: Packages to build
         id: deps
@@ -64,6 +74,9 @@ jobs:
       artifact: deps-first
     secrets:
       DECKLINK_SDK_URL: ${{ secrets.DECKLINK_SDK_URL }}
+      NDI_SDK_LINUX_URL: ${{ secrets.NDI_SDK_LINUX_URL }}
+      NDI_SDK_MACOS_URL: ${{ secrets.NDI_SDK_MACOS_URL }}
+      NDI_SDK_WINDOWS_URL: ${{ secrets.NDI_SDK_WINDOWS_URL }}
 
   publish-deps:
     name: Publish dependencies
@@ -109,6 +122,9 @@ jobs:
       version-suffix: ${{ inputs.version-suffix }}
     secrets:
       DECKLINK_SDK_URL: ${{ secrets.DECKLINK_SDK_URL }}
+      NDI_SDK_LINUX_URL: ${{ secrets.NDI_SDK_LINUX_URL }}
+      NDI_SDK_MACOS_URL: ${{ secrets.NDI_SDK_MACOS_URL }}
+      NDI_SDK_WINDOWS_URL: ${{ secrets.NDI_SDK_WINDOWS_URL }}
 
   # What the builds still had to make: a dependency of the engine's that no
   # main push stored yet.

@@ -11,17 +11,29 @@ A plugin that needs one says so in its plugin.toml, and where CI gets it:
     [build.sdk.DECKLINK_SDK_DIR]
     secret = "DECKLINK_SDK_URL"   # https://<user>:<token>@host/path.git
     commit = "<sha>"
-    linux = "Linux/include"       # the folders this platform builds from
+    linux = "Linux/include"       # the folders a platform builds from
     windows = "Win/include"
     macos = "Mac/include"
 
-The repository is private and named only in the secret, so a public log or
-checkout says nothing of it. Only the platform's folders are fetched, into a
-folder outside the workspace: nothing of an SDK may reach an artifact, the
-ci-deps release or the cache, all of which anyone can read. The variable is
-written to $GITHUB_ENV (the plugin's Find module reads it), or printed.
+A platform's key is its name (linux-x64) or its system's (linux). Its value
+is the folders, or a table that also names its own secret and commit (an SDK
+with a repository for each system):
 
-tools/ci/plan.py --secrets leaves out a plugin whose secret the run has not.
+    [build.sdk.NDI_SDK_DIR.linux-x64]
+    secret = "NDI_SDK_LINUX_URL"
+    commit = "<sha>"
+    folders = ["include", "lib/x86_64-linux-gnu", "licenses"]
+
+The repository is private and named only in the secret, so a public log or
+checkout says nothing of it. Only the platform's folders are fetched, Git LFS
+files included, into a folder outside the workspace: nothing of an SDK may
+reach an artifact, the ci-deps release or the cache, all of which anyone can
+read. The variable is written to $GITHUB_ENV (the plugin's Find module reads
+it), or printed.
+
+tools/ci/plan.py --secrets leaves a plugin out where the run has not its secret.
+⚠️ A workflow sees only the secrets it names: a new one goes everywhere the
+others are in .github/workflows (passed on, declared, and in SECRETS).
 """
 
 import argparse
@@ -36,22 +48,49 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def required(plugins: list[str]) -> dict[str, dict]:
-    """Variable -> where CI gets it, for the SDKs these plugins need."""
+def source(build: dict, name: str, platform: str) -> dict | None:
+    """Where CI gets the SDK `name` for this platform: secret, commit and
+    folders. None when the plugin does not say (an SDK CI does not have)."""
+    entry = build.get("sdk", {}).get(name)
+    if entry is None:
+        return None
+    system = platform.split("-")[0]
+    value = entry.get(platform, entry.get(system))
+    if value is None:
+        return None
+    found = {k: v for k, v in entry.items() if k in ("secret", "commit")}
+    found.update(value if isinstance(value, dict) else {"folders": value})
+    if isinstance(found.get("folders"), str):
+        found["folders"] = [found["folders"]]
+    return found
+
+
+def needs(build: dict) -> list[str]:
+    """The SDKs CI fetches for a plugin. One with no [build.sdk.<name>] is
+    not CI's: the plugin's Find module goes without it (ci = "manual")."""
+    return [n.removeprefix("sdk:") for n in build.get("requires", [])
+            if n.startswith("sdk:") and n.removeprefix("sdk:") in build.get("sdk", {})]
+
+
+def secrets(build: dict, platform: str) -> set[str | None]:
+    """The secrets a plugin needs on this platform; None where CI has no
+    source for one of its SDKs there."""
+    return {(source(build, name, platform) or {}).get("secret") for name in needs(build)}
+
+
+def required(plugins: list[str], platform: str) -> dict[str, dict]:
+    """Variable -> where CI gets it, for the SDKs these plugins need here."""
     sdks = {}
     for manifest in sorted((ROOT / "plugins").glob("*/plugin.toml")):
         data = tomllib.loads(manifest.read_text())
         if data["plugin"]["id"] not in plugins:
             continue
         build = data.get("build", {})
-        for need in build.get("requires", []):
-            if not need.startswith("sdk:"):
-                continue
-            name = need.removeprefix("sdk:")
-            source = build.get("sdk", {}).get(name)
-            if source is None:
-                raise SystemExit(f"{manifest}: no [build.sdk.{name}] says where CI gets it")
-            sdks[name] = source
+        for name in needs(build):
+            found = source(build, name, platform)
+            if found is None:
+                raise SystemExit(f"{manifest}: no [build.sdk.{name}] for {platform}")
+            sdks[name] = found
     return sdks
 
 
@@ -61,7 +100,7 @@ def git(folder: Path, *args: str, env: dict[str, str]) -> None:
                          "refuses, or a commit it does not have")
 
 
-def fetch(name: str, source: dict, platform: str, into: Path) -> Path:
+def fetch(name: str, source: dict, into: Path) -> Path:
     secret = source["secret"]
     url = os.environ.get(secret, "")
     if not url:
@@ -80,18 +119,21 @@ def fetch(name: str, source: dict, platform: str, into: Path) -> Path:
     # messages name the repository, which the public log must not.
     for value in (token, header, plain, parts.path.strip("/")):
         print(f"::add-mask::{value}")
-    # No credential helper: a refused token fails here, not with someone else's.
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_COUNT": "2",
-           "GIT_CONFIG_KEY_0": "http.extraHeader",
-           "GIT_CONFIG_VALUE_0": f"Authorization: Basic {header}",
-           "GIT_CONFIG_KEY_1": "credential.helper", "GIT_CONFIG_VALUE_1": ""}
+    config = {
+        "http.extraHeader": f"Authorization: Basic {header}",
+        # No credential helper: a refused token fails here, not with someone else's.
+        "credential.helper": "",
+        # Git LFS reads the header from git's configuration too. Required: a
+        # checkout without git-lfs would leave pointers where the libraries go.
+        "filter.lfs.process": "git-lfs filter-process",
+        "filter.lfs.required": "true",
+    }
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_COUNT": str(len(config))}
+    for index, (key, value) in enumerate(config.items()):
+        env[f"GIT_CONFIG_KEY_{index}"] = key
+        env[f"GIT_CONFIG_VALUE_{index}"] = value
 
-    folders = source.get(platform.split("-")[0])
-    if not folders:
-        raise SystemExit(f"{name}: no folder for {platform}")
-    if isinstance(folders, str):
-        folders = [folders]
-
+    folders = source["folders"]
     folder = into / name
     folder.mkdir(parents=True, exist_ok=False)
     git(folder, "init", "-q", env=env)
@@ -103,7 +145,7 @@ def fetch(name: str, source: dict, platform: str, into: Path) -> Path:
         source["commit"], env=env)
     git(folder, "checkout", "-q", "FETCH_HEAD", env=env)
     for path in folders:
-        if not any((folder / path).iterdir()):
+        if not (folder / path).is_dir() or not any((folder / path).iterdir()):
             raise SystemExit(f"{name}: {path} is empty at {source['commit']}")
     print(f"{name}: {', '.join(folders)} at {source['commit'][:12]}")
     return folder
@@ -120,8 +162,8 @@ def main() -> int:
 
     plugins = args.plugins.replace(";", " ").split()
     lines = []
-    for name, source in required(plugins).items():
-        folder = fetch(name, source, args.platform, args.folder.resolve())
+    for name, found in required(plugins, args.platform).items():
+        folder = fetch(name, found, args.folder.resolve())
         # Forward slashes: CMake reads the variable as a path on Windows too.
         lines.append(f"{name}={folder.as_posix()}\n")
 

@@ -47,6 +47,12 @@ on:
       # plugin out.
       DECKLINK_SDK_URL:
         required: false
+      NDI_SDK_LINUX_URL:
+        required: false
+      NDI_SDK_MACOS_URL:
+        required: false
+      NDI_SDK_WINDOWS_URL:
+        required: false
 
 permissions:
   contents: read
@@ -84,6 +90,9 @@ jobs:
       - name: Fetch SDKs
         env:
           DECKLINK_SDK_URL: ${{ secrets.DECKLINK_SDK_URL }}
+          NDI_SDK_LINUX_URL: ${{ secrets.NDI_SDK_LINUX_URL }}
+          NDI_SDK_MACOS_URL: ${{ secrets.NDI_SDK_MACOS_URL }}
+          NDI_SDK_WINDOWS_URL: ${{ secrets.NDI_SDK_WINDOWS_URL }}
         run: $PYTHON tools/ci/sdk.py fetch ${{ matrix.platform }} "$PH_CI_PLUGINS" "$RUNNER_TEMP/sdk"
 
       # 14 GB is all a runner promises; the build tree, the Conan packages and

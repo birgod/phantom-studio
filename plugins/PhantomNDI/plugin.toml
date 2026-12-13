@@ -11,4 +11,27 @@ default_enabled = false
 
 [build]
 requires = ["sdk:NDI_SDK_DIR"]
-ci = "manual"
+ci = "changed"
+
+# Where CI gets the SDK (tools/ci/sdk.py), a private repository for each
+# system: the secret is its https URL with a read-only token as its password.
+# licenses is where the bundler finds libndi's, above the library.
+[build.sdk.NDI_SDK_DIR.linux-x64]
+secret = "NDI_SDK_LINUX_URL"
+commit = "32b5190cedc372dff3eb4e1e4edc00d17f97f7f8" # 6.4.0.2
+folders = ["include", "lib/x86_64-linux-gnu", "licenses"]
+
+[build.sdk.NDI_SDK_DIR.linux-arm64]
+secret = "NDI_SDK_LINUX_URL"
+commit = "32b5190cedc372dff3eb4e1e4edc00d17f97f7f8" # 6.4.0.2
+folders = ["include", "lib/aarch64-rpi4-linux-gnueabi", "licenses"]
+
+[build.sdk.NDI_SDK_DIR.macos]
+secret = "NDI_SDK_MACOS_URL"
+commit = "69eacaea68ead83b3b0c0cbbae35908a4c8b2d89" # 6.4.0.2
+folders = ["include", "lib/macOS", "licenses"]
+
+[build.sdk.NDI_SDK_DIR.windows]
+secret = "NDI_SDK_WINDOWS_URL"
+commit = "5d2c38233cc3756664c4c2af2193dd6368d0c652" # 6.4.0.2
+folders = ["Include", "Lib/x64", "Bin/x64"]
