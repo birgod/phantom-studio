@@ -228,6 +228,8 @@ macro(ph_plugin_begin)
                 "PH_ENABLE_${PH_DEPENDENCY_UPPER} too")
         endif()
     endforeach()
+
+    cmake_language(DEFER CALL ph_pch_mark_mismatches)
 endmacro()
 
 function(ph_add_plugin PLUGIN_ID)

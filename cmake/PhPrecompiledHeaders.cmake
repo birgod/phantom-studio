@@ -113,6 +113,67 @@ function(_ph_pch_kind TARGET OUT)
     set(${OUT} "${KIND}" PARENT_SCOPE)
 endfunction()
 
+# What a package asks of whoever links it that a shared header compiled without
+# it does not fit: OpenMP defines _OPENMP (LightGBM), and a package built for
+# the old string ABI has its users define _GLIBCXX_USE_CXX11_ABI (Open3D).
+set(PH_PCH_MISMATCH "openmp|_GLIBCXX_USE_CXX11_ABI")
+
+# Whether TARGET, or anything it links (a genex-wrapped name included), asks
+# for PH_PCH_MISMATCH. GCC would only warn and read the header as text.
+# ⚠️ A package's targets are imported, seen only in the directory that found
+# them and below: ask from there (ph_pch_mark_mismatches), not from the top.
+function(_ph_pch_mismatches TARGET OUT)
+    set(QUEUE ${TARGET})
+    set(SEEN "")
+    while(QUEUE)
+        list(POP_FRONT QUEUE CURRENT)
+        if(CURRENT IN_LIST SEEN)
+            continue()
+        endif()
+        list(APPEND SEEN ${CURRENT})
+        set(PROPERTIES INTERFACE_COMPILE_OPTIONS INTERFACE_COMPILE_DEFINITIONS
+            INTERFACE_LINK_LIBRARIES)
+        if(CURRENT STREQUAL TARGET)
+            list(APPEND PROPERTIES COMPILE_OPTIONS COMPILE_DEFINITIONS LINK_LIBRARIES)
+        endif()
+        foreach(PROPERTY IN LISTS PROPERTIES)
+            get_target_property(VALUE ${CURRENT} ${PROPERTY})
+            if(NOT VALUE)
+                continue()
+            endif()
+            if(PROPERTY MATCHES "LINK_LIBRARIES$")
+                string(REGEX MATCHALL "[A-Za-z0-9_.+-]+(::[A-Za-z0-9_.+-]+)*"
+                    NAMES "${VALUE}")
+                foreach(NAME IN LISTS NAMES)
+                    if(TARGET ${NAME})
+                        list(APPEND QUEUE ${NAME})
+                    endif()
+                endforeach()
+            elseif(VALUE MATCHES "${PH_PCH_MISMATCH}")
+                set(${OUT} TRUE PARENT_SCOPE)
+                return()
+            endif()
+        endforeach()
+    endwhile()
+    set(${OUT} FALSE PARENT_SCOPE)
+endfunction()
+
+# Deferred to the end of a plugin's directory (ph_plugin_begin), where its
+# packages' targets are still in sight: marks what does not fit the shared
+# header as a target that says so itself.
+function(ph_pch_mark_mismatches)
+    if(NOT PH_PRECOMPILE_HEADERS)
+        return()
+    endif()
+    _ph_collect_targets("${CMAKE_CURRENT_SOURCE_DIR}" TARGETS)
+    foreach(CANDIDATE IN LISTS TARGETS)
+        _ph_pch_mismatches(${CANDIDATE} MISMATCH)
+        if(MISMATCH)
+            set_target_properties(${CANDIDATE} PROPERTIES PH_NO_SHARED_PCH ON)
+        endif()
+    endforeach()
+endfunction()
+
 # A C++ source compiled as Objective-C++ (-xobjective-c++, for AppKit/Metal)
 # cannot read a header precompiled as C++: clang refuses it. Such a source goes
 # without, whichever target it is in.
