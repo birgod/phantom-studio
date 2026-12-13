@@ -1,5 +1,4 @@
 #include <PhEngine.hpp>
-#include <core/PhFrameStamp.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <device/sensor/PhSensors.hpp>
@@ -44,6 +43,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -61,10 +61,13 @@ constexpr const char *kShowPath = "fill_key_show.scene";
 constexpr int kWidth = 320;
 constexpr int kHeight = 180;
 
+// Where a present came among all the test's presents, and the bar's column in
+// what it drew.
 struct Shown {
-  int64_t timeNs = 0;
+  uint64_t order = 0;
   float column = -1.0f;
 };
+std::atomic<uint64_t> gPresents{0};
 
 // A device that reads back what reached it: fill, key or a whole picture.
 struct Received {
@@ -108,7 +111,7 @@ public:
   }
   void present(PhOutputCompositor &compositor,
                const std::vector<PhOutputFeed> &layers) override {
-    const int64_t started = PhFrameStamp::now();
+    const uint64_t order = gPresents++;
     if (_delayMs > 0)
       std::this_thread::sleep_for(std::chrono::milliseconds(_delayMs));
     auto image =
@@ -133,7 +136,7 @@ public:
       _texture->download(*cb, image->data());
     }
     std::lock_guard lock(_received->mutex);
-    _received->shown.push_back({started, barColumn(*image)});
+    _received->shown.push_back({order, barColumn(*image)});
     _received->image = std::move(image);
     ++_received->presents;
   }
@@ -520,21 +523,21 @@ TEST_F(PhFillKeyRender, FillAndKeyAreOfOneFrame) {
     std::lock_guard b(key->received->mutex);
     keys = key->received->shown;
   }
-  // The same pass over the targets: the one each began nearest in time.
+  // One pass over the targets: the worker presents them one after another in
+  // the order their outputs were added, so a key comes right after its fill.
+  // Not by time: a slow fill (a software GPU) starts its key nearer the next
+  // pass's fill.
+  std::map<uint64_t, float> fillAt;
+  for (const Shown &f : fills)
+    fillAt.emplace(f.order, f.column);
   int compared = 0, split = 0;
   float worst = 0.0f;
-  size_t next = 0;
-  for (const Shown &f : fills) {
-    while (next + 1 < keys.size() &&
-           std::abs(keys[next + 1].timeNs - f.timeNs) <
-               std::abs(keys[next].timeNs - f.timeNs))
-      ++next;
-    if (next >= keys.size() ||
-        std::abs(keys[next].timeNs - f.timeNs) > 12'000'000 ||
-        f.column < 0.0f || keys[next].column < 0.0f)
+  for (const Shown &k : keys) {
+    const auto f = k.order > 0 ? fillAt.find(k.order - 1) : fillAt.end();
+    if (f == fillAt.end() || f->second < 0.0f || k.column < 0.0f)
       continue;
     ++compared;
-    const float apart = std::abs(f.column - keys[next].column);
+    const float apart = std::abs(f->second - k.column);
     worst = std::max(worst, apart);
     split += apart > 1.5f;
   }
