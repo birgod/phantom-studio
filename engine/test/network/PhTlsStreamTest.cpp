@@ -278,7 +278,12 @@ TEST_F(TlsStreamFixture, LinesAndExactReadsSpanWhatArrivesInPieces) {
 
 TEST_F(TlsStreamFixture, ALineTooLongIsRefused) {
   serve([](PhTlsStream &stream) {
-    stream.write(std::string(300, 'x') + "\r\n");
+    // Not string + "\r\n": GCC 14 takes that append for a write past the
+    // short-string buffer (-Wstringop-overflow).
+    std::string tooLong(302, 'x');
+    tooLong[300] = '\r';
+    tooLong[301] = '\n';
+    stream.write(tooLong);
     std::string line;
     stream.readLine(line, 5s);
   });

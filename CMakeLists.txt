@@ -88,6 +88,15 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND
     add_compile_options(-mno-early-ldp-fusion -mno-late-ldp-fusion)
 endif()
 
+# GCC on arm64 notes, for every function passing a small vector by value
+# (PhVector, Eigen's fixed sizes), that GCC 9 and 10 changed how such
+# arguments are passed: thousands of lines that matter only when linking with
+# code built by an older GCC, and every library here is built by this one.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND
+   CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+    add_compile_options(-Wno-psabi)
+endif()
+
 # Conan packages name libc++ among their system libraries, and clang links it
 # anyway: Apple's linker warns about the second -lc++ on every such target.
 if(APPLE)
