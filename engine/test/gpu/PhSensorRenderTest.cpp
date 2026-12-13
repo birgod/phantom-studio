@@ -119,7 +119,7 @@ TEST_F(PhSensorRender, PointsLandInFrontOfTheNodeTheRightWayUp) {
   sensor->setStride(1);
   sensor->setPointSize(8.0f);
   node->addComponent(sensor);
-  sensor->load();
+  sensor->sceneLoad();
   sensor->updateContent();
   ASSERT_EQ(sensor->getPointCount(), 96u * 72u);
 
@@ -155,7 +155,7 @@ TEST_F(PhSensorRender, PointsLandInFrontOfTheNodeTheRightWayUp) {
   EXPECT_EQ(dominantAround(back, w * 3 / 8, h * 3 / 8, r), 'G');
   EXPECT_EQ(dominantAround(back, w * 5 / 8, h * 3 / 8, r), 'R');
 
-  sensor->unload();
+  sensor->sceneUnload();
 }
 
 namespace {
@@ -197,7 +197,7 @@ TEST_F(PhSensorRender, ASurfaceFacesWhereItWasSeenFrom) {
   auto sensor = std::make_shared<PhSensorComponent3d>();
   sensor->setDevice(std::shared_ptr<PhSensorSourceResource>(source));
   node->addComponent(sensor);
-  sensor->load();
+  sensor->sceneLoad();
   sensor->updateContent();
 
   PhSceneCaptureRequest request;
@@ -235,7 +235,7 @@ TEST_F(PhSensorRender, ASurfaceFacesWhereItWasSeenFrom) {
   const uint8_t *back = at(*result.image, cx, cy);
   EXPECT_LT(back[0] + back[1] + back[2], front[0] + front[1] + front[2])
       << int(back[0]) << " vs " << int(front[0]);
-  sensor->unload();
+  sensor->sceneUnload();
 }
 
 namespace {
@@ -274,7 +274,7 @@ TEST_F(PhSensorRender, AnObjectIsTheEdgesOfItsBox) {
   auto sensor = std::make_shared<PhSensorComponent3d>();
   sensor->setDevice(std::shared_ptr<PhSensorSourceResource>(source));
   node->addComponent(sensor);
-  sensor->load();
+  sensor->sceneLoad();
   sensor->updateContent();
 
   PhSceneCaptureRequest request;
@@ -314,5 +314,5 @@ TEST_F(PhSensorRender, AnObjectIsTheEdgesOfItsBox) {
     barsRight += bright(x);
   EXPECT_GT(barsLeft, 0);
   EXPECT_GT(barsRight, 0);
-  sensor->unload();
+  sensor->sceneUnload();
 }

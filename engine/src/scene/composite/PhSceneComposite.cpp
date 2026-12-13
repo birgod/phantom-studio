@@ -273,11 +273,13 @@ void PhSceneComposite::removePriorityEventHandler(PhLayerComponent *h) {
   v.erase(std::remove(v.begin(), v.end(), h), v.end());
 }
 
-void PhSceneComposite::onSceneLoad() { _impl->root->load(); }
-void PhSceneComposite::onSceneUnload() { _impl->root->unload(); }
-void PhSceneComposite::onSceneStart() { _impl->root->start(); }
-void PhSceneComposite::onSceneStop() { _impl->root->stop(); }
-void PhSceneComposite::onSceneUpdate(double dt) { _impl->root->update(dt); }
+void PhSceneComposite::onSceneLoad() { _impl->root->sceneLoad(); }
+void PhSceneComposite::onSceneUnload() { _impl->root->sceneUnload(); }
+void PhSceneComposite::onSceneStart() { _impl->root->sceneStart(); }
+void PhSceneComposite::onSceneStop() { _impl->root->sceneStop(); }
+void PhSceneComposite::onSceneUpdate(double dt) {
+  _impl->root->sceneUpdate(dt);
+}
 void PhSceneComposite::onSceneEvent(const PhEvent &event) {
   dispatchEvent(event);
 }
@@ -717,9 +719,9 @@ void PhSceneComposite::removeLayerSafe(PhLayer *node) {
     return;
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
   if (node->isStarted())
-    node->stop();
+    node->sceneStop();
   if (node->isLoaded())
-    node->unload();
+    node->sceneUnload();
   // A node with no parent is the root, which the scene keeps.
   if (auto *parent = node->getParent())
     _impl->pendingDestroyLayers.push_back(parent->takeChild(node));

@@ -42,9 +42,9 @@ PhGraphNode *PhGroupNode::addNode(std::shared_ptr<PhGraphNode> node) {
   raw->setGraph(getGraph());
   raw->setParent(this);
   if (isLoaded())
-    raw->load();
+    raw->sceneLoad();
   if (isStarted())
-    raw->start();
+    raw->sceneStart();
   _impl->container.addNode(std::move(node));
   return raw;
 }
@@ -54,9 +54,9 @@ std::shared_ptr<PhGraphNode> PhGroupNode::detachNode(PhGraphNode *node) {
   if (!owned)
     return nullptr;
   if (owned->isStarted())
-    owned->stop();
+    owned->sceneStop();
   if (owned->isLoaded())
-    owned->unload();
+    owned->sceneUnload();
   owned->setGraph(nullptr);
   owned->setParent(nullptr);
   return owned;
@@ -261,30 +261,30 @@ void PhGroupNode::ensureAnchors() {
   }
 }
 
-void PhGroupNode::load() {
-  PhGraphNode::load();
+void PhGroupNode::sceneLoad() {
+  PhGraphNode::sceneLoad();
   for (auto *child : _impl->container.getNodes())
-    child->load();
+    child->sceneLoad();
 }
-void PhGroupNode::unload() {
+void PhGroupNode::sceneUnload() {
   for (auto *child : _impl->container.getNodes())
-    child->unload();
-  PhGraphNode::unload();
+    child->sceneUnload();
+  PhGraphNode::sceneUnload();
 }
-void PhGroupNode::start() {
-  PhGraphNode::start();
+void PhGroupNode::sceneStart() {
+  PhGraphNode::sceneStart();
   for (auto *child : _impl->container.getNodes())
-    child->start();
+    child->sceneStart();
 }
-void PhGroupNode::stop() {
+void PhGroupNode::sceneStop() {
   for (auto *child : _impl->container.getNodes())
-    child->stop();
-  PhGraphNode::stop();
+    child->sceneStop();
+  PhGraphNode::sceneStop();
 }
-void PhGroupNode::update(double deltaTime) {
-  PhGraphNode::update(deltaTime);
+void PhGroupNode::sceneUpdate(double deltaTime) {
+  PhGraphNode::sceneUpdate(deltaTime);
   for (auto *child : _impl->container.getNodes())
-    child->update(deltaTime);
+    child->sceneUpdate(deltaTime);
 }
 
 void PhGroupNode::process() {}

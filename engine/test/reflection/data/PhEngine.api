@@ -2615,14 +2615,14 @@ type Scene.SceneNode : SceneObject [abstract]
   property transformLocked: bool
 type Scene.SceneObject : Object
   constructor()
-  method load() -> void
   method onLoad() -> void
   method onStart() -> void
   method onStop() -> void
   method onUnload() -> void
   method onUpdate(deltaTime: double) -> void
   method onUpdateContent() -> void
-  method unload() -> void
+  method sceneLoad() -> void
+  method sceneUnload() -> void
   property enabled: bool
   property loaded: bool [readonly]
   property locked: bool

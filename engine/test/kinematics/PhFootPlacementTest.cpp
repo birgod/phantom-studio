@@ -88,9 +88,9 @@ struct Stage {
     figure.root->addComponent(component);
     feet->setSmoothing(0.0);
   }
-  ~Stage() { world->unload(); }
+  ~Stage() { world->sceneUnload(); }
   void step() {
-    world->load();
+    world->sceneLoad();
     feet->updateContent();
   }
 };
@@ -301,7 +301,7 @@ TEST(PhFootPlacementComponent3d, ARealRigDancesOverAStep) {
   PhFootPlacementComponent3d *feet = component.get();
   character->addComponent(component);
   feet->setSmoothing(0.0);
-  world->load();
+  world->sceneLoad();
   feet->updateContent(); // taken up at rest, as in the editor
 
   PhAnimationPlayer player;
@@ -336,7 +336,7 @@ TEST(PhFootPlacementComponent3d, ARealRigDancesOverAStep) {
     }
   }
   EXPECT_GT(checked, 20);
-  world->unload();
+  world->sceneUnload();
 }
 
 // Layers on layers save the pose under the lowest: the one above's pose under
@@ -397,7 +397,7 @@ TEST(PhFootPlacementComponent3d, OverAnotherLayerItNeitherSinksNorIsSaved) {
   sway->hips = hips;
   // Before foot placement on the node, so its content runs first.
   s.figure.root->insertComponent(sway, 0);
-  s.world->load();
+  s.world->sceneLoad();
   for (int i = 0; i < 10; ++i)
     s.scene.updateContent();
   EXPECT_NEAR(s.figure.at("Hips").y(), 0.85f, kTolerance)

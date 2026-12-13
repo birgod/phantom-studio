@@ -88,11 +88,11 @@ TEST(PhResourceUses, ASceneObjectUsesWhatItHoldsWhileLoaded) {
   user.setUsed(a);
   EXPECT_FALSE(a->isEnabled());
 
-  user.load();
+  user.sceneLoad();
   EXPECT_EQ(a->getEnableCount(), 1);
   EXPECT_TRUE(user.usedWasEnabledInOnLoad) << "claimed before onLoad";
 
-  user.unload();
+  user.sceneUnload();
   EXPECT_FALSE(a->isEnabled());
   EXPECT_EQ(a->enables, 1);
   EXPECT_EQ(a->disables, 1);
@@ -102,7 +102,7 @@ TEST(PhResourceUses, ANamedResourceIsNotUsed) {
   auto a = resource();
   User user;
   user.setNamed(a);
-  user.load();
+  user.sceneLoad();
   EXPECT_FALSE(a->isEnabled());
 }
 
@@ -110,7 +110,7 @@ TEST(PhResourceUses, AReadOnlyViewIsNotAUse) {
   auto a = resource();
   User user;
   user.used = a; // behind the setter's back: only peek and used see it
-  user.load();
+  user.sceneLoad();
   // `used` reads it on load; peek (read-only) is not a second claim.
   EXPECT_EQ(a->getEnableCount(), 1);
 }
@@ -120,7 +120,7 @@ TEST(PhResourceUses, ChangingItWhileLoadedMovesTheClaim) {
   auto b = resource();
   User user;
   user.setUsed(a);
-  user.load();
+  user.sceneLoad();
 
   user.setUsed(b);
   EXPECT_FALSE(a->isEnabled());
@@ -133,7 +133,7 @@ TEST(PhResourceUses, ChangingItWhileLoadedMovesTheClaim) {
 
   user.setUsed({});
   EXPECT_FALSE(b->isEnabled());
-  user.unload();
+  user.sceneUnload();
   EXPECT_EQ(b->disables, 1);
 }
 
@@ -142,7 +142,7 @@ TEST(PhResourceUses, EachElementOfAListIsUsed) {
   auto b = resource();
   User user;
   user.setList({a, b, a});
-  user.load();
+  user.sceneLoad();
   EXPECT_EQ(a->getEnableCount(), 2);
   EXPECT_EQ(b->getEnableCount(), 1);
 
@@ -155,7 +155,7 @@ TEST(PhResourceUses, EachElementOfAListIsUsed) {
 TEST(PhResourceUses, AChangeThatNamesNothingRereadsEverything) {
   auto a = resource();
   User user;
-  user.load();
+  user.sceneLoad();
   user.used = a; // behind the setter's back
   user.setName("renamed");
   EXPECT_FALSE(a->isEnabled()) << "a change to another property";
@@ -168,7 +168,7 @@ TEST(PhResourceUses, DestroyingALoadedObjectLetsGo) {
   {
     User user;
     user.setUsed(a);
-    user.load();
+    user.sceneLoad();
     EXPECT_TRUE(a->isEnabled());
   }
   EXPECT_FALSE(a->isEnabled());
@@ -181,7 +181,7 @@ TEST(PhResourceUses, MovingALoadedObjectKeepsFollowingIt) {
   {
     User user;
     user.setUsed(a);
-    user.load();
+    user.sceneLoad();
     moved = std::move(user);
   }
   EXPECT_TRUE(a->isEnabled()) << "the move took the claim along";
@@ -217,8 +217,8 @@ TEST(PhResourceUses, AResourceOfAnUnreflectedClassIsUsedAsWhatItIsHeldAs) {
   User user;
   user.setUsed(a);
   user.setList({a});
-  user.load();
+  user.sceneLoad();
   EXPECT_EQ(a->getEnableCount(), 2);
-  user.unload();
+  user.sceneUnload();
   EXPECT_FALSE(a->isEnabled());
 }

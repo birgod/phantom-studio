@@ -505,7 +505,7 @@ TEST_F(MailSenderFixture, TheNodeSendsWithoutWaiting) {
   mailer->enable();
   PhSendMailNode node;
   node.setMailer(mailer);
-  node.start();
+  node.sceneStart();
   node.findInput("to")->setValue(PhVariant(std::string("a@example.com")));
   node.findInput("subject")->setValue(PhVariant(std::string("From a graph")));
   node.findInput("html")->setValue(PhVariant(std::string("<p>Hi</p>")));
@@ -524,19 +524,19 @@ TEST_F(MailSenderFixture, TheNodeSendsWithoutWaiting) {
   // A message is lines: the last ends in a line break too.
   EXPECT_EQ(read.html, "<p>Hi</p>\n");
   EXPECT_EQ(read.text, "Hi");
-  node.stop();
+  node.sceneStop();
 }
 
 TEST_F(MailSenderFixture, TheNodeSaysWhatIsMissing) {
   PhSendMailNode node;
-  node.start();
+  node.sceneStart();
   node.findInput("to")->setValue(PhVariant(std::string("a@example.com")));
   node.findInput("trigger")->receivePulse(PhVariant(1));
   node.process();
   EXPECT_NE(node.findOutput("error")->value().toString().find("No mailer"),
             std::string::npos);
   EXPECT_EQ(node.findOutput("failed")->value().toInteger(), 1);
-  node.stop();
+  node.sceneStop();
 }
 
 // Every call a webhook brings in becomes a mail, all of them and in order:

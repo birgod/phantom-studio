@@ -440,9 +440,9 @@ TEST(PhActuatorNode, CommandsTheActuatorWhileLoaded) {
   PhActuatorNode node;
   node.setDevice(asDevice(servo));
   EXPECT_EQ(node.getActuatorListStr(), "Servo");
-  node.load();
+  node.sceneLoad();
   EXPECT_TRUE(servo->isStreaming());
-  node.start();
+  node.sceneStart();
 
   node.getInputs()[0]->setValue(PhVariant(kPi / 2));
   node.process();
@@ -462,8 +462,8 @@ TEST(PhActuatorNode, CommandsTheActuatorWhileLoaded) {
   EXPECT_FLOAT_EQ(node.getOutputs()[0]->value().toFloat(), kPi / 2);
 
   // Unloading the graph stops what it was driving.
-  node.stop();
-  node.unload();
+  node.sceneStop();
+  node.sceneUnload();
   EXPECT_FLOAT_EQ(header->duty(18), 0.0f);
   EXPECT_FALSE(servo->isStreaming());
 }
@@ -484,12 +484,12 @@ TEST(PhActuatorNode, ReportsFeedbackWhenTheDeviceHasIt) {
   auto device = std::make_shared<SmartServo>();
   PhActuatorNode node;
   node.setDevice(asDevice(device));
-  node.load();
+  node.sceneLoad();
   node.getInputs()[0]->setValue(PhVariant(1.0f));
   node.process();
   EXPECT_TRUE(node.getOutputs()[2]->value().toBool());
   EXPECT_FLOAT_EQ(node.getOutputs()[1]->value().toFloat(), 0.5f);
-  node.unload();
+  node.sceneUnload();
 }
 
 // ── In the 3D view ───────────────────────────────────────────────────────
@@ -579,8 +579,8 @@ TEST(PhActuatorArrayNode, CommandsEachActuatorFromItsElement) {
   auto arm = std::make_shared<TestArm>();
   PhActuatorArrayNode node;
   node.setDevice(asDevice(arm));
-  node.load();
-  node.start();
+  node.sceneLoad();
+  node.sceneStart();
 
   node.getInputs()[0]->setValue(PhVariant(tensorOf({0.5f, 0.3f, -2.0f})));
   node.process();
@@ -604,8 +604,8 @@ TEST(PhActuatorArrayNode, CommandsEachActuatorFromItsElement) {
   EXPECT_EQ(arm->shoulder->commandCount(), 1u);
   EXPECT_EQ(arm->gripper->commandCount(), 2u);
 
-  node.stop();
-  node.unload();
+  node.sceneStop();
+  node.sceneUnload();
 }
 
 // So that a driver can tell a held speed from a commander that stopped. At
@@ -614,8 +614,8 @@ TEST(PhActuatorArrayNode, AWheelAtSpeedIsToldAgainEveryFrame) {
   auto arm = std::make_shared<TestArm>();
   PhActuatorArrayNode node;
   node.setDevice(asDevice(arm));
-  node.load();
-  node.start();
+  node.sceneLoad();
+  node.sceneStart();
 
   node.getInputs()[0]->setValue(PhVariant(tensorOf({0.5f, 0.3f, -2.0f})));
   node.process();
@@ -629,8 +629,8 @@ TEST(PhActuatorArrayNode, AWheelAtSpeedIsToldAgainEveryFrame) {
   node.process();
   EXPECT_EQ(arm->wheel->commandCount(), 4u);
 
-  node.stop();
-  node.unload();
+  node.sceneStop();
+  node.sceneUnload();
 }
 
 TEST(PhActuatorArrayNode, NamesPickAndOrderTheActuators) {
@@ -639,7 +639,7 @@ TEST(PhActuatorArrayNode, NamesPickAndOrderTheActuators) {
   node.setDevice(asDevice(arm));
   // Out of order, a name the arm does not have, and spaces.
   node.setActuators("wheel, elbow ,shoulder");
-  node.load();
+  node.sceneLoad();
 
   node.getInputs()[0]->setValue(PhVariant(tensorOf({1.0f, 9.0f, -0.5f})));
   node.process();
@@ -649,7 +649,7 @@ TEST(PhActuatorArrayNode, NamesPickAndOrderTheActuators) {
   EXPECT_FALSE(arm->gripper->hasTarget());         // not named, not touched
   EXPECT_EQ(valuesOf(node.getOutputs()[0]->value()),
             (std::vector<float>{1.0f, 0.0f, -0.5f}));
-  node.unload();
+  node.sceneUnload();
 }
 
 // What a policy trained on [-1, 1] actions speaks, both ways.
@@ -658,7 +658,7 @@ TEST(PhActuatorArrayNode, SpeaksTheNormalizedRangeOfAPolicy) {
   PhActuatorArrayNode node;
   node.setDevice(asDevice(arm));
   node.setNormalized(true);
-  node.load();
+  node.sceneLoad();
 
   node.getInputs()[0]->setValue(PhVariant(tensorOf({1.0f, -1.0f, 3.0f})));
   node.process();
@@ -673,7 +673,7 @@ TEST(PhActuatorArrayNode, SpeaksTheNormalizedRangeOfAPolicy) {
   EXPECT_NEAR(target[2], 3.0f, 1e-6f);
   // Feedback in the same terms: the shoulder got halfway, to +pi/4.
   EXPECT_NEAR(valuesOf(node.getOutputs()[1]->value())[0], 0.5f, 1e-6f);
-  node.unload();
+  node.sceneUnload();
 }
 
 // A diverging policy holds still rather than lunges; a short command leaves
@@ -682,7 +682,7 @@ TEST(PhActuatorArrayNode, ANaNOrAMissingElementMovesNothing) {
   auto arm = std::make_shared<TestArm>();
   PhActuatorArrayNode node;
   node.setDevice(asDevice(arm));
-  node.load();
+  node.sceneLoad();
   node.getInputs()[0]->setValue(PhVariant(tensorOf({0.2f, 0.2f, 0.2f})));
   node.process();
 
@@ -692,7 +692,7 @@ TEST(PhActuatorArrayNode, ANaNOrAMissingElementMovesNothing) {
   EXPECT_FLOAT_EQ(arm->shoulder->target(), 0.2f);
   EXPECT_FLOAT_EQ(arm->gripper->target(), 0.4f);
   EXPECT_FLOAT_EQ(arm->wheel->target(), 0.2f);
-  node.unload();
+  node.sceneUnload();
 }
 
 // ── An omni-wheeled base ─────────────────────────────────────────────────
@@ -804,14 +804,14 @@ TEST(PhOmniBaseNode, AnInputNotAtRestEndsAMove) {
 // Nobody expects the base to set off again when the graph comes back.
 TEST(PhOmniBaseNode, AMoveEndsWithTheGraphAndWithAStall) {
   PhOmniBaseNode node;
-  node.load();
-  node.start();
+  node.sceneLoad();
+  node.sceneStart();
   ASSERT_TRUE(node.moveBy(0.5f, 0.0f, 0.0f));
   node.process();
   EXPECT_TRUE(node.moving());
-  node.stop();
+  node.sceneStop();
   EXPECT_FALSE(node.moving());
-  node.start();
+  node.sceneStart();
   node.process();
   expectNear(valuesOf(node.getOutputs()[0]->value()), {0.0f, 0.0f, 0.0f});
 
@@ -822,16 +822,16 @@ TEST(PhOmniBaseNode, AMoveEndsWithTheGraphAndWithAStall) {
   node.process();
   EXPECT_FALSE(node.moving());
   expectNear(valuesOf(node.getOutputs()[0]->value()), {0.0f, 0.0f, 0.0f});
-  node.stop();
-  node.unload();
+  node.sceneStop();
+  node.sceneUnload();
 }
 
 // The ports an Agent Tool and a Tool Result wire to: how a move came out is
 // what goes back to the agent.
 TEST(PhOmniBaseNode, AMoveFromTheGraphSaysHowItEnded) {
   PhOmniBaseNode node;
-  node.load();
-  node.start();
+  node.sceneLoad();
+  node.sceneStart();
   node.process();
   const auto pulses = [&](const char *output) {
     return node.findOutput(output)->value().toString();
@@ -877,8 +877,8 @@ TEST(PhOmniBaseNode, AMoveFromTheGraphSaysHowItEnded) {
   node.process();
   EXPECT_FALSE(node.moving());
   EXPECT_EQ(result(), "stopped");
-  node.stop();
-  node.unload();
+  node.sceneStop();
+  node.sceneUnload();
 }
 
 // A person driving: the move ends, says who, and no new one starts until they

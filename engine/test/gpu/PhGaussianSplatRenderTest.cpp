@@ -63,10 +63,10 @@ struct Shown {
         scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Splats"));
     renderer->setSplats(PhRef<PhGaussianSplatResource>(resource));
     node->addComponent(renderer);
-    renderer->load();
+    renderer->sceneLoad();
     renderer->updateContent();
   }
-  ~Shown() { renderer->unload(); }
+  ~Shown() { renderer->sceneUnload(); }
 
   // One step's content phase (the splats onto the GPU, the newest order in),
   // then the picture.
@@ -255,7 +255,7 @@ TEST_F(PhGaussianSplatRender, RealFilesAreDrawn) {
     auto renderer = std::make_shared<PhGaussianSplatRendererComponent3d>();
     renderer->setSplats(PhRef<PhGaussianSplatResource>(resource));
     node->addComponent(renderer);
-    renderer->load();
+    renderer->sceneLoad();
     renderer->updateContent();
     PhSceneCaptureRequest request;
     request.position =
@@ -292,6 +292,6 @@ TEST_F(PhGaussianSplatRender, RealFilesAreDrawn) {
            (std::filesystem::path(name).stem().string() + ".png"))
               .string()
               .c_str());
-    renderer->unload();
+    renderer->sceneUnload();
   }
 }

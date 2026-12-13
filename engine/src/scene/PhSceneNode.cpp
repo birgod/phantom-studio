@@ -123,9 +123,9 @@ void PhSceneNode::releaseLifecycleFor(PhSceneNode &child,
                                       const PhSceneNode *parent) {
   const bool sceneChanges = parent && child.getScene() != parent->getScene();
   if (child.isStarted() && (sceneChanges || !parent || !parent->isStarted()))
-    child.stop();
+    child.sceneStop();
   if (child.isLoaded() && (sceneChanges || !parent || !parent->isLoaded()))
-    child.unload();
+    child.sceneUnload();
 }
 
 void PhSceneNode::syncLifecycleTo(PhSceneNode &child,
@@ -133,9 +133,9 @@ void PhSceneNode::syncLifecycleTo(PhSceneNode &child,
   if (!parent || !parent->isLoaded())
     return;
   if (!child.isLoaded())
-    child.load();
+    child.sceneLoad();
   if (parent->isStarted() && !child.isStarted())
-    child.start();
+    child.sceneStart();
 }
 
 void PhSceneNode::refreshChildren() {
@@ -340,9 +340,9 @@ void PhSceneNode::insertNodeComponent(
       });
   onComponentAdded(*component);
   if (isLoaded())
-    component->load();
+    component->sceneLoad();
   if (isStarted() && isEnabled() && isActiveInHierarchy())
-    component->start();
+    component->sceneStart();
   component->noteActivity(_impl->activeInHierarchy);
   if (component->choosesChildren())
     refreshChildren();
@@ -423,9 +423,9 @@ PhSceneNode::detachNodeComponent(PhNodeComponent *component) {
     _impl->componentPropertyChangeConnections.erase(connection);
   }
   if (component->isStarted())
-    component->stop();
+    component->sceneStop();
   if (component->isLoaded())
-    component->unload();
+    component->sceneUnload();
   _impl->components.erase(it);
   _impl->reindex(typeid(*component));
   const bool choseChildren = component->choosesChildren();
@@ -524,48 +524,48 @@ PhSceneNode::findNodeComponentInParent(const std::string &typeName) const {
 
 // --- Lifecycle --------------------------------------------------------------
 
-void PhSceneNode::load() {
+void PhSceneNode::sceneLoad() {
   if (isLoaded())
     return;
-  PhSceneObject::load();
+  PhSceneObject::sceneLoad();
   for (auto &c : _impl->components)
-    c->load();
+    c->sceneLoad();
   for (const auto &child : _impl->children)
-    child->load();
+    child->sceneLoad();
 }
 
-void PhSceneNode::unload() {
+void PhSceneNode::sceneUnload() {
   if (!isLoaded())
     return;
   for (const auto &child : _impl->children)
-    child->unload();
+    child->sceneUnload();
   for (auto &c : _impl->components)
-    c->unload();
-  PhSceneObject::unload();
+    c->sceneUnload();
+  PhSceneObject::sceneUnload();
 }
 
-void PhSceneNode::start() {
+void PhSceneNode::sceneStart() {
   if (isStarted())
     return;
-  PhSceneObject::start();
+  PhSceneObject::sceneStart();
   if (isEnabled() && isActiveInHierarchy())
     for (auto &c : _impl->components)
-      c->start();
+      c->sceneStart();
   for (const auto &child : _impl->children)
-    child->start();
+    child->sceneStart();
 }
 
-void PhSceneNode::stop() {
+void PhSceneNode::sceneStop() {
   if (!isStarted())
     return;
   for (const auto &child : _impl->children)
-    child->stop();
+    child->sceneStop();
   for (auto &c : _impl->components)
-    c->stop();
-  PhSceneObject::stop();
+    c->sceneStop();
+  PhSceneObject::sceneStop();
 }
 
-void PhSceneNode::update(double deltaTime) {
+void PhSceneNode::sceneUpdate(double deltaTime) {
   if (!isStarted() || !isEnabled() || !isActiveInHierarchy())
     return;
   // The node's own turn, which the base would have taken had this override
@@ -577,12 +577,12 @@ void PhSceneNode::update(double deltaTime) {
   onUpdate(deltaTime);
   for (auto &c : _impl->components)
     if (c->isEnabled())
-      c->update(deltaTime);
+      c->sceneUpdate(deltaTime);
   for (const auto &child : _impl->children)
-    child->update(deltaTime);
+    child->sceneUpdate(deltaTime);
   for (auto &c : _impl->components)
     if (c->isEnabled())
-      c->lateUpdate(deltaTime);
+      c->sceneLateUpdate(deltaTime);
 }
 
 bool PhSceneNode::onEvent(const PhEvent &event) {

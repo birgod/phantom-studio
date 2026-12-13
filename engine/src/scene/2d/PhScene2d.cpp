@@ -570,8 +570,8 @@ std::vector<PhObject *> PhScene2d::collectObjects() const {
   return out;
 }
 
-void PhScene2d::onSceneLoad() { _impl->root->load(); }
-void PhScene2d::onSceneUnload() { _impl->root->unload(); }
+void PhScene2d::onSceneLoad() { _impl->root->sceneLoad(); }
+void PhScene2d::onSceneUnload() { _impl->root->sceneUnload(); }
 namespace {
 
 using PointerHook = void (PhComponent2d::*)(const PhPointerEvent2d &);
@@ -643,18 +643,18 @@ void PhScene2d::pointer(const PhScenePointer &event) {
 }
 
 void PhScene2d::onSceneStart() {
-  _impl->root->start();
+  _impl->root->sceneStart();
   _impl->physics->start();
 }
 void PhScene2d::onSceneStop() {
   _impl->pointers.clear();
   _impl->physics->stop();
-  _impl->root->stop();
+  _impl->root->sceneStop();
 }
 // Scripts first (they push the bodies), then the physics, which moves the
 // nodes for what is drawn next.
 void PhScene2d::onSceneUpdate(double deltaTime) {
-  _impl->root->update(deltaTime);
+  _impl->root->sceneUpdate(deltaTime);
   _impl->physics->update(deltaTime);
 }
 

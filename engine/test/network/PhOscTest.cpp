@@ -159,12 +159,12 @@ TEST(PhOscNodes, ASendReachesAReceiveAndEveryMessageIsCounted) {
   receive.setNetworkServer(&server);
   receive.setPort(port);
   receive.setAddress("/fader/*");
-  receive.start();
+  receive.sceneStart();
 
   PhOscSendNode send;
   send.setPort(port);
   send.setAddress("/fader/2");
-  send.start();
+  send.sceneStart();
   send.findInput("arguments")->setValue(PhVariant("0.75 on"));
   send.process();
   EXPECT_TRUE(send.findOutput("success")->value().toBool());
@@ -186,7 +186,7 @@ TEST(PhOscNodes, ASendReachesAReceiveAndEveryMessageIsCounted) {
   EXPECT_EQ(receive.findOutput("address")->value().toString(), "/fader/3");
   EXPECT_FLOAT_EQ(
       static_cast<float>(receive.findOutput("value")->value().toReal()), 0.3f);
-  receive.stop();
-  send.stop();
+  receive.sceneStop();
+  send.sceneStop();
   server.finalize();
 }

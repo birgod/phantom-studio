@@ -181,9 +181,9 @@ PhGraphNode *PhGraphScene::addNode(std::shared_ptr<PhGraphNode> node) {
   raw->setGraph(this);
   raw->setParent(nullptr);
   if (isLoaded())
-    raw->load();
+    raw->sceneLoad();
   if (getSceneState() != SceneState::Stopped)
-    raw->start();
+    raw->sceneStart();
   _impl->container.addNode(std::move(node));
   return raw;
 }
@@ -202,9 +202,9 @@ std::shared_ptr<PhGraphNode> PhGraphScene::detachNode(PhGraphNode *node) {
   if (!owned)
     return nullptr;
   if (owned->isStarted())
-    owned->stop();
+    owned->sceneStop();
   if (owned->isLoaded())
-    owned->unload();
+    owned->sceneUnload();
   owned->setGraph(nullptr);
   owned->setParent(nullptr);
   return owned;
@@ -535,27 +535,27 @@ std::vector<PhObject *> PhGraphScene::collectObjects() const {
 
 void PhGraphScene::onSceneLoad() {
   for (auto *n : _impl->container.getNodes())
-    n->load();
+    n->sceneLoad();
 }
 void PhGraphScene::onSceneUnload() {
   for (auto *n : _impl->container.getNodes())
-    n->unload();
+    n->sceneUnload();
 }
 void PhGraphScene::onSceneStart() {
   _impl->executor.reset();
   _impl->sceneTime = 0.0;
   _impl->frameIndex = 0;
   for (auto *n : _impl->container.getNodes())
-    n->start();
+    n->sceneStart();
 }
 void PhGraphScene::onSceneStop() {
   for (auto *n : _impl->container.getNodes())
-    n->stop();
+    n->sceneStop();
   _impl->executor.reset();
 }
 void PhGraphScene::onSceneUpdate(double deltaTime) {
   for (auto *n : _impl->container.getNodes())
-    n->update(deltaTime);
+    n->sceneUpdate(deltaTime);
   _impl->sceneTime += deltaTime;
   _impl->executor.update(*this, PhGraphFrameContext{deltaTime, _impl->sceneTime,
                                                     _impl->frameIndex++});

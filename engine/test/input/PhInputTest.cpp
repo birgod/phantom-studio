@@ -555,7 +555,7 @@ TEST(PhGamepadButtonNode, APressShorterThanAStepStillFires) {
   PhGamepadButtonNode node;
   node.setDevice(std::static_pointer_cast<PhSensorSourceResource>(pad));
   node.setButton(PhGamepadButton::East);
-  node.load(); // the graph's use of the device keeps it listening
+  node.sceneLoad(); // the graph's use of the device keeps it listening
   input.update();
   node.process();
   const uint64_t pressed = pulses(node, "pressed");
@@ -576,7 +576,7 @@ TEST(PhGamepadButtonNode, APressShorterThanAStepStillFires) {
   EXPECT_TRUE(output(node, "down")->value().toBool());
   EXPECT_DOUBLE_EQ(output(node, "value")->value().toReal(), 1.0);
 
-  node.unload();
+  node.sceneUnload();
   input.disconnectVirtualGamepad(id);
   input.update();
 }
@@ -590,7 +590,7 @@ TEST(PhGamepadNode, PutsTheSticksAndTheDpadOut) {
   pad->setTriggerDeadZone(0.0f);
   PhGamepadNode node;
   node.setDevice(std::static_pointer_cast<PhSensorSourceResource>(pad));
-  node.load();
+  node.sceneLoad();
   input.update();
   input.submitVirtualGamepad(id, axes(0.25f, 0.5f, -1.0f, 0.0f, 0.0f, 0.75f),
                              phGamepadBit(PhGamepadButton::DpadUp) |
@@ -608,7 +608,7 @@ TEST(PhGamepadNode, PutsTheSticksAndTheDpadOut) {
   EXPECT_FLOAT_EQ(dpad->x(), -1.0f);
   EXPECT_FLOAT_EQ(dpad->y(), 1.0f);
   EXPECT_TRUE(output(node, "connected")->value().toBool());
-  node.unload();
+  node.sceneUnload();
   input.disconnectVirtualGamepad(id);
   input.update();
 }

@@ -515,7 +515,7 @@ TEST_F(PhScriptClassTest, AnObjectMemberIsAReferenceStoredAsAnId) {
 
   // Resolved when the object is built, not when the value was set: on load the
   // target may not exist yet.
-  component->start();
+  component->sceneStart();
   auto *instance = static_cast<FakeInstance *>(
       component->ensureScriptHost().scriptInstance());
   ASSERT_NE(instance, nullptr);
@@ -530,7 +530,7 @@ TEST_F(PhScriptClassTest, AnObjectMemberIsAReferenceStoredAsAnId) {
   // The panel and the scene file still see the id.
   EXPECT_EQ(component->getProperty("target").toString(), other->getId());
 
-  component->stop();
+  component->sceneStop();
 }
 
 // A resource member is a reference as well, but not the same kind. A resource
@@ -567,12 +567,12 @@ TEST_F(PhScriptClassTest, AResourceMemberIsHeldRatherThanLookedUp) {
   EXPECT_EQ(component.getProperty("clip").getObjectRef().get(), script.get());
 
   // ...and it is the resource the script is handed, not an id.
-  component.start();
+  component.sceneStart();
   auto *instance = static_cast<FakeInstance *>(
       component.ensureScriptHost().scriptInstance());
   ASSERT_NE(instance, nullptr);
   EXPECT_EQ(instance->members["clip"].getObjectRef().get(), script.get());
-  component.stop();
+  component.sceneStop();
 
   resources->destroy("held-script");
 }
@@ -659,7 +659,7 @@ TEST_F(PhScriptClassTest, AListOfObjectReferencesIsStoredAsIds) {
   EXPECT_EQ(stored->at(0).toString(), first->getId());
 
   // Handed over as the objects, in the same positions.
-  component->start();
+  component->sceneStart();
   auto *instance = static_cast<FakeInstance *>(
       component->ensureScriptHost().scriptInstance());
   ASSERT_NE(instance, nullptr);
@@ -677,7 +677,7 @@ TEST_F(PhScriptClassTest, AListOfObjectReferencesIsStoredAsIds) {
   ASSERT_EQ(handed->size(), 3u);
   EXPECT_FALSE(handed->at(2).isValid());
 
-  component->stop();
+  component->sceneStop();
 }
 
 // A dictionary is a list whose rows are named, and it survives a save the same
@@ -829,12 +829,12 @@ TEST_F(PhScriptClassTest, LifecycleHooksReachTheScript) {
   // Nothing runs until the scene does, so there is no object yet.
   EXPECT_EQ(component->ensureScriptHost().scriptInstance(), nullptr);
 
-  component->start();
+  component->sceneStart();
   auto *instance = static_cast<FakeInstance *>(
       component->ensureScriptHost().scriptInstance());
   ASSERT_NE(instance, nullptr) << "starting has to build the object";
 
-  component->update(0.25);
+  component->sceneUpdate(0.25);
 
   // The engine's own spelling. A real language translates it -- Python looks
   // for on_start, C# for OnStart -- but the fake one has no convention of its
@@ -843,7 +843,7 @@ TEST_F(PhScriptClassTest, LifecycleHooksReachTheScript) {
   EXPECT_EQ(instance->callCounts["onUpdate"], 1);
   EXPECT_DOUBLE_EQ(instance->lastDelta, 0.25);
 
-  component->stop();
+  component->sceneStop();
 }
 
 TEST_F(PhScriptClassTest, SerializesUnderTheScriptClassName) {
@@ -968,9 +968,9 @@ TEST_F(PhScriptClassTest, AnUnscriptedComponentIsStillItself) {
   EXPECT_EQ(component.getTypeName(), "Component3d");
   EXPECT_EQ(component.ensureScriptHost().scriptInstance(), nullptr);
   // Nothing to run, and nothing breaks.
-  component.start();
-  component.update(0.1);
-  component.stop();
+  component.sceneStart();
+  component.sceneUpdate(0.1);
+  component.sceneStop();
 }
 
 // ============================================================================
@@ -1233,7 +1233,7 @@ TEST_F(PhScriptClassTest, LoadingAComponentBindsTheClassWithoutRunningIt) {
   ASSERT_NE(component, nullptr);
   configureEmbedded(*component, kSpinner);
 
-  component->load();
+  component->sceneLoad();
 
   // The class is bound -- the object knows what it is and shows its members --
   // but no instance was built, so none of the script ran.
@@ -1257,7 +1257,7 @@ TEST_F(PhScriptClassTest,
   EXPECT_TRUE(component.setProperty("speed", 12.5));
   EXPECT_DOUBLE_EQ(component.getProperty("speed").toDouble(), 12.5);
 
-  component.start();
+  component.sceneStart();
   auto *instance = component.ensureScriptHost().scriptInstance();
   ASSERT_NE(instance, nullptr);
   EXPECT_DOUBLE_EQ(instance->get("speed").toDouble(), 12.5)
@@ -1269,7 +1269,7 @@ TEST_F(PhScriptClassTest,
 
   // ...and stopping puts the authored value back, so playing a scene leaves it
   // as it was found.
-  component.stop();
+  component.sceneStop();
   EXPECT_EQ(component.ensureScriptHost().scriptInstance(), nullptr);
   EXPECT_DOUBLE_EQ(component.getProperty("speed").toDouble(), 12.5);
 }

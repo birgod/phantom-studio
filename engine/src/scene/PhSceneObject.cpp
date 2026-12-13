@@ -76,7 +76,7 @@ bool PhSceneObject::isStarted() const { return _impl->started; }
 // makes playing a scene non-destructive.
 // It is the scene's own lifecycle, so it belongs to the scene object, not to
 // each kind of scriptable object.
-void PhSceneObject::load() {
+void PhSceneObject::sceneLoad() {
   if (_impl->loaded)
     return;
   _impl->loaded = true;
@@ -90,7 +90,7 @@ void PhSceneObject::load() {
   onLoad();
 }
 
-void PhSceneObject::unload() {
+void PhSceneObject::sceneUnload() {
   if (!_impl->loaded)
     return;
   onUnload();
@@ -101,7 +101,7 @@ void PhSceneObject::unload() {
   _impl->loaded = false;
 }
 
-void PhSceneObject::start() {
+void PhSceneObject::sceneStart() {
   if (_impl->started) {
     return;
   }
@@ -116,7 +116,7 @@ void PhSceneObject::start() {
   }
 }
 
-void PhSceneObject::stop() {
+void PhSceneObject::sceneStop() {
   if (!_impl->started) {
     return;
   }
@@ -131,7 +131,7 @@ void PhSceneObject::stop() {
   _impl->started = false;
 }
 
-void PhSceneObject::update(double deltaTime) {
+void PhSceneObject::sceneUpdate(double deltaTime) {
   if (!_impl->started || !isEnabled()) {
     return;
   }
@@ -147,7 +147,7 @@ void PhSceneObject::updateContent() {
   onUpdateContent();
 }
 
-void PhSceneObject::lateUpdate(double deltaTime) {
+void PhSceneObject::sceneLateUpdate(double deltaTime) {
   if (!_impl->started || !isEnabled()) {
     return;
   }
@@ -188,8 +188,8 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("started", &PhSceneObject::isStarted)
       .meta(PhMeta::EditorVisible, false)
-      .method("load", &PhSceneObject::load)
-      .method("unload", &PhSceneObject::unload)
+      .method("sceneLoad", &PhSceneObject::sceneLoad)
+      .method("sceneUnload", &PhSceneObject::sceneUnload)
       // What a script extending any scene object may implement. Declared here
       // rather than on each kind of object: the lifecycle belongs to this
       // class, so nodes, components and graph nodes all get it at once.

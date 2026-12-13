@@ -45,7 +45,7 @@ TEST(PhWebSocketNodes, ClientServerRoundTrip) {
   EXPECT_TRUE(server.getInputs()[0]->isExec());
   EXPECT_TRUE(server.getInputs()[1]->isData());
   server.setPort(port);
-  server.start();
+  server.sceneStart();
 
   PhWebSocketClientNode client;
   EXPECT_EQ(client.executionPolicy(), PhGraphExecutionPolicy::OnExecute);
@@ -53,7 +53,7 @@ TEST(PhWebSocketNodes, ClientServerRoundTrip) {
   EXPECT_TRUE(client.getInputs()[0]->isExec());
   EXPECT_TRUE(client.getInputs()[1]->isData());
   client.setUrl("ws://127.0.0.1:" + std::to_string(port) + "/");
-  client.start();
+  client.sceneStart();
 
   // client -> server
   int clientTriggerPulse = 0;
@@ -89,8 +89,8 @@ TEST(PhWebSocketNodes, ClientServerRoundTrip) {
   EXPECT_TRUE(server.getOutputs()[1]->value().toBool());
   EXPECT_GE(server.getOutputs()[2]->value().toInteger(), 1);
 
-  client.stop();
-  server.stop();
+  client.sceneStop();
+  server.sceneStop();
 }
 
 TEST(PhWebSocketNodes, DistinctMessages) {
@@ -98,11 +98,11 @@ TEST(PhWebSocketNodes, DistinctMessages) {
 
   PhWebSocketServerNode server;
   server.setPort(port);
-  server.start();
+  server.sceneStart();
 
   PhWebSocketClientNode client;
   client.setUrl("ws://127.0.0.1:" + std::to_string(port) + "/");
-  client.start();
+  client.sceneStart();
 
   int clientTriggerPulse = 0;
   for (const char *msg : {"one", "two", "three"}) {
@@ -120,14 +120,14 @@ TEST(PhWebSocketNodes, DistinctMessages) {
     EXPECT_TRUE(seen) << "did not receive: " << msg;
   }
 
-  client.stop();
-  server.stop();
+  client.sceneStop();
+  server.sceneStop();
 }
 
 TEST(PhWebSocketClientNode, NoServerStopsCleanly) {
   PhWebSocketClientNode client;
   client.setUrl("ws://127.0.0.1:1/"); // nothing listening
-  client.start();
+  client.sceneStart();
   int clientTriggerPulse = 0;
   executeSend(client, "x", clientTriggerPulse);
   client.process(); // safe no-op (not connected)
@@ -136,7 +136,7 @@ TEST(PhWebSocketClientNode, NoServerStopsCleanly) {
   EXPECT_FALSE(client.getOutputs()[1]->value().toBool());
   EXPECT_EQ(client.getOutputs()[2]->value().toInteger(), 1);
   EXPECT_EQ(client.getOutputs()[3]->value().toInteger(), 1);
-  client.stop(); // must not hang
+  client.sceneStop(); // must not hang
 }
 
 TEST(PhWebSocketServerNode, NoClientDoesNotCrash) {
@@ -144,7 +144,7 @@ TEST(PhWebSocketServerNode, NoClientDoesNotCrash) {
 
   PhWebSocketServerNode server;
   server.setPort(port);
-  server.start();
+  server.sceneStart();
 
   int serverTriggerPulse = 0;
   executeSend(server, "x", serverTriggerPulse);
@@ -155,5 +155,5 @@ TEST(PhWebSocketServerNode, NoClientDoesNotCrash) {
   EXPECT_EQ(server.getOutputs()[2]->value().toInteger(), 1);
   EXPECT_EQ(server.getOutputs()[3]->value().toInteger(), 1);
 
-  server.stop();
+  server.sceneStop();
 }

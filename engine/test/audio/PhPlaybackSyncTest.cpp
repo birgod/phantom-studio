@@ -258,7 +258,7 @@ TEST_F(PhPlaybackSyncTest, APlayerThatTurnsUpLateJoinsInStep) {
   latePlayer->setClip(rampClip(rate));
   latePlayer->setPlayOnStart(false);
   late->addComponent(latePlayer);
-  late->load();
+  late->sceneLoad();
   scene.update(1.0 / 60.0);
   played.clear();
   pump();

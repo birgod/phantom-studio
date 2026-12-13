@@ -599,7 +599,7 @@ TEST(PhExpressionsComponent3d, ADevicesExpressionsMoveTheBlendShapes) {
   auto device = std::make_shared<FakeFace>();
   expressions->setDevice(PhRef<PhSensorSourceResource>(device));
   EXPECT_TRUE(expressions->hasLiveContent());
-  root->load();
+  root->sceneLoad();
 
   PhExpressionFrame frame;
   frame.weights = {{"reach", 0.5f}, {"Joy", 1.0f}}; // "Joy": no such target
@@ -624,7 +624,7 @@ TEST(PhExpressionsComponent3d, ADevicesExpressionsMoveTheBlendShapes) {
   expressions->setEnabled(false);
   morphs->morph();
   EXPECT_EQ(morphs->getMorphedMesh(), nullptr);
-  root->unload();
+  root->sceneUnload();
 }
 
 // A character from a tool, as it comes (a Mixamo download, say): set

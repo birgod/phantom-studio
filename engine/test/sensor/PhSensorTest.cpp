@@ -412,9 +412,9 @@ TEST(PhSensorNode, KeepsItsDeviceStreamingWhileLoaded) {
   auto device = std::make_shared<TestDevice>();
   PhCameraSensorNode node;
   node.setDevice(asDevice(device));
-  node.load();
+  node.sceneLoad();
   EXPECT_TRUE(device->isStreaming());
-  node.unload();
+  node.sceneUnload();
   EXPECT_FALSE(device->isStreaming());
 }
 
@@ -816,7 +816,7 @@ TEST(PhSensorComponent3d, TurnsEachSensorIntoPoints) {
   PhSensorComponent3d component;
   component.setDevice(asDevice(device));
   component.setStride(1);
-  component.load();
+  component.sceneLoad();
   EXPECT_TRUE(device->isStreaming());
   EXPECT_TRUE(component.hasLiveContent());
 
@@ -845,7 +845,7 @@ TEST(PhSensorComponent3d, TurnsEachSensorIntoPoints) {
   component.updateContent();
   EXPECT_EQ(component.getPointCount(), 7u + 1u);
 
-  component.unload();
+  component.sceneUnload();
   EXPECT_FALSE(device->isStreaming());
 }
 
@@ -926,11 +926,11 @@ TEST(PhSensorKinds, APluginKindIsShownWithoutTheEngineKnowingIt) {
 
   PhSensorComponent3d component;
   component.setDevice(std::static_pointer_cast<PhSensorSourceResource>(device));
-  component.load();
+  component.sceneLoad();
   TestSonarFrame ping;
   ping.echoes = {1.0f, 2.5f};
   sonar->publish(ping);
   component.updateContent();
   EXPECT_EQ(component.getPointCount(), 2u);
-  component.unload();
+  component.sceneUnload();
 }

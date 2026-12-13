@@ -360,7 +360,7 @@ TEST(PhInverseKinematicsNode, CommandsTheJointsThatReachTheTarget) {
   ik.setRobot(arm.root->getId());
   ik.setTip(arm.tip->getId());
   ik.setJoints("elbow, shoulder");
-  ik.start();
+  ik.sceneStart();
 
   const PhVector3d goal = planarTip(0.2, 1.1);
   ik.findInput("position")
@@ -382,7 +382,7 @@ TEST(PhInverseKinematicsNode, CommandsTheJointsThatReachTheTarget) {
   fk.setRobot(arm.root->getId());
   fk.setTip(arm.tip->getId());
   fk.setJoints("elbow, shoulder");
-  fk.start();
+  fk.sceneStart();
   fk.findInput("joints")->setValue(PhVariant(joints));
   fk.process();
   const auto at = fk.findOutput("position")->value().getAs<PhVector3f>();
@@ -400,7 +400,7 @@ TEST(PhForwardKinematicsNode, FollowsTheRobotAsItIsEdited) {
   fk.setRobot(arm.root->getId());
   fk.setTip(arm.tip->getId());
   fk.setJoints("shoulder, elbow");
-  fk.start();
+  fk.sceneStart();
   const float coordinates[] = {0.3f, 0.5f};
   fk.findInput("joints")->setValue(
       PhVariant(PhTensor::fromFloats({2}, coordinates)));
@@ -428,7 +428,7 @@ TEST(PhForwardKinematicsNode, FollowsTheRobotAsItIsEdited) {
 TEST(PhInverseKinematicsNode, SaysWhatIsMissing) {
   ensureServer();
   PhInverseKinematicsNode ik;
-  ik.start();
+  ik.sceneStart();
   ik.process();
   EXPECT_NE(ik.findOutput("error")->value().toString().find("robot"),
             std::string::npos);
@@ -460,9 +460,9 @@ struct IkArm : SceneArm {
     root->addComponent(component);
     ik->setTip(PhRef<PhNode3d>(tip));
     ik->setTarget(PhRef<PhNode3d>(target));
-    world.load();
+    world.sceneLoad();
   }
-  ~IkArm() { world.unload(); }
+  ~IkArm() { world.sceneUnload(); }
 
   void aimAt(const PhVector3d &inArm) {
     target->transform().setPosition(PhVector3f(
@@ -693,7 +693,7 @@ TEST(PhInverseKinematicsComponent3d, TurnsASkeletonsBones) {
   component->setTip(PhRef<PhNode3d>(s.hand));
   component->setTarget(PhRef<PhNode3d>(s.target));
   component->setBones(2); // forearm and upper arm
-  s.world.load();
+  s.world.sceneLoad();
   const PhVector3f goal(0.2f, 1.3f, 0.25f);
   s.aim(goal);
   component->updateContent();
@@ -702,7 +702,7 @@ TEST(PhInverseKinematicsComponent3d, TurnsASkeletonsBones) {
   // The pose saved is the one the author left.
   ASSERT_NE(s.upper->savedPose(), nullptr);
   EXPECT_LT(s.upper->savedPose()->rotation().angle(), 1e-6f);
-  s.world.unload();
+  s.world.sceneUnload();
 }
 
 namespace {
@@ -715,9 +715,9 @@ struct TwoBone : Skeleton {
     root->addComponent(component);
     ik->setTip(PhRef<PhNode3d>(hand));
     ik->setTarget(PhRef<PhNode3d>(target));
-    world.load();
+    world.sceneLoad();
   }
-  ~TwoBone() { world.unload(); }
+  ~TwoBone() { world.sceneUnload(); }
 };
 
 } // namespace
@@ -848,7 +848,7 @@ TEST(PhLookAtComponent3d, TurnsTheBonesAxisAtTheTarget) {
   auto look = std::make_shared<PhLookAtComponent3d>();
   head->addComponent(look);
   look->setTarget(PhRef<PhNode3d>(target));
-  world.load();
+  world.sceneLoad();
 
   look->updateContent();
   EXPECT_GT(worldAxis(*head, PhVector3f::UnitZ()).dot(PhVector3f::UnitX()),
@@ -858,7 +858,7 @@ TEST(PhLookAtComponent3d, TurnsTheBonesAxisAtTheTarget) {
   look->updateContent();
   EXPECT_NEAR(worldAxis(*head, PhVector3f::UnitZ()).dot(PhVector3f::UnitX()),
               std::sqrt(0.5f), 1e-4f);
-  world.unload();
+  world.sceneUnload();
   EXPECT_LT(head->transform().rotation().angle(), 1e-6f) << "released";
 }
 

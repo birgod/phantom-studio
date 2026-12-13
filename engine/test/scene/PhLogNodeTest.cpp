@@ -21,7 +21,7 @@ void feed(PhLogNode &node, const PhVariant &value) {
 TEST(PhLogNode, LogsOnlyOnChange) {
   PhLogNode node;
   EXPECT_EQ(node.executionPolicy(), PhGraphExecutionPolicy::OnInputChanged);
-  node.start();
+  node.sceneStart();
 
   // Empty payload (as a sticky source emits before data) is not logged.
   feed(node, PhVariant(std::string()));
@@ -70,7 +70,7 @@ TEST(PhLogNode, GraphUpdateLogsOnlyWhenInputChanges) {
 TEST(PhLogNode, EveryFrameWhenChangeDisabled) {
   PhLogNode node;
   node.setLogOnChange(false);
-  node.start();
+  node.sceneStart();
 
   feed(node, PhVariant(std::string("x")));
   feed(node, PhVariant(std::string("x")));
@@ -104,12 +104,12 @@ TEST(PhLogNode, GraphUpdateLogsEveryFrameWhenChangeDisabled) {
 
 TEST(PhLogNode, StartResetsState) {
   PhLogNode node;
-  node.start();
+  node.sceneStart();
   feed(node, PhVariant(std::string("a")));
   EXPECT_EQ(node.logCount(), 1u);
 
-  node.stop();
-  node.start(); // fresh run logs the first value again
+  node.sceneStop();
+  node.sceneStart(); // fresh run logs the first value again
   feed(node, PhVariant(std::string("a")));
   EXPECT_EQ(node.logCount(), 1u);
 }

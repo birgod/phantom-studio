@@ -167,11 +167,11 @@ public:
 
   // --- Lifecycle ----------------------------------------------------------
 
-  void load() override;
-  void unload() override;
-  void start() override;
-  void stop() override;
-  void update(double deltaTime) override;
+  void sceneLoad() override;
+  void sceneUnload() override;
+  void sceneStart() override;
+  void sceneStop() override;
+  void sceneUpdate(double deltaTime) override;
   bool onEvent(const PhEvent &event) override;
 
   // --- Activity -----------------------------------------------------------

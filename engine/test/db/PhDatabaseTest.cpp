@@ -450,7 +450,7 @@ TEST_F(DatabaseFixture, AQueryNodeRunsWhenTriggered) {
   PhSqlQueryNode node;
   node.setDatabase(db);
   node.setSql("SELECT * FROM v WHERE zone = :zone");
-  node.start();
+  node.sceneStart();
   node.findInput("zone")->setValue(PhVariant(std::string("north")));
   node.findInput("trigger")->setValue(PhVariant(std::string("go")));
   EXPECT_TRUE(eventually([&] {
@@ -462,7 +462,7 @@ TEST_F(DatabaseFixture, AQueryNodeRunsWhenTriggered) {
   EXPECT_EQ(node.findOutput("first")->value().toInteger(), 1);
   EXPECT_EQ(node.findOutput("rowCount")->value().toInteger(), 2);
   EXPECT_FALSE(node.findOutput("failed")->value().isValid());
-  node.stop();
+  node.sceneStop();
 
   std::lock_guard lock(fake->state->mutex);
   ASSERT_EQ(fake->state->ran.size(), 1u);
@@ -472,7 +472,7 @@ TEST_F(DatabaseFixture, AQueryNodeRunsWhenTriggered) {
 TEST_F(DatabaseFixture, AQueryNodeWithoutADatabaseFails) {
   PhSqlQueryNode node;
   node.setSql("SELECT 1");
-  node.start();
+  node.sceneStart();
   node.findInput("trigger")->setValue(PhVariant(std::string("go")));
   EXPECT_TRUE(eventually([&] {
     node.process();
@@ -480,7 +480,7 @@ TEST_F(DatabaseFixture, AQueryNodeWithoutADatabaseFails) {
   }));
   EXPECT_NE(node.findOutput("error")->value().toString().find("No database"),
             std::string::npos);
-  node.stop();
+  node.sceneStop();
 }
 
 // --- Rows, stopping, the tables known ----------------------------------------
@@ -628,7 +628,7 @@ TEST_F(DatabaseFixture, StoppingAQueryNodeStopsItsStatement) {
   PhSqlQueryNode node;
   node.setDatabase(db);
   node.setSql("SELECT pg_sleep(60)");
-  node.start();
+  node.sceneStart();
   node.findInput("trigger")->setValue(PhVariant(std::string("go")));
   node.process();
   ASSERT_TRUE(eventually([&] {
@@ -637,7 +637,7 @@ TEST_F(DatabaseFixture, StoppingAQueryNodeStopsItsStatement) {
   }));
   // Waited for the statement's 30 s before.
   const auto started = std::chrono::steady_clock::now();
-  node.stop();
+  node.sceneStop();
   EXPECT_LT(std::chrono::steady_clock::now() - started, 1s);
 }
 
@@ -666,7 +666,7 @@ TEST_F(DatabaseFixture, AnInsertRowNodeWritesARowPerTrigger) {
   EXPECT_FALSE(node.findInput("count"));
 
   db->enable(); // as the scene's claim does
-  node.start();
+  node.sceneStart();
   zone->setValue(PhVariant(std::string("north")));
   for (int i = 1; i <= 3; ++i) {
     node.findInput("trigger")->setValue(PhVariant(int64_t(i)));
@@ -679,7 +679,7 @@ TEST_F(DatabaseFixture, AnInsertRowNodeWritesARowPerTrigger) {
   EXPECT_EQ(node.findOutput("done")->value().toInteger(), 3);
   EXPECT_FALSE(node.findOutput("failed")->value().isValid());
   EXPECT_EQ(node.findOutput("waiting")->value().toInteger(), 0);
-  node.stop();
+  node.sceneStop();
   db->disable();
 
   std::lock_guard lock(fake->state->mutex);
@@ -777,7 +777,7 @@ TEST_F(DatabaseFixture, AListenNodeFiresOncePerNotification) {
   PhSqlListenNode node;
   node.setDatabase(db);
   node.setChannel("zones");
-  node.start();
+  node.sceneStart();
   ASSERT_TRUE(eventually([&] {
     std::lock_guard lock(fake->state->mutex);
     return !fake->state->listening.empty();
@@ -799,7 +799,7 @@ TEST_F(DatabaseFixture, AListenNodeFiresOncePerNotification) {
     return payloads.size() == 2;
   }));
   EXPECT_EQ(payloads, (std::vector<std::string>{"north", "south"}));
-  node.stop();
+  node.sceneStop();
   EXPECT_FALSE(node.needsGraphTick());
   db->disable();
 }

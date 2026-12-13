@@ -134,9 +134,9 @@ TEST_F(PhScriptHookTest, AnObjectRunsAScriptWithNoHostClass) {
   EXPECT_EQ(node->getTypeName(), "Spinner");
 
   // The engine's own virtual is the call site.
-  node->load();
-  node->start();
-  node->update(0.25);
+  node->sceneLoad();
+  node->sceneStart();
+  node->sceneUpdate(0.25);
 
   auto *instance = static_cast<FakeInstance *>(host.scriptInstance());
   ASSERT_NE(instance, nullptr);
@@ -147,10 +147,10 @@ TEST_F(PhScriptHookTest, AnObjectRunsAScriptWithNoHostClass) {
 
 // A script on the node itself, not on one of its components.
 //
-// PhNode3d::update() overrides the base and does not call it -- it drives the
-// node's components and children instead. Inheriting the lifecycle is therefore
-// not enough to receive it: an override that does not call through is where a
-// hook stops, and every such override needs the line back.
+// PhNode3d::sceneUpdate() overrides the base and does not call it -- it drives
+// the node's components and children instead. Inheriting the lifecycle is
+// therefore not enough to receive it: an override that does not call through is
+// where a hook stops, and every such override needs the line back.
 TEST_F(PhScriptHookTest, AScriptOnANodeReceivesTheLifecycle) {
   declare("NodeSpinner", "Node3d");
 
@@ -162,14 +162,14 @@ TEST_F(PhScriptHookTest, AScriptOnANodeReceivesTheLifecycle) {
   host.setScriptClass("NodeSpinner");
   ASSERT_TRUE(host.attachScript()) << host.scriptDiagnostic();
 
-  node->load();
-  node->start();
-  node->update(0.5);
+  node->sceneLoad();
+  node->sceneStart();
+  node->sceneUpdate(0.5);
 
   auto *instance = static_cast<FakeInstance *>(host.scriptInstance());
   ASSERT_NE(instance, nullptr);
   EXPECT_EQ(instance->callCounts["onUpdate"], 1)
-      << "PhNode3d::update() skipped the node's own onUpdate";
+      << "PhNode3d::sceneUpdate() skipped the node's own onUpdate";
   EXPECT_DOUBLE_EQ(instance->lastDelta, 0.5);
 }
 
@@ -181,9 +181,9 @@ TEST_F(PhScriptHookTest, AnUnscriptedObjectIsUntouched) {
   EXPECT_FALSE(node->hasScript());
   EXPECT_EQ(node->getTypeName(), "Component3d");
 
-  node->load();
-  node->start();
-  node->update(0.25);
+  node->sceneLoad();
+  node->sceneStart();
+  node->sceneUpdate(0.25);
   EXPECT_EQ(node->getTypeName(), "Component3d");
 }
 
@@ -197,8 +197,8 @@ TEST_F(PhScriptHookTest, AHookTheScriptDoesNotImplementFallsThrough) {
   host.setScriptClass("Quiet");
   ASSERT_TRUE(host.attachScript()) << host.scriptDiagnostic();
 
-  node->load();
-  node->start();
+  node->sceneLoad();
+  node->sceneStart();
 
   auto *instance = static_cast<FakeInstance *>(host.scriptInstance());
   ASSERT_NE(instance, nullptr);

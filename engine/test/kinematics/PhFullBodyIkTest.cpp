@@ -68,9 +68,9 @@ struct Stage {
     auto component = std::make_shared<PhFullBodyIkComponent3d>();
     ik = component.get();
     figure.root->addComponent(component);
-    world->load();
+    world->sceneLoad();
   }
-  ~Stage() { world->unload(); }
+  ~Stage() { world->sceneUnload(); }
 
   PhNode3d *target(const Vec3 &at) {
     PhNode3d *node = world->createChild("Target");

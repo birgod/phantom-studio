@@ -133,7 +133,7 @@ TEST(PhUdpReceiveNode, OutputsReceivedPacket) {
   PhUdpReceiveNode node;
   node.setNetworkServer(&server);
   node.setPort(port);
-  node.start();
+  node.sceneStart();
 
   sendDatagram(port, "packet42");
 
@@ -151,7 +151,7 @@ TEST(PhUdpReceiveNode, OutputsReceivedPacket) {
   }
   EXPECT_EQ(out, "packet42");
 
-  node.stop();
+  node.sceneStop();
   server.finalize();
 }
 
@@ -168,7 +168,7 @@ TEST(PhUdpSendNode, SendsWhenExecuted) {
   EXPECT_TRUE(node.getInputs()[1]->isData());
   node.setAddress("127.0.0.1");
   node.setPort(port);
-  node.start();
+  node.sceneStart();
 
   int triggerPulse = 0;
   auto feed = [&](const std::string &s) {
@@ -209,7 +209,7 @@ TEST(PhUdpSendNode, SendsWhenExecuted) {
   EXPECT_EQ(got, "world");
   EXPECT_EQ(node.getOutputs()[1]->value().toInteger(), 3);
 
-  node.stop();
+  node.sceneStop();
 }
 
 TEST(PhUdpSendNode, FailedExecPulsesOnEmptyPayload) {
@@ -221,7 +221,7 @@ TEST(PhUdpSendNode, FailedExecPulsesOnEmptyPayload) {
   PhUdpSendNode node;
   node.setAddress("127.0.0.1");
   node.setPort(port);
-  node.start();
+  node.sceneStart();
 
   node.getInputs()[1]->setValue(PhVariant(std::string()));
   node.getInputs()[0]->setValue(PhVariant(std::string("go")));
@@ -232,5 +232,5 @@ TEST(PhUdpSendNode, FailedExecPulsesOnEmptyPayload) {
   EXPECT_EQ(node.getOutputs()[1]->value().toInteger(), 1);
   EXPECT_EQ(node.getOutputs()[2]->value().toInteger(), 1);
 
-  node.stop();
+  node.sceneStop();
 }

@@ -301,7 +301,7 @@ TEST_F(SenderFixture, TheNodeSendsWithoutWaiting) {
   hook->enable();
   PhWebhookSendNode node;
   node.setWebhook(hook);
-  node.start();
+  node.sceneStart();
   node.findInput("text")->setValue(PhVariant(std::string("hello")));
   node.findInput("trigger")->receivePulse(PhVariant(1));
   node.process();
@@ -313,7 +313,7 @@ TEST_F(SenderFixture, TheNodeSendsWithoutWaiting) {
   EXPECT_EQ(node.findOutput("status")->value().toInteger(), 200);
   EXPECT_EQ(node.findOutput("error")->value().toString(), "");
   EXPECT_EQ(end.seen().back().body, R"({"text":"hello"})");
-  node.stop();
+  node.sceneStop();
 }
 
 // A busy node's pulse waits a frame, and a later one took its place: of three

@@ -382,7 +382,7 @@ TEST(PhHumanoidComponent3d, GuessesAndTakesCorrections) {
   auto humanoid = std::make_shared<PhHumanoidComponent3d>();
   PhHumanoidComponent3d *h = humanoid.get();
   figure->addComponent(humanoid);
-  world.load();
+  world.sceneLoad();
   h->updateContent();
   EXPECT_EQ(h->figure().nodes[static_cast<size_t>(Bone::LeftUpperArm)],
             nodes[Bone::LeftUpperArm]);
@@ -397,7 +397,7 @@ TEST(PhHumanoidComponent3d, GuessesAndTakesCorrections) {
   h->updateContent();
   EXPECT_NE(h->getStatus().message.find("missing head"), std::string::npos)
       << h->getStatus().message;
-  world.unload();
+  world.sceneUnload();
 }
 
 TEST(PhRetargetComponent3d, AFigureOfOtherNamesAndJointsFollowsAnother) {
@@ -414,7 +414,7 @@ TEST(PhRetargetComponent3d, AFigureOfOtherNamesAndJointsFollowsAnother) {
   PhRetargetComponent3d *retarget = component.get();
   targetRoot->addComponent(component);
   retarget->setSource(PhRef<PhNode3d>(sourceRoot));
-  world.load();
+  world.sceneLoad();
   // Both taken up at rest, as in the editor.
   retarget->updateContent();
 
@@ -454,7 +454,7 @@ TEST(PhRetargetComponent3d, AFigureOfOtherNamesAndJointsFollowsAnother) {
   EXPECT_TRUE(
       sameTurn(target[Bone::LeftUpperArm]->transform().rotation(), restArm));
   EXPECT_EQ(target[Bone::LeftUpperArm]->savedPose(), nullptr);
-  world.unload();
+  world.sceneUnload();
 }
 
 namespace {
@@ -508,7 +508,7 @@ TEST(PhRetargetComponent3d, TheFingersFollow) {
   PhRetargetComponent3d *retarget = component.get();
   targetRoot->addComponent(component);
   retarget->setSource(PhRef<PhNode3d>(sourceRoot));
-  world.load();
+  world.sceneLoad();
   retarget->updateContent();
 
   using B = PhHumanoidBone;
@@ -531,7 +531,7 @@ TEST(PhRetargetComponent3d, TheFingersFollow) {
                     bone(*sourceRoot, source[from], source[to])),
               1e-3f)
         << phHumanoidBoneName(from);
-  world.unload();
+  world.sceneUnload();
 }
 
 TEST(PhRetargetComponent3d, LongerArmsBendToBringTheHandsTogether) {
@@ -558,7 +558,7 @@ TEST(PhRetargetComponent3d, LongerArmsBendToBringTheHandsTogether) {
   PhRetargetComponent3d *retarget = component.get();
   targetRoot->addComponent(component);
   retarget->setSource(PhRef<PhNode3d>(sourceRoot));
-  world.load();
+  world.sceneLoad();
   retarget->updateContent();
 
   const auto apart = [&] {
@@ -632,7 +632,7 @@ TEST(PhRetargetComponent3d, LongerArmsBendToBringTheHandsTogether) {
   ASSERT_NE(target[Bone::LeftUpperArm]->savedPose(), nullptr);
   EXPECT_TRUE(
       sameTurn(target[Bone::LeftUpperArm]->savedPose()->rotation(), restArm));
-  world.unload();
+  world.sceneUnload();
 }
 
 TEST(PhRetargetComponent3d, FollowsADevicesSkeleton) {
@@ -674,7 +674,7 @@ TEST(PhRetargetComponent3d, FollowsADevicesSkeleton) {
   targetRoot->addComponent(component);
   retarget->setDevice(PhRef<PhSensorSourceResource>(device));
   EXPECT_EQ(retarget->getSensorListStr(), "Body");
-  world.load();
+  world.sceneLoad();
   retarget->updateContent();
   EXPECT_NE(retarget->getStatus().message.find("Following"), std::string::npos)
       << retarget->getStatus().message;
@@ -687,7 +687,7 @@ TEST(PhRetargetComponent3d, FollowsADevicesSkeleton) {
                        target[Bone::RightLowerArm]),
                   Vec3(-1, 0, 0)),
             1e-4f);
-  world.unload();
+  world.sceneUnload();
 }
 
 namespace {
@@ -751,9 +751,9 @@ struct Follower {
     retarget = component.get();
     root->addComponent(component);
     retarget->setDevice(PhRef<PhSensorSourceResource>(body.device));
-    world.load();
+    world.sceneLoad();
   }
-  ~Follower() { world.unload(); }
+  ~Follower() { world.sceneUnload(); }
   void step() {
     retarget->peelPose();
     retarget->updateContent();
@@ -1342,7 +1342,7 @@ TEST(PhMotionRecorderComponent3d, WritesABvhThatComesBackAsTheSameMotion) {
   figure->addComponent(component);
   const auto path = scratch("Take.bvh");
   recorder->setPath(PhFilePath::toUtf8(path));
-  world.load();
+  world.sceneLoad();
 
   turnInFrame(*figure, *nodes[Bone::LeftUpperArm],
               Quat(Eigen::AngleAxisf(1.1f, Vec3(0.3f, 1, 0.2f).normalized())));
@@ -1394,7 +1394,7 @@ TEST(PhMotionRecorderComponent3d, WritesABvhThatComesBackAsTheSameMotion) {
       check(*c);
   };
   check(*back);
-  world.unload();
+  world.sceneUnload();
 }
 
 // A character from a tool, as it comes: set PHANTOM_SKINNED_FBX to a Mixamo
@@ -1436,7 +1436,7 @@ TEST(PhRetargetComponent3d, AnFbxTakeRetargetsAndRecords) {
   character->addComponent(recorderComponent);
   const auto bvh = scratch("Dance.bvh");
   recorder->setPath(PhFilePath::toUtf8(bvh));
-  world.load();
+  world.sceneLoad();
 
   // Taken up at rest, as in the editor before playing.
   retarget->updateContent();
@@ -1524,7 +1524,7 @@ TEST(PhRetargetComponent3d, AnFbxTakeRetargetsAndRecords) {
           << phHumanoidBoneName(hand) << " at " << time << " s";
     }
   }
-  world.unload();
+  world.sceneUnload();
 }
 
 // Retarget and foot placement on one figure, following a device that tracks
@@ -1572,7 +1572,7 @@ TEST(PhRetargetComponent3d, UnderFootPlacementSavesTheFiguresOwnPose) {
   std::map<PhNode3d *, PhTransformf> authored;
   for (const auto &[b, node] : target)
     authored[node] = node->transform();
-  world->load();
+  world->sceneLoad();
 
   const auto isLeg = [](Bone b) {
     return b == Bone::LeftUpperLeg || b == Bone::LeftLowerLeg ||
@@ -1633,5 +1633,5 @@ TEST(PhRetargetComponent3d, UnderFootPlacementSavesTheFiguresOwnPose) {
           << phase << "): " << retarget->getStatus().message;
     }
   }
-  world->unload();
+  world->sceneUnload();
 }

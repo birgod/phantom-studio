@@ -169,7 +169,7 @@ TEST(PhSerialReadNode, OutputsLatestLine) {
   PhSerialReadNode node;
   node.setSerialServer(&server);
   node.setPath(pty.slavePath);
-  node.start();
+  node.sceneStart();
 
   auto waitForLine = [&](const std::string &expected) {
     for (int i = 0; i < 100; ++i) {
@@ -187,7 +187,7 @@ TEST(PhSerialReadNode, OutputsLatestLine) {
   pty.writeMaster("def\n");
   EXPECT_TRUE(waitForLine("def"));
 
-  node.stop();
+  node.sceneStop();
   server.finalize();
 }
 
@@ -207,7 +207,7 @@ TEST(PhSerialReadNode, EveryByteBetweenStepsComesOut) {
   PhSerialReadNode node;
   node.setSerialServer(&server);
   node.setPath(pty.slavePath);
-  node.start();
+  node.sceneStart();
   auto *data = node.findOutput("data");
   auto *received = node.findOutput("received");
 
@@ -231,7 +231,7 @@ TEST(PhSerialReadNode, EveryByteBetweenStepsComesOut) {
   EXPECT_EQ(data->value().toString(), "abcd");
   EXPECT_EQ(received->revision(), before + 2);
 
-  node.stop();
+  node.sceneStop();
   server.finalize();
 }
 
@@ -243,7 +243,7 @@ TEST(PhSerialReadNode, EveryLineComesOutInTurn) {
   PhSerialReadNode node;
   node.setSerialServer(&server);
   node.setPath(pty.slavePath);
-  node.start();
+  node.sceneStart();
   auto *line = node.findOutput("line");
   auto *received = node.findOutput("lineReceived");
 
@@ -275,7 +275,7 @@ TEST(PhSerialReadNode, EveryLineComesOutInTurn) {
   }
   EXPECT_EQ(after, (std::vector<std::string>{"next"}));
 
-  node.stop();
+  node.sceneStop();
   server.finalize();
 }
 
@@ -290,7 +290,7 @@ TEST(PhSerialWriteNode, SendsOnTrigger) {
   EXPECT_EQ(node.executionPolicy(), PhGraphExecutionPolicy::OnExecute);
   node.setSerialServer(&server);
   node.setPath(pty.slavePath);
-  node.start();
+  node.sceneStart();
 
   node.getInputs()[1]->setValue(PhVariant(std::string("cmd")));
   node.getInputs()[0]->setValue(PhVariant(std::string("go")));
@@ -304,7 +304,7 @@ TEST(PhSerialWriteNode, SendsOnTrigger) {
   EXPECT_TRUE(node.getOutputs()[0]->value().toBool());
   EXPECT_EQ(node.getOutputs()[1]->value().toInteger(), 1);
 
-  node.stop();
+  node.sceneStop();
   server.finalize();
 }
 

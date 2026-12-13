@@ -83,7 +83,7 @@ TEST_F(HttpFixture, GetReturnsResponse) {
   EXPECT_TRUE(node.getInputs()[0]->isExec());
   EXPECT_TRUE(node.getInputs()[1]->isData());
   node.setUrl(base + "/hello");
-  node.start();
+  node.sceneStart();
 
   node.getInputs()[0]->setValue(PhVariant(std::string("go"))); // trigger
 
@@ -107,14 +107,14 @@ TEST_F(HttpFixture, GetReturnsResponse) {
   EXPECT_TRUE(node.getOutputs()[3]->isExec());
   EXPECT_FALSE(node.getOutputs()[3]->value().isValid());
 
-  node.stop();
+  node.sceneStop();
 }
 
 TEST_F(HttpFixture, PutSendsItsBodyAndHeaders) {
   PhHttpRequestNode node;
   node.setUrl(base + "/item");
   node.setMethod(PhHttpRequestNode::Method::Put);
-  node.start();
+  node.sceneStart();
   node.findInput("body")->setValue(PhVariant(std::string("v")));
   node.findInput("headers")->setValue(
       PhVariant(std::string(R"({"X-Key": "k1"})")));
@@ -125,14 +125,14 @@ TEST_F(HttpFixture, PutSendsItsBodyAndHeaders) {
   }
   EXPECT_EQ(statusOf(node), 200);
   EXPECT_EQ(responseOf(node), "put v k1");
-  node.stop();
+  node.sceneStop();
 }
 
 TEST_F(HttpFixture, PostSendsBody) {
   PhHttpRequestNode node;
   node.setUrl(base + "/echo");
   node.setMethod(PhHttpRequestNode::Method::Post);
-  node.start();
+  node.sceneStart();
 
   node.getInputs()[1]->setValue(PhVariant(std::string("ping"))); // body
   node.getInputs()[0]->setValue(PhVariant(std::string("go")));   // trigger
@@ -157,13 +157,13 @@ TEST_F(HttpFixture, PostSendsBody) {
   EXPECT_TRUE(node.getOutputs()[3]->isExec());
   EXPECT_FALSE(node.getOutputs()[3]->value().isValid());
 
-  node.stop();
+  node.sceneStop();
 }
 
 TEST_F(HttpFixture, FailedExecPulsesOnServerError) {
   PhHttpRequestNode node;
   node.setUrl(base + "/fail");
-  node.start();
+  node.sceneStart();
 
   node.getInputs()[0]->setValue(PhVariant(std::string("go"))); // trigger
 
@@ -186,13 +186,13 @@ TEST_F(HttpFixture, FailedExecPulsesOnServerError) {
   EXPECT_EQ(donePulseOf(node), 1);
   EXPECT_EQ(failedPulseOf(node), 1);
 
-  node.stop();
+  node.sceneStop();
 }
 
 TEST_F(HttpFixture, NoTriggerNoRequest) {
   PhHttpRequestNode node;
   node.setUrl(base + "/hello");
-  node.start();
+  node.sceneStart();
 
   // Never execute the trigger input: no request should be made.
   for (int i = 0; i < 5; ++i) {
@@ -202,7 +202,7 @@ TEST_F(HttpFixture, NoTriggerNoRequest) {
   EXPECT_EQ(statusOf(node), 0);
   EXPECT_EQ(responseOf(node), "");
 
-  node.stop();
+  node.sceneStop();
 }
 
 // A URL made per request -- a count's type and class into the query, as the
@@ -227,7 +227,7 @@ TEST(PhHttpRequestNode, TheUrlInputStandsInForTheProperty) {
   url.setEncode(PhTextEncoding::Url);
   PhHttpRequestNode request;
   request.setUrl(base + "/nowhere");
-  request.start();
+  request.sceneStart();
   int pulse = 0;
   for (const auto &[type, category] :
        {std::pair{"enter", "car"}, std::pair{"exit", "truck"}}) {
@@ -245,7 +245,7 @@ TEST(PhHttpRequestNode, TheUrlInputStandsInForTheProperty) {
     }
     EXPECT_EQ(statusOf(request), 200);
   }
-  request.stop();
+  request.sceneStop();
   server.stop();
   std::lock_guard lock(mutex);
   EXPECT_EQ(asked, (std::vector<std::string>{"enter car 1", "exit truck 1"}));
@@ -371,7 +371,7 @@ TEST(PhMjpegServerNode, SendsEachNewPictureToItsClients) {
   node.setPort(port);
   node.setMaxRate(0.0f);
   node.setMaxWidth(32);
-  node.start();
+  node.sceneStart();
   ASSERT_EQ(node.findOutput("error")->value().toString(), "");
 
   std::mutex mutex;
@@ -420,7 +420,7 @@ TEST(PhMjpegServerNode, SendsEachNewPictureToItsClients) {
     EXPECT_EQ(decoded.height(), 24);
   }
   const auto began = std::chrono::steady_clock::now();
-  node.stop();
+  node.sceneStop();
   EXPECT_LT(std::chrono::steady_clock::now() - began, std::chrono::seconds(2));
 }
 
@@ -431,7 +431,7 @@ TEST(PhMjpegServerNode, SendsAnRgbaPictureAsItIs) {
   const uint16_t port = freePort();
   node.setPort(port);
   node.setMaxRate(0.0f);
-  node.start();
+  node.sceneStart();
   ASSERT_EQ(node.findOutput("error")->value().toString(), "");
 
   std::mutex mutex;
@@ -462,5 +462,5 @@ TEST(PhMjpegServerNode, SendsAnRgbaPictureAsItIs) {
   }
   viewer.join();
   EXPECT_TRUE(enough);
-  node.stop();
+  node.sceneStop();
 }

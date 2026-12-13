@@ -595,7 +595,7 @@ TEST_F(MailboxFixture, TheNodeGivesOneAFrameWithItsImage) {
 
   PhMailReceiveNode node;
   node.setMailbox(mailbox);
-  node.start();
+  node.sceneStart();
   mailbox->enable();
   ASSERT_TRUE(eventually([&] {
     node.process();
@@ -615,7 +615,7 @@ TEST_F(MailboxFixture, TheNodeGivesOneAFrameWithItsImage) {
     return node.findOutput("subject")->value().toString() == "Second";
   }));
   EXPECT_FALSE(node.findOutput("image")->value().isValid());
-  node.stop();
+  node.sceneStop();
 }
 
 // Every message that comes is answered, all of them and in order, in their

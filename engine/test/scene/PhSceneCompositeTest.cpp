@@ -897,8 +897,8 @@ TEST(PhTextLayerComponentTest, ComponentChangesNotifyOwningNode) {
 
 TEST(PhLayerTest, AddChildLoadsAndStartsWhenParentIsStarted) {
   PhLayer root;
-  root.load();
-  root.start();
+  root.sceneLoad();
+  root.sceneStart();
 
   auto childOwned = std::make_unique<PhLayer>("Child");
   auto *child = childOwned.get();
@@ -918,8 +918,8 @@ TEST(PhLayerTest, RemoveChildStopsAndUnloadsDetachedSubtree) {
   auto *child = root.createChild("Child");
   auto comp = std::make_shared<CounterLayerComponent>();
   child->addComponent(comp);
-  root.load();
-  root.start();
+  root.sceneLoad();
+  root.sceneStart();
 
   auto taken = root.takeChild(child);
 

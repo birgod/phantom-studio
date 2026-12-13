@@ -48,17 +48,22 @@ public:
   bool isLoaded() const;
   bool isStarted() const;
 
-  virtual void load();
-  virtual void unload();
-  virtual void start();
-  virtual void stop();
-  virtual void update(double deltaTime);
-  virtual void lateUpdate(double deltaTime);
+  // The scene drives these; an object answers in onLoad(), onStart() and the
+  // rest. Named for the scene so that the plain verbs stay free for what an
+  // object does of its own (a player's stop(), a recorder's start()): taking
+  // one of them would override the scene's call, and the scene would then
+  // stop the playback and never the object.
+  virtual void sceneLoad();
+  virtual void sceneUnload();
+  virtual void sceneStart();
+  virtual void sceneStop();
+  virtual void sceneUpdate(double deltaTime);
+  virtual void sceneLateUpdate(double deltaTime);
 
   // Make this object's content current for the step. Content that arrives on
   // its own -- a video, a camera, a stream, a capture card -- keeps arriving
   // whether or not the scene is playing and whether or not anyone is looking,
-  // so this runs every step while loaded, unlike update().
+  // so this runs every step while loaded, unlike sceneUpdate().
   //
   // The other half of the pair is hasLiveContent(), which says an object has
   // such content and so the viewport must keep redrawing.
@@ -75,7 +80,8 @@ public:
   //
   // Public because a script overrides them, and reflection cannot register a
   // member it may not name. Calling one from outside is allowed but pointless:
-  // the driver above (load / start / update) is what an owner uses.
+  // the driver above (sceneLoad / sceneStart / sceneUpdate) is what an owner
+  // uses.
   virtual void onLoad();
   virtual void onUnload();
   virtual void onStart();

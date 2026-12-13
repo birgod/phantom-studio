@@ -29,15 +29,15 @@ TEST(PhAnimationNodeTest, AutoPlayAdvancesAndOutputs) {
   PhAnimationNode node;
   node.setClip(scalarClip(10.0));
   node.setAutoPlay(true);
-  node.start();
+  node.sceneStart();
   EXPECT_TRUE(node.running());
 
-  node.update(0.5);
+  node.sceneUpdate(0.5);
   node.process();
   EXPECT_NEAR(node.findOutput("value")->value().toReal(), 5.0, 1e-4);
   EXPECT_NEAR(node.findOutput("progress")->value().toReal(), 0.5, 1e-4);
 
-  node.update(0.5);
+  node.sceneUpdate(0.5);
   node.process();
   EXPECT_NEAR(node.findOutput("value")->value().toReal(), 10.0, 1e-4);
   EXPECT_FALSE(node.running()); // non-looping clip finishes
@@ -48,7 +48,7 @@ TEST(PhAnimationNodeTest, ExternalTimeInputOverrides) {
   PhAnimationNode node;
   node.setClip(scalarClip(10.0));
   node.setAutoPlay(false);
-  node.start();
+  node.sceneStart();
 
   node.findInput("time")->setValue(PhVariant(0.25));
   node.process();
@@ -67,7 +67,7 @@ TEST(PhAnimationNodeTest, VectorTrackOutputsComposedVariant) {
   PhAnimationNode node;
   node.setClip(clip);
   node.setAutoPlay(false);
-  node.start();
+  node.sceneStart();
   node.findInput("time")->setValue(PhVariant(0.5));
   node.process();
 
@@ -81,7 +81,7 @@ TEST(PhAnimationNodeTest, LoopWrapsExternalTime) {
   node.setClip(scalarClip(10.0));
   node.setLoop(true);
   node.setAutoPlay(false);
-  node.start();
+  node.sceneStart();
 
   // t=2.5 wraps into [0,1) -> 0.5 -> value 5.
   node.findInput("time")->setValue(PhVariant(2.5));

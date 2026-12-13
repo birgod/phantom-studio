@@ -838,7 +838,7 @@ QModelIndex PhOutlinerModel::dropOne(const PhDragItem &item,
             parent->addChild(std::move(*nodeBox));
           }
           if (taskScene.getSceneState() == PhScene::SceneState::Running)
-            inserted->start();
+            inserted->sceneStart();
         });
     if (!synchronized)
       return {};

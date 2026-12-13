@@ -696,7 +696,7 @@ TEST_F(OAuth2Assets, AnHttpRequestCarriesATokenAndAsksAgainOn401) {
   PhHttpRequestNode node;
   node.setUrl(api.url());
   node.setOAuth(PhRef<PhOAuth2Resource>(oauth));
-  node.start();
+  node.sceneStart();
   node.findInput("trigger")->receivePulse(PhVariant(1));
   const auto done = [&] {
     auto outs = node.getOutputs();
@@ -709,7 +709,7 @@ TEST_F(OAuth2Assets, AnHttpRequestCarriesATokenAndAsksAgainOn401) {
   EXPECT_EQ(node.getOutputs()[0]->value().toInteger(), 200);
   EXPECT_EQ(api.given(), (std::vector<std::string>{"Bearer stale-token",
                                                    "Bearer good-token"}));
-  node.stop();
+  node.sceneStop();
 }
 
 TEST_F(OAuth2Assets, AWebhookCarriesATokenAndAsksAgainOn401) {

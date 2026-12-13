@@ -18,6 +18,7 @@
 #include <scene/3d/PhPreviewOrbit3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dArchive.hpp>
+#include <scene/3d/components/PhAnimationComponent3d.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/3d/components/PhCameraControllerComponent3d.hpp>
 #include <scene/3d/components/PhLightComponent3d.hpp>
@@ -25,6 +26,7 @@
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/3d/components/PhProjectorComponent3d.hpp>
+#include <scene/3d/components/PhTimelineComponent3d.hpp>
 #include <scene/3d/components/PhTransformGizmoComponent3d.hpp>
 #include <scene/3d/components/physics/PhRigidBodyComponent3d.hpp>
 #include <scene/3d/components/physics/PhTendonComponent3d.hpp>
@@ -239,7 +241,7 @@ TEST(PhNode3dTest, RemoveComponent) {
 
 TEST(PhNode3dTest, RemoveComponentUnloadsLoadedComponent) {
   PhNode3d node;
-  node.load();
+  node.sceneLoad();
 
   auto comp = std::make_shared<CounterComponent>();
   node.addComponent(comp);
@@ -252,8 +254,8 @@ TEST(PhNode3dTest, RemoveComponentUnloadsLoadedComponent) {
 
 TEST(PhNode3dTest, RemoveComponentStopsAndUnloadsStartedComponent) {
   PhNode3d node;
-  node.load();
-  node.start();
+  node.sceneLoad();
+  node.sceneStart();
 
   auto comp = std::make_shared<CounterComponent>();
   node.addComponent(comp);
@@ -269,8 +271,8 @@ TEST(PhNode3dTest, RemoveComponentStopsAndUnloadsStartedComponent) {
 
 TEST(PhNode3dTest, DetachComponentStopsAndUnloadsStartedComponent) {
   PhNode3d node;
-  node.load();
-  node.start();
+  node.sceneLoad();
+  node.sceneStart();
 
   auto comp = std::make_shared<CounterComponent>();
   node.addComponent(comp);
@@ -412,10 +414,10 @@ TEST(PhNode3dTest, StartPropagatestoComponents) {
   auto comp = std::make_shared<CounterComponent>();
   node.addComponent(comp);
 
-  node.start();
+  node.sceneStart();
   EXPECT_EQ(comp->startCount, 1);
 
-  node.stop();
+  node.sceneStop();
   EXPECT_EQ(comp->stopCount, 1);
 }
 
@@ -424,12 +426,32 @@ TEST(PhNode3dTest, UpdatePropagates) {
   auto comp = std::make_shared<CounterComponent>();
   node.addComponent(comp);
 
-  node.start();
-  node.update(0.016);
-  node.update(0.016);
+  node.sceneStart();
+  node.sceneUpdate(0.016);
+  node.sceneUpdate(0.016);
   EXPECT_EQ(comp->updateCount, 2);
   EXPECT_DOUBLE_EQ(comp->lastDelta, 0.016);
-  node.stop();
+  node.sceneStop();
+}
+
+// Catches a component's transport stop() standing in for the scene's: the
+// scene stopped the playback and never the component, so it stayed started and
+// the next start skipped onStart().
+TEST(PhNode3dTest, AComponentWithATransportStopsAndStartsWithTheScene) {
+  PhNode3d node;
+  auto animation = std::make_shared<PhAnimationComponent3d>();
+  auto timeline = std::make_shared<PhTimelineComponent3d>();
+  node.addComponent(animation);
+  node.addComponent(timeline);
+
+  for (int round = 0; round < 2; ++round) {
+    node.sceneStart();
+    EXPECT_TRUE(animation->isStarted()) << "round " << round;
+    EXPECT_TRUE(timeline->isStarted()) << "round " << round;
+    node.sceneStop();
+    EXPECT_FALSE(animation->isStarted()) << "round " << round;
+    EXPECT_FALSE(timeline->isStarted()) << "round " << round;
+  }
 }
 
 TEST(PhNode3dTest, LifecyclePropagatestoChildren) {
@@ -440,9 +462,9 @@ TEST(PhNode3dTest, LifecyclePropagatestoChildren) {
   child->addComponent(comp);
   root.addChild(std::move(childOwned));
 
-  root.start();
-  root.update(0.1);
-  root.stop();
+  root.sceneStart();
+  root.sceneUpdate(0.1);
+  root.sceneStop();
 
   EXPECT_EQ(comp->startCount, 1);
   EXPECT_EQ(comp->updateCount, 1);
@@ -451,8 +473,8 @@ TEST(PhNode3dTest, LifecyclePropagatestoChildren) {
 
 TEST(PhNode3dTest, AddChildLoadsAndStartsWhenParentIsStarted) {
   PhNode3d root;
-  root.load();
-  root.start();
+  root.sceneLoad();
+  root.sceneStart();
 
   auto childOwned = std::make_unique<PhNode3d>("Child");
   auto *child = childOwned.get();
@@ -474,8 +496,8 @@ TEST(PhNode3dTest, RemoveChildStopsAndUnloadsDetachedSubtree) {
   auto comp = std::make_shared<CounterComponent>();
   child->addComponent(comp);
   root.addChild(std::move(childOwned));
-  root.load();
-  root.start();
+  root.sceneLoad();
+  root.sceneStart();
 
   childOwned = root.takeChild(child);
 
@@ -514,13 +536,13 @@ TEST(PhNode3dTest, InactiveNodeSkipsUpdate) {
   PhNode3d node;
   auto comp = std::make_shared<CounterComponent>();
   node.addComponent(comp);
-  node.start();
+  node.sceneStart();
 
   node.setActive(false);
-  node.update(0.016);
+  node.sceneUpdate(0.016);
   EXPECT_EQ(comp->updateCount, 0);
 
-  node.stop();
+  node.sceneStop();
 }
 
 // ============================================================================
@@ -2166,7 +2188,7 @@ TEST(PhScene3dContentTest, FramesAreTakenOncePerStepNotOncePerView) {
 
   auto resource = std::make_shared<CountingMediaResource>();
   media->setSource(std::static_pointer_cast<PhResource>(resource));
-  media->load();
+  media->sceneLoad();
 
   scene.updateContent();
   EXPECT_EQ(resource->source->acquires, 1);

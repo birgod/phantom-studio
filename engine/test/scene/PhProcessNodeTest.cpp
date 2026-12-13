@@ -117,7 +117,7 @@ TEST(PhProcessNode, RunsProcessAndPublishesOutput) {
   const auto command = shellCommand(printText("process-node"));
   node.setProgram(command.program);
   node.setArguments(command.arguments);
-  node.start();
+  node.sceneStart();
 
   node.getInputs()[0]->setValue("go");
 
@@ -129,7 +129,7 @@ TEST(PhProcessNode, RunsProcessAndPublishesOutput) {
   EXPECT_TRUE(node.getOutputs()[6]->isExec());
   EXPECT_FALSE(node.getOutputs()[6]->value().isValid());
 
-  node.stop();
+  node.sceneStop();
 }
 
 TEST(PhProcessNode, RunsFromGraphExecTrigger) {
@@ -238,7 +238,7 @@ TEST(PhProcessNode, ReportsAsyncRunningAndDeferredTriggerState) {
 #endif
   node.setProgram(command.program);
   node.setArguments(command.arguments);
-  node.start();
+  node.sceneStart();
 
   EXPECT_FALSE(node.running());
   EXPECT_FALSE(node.deferredTriggerPending());
@@ -266,7 +266,7 @@ TEST(PhProcessNode, ReportsAsyncRunningAndDeferredTriggerState) {
   EXPECT_FALSE(node.deferredTriggerPending());
   EXPECT_EQ(donePulseOf(node), 2);
 
-  node.stop();
+  node.sceneStop();
 }
 
 TEST(PhProcessNode, IgnoreWhileRunningConsumesBusyTriggers) {
@@ -280,7 +280,7 @@ TEST(PhProcessNode, IgnoreWhileRunningConsumesBusyTriggers) {
   node.setTriggerPolicy(PhAsyncTriggerPolicy::IgnoreWhileRunning);
   node.setProgram(command.program);
   node.setArguments(command.arguments);
-  node.start();
+  node.sceneStart();
 
   node.getInputs()[0]->setValue("first");
   node.process();
@@ -298,7 +298,7 @@ TEST(PhProcessNode, IgnoreWhileRunningConsumesBusyTriggers) {
   EXPECT_EQ(exitCodeOf(node), 0);
   EXPECT_EQ(outputOf(node), "ignore-busy\n");
 
-  node.stop();
+  node.sceneStop();
 }
 
 TEST(PhProcessNode, SendsEnvironmentAndStdin) {
@@ -316,7 +316,7 @@ TEST(PhProcessNode, SendsEnvironmentAndStdin) {
   node.setProgram(command.program);
   node.setArguments(command.arguments);
   node.setEnvironment("PH_NODE_VALUE=env");
-  node.start();
+  node.sceneStart();
 
   node.getInputs()[1]->setValue("stdin");
   node.getInputs()[0]->setValue("go");
@@ -325,7 +325,7 @@ TEST(PhProcessNode, SendsEnvironmentAndStdin) {
   EXPECT_EQ(exitCodeOf(node), 0);
   EXPECT_EQ(outputOf(node), "env-stdin\n");
 
-  node.stop();
+  node.sceneStop();
 }
 
 TEST(PhProcessNode, TimesOutLongRunningProcess) {
@@ -338,7 +338,7 @@ TEST(PhProcessNode, TimesOutLongRunningProcess) {
   node.setProgram(command.program);
   node.setArguments(command.arguments);
   node.setTimeoutSeconds(0.05);
-  node.start();
+  node.sceneStart();
 
   node.getInputs()[0]->setValue("go");
 
@@ -347,7 +347,7 @@ TEST(PhProcessNode, TimesOutLongRunningProcess) {
   EXPECT_EQ(donePulseOf(node), 1);
   EXPECT_EQ(failedPulseOf(node), 1);
 
-  node.stop();
+  node.sceneStop();
 }
 
 TEST(PhProcessNode, RegistersForGraphCatalog) {

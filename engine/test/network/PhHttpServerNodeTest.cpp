@@ -26,7 +26,7 @@ TEST(PhHttpServerNode, ServesResponseAndCapturesRequest) {
   PhHttpServerNode node;
   node.setPort(port);
   node.setResponseBody("pong");
-  node.start();
+  node.sceneStart();
 
   PhHttpClient client("http://127.0.0.1:" + std::to_string(port));
   client.setReadTimeout(5);
@@ -45,7 +45,7 @@ TEST(PhHttpServerNode, ServesResponseAndCapturesRequest) {
   EXPECT_EQ(outs[0]->value().toString(), "hello"); // request body
   EXPECT_EQ(outs[2]->value().toString(), "POST");  // method
 
-  node.stop();
+  node.sceneStop();
 }
 
 TEST(PhHttpServerNode, ResponseInputOverrides) {
@@ -53,7 +53,7 @@ TEST(PhHttpServerNode, ResponseInputOverrides) {
   PhHttpServerNode node;
   node.setPort(port);
   node.setResponseBody("static");
-  node.start();
+  node.sceneStart();
 
   // Push a dynamic response value through the input.
   node.getInputs()[0]->setValue(PhVariant(std::string("dynamic")));
@@ -65,7 +65,7 @@ TEST(PhHttpServerNode, ResponseInputOverrides) {
   EXPECT_EQ(res.status, 200);
   EXPECT_EQ(res.body, "dynamic");
 
-  node.stop();
+  node.sceneStop();
 }
 
 TEST(PhHttpServerNode, CustomStatus) {
@@ -74,7 +74,7 @@ TEST(PhHttpServerNode, CustomStatus) {
   node.setPort(port);
   node.setStatus(404);
   node.setResponseBody("nope");
-  node.start();
+  node.sceneStart();
 
   PhHttpClient client("http://127.0.0.1:" + std::to_string(port));
   client.setReadTimeout(5);
@@ -82,7 +82,7 @@ TEST(PhHttpServerNode, CustomStatus) {
   EXPECT_EQ(res.status, 404);
   EXPECT_EQ(res.body, "nope");
 
-  node.stop();
+  node.sceneStop();
 }
 
 // Catches two nodes on one port: the second used to bind it again and fail
@@ -100,9 +100,9 @@ TEST(PhHttpServerNode, TwoOnAPortServeTheirOwnPaths) {
   PhHttpServerNode same;
   same.setPort(port);
   same.setPath("/a");
-  a.start();
-  b.start();
-  same.start();
+  a.sceneStart();
+  b.sceneStart();
+  same.sceneStart();
 
   PhHttpClient client("http://127.0.0.1:" + std::to_string(port));
   client.setReadTimeout(5);
@@ -115,9 +115,9 @@ TEST(PhHttpServerNode, TwoOnAPortServeTheirOwnPaths) {
   a.process();
   EXPECT_EQ(a.getOutputs()[3]->value().toString(), "");
 
-  a.stop();
+  a.sceneStop();
   EXPECT_EQ(client.get("/a").status, 404);
   EXPECT_EQ(client.get("/b").body, "B");
-  b.stop();
-  same.stop();
+  b.sceneStop();
+  same.sceneStop();
 }
