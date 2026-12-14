@@ -156,12 +156,32 @@ std::string invalidOf(const std::vector<PhScriptPackage> &packages) {
 
 std::vector<std::string>
 requirementsOf(const std::vector<PhScriptPackage> &packages,
-               const fs::path &project) {
+               const fs::path &project,
+               const std::vector<PhScriptPackageIndex> &indexes) {
   std::vector<std::string> out;
   for (const auto &package : packages)
     if (!package.name.empty())
-      out.push_back(PhPythonPackages::requirementOf(package, project));
+      out.push_back(PhPythonPackages::requirementOf(package, project, indexes));
   return out;
+}
+
+// The lock is committed: what pip wrote of an index's URL goes in without the
+// secret, and pip finds it again by the host when it installs.
+std::string withoutSecrets(std::string text,
+                           const PhScriptPackageIndexes &indexes) {
+  for (const auto &index : indexes.list) {
+    const std::string with = indexes.urlWithSecret(index);
+    const size_t scheme = index.url.find("://");
+    if (with == index.url || scheme == std::string::npos)
+      continue;
+    // "://user:password@"
+    const std::string userinfo =
+        with.substr(scheme, with.size() - index.url.size() + 3);
+    for (size_t at = text.find(userinfo); at != std::string::npos;
+         at = text.find(userinfo, at))
+      text.replace(at, userinfo.size(), "://");
+  }
+  return text;
 }
 
 struct PipResult {
@@ -172,7 +192,7 @@ struct PipResult {
 
 PipResult runPip(const fs::path &python, const std::string &command,
                  const std::vector<std::string> &arguments,
-                 std::stop_token stop) {
+                 const PhScriptPackageIndexes &indexes, std::stop_token stop) {
   // -I: the user's PYTHONPATH and site-packages must not decide what is
   // installed.
   std::vector<std::string> args = {
@@ -181,7 +201,8 @@ PipResult runPip(const fs::path &python, const std::string &command,
   PipResult result;
   PhProcess pip;
   pip.setProcessGroup(true);
-  if (!pip.start(PhFilePath::toUtf8(python), args)) {
+  if (!pip.start(PhFilePath::toUtf8(python), args,
+                 PhPythonPackages::environmentOf(indexes))) {
     result.output = "cannot run " + PhFilePath::toUtf8(python);
     return result;
   }
@@ -209,6 +230,7 @@ PipResult runPip(const fs::path &python, const std::string &command,
   result.code = pip.wait();
   for (const auto &l : tail)
     result.output += l + "\n";
+  result.output = indexes.redacted(std::move(result.output));
   return result;
 }
 
@@ -245,8 +267,9 @@ fs::path PhPythonPackages::lockOf(const fs::path &project) {
   return project / ("pylock." + PhPluginManifest::platformTag() + ".toml");
 }
 
-std::string PhPythonPackages::requirementOf(const PhScriptPackage &package,
-                                            const fs::path &project) {
+std::string PhPythonPackages::requirementOf(
+    const PhScriptPackage &package, const fs::path &project,
+    const std::vector<PhScriptPackageIndex> &indexes) {
   std::string out = package.name;
   if (!package.features.empty()) {
     out += "[";
@@ -254,7 +277,10 @@ std::string PhPythonPackages::requirementOf(const PhScriptPackage &package,
       out += (i ? "," : "") + package.features[i];
     out += "]";
   }
-  if (!package.source.empty()) {
+  const bool fromAnIndex =
+      std::ranges::find(indexes, package.source, &PhScriptPackageIndex::name) !=
+      indexes.end();
+  if (!package.source.empty() && !fromAnIndex) {
     std::string url = package.source;
     // A path names a file in the project: pip wants it as a URL.
     if (url.find("://") == std::string::npos) {
@@ -271,6 +297,31 @@ std::string PhPythonPackages::requirementOf(const PhScriptPackage &package,
   if (!version.empty() && std::isdigit(static_cast<unsigned char>(version[0])))
     return out + "==" + version;
   return out + version;
+}
+
+std::vector<std::pair<std::string, std::string>>
+PhPythonPackages::environmentOf(const PhScriptPackageIndexes &indexes) {
+  if (indexes.list.empty())
+    return {};
+  std::string primary;
+  std::string extra;
+  for (const auto &index : indexes.list) {
+    const std::string url = indexes.urlWithSecret(index);
+    if (index.replacesDefault && primary.empty())
+      primary = url;
+    else
+      extra += (extra.empty() ? "" : " ") + url;
+  }
+  std::vector<std::pair<std::string, std::string>> out = {
+      {"PIP_INDEX_URL", primary.empty() ? "https://pypi.org/simple" : primary}};
+  if (!extra.empty())
+    out.emplace_back("PIP_EXTRA_INDEX_URL", extra);
+  return out;
+}
+
+std::vector<PhScriptPackageIndex> PhPythonPackages::indexes() const {
+  const auto *settings = PhSettingsServer::section<PhPythonPackageSettings>();
+  return settings ? settings->indexes : std::vector<PhScriptPackageIndex>{};
 }
 
 std::vector<PhScriptPackage> PhPythonPackages::packages() const {
@@ -294,7 +345,8 @@ bool PhPythonPackages::setPackages(
 }
 
 bool PhPythonPackages::upToDate(const PhScriptPackageJob &job) {
-  const auto requirements = requirementsOf(job.packages, job.project);
+  const auto requirements =
+      requirementsOf(job.packages, job.project, job.indexes.list);
   // Taking packages away fetches nothing.
   if (requirements.empty())
     return true;
@@ -307,7 +359,7 @@ bool PhPythonPackages::upToDate(const PhScriptPackageJob &job) {
 
 void PhPythonPackages::settle() {
   const fs::path project = PhFilePath::projectRoot();
-  const auto requirements = requirementsOf(packages(), project);
+  const auto requirements = requirementsOf(packages(), project, indexes());
   if (requirements.empty()) {
     putOnPath({});
     return;
@@ -331,7 +383,8 @@ PhScriptPackageStatus PhPythonPackages::sync(const PhScriptPackageJob &job,
   PhScriptPackageStatus status;
   const fs::path folder = folderOf(job.project);
   const fs::path lockPath = lockOf(job.project);
-  const auto requirements = requirementsOf(job.packages, job.project);
+  const auto requirements =
+      requirementsOf(job.packages, job.project, job.indexes.list);
   std::error_code error;
 
   if (requirements.empty()) {
@@ -347,6 +400,8 @@ PhScriptPackageStatus PhPythonPackages::sync(const PhScriptPackageJob &job,
     return failed("This Python has no executable to run pip with", {});
   if (const std::string bad = invalidOf(job.packages); !bad.empty())
     return failed("'" + bad + "' is not a package name pip takes", {});
+  if (const std::string problem = job.indexes.problem(); !problem.empty())
+    return failed(problem, {});
 
   // The lock: written again when the list changed, or when asked to.
   std::string lockText = readText(lockPath);
@@ -359,7 +414,7 @@ PhScriptPackageStatus PhPythonPackages::sync(const PhScriptPackageJob &job,
     std::vector<std::string> args = {"--only-binary=:all:", "-o",
                                      PhFilePath::toUtf8(written)};
     args.insert(args.end(), requirements.begin(), requirements.end());
-    const PipResult pip = runPip(_python, "lock", args, stop);
+    const PipResult pip = runPip(_python, "lock", args, job.indexes, stop);
     if (pip.stopped || pip.code != 0) {
       fs::remove(written, error);
       return pip.stopped
@@ -373,8 +428,10 @@ PhScriptPackageStatus PhPythonPackages::sync(const PhScriptPackageJob &job,
     for (size_t i = 0; i < requirements.size(); ++i)
       tool += (i ? ", " : "") + tomlString(requirements[i]);
     tool += "]\n";
-    lockText = readText(written) + tool;
+    lockText = withoutSecrets(readText(written), job.indexes) + tool;
     fs::remove(written, error);
+    if (job.indexes.redacted(lockText) != lockText)
+      return failed("pip wrote a secret into the lock, so it is not kept", {});
     if (!phWriteFileAtomically(PhFilePath::toUtf8(lockPath), lockText))
       return failed("Cannot write " + PhFilePath::toUtf8(lockPath), {});
   }
@@ -398,7 +455,7 @@ PhScriptPackageStatus PhPythonPackages::sync(const PhScriptPackageJob &job,
       runPip(_python, "install",
              {"--no-deps", "--only-binary=:all:", "--target",
               PhFilePath::toUtf8(staging), "-r", PhFilePath::toUtf8(lockPath)},
-             stop);
+             job.indexes, stop);
   if (pip.stopped || pip.code != 0) {
     fs::remove_all(staging, error);
     return pip.stopped
@@ -433,14 +490,18 @@ PhScriptPackageStatus PhPythonPackages::sync(const PhScriptPackageJob &job,
   return status;
 }
 
-std::vector<std::string> PhPythonPackages::versions(const std::string &name,
-                                                    std::string &error) {
+std::vector<std::string>
+PhPythonPackages::versions(const std::string &name,
+                           const PhScriptPackageIndexes &indexes,
+                           std::string &error) {
   if (_python.empty()) {
     error = "This Python has no executable to run pip with";
     return {};
   }
-  const PipResult pip =
-      runPip(_python, "index", {"versions", "--json", name}, std::stop_token());
+  if (error = indexes.problem(); !error.empty())
+    return {};
+  const PipResult pip = runPip(_python, "index", {"versions", "--json", name},
+                               indexes, std::stop_token());
   const auto start = pip.output.find('{');
   if (pip.code != 0 || start == std::string::npos) {
     error = pip.output;

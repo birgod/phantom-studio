@@ -1,7 +1,9 @@
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
+#include <core/PhBase64.hpp>
 #include <core/PhLog.hpp>
 #include <math/PhVector.hpp>
+#include <network/PhHttpServer.hpp>
 #include <os/PhProcess.hpp>
 #include <reflection/PhMeta.hpp>
 #include <reflection/PhPropertyInfo.hpp>
@@ -21,14 +23,17 @@
 #include <scripting/PhScriptStubGenerator.hpp>
 #include <scripting/PhScriptType.hpp>
 #include <scripting/PhScriptingServer.hpp>
+#include <settings/PhCredentialSettings.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include "PhCSharpProject.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <random>
@@ -2322,6 +2327,154 @@ public class UsesProbe : PhComponent3d
   EXPECT_FALSE(without.success);
   EXPECT_NE(without.diagnostic.find("Phantom"), std::string::npos)
       << without.diagnostic;
+}
+
+// A company's NuGet feed that takes a password: listed in the project, written
+// as nuget.config beside it with no secret in it; this machine's secret goes
+// to dotnet in its environment.
+TEST_F(PhantomDotNetTest, PackagesComeFromAFeedThatTakesASecret) {
+  auto &packages =
+      PhEngine::getInstance().getSubsystem<PhScriptPackageServer>();
+  auto &settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+  PhTypeInfo *section = PhTypeRegistry::getTypeByName("CSharpPackageSettings");
+  const fs::path library = projectRoot / "company-source";
+  const fs::path packed = projectRoot / "company-packed";
+  setEnvironment("NUGET_PACKAGES", (projectRoot / "nuget-cache").string());
+  setEnvironment("NUGET_HTTP_CACHE_PATH",
+                 (projectRoot / "nuget-http-cache").string());
+  struct Restore {
+    PhTypeInfo *section;
+    ~Restore() {
+      auto *settings =
+          PhEngine::getInstance().findSubsystem<PhSettingsServer>();
+      settings->setValue(
+          section, "packages",
+          PhVariant(std::make_shared<std::vector<PhScriptPackage>>()));
+      settings->setValue(
+          section, "indexes",
+          PhVariant(std::make_shared<std::vector<PhScriptPackageIndex>>()));
+      waitForPackages(
+          PhEngine::getInstance().getSubsystem<PhScriptPackageServer>());
+      PhSettingsServer::section<PhCredentialSettings>()->secrets.erase(
+          "company-nuget");
+      setEnvironment("NUGET_PACKAGES", "");
+      setEnvironment("NUGET_HTTP_CACHE_PATH", "");
+    }
+  } restore{section};
+
+  writeScript(library / "Company.cs",
+              "namespace Phantom.Company { public static class Company "
+              "{ public static int Value => 7; } }\n");
+  writeScript(library / "Phantom.Company.csproj",
+              "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup>"
+              "<TargetFramework>net10.0</TargetFramework>"
+              "<PackageId>Phantom.Company</PackageId><Version>1.0.0</Version>"
+              "</PropertyGroup></Project>\n");
+  PhProcess pack;
+  ASSERT_TRUE(pack.start(PH_DOTNET_CLI,
+                         {"pack", (library / "Phantom.Company.csproj").string(),
+                          "-o", packed.string(), "--nologo"}));
+  std::string line, said;
+  while (pack.readLine(line))
+    said += line + "\n";
+  ASSERT_EQ(pack.wait(), 0) << said;
+  std::string nupkg;
+  {
+    std::ifstream in(packed / "Phantom.Company.1.0.0.nupkg", std::ios::binary);
+    nupkg.assign(std::istreambuf_iterator<char>(in), {});
+  }
+  ASSERT_FALSE(nupkg.empty());
+
+  // A NuGet v3 feed of the least restore needs, behind Basic auth.
+  const std::string authorization = "Basic " + phBase64Encode("me:s3cret");
+  std::atomic<int> served = 0;
+  const auto allowed = [&](const PhHttpServer::Request &request,
+                           PhHttpServer::Reply &reply) {
+    if (request.header("Authorization") == authorization) {
+      ++served;
+      return true;
+    }
+    reply.set(401, "who are you");
+    reply.headers.emplace_back("WWW-Authenticate", "Basic realm=\"company\"");
+    return false;
+  };
+  PhHttpServer server;
+  std::string base;
+  server.get("/v3/index.json", [&](const PhHttpServer::Request &request,
+                                   PhHttpServer::Reply &reply) {
+    if (allowed(request, reply))
+      reply.set(200,
+                "{\"version\":\"3.0.0\",\"resources\":[{\"@id\":\"" + base +
+                    "/v3/flat/\",\"@type\":\"PackageBaseAddress/3.0.0\"}]}",
+                "application/json");
+  });
+  server.get(
+      "/v3/flat/phantom.company/index.json",
+      [&](const PhHttpServer::Request &request, PhHttpServer::Reply &reply) {
+        if (allowed(request, reply))
+          reply.set(200, "{\"versions\":[\"1.0.0\"]}", "application/json");
+      });
+  server.get(
+      "/v3/flat/phantom.company/1.0.0/phantom.company.1.0.0.nupkg",
+      [&](const PhHttpServer::Request &request, PhHttpServer::Reply &reply) {
+        if (allowed(request, reply))
+          reply.set(200, nupkg, "application/octet-stream");
+      });
+  ASSERT_TRUE(server.start(PhEndpoint(PhIpAddress::loopback(), 0)));
+  base = "http://127.0.0.1:" + std::to_string(server.port());
+
+  // In nuget.org's place: nothing asks the internet.
+  ASSERT_TRUE(settings.setValue(
+      section, "indexes",
+      PhVariant(std::make_shared<std::vector<PhScriptPackageIndex>>(
+          std::vector<PhScriptPackageIndex>{{.name = "company",
+                                             .url = base + "/v3/index.json",
+                                             .credential = "company-nuget",
+                                             .replacesDefault = true}}))));
+  // No secret on this machine: it says which.
+  ASSERT_TRUE(settings.setValue(
+      section, "packages",
+      PhVariant(std::make_shared<std::vector<PhScriptPackage>>(
+          std::vector<PhScriptPackage>{{.name = "Phantom.Company",
+                                        .version = "1.0.0",
+                                        .source = "company"}}))));
+  waitForPackages(packages);
+  PhScriptPackageStatus status = packages.status("csharp");
+  EXPECT_EQ(status.state, PhScriptPackageState::Failed);
+  EXPECT_NE(status.diagnostic.message.find("company-nuget"), std::string::npos)
+      << status.diagnostic.message;
+
+  PhSettingsServer::section<PhCredentialSettings>()->secrets["company-nuget"] =
+      "me:s3cret";
+  packages.sync("csharp");
+  waitForPackages(packages);
+  status = packages.status("csharp");
+  ASSERT_EQ(status.state, PhScriptPackageState::Ready)
+      << status.diagnostic.message << "\n"
+      << status.output;
+  ASSERT_EQ(status.locked.size(), 1u);
+  EXPECT_EQ(status.locked[0].name, "Phantom.Company");
+  EXPECT_GE(served.load(), 2);
+
+  std::string config;
+  {
+    std::ifstream in(projectRoot / "nuget.config");
+    config.assign(std::istreambuf_iterator<char>(in), {});
+  }
+  EXPECT_NE(config.find(base + "/v3/index.json"), std::string::npos) << config;
+  EXPECT_NE(config.find("<clear />"), std::string::npos) << config;
+  EXPECT_EQ(config.find("s3cret"), std::string::npos) << config;
+
+  // No indexes, no nuget.config of ours.
+  ASSERT_TRUE(settings.setValue(
+      section, "packages",
+      PhVariant(std::make_shared<std::vector<PhScriptPackage>>())));
+  ASSERT_TRUE(settings.setValue(
+      section, "indexes",
+      PhVariant(std::make_shared<std::vector<PhScriptPackageIndex>>())));
+  waitForPackages(packages);
+  EXPECT_FALSE(fs::exists(projectRoot / "nuget.config"));
+  server.stop();
 }
 
 // An edit made while the compiler ran is older than the assembly. MSBuild,

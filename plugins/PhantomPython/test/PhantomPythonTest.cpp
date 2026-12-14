@@ -1,8 +1,11 @@
 #include <PhEngine.hpp>
 #include <ai/PhToolCatalog.hpp>
 #include <asset/PhAssetServer.hpp>
+#include <core/PhBase64.hpp>
 #include <core/PhLog.hpp>
 #include <core/PhObject.hpp>
+#include <network/PhHttpServer.hpp>
+#include <network/PhWebhookSignature.hpp>
 #include <os/PhFilePath.hpp>
 #include <plugin/PhPluginManifest.hpp>
 #include <plugin/PhPluginServer.hpp>
@@ -30,6 +33,7 @@
 #include <scripting/PhScriptType.hpp>
 #include <scripting/PhScriptTypes.hpp>
 #include <scripting/PhScriptingServer.hpp>
+#include <settings/PhCredentialSettings.hpp>
 #include <settings/PhSettingsServer.hpp>
 
 #include <algorithm>
@@ -37,6 +41,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -1105,6 +1110,164 @@ with zipfile.ZipFile(wheel, "w") as z:
   ASSERT_TRUE(path.success) << path.diagnostic;
   EXPECT_FALSE(path.value.toBool());
 
+  PhFilePath::setProjectRoot(before);
+  std::error_code error;
+  fs::remove_all(project, error);
+}
+
+// A company's index that takes a password: the project names it and the
+// secret's name, this machine has the secret. pip gets it in its environment
+// only, and the lock, which is committed, never holds it.
+TEST_F(PhantomPythonTest, PackagesComeFromAnIndexThatTakesASecret) {
+  namespace fs = std::filesystem;
+  auto *plugins = PhEngine::getInstance().findSubsystem<PhPluginServer>();
+  ASSERT_NE(plugins, nullptr);
+  if (!fs::is_directory(PhFilePath::resolve(plugins->bundleDir("Python")) /
+                        "runtime" / PhPluginManifest::platformTag()))
+    GTEST_SKIP() << "this build carries no Python, so no pip to run";
+  auto &packages =
+      PhEngine::getInstance().getSubsystem<PhScriptPackageServer>();
+  auto &settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+
+  const fs::path project =
+      fs::temp_directory_path() / "PhantomPythonCompanyIndexTest";
+  fs::remove_all(project);
+  fs::create_directories(project);
+  const fs::path before = PhFilePath::projectRoot();
+  PhFilePath::setProjectRoot(project);
+
+  const fs::path wheel = project / "phcompany-1.0-py3-none-any.whl";
+  PhScriptContext context;
+  context.setValue("wheel", PhVariant(PhFilePath::toUtf8(wheel)));
+  PhScriptResult made =
+      scriptingServer->runStringWithContext(R"PY(
+import base64, hashlib, zipfile
+files = {
+    "phcompany/__init__.py": "VALUE = 7\n",
+    "phcompany-1.0.dist-info/METADATA":
+        "Metadata-Version: 2.1\nName: phcompany\nVersion: 1.0\n",
+    "phcompany-1.0.dist-info/WHEEL":
+        "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\n"
+        "Tag: py3-none-any\n",
+}
+record = ""
+for name, text in files.items():
+    digest = base64.urlsafe_b64encode(
+        hashlib.sha256(text.encode()).digest()).rstrip(b"=").decode()
+    record += f"{name},sha256={digest},{len(text.encode())}\n"
+files["phcompany-1.0.dist-info/RECORD"] = \
+    record + "phcompany-1.0.dist-info/RECORD,,\n"
+with zipfile.ZipFile(wheel, "w") as z:
+    for name, text in files.items():
+        z.writestr(name, text)
+)PY",
+                                            "python", context);
+  ASSERT_TRUE(made.success) << made.error << made.diagnostic;
+  std::string bytes;
+  {
+    std::ifstream in(wheel, std::ios::binary);
+    bytes.assign(std::istreambuf_iterator<char>(in), {});
+  }
+  fs::remove(wheel);
+
+  // The index: a simple index (PEP 503) and its file, both behind Basic
+  // auth, the file outside the index's path as a real index serves them.
+  const std::string authorization = "Basic " + phBase64Encode("me:s3cret");
+  std::atomic<int> served = 0;
+  const auto allowed = [&](const PhHttpServer::Request &request,
+                           PhHttpServer::Reply &reply) {
+    if (request.header("Authorization") == authorization) {
+      ++served;
+      return true;
+    }
+    reply.set(401, "who are you");
+    reply.headers.emplace_back("WWW-Authenticate", "Basic realm=\"company\"");
+    return false;
+  };
+  PhHttpServer server;
+  server.get("/simple/phcompany/", [&](const PhHttpServer::Request &request,
+                                       PhHttpServer::Reply &reply) {
+    if (allowed(request, reply))
+      reply.set(200,
+                "<html><body><a href=\"/files/phcompany-1.0-py3-none-any.whl"
+                "#sha256=" +
+                    phHexEncode(phSha256(bytes)) +
+                    "\">phcompany-1.0-py3-none-any.whl</a></body></html>",
+                "text/html");
+  });
+  server.get(
+      "/files/phcompany-1.0-py3-none-any.whl",
+      [&](const PhHttpServer::Request &request, PhHttpServer::Reply &reply) {
+        if (allowed(request, reply))
+          reply.set(200, bytes, "application/octet-stream");
+      });
+  ASSERT_TRUE(server.start(PhEndpoint(PhIpAddress::loopback(), 0)));
+  const std::string url =
+      "http://127.0.0.1:" + std::to_string(server.port()) + "/simple";
+
+  const auto settle = [&] {
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::minutes(2);
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    while (packages.busy() && std::chrono::steady_clock::now() < deadline)
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  };
+  PhTypeInfo *section = PhTypeRegistry::getTypeByName("PythonPackageSettings");
+  // In PyPI's place: nothing asks the internet.
+  ASSERT_TRUE(settings.setValue(
+      section, "indexes",
+      PhVariant(std::make_shared<std::vector<PhScriptPackageIndex>>(
+          std::vector<PhScriptPackageIndex>{{.name = "company",
+                                             .url = url,
+                                             .credential = "company-pypi",
+                                             .replacesDefault = true}}))));
+
+  // No secret on this machine: nothing is fetched, and it says which.
+  ASSERT_TRUE(settings.setValue(
+      section, "packages",
+      PhVariant(std::make_shared<std::vector<PhScriptPackage>>(
+          std::vector<PhScriptPackage>{{.name = "phcompany"}}))));
+  settle();
+  PhScriptPackageStatus status = packages.status("python");
+  EXPECT_EQ(status.state, PhScriptPackageState::Failed);
+  EXPECT_NE(status.diagnostic.message.find("company-pypi"), std::string::npos)
+      << status.diagnostic.message;
+
+  PhSettingsServer::section<PhCredentialSettings>()->secrets["company-pypi"] =
+      "me:s3cret";
+  packages.sync("python");
+  settle();
+  status = packages.status("python");
+  ASSERT_EQ(status.state, PhScriptPackageState::Ready)
+      << status.diagnostic.message << "\n"
+      << status.output;
+  EXPECT_GE(served.load(), 2) << "the index and the file, both with the secret";
+
+  PhScriptResult imported = scriptingServer->runString(
+      "import importlib\nimportlib.import_module('phcompany').VALUE", "python");
+  ASSERT_TRUE(imported.success) << imported.error << imported.diagnostic;
+  EXPECT_EQ(imported.value.toInteger(), 7);
+
+  std::string lock;
+  {
+    std::ifstream in(project /
+                     ("pylock." + PhPluginManifest::platformTag() + ".toml"));
+    lock.assign(std::istreambuf_iterator<char>(in), {});
+  }
+  EXPECT_NE(lock.find("127.0.0.1"), std::string::npos) << lock;
+  EXPECT_EQ(lock.find("s3cret"), std::string::npos) << lock;
+  EXPECT_EQ(lock.find("me:"), std::string::npos) << lock;
+
+  ASSERT_TRUE(settings.setValue(
+      section, "packages",
+      PhVariant(std::make_shared<std::vector<PhScriptPackage>>())));
+  ASSERT_TRUE(settings.setValue(
+      section, "indexes",
+      PhVariant(std::make_shared<std::vector<PhScriptPackageIndex>>())));
+  settle();
+  PhSettingsServer::section<PhCredentialSettings>()->secrets.erase(
+      "company-pypi");
+  server.stop();
   PhFilePath::setProjectRoot(before);
   std::error_code error;
   fs::remove_all(project, error);

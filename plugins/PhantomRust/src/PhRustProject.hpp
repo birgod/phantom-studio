@@ -47,8 +47,23 @@ public:
   // Fetch `packages` -- Cargo.toml is written with them -- into cargo's
   // cache, keeping the versions Cargo.lock at the project root already
   // pins; `update` works them out again within the listed ranges.
-  ToolResult fetch(const std::vector<PhScriptPackage> &packages, bool update,
-                   std::stop_token stop);
+  // `environment` adds to cargo's: a registry's token.
+  ToolResult fetch(
+      const std::vector<PhScriptPackage> &packages, bool update,
+      std::stop_token stop,
+      const std::vector<std::pair<std::string, std::string>> &environment = {});
+
+  // The project's indexes as cargo registries, in a file every cargo run is
+  // given (--config): the build is offline, but a crates.io replaced by a
+  // mirror is still looked for in the mirror's cache. No secret in it.
+  // Removed when there are none.
+  bool writeRegistries(const PhScriptPackageIndexes &indexes);
+  std::string registriesPath() const;
+  // The source a package naming one of the project's indexes takes, as the
+  // fetched record and Cargo.toml hold it: "registry:<name>".
+  static std::vector<PhScriptPackage>
+  withRegistries(std::vector<PhScriptPackage> packages,
+                 const PhScriptPackageIndexes &indexes);
 
   // What the last successful fetch was of: its packages, then the lock it
   // left. Empty when none was. Builds depend on exactly these, offline.
@@ -101,6 +116,8 @@ private:
   bool writeManifest();
   bool writeManifestFor(const std::vector<PhScriptPackage> &packages);
   std::vector<PhProcess::EnvVar> environment() const;
+  // --config with the registries, when there are any.
+  std::vector<std::string> configArguments() const;
   std::string fetchedPath() const;
   // The scripts the library compiles, as phScriptSourceRecord has them.
   std::string sourceRecord() const;

@@ -25,6 +25,7 @@ public:
 class PhPythonPackageSettings : public PhSettings {
 public:
   std::vector<PhScriptPackage> packages;
+  std::vector<PhScriptPackageIndex> indexes;
 
   void applied() override;
 };

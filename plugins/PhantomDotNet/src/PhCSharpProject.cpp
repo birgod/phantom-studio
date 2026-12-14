@@ -56,16 +56,18 @@ std::string readText(const std::string &path) {
 
 } // namespace
 
-PhCSharpProject::ToolResult
-PhCSharpProject::run(const std::string &dotnet,
-                     const std::vector<std::string> &args, std::stop_token stop,
-                     size_t keepLines) {
+PhCSharpProject::ToolResult PhCSharpProject::run(
+    const std::string &dotnet, const std::vector<std::string> &args,
+    std::stop_token stop, size_t keepLines,
+    const std::vector<std::pair<std::string, std::string>> &environment,
+    const std::string &directory) {
   PhCSharpProject::ToolResult result;
   PhProcess process;
   process.setProcessGroup(true);
-  if (!process.start(
-          dotnet, args,
-          {{"DOTNET_CLI_TELEMETRY_OPTOUT", "1"}, {"DOTNET_NOLOGO", "1"}})) {
+  std::vector<PhProcess::EnvVar> variables = {
+      {"DOTNET_CLI_TELEMETRY_OPTOUT", "1"}, {"DOTNET_NOLOGO", "1"}};
+  variables.insert(variables.end(), environment.begin(), environment.end());
+  if (!process.start(dotnet, args, variables, {}, directory)) {
     result.output = "Could not run " + dotnet;
     return result;
   }
@@ -491,9 +493,10 @@ std::string PhCSharpProject::prebuiltPackagesText() const {
       (fs::path(_buildRoot) / "bin" / "PhantomScripts.packages").string());
 }
 
-PhCSharpProject::ToolResult
-PhCSharpProject::restore(const std::vector<PhScriptPackage> &packages,
-                         bool relock, std::stop_token stop) {
+PhCSharpProject::ToolResult PhCSharpProject::restore(
+    const std::vector<PhScriptPackage> &packages, bool relock,
+    std::stop_token stop,
+    const std::vector<std::pair<std::string, std::string>> &environment) {
   std::lock_guard lock(gToolMutex);
   if (_dotnet.empty())
     return {.output = "No dotnet CLI to restore with"};
@@ -504,7 +507,7 @@ PhCSharpProject::restore(const std::vector<PhScriptPackage> &packages,
       "-v", "quiet"};
   const auto output = outputArguments();
   args.insert(args.end(), output.begin(), output.end());
-  return run(_dotnet, args, stop);
+  return run(_dotnet, args, stop, 30, environment, _projectRoot);
 }
 
 PhCSharpProject::BuildResult PhCSharpProject::build() {

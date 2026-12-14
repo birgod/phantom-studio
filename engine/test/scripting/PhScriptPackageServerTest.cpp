@@ -1,4 +1,6 @@
 #include <scripting/PhScriptPackageServer.hpp>
+#include <settings/PhCredentialSettings.hpp>
+#include <settings/PhSettingsServer.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -32,6 +34,15 @@ public:
     return true;
   }
 
+  std::vector<PhScriptPackageIndex> indexes() const override {
+    std::lock_guard lock(_mutex);
+    return _indexes;
+  }
+  void setIndexes(std::vector<PhScriptPackageIndex> indexes) {
+    std::lock_guard lock(_mutex);
+    _indexes = std::move(indexes);
+  }
+
   bool upToDate(const PhScriptPackageJob &) override { return installed; }
 
   PhScriptPackageStatus sync(const PhScriptPackageJob &job,
@@ -53,7 +64,10 @@ public:
   }
 
   std::vector<std::string> versions(const std::string &,
+                                    const PhScriptPackageIndexes &indexes,
                                     std::string &) override {
+    std::lock_guard lock(_mutex);
+    asked = indexes;
     return {"2.0", "1.0"};
   }
 
@@ -65,11 +79,13 @@ public:
   std::atomic<bool> hold = false;
   std::atomic<bool> installed = false;
   std::atomic<bool> running = false;
+  PhScriptPackageIndexes asked;
 
 private:
   PhScriptPackageServer &_server;
   mutable std::mutex _mutex;
   std::vector<PhScriptPackage> _packages;
+  std::vector<PhScriptPackageIndex> _indexes;
   std::vector<PhScriptPackageJob> jobs;
 };
 
@@ -192,4 +208,69 @@ TEST_F(PhScriptPackageServerTest, WhatIsInstalledNeedsNoApproval) {
   settle(server);
   EXPECT_EQ(backend->takeJobs().size(), 1u);
   EXPECT_EQ(server.status("fake").state, PhScriptPackageState::Ready);
+}
+
+// A company's index is the project's, its secret this machine's: the job
+// carries both, the secret read where the settings are.
+TEST_F(PhScriptPackageServerTest, AJobCarriesTheIndexesAndTheirSecrets) {
+  PhSettingsServer settings;
+  ASSERT_TRUE(settings.initialize());
+  PhSettingsServer::section<PhCredentialSettings>()->secrets["company-pypi"] =
+      "me:s3cret";
+  backend->setIndexes(
+      {{.name = "company",
+        .url = "https://pypi.example.com/simple",
+        .credential = "company-pypi"},
+       {.name = "open", .url = "https://mirror.example.com/simple"}});
+  server.add("fake", "a", "");
+  settle(server);
+  const auto jobs = backend->takeJobs();
+  ASSERT_EQ(jobs.size(), 1u);
+  EXPECT_EQ(jobs[0].indexes.list.size(), 2u);
+  EXPECT_EQ(jobs[0].indexes.secrets,
+            (std::map<std::string, std::string>{{"company", "me:s3cret"}}));
+  EXPECT_TRUE(jobs[0].indexes.problem().empty());
+
+  // Looking versions up runs on any thread, with what the last request read.
+  server.versions("fake", "a");
+  EXPECT_EQ(backend->asked, jobs[0].indexes);
+  settings.finalize();
+}
+
+TEST(PhScriptPackageIndexesTest, ASecretTravelsInTheUrlAndNeverBack) {
+  PhScriptPackageIndexes indexes{{{.name = "company",
+                                   .url = "https://pypi.example.com/simple",
+                                   .credential = "c"}},
+                                 {{"company", "me@corp:p@ss word"}}};
+  EXPECT_EQ(indexes.urlWithSecret(indexes.list[0]),
+            "https://me%40corp:p%40ss%20word@pypi.example.com/simple");
+  EXPECT_EQ(indexes.redacted("GET https://me%40corp:p%40ss%20word@pypi."
+                             "example.com/ -- p@ss word"),
+            "GET https://me%40corp:****@pypi.example.com/ -- ****");
+
+  // A token alone is the user, and so the secret.
+  indexes.secrets["company"] = "tok3n";
+  EXPECT_EQ(indexes.urlWithSecret(indexes.list[0]),
+            "https://tok3n@pypi.example.com/simple");
+  EXPECT_EQ(indexes.redacted("401 for tok3n"), "401 for ****");
+}
+
+TEST(PhScriptPackageIndexesTest, SaysWhatKeepsAnIndexFromBeingUsed) {
+  PhScriptPackageIndexes indexes{{{.name = "company",
+                                   .url = "https://pypi.example.com/simple",
+                                   .credential = "company-pypi"}},
+                                 {}};
+  EXPECT_NE(indexes.problem().find("company-pypi"), std::string::npos)
+      << "a secret this machine lacks is named, to be given";
+
+  indexes.secrets["company"] = "t";
+  EXPECT_TRUE(indexes.problem().empty());
+
+  indexes.list[0].url = "http://pypi.example.com/simple";
+  EXPECT_NE(indexes.problem().find("plain http"), std::string::npos);
+  indexes.list[0].url = "http://127.0.0.1:8080/simple";
+  EXPECT_TRUE(indexes.problem().empty()) << "this machine's own is a test's";
+
+  indexes.list[0].name = "has space";
+  EXPECT_FALSE(indexes.problem().empty());
 }

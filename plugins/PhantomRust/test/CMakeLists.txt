@@ -3,6 +3,7 @@ add_executable(PhantomRustTest ${CMAKE_CURRENT_SOURCE_DIR}/PhantomRustTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhRustProject.cpp)
 target_include_directories(PhantomRustTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 add_dependencies(PhantomRustTest PhantomRust)
+target_compile_definitions(PhantomRustTest PRIVATE PH_CARGO="${CARGO_EXECUTABLE}")
 
 target_link_libraries(PhantomRustTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 

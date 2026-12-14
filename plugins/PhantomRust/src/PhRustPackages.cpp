@@ -123,7 +123,36 @@ std::string indexPathOf(std::string name) {
   }
 }
 
+// "https://host/a/b/" -> "https://host", "/a/b".
+std::pair<std::string, std::string> splitUrl(std::string url) {
+  if (url.starts_with("sparse+"))
+    url.erase(0, 7);
+  while (url.ends_with('/'))
+    url.pop_back();
+  const size_t scheme = url.find("://");
+  const size_t path = scheme == std::string::npos ? std::string::npos
+                                                  : url.find('/', scheme + 3);
+  if (path == std::string::npos)
+    return {url, ""};
+  return {url.substr(0, path), url.substr(path)};
+}
+
 } // namespace
+
+std::vector<std::pair<std::string, std::string>>
+PhRustPackages::environmentOf(const PhScriptPackageIndexes &indexes) {
+  std::vector<std::pair<std::string, std::string>> out;
+  for (const auto &[name, secret] : indexes.secrets) {
+    std::string variable = "CARGO_REGISTRIES_";
+    for (char c : name)
+      variable +=
+          c == '-'
+              ? '_'
+              : static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    out.emplace_back(variable + "_TOKEN", secret);
+  }
+  return out;
+}
 
 void PhRustPackageSettings::applied() {
   auto *packages = PhRustPackages::current();
@@ -145,6 +174,11 @@ PhRustPackages::~PhRustPackages() {
 }
 
 PhRustPackages *PhRustPackages::current() { return gCurrent; }
+
+std::vector<PhScriptPackageIndex> PhRustPackages::indexes() const {
+  const auto *settings = PhSettingsServer::section<PhRustPackageSettings>();
+  return settings ? settings->indexes : std::vector<PhScriptPackageIndex>{};
+}
 
 std::vector<PhScriptPackage> PhRustPackages::packages() const {
   const auto *settings = PhSettingsServer::section<PhRustPackageSettings>();
@@ -178,7 +212,9 @@ bool PhRustPackages::upToDate(const PhScriptPackageJob &job) {
   const std::string lockText = readText(project.lockPath());
   return !lockText.empty() &&
          project.fetchedText() ==
-             PhRustProject::fetchedTextOf(job.packages, lockText);
+             PhRustProject::fetchedTextOf(
+                 PhRustProject::withRegistries(job.packages, job.indexes),
+                 lockText);
 }
 
 PhScriptPackageStatus PhRustPackages::sync(const PhScriptPackageJob &job,
@@ -189,6 +225,8 @@ PhScriptPackageStatus PhRustPackages::sync(const PhScriptPackageJob &job,
   PhRustProject project(_cargo, root, PhRustProject::buildRootOf(root),
                         _crateDir);
   const std::string before = project.fetchedText();
+  const std::vector<PhScriptPackage> packages =
+      PhRustProject::withRegistries(job.packages, job.indexes);
 
   if (job.packages.empty()) {
     // The lock stays: it also pins the plugin's own crates, and the next
@@ -204,7 +242,7 @@ PhScriptPackageStatus PhRustPackages::sync(const PhScriptPackageJob &job,
   // project's build was made with.
   if (!project.canBuild()) {
     const std::string prebuilt = project.prebuiltPackagesText();
-    if (PhRustProject::packagesOfRecord(prebuilt) != job.packages)
+    if (PhRustProject::packagesOfRecord(prebuilt) != packages)
       return failed("There is no cargo here to fetch the crates with, and "
                     "the project's build was made with others",
                     {});
@@ -218,10 +256,14 @@ PhScriptPackageStatus PhRustPackages::sync(const PhScriptPackageJob &job,
   }
   if (const std::string bad = invalidOf(job.packages); !bad.empty())
     return failed("'" + bad + "' is not a crate cargo takes", {});
+  if (const std::string problem = job.indexes.problem(); !problem.empty())
+    return failed(problem, {});
+  if (!project.writeRegistries(job.indexes))
+    return failed("Cannot write " + project.registriesPath(), {});
 
   std::string lockText = readText(project.lockPath());
   if (!job.resolve && !lockText.empty() &&
-      before == PhRustProject::fetchedTextOf(job.packages, lockText)) {
+      before == PhRustProject::fetchedTextOf(packages, lockText)) {
     status.locked = lockedOf(lockText);
     status.diagnostic = PhDiagnostic::ok("Installed");
     return status;
@@ -232,25 +274,28 @@ PhScriptPackageStatus PhRustPackages::sync(const PhScriptPackageJob &job,
   progress(job.resolve ? PhScriptPackageState::Resolving
                        : PhScriptPackageState::Installing,
            job.resolve ? "Working out versions" : "Fetching");
+  const auto environment = environmentOf(job.indexes);
   const PhRustProject::ToolResult fetched =
-      project.fetch(job.packages, job.resolve, stop);
+      project.fetch(packages, job.resolve, stop, environment);
   if (fetched.stopped)
     return status;
   if (fetched.code != 0)
-    return failed("cargo could not fetch the crates", fetched.output);
+    return failed("cargo could not fetch the crates",
+                  job.indexes.redacted(fetched.output));
   // update only rewrites the lock; the crates it names come with fetch.
   if (job.resolve) {
     progress(PhScriptPackageState::Installing, "Fetching");
     const PhRustProject::ToolResult again =
-        project.fetch(job.packages, false, stop);
+        project.fetch(packages, false, stop, environment);
     if (again.stopped)
       return status;
     if (again.code != 0)
-      return failed("cargo could not fetch the crates", again.output);
+      return failed("cargo could not fetch the crates",
+                    job.indexes.redacted(again.output));
   }
 
   lockText = readText(project.lockPath());
-  if (!project.setFetched(job.packages, lockText))
+  if (!project.setFetched(packages, lockText))
     return failed("Cannot write into " + PhRustProject::buildRootOf(root), {});
   status.locked = lockedOf(lockText);
   rebuildScripts();
@@ -260,38 +305,80 @@ PhScriptPackageStatus PhRustPackages::sync(const PhScriptPackageJob &job,
   return status;
 }
 
-std::vector<std::string> PhRustPackages::versions(const std::string &name,
-                                                  std::string &error) {
+std::vector<std::string>
+PhRustPackages::versions(const std::string &name,
+                         const PhScriptPackageIndexes &indexes,
+                         std::string &error) {
   if (!isName(name)) {
     error = "'" + name + "' is not a crate name";
     return {};
   }
-  // crates.io's sparse index: a line of JSON for every version, oldest first.
-  PhHttpClient client("https://index.crates.io");
-  client.setDefaultHeader("User-Agent", "PhantomStudio");
-  client.setConnectionTimeout(10);
-  client.setReadTimeout(20);
-  const PhHttpClient::Response response = client.get(indexPathOf(name));
-  if (response.status == 404) {
-    error = "crates.io has no crate named " + name;
+  if (error = indexes.problem(); !error.empty())
     return {};
+  // Where to look, in order: a mirror in crates.io's place, or crates.io;
+  // then the project's other registries. Only sparse ones can be asked.
+  struct Registry {
+    std::string label;
+    std::string url;
+    std::string token;
+  };
+  const auto tokenOf = [&indexes](const std::string &index) {
+    const auto it = indexes.secrets.find(index);
+    return it == indexes.secrets.end() ? std::string() : it->second;
+  };
+  const auto sparse = [](const std::string &url) {
+    return url.starts_with("sparse+") || url.starts_with("http");
+  };
+  std::vector<Registry> registries;
+  const auto mirror = std::ranges::find_if(
+      indexes.list, &PhScriptPackageIndex::replacesDefault);
+  if (mirror == indexes.list.end())
+    registries.push_back({"crates.io", "https://index.crates.io", {}});
+  else if (sparse(mirror->url))
+    registries.push_back({mirror->name, mirror->url, tokenOf(mirror->name)});
+  for (const auto &index : indexes.list)
+    if (!index.replacesDefault && sparse(index.url))
+      registries.push_back({index.name, index.url, tokenOf(index.name)});
+
+  error.clear();
+  for (const Registry &registry : registries) {
+    const auto [base, prefix] = splitUrl(registry.url);
+    // A sparse index: a line of JSON for every version, oldest first.
+    PhHttpClient client(base);
+    client.setDefaultHeader("User-Agent", "PhantomStudio");
+    if (!registry.token.empty())
+      client.setDefaultHeader("Authorization", registry.token);
+    client.setConnectionTimeout(10);
+    client.setReadTimeout(20);
+    const PhHttpClient::Response response =
+        client.get(prefix + indexPathOf(name));
+    if (response.status == 404) {
+      error += (error.empty() ? "" : "; ") + registry.label +
+               " has no crate named " + name;
+      continue;
+    }
+    if (!response.ok()) {
+      error +=
+          (error.empty() ? "" : "; ") +
+          (response.status
+               ? registry.label + " answered " + std::to_string(response.status)
+               : registry.label + " did not answer: " + response.error);
+      continue;
+    }
+    std::vector<std::string> out;
+    std::istringstream lines(response.body);
+    for (std::string line; std::getline(lines, line);) {
+      bool ok = false;
+      const PhArchive entry = PhArchive::fromJson(line, &ok);
+      if (ok && !entry.value("yanked", false))
+        out.push_back(entry.value("vers", ""));
+    }
+    std::ranges::reverse(out);
+    error.clear();
+    return out;
   }
-  if (!response.ok()) {
-    error = response.status
-                ? "crates.io answered " + std::to_string(response.status)
-                : "crates.io did not answer: " + response.error;
-    return {};
-  }
-  std::vector<std::string> out;
-  std::istringstream lines(response.body);
-  for (std::string line; std::getline(lines, line);) {
-    bool ok = false;
-    const PhArchive entry = PhArchive::fromJson(line, &ok);
-    if (ok && !entry.value("yanked", false))
-      out.push_back(entry.value("vers", ""));
-  }
-  std::ranges::reverse(out);
-  return out;
+  error = indexes.redacted(error);
+  return {};
 }
 
 PH_REGISTRATION {
@@ -310,6 +397,14 @@ PH_REGISTRATION {
             std::string("Crates from crates.io for the project's Rust "
                         "scripts. cargo locks them into Cargo.lock at the "
                         "project root -- commit it -- and builds them into "
-                        "the scripts' library. A source is a git URL or a "
-                        "path in the project; features are the crate's"));
+                        "the scripts' library. A source is one of the "
+                        "indexes by name, a git URL or a path in the "
+                        "project; features are the crate's"))
+      .property("indexes", &PhRustPackageSettings::indexes)
+      .meta("label", std::string("Rust Registries"))
+      .meta(PhMeta::Description,
+            std::string("The project's own registries (a company's sparse "
+                        "index). A crate comes from one when its source "
+                        "names it; one that replaces the default stands in "
+                        "for crates.io, a mirror"));
 }

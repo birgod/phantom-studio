@@ -49,5 +49,12 @@ PH_REGISTRATION {
                         "locks them into pylock.<platform>.toml at the "
                         "project root -- commit it -- and installs binary "
                         "wheels into .phantom/python/<platform>, which an "
-                        "export ships"));
+                        "export ships"))
+      .property("indexes", &PhPythonPackageSettings::indexes)
+      .meta("label", std::string("Python Package Indexes"))
+      .meta(PhMeta::Description,
+            std::string("The project's own indexes (a company's simple "
+                        "index), searched for every package: pip cannot "
+                        "take one package from one index. To keep PyPI out, "
+                        "one replaces the default"));
 }

@@ -3,6 +3,8 @@
 #include "PhEngine.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
+#include "settings/PhCredentialSettings.hpp"
+#include "settings/PhSettingsServer.hpp"
 
 #include <algorithm>
 #include <condition_variable>
@@ -24,7 +26,19 @@ struct Entry {
   std::optional<PhScriptPackageJob> held;
   bool running = false;
   std::stop_source stop;
+  // As the last request read them, for versions(), which runs on any thread
+  // and so cannot read the settings itself.
+  PhScriptPackageIndexes indexes;
 };
+
+// Main thread: the settings, and the secrets in them, are read there.
+PhScriptPackageIndexes indexesOf(const PhScriptPackageBackend &backend) {
+  PhScriptPackageIndexes out{backend.indexes(), {}};
+  for (const auto &index : out.list)
+    if (const auto secret = phSecret(index.credential))
+      out.secrets[index.name] = *secret;
+  return out;
+}
 
 // On the main thread, where the editor and scripts listen. Looked up again
 // there: the server may be gone by the time the task runs.
@@ -46,6 +60,24 @@ struct PhScriptPackageServer::Impl {
   bool approvalRequired = false;
   std::filesystem::path approvedProject;
   std::jthread worker;
+  PhSignal<PhSettingsChangedEvent>::ConnectionId settingsConnection = 0;
+
+  // Main thread. A secret given after the project opened reaches the next
+  // look-up of versions without a sync.
+  void refreshIndexes() {
+    std::vector<std::shared_ptr<PhScriptPackageBackend>> backends;
+    {
+      std::lock_guard lock(mutex);
+      for (const auto &[language, entry] : entries)
+        backends.push_back(entry.backend);
+    }
+    for (const auto &backend : backends) {
+      auto indexes = indexesOf(*backend);
+      std::lock_guard lock(mutex);
+      if (auto it = entries.find(backend->language()); it != entries.end())
+        it->second.indexes = std::move(indexes);
+    }
+  }
 
   void run(std::stop_token stop) {
     std::unique_lock lock(mutex);
@@ -136,12 +168,13 @@ struct PhScriptPackageServer::Impl {
       backend = it->second.backend;
     }
     PhScriptPackageJob job{PhFilePath::projectRoot(), backend->packages(),
-                           resolve};
+                           resolve, indexesOf(*backend)};
     {
       std::lock_guard lock(mutex);
       auto it = entries.find(language);
       if (it == entries.end())
         return;
+      it->second.indexes = job.indexes;
       // A job already waiting is replaced, but a resolve asked of it stays.
       if (it->second.pending)
         job.resolve = job.resolve || it->second.pending->resolve;
@@ -167,12 +200,24 @@ PhScriptPackageServer::PhScriptPackageServer()
 PhScriptPackageServer::~PhScriptPackageServer() { finalize(); }
 
 bool PhScriptPackageServer::initialize() {
+  if (auto *settings =
+          PhEngine::getInstance().findSubsystem<PhSettingsServer>())
+    _impl->settingsConnection = settings->changed().connect(
+        [impl = _impl.get()](const PhSettingsChangedEvent &) {
+          impl->refreshIndexes();
+        });
   _impl->worker = std::jthread(
       [impl = _impl.get()](std::stop_token stop) { impl->run(stop); });
   return true;
 }
 
 void PhScriptPackageServer::finalize() {
+  if (_impl->settingsConnection != 0) {
+    if (auto *settings =
+            PhEngine::getInstance().findSubsystem<PhSettingsServer>())
+      settings->changed().disconnect(_impl->settingsConnection);
+    _impl->settingsConnection = 0;
+  }
   {
     std::lock_guard lock(_impl->mutex);
     for (auto &[language, entry] : _impl->entries) {
@@ -193,9 +238,12 @@ void PhScriptPackageServer::addBackend(
   if (!backend)
     return;
   const std::string language = backend->language();
+  auto indexes = indexesOf(*backend);
   {
     std::lock_guard lock(_impl->mutex);
-    _impl->entries[language].backend = std::move(backend);
+    auto &entry = _impl->entries[language];
+    entry.backend = std::move(backend);
+    entry.indexes = std::move(indexes);
   }
   announce(language);
 }
@@ -277,11 +325,18 @@ PhScriptPackageServer::status(const std::string &language) const {
 std::vector<std::string>
 PhScriptPackageServer::versions(const std::string &language,
                                 const std::string &name) {
-  auto backend = _impl->backendOf(language);
-  if (!backend)
-    return {};
+  std::shared_ptr<PhScriptPackageBackend> backend;
+  PhScriptPackageIndexes indexes;
+  {
+    std::lock_guard lock(_impl->mutex);
+    auto it = _impl->entries.find(language);
+    if (it == _impl->entries.end())
+      return {};
+    backend = it->second.backend;
+    indexes = it->second.indexes;
+  }
   std::string error;
-  return backend->versions(name, error);
+  return backend->versions(name, indexes, error);
 }
 
 void PhScriptPackageServer::sync(const std::string &language) {
@@ -350,8 +405,32 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "Rust's features, Python's extras")
       .property("source", &PhScriptPackage::source)
       .meta(PhMeta::Description,
-            "Empty: the language's index. Otherwise a git URL or a path in "
-            "the project");
+            "Empty: the language's index. Otherwise the name of one of the "
+            "project's indexes, a git URL or a path in the project");
+
+  PhType<PhScriptPackageIndex>("ScriptPackageIndex")
+      .module("Scripting")
+      .constructor<>()
+      .type_meta(PhMeta::Description,
+                 "A package index of the project's own, a company's: beside "
+                 "the language's, or in its place")
+      .property("name", &PhScriptPackageIndex::name)
+      .meta(PhMeta::Description,
+            "How a package's source names it. Letters, digits, - and _")
+      .property("url", &PhScriptPackageIndex::url)
+      .meta(PhMeta::Description,
+            "Python: a simple index (https://host/simple). C#: a NuGet v3 "
+            "feed (https://host/v3/index.json). Rust: a registry index "
+            "(sparse+https://host/index/)")
+      .property("credential", &PhScriptPackageIndex::credential)
+      .meta(PhMeta::Description,
+            "The name of this machine's secret it takes (Credentials, "
+            "--secret): user:password, or a token. Empty: none")
+      .property("replacesDefault", &PhScriptPackageIndex::replacesDefault)
+      .meta(PhMeta::Description,
+            "Only this index, not PyPI / nuget.org / crates.io: a mirror of "
+            "it. Keeps a public package of the same name from being taken "
+            "for the company's");
 
   PhType<PhScriptPackageVersion>("ScriptPackageVersion")
       .module("Scripting")

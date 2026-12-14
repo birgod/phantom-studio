@@ -25,11 +25,13 @@ public:
   std::string language() const override { return "python"; }
   std::vector<PhScriptPackage> packages() const override;
   bool setPackages(const std::vector<PhScriptPackage> &packages) override;
+  std::vector<PhScriptPackageIndex> indexes() const override;
   bool upToDate(const PhScriptPackageJob &job) override;
   PhScriptPackageStatus sync(const PhScriptPackageJob &job,
                              std::stop_token stop,
                              const Progress &progress) override;
   std::vector<std::string> versions(const std::string &name,
+                                    const PhScriptPackageIndexes &indexes,
                                     std::string &error) override;
 
   // Main thread, before scripts run: what is installed and still matches
@@ -41,8 +43,16 @@ public:
   static std::filesystem::path folderOf(const std::filesystem::path &project);
   static std::filesystem::path lockOf(const std::filesystem::path &project);
   // How pip is asked for `package`: "numpy[extra]>=2", "x @ file:///...".
-  static std::string requirementOf(const PhScriptPackage &package,
-                                   const std::filesystem::path &project);
+  // A source naming one of the project's indexes is no URL: pip looks in
+  // every index for every package.
+  static std::string
+  requirementOf(const PhScriptPackage &package,
+                const std::filesystem::path &project,
+                const std::vector<PhScriptPackageIndex> &indexes = {});
+  // pip's environment for `indexes`: PIP_INDEX_URL and PIP_EXTRA_INDEX_URL,
+  // with their secrets. Nothing when there are none.
+  static std::vector<std::pair<std::string, std::string>>
+  environmentOf(const PhScriptPackageIndexes &indexes);
 
 private:
   std::filesystem::path _python;

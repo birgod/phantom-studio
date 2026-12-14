@@ -4976,6 +4976,12 @@ type Scripting.ScriptPackage
   property name: string
   property source: string
   property version: string
+type Scripting.ScriptPackageIndex
+  constructor()
+  property credential: string
+  property name: string
+  property replacesDefault: bool
+  property url: string
 type Scripting.ScriptPackageServer : Subsystem
   method add(language: string, name: string, version: string) -> bool
   method approve() -> void

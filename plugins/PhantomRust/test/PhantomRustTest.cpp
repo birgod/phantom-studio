@@ -1,6 +1,9 @@
 #include <PhEngine.hpp>
 #include <core/PhLog.hpp>
 #include <core/PhObject.hpp>
+#include <network/PhHttpServer.hpp>
+#include <network/PhWebhookSignature.hpp>
+#include <os/PhProcess.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
@@ -8,13 +11,17 @@
 #include <scripting/PhScriptInstance.hpp>
 #include <scripting/PhScriptPackageServer.hpp>
 #include <scripting/PhScriptingServer.hpp>
+#include <settings/PhCredentialSettings.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include "PhRustProject.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <mutex>
 #include <random>
 #include <thread>
@@ -452,6 +459,197 @@ impl Default for UsesProbe {
   EXPECT_FALSE(without.success);
   EXPECT_NE(without.diagnostic.find("phprobe"), std::string::npos)
       << without.diagnostic;
+}
+
+namespace {
+
+void setVariable(const char *name, const std::string &value) {
+#ifdef _WIN32
+  _putenv_s(name, value.c_str());
+#else
+  if (value.empty())
+    unsetenv(name);
+  else
+    setenv(name, value.c_str(), 1);
+#endif
+}
+
+std::string readAll(const fs::path &path) {
+  std::ifstream in(path, std::ios::binary);
+  return {std::istreambuf_iterator<char>(in), {}};
+}
+
+} // namespace
+
+// A company's registry that takes a token: a crate comes from it when its
+// source names it. The token goes to cargo in its environment; what is
+// written -- the registries cargo is given, Cargo.lock -- has none, and the
+// build after is offline.
+TEST_F(PhantomRustTest, ACrateComesFromARegistryThatTakesAToken) {
+  auto &packages =
+      PhEngine::getInstance().getSubsystem<PhScriptPackageServer>();
+  auto &settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+  PhTypeInfo *section = PhTypeRegistry::getTypeByName("RustPackageSettings");
+  const fs::path script =
+      projectRoot / "assets" / "scripts" / "uses_company.rs";
+  const char *home = std::getenv("CARGO_HOME");
+  const std::string homeBefore = home ? home : "";
+  // Not the user's cache: a crate of a registry on this test's port.
+  setVariable("CARGO_HOME", (projectRoot / "cargo-home").string());
+  struct Restore {
+    PhTypeInfo *section;
+    fs::path script;
+    std::string home;
+    ~Restore() {
+      std::error_code error;
+      fs::remove(script, error);
+      auto *settings =
+          PhEngine::getInstance().findSubsystem<PhSettingsServer>();
+      settings->setValue(
+          section, "packages",
+          PhVariant(std::make_shared<std::vector<PhScriptPackage>>()));
+      settings->setValue(
+          section, "indexes",
+          PhVariant(std::make_shared<std::vector<PhScriptPackageIndex>>()));
+      waitForPackages(
+          PhEngine::getInstance().getSubsystem<PhScriptPackageServer>());
+      PhSettingsServer::section<PhCredentialSettings>()->secrets.erase(
+          "company-cargo");
+      setVariable("CARGO_HOME", home);
+    }
+  } restore{section, script, homeBefore};
+
+  const fs::path crate = projectRoot / "company-crate";
+  writeScript(
+      crate / "Cargo.toml",
+      "[package]\nname = \"phcompany\"\nversion = \"1.0.0\"\n"
+      "edition = \"2021\"\ndescription = \"test\"\nlicense = \"MIT\"\n");
+  writeScript(crate / "src" / "lib.rs", "pub fn value() -> f64 { 7.0 }\n");
+  PhProcess package;
+  ASSERT_TRUE(package.start(
+      PH_CARGO, {"package", "--manifest-path", (crate / "Cargo.toml").string(),
+                 "--no-verify", "--allow-dirty", "--offline"}));
+  std::string line, said;
+  while (package.readLine(line))
+    said += line + "\n";
+  ASSERT_EQ(package.wait(), 0) << said;
+  const std::string bytes =
+      readAll(crate / "target" / "package" / "phcompany-1.0.0.crate");
+  ASSERT_FALSE(bytes.empty()) << said;
+
+  // A sparse registry of the least cargo needs, every file behind the token.
+  std::atomic<int> served = 0;
+  const auto allowed = [&](const PhHttpServer::Request &request,
+                           PhHttpServer::Reply &reply) {
+    if (request.header("Authorization") == "s3cret-token") {
+      ++served;
+      return true;
+    }
+    reply.set(401, "who are you");
+    reply.headers.emplace_back("WWW-Authenticate", "Cargo");
+    return false;
+  };
+  PhHttpServer server;
+  std::string base;
+  server.get("/index/config.json", [&](const PhHttpServer::Request &request,
+                                       PhHttpServer::Reply &reply) {
+    if (allowed(request, reply))
+      reply.set(200, "{\"dl\":\"" + base + "/dl\",\"auth-required\":true}",
+                "application/json");
+  });
+  server.get("/index/ph/co/phcompany", [&](const PhHttpServer::Request &request,
+                                           PhHttpServer::Reply &reply) {
+    if (allowed(request, reply))
+      reply.set(200,
+                "{\"name\":\"phcompany\",\"vers\":\"1.0.0\",\"deps\":[],"
+                "\"cksum\":\"" +
+                    phHexEncode(phSha256(bytes)) +
+                    "\",\"features\":{},\"yanked\":false}\n",
+                "text/plain");
+  });
+  server.get(
+      "/dl/phcompany/1.0.0/download",
+      [&](const PhHttpServer::Request &request, PhHttpServer::Reply &reply) {
+        if (allowed(request, reply))
+          reply.set(200, bytes, "application/octet-stream");
+      });
+  ASSERT_TRUE(server.start(PhEndpoint(PhIpAddress::loopback(), 0)));
+  base = "http://127.0.0.1:" + std::to_string(server.port());
+
+  ASSERT_TRUE(settings.setValue(
+      section, "indexes",
+      PhVariant(std::make_shared<std::vector<PhScriptPackageIndex>>(
+          std::vector<PhScriptPackageIndex>{
+              {.name = "company",
+               .url = base + "/index",
+               .credential = "company-cargo"}}))));
+  // No token on this machine: it says which.
+  ASSERT_TRUE(settings.setValue(
+      section, "packages",
+      PhVariant(std::make_shared<std::vector<PhScriptPackage>>(
+          std::vector<PhScriptPackage>{
+              {.name = "phcompany", .version = "1", .source = "company"}}))));
+  waitForPackages(packages);
+  PhScriptPackageStatus status = packages.status("rust");
+  EXPECT_EQ(status.state, PhScriptPackageState::Failed);
+  EXPECT_NE(status.diagnostic.message.find("company-cargo"), std::string::npos)
+      << status.diagnostic.message;
+
+  PhSettingsServer::section<PhCredentialSettings>()->secrets["company-cargo"] =
+      "s3cret-token";
+  packages.sync("rust");
+  waitForPackages(packages);
+  status = packages.status("rust");
+  ASSERT_EQ(status.state, PhScriptPackageState::Ready)
+      << status.diagnostic.message << "\n"
+      << status.output;
+  ASSERT_EQ(status.locked.size(), 1u);
+  EXPECT_EQ(status.locked[0].name, "phcompany");
+  EXPECT_EQ(status.locked[0].version, "1.0.0");
+  EXPECT_GE(served.load(), 2);
+  EXPECT_EQ(packages.versions("rust", "phcompany"),
+            std::vector<std::string>{"1.0.0"})
+      << "the version list asks the registry, with the token";
+
+  const std::string lock = readAll(projectRoot / "Cargo.lock");
+  EXPECT_NE(lock.find("sparse+" + base + "/index/"), std::string::npos) << lock;
+  const std::string registries =
+      readAll(projectRoot / ".phantom" / "rust" / "registries.toml");
+  EXPECT_NE(registries.find("[registries.company]"), std::string::npos)
+      << registries;
+  for (const std::string &written :
+       {lock, registries, readAll(projectRoot / "Cargo.toml")})
+    EXPECT_EQ(written.find("s3cret"), std::string::npos) << written;
+
+  // Built offline, from the registry's crate in cargo's cache.
+  const std::string code = R"(use phantom_engine::prelude::*;
+use phantom_engine::scene3d::Component3d;
+
+#[ph::script(base = Component3d)]
+pub struct UsesCompany {
+    #[export]
+    pub value: f64,
+}
+
+impl Default for UsesCompany {
+    fn default() -> Self {
+        Self { value: phcompany::value() }
+    }
+}
+)";
+  writeScript(script, code);
+  PhScriptModuleSource source;
+  source.id = "scripts/uses_company";
+  source.path = script.string();
+  source.code = code;
+  const PhScriptModuleResult result = domain->loadModule(source);
+  ASSERT_TRUE(result.success) << result.diagnostic;
+  ASSERT_EQ(result.classes.size(), 1u);
+  const PhScriptProperty *value = result.classes[0].findProperty("value");
+  ASSERT_NE(value, nullptr);
+  EXPECT_DOUBLE_EQ(value->defaultValue.toDouble(), 7.0);
+  domain->unloadModule(source.id);
+  server.stop();
 }
 
 #ifndef _WIN32

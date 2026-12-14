@@ -36,10 +36,13 @@ public:
                   std::string buildRoot);
 
   // Runs `dotnet args...` until it ends or `stop` is asked, keeping the last
-  // `keepLines` lines it printed (0: all).
-  static ToolResult run(const std::string &dotnet,
-                        const std::vector<std::string> &args,
-                        std::stop_token stop, size_t keepLines = 30);
+  // `keepLines` lines it printed (0: all). `environment` adds to dotnet's;
+  // `directory` is where it looks for nuget.config first.
+  static ToolResult
+  run(const std::string &dotnet, const std::vector<std::string> &args,
+      std::stop_token stop, size_t keepLines = 30,
+      const std::vector<std::pair<std::string, std::string>> &environment = {},
+      const std::string &directory = {});
 
   // Where a project's build goes.
   static std::string buildRootOf(const std::string &projectRoot);
@@ -54,8 +57,10 @@ public:
   // Restore `packages` -- the .csproj is written with them -- against the
   // lock, packages.lock.json at the project root. `relock` works the
   // versions out again and rewrites it; otherwise the lock has to answer.
-  ToolResult restore(const std::vector<PhScriptPackage> &packages, bool relock,
-                     std::stop_token stop);
+  ToolResult restore(
+      const std::vector<PhScriptPackage> &packages, bool relock,
+      std::stop_token stop,
+      const std::vector<std::pair<std::string, std::string>> &environment = {});
 
   // What the last successful restore was of: its packages, then the lock it
   // left. Empty when none was. Builds reference exactly these.
