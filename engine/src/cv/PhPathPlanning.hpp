@@ -94,6 +94,15 @@ struct PhFollowOptions {
   // The way ends this far short of its last point, along it: a robot
   // following someone stops behind them.
   float stopShort = 0.0f;
+  // Facing `faceAt` as it walks (someone it follows, kept in a camera's
+  // view): it walks the way's direction in its own frame, forward and
+  // sideways (sideways at most `sideSpeed`), and turns to the point, though
+  // no more than `faceOffset` rad off the way it walks. Further off the way
+  // than turnInPlace + faceOffset, it turns on the spot.
+  bool face = false;
+  PhVector2f faceAt = PhVector2f(0.0f, 0.0f);
+  float faceOffset = 0.8f;
+  float sideSpeed = 0.15f;
 };
 
 // Walking commands in the robot's own frame, as a velocity command has them:

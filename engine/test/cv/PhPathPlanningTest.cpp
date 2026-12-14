@@ -210,6 +210,43 @@ TEST(PhPathPlanning, FollowingThePath) {
   EXPECT_NEAR(side.left, 0.1f, 1e-5f); // the way is on its left
 }
 
+// Facing someone off to the right as it walks a way straight ahead: it turns
+// right, no further than faceOffset off the way, and walks the way forward
+// and to its left, sideways no faster than sideSpeed.
+TEST(PhPathPlanning, FacingAPointAsItWalks) {
+  const std::vector<PhVector2f> path = {{0.0f, 0.0f}, {0.0f, 2.0f}};
+  PhFollowOptions options;
+  options.face = true;
+  options.faceAt = PhVector2f(2.0f, 1.0f); // ahead and right: +x is right
+  options.faceOffset = 0.8f;
+  options.sideSpeed = 0.15f;
+  const PhWalkCommand start =
+      phFollowPath(path, {0.0f, 0.0f}, {0.0f, 1.0f}, options);
+  EXPECT_LT(start.yaw, 0.0f); // to the right
+  EXPECT_FLOAT_EQ(start.forward, options.speed);
+  EXPECT_NEAR(start.left, 0.0f, 1e-5f);
+
+  // Turned 0.6 rad right, the way is 0.6 rad to its left: walked there.
+  const float turned = 0.6f;
+  const PhVector2f heading(std::sin(turned), std::cos(turned));
+  const PhWalkCommand turning =
+      phFollowPath(path, {0.0f, 0.0f}, heading, options);
+  EXPECT_GT(turning.left, 0.0f);
+  EXPECT_LE(turning.left, options.sideSpeed + 1e-5f);
+  EXPECT_NEAR(std::atan2(turning.left, turning.forward), turned, 1e-3f);
+  // The point is atan2(2, 1) = 1.1 rad right of the way: it turns on to the
+  // most it may, 0.8 rad, and no further.
+  EXPECT_LT(turning.yaw, 0.0f);
+  const PhVector2f most(std::sin(0.8f), std::cos(0.8f));
+  EXPECT_NEAR(phFollowPath(path, {0.0f, 0.0f}, most, options).yaw, 0.0f, 1e-4f);
+
+  // Facing away from the way altogether, it turns first.
+  const PhWalkCommand away =
+      phFollowPath(path, {0.0f, 0.0f}, {0.0f, -1.0f}, options);
+  EXPECT_FLOAT_EQ(away.forward, 0.0f);
+  EXPECT_FLOAT_EQ(away.left, 0.0f);
+}
+
 // Following someone: the way ends stopShort before its last point.
 TEST(PhPathPlanning, StoppingShortOfTheEnd) {
   const std::vector<PhVector2f> path = {{0.0f, 0.0f}, {0.0f, 2.0f}};

@@ -88,6 +88,16 @@ public:
   void setSideGain(float gain);
   float getStopShort() const;
   void setStopShort(float metres);
+  // Facing `faceAt` (a point on the map's floor) as it walks: within
+  // `faceOffset` of the way, stepping sideways no faster than `sideSpeed`.
+  bool isFace() const;
+  void setFace(bool face);
+  PhVector3f getFaceAt() const;
+  void setFaceAt(const PhVector3f &point);
+  float getFaceOffset() const;
+  void setFaceOffset(float radians);
+  float getSideSpeed() const;
+  void setSideSpeed(float metresPerSecond);
 
   // How to walk now.
   float getCommandX() const;

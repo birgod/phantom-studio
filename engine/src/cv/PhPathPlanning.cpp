@@ -426,6 +426,34 @@ PhWalkCommand phFollowPath(const std::vector<PhVector2f> &path,
 
   const PhVector2f d = aim - at;
   const float bearing = std::atan2(d.dot(leftward), d.dot(heading));
+  if (options.face) {
+    // Turning to the point, within faceOffset of the way it walks.
+    float want = bearing;
+    const PhVector2f f = options.faceAt - at;
+    if (f.length() > 1e-3f) {
+      const float toFace = std::atan2(f.dot(leftward), f.dot(heading));
+      const float off =
+          std::atan2(std::sin(toFace - bearing), std::cos(toFace - bearing));
+      want = bearing + std::clamp(off, -options.faceOffset, options.faceOffset);
+    }
+    command.yaw =
+        std::clamp(options.yawGain * want, -options.yawRate, options.yawRate);
+    if (std::abs(bearing) > options.turnInPlace + options.faceOffset)
+      return command;
+    // The way's direction in its own frame, sideways no faster than
+    // sideSpeed.
+    const float left = std::max(remaining, toGoal);
+    float speed = options.speed;
+    if (options.slowDown > 0.0f)
+      speed = std::min(speed, options.speed * left / options.slowDown);
+    speed = std::max(speed, std::min(options.minSpeed, options.speed));
+    const float across = std::abs(std::sin(bearing));
+    if (across > 1e-3f)
+      speed = std::min(speed, options.sideSpeed / across);
+    command.forward = speed * std::cos(bearing);
+    command.left = speed * std::sin(bearing);
+    return command;
+  }
   command.yaw =
       std::clamp(options.yawGain * bearing, -options.yawRate, options.yawRate);
   if (std::abs(bearing) > options.turnInPlace)

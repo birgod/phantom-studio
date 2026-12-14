@@ -3153,6 +3153,7 @@ type Scene3d.FollowTargetComponent3d : Component3d
   property trackDistance: float [m]
   property tracking: bool [readonly] [transient]
   property trailRadius: float [m]
+  property viewAngle: float [rad] [readonly] [transient]
 type Scene3d.FootPlacementComponent3d : Component3d
   constructor()
   property alignFeet: bool
@@ -3321,6 +3322,9 @@ type Scene3d.NavigatorComponent3d : Component3d
   property commandX: float [m/s] [readonly] [transient]
   property commandY: float [m/s] [readonly] [transient]
   property commandYaw: float [rad/s] [readonly] [transient]
+  property face: bool
+  property faceAt: Vector3f [m]
+  property faceOffset: float [rad]
   property goal: Vector3f [m]
   property goalReach: float [m]
   property keepPath: float
@@ -3334,6 +3338,7 @@ type Scene3d.NavigatorComponent3d : Component3d
   property remaining: float [m] [readonly] [transient]
   property replanPeriod: float [s]
   property sideGain: float
+  property sideSpeed: float [m/s]
   property slowDown: float [m]
   property speed: float [m/s]
   property state: NavigationState [readonly] [transient]

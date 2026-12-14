@@ -31,6 +31,7 @@ struct PhNavigatorComponent3d::Impl {
   PhVector3f goal = PhVector3f::Zero();
   PhPathOptions path;
   PhFollowOptions follow;
+  PhVector3f faceAt = PhVector3f::Zero();
   float replanPeriod = 0.5f;
 
   bool goalChanged = true;
@@ -131,8 +132,23 @@ PH_NAVIGATOR_VALUE(float, getKeepPath, setKeepPath, path.keepPath, "keepPath",
                    std::clamp(value, 0.0f, 0.9f))
 PH_NAVIGATOR_VALUE(float, getStopShort, setStopShort, follow.stopShort,
                    "stopShort", std::max(0.0f, value))
+PH_NAVIGATOR_VALUE(bool, isFace, setFace, follow.face, "face", value)
+PH_NAVIGATOR_VALUE(float, getFaceOffset, setFaceOffset, follow.faceOffset,
+                   "faceOffset", std::clamp(value, 0.0f, 3.1416f))
+PH_NAVIGATOR_VALUE(float, getSideSpeed, setSideSpeed, follow.sideSpeed,
+                   "sideSpeed", std::max(0.0f, value))
 
 #undef PH_NAVIGATOR_VALUE
+
+PhVector3f PhNavigatorComponent3d::getFaceAt() const { return _impl->faceAt; }
+
+void PhNavigatorComponent3d::setFaceAt(const PhVector3f &point) {
+  if (_impl->faceAt == point)
+    return;
+  _impl->faceAt = point;
+  _impl->follow.faceAt = PhVector2f(point.x(), point.z());
+  notifyPropertyChanged("faceAt");
+}
 
 float PhNavigatorComponent3d::getCommandX() const {
   return _impl->command.forward;
@@ -370,6 +386,29 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Stops this far short of the goal, along the path: following "
             "someone, behind them.")
+      .property("face", &PhNavigatorComponent3d::isFace,
+                &PhNavigatorComponent3d::setFace)
+      .meta(PhMeta::Description,
+            "Faces Face At as it walks, stepping sideways along the path: "
+            "someone it follows stays in the camera's view.")
+      .property("faceAt", &PhNavigatorComponent3d::getFaceAt,
+                &PhNavigatorComponent3d::setFaceAt)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description, "The point to face, on the map's floor.")
+      .property("faceOffset", &PhNavigatorComponent3d::getFaceOffset,
+                &PhNavigatorComponent3d::setFaceOffset)
+      .meta(PhMeta::Unit, "rad")
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Max, 3.1416f)
+      .meta(PhMeta::Description,
+            "Facing it, no further than this off the way it walks.")
+      .property("sideSpeed", &PhNavigatorComponent3d::getSideSpeed,
+                &PhNavigatorComponent3d::setSideSpeed)
+      .meta(PhMeta::Unit, "m/s")
+      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Description,
+            "Facing it, sideways no faster than this: a gait's sideways "
+            "speed.")
       .readonly_property("commandX", &PhNavigatorComponent3d::getCommandX)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Unit, "m/s")

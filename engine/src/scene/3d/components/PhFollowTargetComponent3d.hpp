@@ -123,6 +123,9 @@ public:
   // have.
   bool isTargetPerson() const;
   int getPeopleSeen() const;
+  // Half the depth camera's view across, at its narrower side; 0 before the
+  // first depth frame.
+  float getViewAngle() const;
   // Things found in the last frame.
   int getObjects() const;
   PhDiagnostic getStatus() const;

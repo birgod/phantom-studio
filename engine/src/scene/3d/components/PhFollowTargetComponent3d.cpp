@@ -72,6 +72,7 @@ struct PhFollowTargetComponent3d::Impl {
   };
   std::unordered_map<int, Looks> looks;
   int peopleSeen = 0;
+  float viewAngle = 0.0f;
   int64_t lastDepthNs = -1;
   int objects = 0;
   int targetId = 0;
@@ -220,6 +221,9 @@ bool PhFollowTargetComponent3d::isTargetPerson() const {
 int PhFollowTargetComponent3d::getPeopleSeen() const {
   return _impl->peopleSeen;
 }
+float PhFollowTargetComponent3d::getViewAngle() const {
+  return _impl->viewAngle;
+}
 int PhFollowTargetComponent3d::getTargetId() const { return _impl->targetId; }
 PhVector3f PhFollowTargetComponent3d::getTarget() const {
   return _impl->target;
@@ -297,6 +301,11 @@ void PhFollowTargetComponent3d::onUpdate(double) {
                          ? 1.0f / 15.0f
                          : (depth->stamp.hostTimeNs - impl.lastDepthNs) * 1e-9f;
     impl.lastDepthNs = depth->stamp.hostTimeNs;
+    const PhCameraIntrinsics &lens = depth->intrinsics;
+    if (lens.fx > 0.0f)
+      impl.viewAngle = std::atan(
+          std::min(lens.cx, static_cast<float>(lens.width) - lens.cx) /
+          lens.fx);
     const PhLevelledDepth seen =
         phLevelledDepth(*depth, pose->position, pose->rotation, grid->floorY,
                         kDepthStride, impl.range);
@@ -363,18 +372,29 @@ void PhFollowTargetComponent3d::onUpdate(double) {
     const auto at = [](const PhTrackedObject &object) {
       return PhVector2f(object.position.x(), object.position.z());
     };
-    if (!kept && impl.everTracked) {
-      // Lost by the tracker: the nearest thing to where it would be now,
-      // going on as it went, within a circle that grows as it walks.
+    if ((!kept || !kept->seen) && impl.everTracked) {
+      // Lost by the tracker, or kept by it unseen while another track has
+      // taken them up (a leg seen alone a while): the nearest thing to where
+      // it would be now, going on as it went, within a circle that grows as
+      // it walks. Seen things first.
       const float ahead = std::min(impl.lostFor + dt, impl.predictTime);
       const PhVector2f expected = impl.lastSeen + impl.velocity * ahead;
-      float best = impl.reacquireDistance + impl.velocity.length() * ahead;
-      for (const PhTrackedObject &object : objects)
-        if (const float d = (at(object) - expected).length();
-            wanted(object) && d <= best) {
-          best = d;
-          kept = &object;
-        }
+      const float radius =
+          impl.reacquireDistance + impl.velocity.length() * ahead;
+      const PhTrackedObject *nearest = nullptr;
+      for (const bool seenOnly : {true, false}) {
+        float best = radius;
+        for (const PhTrackedObject &object : objects)
+          if (const float d = (at(object) - expected).length();
+              wanted(object) && (object.seen || !seenOnly) && d <= best) {
+            best = d;
+            nearest = &object;
+          }
+        if (nearest || kept)
+          break; // an unseen target is kept over another unseen thing
+      }
+      if (nearest)
+        kept = nearest;
     }
     if (!kept && !impl.everTracked) {
       // The nearest thing ahead, seen now. Not the nearest that moves: a
@@ -634,6 +654,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "Things seen in the last frame that have looked like people.")
+      .readonly_property("viewAngle", &PhFollowTargetComponent3d::getViewAngle)
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Unit, "rad")
+      .meta(PhMeta::Description,
+            "Half the depth camera's view across, at its narrower side.")
       .readonly_property("objects", &PhFollowTargetComponent3d::getObjects)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "Things found in the last frame.")
