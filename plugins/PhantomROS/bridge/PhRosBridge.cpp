@@ -43,6 +43,26 @@ static_assert(EIGEN_MAJOR_VERSION >= 5,
 
 namespace {
 
+// A listener on the bridge's node, spun by its executor. tf2_ros takes the
+// node's interfaces where it has RequiredInterfaces (rolling, after Kilted) and
+// the node itself before (Jazzy, Kilted); a template, so the branch it lacks is
+// never compiled.
+template <class Listener = tf2_ros::TransformListener>
+std::shared_ptr<Listener>
+makeTransformListener(tf2_ros::Buffer &buffer,
+                      const rclcpp::Node::SharedPtr &node) {
+  if constexpr (requires { typename Listener::RequiredInterfaces; })
+    return std::make_shared<Listener>(buffer,
+                                      typename Listener::RequiredInterfaces(
+                                          node->get_node_base_interface(),
+                                          node->get_node_logging_interface(),
+                                          node->get_node_parameters_interface(),
+                                          node->get_node_topics_interface()),
+                                      /*spin_thread=*/false);
+  else
+    return std::make_shared<Listener>(buffer, node, /*spin_thread=*/false);
+}
+
 // ── Logging ─────────────────────────────────────────────────────────────
 // rcutils has one output handler per process, so this is the one place ROS's
 // log lines leave from: on to whatever the running backend was given.
@@ -321,14 +341,7 @@ public:
               executorOptions, 4);
       ros->executor->add_node(ros->node);
       ros->tf = std::make_shared<tf2_ros::Buffer>(ros->node->get_clock());
-      ros->tfListener = std::make_shared<tf2_ros::TransformListener>(
-          *ros->tf,
-          tf2_ros::TransformListener::RequiredInterfaces(
-              ros->node->get_node_base_interface(),
-              ros->node->get_node_logging_interface(),
-              ros->node->get_node_parameters_interface(),
-              ros->node->get_node_topics_interface()),
-          /*spin_thread=*/false);
+      ros->tfListener = makeTransformListener(*ros->tf, ros->node);
       ros->spinner = std::thread([executor = ros->executor] {
         try {
           executor->spin();
