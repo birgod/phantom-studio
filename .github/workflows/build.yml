@@ -110,6 +110,11 @@ jobs:
       - name: Set up (Linux)
         if: runner.os == 'Linux'
         run: bash tools/ci/setup-ubuntu.sh "$RUNNER_TEMP/ph-ci"
+      # What the ROS plugin's bridge builds against. Elsewhere it builds
+      # without one (URDF only).
+      - name: Set up ROS 2
+        if: runner.os == 'Linux' && contains(format(';{0};', matrix.plugins), ';ROS;')
+        run: bash tools/ci/setup-ros.sh
       - name: Set up (Windows)
         if: runner.os == 'Windows'
         shell: pwsh

@@ -10,5 +10,7 @@ category = "Hardware"
 default_enabled = false
 
 [build]
+# ROS 2 Jazzy from apt on Linux (tools/ci/setup-ros.sh); elsewhere it builds
+# without the bridge.
 requires = ["ros"]
-ci = "manual"
+ci = "changed"

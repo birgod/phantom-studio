@@ -59,5 +59,21 @@ if(TARGET PhantomROSBridge)
     add_dependencies(PhantomROSTest PhantomROSBridge)
 endif()
 
+# ⚠️ An installation without an rpath (apt's /opt/ros) finds its own libraries
+# and what it maps later (the middleware, the typesupports) only through
+# LD_LIBRARY_PATH as the process starts, as a sourced shell has it.
+set(_ph_ros_test_environment)
+if(TARGET PhantomROSBridge AND UNIX AND NOT APPLE)
+    set(_ph_ros_library_path "${PH_ROS_ROOT_CMAKE}/lib")
+    foreach(_ph_vendored ${_ph_ros_vendored})
+        if(IS_DIRECTORY "${_ph_vendored}/lib")
+            string(APPEND _ph_ros_library_path ":${_ph_vendored}/lib")
+        endif()
+    endforeach()
+    set(_ph_ros_test_environment ENVIRONMENT_MODIFICATION
+        "LD_LIBRARY_PATH=path_list_prepend:${_ph_ros_library_path}")
+endif()
+
 # One ROS per process, and the in-process nodes share a domain: serial.
-ph_gtest_discover_tests(PhantomROSTest PROPERTIES RUN_SERIAL TRUE)
+ph_gtest_discover_tests(PhantomROSTest PROPERTIES RUN_SERIAL TRUE
+    ${_ph_ros_test_environment})
