@@ -507,6 +507,18 @@ type Core.Project
   property assetsRoot: string [readonly]
   property name: string [readonly]
   property root: string [readonly]
+type Core.ProjectEvent
+  constructor()
+  property name: string
+  property root: string
+type Core.ProjectTemplate
+  constructor()
+  property description: string
+  property folder: string
+  property id: string
+  property name: string
+  property order: int
+  property plugin: string
 type Core.PropertyChangeEvent
   property propertyPath: string
   property revision: unsigned long [readonly]
@@ -521,6 +533,14 @@ type Core.ProviderServer : Subsystem
   method getOwner(kind: string, name: string) -> string [reads]
   method setDefault(kind: string, name: string) -> void
   signal removed(ProviderRemovedEvent)
+type Core.RecentProject
+  constructor()
+  property exists: bool
+  property name: string
+  property root: string
+type Core.RecentProjects : Settings
+  constructor()
+  property roots: List<string>
 type Core.Subsystem : Object [abstract]
   method finalize() -> void [internal]
   method initialize() -> bool [internal]
@@ -5260,6 +5280,7 @@ enum Transition: Cut=0 Crossfade=1
 enum TweenEasing: Linear=0 SmoothStep=1 SmootherStep=2 EaseInQuad=3 EaseOutQuad=4 EaseInOutQuad=5 EaseInCubic=6 EaseOutCubic=7 EaseInOutCubic=8
 enum TypeKind: Primitive=0 Class=1 Enum=2 Container=3
 enum UndistortFit: SameLens=0 Inside=1 Whole=2
+enum UnsavedChanges: Refuse=0 Save=1 Discard=2
 enum VisionFormat: PNG=0 JPEG=1
 enum VoiceActivityMode: Voice=0 Hold=1
 enum VoxelPoint: Centroid=0 Centre=1

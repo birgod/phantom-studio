@@ -1,7 +1,9 @@
 #pragma once
 
+#include "core/PhSignal.hpp"
 #include "reflection/PhApi.hpp"
 #include "PhEngineConfig.hpp"
+#include "PhProject.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -12,7 +14,6 @@
 #include <typeinfo>
 #include <vector>
 
-class PhProject;
 class PhSubsystem;
 class PhVariant;
 
@@ -135,15 +136,46 @@ public:
 
   // --- Project --------------------------------------------------------------
 
+  //
+  // Whoever opens or closes one -- a front end's menu, a script, a remote
+  // tool -- goes through here, and projectClosing / projectOpened tell the
+  // rest. Only on the engine's thread.
+
   // The project of this folder (or its phantom.toml), opened: the one open
-  // until now goes first. Null when there is no project there or it cannot be
-  // read, and then the one open stays. Only in a started engine (null before).
-  PhProject *openProject(const std::string &folderOrFile);
+  // until now closes first (closeProject). Null when there is no project
+  // there or it cannot be read, and then the one open stays. Throws, with
+  // nothing changed, when `unsaved` is Refuse and there are unsaved changes,
+  // or Save and they could not be written. Only in a started engine.
+  PhProject *openProject(const std::string &folderOrFile,
+                         PhUnsavedChanges unsaved = PhUnsavedChanges::Discard);
+  // Its scenes closed, its assets let go of, its settings read no more. False
+  // when none is open; throws as openProject does.
+  bool closeProject(PhUnsavedChanges unsaved = PhUnsavedChanges::Discard);
   // Null while none is open.
   PhProject *getProject() const;
+  // A new project in `folder` from a template (getProjectTemplates; empty for
+  // none), not opened. Its root; throws with the reason when it could not be
+  // made (PhProject::create).
+  std::string createProject(const std::string &folder, const std::string &name,
+                            const std::string &templateId);
+  std::vector<PhProjectTemplate> getProjectTemplates() const;
+  // Latest first, as the front ends remember them (PhRecentProjects).
+  std::vector<PhRecentProject> getRecentProjects() const;
+  // Whether closing the project now would lose anything: an open scene or an
+  // asset holding what its file does not.
+  bool hasUnsavedChanges() const;
+  // Before a project closes, while everything of it is still there: the last
+  // moment to write down what is open in it.
+  PhSignal<PhProjectEvent> &projectClosing();
+  // Once a project is open, its assets found and its settings read.
+  PhSignal<PhProjectEvent> &projectOpened();
 
 private:
   static size_t slotOf(const std::type_info &type);
+  // The changes `unsaved` says to refuse or save, dealt with: throws when
+  // they stop the project closing.
+  void settleUnsavedChanges(PhUnsavedChanges unsaved);
+  void closeOpenProject();
   PhSubsystem *subsystemAt(size_t slot) const;
   bool add(const std::type_info &type, std::unique_ptr<PhSubsystem> subsystem);
   [[noreturn]] static void missingSubsystem(const std::type_info &type);

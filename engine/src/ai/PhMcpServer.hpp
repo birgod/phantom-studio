@@ -21,6 +21,9 @@ enum class PhMcpHost { Editor, Runtime };
 struct PhMcpAccess {
   bool actions = true; // object_call of a method that changes something
   bool edits = true;   // object_set, object_set_many, command_execute
+  // Open, close or make a project (PhMeta::ChangesProject). Never on the
+  // runtime's: a show machine's project is not swapped from outside.
+  bool projects = true;
 };
 
 // Model Context Protocol server. Exposes the engine's PhToolCatalog to external

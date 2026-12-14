@@ -349,3 +349,24 @@ TEST_F(McpHttpFixture, AnEndpointThatOnlyLooksRefusesEdits) {
   EXPECT_EQ(call("object_call", method).toJson().find("not allowed"),
             std::string::npos);
 }
+
+// The runtime's endpoint never swaps the project under a running show, even
+// where it lets a caller call methods; the editor's does.
+TEST_F(McpHttpFixture, AnEndpointCanKeepTheProjectAsItIs) {
+  const auto call = [&](const Json &arguments) {
+    return rpc(request("tools/call", toolCall("object_call", arguments),
+                       12))["result"]
+        .toJson();
+  };
+  const Json close = Json::object({{"subsystem", "Engine"},
+                                   {"method", "closeProject"},
+                                   {"args", Json::array({"Refuse"})}});
+  const Json look = Json::object(
+      {{"subsystem", "Engine"}, {"method", "getProjectTemplates"}});
+
+  server.setAccess({true, false, false});
+  EXPECT_NE(call(close).find("not allowed"), std::string::npos);
+  EXPECT_EQ(call(look).find("not allowed"), std::string::npos);
+  server.setAccess({true, false, true});
+  EXPECT_EQ(call(close).find("not allowed"), std::string::npos);
+}

@@ -1,0 +1,9 @@
+__type = 'Asset'
+formatVersion = 2
+id = '097e1f3d-b350-41a0-b2fa-70d9bf228064'
+importOptions = ''
+importer = ''
+mode = 'Internal'
+originalName = 'Main'
+source = 'assets://Main.scene'
+type = 'Scene3d'

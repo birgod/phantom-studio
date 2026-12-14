@@ -119,6 +119,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
@@ -530,6 +531,12 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   }
   connect(_assetModel, &PhAssetBrowserModel::sceneAssetActivated, this,
           &PhMainWindow::requestSceneOpen);
+  // On the engine's thread, which is this one: the window's own opens run
+  // there (performLoadProject), and so do remote tools (PhMcpServer).
+  _projectClosingCallback = engine.projectClosing().connect(
+      [this](const PhProjectEvent &) { projectClosing(); });
+  _projectOpenedCallback = engine.projectOpened().connect(
+      [this](const PhProjectEvent &event) { projectOpened(event); });
   _sceneOpenedCallback = engine.getSubsystem<PhSceneServer>().opened().connect(
       [self = QPointer<PhMainWindow>(this)](const PhSceneOpenedEvent &event) {
         if (!self ||
@@ -860,9 +867,9 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
     restoreGeometry(
         QByteArray::fromBase64(QByteArray::fromStdString(ui->windowGeometry)));
 
+  const auto recent = PhEditor::engine().getRecentProjects();
   const QString lastProject =
-      phUiState() ? QString::fromStdString(phUiState()->lastProjectPath)
-                  : QString();
+      recent.empty() ? QString() : QString::fromStdString(recent.front().root);
   // How the editor comes up: as the command line says, or else as the project
   // opened at launch says (PhStartupSettings) -- which is only known once it
   // has loaded, so until then the window is not shown at all (showAtLaunch).
@@ -873,7 +880,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
     _launchMode = PhStartupMode::Tray;
   else if (arguments.contains(QStringLiteral("--editor")))
     _launchMode = PhStartupMode::Editor;
-  if (!lastProject.isEmpty() && QFileInfo::exists(lastProject)) {
+  if (!recent.empty() && recent.front().exists) {
     _startupModePending = !_launchMode.has_value();
     _launchProjectPending = true;
     loadProject(lastProject);
@@ -929,6 +936,8 @@ void PhMainWindow::realizePanel(const PhPanelDescriptor &desc) {
 }
 
 PhMainWindow::~PhMainWindow() {
+  PhEditor::engine().projectClosing().disconnect(_projectClosingCallback);
+  PhEditor::engine().projectOpened().disconnect(_projectOpenedCallback);
   if (auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>()) {
     ss->opened().disconnect(_sceneOpenedCallback);
     ss->modifiedChanged().disconnect(_sceneModifiedCallback);
@@ -1824,6 +1833,12 @@ void PhMainWindow::setupMenuBar() {
 
   fileMenu->addSeparator();
 
+  auto *actClose = new QAction(tr("&Close Project"), this);
+  connect(actClose, &QAction::triggered, this, &PhMainWindow::closeProject);
+  fileMenu->addAction(actClose);
+
+  fileMenu->addSeparator();
+
   auto *actSave = new QAction(tr("&Save Project"), this);
   actSave->setShortcut(QKeySequence::Save);
   connect(actSave, &QAction::triggered, this, &PhMainWindow::saveProject);
@@ -1988,15 +2003,26 @@ void PhMainWindow::newProject() {
       !confirmUnsavedChanges(tr("Save the changes before closing this "
                                 "project?")))
     return;
+  std::string error;
   if (!PhProject::create(projectDir.toStdString(),
-                         QFileInfo(projectDir).fileName().toStdString())) {
-    QMessageBox::critical(
-        this, tr("Error"),
-        tr("Failed to create project directory:\n%1").arg(projectDir));
+                         QFileInfo(projectDir).fileName().toStdString(), {},
+                         &error)) {
+    QMessageBox::critical(this, tr("New Project"),
+                          QString::fromStdString(error));
     return;
   }
 
   loadProject(QDir(projectDir).filePath("phantom.toml"));
+}
+
+void PhMainWindow::closeProject() {
+  if (!PhEditor::engine().getProject() ||
+      !confirmUnsavedChanges(tr("Save the changes before closing this "
+                                "project?")))
+    return;
+  // Off the stack of the click, as loadProject is: closing tears the
+  // documents' views down.
+  QTimer::singleShot(0, this, [] { PhEditor::engine().closeProject(); });
 }
 
 void PhMainWindow::openProject() {
@@ -2165,30 +2191,29 @@ void PhMainWindow::exportProject() {
 }
 
 void PhMainWindow::saveProjectAs() {
-  const QString defaultName =
-      _phantomTomlPath.isEmpty()
-          ? tr("NewProject")
-          : QFileInfo(_phantomTomlPath).absoluteDir().dirName();
-  const QString startPath = QDir(lastBrowseDir()).filePath(defaultName);
-  const QString projectDir =
-      QFileDialog::getSaveFileName(this, tr("Save Project As"), startPath);
-  if (projectDir.isEmpty())
-    return;
-  if (!PhProject::create(projectDir.toStdString(),
-                         QFileInfo(projectDir).fileName().toStdString())) {
-    QMessageBox::critical(
-        this, tr("Error"),
-        tr("Failed to create project directory:\n%1").arg(projectDir));
+  const PhProject *project = PhEditor::engine().getProject();
+  if (!project) {
+    newProject();
     return;
   }
-
-  _phantomTomlPath = QDir(projectDir).filePath("phantom.toml");
-  PhEditor::engine().openProject(_phantomTomlPath.toStdString());
-
-  saveSession(QString::fromLatin1(PhEditorSessionBackend::standardPath()));
-  saveLastProjectPath(_phantomTomlPath);
-
-  updateWindowTitle();
+  const QString startPath =
+      QDir(lastBrowseDir())
+          .filePath(QString::fromStdString(PhFilePath::toUtf8(
+              PhFilePath::fromUtf8(project->getRoot()).filename())));
+  const QString projectDir =
+      QFileDialog::getSaveFileName(this, tr("Save Project As"), startPath);
+  // Saved where it is first: the copy is made from its files.
+  if (projectDir.isEmpty() || !saveProject())
+    return;
+  std::string error;
+  if (!PhProject::createFrom(projectDir.toStdString(),
+                             QFileInfo(projectDir).fileName().toStdString(),
+                             project->getRoot(), &error)) {
+    QMessageBox::critical(this, tr("Save Project As"),
+                          QString::fromStdString(error));
+    return;
+  }
+  loadProject(QDir(projectDir).filePath("phantom.toml"));
 }
 
 void PhMainWindow::loadProject(const QString &phantomTomlPath) {
@@ -2208,14 +2233,12 @@ void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
   // Taken now, so that a launch project that fails to load does not leave it
   // for the next project opened by hand.
   const bool modePending = std::exchange(_startupModePending, false);
-  const bool atLaunch = std::exchange(_launchProjectPending, false);
 
-  // Capture the outgoing project's session (incl. final layout) before the
-  // engine switches roots — project:// would already resolve into the new one.
-  persistOpenScenes();
-
-  auto &engine = PhEditor::engine();
-  if (!engine.openProject(phantomTomlPath.toStdString())) {
+  // The unsaved changes were asked about before this was queued. The window
+  // follows the engine from here (projectClosing / projectOpened).
+  if (!PhEditor::engine().openProject(phantomTomlPath.toStdString(),
+                                      PhUnsavedChanges::Discard)) {
+    _launchProjectPending = false;
     // The editor was waiting on this project to say how to come up; it has
     // nothing to say, and the failure needs a window to be read in.
     if (_phantomTomlPath.isEmpty())
@@ -2228,17 +2251,56 @@ void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
     return;
   }
 
+  // After the scenes are open: a show that goes to the tray still has to run.
+  if (modePending) {
+    const auto *startup = PhSettingsServer::section<PhStartupSettings>();
+    comeUp(startup ? startup->mode : PhStartupMode::Editor);
+  }
+}
+
+void PhMainWindow::projectClosing() {
+  // While project:// still names the project going: its session is written
+  // into it, and its documents go before their scenes do.
+  persistOpenScenes();
+  clearAllScenes();
+  _phantomTomlPath.clear();
+  // Closed and nothing opened in its place (a switch opens on this same
+  // stack): the welcome page.
+  QTimer::singleShot(0, this, [this] {
+    if (PhEditor::engine().getProject())
+      return;
+    showWelcomePage();
+    refreshEditorState();
+    updateWindowTitle();
+    refreshWindowModified();
+  });
+}
+
+void PhMainWindow::projectOpened(const PhProjectEvent &event) {
+  const bool atLaunch = std::exchange(_launchProjectPending, false);
+
+  // A project open since launch closed nothing: what an earlier one left is
+  // cleared all the same.
   clearAllScenes();
   if (_agentModel)
     _agentModel->projectChanged();
 
-  _phantomTomlPath = phantomTomlPath;
-  saveLastProjectPath(phantomTomlPath);
+  const QString root = QString::fromStdString(event.root);
+  _phantomTomlPath = QDir(root).filePath("phantom.toml");
+  PhRecentProjects::remember(event.root);
+  if (auto *ui = phUiState()) {
+    ui->lastBrowseDir = QFileInfo(root).absolutePath().toStdString();
+    phPersistUiState();
+  }
 
   // Reset before loading: the backend merges into the existing config, which
   // would otherwise leak the previous project's session into this one.
   _session = PhEditorSession{};
   _unopenedScenes.clear();
+  // Never opened on this machine (made from a template, cloned): nothing
+  // to go on but what the project says it opens at launch.
+  const bool firstHere = !std::filesystem::exists(
+      PhFilePath::resolve(PhEditorSessionBackend::standardPath()));
   loadSession(QString::fromLatin1(PhEditorSessionBackend::standardPath()));
 
   applyProjectToUi();
@@ -2248,7 +2310,7 @@ void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
   // taken.
   _dockManager->resetLayout();
   _dockManager->openPanels(_panelIds);
-  restoreOpenScenes(atLaunch);
+  restoreOpenScenes(atLaunch || firstHere);
   applyLayoutState(QByteArray::fromStdString(_session.layout.current));
   // Persist only after both the scene panels and their saved layout have
   // been restored. Saving from restoreOpenScenes() would capture the temporary
@@ -2258,12 +2320,6 @@ void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
 
   updateWindowTitle();
   refreshWindowModified();
-
-  // After the scenes are open: a show that goes to the tray still has to run.
-  if (modePending) {
-    const auto *startup = PhSettingsServer::section<PhStartupSettings>();
-    comeUp(startup ? startup->mode : PhStartupMode::Editor);
-  }
 }
 
 void PhMainWindow::showAtLaunch() {
@@ -2847,7 +2903,7 @@ void PhMainWindow::refreshLanguageServers(const QString &projectRoot) {
   }
 }
 
-void PhMainWindow::restoreOpenScenes(bool atLaunch) {
+void PhMainWindow::restoreOpenScenes(bool withLaunchScenes) {
   // Copy: openSceneAsset() mutates _session.scenes via persistence.
   const std::vector<std::string> open = _session.scenes.open;
   const QString active = QString::fromStdString(_session.scenes.active);
@@ -2858,7 +2914,7 @@ void PhMainWindow::restoreOpenScenes(bool atLaunch) {
   // here, in the saved order, without parsing a model on this thread.
   {
     std::vector<std::string> wanted = open;
-    if (atLaunch)
+    if (withLaunchScenes)
       if (const auto *launch = PhSettingsServer::section<PhLaunchSettings>())
         for (const auto &scene : launch->scenes)
           wanted.push_back(PhEditorSessionBackend::scenePathFromSaved(scene));
@@ -2891,7 +2947,7 @@ void PhMainWindow::restoreOpenScenes(bool atLaunch) {
 
   // Then the ones the project says it opens at launch: a show machine's
   // scenes, whatever became of its session.
-  if (atLaunch)
+  if (withLaunchScenes)
     if (const auto *launch = PhSettingsServer::section<PhLaunchSettings>())
       for (const auto &scene : launch->scenes) {
         const QString path = QString::fromStdString(
@@ -3040,46 +3096,16 @@ void PhMainWindow::applyLayoutState(const QByteArray &state) {
                 restored.message().toStdString());
 }
 
-void PhMainWindow::saveLastProjectPath(const QString &tomlPath) {
-  if (auto *ui = phUiState()) {
-    ui->lastProjectPath = tomlPath.toStdString();
-    ui->lastBrowseDir = QFileInfo(tomlPath).absolutePath().toStdString();
-  }
-  pushRecentProject(tomlPath);
-}
-
-void PhMainWindow::pushRecentProject(const QString &tomlPath) {
-  auto *ui = phUiState();
-  if (!ui)
-    return;
-  const std::string path = tomlPath.toStdString();
-  std::erase(ui->recentProjects, path);
-  ui->recentProjects.insert(ui->recentProjects.begin(), path);
-  if (ui->recentProjects.size() > 8)
-    ui->recentProjects.resize(8);
-  phPersistUiState();
-}
-
 void PhMainWindow::refreshEditorState() {
-  auto *ui = phUiState();
-
   QVariantList recent;
-  std::vector<std::string> stillThere;
-  if (ui) {
-    for (const std::string &path : ui->recentProjects) {
-      const QString qpath = QString::fromStdString(path);
-      if (!QFileInfo::exists(qpath))
-        continue; // moved or deleted since it was last opened
-      stillThere.push_back(path);
-      QVariantMap entry;
-      entry["name"] = QFileInfo(qpath).absoluteDir().dirName();
-      entry["path"] = qpath;
-      recent.push_back(entry);
-    }
-    if (stillThere.size() != ui->recentProjects.size()) {
-      ui->recentProjects = std::move(stillThere);
-      phPersistUiState();
-    }
+  for (const PhRecentProject &project :
+       PhEditor::engine().getRecentProjects()) {
+    if (!project.exists)
+      continue; // moved or deleted since it was last opened
+    QVariantMap entry;
+    entry["name"] = QString::fromStdString(project.name);
+    entry["path"] = QString::fromStdString(project.root);
+    recent.push_back(entry);
   }
   _editorState->setRecentProjects(recent);
 

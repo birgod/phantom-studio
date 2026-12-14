@@ -162,6 +162,8 @@ public:
 
   void loadAllScenes();
   void unloadAllScenes();
+  // Every scene stopped and unregistered: the project they came from closing.
+  void closeAllScenes();
   void startAllScenes();
   void stopAllScenes();
   void shutdownAllRuntimes();

@@ -847,6 +847,17 @@ void PhSceneServer::unloadAllScenes() {
       runtime->unload();
 }
 
+void PhSceneServer::closeAllScenes() {
+  std::vector<std::string> names;
+  {
+    std::shared_lock lock(_impl->mutex);
+    for (const auto &[name, _] : _impl->entries)
+      names.push_back(name);
+  }
+  for (const auto &name : names)
+    unregisterScene(name);
+}
+
 void PhSceneServer::pauseAllScenes() {
   std::vector<std::shared_ptr<PhSceneRuntime>> runtimes;
   {

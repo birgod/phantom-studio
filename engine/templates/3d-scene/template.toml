@@ -1,0 +1,4 @@
+[template]
+name = "3D Scene"
+description = "A floor, a cube, a camera and the sun: a 3D scene to build on"
+order = 10

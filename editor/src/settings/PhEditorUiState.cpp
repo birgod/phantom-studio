@@ -83,11 +83,7 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .property("editorOnTop", &PhEditorUiState::editorOnTop)
       .meta(PhMeta::EditorVisible, false)
-      .property("lastProjectPath", &PhEditorUiState::lastProjectPath)
-      .meta(PhMeta::EditorVisible, false)
       .property("lastBrowseDir", &PhEditorUiState::lastBrowseDir)
-      .meta(PhMeta::EditorVisible, false)
-      .property("recentProjects", &PhEditorUiState::recentProjects)
       .meta(PhMeta::EditorVisible, false)
       .property("packageApprovedProjects",
                 &PhEditorUiState::packageApprovedProjects)

@@ -1100,26 +1100,42 @@ PhVariant PhReflectionRpc::createInstance(PhTypeInfo &type,
               {}};
 }
 
-bool PhReflectionRpc::isReadOnlyCall(const Json &params) {
-  if (!params["method"].isString())
-    return false;
-  // The type is found without resolving the target: asking must not open an
-  // asset, and it runs on whatever thread the agent's loop is on.
-  PhTypeInfo *type = nullptr;
-  if (params["subsystem"].isString()) {
-    type = findService(params["subsystem"].asString()).type;
-  } else if (params["object"].isString()) {
+namespace {
+
+// The type of the method a call names, found without resolving the target:
+// asking must not open an asset, and it runs on whatever thread the agent's
+// loop is on.
+PhTypeInfo *calledType(const Json &params) {
+  if (params["subsystem"].isString())
+    return findService(params["subsystem"].asString()).type;
+  if (params["object"].isString()) {
     const std::string id = params["object"].asString();
     if (PhObject *object = PhObjectRegistry::resolve(id))
-      type = object->getTypeInfo();
-    else if (auto *assets =
-                 PhEngine::getInstance().findSubsystem<PhAssetServer>())
+      return object->getTypeInfo();
+    if (auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>())
       if (const PhAsset *asset = assets->getById(id))
-        type = PhTypeRegistry::getTypeByName(asset->typeName);
-  } else if (params["type"].isString()) {
-    type = PhTypeRegistry::getTypeByName(params["type"].asString());
+        return PhTypeRegistry::getTypeByName(asset->typeName);
+    return nullptr;
   }
-  return methodMetaBool(type, params["method"].asString(), PhMeta::ReadOnly);
+  if (params["type"].isString())
+    return PhTypeRegistry::getTypeByName(params["type"].asString());
+  return nullptr;
+}
+
+bool callMetaBool(const Json &params, std::string_view key) {
+  if (!params["method"].isString())
+    return false;
+  return methodMetaBool(calledType(params), params["method"].asString(), key);
+}
+
+} // namespace
+
+bool PhReflectionRpc::isReadOnlyCall(const Json &params) {
+  return callMetaBool(params, PhMeta::ReadOnly);
+}
+
+bool PhReflectionRpc::isProjectCall(const Json &params) {
+  return callMetaBool(params, PhMeta::ChangesProject);
 }
 
 Json PhReflectionRpc::callMethod(const Json &params) {

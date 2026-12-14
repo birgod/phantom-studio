@@ -84,6 +84,8 @@ public:
   // marked PhMeta::ReadOnly. False when the target or method cannot be told
   // without side effects. Opens nothing.
   static bool isReadOnlyCall(const Json &params);
+  // Whether it names a method marked PhMeta::ChangesProject. Opens nothing.
+  static bool isProjectCall(const Json &params);
 
   // Build an instance from { args?: [], kwargs?: {} }, coercing each argument
   // to the constructor's declared type (an id becomes the object it names).

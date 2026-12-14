@@ -6,7 +6,8 @@
 #include <vector>
 
 // How the editor was left, for this user across every project: panel zoom and
-// sort, window geometry, which projects were opened recently.
+// sort, window geometry. Which projects were opened is the engine's
+// (PhRecentProjects): a remote tool asks for them too.
 //
 // A settings section, but every property is hidden from the settings window.
 // Nobody goes looking for "asset browser zoom" in a settings list -- it is set
@@ -43,9 +44,7 @@ public:
   // is how this machine's screens are: with every one of them an output, the
   // editor would come up underneath them again.
   bool editorOnTop = false;
-  std::string lastProjectPath;
   std::string lastBrowseDir;
-  std::vector<std::string> recentProjects;
   // Projects whose script packages someone let this machine download and
   // install (PhPackagesModel), by root folder.
   std::vector<std::string> packageApprovedProjects;

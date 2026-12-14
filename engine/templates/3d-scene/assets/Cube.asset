@@ -1,0 +1,9 @@
+__type = 'Asset'
+formatVersion = 2
+id = '01809473-2478-4159-af4b-b679599e9c54'
+importOptions = ''
+importer = ''
+mode = 'Internal'
+originalName = 'Cube'
+source = 'assets://Cube.res'
+type = 'BoxMesh3dResource'

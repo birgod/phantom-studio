@@ -87,7 +87,10 @@ struct PhMcpServer::Impl {
                     const PhJsonRpcPeer::Json &args) const {
     if (catalog.isReadOnly(name, args))
       return true;
-    return name == "object_call" ? access.actions : access.edits;
+    if (name != "object_call")
+      return access.edits;
+    return access.actions &&
+           (access.projects || !PhReflectionRpc::isProjectCall(args));
   }
   // Whether the tool can do anything an outside caller is allowed.
   bool accessLists(const std::string &name) const {
@@ -153,7 +156,9 @@ struct PhMcpServer::Impl {
           return toolError("'" + name +
                            "' is not allowed here: this endpoint only lets a "
                            "caller look" +
-                           (access.actions ? " and call methods." : "."));
+                           (access.actions ? " and call methods that leave "
+                                             "the project open as it is."
+                                           : "."));
         execute = [&] { return callTool(name, args); };
       }
       return agent && agent->toolCall ? agent->toolCall(name, args, execute)
@@ -286,9 +291,9 @@ void PhMcpServer::applySettings() {
 
   setAuthToken(settings->token);
   setToolAllowlist(settings->tools);
-  setAccess(runtime
-                ? PhMcpAccess{settings->runtimeActions, settings->runtimeEdits}
-                : PhMcpAccess{});
+  setAccess(runtime ? PhMcpAccess{settings->runtimeActions,
+                                  settings->runtimeEdits, false}
+                    : PhMcpAccess{});
 
   const auto port = static_cast<uint16_t>(settings->port);
   if (!wanted) {

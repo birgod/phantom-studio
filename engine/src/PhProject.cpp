@@ -1,20 +1,26 @@
 #include "PhProject.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhLog.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
+#include "plugin/PhPluginServer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "serialization/PhArchiveFile.hpp"
 #include "settings/PhSettingsServer.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <system_error>
+#include <tuple>
 
 namespace fs = std::filesystem;
 
 namespace {
 
 constexpr const char *kFileName = "phantom.toml";
+constexpr const char *kTemplateFile = "template.toml";
+constexpr const char *kTemplatesFolder = "templates";
 
 // What a new project keeps out of version control: what only this machine
 // has, and what the engine writes again by itself. The rest -- phantom.toml,
@@ -61,6 +67,95 @@ bool write(const std::string &name, const std::string &assets,
                               PhArchive::Format::TOML);
 }
 
+bool fail(std::string *error, std::string reason) {
+  PH_LOG_WARN("{}", reason);
+  if (error)
+    *error = std::move(reason);
+  return false;
+}
+
+// What a template's or a project's folder holds that a new project does not
+// take: what describes the template, and what is only that machine's.
+bool leftBehind(const fs::path &relative) {
+  const fs::path first = *relative.begin();
+  return first == kTemplateFile || first == ".phantom";
+}
+
+// `source`'s files into `root`, those already there kept. Not by
+// fs::copy(recursive): it cannot leave anything out.
+bool copyFiles(const fs::path &source, const fs::path &root) {
+  std::error_code error;
+  for (auto it = fs::recursive_directory_iterator(source, error);
+       !error && it != fs::recursive_directory_iterator();
+       it.increment(error)) {
+    const fs::path relative = it->path().lexically_relative(source);
+    if (leftBehind(relative)) {
+      if (it->is_directory())
+        it.disable_recursion_pending();
+      continue;
+    }
+    const fs::path target = root / relative;
+    if (it->is_directory())
+      fs::create_directories(target, error);
+    else if (!fs::exists(target))
+      fs::copy_file(it->path(), target, error);
+  }
+  return !error;
+}
+
+// phantom.toml under `name`, keeping where the assets are when the source said.
+bool writeProjectFile(const fs::path &root, const std::string &name) {
+  std::string assets = "assets";
+  if (const auto copied = PhArchiveFile::read(
+          PhFilePath::toUtf8(root / kFileName), PhArchive::Format::TOML))
+    assets = (*copied)["paths"].value("assets", assets);
+  std::error_code error;
+  fs::create_directories(root / PhFilePath::fromUtf8(assets), error);
+  if (error)
+    return false;
+  return write(name.empty() ? std::string("MyProject") : name, assets,
+               root / kFileName);
+}
+
+bool createAt(const std::string &folder, const std::string &name,
+              const fs::path &source, std::string *error) {
+  const fs::path root = fs::absolute(PhFilePath::fromUtf8(folder));
+  std::error_code ec;
+  // Its phantom.toml would be written over, and its assets mixed with these.
+  if (fs::exists(root / kFileName, ec))
+    return fail(error,
+                "'" + PhFilePath::toUtf8(root) + "' already holds a project");
+  fs::create_directories(root, ec);
+  if (ec || (!source.empty() && !copyFiles(source, root)) ||
+      !writeProjectFile(root, name) || !writeGitIgnore(root))
+    return fail(error, "could not write a project in '" +
+                           PhFilePath::toUtf8(root) + "'");
+  return true;
+}
+
+// The templates in the folders under `dir`; a plugin's ids say whose they are.
+void collectTemplates(const fs::path &dir, const std::string &plugin,
+                      std::vector<PhProjectTemplate> &out) {
+  std::error_code error;
+  for (const auto &entry : fs::directory_iterator(dir, error)) {
+    const auto description =
+        PhArchiveFile::read(PhFilePath::toUtf8(entry.path() / kTemplateFile),
+                            PhArchive::Format::TOML);
+    if (!description)
+      continue;
+    const PhArchive &about = (*description)["template"];
+    const std::string folderName = PhFilePath::toUtf8(entry.path().filename());
+    PhProjectTemplate item;
+    item.id = plugin.empty() ? folderName : plugin + "/" + folderName;
+    item.name = about.value("name", folderName);
+    item.description = about.value("description", "");
+    item.order = static_cast<int>(about.value<int64_t>("order", 0));
+    item.plugin = plugin;
+    item.folder = PhFilePath::toUtf8(entry.path());
+    out.push_back(std::move(item));
+  }
+}
+
 } // namespace
 
 std::string PhProject::getFile() const {
@@ -96,16 +191,109 @@ bool PhProject::save() const {
   return write(_name, _assets, PhFilePath::fromUtf8(getFile()));
 }
 
-bool PhProject::create(const std::string &folder, const std::string &name) {
-  const fs::path root = fs::absolute(PhFilePath::fromUtf8(folder));
-  std::error_code error;
-  fs::create_directories(root / "assets", error);
-  if (error)
+bool PhProject::create(const std::string &folder, const std::string &name,
+                       const std::string &templateId, std::string *error) {
+  fs::path source;
+  if (!templateId.empty()) {
+    const auto all = templates();
+    const auto it = std::ranges::find(all, templateId, &PhProjectTemplate::id);
+    if (it == all.end())
+      return fail(error, "there is no project template '" + templateId + "'");
+    source = PhFilePath::fromUtf8(it->folder);
+  }
+  return createAt(folder, name, source, error);
+}
+
+bool PhProject::createFrom(const std::string &folder, const std::string &name,
+                           const std::string &sourceRoot, std::string *error) {
+  const fs::path source = fs::absolute(PhFilePath::fromUtf8(sourceRoot));
+  std::error_code ec;
+  if (!fs::exists(source / kFileName, ec))
+    return fail(error, "'" + sourceRoot + "' holds no project");
+  // Copying a folder into itself never ends.
+  const fs::path target = fs::absolute(PhFilePath::fromUtf8(folder));
+  const fs::path inside =
+      target.lexically_normal().lexically_relative(source.lexically_normal());
+  if (!inside.empty() && *inside.begin() != "..")
+    return fail(error, "a project cannot be saved inside itself");
+  return createAt(folder, name, source, error);
+}
+
+std::vector<PhProjectTemplate> PhProject::templates() {
+  std::vector<PhProjectTemplate> all;
+  collectTemplates(PhFilePath::resolve("exe://templates"), {}, all);
+  if (auto *plugins = PhEngine::getInstance().findSubsystem<PhPluginServer>())
+    for (const PhPluginInfo &plugin : plugins->plugins())
+      if (plugins->isLoaded(plugin.id))
+        collectTemplates(PhFilePath::fromUtf8(plugin.bundleDir) /
+                             kTemplatesFolder,
+                         plugin.id, all);
+  std::ranges::sort(all, [](const auto &a, const auto &b) {
+    return std::tie(a.order, a.name) < std::tie(b.order, b.name);
+  });
+  PhProjectTemplate empty;
+  empty.name = "Empty";
+  empty.description = "A project with nothing in it yet";
+  all.insert(all.begin(), std::move(empty));
+  return all;
+}
+
+namespace {
+
+void saveRecent() {
+  if (auto *settings =
+          PhEngine::getInstance().findSubsystem<PhSettingsServer>())
+    settings->saveScope(PhSettingsScope::User);
+}
+
+// The same folder however it was written (a trailing separator, "..").
+std::string normalRoot(const std::string &root) {
+  fs::path normal = fs::absolute(PhFilePath::fromUtf8(root)).lexically_normal();
+  // lexically_normal keeps a trailing separator: "Show/" is still "Show".
+  if (normal.filename().empty() && normal.has_parent_path())
+    normal = normal.parent_path();
+  return PhFilePath::toUtf8(normal);
+}
+
+} // namespace
+
+bool PhRecentProjects::remember(const std::string &root) {
+  auto *recent = PhSettingsServer::section<PhRecentProjects>();
+  if (!recent)
     return false;
-  if (!writeGitIgnore(root))
+  const std::string normal = normalRoot(root);
+  std::erase(recent->roots, normal);
+  recent->roots.insert(recent->roots.begin(), normal);
+  if (recent->roots.size() > kLimit)
+    recent->roots.resize(kLimit);
+  saveRecent();
+  return true;
+}
+
+bool PhRecentProjects::forget(const std::string &root) {
+  auto *recent = PhSettingsServer::section<PhRecentProjects>();
+  if (!recent || std::erase(recent->roots, normalRoot(root)) == 0)
     return false;
-  return write(name.empty() ? std::string("MyProject") : name, "assets",
-               root / kFileName);
+  saveRecent();
+  return true;
+}
+
+std::vector<PhRecentProject> PhRecentProjects::list() {
+  std::vector<PhRecentProject> result;
+  const auto *recent = PhSettingsServer::section<PhRecentProjects>();
+  if (!recent)
+    return result;
+  for (const std::string &root : recent->roots) {
+    PhRecentProject item;
+    item.root = root;
+    PhProject project;
+    item.exists = project.read(root);
+    item.name = item.exists
+                    ? project.getName()
+                    : PhFilePath::toUtf8(PhFilePath::fromUtf8(root).filename());
+    result.push_back(std::move(item));
+  }
+  return result;
 }
 
 PH_REGISTRATION {
@@ -121,4 +309,53 @@ PH_REGISTRATION {
       .method("save", &PhProject::save)
       .meta(PhMeta::Description,
             "Writes phantom.toml and the project's settings");
+
+  PhEnum<PhUnsavedChanges>("UnsavedChanges")
+      .module("Core")
+      .value("Refuse", PhUnsavedChanges::Refuse)
+      .value("Save", PhUnsavedChanges::Save)
+      .value("Discard", PhUnsavedChanges::Discard);
+
+  PhType<PhProjectEvent>("ProjectEvent")
+      .module("Core")
+      .constructor<>()
+      .property("name", &PhProjectEvent::name)
+      .property("root", &PhProjectEvent::root);
+
+  PhType<PhProjectTemplate>("ProjectTemplate")
+      .module("Core")
+      .type_meta(PhMeta::Description,
+                 "What a new project can start from (Engine.createProject)")
+      .constructor<>()
+      .property("id", &PhProjectTemplate::id)
+      .meta(PhMeta::Description,
+            "What createProject takes: empty for the empty project")
+      .property("name", &PhProjectTemplate::name)
+      .property("description", &PhProjectTemplate::description)
+      .property("plugin", &PhProjectTemplate::plugin)
+      .meta(PhMeta::Description,
+            "The plugin it came with; empty for the engine's own")
+      .property("folder", &PhProjectTemplate::folder)
+      .property("order", &PhProjectTemplate::order);
+
+  PhType<PhRecentProject>("RecentProject")
+      .module("Core")
+      .constructor<>()
+      .property("name", &PhRecentProject::name)
+      .property("root", &PhRecentProject::root)
+      .property("exists", &PhRecentProject::exists)
+      .meta(PhMeta::Description,
+            "False once its phantom.toml is gone (moved, deleted, a drive "
+            "not there)");
+
+  // Hidden: it is kept by opening projects, not chosen in a list.
+  PhType<PhRecentProjects>("RecentProjects")
+      .module("Core")
+      .base_class<PhSettings>()
+      .constructor<>()
+      .type_meta(PhMeta::SettingsScope, "User")
+      .type_meta(PhMeta::SettingsDomain, "Runtime")
+      .type_meta(PhMeta::EditorVisible, false)
+      .property("roots", &PhRecentProjects::roots)
+      .meta(PhMeta::EditorVisible, false);
 }

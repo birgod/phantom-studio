@@ -41,7 +41,9 @@
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
+#include <iterator>
 #include <mutex>
+#include <stdexcept>
 #include <typeindex>
 #include <unordered_map>
 #include <vector>
@@ -90,6 +92,8 @@ struct PhEngine::Impl {
   std::vector<std::function<void()>> posted;
 
   std::unique_ptr<PhProject> project;
+  PhSignal<PhProjectEvent> projectClosing;
+  PhSignal<PhProjectEvent> projectOpened;
 
   // Finalized here and destroyed after its slot is cleared, so nothing torn
   // down along with it finds it half gone.
@@ -583,7 +587,8 @@ PhVariant PhEngine::getSubsystem(const std::string &typeName) const {
                                &typeInfo->getTypeInfo());
 }
 
-PhProject *PhEngine::openProject(const std::string &folderOrFile) {
+PhProject *PhEngine::openProject(const std::string &folderOrFile,
+                                 PhUnsavedChanges unsaved) {
   if (!_impl || !_impl->initialized) {
     PH_LOG_ERROR("PhEngine: a project opens in a started engine");
     return nullptr;
@@ -591,6 +596,10 @@ PhProject *PhEngine::openProject(const std::string &folderOrFile) {
   auto project = std::make_unique<PhProject>();
   if (!project->read(folderOrFile))
     return nullptr;
+  if (_impl->project) {
+    settleUnsavedChanges(unsaved);
+    closeOpenProject();
+  }
 
   // The roots move only now that there is a project to move them to.
   PhFilePath::setProjectRoot(PhFilePath::fromUtf8(project->getRoot()));
@@ -600,9 +609,7 @@ PhProject *PhEngine::openProject(const std::string &folderOrFile) {
   // applied when the settings server initialized.
   getSubsystem<PhSettingsServer>().loadScope(PhSettingsScope::Project);
 
-  // The project open until now goes first, or it would be saved into this one.
   auto &assets = getSubsystem<PhAssetServer>();
-  assets.unloadProjectAssets();
   assets.scanDirectory(project->getAssetsRoot());
   assets.preloadAll();
 
@@ -612,11 +619,103 @@ PhProject *PhEngine::openProject(const std::string &folderOrFile) {
   // everywhere a native component is. Nothing is executed by describing them.
   getSubsystem<PhScriptingServer>().discoverProjectScripts();
 
+  _impl->projectOpened.notify(
+      {_impl->project->getName(), _impl->project->getRoot()});
   return _impl->project.get();
+}
+
+bool PhEngine::closeProject(PhUnsavedChanges unsaved) {
+  if (!_impl || !_impl->project)
+    return false;
+  settleUnsavedChanges(unsaved);
+  closeOpenProject();
+  // As before any project was open: the roots back where the engine started.
+  PhFilePath::setProjectRoot({});
+  PhFilePath::setAssetsRoot({});
+  getSubsystem<PhSettingsServer>().loadScope(PhSettingsScope::Project);
+  getSubsystem<PhScriptingServer>().discoverProjectScripts();
+  return true;
+}
+
+void PhEngine::settleUnsavedChanges(PhUnsavedChanges unsaved) {
+  if (unsaved == PhUnsavedChanges::Discard)
+    return;
+  auto &scenes = getSubsystem<PhSceneServer>();
+  auto &assets = getSubsystem<PhAssetServer>();
+  std::vector<std::string> paths = scenes.getModifiedScenes();
+  std::ranges::copy(assets.getModifiedAssets(), std::back_inserter(paths));
+  if (paths.empty())
+    return;
+  const auto named = [&] {
+    std::string list;
+    for (const auto &path : paths)
+      list += (list.empty() ? "" : ", ") + PhFilePath::shorten(path);
+    return list;
+  };
+  if (unsaved == PhUnsavedChanges::Refuse)
+    throw std::runtime_error("the project has unsaved changes (" + named() +
+                             "): save them first, or say Save or Discard");
+  std::vector<std::string> failed;
+  for (const auto &path : scenes.getModifiedScenes())
+    if (!scenes.saveSceneAsset(path))
+      failed.push_back(path);
+  assets.saveAssets();
+  std::ranges::copy(assets.getModifiedAssets(), std::back_inserter(failed));
+  if (!failed.empty()) {
+    paths = std::move(failed);
+    throw std::runtime_error("could not save " + named());
+  }
+}
+
+void PhEngine::closeOpenProject() {
+  const PhProjectEvent event{_impl->project->getName(),
+                             _impl->project->getRoot()};
+  _impl->projectClosing.notify(event);
+  // Scenes before their assets: a scene still running holds what it draws.
+  getSubsystem<PhSceneServer>().closeAllScenes();
+  // The project's assets go before another's are found, or they would be
+  // saved into it.
+  getSubsystem<PhAssetServer>().unloadProjectAssets();
+  _impl->project.reset();
 }
 
 PhProject *PhEngine::getProject() const {
   return _impl ? _impl->project.get() : nullptr;
+}
+
+std::string PhEngine::createProject(const std::string &folder,
+                                    const std::string &name,
+                                    const std::string &templateId) {
+  std::string error;
+  if (!PhProject::create(folder, name, templateId, &error))
+    throw std::runtime_error(error);
+  // As opening it will name it.
+  PhProject made;
+  made.read(folder);
+  return made.getRoot();
+}
+
+std::vector<PhProjectTemplate> PhEngine::getProjectTemplates() const {
+  return PhProject::templates();
+}
+
+std::vector<PhRecentProject> PhEngine::getRecentProjects() const {
+  return PhRecentProjects::list();
+}
+
+bool PhEngine::hasUnsavedChanges() const {
+  if (!getProject())
+    return false;
+  return !getSubsystem<PhSceneServer>().getModifiedScenes().empty() ||
+         !getSubsystem<PhAssetServer>().getModifiedAssets().empty();
+}
+
+PhSignal<PhProjectEvent> &PhEngine::projectClosing() {
+  return _impl->projectClosing;
+}
+
+PhSignal<PhProjectEvent> &PhEngine::projectOpened() {
+  return _impl->projectOpened;
 }
 
 PH_REGISTRATION {
@@ -656,6 +755,46 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The project open (its name, folder and assets folder); null "
             "while none is.")
+      .signal("projectClosing", &PhEngine::projectClosing)
+      .signal("projectOpened", &PhEngine::projectOpened)
+      .method("openProject", &PhEngine::openProject)
+      .params({"folderOrFile", "unsaved"})
+      .meta(PhMeta::ChangesProject, true)
+      .meta(PhMeta::Description,
+            "Opens the project in this folder (or its phantom.toml), closing "
+            "the one open. unsaved says what becomes of its unsaved changes: "
+            "Refuse fails naming them, Save writes them, Discard drops them "
+            "(hasUnsavedChanges tells whether there are any). Null when "
+            "there is no project there.")
+      .method("closeProject", &PhEngine::closeProject)
+      .params({"unsaved"})
+      .meta(PhMeta::ChangesProject, true)
+      .meta(PhMeta::Description,
+            "Closes the project open, its scenes with it; unsaved as for "
+            "openProject. False when none is open.")
+      .method("createProject", &PhEngine::createProject)
+      .params({"folder", "name", "templateId"})
+      .meta(PhMeta::ChangesProject, true)
+      .meta(PhMeta::Description,
+            "Makes a new project in folder (made if it is not there) from a "
+            "template (getProjectTemplates; empty for none) and returns its "
+            "root. It is not opened: openProject does that. Fails when the "
+            "folder already holds a project.")
+      .method("getProjectTemplates", &PhEngine::getProjectTemplates)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "What createProject can start from: the empty project, the "
+            "engine's templates and those of the plugins loaded.")
+      .method("getRecentProjects", &PhEngine::getRecentProjects)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "The projects opened in the editor, latest first, and whether "
+            "each is still there.")
+      .method("hasUnsavedChanges", &PhEngine::hasUnsavedChanges)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "Whether an open scene or an asset of the project holds what its "
+            "file does not: what closing it now would lose.")
       .method("getSubsystemTypeNames", &PhEngine::getSubsystemTypeNames)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,

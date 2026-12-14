@@ -1,0 +1,9 @@
+__type = 'Asset'
+formatVersion = 2
+id = '58752d56-d2c7-4484-a4e7-0480e80a18b1'
+importOptions = ''
+importer = ''
+mode = 'Internal'
+originalName = 'Cube Material'
+source = 'assets://Cube Material.res'
+type = 'PbrMaterial3dResource'

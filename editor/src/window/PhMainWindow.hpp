@@ -22,6 +22,7 @@ class QQmlEngine;
 class QQuickWidget;
 class QTimer;
 class QResizeEvent;
+struct PhProjectEvent;
 class PhAgentModel;
 class PhTheme;
 class PhSceneRuntime;
@@ -177,9 +178,9 @@ private:
   // Coalesce frequent persists (e.g. tab switches) into one disk write so the
   // heavy layout serialization doesn't run on every interaction.
   void schedulePersist();
-  // atLaunch: the project opened as the editor starts, which also opens the
-  // scenes its startup settings name.
-  void restoreOpenScenes(bool atLaunch);
+  // withLaunchScenes: also the scenes the project opens at launch -- as the
+  // editor starts, or the first time a project is opened on this machine.
+  void restoreOpenScenes(bool withLaunchScenes);
   // The project's scenes opened at launch (PhStartupSettings::scenes).
   void setLaunchScenes(const std::vector<std::string> &assetPaths);
   // Start a server for every language whose settings name one, and stop the
@@ -208,8 +209,11 @@ private:
   std::string captureLayoutState() const;
   void saveLayoutTemplate();
 
-  void saveLastProjectPath(const QString &tomlPath);
-  void pushRecentProject(const QString &tomlPath);
+  // The engine's project going and coming, whoever asked (a menu, a script,
+  // a remote tool): the window follows.
+  void projectClosing();
+  void projectOpened(const PhProjectEvent &event);
+  void closeProject();
   void refreshEditorState();
   QString lastBrowseDir() const;
 
@@ -338,6 +342,8 @@ private:
   // too (PhSceneServer::opened). Set while this window opens one
   // itself, so its own opens are not answered twice.
   uint64_t _sceneOpenedCallback = 0;
+  uint64_t _projectClosingCallback = 0;
+  uint64_t _projectOpenedCallback = 0;
   // Unsaved state, as the engine tells it (PhSceneServer / PhAssetServer).
   uint64_t _sceneModifiedCallback = 0;
   uint64_t _sceneStateCallback = 0;

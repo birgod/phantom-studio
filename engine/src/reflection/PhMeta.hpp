@@ -81,6 +81,9 @@ inline constexpr std::string_view Internal = "internal";
 // picture), so an agent's approval gate lets the call through as it does a
 // property read. Kept by an override, as Internal is.
 inline constexpr std::string_view ReadOnly = "readOnly";
+// Method-level. It opens, closes or makes a project: a remote endpoint that
+// must not swap the show under a running machine refuses it (PhMcpAccess).
+inline constexpr std::string_view ChangesProject = "changesProject";
 
 // --- Assets -----------------------------------------------------------------
 inline constexpr std::string_view AssetKind = "assetKind";
