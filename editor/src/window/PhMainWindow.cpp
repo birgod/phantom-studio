@@ -17,6 +17,7 @@
 #include "log/PhQtLogSink.hpp"
 #include "network/PhNetworkServer.hpp"
 #include "outliner/PhOutlinerModel.hpp"
+#include "packages/PhPackagesModel.hpp"
 #include "property/PhPropertyModel.hpp"
 #include "sceneflow/PhSceneFlowModel.hpp"
 #include "script/PhLspClient.hpp"
@@ -294,6 +295,8 @@ QString panelIconName(const QString &key) {
     return "message";
   if (key == "sceneFlow")
     return "sitemap";
+  if (key == "packages")
+    return "package";
   return {};
 }
 
@@ -490,6 +493,9 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _historyModel = new PhCommandHistoryModel(this);
   _sceneFlowModel = new PhSceneFlowModel(this);
   _consoleModel = new PhConsoleModel(this);
+  // Before a project opens: its packages must wait for approval from the
+  // first job on.
+  _packagesModel = new PhPackagesModel(this);
   _editorState = new PhEditorState(this);
   connect(_editorState, &PhEditorState::newProjectRequested, this,
           &PhMainWindow::newProject);
@@ -801,6 +807,10 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // Clips are placed by dropping a player dragged from the outliner.
   if (auto *qw = qobject_cast<QQuickWidget *>(timelinePanel->widget()))
     qw->setAcceptDrops(true);
+  createPanel(QStringLiteral("packages"), tr("Packages"),
+              "qrc:/src/packages/PackagesPanel.qml",
+              {{"packagesModel", _packagesModel}},
+              besidePanel(kAssetsPanel, DockArea::Center));
   createPanel(QStringLiteral("sceneFlow"), tr("Scene Flow"),
               "qrc:/src/sceneflow/SceneFlowPanel.qml",
               {{"sceneFlowModel", _sceneFlowModel}},

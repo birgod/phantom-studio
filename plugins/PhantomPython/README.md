@@ -15,9 +15,9 @@ Python scripting, bound from reflection.
 
 - A plugin's own: `[extensions.python] requirements` in its `plugin.toml`
   (see `plugins/README.md`), installed into its bundle at build time.
-- A project's: the Python Packages settings (Project scope), edited there or
-  through `ScriptPackageServer` (`add` / `remove` / `update`, which an agent
-  reaches too). pip locks the list into `pylock.<platform>.toml` (PEP 751) at
+- A project's: the editor's Packages panel, the Python Packages settings
+  (Project scope), or `ScriptPackageServer` (`add` / `remove` / `update`,
+  which an agent reaches too). pip locks the list into `pylock.<platform>.toml` (PEP 751) at
   the project root -- commit it -- and installs what the lock names, binary
   wheels only, into `.phantom/python/<platform>/` in the background. Another
   machine installs from the lock without working the versions out again; an

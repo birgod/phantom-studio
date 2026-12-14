@@ -293,6 +293,18 @@ bool PhPythonPackages::setPackages(
   return true;
 }
 
+bool PhPythonPackages::upToDate(const PhScriptPackageJob &job) {
+  const auto requirements = requirementsOf(job.packages, job.project);
+  // Taking packages away fetches nothing.
+  if (requirements.empty())
+    return true;
+  if (job.resolve)
+    return false;
+  const std::string lockText = readText(lockOf(job.project));
+  return !lockText.empty() && lockedFor(parseLock(lockText)) == requirements &&
+         readText(folderOf(job.project) / kStamp) == lockText;
+}
+
 void PhPythonPackages::settle() {
   const fs::path project = PhFilePath::projectRoot();
   const auto requirements = requirementsOf(packages(), project);

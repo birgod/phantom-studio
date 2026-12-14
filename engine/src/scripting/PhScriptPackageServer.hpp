@@ -52,8 +52,17 @@ public:
   // Makes the installation match the list, on this server's thread. The
   // backend asks for it when its list changed (its settings were applied).
   void sync(const std::string &language);
-  // True while a job runs or waits.
+  // True while a job runs or waits (for its turn, not for approval).
   bool busy() const;
+
+  // Opening someone's project must not download and run their packages'
+  // code unasked: when required, a job with work to do waits
+  // (WaitingForApproval) until approve() for that project. The editor
+  // requires it; the runtime runs what it was given.
+  void setApprovalRequired(bool required);
+  // The open project's packages may be installed.
+  void approve();
+  bool approved() const;
 
   PhSignal<PhScriptPackagesChangedEvent> &changed();
 

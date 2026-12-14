@@ -39,6 +39,7 @@ class PhCommandHistoryModel;
 class PhSceneFlowModel;
 class PhTrayMode;
 class PhEditorOnTop;
+class PhPackagesModel;
 class PhConsoleModel;
 class PhEditorState;
 namespace QFlexDock {
@@ -313,6 +314,7 @@ private:
   PhCommandHistoryModel *_historyModel = nullptr;
   PhSceneFlowModel *_sceneFlowModel = nullptr;
   PhConsoleModel *_consoleModel = nullptr;
+  PhPackagesModel *_packagesModel = nullptr;
   PhEditorState *_editorState = nullptr;
 
   PhEditorSession _session;

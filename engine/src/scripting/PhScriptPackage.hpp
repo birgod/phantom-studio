@@ -43,6 +43,9 @@ enum class PhScriptPackageState : uint8_t {
   // Installed, but scripts still hold the versions before: they are used once
   // the program starts again.
   RestartNeeded,
+  // Would download and install, and waits for someone to say it may
+  // (PhScriptPackageServer::approve).
+  WaitingForApproval,
 };
 
 struct PH_API PhScriptPackageStatus {
@@ -79,6 +82,10 @@ public:
   // settings). Main thread. Writing it makes the backend ask for a sync.
   virtual std::vector<PhScriptPackage> packages() const = 0;
   virtual bool setPackages(const std::vector<PhScriptPackage> &packages) = 0;
+
+  // Whether `job` is already true on disk: nothing to download, no tool to
+  // run. On the server's thread; reads files only.
+  virtual bool upToDate(const PhScriptPackageJob &job) = 0;
 
   // Makes the project's installation match `job`: the lock when the list
   // changed, then what the lock names. On the server's thread; `progress`

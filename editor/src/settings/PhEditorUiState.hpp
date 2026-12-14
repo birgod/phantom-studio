@@ -46,6 +46,9 @@ public:
   std::string lastProjectPath;
   std::string lastBrowseDir;
   std::vector<std::string> recentProjects;
+  // Projects whose script packages someone let this machine download and
+  // install (PhPackagesModel), by root folder.
+  std::vector<std::string> packageApprovedProjects;
 };
 
 // The live instance, or nullptr before the settings server is up.

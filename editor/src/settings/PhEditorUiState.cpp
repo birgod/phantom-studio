@@ -88,5 +88,8 @@ PH_REGISTRATION {
       .property("lastBrowseDir", &PhEditorUiState::lastBrowseDir)
       .meta(PhMeta::EditorVisible, false)
       .property("recentProjects", &PhEditorUiState::recentProjects)
+      .meta(PhMeta::EditorVisible, false)
+      .property("packageApprovedProjects",
+                &PhEditorUiState::packageApprovedProjects)
       .meta(PhMeta::EditorVisible, false);
 }

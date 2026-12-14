@@ -25,6 +25,7 @@ public:
   std::string language() const override { return "python"; }
   std::vector<PhScriptPackage> packages() const override;
   bool setPackages(const std::vector<PhScriptPackage> &packages) override;
+  bool upToDate(const PhScriptPackageJob &job) override;
   PhScriptPackageStatus sync(const PhScriptPackageJob &job,
                              std::stop_token stop,
                              const Progress &progress) override;

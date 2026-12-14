@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <condition_variable>
+#include <filesystem>
+#include <format>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -18,6 +20,8 @@ struct Entry {
   std::shared_ptr<PhScriptPackageBackend> backend;
   PhScriptPackageStatus status;
   std::optional<PhScriptPackageJob> pending;
+  // Held back until approve().
+  std::optional<PhScriptPackageJob> held;
   bool running = false;
   std::stop_source stop;
 };
@@ -39,6 +43,8 @@ struct PhScriptPackageServer::Impl {
   std::condition_variable_any wake;
   std::map<std::string, Entry> entries;
   PhSignal<PhScriptPackagesChangedEvent> changed;
+  bool approvalRequired = false;
+  std::filesystem::path approvedProject;
   std::jthread worker;
 
   void run(std::stop_token stop) {
@@ -62,7 +68,32 @@ struct PhScriptPackageServer::Impl {
       entry.stop = std::stop_source();
       std::stop_token jobStop = entry.stop.get_token();
       auto backend = entry.backend;
+      const bool gated = approvalRequired && approvedProject != job.project;
       lock.unlock();
+
+      // Asked only when it matters: whether there is anything to fetch.
+      if (gated && !backend->upToDate(job)) {
+        backend.reset();
+        lock.lock();
+        auto it = entries.find(language);
+        if (it != entries.end()) {
+          it->second.running = false;
+          if (!it->second.pending) {
+            const size_t count = job.packages.size();
+            it->second.held = std::move(job);
+            it->second.status.state = PhScriptPackageState::WaitingForApproval;
+            it->second.status.diagnostic = PhDiagnostic::warning(
+                std::format("This project installs {} package{}: approve to "
+                            "download and install them",
+                            count, count == 1 ? "" : "s"));
+          }
+        }
+        wake.notify_all();
+        lock.unlock();
+        announce(language);
+        lock.lock();
+        continue;
+      }
 
       const auto progress = [this, language](PhScriptPackageState state,
                                              const std::string &message) {
@@ -114,6 +145,9 @@ struct PhScriptPackageServer::Impl {
       // A job already waiting is replaced, but a resolve asked of it stays.
       if (it->second.pending)
         job.resolve = job.resolve || it->second.pending->resolve;
+      if (it->second.held)
+        job.resolve = job.resolve || it->second.held->resolve;
+      it->second.held.reset();
       it->second.pending = std::move(job);
     }
     wake.notify_all();
@@ -261,6 +295,39 @@ bool PhScriptPackageServer::busy() const {
   });
 }
 
+void PhScriptPackageServer::setApprovalRequired(bool required) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->approvalRequired = required;
+    if (required)
+      return;
+    for (auto &[language, entry] : _impl->entries)
+      if (entry.held && !entry.pending)
+        entry.pending = std::exchange(entry.held, std::nullopt);
+  }
+  _impl->wake.notify_all();
+}
+
+void PhScriptPackageServer::approve() {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->approvedProject = PhFilePath::projectRoot();
+    for (auto &[language, entry] : _impl->entries)
+      if (entry.held) {
+        if (!entry.pending)
+          entry.pending = std::move(entry.held);
+        entry.held.reset();
+      }
+  }
+  _impl->wake.notify_all();
+}
+
+bool PhScriptPackageServer::approved() const {
+  std::lock_guard lock(_impl->mutex);
+  return !_impl->approvalRequired ||
+         _impl->approvedProject == PhFilePath::projectRoot();
+}
+
 PhSignal<PhScriptPackagesChangedEvent> &PhScriptPackageServer::changed() {
   return _impl->changed;
 }
@@ -301,7 +368,8 @@ PH_REGISTRATION {
       .value("Resolving", PhScriptPackageState::Resolving)
       .value("Installing", PhScriptPackageState::Installing)
       .value("Failed", PhScriptPackageState::Failed)
-      .value("RestartNeeded", PhScriptPackageState::RestartNeeded);
+      .value("RestartNeeded", PhScriptPackageState::RestartNeeded)
+      .value("WaitingForApproval", PhScriptPackageState::WaitingForApproval);
 
   PhType<PhScriptPackageStatus>("ScriptPackageStatus")
       .module("Scripting")
@@ -310,8 +378,9 @@ PH_REGISTRATION {
                  "How a language's packages are doing in the open project")
       .property("state", &PhScriptPackageStatus::state)
       .meta(PhMeta::Description,
-            "Ready, Resolving (writing the lock), Installing, Failed, or "
-            "RestartNeeded (installed, used once the program starts again)")
+            "Ready, Resolving (writing the lock), Installing, Failed, "
+            "RestartNeeded (installed, used once the program starts again) "
+            "or WaitingForApproval (approve to download and install)")
       .property("diagnostic", &PhScriptPackageStatus::diagnostic)
       .meta(PhMeta::Description, "What it is doing, or why it failed")
       .property("locked", &PhScriptPackageStatus::locked)
@@ -369,6 +438,18 @@ PH_REGISTRATION {
       .method("sync", &PhScriptPackageServer::sync)
       .params({"language"})
       .meta(PhMeta::Internal, true)
+      .method("setApprovalRequired",
+              &PhScriptPackageServer::setApprovalRequired)
+      .params({"required"})
+      .meta(PhMeta::Internal, true)
+      .method("approve", &PhScriptPackageServer::approve)
+      .meta(PhMeta::Description,
+            "Lets the open project's packages be downloaded and installed. "
+            "The editor asks for this the first time a project is opened")
+      .method("approved", &PhScriptPackageServer::approved)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "Whether the open project's packages may be installed")
       .method("busy", &PhScriptPackageServer::busy)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description, "Whether a tool runs or waits to");

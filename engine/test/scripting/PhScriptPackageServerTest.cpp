@@ -32,6 +32,8 @@ public:
     return true;
   }
 
+  bool upToDate(const PhScriptPackageJob &) override { return installed; }
+
   PhScriptPackageStatus sync(const PhScriptPackageJob &job,
                              std::stop_token stop,
                              const Progress &progress) override {
@@ -61,6 +63,7 @@ public:
   }
 
   std::atomic<bool> hold = false;
+  std::atomic<bool> installed = false;
   std::atomic<bool> running = false;
 
 private:
@@ -161,4 +164,32 @@ TEST_F(PhScriptPackageServerTest, VersionsComeFromTheBackend) {
   EXPECT_EQ(server.versions("fake", "a"),
             (std::vector<std::string>{"2.0", "1.0"}));
   EXPECT_TRUE(server.versions("other", "a").empty());
+}
+
+// A project opened in the editor installs nothing until someone says it may;
+// what is already installed is used without asking.
+TEST_F(PhScriptPackageServerTest, AJobWithWorkWaitsForApproval) {
+  server.setApprovalRequired(true);
+  server.add("fake", "a", "");
+  settle(server);
+  EXPECT_TRUE(backend->takeJobs().empty());
+  EXPECT_EQ(server.status("fake").state,
+            PhScriptPackageState::WaitingForApproval);
+  EXPECT_FALSE(server.approved());
+  EXPECT_FALSE(server.busy()) << "waiting for a person is not busy";
+
+  server.approve();
+  settle(server);
+  EXPECT_EQ(backend->takeJobs().size(), 1u);
+  EXPECT_EQ(server.status("fake").state, PhScriptPackageState::Ready);
+  EXPECT_TRUE(server.approved());
+}
+
+TEST_F(PhScriptPackageServerTest, WhatIsInstalledNeedsNoApproval) {
+  server.setApprovalRequired(true);
+  backend->installed = true;
+  server.add("fake", "a", "");
+  settle(server);
+  EXPECT_EQ(backend->takeJobs().size(), 1u);
+  EXPECT_EQ(server.status("fake").state, PhScriptPackageState::Ready);
 }
