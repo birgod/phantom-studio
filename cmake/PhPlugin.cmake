@@ -22,6 +22,11 @@
 # module and ahead of the vendored ones: a library that only works from where
 # the rest of it is, as an interpreter beside its standard library.
 #
+# LICENSES are <name>=<file or folder>: licences of what the bundle carries
+# that the build cannot find for itself. Everything from the plugin's conan
+# graph, and every licenses/ folder above a vendored library, already is (see
+# tools/licenses/collect.py); this is for an SDK that keeps its text elsewhere.
+#
 # Everything else is derived: the PH_ENABLE_<ID> option, the target name, the
 # source glob, the output layout, the rpath, the staged manifest and the test
 # subdirectory.
@@ -261,7 +266,7 @@ endfunction()
 
 function(ph_add_plugin PLUGIN_ID)
     cmake_parse_arguments(ARG "NO_VENDOR_DEPS;NO_TESTS" ""
-                          "SOURCES;LINK;INCLUDE;PAYLOADS;RUNTIME_DIRS;RUNTIME_FILES;PRELOADS" ${ARGN})
+                          "SOURCES;LINK;INCLUDE;PAYLOADS;RUNTIME_DIRS;RUNTIME_FILES;PRELOADS;LICENSES" ${ARGN})
 
     if(NOT PH_PLUGIN_ID STREQUAL PLUGIN_ID)
         message(FATAL_ERROR
@@ -352,12 +357,36 @@ function(ph_add_plugin PLUGIN_ID)
     # argument unquoted to the outer cmd: a |-joined list was split into a pipe
     # there (RFID's 36 backends: "'C:' is not recognized"), and that many paths
     # also run toward cmd's 8191-character limit.
+    # The graph of the plugin's own conan install, whose packages its bundle
+    # credits. Found by where the install puts it rather than through a
+    # variable, which a plugin without a conanfile would inherit from the
+    # directory above.
+    set(CONAN_GRAPH "")
+    if(PH_USE_CONAN AND (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/conanfile.py" OR
+                         EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/conanfile.txt"))
+        ph_conan_output_dir("${CMAKE_CURRENT_SOURCE_DIR}" CONAN_OUTPUT_DIR CONAN_BUNDLE)
+        if(EXISTS "${CONAN_OUTPUT_DIR}/graph.json")
+            set(CONAN_GRAPH "${CONAN_OUTPUT_DIR}/graph.json")
+            # A new graph is a new list of licences: bundled again even when
+            # the module would not relink.
+            set_property(TARGET ${TARGET_NAME} APPEND PROPERTY
+                LINK_DEPENDS "${CONAN_GRAPH}")
+        endif()
+    endif()
+    set(LICENSE_COLLECTOR "${CMAKE_SOURCE_DIR}/tools/licenses/collect.py")
+    set_property(TARGET ${TARGET_NAME} APPEND PROPERTY
+        LINK_DEPENDS "${LICENSE_COLLECTOR}")
+
     set(BUNDLE_LISTS "${CMAKE_CURRENT_BINARY_DIR}/${TARGET_NAME}-bundle-lists.cmake")
     file(CONFIGURE OUTPUT "${BUNDLE_LISTS}" CONTENT
 "set(PAYLOAD_DIRS [==[@PAYLOAD_DIRS@]==])
 set(RUNTIME_DIRS [==[@ARG_RUNTIME_DIRS@]==])
 set(RUNTIME_FILES [==[@ARG_RUNTIME_FILES@]==])
 set(PRELOADS [==[@ARG_PRELOADS@]==])
+set(LICENSES [==[@ARG_LICENSES@]==])
+set(CONAN_GRAPH [==[@CONAN_GRAPH@]==])
+set(PYTHON [==[@Python3_EXECUTABLE@]==])
+set(LICENSE_COLLECTOR [==[@LICENSE_COLLECTOR@]==])
 " @ONLY)
 
     add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
@@ -393,8 +422,7 @@ set(PRELOADS [==[@ARG_PRELOADS@]==])
     ph_install_strip("${PH_INSTALL_DIR}/plugins/${PLUGIN_ID}"
         COMPONENT Plugin${PLUGIN_ID})
 
-    # Recorded for the licence collector: only an enabled plugin's dependencies
-    # are shipped, so only those are credited.
+    # Recorded for package_plugins: one .phplugin per plugin this tree builds.
     set_property(GLOBAL APPEND PROPERTY PH_ENABLED_PLUGINS "${PLUGIN_ID}")
 
     if(PH_ENABLE_TESTING AND NOT ARG_NO_TESTS

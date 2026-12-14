@@ -12,7 +12,9 @@
 # it was generated from. PH_CONAN_ALWAYS=ON installs regardless.
 #
 # Sets PH_CONAN_OUTPUT_DIR in the caller to the folder, for files a conanfile
-# generates beside its configs (the editor's conan_qt.cmake).
+# generates beside its configs (the editor's conan_qt.cmake). graph.json there
+# is the graph the install resolved, package folders included: what
+# tools/licenses/collect.py credits.
 function(ph_conan_install)
     set(options "")
     set(oneValueArgs CONANFILE BUILD_TYPE PROFILE CXX_STANDARD)
@@ -42,13 +44,7 @@ function(ph_conan_install)
         get_filename_component(PH_CONAN_CONANFILE "${PH_CONAN_CONANFILE}" ABSOLUTE)
     endif()
     get_filename_component(conanfile_dir "${PH_CONAN_CONANFILE}" DIRECTORY)
-    # Named as tools/ci/deps.py names a bundle.
-    file(RELATIVE_PATH bundle "${CMAKE_SOURCE_DIR}" "${conanfile_dir}")
-    string(REPLACE "/" "-" bundle "${bundle}")
-    if(NOT bundle)
-        set(bundle "root")
-    endif()
-    set(output_dir "${CMAKE_BINARY_DIR}/conan/${bundle}")
+    ph_conan_output_dir("${conanfile_dir}" output_dir bundle)
 
     set(cmd
         ${PH_CONAN_CMD} install ${PH_CONAN_CONANFILE}
@@ -106,23 +102,15 @@ function(ph_conan_install)
     string(APPEND key ";${home_hash}")
     string(SHA256 key "${key}")
 
-    # PH_CONAN_GRAPH_DIR (relative to the build tree): each install's graph,
-    # named for its bundle, for tools/ci/deps.py to store what it used.
-    set(graph_output "")
-    if(PH_CONAN_GRAPH_DIR)
-        get_filename_component(graph_dir "${PH_CONAN_GRAPH_DIR}" ABSOLUTE
-                               BASE_DIR "${CMAKE_BINARY_DIR}")
-        set(graph_file "${graph_dir}/${bundle}.json")
-        list(APPEND cmd --format=json)
-        set(graph_output OUTPUT_FILE "${graph_file}")
-    endif()
+    # The graph the install resolved, beside its configs.
+    set(graph_file "${output_dir}/graph.json")
+    list(APPEND cmd --format=json)
 
     # The stamp: the key, then the package folders the generated configs point
     # into, which a cleared Conan cache takes away under an unchanged key.
     set(stamp "${output_dir}/ph-conan-install.stamp")
     set(installed FALSE)
-    if(NOT PH_CONAN_ALWAYS AND EXISTS "${stamp}" AND
-       (NOT PH_CONAN_GRAPH_DIR OR EXISTS "${graph_file}"))
+    if(NOT PH_CONAN_ALWAYS AND EXISTS "${stamp}" AND EXISTS "${graph_file}")
         file(STRINGS "${stamp}" stamp_lines)
         list(POP_FRONT stamp_lines stamp_key)
         if(stamp_key STREQUAL key)
@@ -138,20 +126,16 @@ function(ph_conan_install)
 
     if(NOT installed)
         file(REMOVE "${stamp}")
-        if(PH_CONAN_GRAPH_DIR)
-            file(MAKE_DIRECTORY "${graph_dir}")
-        endif()
+        file(MAKE_DIRECTORY "${output_dir}")
         execute_process(
             COMMAND ${cmd}
             WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
             RESULT_VARIABLE result
-            ${graph_output}
+            OUTPUT_FILE "${graph_file}"
         )
         if(NOT result EQUAL 0)
             # A failed install's graph names packages that were never made.
-            if(PH_CONAN_GRAPH_DIR)
-                file(REMOVE "${graph_file}")
-            endif()
+            file(REMOVE "${graph_file}")
             message(FATAL_ERROR "Conan install failed")
         endif()
         set(stamp_content "${key}\n")
@@ -165,6 +149,15 @@ function(ph_conan_install)
             endforeach()
         endforeach()
         file(WRITE "${stamp}" "${stamp_content}")
+    endif()
+
+    # PH_CONAN_GRAPH_DIR (relative to the build tree): each install's graph,
+    # named for its bundle, for tools/ci/deps.py to store what it used.
+    if(PH_CONAN_GRAPH_DIR)
+        get_filename_component(graph_dir "${PH_CONAN_GRAPH_DIR}" ABSOLUTE
+                               BASE_DIR "${CMAKE_BINARY_DIR}")
+        file(MAKE_DIRECTORY "${graph_dir}")
+        file(COPY_FILE "${graph_file}" "${graph_dir}/${bundle}.json")
     endif()
 
     # Each package this conanfile generated a config for is found in its
@@ -188,6 +181,19 @@ function(ph_conan_install)
     endforeach()
     set(CMAKE_PREFIX_PATH "${output_dir};${CMAKE_PREFIX_PATH}" PARENT_SCOPE)
     set(PH_CONAN_OUTPUT_DIR "${output_dir}" PARENT_SCOPE)
+endfunction()
+
+# The folder ph_conan_install() installs the conanfile in CONANFILE_DIR into,
+# and the bundle name it is named for (as tools/ci/deps.py names a bundle).
+# graph.json in it is the graph that install resolved.
+function(ph_conan_output_dir CONANFILE_DIR OUT_DIR OUT_BUNDLE)
+    file(RELATIVE_PATH bundle "${CMAKE_SOURCE_DIR}" "${CONANFILE_DIR}")
+    string(REPLACE "/" "-" bundle "${bundle}")
+    if(NOT bundle)
+        set(bundle "root")
+    endif()
+    set(${OUT_DIR} "${CMAKE_BINARY_DIR}/conan/${bundle}" PARENT_SCOPE)
+    set(${OUT_BUNDLE} "${bundle}" PARENT_SCOPE)
 endfunction()
 
 

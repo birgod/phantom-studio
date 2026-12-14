@@ -265,16 +265,21 @@ ColumnLayout {
                         font.pixelSize: theme.font.size.small
                     }
 
-                    Repeater {
-                        model: row.modelData.licenses
-                        delegate: PhLabel {
-                            required property var modelData
-                            text: qsTr("License: ") + modelData.name
-                                  + (modelData.spdx !== ""
-                                     ? " (" + modelData.spdx + ")" : "")
-                            color: theme.color.textFaint
-                            font.pixelSize: theme.font.size.small
-                        }
+                    // Everything the bundle carries, derived when it was made:
+                    // one line, wrapped, as a plugin can carry dozens. The
+                    // texts are in Help > About > Licenses.
+                    PhLabel {
+                        Layout.fillWidth: true
+                        visible: row.modelData.licenses.length > 0
+                        text: qsTr("Licenses: ")
+                              + row.modelData.licenses.map(function (license) {
+                                  return license.spdx !== ""
+                                         ? license.name + " (" + license.spdx + ")"
+                                         : license.name
+                              }).join(", ")
+                        color: theme.color.textFaint
+                        font.pixelSize: theme.font.size.small
+                        wrapMode: Text.WordWrap
                     }
 
                     // Derived from the type registry as the plugin loaded, so

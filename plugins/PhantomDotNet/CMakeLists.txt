@@ -72,9 +72,7 @@ if(DOTNET_RUNTIME_ROOT)
     ph_platform_tag(PH_DOTNET_PLATFORM)
     list(APPEND PH_DOTNET_CARRY
         COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
-            "${DOTNET_RUNTIME_ROOT}" "${PH_DOTNET_BUNDLE}/runtime/${PH_DOTNET_PLATFORM}"
-        COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
-            "${DOTNET_RUNTIME_LICENSES}" "${PH_DOTNET_BUNDLE}/licenses/third_party/dotnet")
+            "${DOTNET_RUNTIME_ROOT}" "${PH_DOTNET_BUNDLE}/runtime/${PH_DOTNET_PLATFORM}")
 endif()
 add_custom_command(TARGET PhantomDotNet POST_BUILD
     ${PH_DOTNET_CARRY}

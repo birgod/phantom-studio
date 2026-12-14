@@ -16,6 +16,11 @@
 #                    itself rather than links (not preloaded)
 #     PRELOADS       ;-list of libraries, relative to the bundle (or absolute),
 #                    preloaded ahead of the vendored ones; not copied
+#     LICENSES       ;-list of <name>=<file or folder>: licences the plugin
+#                    names, of what the build cannot see (an SDK's)
+#     CONAN_GRAPH    the graph the plugin's conan install resolved, or empty
+#     PYTHON         the interpreter that runs LICENSE_COLLECTOR
+#     LICENSE_COLLECTOR  tools/licenses/collect.py
 #   (Lists on the command line do not survive Ninja's nested cmd /C on
 #   Windows: see ph_add_plugin.)
 
@@ -33,38 +38,36 @@ get_filename_component(MODULE_NAME "${MODULE_FILE}" NAME)
 set(BIN_DIR "${BUNDLE_DIR}/bin/${PLATFORM_TAG}")
 file(MAKE_DIRECTORY "${BIN_DIR}")
 
+# The licences the bundle carries, beyond what the conan graph credits:
+# <name>=<file or folder>, for tools/licenses/collect.py.
+set(LICENSE_EXTRAS ${LICENSES})
+
 function(ph_bundle_licence LIBRARY)
     # Ship the library's licence with the library, so a .phplugin handed to
-    # someone else is complete on its own. It is not added to the manifest:
-    # tools/licenses/collect.py already credits this plugin's dependencies
-    # from its conanfile, and two sources would list each one twice.
+    # someone else is complete on its own. Found in a licenses/ folder above
+    # it, where a conan package and some SDKs keep theirs. One from a package
+    # the graph credits is listed once, by the package's name.
     get_filename_component(SEARCH_DIR "${LIBRARY}" DIRECTORY)
-    set(LICENSE_DIR "")
+    set(LICENSE_ROOT "")
     foreach(LEVEL RANGE 3)
         if(EXISTS "${SEARCH_DIR}/licenses")
-            set(LICENSE_DIR "${SEARCH_DIR}/licenses")
+            set(LICENSE_ROOT "${SEARCH_DIR}")
             break()
         endif()
         get_filename_component(SEARCH_DIR "${SEARCH_DIR}" DIRECTORY)
     endforeach()
-    if(NOT LICENSE_DIR)
+    if(NOT LICENSE_ROOT)
         return()
     endif()
 
     # "libmujoco.so.3.7.0" -> "mujoco": the file name is the only name we
-    # actually have (a conan package directory is a hash).
+    # have for what no graph lists (a conan package directory is a hash).
     get_filename_component(LIBRARY_FILE_NAME "${LIBRARY}" NAME)
     string(REGEX REPLACE "^lib" "" LIBRARY_NAME "${LIBRARY_FILE_NAME}")
     string(REGEX REPLACE "\\.(so|dylib|dll).*$" "" LIBRARY_NAME "${LIBRARY_NAME}")
 
-    file(GLOB LICENSE_FILES "${LICENSE_DIR}/*")
-    foreach(LICENSE_FILE ${LICENSE_FILES})
-        if(IS_DIRECTORY "${LICENSE_FILE}")
-            continue()
-        endif()
-        file(COPY "${LICENSE_FILE}"
-             DESTINATION "${BUNDLE_DIR}/licenses/third_party/${LIBRARY_NAME}")
-    endforeach()
+    list(APPEND LICENSE_EXTRAS "${LIBRARY_NAME}=${LICENSE_ROOT}")
+    set(LICENSE_EXTRAS "${LICENSE_EXTRAS}" PARENT_SCOPE)
 endfunction()
 
 # macOS: a vendored library names its own dependencies by @rpath and keeps the
@@ -109,7 +112,7 @@ if(VENDOR_DEPS)
     # $ORIGIN, so leaving them here would have the resolver find them instead of
     # the packages they came from -- the dependency still resolves, but its
     # licence no longer sits above it and would silently drop out of the
-    # manifest on every build after the first.
+    # bundle on every build after the first.
     # Compared by name: BIN_DIR is built from PH_PLUGIN_DIR, which carries a
     # generator expression, so the two spellings of the same path are not
     # textually equal and the module itself would be the first thing deleted.
@@ -191,6 +194,33 @@ foreach(RUNTIME_FILE ${RUNTIME_FILES})
     ph_bundle_licence("${RUNTIME_FILE}")
 endforeach()
 
+# The licences of what the bundle carries, into it: the texts under
+# licenses/third_party/, and the [[license]] tables that name them appended to
+# the staged manifest below, which is what the editor lists. A .phplugin is
+# handed out on its own, so it credits all it carries itself.
+set(LICENSE_TABLES "")
+if(PYTHON AND LICENSE_COLLECTOR)
+    set(COLLECT_ARGUMENTS --manifest "${SOURCE_MANIFEST}")
+    if(CONAN_GRAPH AND EXISTS "${CONAN_GRAPH}")
+        list(APPEND COLLECT_ARGUMENTS --graph "${CONAN_GRAPH}")
+    endif()
+    foreach(EXTRA ${LICENSE_EXTRAS})
+        list(APPEND COLLECT_ARGUMENTS --extra "${EXTRA}")
+    endforeach()
+    execute_process(
+        COMMAND "${PYTHON}" "${LICENSE_COLLECTOR}" plugin "${BUNDLE_DIR}"
+                ${COLLECT_ARGUMENTS}
+        OUTPUT_VARIABLE LICENSE_TABLES
+        RESULT_VARIABLE COLLECT_RESULT
+    )
+    if(NOT COLLECT_RESULT EQUAL 0)
+        message(FATAL_ERROR "${MODULE_NAME}: collecting the licences failed")
+    endif()
+else()
+    message(WARNING "${MODULE_NAME}: no Python to collect the licences with -- "
+                    "the bundle credits none")
+endif()
+
 foreach(PAYLOAD ${PAYLOAD_DIRS})
     if(EXISTS "${PAYLOAD}")
         file(COPY "${PAYLOAD}" DESTINATION "${BUNDLE_DIR}")
@@ -198,15 +228,19 @@ foreach(PAYLOAD ${PAYLOAD_DIRS})
 endforeach()
 
 # The staged manifest is the hand-written one plus what only the build knows:
-# which file this platform's binary actually is, and what got vendored next to
-# it. Keeping [[library]] out of the source manifest is what stops the two from
-# ever disagreeing.
+# which file this platform's binary actually is, what got vendored next to it,
+# and the licences of all it carries. Keeping [[library]] and the derived
+# [[license]] out of the source manifest is what stops the two from ever
+# disagreeing.
 file(READ "${SOURCE_MANIFEST}" MANIFEST_TEXT)
 
 set(LIBRARY_TABLE "\n[[library]]\nplatform = \"${PLATFORM_TAG}\"\nmodule = \"bin/${PLATFORM_TAG}/${MODULE_NAME}\"\n")
 if(PRELOAD_ENTRIES)
     list(JOIN PRELOAD_ENTRIES "\n" PRELOAD_TEXT)
     string(APPEND LIBRARY_TABLE "preload = [\n${PRELOAD_TEXT}\n]\n")
+endif()
+if(LICENSE_TABLES)
+    string(APPEND LIBRARY_TABLE "\n# Derived by tools/licenses/collect.py.\n${LICENSE_TABLES}")
 endif()
 
 file(WRITE "${BUNDLE_DIR}/plugin.toml" "${MANIFEST_TEXT}${LIBRARY_TABLE}")

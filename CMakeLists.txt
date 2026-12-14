@@ -291,21 +291,18 @@ endif()
 ph_precompile_headers()
 ph_sanitize()
 
-# The licences of everything this build links against, per component: the
-# engine, the editor and each enabled plugin, each resolved from its own
-# conanfile. Derived, never hand-kept -- a list maintained by hand is wrong the
-# moment a dependency changes and nobody notices. Runs after the plugins so the
-# enabled set is known.
+# The licences of everything the application links against: the engine's and
+# the editor's, each resolved from its own conanfile's install. Derived, never
+# hand-kept -- a list maintained by hand is wrong the moment a dependency
+# changes and nobody notices. A plugin is not in it: it ships on its own, and
+# its bundle carries its licences (cmake/PhPluginBundle.cmake).
 if(Python3_Interpreter_FOUND)
-    get_property(PH_ENABLED_PLUGINS GLOBAL PROPERTY PH_ENABLED_PLUGINS)
-    list(JOIN PH_ENABLED_PLUGINS "," PH_ENABLED_PLUGIN_LIST)
     add_custom_target(PhLicenses ALL
         COMMAND "${Python3_EXECUTABLE}"
-                "${CMAKE_CURRENT_SOURCE_DIR}/tools/licenses/collect.py"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/licenses/collect.py" app
                 "${CMAKE_BINARY_DIR}"
                 -s "${CMAKE_CURRENT_SOURCE_DIR}"
                 -o "${CMAKE_BINARY_DIR}/bin"
-                --plugins "${PH_ENABLED_PLUGIN_LIST}"
                 --qt "${Qt6_DIR}"
         COMMENT "Collecting third-party licences"
         VERBATIM

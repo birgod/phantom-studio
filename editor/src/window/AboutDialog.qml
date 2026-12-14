@@ -105,8 +105,8 @@ Rectangle {
             spacing: 8
 
             PhButton {
-                // Hidden rather than disabled: with no plugin declaring one,
-                // an empty list is not worth offering.
+                // Hidden rather than disabled: a build that credits nothing
+                // (no Conan, no plugin) has no list worth offering.
                 visible: about.licenses.length > 0
                 text: qsTr("Licenses")
                 onClicked: root.showingLicenses = true
@@ -121,9 +121,10 @@ Rectangle {
 
     // ── Licenses ────────────────────────────────────────────────────────────
     //
-    // What the loaded plugins declare, theirs and their bundled libraries'.
-    // Nothing is listed here by hand: a plugin is credited by declaring
-    // [[license]] in its manifest.
+    // The application's (licenses/index.toml beside it), then each plugin's
+    // (the [[license]] tables of its bundle's manifest). Nothing is listed
+    // here by hand: both are derived at build time, and a plugin installed
+    // from a .phplugin brings its own.
     ColumnLayout {
         visible: root.showingLicenses
         anchors.fill: parent

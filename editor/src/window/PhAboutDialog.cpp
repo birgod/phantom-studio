@@ -47,9 +47,9 @@ struct LicenseEntry {
 };
 
 // What the engine and editor link against. Gathered at build time into
-// licenses/index.toml (tools/licenses/collect.py) from the conan packages this
-// build resolved and the vendored submodules, so it cannot drift from what was
-// actually linked.
+// licenses/index.toml (tools/licenses/collect.py app) from the conan packages
+// this build resolved and the vendored submodules, so it cannot drift from
+// what was actually linked. No plugin is in it: each bundle credits its own.
 QList<LicenseEntry> collectEngineLicenses() {
   QList<LicenseEntry> entries;
   const QString root =
@@ -78,6 +78,9 @@ QList<LicenseEntry> collectEngineLicenses() {
   return entries;
 }
 
+// What each plugin found carries: the [[license]] tables of its staged
+// manifest, derived when its bundle was made (tools/licenses/collect.py
+// plugin) and pointing at the texts inside the bundle.
 QList<LicenseEntry> collectPluginLicenses() {
   QList<LicenseEntry> entries;
   auto &plugins = PhEditor::engine().getSubsystem<PhPluginServer>();

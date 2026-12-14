@@ -27,21 +27,3 @@ set(SYPHON_OBJCXX_SOURCES
 )
 set_source_files_properties(${SYPHON_OBJCXX_SOURCES} PROPERTIES
     COMPILE_OPTIONS "-xobjective-c++;-fobjc-arc")
-
-# The licence of the framework compiled into the plugin travels with it.
-# Linked statically, it is not among the libraries the bundler vendors (and
-# takes the licences of), so it is copied by hand. Conan names its folders per
-# configuration; the plugin needs only one.
-foreach(CONFIG RELEASE RELWITHDEBINFO MINSIZEREL DEBUG)
-    if(NOT SYPHON_PACKAGE_DIR AND syphon_PACKAGE_FOLDER_${CONFIG})
-        set(SYPHON_PACKAGE_DIR "${syphon_PACKAGE_FOLDER_${CONFIG}}")
-    endif()
-endforeach()
-add_custom_command(TARGET PhantomSyphon POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory
-        "${PH_PLUGIN_DIR}/Syphon/licenses/third_party/syphon"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${SYPHON_PACKAGE_DIR}/licenses/License.txt"
-        "${PH_PLUGIN_DIR}/Syphon/licenses/third_party/syphon/LICENSE"
-    VERBATIM
-)

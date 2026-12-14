@@ -47,10 +47,13 @@ ci = "changed"   # pr: with every change to the engine (light, no heavy dependen
 id = "CPeriphery"
 link = true
 
-# Optional: a library absorbed into the module, credited in the licence list.
+# Optional, and rarely needed: a licence the build cannot find (code copied
+# into src/, say). What the plugin's conan packages and vendored libraries are
+# licensed under is added to the bundle by the build (see below).
 [[license]]
 name = "foo-lib"
 spdx = "MIT"
+file = "licenses/foo-lib/LICENSE"  # in the bundle: ship it in licenses/
 
 # Optional: files the plugin makes inside a project that an export carries,
 # relative to the project. {platform} is the platform exported for.
@@ -93,6 +96,14 @@ ph_add_plugin(Foo LINK foo::foo)
 `ph_add_plugin` builds the module into `build/bin/plugins/Foo/` with the manifest,
 the shared libraries it needs and their licences. Pass `NO_VENDOR_DEPS` when it
 uses only the engine.
+
+The bundle credits everything it carries, so a `.phplugin` is complete on its own:
+every package of the plugin's conan install (static or shared, build tools
+excepted) and every vendored library with a `licenses/` folder above it. Their
+texts go to `licenses/third_party/<name>/` and a `[[license]]` for each is appended
+to the bundle's `plugin.toml`, which the editor lists in Settings > Plugins and
+Help > About > Licenses. An SDK whose licence sits elsewhere is named with
+`LICENSES <name>=<file or folder>` (see PhantomNDI).
 
 `conanfile.py`:
 

@@ -1,20 +1,38 @@
 #!/usr/bin/env python3
-"""Collect the licences of everything this build links against, per component.
+"""Collect the licences of everything a build ships, where it ships them.
 
 Derived, never maintained by hand: a hand-kept list is wrong the moment a
 dependency changes and nobody notices.
 
-Each component owns a conanfile, and `conan graph info` resolves exactly what
-that component pulls in -- with the options this build actually used. Three
-fields of the graph do the work no filesystem sweep could:
+Each component owns a conanfile, and its install leaves the graph it resolved
+beside its configs (build/conan/<bundle>/graph.json, cmake/PhConanInstall.cmake)
+-- with the options this build actually used. Four fields of the graph do the
+work no filesystem sweep could:
 
   context == "build"   a build tool (nasm, cmake). Not linked, not shipped.
   binary  == "Skip"    resolved but not needed here, because an option turned
                        it off. Listing it would credit code that is not there.
   license              the recipe's SPDX identifier, straight from conan.
+  package_folder       where the package is, and its licenses/ in it.
 
-A package is credited to the first component that requires it, so a library
-shared by the engine and a plugin is listed once, under the engine.
+Two places ship, and each carries its own:
+
+  app      The engine and the editor, into <out>/licenses/index.toml, which
+           the About dialog reads through exe://. A package both require is
+           listed once, under the engine.
+
+               tools/licenses/collect.py app build -s . -o build/bin
+
+  plugin   One plugin, into its bundle: the texts under licenses/third_party/
+           and, on stdout, the [[license]] tables cmake/PhPluginBundle.cmake
+           appends to the staged plugin.toml. A .phplugin is handed out on its
+           own, so it credits everything it carries, whatever the application
+           credits too.
+
+               tools/licenses/collect.py plugin build/bin/plugins/Foo \\
+                   --graph build/conan/plugins-PhantomFoo/graph.json \\
+                   --manifest plugins/PhantomFoo/plugin.toml \\
+                   --extra foo-sdk=<a licence file, or a folder of them>
 
 Vendored submodules under 3rdparty/ are not conan packages; they are mapped
 explicitly below, because who links them is a fact about our CMake, not
@@ -25,24 +43,20 @@ copying tool keeps in .cache/.
 Neither is a Qt that comes from the system rather than from conan, and that is
 the one a Windows package copies its Qt libraries out of. It is found through
 the Qt6_DIR the build configured with -- see qt_licence().
-
-    tools/licenses/collect.py build -s . -o build/bin
 """
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from typing import NamedTuple
 
 LICENSE_NAME = re.compile(r"(LICEN[CS]E|COPYING|NOTICE|COPYRIGHT)", re.IGNORECASE)
-
-PACKAGE_FOLDER = re.compile(
-    r'set\((?P<name>[A-Za-z0-9_.+-]+)_PACKAGE_FOLDER_RELEASE\s+"(?P<path>[^"]+)"\)'
-)
 
 # 3rdparty/<dir> -> the component that links it. A closed set that changes only
 # when a submodule is added; an unmapped one still appears, under the engine.
@@ -50,6 +64,11 @@ SUBMODULE_COMPONENTS = {
     "QFlexDock": "Editor",
     "libavbridge": "Engine",
 }
+
+# The components the application ships, engine first so it claims what both
+# require. The conanfile's folder, relative to the source, is also the name of
+# its install's folder under build/conan/.
+APP_COMPONENTS = (("Engine", "engine"), ("Editor", "editor"))
 
 
 class VendoredAsset(NamedTuple):
@@ -76,68 +95,113 @@ VENDORED_ASSETS = {
 }
 
 
-def package_folders(build_dir: Path) -> dict[str, Path]:
-    """conan package name -> package folder, from what CMakeDeps generated."""
-    folders: dict[str, Path] = {}
-    for data in sorted(build_dir.glob("conan/*/*-release-*-data.cmake")):
-        text = data.read_text(encoding="utf-8", errors="replace")
-        for match in PACKAGE_FOLDER.finditer(text):
-            folders[match.group("name")] = Path(match.group("path"))
-    return folders
+class Package(NamedTuple):
+    name: str
+    spdx: str
+    folder: Path
 
 
-def graph_packages(conanfile: Path) -> list[dict]:
-    """The host packages a conanfile actually links, with their metadata."""
+def spdx_of(node: dict) -> str:
+    """A recipe's licence field, which is a list when the package is offered
+    under more than one. Joined the way SPDX expresses a choice."""
+    license_field = node.get("license") or ""
+    if isinstance(license_field, (list, tuple)):
+        return " OR ".join(str(item) for item in license_field)
+    return str(license_field)
+
+
+def graph_packages(graph: Path) -> list[Package]:
+    """The host packages an install actually links, from the graph it left."""
     try:
-        result = subprocess.run(
-            ["conan", "graph", "info", str(conanfile), "--format=json"],
-            capture_output=True,
-            text=True,
-            check=True,
+        nodes = json.loads(graph.read_text(encoding="utf-8"))["graph"]["nodes"]
+    except (OSError, json.JSONDecodeError, KeyError) as error:
+        print(f"{graph}: {error}", file=sys.stderr)
+        return []
+
+    packages = []
+    for node in nodes.values():
+        if (
+            not node.get("ref")
+            or node.get("context") != "host"
+            or node.get("binary") == "Skip"
+            or node.get("test")
+            or not node.get("package_folder")
+        ):
+            continue
+        packages.append(
+            Package(node.get("name") or "", spdx_of(node), Path(node["package_folder"]))
         )
-    except (subprocess.CalledProcessError, FileNotFoundError) as error:
-        print(f"{conanfile}: {error}", file=sys.stderr)
-        return []
-
-    try:
-        nodes = json.loads(result.stdout)["graph"]["nodes"].values()
-    except (json.JSONDecodeError, KeyError):
-        return []
-
-    return [
-        node
-        for node in nodes
-        if node.get("ref")
-        and node.get("context") == "host"
-        and node.get("binary") != "Skip"
-        and not node.get("test")
-    ]
+    return [package for package in packages if package.name]
 
 
-def license_files(root: Path) -> list[Path]:
-    # A conan package puts them in licenses/; a checkout keeps them at its root.
+def license_files(root: Path) -> tuple[Path, list[Path]]:
+    """(the folder they are relative to, the licence files) of a package or a
+    checkout. A conan package's licenses/ holds what its recipe chose to put
+    there, all of it licence material (.NET's third-party notices among it);
+    a checkout keeps them at its root, among everything else. A file is
+    named by whoever passed it, and is one."""
+    if root.is_file():
+        return root.parent, [root]
     directory = root / "licenses"
-    candidates = directory.glob("*") if directory.is_dir() else root.glob("*")
-    return sorted(
-        path for path in candidates if path.is_file() and LICENSE_NAME.match(path.name)
+    if directory.is_dir():
+        return directory, sorted(p for p in directory.rglob("*") if p.is_file())
+    return root, sorted(
+        p for p in root.glob("*") if p.is_file() and LICENSE_NAME.match(p.name)
     )
 
 
-def components(source: Path) -> list[tuple[str, Path]]:
-    """(display name, conanfile), engine and editor first so they claim shared
-    packages before the plugins do."""
-    found: list[tuple[str, Path]] = []
-    for name, relative in (("Engine", "engine"), ("Editor", "editor")):
-        conanfile = source / relative / "conanfile.py"
-        if conanfile.is_file():
-            found.append((name, conanfile))
+def same_path(a: Path, b: Path) -> bool:
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
-    for directory in sorted((source / "plugins").glob("Phantom*")):
-        conanfile = directory / "conanfile.py"
-        # Only what this build has: an unbuilt plugin ships nothing to credit.
-        if conanfile.is_file() and directory.name.removeprefix("Phantom"):
-            found.append((directory.name.removeprefix("Phantom"), conanfile))
-    return found
+
+class Collector:
+    """Copies licence texts under <out>/licenses/third_party/<name>/ and keeps
+    the entries that point at them, each name once."""
+
+    def __init__(self, out: Path) -> None:
+        self.third_party = out / "licenses" / "third_party"
+        if self.third_party.exists():
+            shutil.rmtree(self.third_party)
+        self.entries: list[tuple[str, str, str, str]] = []  # component, name, spdx, file
+        self.claimed: set[str] = set()
+        self.folders: list[Path] = []  # the package folders credited
+
+    def add(self, component: str, name: str, spdx: str, root: Path) -> bool:
+        if name.lower() in self.claimed:
+            return False
+        base, files = license_files(root)
+        if not files:
+            return False
+        self.claimed.add(name.lower())
+        self.folders.append(root)
+        destination = self.third_party / name
+        for path in files:
+            target = destination / path.relative_to(base)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, target)
+        # The one the dialog opens: a licence by name when there is one.
+        shown = next((p for p in files if LICENSE_NAME.match(p.name)), files[0])
+        self.entries.append(
+            (
+                component,
+                name,
+                spdx,
+                f"licenses/third_party/{name}/{shown.relative_to(base).as_posix()}",
+            )
+        )
+        return True
+
+    def write_text(self, component: str, name: str, spdx: str, text: str) -> None:
+        destination = self.third_party / name
+        destination.mkdir(parents=True, exist_ok=True)
+        (destination / "LICENSE").write_text(text, encoding="utf-8")
+        self.claimed.add(name.lower())
+        self.entries.append(
+            (component, name, spdx, f"licenses/third_party/{name}/LICENSE")
+        )
+
+    def credited(self, folder: Path) -> bool:
+        return any(same_path(folder, known) for known in self.folders)
 
 
 QT_VERSION = re.compile(r'set\(PACKAGE_VERSION "(?P<version>[0-9.]+)"\)')
@@ -213,7 +277,7 @@ def vendored_licence(source: Path, asset: VendoredAsset) -> Path | None:
     if not any(source.glob(asset.files)):
         return None
     root = source / asset.cache
-    if not license_files(root):
+    if not license_files(root)[1]:
         try:
             subprocess.run(
                 [sys.executable, str(source / asset.sync)],
@@ -225,88 +289,51 @@ def vendored_licence(source: Path, asset: VendoredAsset) -> Path | None:
             detail = getattr(error, "stderr", "") or error
             print(f"{asset.sync}: {detail}", file=sys.stderr)
             return None
-    return root if license_files(root) else None
+    return root if license_files(root)[1] else None
 
 
 def toml_escape(value: str) -> str:
     return value.replace("\\", "\\\\").replace('"', '\\"')
 
 
-def spdx_of(node: dict) -> str:
-    """A recipe's licence field, which is a list when the package is offered
-    under more than one. Joined the way SPDX expresses a choice."""
-    license_field = node.get("license") or ""
-    if isinstance(license_field, (list, tuple)):
-        return " OR ".join(str(item) for item in license_field)
-    return str(license_field)
+def license_tables(entries, with_component: bool) -> list[str]:
+    lines = []
+    for component, name, spdx, path in entries:
+        lines.append("[[license]]")
+        if with_component:
+            lines.append(f'component = "{toml_escape(component)}"')
+        lines += [
+            f'name = "{toml_escape(name)}"',
+            f'spdx = "{toml_escape(spdx)}"',
+            f'file = "{toml_escape(path)}"',
+            "",
+        ]
+    return lines
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("build", type=Path, help="the CMake build directory")
-    parser.add_argument("-s", "--source", type=Path, default=Path("."))
-    parser.add_argument("-o", "--out", type=Path, required=True)
-    parser.add_argument(
-        "--plugins",
-        default="",
-        help="comma-separated ids of the plugins this build enabled",
-    )
-    parser.add_argument(
-        "--qt",
-        type=Path,
-        help="the Qt6_DIR this build configured with",
-    )
-    args = parser.parse_args()
+def collect_app(args: argparse.Namespace) -> int:
+    collector = Collector(args.out)
 
-    enabled = {p for p in args.plugins.split(",") if p}
-    folders = package_folders(args.build)
-
-    out = args.out / "licenses"
-    third_party = out / "third_party"
-    if third_party.exists():
-        shutil.rmtree(third_party)
-
-    entries: list[tuple[str, str, str, str]] = []  # component, name, spdx, file
-    claimed: set[str] = set()
-
-    def add(component: str, name: str, spdx: str, root: Path) -> None:
-        if name in claimed:
-            return
-        files = license_files(root)
-        if not files:
-            return
-        claimed.add(name)
-        destination = third_party / name
-        destination.mkdir(parents=True, exist_ok=True)
-        for path in files:
-            shutil.copy2(path, destination / path.name)
-        entries.append(
-            (component, name, spdx, f"licenses/third_party/{name}/{files[0].name}")
-        )
-
-    for component, conanfile in components(args.source):
-        if component not in ("Engine", "Editor") and component not in enabled:
+    for component, relative in APP_COMPONENTS:
+        if not (args.source / relative / "conanfile.py").is_file():
             continue
-        for node in graph_packages(conanfile):
-            name = node.get("name") or ""
-            folder = folders.get(name)
-            if name and folder and folder.is_dir():
-                add(component, name, spdx_of(node), folder)
+        graph = args.build / "conan" / relative / "graph.json"
+        if not graph.is_file():
+            # A build without Conan has nothing of conan's to credit.
+            print(f"{graph}: no install graph -- {component} credits no "
+                  "conan package", file=sys.stderr)
+            continue
+        for package in graph_packages(graph):
+            collector.add(component, package.name, package.spdx, package.folder)
 
     # After the graph, so a Qt that conan built is credited from its package
     # like everything else and this only speaks for one conan knows nothing of.
-    if args.qt and "qt" not in claimed:
+    if args.qt and "qt" not in collector.claimed:
         found = qt_licence(args.qt)
         if found:
             version, text = found
-            destination = third_party / "qt"
-            destination.mkdir(parents=True, exist_ok=True)
-            (destination / "LICENSE").write_text(
-                QT_NOTICE.format(version=version) + text, encoding="utf-8"
-            )
-            claimed.add("qt")
-            entries.append(
-                ("Editor", "qt", "LGPL-3.0-only", "licenses/third_party/qt/LICENSE")
+            collector.write_text(
+                "Editor", "qt", "LGPL-3.0-only", QT_NOTICE.format(version=version) + text
             )
         else:
             print(
@@ -319,35 +346,83 @@ def main() -> int:
         if not directory.is_dir():
             continue
         component = SUBMODULE_COMPONENTS.get(directory.name, "Engine")
-        if component not in ("Engine", "Editor") and component not in enabled:
-            continue
-        add(component, directory.name, "", directory)
+        collector.add(component, directory.name, "", directory)
 
     for name, asset in VENDORED_ASSETS.items():
         root = vendored_licence(args.source, asset)
         if root:
-            add(asset.component, name, asset.spdx, root)
+            collector.add(asset.component, name, asset.spdx, root)
         elif any(args.source.glob(asset.files)):
             print(
                 f"{asset.cache}: no licence file -- {name} ships uncredited",
                 file=sys.stderr,
             )
 
-    lines =["# Generated by tools/licenses/collect.py. Do not edit.", ""]
-    for component, name, spdx, path in entries:
-        lines += [
-            "[[license]]",
-            f'component = "{toml_escape(component)}"',
-            f'name = "{toml_escape(name)}"',
-            f'spdx = "{toml_escape(spdx)}"',
-            f'file = "{toml_escape(path)}"',
-            "",
-        ]
-
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "index.toml").write_text("\n".join(lines), encoding="utf-8")
-    print(f"{len(entries)} licences -> {out}")
+    lines = ["# Generated by tools/licenses/collect.py. Do not edit.", ""]
+    lines += license_tables(collector.entries, with_component=True)
+    (args.out / "licenses").mkdir(parents=True, exist_ok=True)
+    (args.out / "licenses" / "index.toml").write_text("\n".join(lines), encoding="utf-8")
+    print(f"{len(collector.entries)} licences -> {args.out / 'licenses'}")
     return 0
+
+
+def collect_plugin(args: argparse.Namespace) -> int:
+    collector = Collector(args.bundle)
+
+    # What the plugin's own plugin.toml declares stands: the build does not
+    # credit the same name a second time.
+    if args.manifest:
+        with args.manifest.open("rb") as handle:
+            declared = tomllib.load(handle).get("license", [])
+        collector.claimed.update(
+            str(entry.get("name", "")).lower() for entry in declared if entry.get("name")
+        )
+
+    if args.graph:
+        for package in graph_packages(args.graph):
+            collector.add("", package.name, package.spdx, package.folder)
+
+    # What the graph does not know of: the licences found with the libraries
+    # the bundle vendors, and those the plugin names. A folder that is a
+    # package the graph credited is that package, already listed.
+    for extra in args.extra:
+        name, _, path = extra.partition("=")
+        if name and path and not collector.credited(Path(path)):
+            collector.add("", name, "", Path(path))
+
+    # As bytes: text mode on Windows would write CRLF, in the locale's code page.
+    text = "\n".join(license_tables(collector.entries, with_component=False))
+    sys.stdout.buffer.write(text.encode("utf-8"))
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    modes = parser.add_subparsers(dest="mode", required=True)
+
+    app = modes.add_parser("app", help="the engine's and the editor's")
+    app.add_argument("build", type=Path, help="the CMake build directory")
+    app.add_argument("-s", "--source", type=Path, default=Path("."))
+    app.add_argument("-o", "--out", type=Path, required=True)
+    app.add_argument("--qt", type=Path, help="the Qt6_DIR this build configured with")
+
+    plugin = modes.add_parser("plugin", help="one plugin's, into its bundle")
+    plugin.add_argument("bundle", type=Path, help="the plugin's bundle directory")
+    plugin.add_argument("--graph", type=Path, help="its conan install's graph.json")
+    plugin.add_argument("--manifest", type=Path, help="its source plugin.toml")
+    plugin.add_argument(
+        "--extra",
+        action="append",
+        default=[],
+        metavar="NAME=PATH",
+        help="a licence the graph does not know of: a file, or a folder holding "
+        "them (in its licenses/, or at its top)",
+    )
+
+    args = parser.parse_args()
+    return collect_app(args) if args.mode == "app" else collect_plugin(args)
 
 
 if __name__ == "__main__":

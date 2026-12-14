@@ -11,7 +11,3 @@ default_enabled = false
 
 [build]
 ci = "pr"
-
-[[license]]
-name = "dime"
-spdx = "BSD-3-Clause"

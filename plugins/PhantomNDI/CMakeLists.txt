@@ -13,24 +13,19 @@ if(NOT NDI_FOUND)
     return()
 endif()
 
+# On Windows the runtime's licence text sits beside the DLL rather than in a
+# licenses directory above it, where the bundler looks, so it is named -- as
+# "ndi", the name the bundler gives libndi's on the other platforms.
+set(PH_NDI_LICENSES "")
+if(WIN32)
+    set(PH_NDI_LICENSES "ndi=${NDI_RUNTIME_DIR}/Processing.NDI.Lib.Licenses.txt")
+endif()
+
 ph_add_plugin(NDI
     LINK         ${NDI_LIBRARY}
     INCLUDE      ${NDI_INCLUDE_DIR}
-    RUNTIME_DIRS ${NDI_RUNTIME_DIR})
-
-# On Windows the runtime's licence text sits beside the DLL rather than in a
-# licenses directory above it, where the bundler looks, so it is copied by hand
-# -- to where the bundler puts libndi's on the other platforms.
-if(WIN32)
-    add_custom_command(TARGET PhantomNDI POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory
-            "${PH_PLUGIN_DIR}/NDI/licenses/third_party/ndi"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${NDI_RUNTIME_DIR}/Processing.NDI.Lib.Licenses.txt"
-            "${PH_PLUGIN_DIR}/NDI/licenses/third_party/ndi/Processing.NDI.Lib.Licenses.txt"
-        VERBATIM
-    )
-endif()
+    RUNTIME_DIRS ${NDI_RUNTIME_DIR}
+    LICENSES     ${PH_NDI_LICENSES})
 
 # The runtime ships beside the plugin, so the bundle works on a machine that has
 # never installed NDI. That is only possible if the dependency scan resolves the

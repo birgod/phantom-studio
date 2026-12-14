@@ -11,7 +11,3 @@ default_enabled = false
 
 [build]
 ci = "changed"
-
-[[license]]
-name = "assimp"
-spdx = "BSD-3-Clause"

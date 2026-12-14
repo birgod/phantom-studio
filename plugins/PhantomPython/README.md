@@ -8,7 +8,7 @@ Python scripting, bound from reflection.
 - CPython 3.15 (PSF-2.0) from python-build-standalone, carried in the bundle
   (`runtime/<platform>/`) on every platform, pip included. The licences of what
   it is built with (OpenSSL, SQLite, libffi, ...) go to
-  `licenses/third_party/python/`. tkinter is not carried; on Linux, readline
+  `licenses/third_party/cpython/`. tkinter is not carried; on Linux, readline
   and curses load only where the system has ncurses (`libncursesw.so.6`).
 
 ## Packages

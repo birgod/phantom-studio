@@ -106,8 +106,6 @@ if(NOT PH_PYTHON_USE_SYSTEM)
     add_custom_command(TARGET PhantomPython POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory "${PH_PYTHON_RUNTIME}"
         ${PH_PYTHON_COPY}
-        COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
-            "${CPYTHON_LICENSES}" "${PH_PYTHON_BUNDLE}/licenses/third_party/python"
         COMMENT "Carrying Python ${Python_VERSION} in the Python bundle"
         VERBATIM
     )
