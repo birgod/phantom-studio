@@ -11,6 +11,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <future>
 #include <map>
 #include <optional>
@@ -140,6 +141,21 @@ void feed(PhHlsEncoder &encoder, int first, int count, bool hdr = false) {
                      std::sin(2 * 3.14159265 * 440 * (i * 1600 + s) / 48000.0));
     encoder.sendAudio(tone.data(), 1600, 2, 48000);
   }
+}
+
+// Feeds frames from `next` at about three times real time until `done`, for
+// at most ten seconds, and returns the frame after the last. An encoder may
+// finish frames on its own thread (GStreamer) and hands them on only as the
+// next frame is sent, so a test waits for what it needs by feeding on.
+int feedUntil(PhHlsEncoder &encoder, int next,
+              const std::function<bool()> &done, bool hdr = false) {
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (!done() && std::chrono::steady_clock::now() < deadline) {
+    feed(encoder, next++, 1, hdr);
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  return next;
 }
 
 } // namespace
@@ -328,6 +344,7 @@ TEST(PhantomHlsTest, AnHdrStreamIsHevcMain10WithItsRange) {
   config.hdr.maxFrameAverageLightLevel = 200.0f;
   PhHlsEncoder encoder(config, stream);
   feed(encoder, 0, 150, true);
+  feedUntil(encoder, 150, [&] { return stream->latestSegment() >= 1; }, true);
   ASSERT_TRUE(stream->started());
 
   const std::string main = stream->multivariantPlaylist("index.m3u8");
@@ -378,6 +395,7 @@ TEST(PhantomHlsTest, SegmentsPlayBackAsMp4) {
   config.bitrate = 1000000;
   PhHlsEncoder encoder(config, stream);
   feed(encoder, 0, 150); // five seconds
+  feedUntil(encoder, 150, [&] { return stream->latestSegment() >= 1; });
   ASSERT_TRUE(stream->started());
 
   const std::string playlist = stream->playlist();
@@ -396,7 +414,7 @@ TEST(PhantomHlsTest, SegmentsPlayBackAsMp4) {
     EXPECT_NEAR(std::stod((*it)[1]), 2.0, 0.05) << playlist;
     ++segments;
   }
-  EXPECT_EQ(segments, 2) << playlist;
+  EXPECT_GE(segments, 2) << playlist;
   int parts = 0;
   for (size_t at = playlist.find("#EXT-X-PART:"); at != std::string::npos;
        at = playlist.find("#EXT-X-PART:", at + 1))
@@ -482,6 +500,8 @@ TEST(PhantomHlsTest, BlockingReloadAndPreloadHintOverHttp) {
   config.height = kHeight;
   PhHlsEncoder encoder(config, stream);
   feed(encoder, 0, 75);
+  const int nextFrame =
+      feedUntil(encoder, 75, [&] { return stream->latestSegment() >= 0; });
 
   PhHttpClient http("http://127.0.0.1:" + std::to_string(server->port()));
   http.setReadTimeout(15);
@@ -532,7 +552,12 @@ TEST(PhantomHlsTest, BlockingReloadAndPreloadHintOverHttp) {
   EXPECT_EQ(reloadRequest.wait_for(std::chrono::milliseconds(300)),
             std::future_status::timeout)
       << "the blocking reload answered before its segment existed";
-  feed(encoder, 75, 75);
+  feedUntil(encoder, nextFrame, [&] {
+    return partRequest.wait_for(std::chrono::seconds(0)) ==
+               std::future_status::ready &&
+           reloadRequest.wait_for(std::chrono::seconds(0)) ==
+               std::future_status::ready;
+  });
   const auto part = partRequest.get();
   EXPECT_EQ(part.status, 200);
   EXPECT_FALSE(part.body.empty());

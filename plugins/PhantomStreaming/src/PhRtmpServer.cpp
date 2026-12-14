@@ -52,7 +52,7 @@ PhRtmpServer::~PhRtmpServer() {
       c.connection->shutdown();
   }
   if (_listener)
-    _listener->close(); // unblocks accept()
+    _listener->wake();
   if (_acceptThread.joinable())
     _acceptThread.join();
   for (auto &c : _clients)

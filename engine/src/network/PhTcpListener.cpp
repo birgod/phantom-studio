@@ -56,6 +56,19 @@ std::unique_ptr<PhTcpSocket> PhTcpListener::accept() {
   return sock;
 }
 
+void PhTcpListener::wake() {
+  const PhEndpoint local = localEndpoint();
+  if (!local.isValid())
+    return;
+  // A wildcard address is reached at the loopback of its family.
+  const PhIpAddress any = PhIpAddress::any(local.address().family());
+  PhTcpSocket waker;
+  waker.connect(PhEndpoint(local.address() == any
+                               ? PhIpAddress::loopback(any.family())
+                               : local.address(),
+                           local.port()));
+}
+
 PhEndpoint PhTcpListener::localEndpoint() const {
   if (!isOpen()) {
     return {};

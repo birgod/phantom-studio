@@ -52,6 +52,8 @@ PACKAGES=(
     # are what the media tests play their movies with.
     libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
     gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
+    # x264enc and h264parse, which Streaming and WebRTC encode with.
+    gstreamer1.0-plugins-ugly gstreamer1.0-plugins-bad
     # Vulkan with no GPU (lavapipe): the render tests run instead of skipping.
     mesa-vulkan-drivers libvulkan1
     # Some tests read a TrueType font or make a movie with ffmpeg.

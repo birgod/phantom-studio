@@ -167,7 +167,7 @@ PhRtspServer::~PhRtspServer() {
       c.socket->shutdown();
   }
   if (_listener)
-    _listener->close();
+    _listener->wake();
   if (_acceptThread.joinable())
     _acceptThread.join();
   for (auto &c : _clients)

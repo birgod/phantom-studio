@@ -80,6 +80,31 @@ TEST(PhTcpSocket, ShutdownWakesBlockedReceive) {
   reader.join();
 }
 
+// Closing a listener does not wake its accept() on Linux: a server's
+// destructor that relied on it hung joining its accept thread.
+TEST(PhTcpListener, WakeReturnsABlockedAccept) {
+  PhTcpListener listener;
+  ASSERT_TRUE(listener.listen(PhEndpoint(PhIpAddress::any(), 0)));
+  const uint16_t port = listener.localEndpoint().port();
+  std::atomic<bool> returned{false};
+  std::thread acceptor([&] {
+    listener.accept();
+    returned = true;
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  listener.wake();
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (!returned && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  EXPECT_TRUE(returned);
+  if (!returned) { // let the acceptor go so the test can end
+    PhTcpSocket release;
+    release.connect(PhEndpoint(PhIpAddress::loopback(), port));
+  }
+  acceptor.join();
+}
+
 TEST(PhUdpSocket, LoopbackSendReceive) {
   PhUdpSocket receiver;
   ASSERT_TRUE(receiver.bind(PhEndpoint(PhIpAddress::loopback(), 0)));

@@ -11,9 +11,12 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <functional>
 #include <future>
+#include <memory>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -40,6 +43,25 @@ std::string gatheredOffer(rtc::PeerConnection &pc) {
   done.wait_for(5s);
   pc.onGatheringStateChange(nullptr);
   return std::string(*pc.localDescription());
+}
+
+// Everything the decoder makes of what it was sent. It may decode on its own
+// thread (GStreamer) and say Again until the end, so it is drained to End.
+std::vector<std::shared_ptr<PhImage>>
+drainVideo(PhMediaStreamDecoder &decoder) {
+  std::vector<std::shared_ptr<PhImage>> images;
+  if (decoder.drain() != PhMediaStreamResult::Ok)
+    return images;
+  const auto deadline = std::chrono::steady_clock::now() + 10s;
+  while (std::chrono::steady_clock::now() < deadline) {
+    std::shared_ptr<PhImage> image;
+    const PhMediaStreamResult r = decoder.receiveVideo(image);
+    if (r == PhMediaStreamResult::Ok)
+      images.push_back(std::move(image));
+    else if (r != PhMediaStreamResult::Again)
+      break;
+  }
+  return images;
 }
 
 bool waitFor(const std::function<bool()> &condition,
@@ -152,23 +174,23 @@ TEST_F(PhantomWebRTCTest, ABrowserWatchesOverWhep) {
   PhMediaStreamDecoder::VideoConfig config;
   config.lowLatency = true;
   ASSERT_TRUE(decoder.openVideo(config)) << decoder.lastError();
-  int decoded = 0;
+  size_t sent = 0;
   {
     std::lock_guard lock(mutex);
-    for (const auto &frame : frames) {
+    for (const auto &frame : frames)
       ASSERT_EQ(decoder.send(reinterpret_cast<const uint8_t *>(frame.data()),
                              frame.size(), -1.0),
                 PhMediaStreamResult::Ok)
           << decoder.lastError();
-      std::shared_ptr<PhImage> image;
-      while (decoder.receiveVideo(image) == PhMediaStreamResult::Ok) {
-        EXPECT_EQ(image->width(), kWidth);
-        EXPECT_EQ(image->height(), kHeight);
-        ++decoded;
-      }
-    }
+    sent = frames.size();
   }
-  EXPECT_GE(decoded, static_cast<int>(frames.size()) - 2);
+  int decoded = 0;
+  for (const auto &image : drainVideo(decoder)) {
+    EXPECT_EQ(image->width(), kWidth);
+    EXPECT_EQ(image->height(), kHeight);
+    ++decoded;
+  }
+  EXPECT_GE(decoded, static_cast<int>(sent) - 2);
 
   EXPECT_EQ(http.del(session).status, 200);
   EXPECT_TRUE(waitFor([&] { return broadcast->viewerCount() == 0; }, 2s));

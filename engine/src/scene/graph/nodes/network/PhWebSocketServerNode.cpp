@@ -20,7 +20,6 @@ struct PhWebSocketServerNode::Impl {
   int port = 9001;
 
   PhTcpListener listener;
-  uint16_t boundPort = 0;
   std::jthread thread;
   std::atomic<bool> running{false};
 
@@ -38,7 +37,7 @@ struct PhWebSocketServerNode::Impl {
     while (running.load()) {
       auto conn = listener.accept(); // blocking
       if (!running.load()) {
-        break; // woken by the shutdown self-connect
+        break; // woken by onStop()
       }
       if (!conn) {
         continue;
@@ -99,7 +98,6 @@ void PhWebSocketServerNode::onStart() {
           PhEndpoint(PhIpAddress::any(), static_cast<uint16_t>(_impl->port)))) {
     return;
   }
-  _impl->boundPort = _impl->listener.localEndpoint().port();
   _impl->running = true;
   _impl->thread = std::jthread([this] { _impl->serverLoop(); });
 }
@@ -117,11 +115,7 @@ void PhWebSocketServerNode::onStop() {
     current->shutdown();
   }
 
-  // Wake a blocked accept() by self-connecting to the listener.
-  if (_impl->boundPort != 0) {
-    PhTcpSocket waker;
-    waker.connect(PhEndpoint(PhIpAddress::loopback(), _impl->boundPort));
-  }
+  _impl->listener.wake();
 
   if (_impl->thread.joinable()) {
     _impl->thread.join();

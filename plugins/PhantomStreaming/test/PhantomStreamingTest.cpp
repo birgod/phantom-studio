@@ -21,6 +21,7 @@
 #include <cstdlib>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -78,6 +79,25 @@ void play(PhCanvasEncoder &encoder, int first, int count,
     encoder.sendAudio(tone.data(), 1600, 2, 48000);
     std::this_thread::sleep_for(10ms);
   }
+}
+
+// Everything the decoder makes of what it was sent. It may decode on its own
+// thread (GStreamer) and say Again until the end, so it is drained to End.
+std::vector<std::shared_ptr<PhImage>>
+drainVideo(PhMediaStreamDecoder &decoder) {
+  std::vector<std::shared_ptr<PhImage>> images;
+  if (decoder.drain() != PhMediaStreamResult::Ok)
+    return images;
+  const auto deadline = std::chrono::steady_clock::now() + 10s;
+  while (std::chrono::steady_clock::now() < deadline) {
+    std::shared_ptr<PhImage> image;
+    const PhMediaStreamResult r = decoder.receiveVideo(image);
+    if (r == PhMediaStreamResult::Ok)
+      images.push_back(std::move(image));
+    else if (r != PhMediaStreamResult::Again)
+      break;
+  }
+  return images;
 }
 
 bool waitFor(const std::function<bool()> &condition,
@@ -295,15 +315,13 @@ TEST(PhantomStreamingTest, RtspServesRtpThatDecodes) {
   PhMediaStreamDecoder::VideoConfig config;
   config.lowLatency = true;
   ASSERT_TRUE(decoder.openVideo(config));
-  int decoded = 0;
-  for (const auto &f : frames) {
+  for (const auto &f : frames)
     ASSERT_EQ(decoder.send(f.data(), f.size(), -1.0), PhMediaStreamResult::Ok)
         << decoder.lastError();
-    std::shared_ptr<PhImage> image;
-    while (decoder.receiveVideo(image) == PhMediaStreamResult::Ok) {
-      EXPECT_EQ(image->width(), kWidth);
-      ++decoded;
-    }
+  int decoded = 0;
+  for (const auto &image : drainVideo(decoder)) {
+    EXPECT_EQ(image->width(), kWidth);
+    ++decoded;
   }
   EXPECT_GE(decoded, static_cast<int>(frames.size()) - 2);
   server->unpublish("show", stream.get());
