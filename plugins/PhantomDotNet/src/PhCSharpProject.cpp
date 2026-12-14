@@ -5,6 +5,8 @@
 #include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
 #include <os/PhProcess.hpp>
+#include <scripting/PhScriptBuildRecord.hpp>
+#include "PhDotNetPaths.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -14,10 +16,6 @@
 #include <mutex>
 #include <set>
 #include <sstream>
-
-#ifndef PH_DOTNET_MANAGED_DIR
-#define PH_DOTNET_MANAGED_DIR ""
-#endif
 
 namespace fs = std::filesystem;
 
@@ -205,8 +203,7 @@ bool PhCSharpProject::writeProjectText(
   const std::string assets = relative(root / "assets");
   const std::string staged = relative(fs::path(_buildRoot) / "src");
   const std::string generated = relative(fs::path(_buildRoot) / "api");
-  const fs::path engineAssembly =
-      fs::path(PH_DOTNET_MANAGED_DIR) / "PhantomDotNet.dll";
+  const fs::path engineAssembly = phDotNetManagedDir() / "PhantomDotNet.dll";
 
   // Every C# file in the asset tree compiles together, the way Unity and Godot
   // both work: it is what lets one script name a type from another without an
@@ -333,30 +330,23 @@ std::vector<std::string> PhCSharpProject::buildInputs() const {
 }
 
 bool PhCSharpProject::isUpToDate() const {
+  // By content, the record taken when the build started: an edit made while
+  // it ran is older than the assembly, and a timestamp would call it built.
+  // The file list is part of it, so a deleted script is not still in the
+  // assembly.
   std::error_code ec;
   if (!fs::exists(_assemblyPath, ec))
     return false;
-  const auto built = fs::last_write_time(_assemblyPath, ec);
-  if (ec)
-    return false;
-
-  // The same files as last time. Timestamps alone cannot say a file was
-  // deleted, and a class whose script is gone must not survive in the
-  // assembly.
-  std::string manifest;
-  for (const std::string &input : buildInputs())
-    manifest += input + "\n";
   PhFile recorded(manifestPath());
-  if (!recorded.open(PhFile::ReadOnly | PhFile::Text) ||
-      recorded.readAll() != manifest)
-    return false;
+  return recorded.open(PhFile::ReadOnly | PhFile::Text) &&
+         recorded.readAll() == inputRecord();
+}
 
-  for (const std::string &input : buildInputs()) {
-    const auto changed = fs::last_write_time(input, ec);
-    if (ec || changed > built)
-      return false;
-  }
-  return true;
+std::string PhCSharpProject::inputRecord() const {
+  std::vector<fs::path> inputs;
+  for (const std::string &input : buildInputs())
+    inputs.push_back(PhFilePath::fromUtf8(input));
+  return phScriptSourceRecord(_projectRoot, inputs);
 }
 
 // "path(line,col): error CS0029: message". The place is the one part of an
@@ -430,8 +420,13 @@ std::string PhCSharpProject::restoredText() const {
 }
 
 std::vector<PhScriptPackage> PhCSharpProject::restoredPackages() const {
+  return packagesOfRecord(restoredText());
+}
+
+std::vector<PhScriptPackage>
+PhCSharpProject::packagesOfRecord(const std::string &record) {
   std::vector<PhScriptPackage> packages;
-  std::istringstream text(restoredText());
+  std::istringstream text(record);
   std::string line;
   while (std::getline(text, line) && !line.empty()) {
     PhScriptPackage package;
@@ -458,6 +453,44 @@ void PhCSharpProject::clearRestored() {
   fs::remove(restoredPath(), ec);
 }
 
+std::string PhCSharpProject::sourceRecord() const {
+  std::vector<fs::path> sources;
+  const fs::path roots[] = {fs::path(_projectRoot) / "assets",
+                            fs::path(_buildRoot) / "src"};
+  for (const fs::path &root : roots) {
+    std::error_code ec;
+    for (const auto &entry : fs::recursive_directory_iterator(root, ec)) {
+      std::error_code fileEc;
+      if (entry.is_regular_file(fileEc) && entry.path().extension() == ".cs")
+        sources.push_back(entry.path());
+    }
+  }
+  return phScriptSourceRecord(_projectRoot, sources);
+}
+
+bool PhCSharpProject::canBuild() const {
+  if (_dotnet.empty())
+    return false;
+  std::error_code ec;
+  const fs::path dotnet = fs::canonical(_dotnet, ec);
+  if (ec)
+    return false;
+  return !fs::is_empty(dotnet.parent_path() / "sdk", ec) && !ec;
+}
+
+bool PhCSharpProject::prebuiltMatches() const {
+  std::error_code ec;
+  const std::string recorded = readText(
+      (fs::path(_buildRoot) / "bin" / "PhantomScripts.sources").string());
+  return fs::exists(_assemblyPath, ec) && !recorded.empty() &&
+         recorded == sourceRecord();
+}
+
+std::string PhCSharpProject::prebuiltPackagesText() const {
+  return readText(
+      (fs::path(_buildRoot) / "bin" / "PhantomScripts.packages").string());
+}
+
 PhCSharpProject::ToolResult
 PhCSharpProject::restore(const std::vector<PhScriptPackage> &packages,
                          bool relock, std::stop_token stop) {
@@ -477,8 +510,10 @@ PhCSharpProject::restore(const std::vector<PhScriptPackage> &packages,
 PhCSharpProject::BuildResult PhCSharpProject::build() {
   std::lock_guard lock(gToolMutex);
   BuildResult result;
-  if (_dotnet.empty()) {
-    result.diagnostic = "No dotnet CLI to compile with";
+  if (!canBuild()) {
+    result.diagnostic =
+        "There is no .NET SDK here to build the scripts with, and the build "
+        "that came with the project is of other sources";
     return result;
   }
   if (!writeProjectFile()) {
@@ -486,11 +521,19 @@ PhCSharpProject::BuildResult PhCSharpProject::build() {
     return result;
   }
 
+  // What it is built from, as it is now: what changes while the compiler
+  // runs is for the next build.
+  const std::string inputs = inputRecord();
+  const std::string sources = sourceRecord();
+
   const fs::path output = fs::path(_buildRoot) / "bin";
   PhProcess process;
-  std::vector<std::string> args = {"build",    _projectFile, "-c",
-                                   "Release",  "-o",         output.string(),
-                                   "--nologo", "-v",         "quiet"};
+  // --no-incremental: a build is asked for only when the record says the
+  // sources changed, and MSBuild's own check is by time -- it takes an edit
+  // made while it last compiled for built, and would skip the compile.
+  std::vector<std::string> args = {
+      "build",    _projectFile,       "-c", "Release", "-o", output.string(),
+      "--nologo", "--no-incremental", "-v", "quiet"};
   const auto common = outputArguments();
   args.insert(args.end(), common.begin(), common.end());
   // The restore inside a build installs what the lock says and never
@@ -551,10 +594,12 @@ PhCSharpProject::BuildResult PhCSharpProject::build() {
   result.diagnostic.clear();
 
   // What this assembly was built from, so the next launch can tell that it
-  // still is the answer.
-  std::string manifest;
-  for (const std::string &input : buildInputs())
-    manifest += input + "\n";
-  PhFile::writeTextIfChanged(manifestPath(), manifest);
+  // still is the answer -- and, where the project goes without its build
+  // tools (an export), that it may be loaded as it is.
+  PhFile::writeTextIfChanged(manifestPath(), inputs);
+  PhFile::writeTextIfChanged((output / "PhantomScripts.sources").string(),
+                             sources);
+  PhFile::writeTextIfChanged((output / "PhantomScripts.packages").string(),
+                             restoredText());
   return result;
 }

@@ -1,6 +1,7 @@
 #include "PhDotNetHost.hpp"
 
 #include <core/PhLog.hpp>
+#include <os/PhFilePath.hpp>
 
 #include <filesystem>
 #include <vector>
@@ -45,11 +46,14 @@ struct PhDotNetHost::Impl {
   bool initialized = false;
   std::string diagnostic;
 
-  bool loadHostfxr() {
+  bool loadHostfxr(const HostString &dotnetRoot) {
     // nethost tells us where hostfxr is; hostfxr then finds the runtime.
     char_t buffer[1024];
     size_t size = sizeof(buffer) / sizeof(char_t);
-    if (get_hostfxr_path(buffer, &size, nullptr) != 0) {
+    get_hostfxr_parameters parameters{sizeof(get_hostfxr_parameters), nullptr,
+                                      dotnetRoot.c_str()};
+    if (get_hostfxr_path(buffer, &size,
+                         dotnetRoot.empty() ? nullptr : &parameters) != 0) {
       diagnostic = "Could not locate hostfxr; is the .NET runtime installed?";
       return false;
     }
@@ -92,19 +96,28 @@ PhDotNetHost::PhDotNetHost() : _impl(std::make_unique<Impl>()) {}
 
 PhDotNetHost::~PhDotNetHost() = default;
 
-bool PhDotNetHost::initialize(const std::string &runtimeConfigPath) {
+bool PhDotNetHost::initialize(const std::string &runtimeConfigPath,
+                              const std::filesystem::path &dotnetRoot) {
   if (_impl->initialized)
     return true;
   if (!std::filesystem::exists(runtimeConfigPath)) {
     _impl->diagnostic = "Runtime config not found: " + runtimeConfigPath;
     return false;
   }
-  if (!_impl->loadHostfxr())
+  const HostString root = dotnetRoot.empty()
+                              ? HostString()
+                              : toHostString(PhFilePath::toUtf8(dotnetRoot));
+  if (!_impl->loadHostfxr(root))
     return false;
 
+  // The runtime of that root, not one of the machine's: hostfxr would
+  // otherwise look in the global install locations.
   const HostString config = toHostString(runtimeConfigPath);
+  const hostfxr_initialize_parameters parameters{
+      sizeof(hostfxr_initialize_parameters), nullptr, root.c_str()};
   hostfxr_handle context = nullptr;
-  int result = _impl->initializeConfig(config.c_str(), nullptr, &context);
+  int result = _impl->initializeConfig(
+      config.c_str(), root.empty() ? nullptr : &parameters, &context);
   // A positive result is "started, but with a caveat" (e.g. already
   // initialized); only a negative one is a failure.
   if (result < 0 || !context) {

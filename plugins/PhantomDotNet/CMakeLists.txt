@@ -18,6 +18,13 @@ if(NOT DOTNET_EXECUTABLE)
     return()
 endif()
 
+# The runtime the bundle carries (conan/recipes/dotnet-runtime). Without
+# Conan, the machine's.
+if(PH_USE_CONAN)
+    ph_conan_install()
+    find_package(dotnet-runtime CONFIG REQUIRED)
+endif()
+
 # The managed assembly the host loads. Built by the SDK, not by CMake: only the
 # SDK knows how to produce an assembly plus its runtimeconfig.json.
 set(PH_DOTNET_MANAGED_DIR ${CMAKE_CURRENT_BINARY_DIR}/managed)
@@ -53,3 +60,23 @@ add_dependencies(PhantomDotNet PhantomDotNetManaged)
 target_compile_definitions(PhantomDotNet
     PRIVATE PH_DOTNET_MANAGED_DIR="${PH_DOTNET_MANAGED_DIR}"
             PH_DOTNET_CLI="${DOTNET_EXECUTABLE}")
+
+# The bundle carries what runs, not what builds: the managed assembly the host
+# loads, and the .NET runtime as a dotnet root under runtime/<platform>/. The
+# SDK, which compiles the project's scripts, is the author's to install.
+set(PH_DOTNET_BUNDLE "${PH_PLUGIN_DIR}/DotNet")
+set(PH_DOTNET_CARRY
+    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
+        "${PH_DOTNET_MANAGED_DIR}" "${PH_DOTNET_BUNDLE}/managed")
+if(DOTNET_RUNTIME_ROOT)
+    ph_platform_tag(PH_DOTNET_PLATFORM)
+    list(APPEND PH_DOTNET_CARRY
+        COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
+            "${DOTNET_RUNTIME_ROOT}" "${PH_DOTNET_BUNDLE}/runtime/${PH_DOTNET_PLATFORM}"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
+            "${DOTNET_RUNTIME_LICENSES}" "${PH_DOTNET_BUNDLE}/licenses/third_party/dotnet")
+endif()
+add_custom_command(TARGET PhantomDotNet POST_BUILD
+    ${PH_DOTNET_CARRY}
+    COMMENT "Carrying the managed assembly and the .NET runtime in the DotNet bundle"
+    VERBATIM)

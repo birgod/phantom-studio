@@ -167,11 +167,14 @@ bool PhRustPackages::setPackages(const std::vector<PhScriptPackage> &packages) {
 bool PhRustPackages::upToDate(const PhScriptPackageJob &job) {
   if (job.packages.empty())
     return true;
-  if (job.resolve)
-    return false;
   const std::string root = job.project.string();
   const PhRustProject project(_cargo, root, PhRustProject::buildRootOf(root),
                               _crateDir);
+  // Nothing to fetch with, so nothing that waits for a yes.
+  if (!project.canBuild())
+    return true;
+  if (job.resolve)
+    return false;
   const std::string lockText = readText(project.lockPath());
   return !lockText.empty() &&
          project.fetchedText() ==
@@ -197,8 +200,22 @@ PhScriptPackageStatus PhRustPackages::sync(const PhScriptPackageJob &job,
     status.diagnostic = PhDiagnostic::ok("No packages");
     return status;
   }
-  if (_cargo.empty())
-    return failed("There is no cargo to fetch crates with", {});
+  // Where nothing can fetch -- an export -- the crates are the ones the
+  // project's build was made with.
+  if (!project.canBuild()) {
+    const std::string prebuilt = project.prebuiltPackagesText();
+    if (PhRustProject::packagesOfRecord(prebuilt) != job.packages)
+      return failed("There is no cargo here to fetch the crates with, and "
+                    "the project's build was made with others",
+                    {});
+    const size_t split = prebuilt.find("\n\n");
+    status.locked = lockedOf(prebuilt.starts_with('\n') ? prebuilt.substr(1)
+                             : split == std::string::npos
+                                 ? std::string()
+                                 : prebuilt.substr(split + 2));
+    status.diagnostic = PhDiagnostic::ok("Built into the project's build");
+    return status;
+  }
   if (const std::string bad = invalidOf(job.packages); !bad.empty())
     return failed("'" + bad + "' is not a crate cargo takes", {});
 

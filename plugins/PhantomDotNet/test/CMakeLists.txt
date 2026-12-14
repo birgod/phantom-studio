@@ -1,4 +1,8 @@
-add_executable(PhantomDotNetTest ${CMAKE_CURRENT_SOURCE_DIR}/PhantomDotNetTest.cpp)
+# The project class itself, for what is decided without a toolchain.
+add_executable(PhantomDotNetTest ${CMAKE_CURRENT_SOURCE_DIR}/PhantomDotNetTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCSharpProject.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhDotNetPaths.cpp)
+target_include_directories(PhantomDotNetTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 add_dependencies(PhantomDotNetTest PhantomDotNet)
 
 target_link_libraries(PhantomDotNetTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

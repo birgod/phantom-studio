@@ -176,10 +176,21 @@ bool PhRustDomain::prepareBuild(bool wait) {
     // files and none of them has changed. Building anyway spends cargo's own
     // startup on every launch of the editor to arrive at the file that is
     // already there.
-    if (_project.isUpToDate()) {
+    //
+    // Where nothing can build, the library that came with the project is the
+    // answer if it was built from these scripts.
+    const bool upToDate = _project.isUpToDate();
+    const bool prebuilt =
+        !upToDate && !_project.canBuild() && _project.prebuiltMatches();
+    if (upToDate || prebuilt) {
       _dirty = false;
+      if (prebuilt)
+        PH_LOG_INFO("Rust: no cargo here; the scripts run as the project's "
+                    "build has them");
       std::string diagnostic;
-      if (!describe(_project.libraryPath(), diagnostic))
+      if (!describe(prebuilt ? _project.prebuiltLibraryPath()
+                             : _project.libraryPath(),
+                    diagnostic))
         _lastDiagnostic = diagnostic;
       _lastDiagnostics.clear();
       return true;

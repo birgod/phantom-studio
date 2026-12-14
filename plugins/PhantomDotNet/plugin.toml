@@ -12,3 +12,8 @@ default_enabled = false
 [build]
 requires = ["tool:dotnet"]
 ci = "changed"
+
+[export]
+# The scripts' build and its packages: the machine that runs the export
+# needs no .NET SDK.
+project_files = [".phantom/csharp/bin", "packages.lock.json"]

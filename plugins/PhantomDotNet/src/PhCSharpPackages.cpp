@@ -190,11 +190,14 @@ bool PhCSharpPackages::setPackages(
 bool PhCSharpPackages::upToDate(const PhScriptPackageJob &job) {
   if (job.packages.empty())
     return true;
-  if (job.resolve)
-    return false;
   const std::string root = PhFilePath::toUtf8(job.project);
   const PhCSharpProject project(_dotnet, root,
                                 PhCSharpProject::buildRootOf(root));
+  // Nothing to fetch with, so nothing that waits for a yes.
+  if (!project.canBuild())
+    return true;
+  if (job.resolve)
+    return false;
   const std::string lockText =
       readText(PhFilePath::fromUtf8(project.lockPath()));
   return !lockText.empty() &&
@@ -222,8 +225,18 @@ PhScriptPackageStatus PhCSharpPackages::sync(const PhScriptPackageJob &job,
     status.diagnostic = PhDiagnostic::ok("No packages");
     return status;
   }
-  if (_dotnet.empty())
-    return failed("There is no dotnet CLI to restore packages with", {});
+  // Where nothing can restore -- an export -- the packages are the ones the
+  // project's build came with.
+  if (!project.canBuild()) {
+    const std::string prebuilt = project.prebuiltPackagesText();
+    if (PhCSharpProject::packagesOfRecord(prebuilt) != job.packages)
+      return failed("There is no .NET SDK here to restore the packages with, "
+                    "and the project's build was made with others",
+                    {});
+    status.locked = versionsOf(lockedOf(lockOfRecord(prebuilt)));
+    status.diagnostic = PhDiagnostic::ok("Installed with the project's build");
+    return status;
+  }
   if (const std::string bad = invalidOf(job.packages); !bad.empty())
     return failed("'" + bad + "' is not a package NuGet takes", {});
 

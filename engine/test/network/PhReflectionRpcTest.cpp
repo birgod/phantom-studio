@@ -7,6 +7,7 @@
 #include "network/PhMemoryTransport.hpp"
 #include "reflection/PhBaseClassInfo.hpp"
 #include "reflection/PhMethodInfo.hpp"
+#include "reflection/PhParameterInfo.hpp"
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeInfo.hpp"
@@ -449,6 +450,26 @@ TEST_F(RpcFixture, Describe) {
   EXPECT_TRUE(hasSum);
   EXPECT_TRUE(hasMode);
   EXPECT_TRUE(hasPropertyChanged);
+}
+
+// A script class's method takes values of no C++ type. Describing one read
+// the type of each parameter through a null type_info and crashed the editor
+// (MCP's engine_describe_type on a C# class); this catches it coming back.
+TEST_F(RpcFixture, DescribesAMethodWhoseParametersHaveNoCppType) {
+  PhTypeInfo *type = PhTypeRegistry::registerDynamicType(
+      "RpcScripted", PhTypeRegistry::getType<PhObject>());
+  ASSERT_NE(type, nullptr);
+  PhMethodInfo method;
+  method.setName("Advance");
+  std::vector<PhParameterInfo> parameters(1);
+  parameters[0].setName("arg0");
+  method.setParameters(std::move(parameters));
+  type->addMethod(std::move(method));
+
+  auto res = client->call("reflect.describe",
+                          Json::object({{"type", "RpcScripted"}}));
+  EXPECT_TRUE(res.ok) << res.errorMessage;
+  EXPECT_TRUE(PhTypeRegistry::unregisterDynamicType("RpcScripted"));
 }
 
 TEST_F(RpcFixture, DescribeObject) {

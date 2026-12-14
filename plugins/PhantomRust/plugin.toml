@@ -12,3 +12,7 @@ default_enabled = false
 [build]
 requires = ["tool:cargo"]
 ci = "changed"
+
+[export]
+# The scripts' library: the machine that runs the export needs no cargo.
+project_files = [".phantom/rust/bin", "Cargo.lock"]

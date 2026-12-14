@@ -9,6 +9,7 @@
 #include <scripting/PhScriptPackageServer.hpp>
 #include <scripting/PhScriptingServer.hpp>
 #include <settings/PhSettingsServer.hpp>
+#include "PhRustProject.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -451,4 +452,86 @@ impl Default for UsesProbe {
   EXPECT_FALSE(without.success);
   EXPECT_NE(without.diagnostic.find("phprobe"), std::string::npos)
       << without.diagnostic;
+}
+
+#ifndef _WIN32
+// rustup's proxy stays on the PATH with no toolchain behind it. Taken for a
+// cargo, it fails every build that the project's own library would serve.
+TEST_F(PhantomRustTest, ACargoThatDoesNotRunIsNone) {
+  const fs::path cargo = projectRoot / "no-toolchain" / "cargo";
+  fs::create_directories(cargo.parent_path());
+  {
+    std::ofstream out(cargo);
+    out << "#!/bin/sh\nexit 1\n";
+  }
+  fs::permissions(cargo, fs::perms::owner_all);
+  const PhRustProject project(cargo.string(), projectRoot.string(),
+                              PhRustProject::buildRootOf(projectRoot.string()),
+                              "");
+  EXPECT_FALSE(project.canBuild());
+  std::error_code error;
+  fs::remove_all(cargo.parent_path(), error);
+}
+#endif
+
+// A build records what it was made from by content, so where no cargo is --
+// an export -- the library that came with the project is known to be of the
+// scripts there, wherever the project was built. Another script is not.
+TEST_F(PhantomRustTest, ABuildIsKnownForItsSourcesWhereverTheProjectIs) {
+  const fs::path file = projectRoot / "assets" / "scripts" / "shipped.rs";
+  const std::string code = R"(use phantom_engine::prelude::*;
+use phantom_engine::scene3d::Component3d;
+
+#[ph::script(base = Component3d)]
+#[derive(Default)]
+pub struct Shipped {
+    #[export]
+    pub speed: f64,
+}
+)";
+  writeScript(file, code);
+  PhScriptModuleSource source;
+  source.id = "scripts/shipped";
+  source.path = file.string();
+  source.code = code;
+  const PhScriptModuleResult loaded = domain->loadModule(source);
+  ASSERT_TRUE(loaded.success) << loaded.diagnostic;
+
+  const std::string buildRoot =
+      PhRustProject::buildRootOf(projectRoot.string());
+  const PhRustProject here("", projectRoot.string(), buildRoot, "");
+  EXPECT_FALSE(here.canBuild());
+  EXPECT_TRUE(here.prebuiltMatches());
+  EXPECT_TRUE(fs::exists(here.prebuiltLibraryPath()));
+
+  // An edit the build did not see is not built, though the file is older
+  // than the build: one made while the compiler ran.
+  EXPECT_TRUE(here.isUpToDate());
+  const auto written = fs::last_write_time(file);
+  writeScript(file, std::string(code) + "// while building\n");
+  fs::last_write_time(file, written);
+  EXPECT_FALSE(here.isUpToDate());
+  writeScript(file, code);
+  fs::last_write_time(file, written);
+  EXPECT_TRUE(here.isUpToDate());
+
+  // What an export carries: the assets and the build.
+  const fs::path moved = projectRoot.parent_path() /
+                         (projectRoot.filename().string() + "-exported");
+  fs::remove_all(moved);
+  fs::create_directories(moved / ".phantom" / "rust");
+  fs::copy(projectRoot / "assets", moved / "assets",
+           fs::copy_options::recursive);
+  fs::copy(fs::path(buildRoot) / "bin", moved / ".phantom" / "rust" / "bin",
+           fs::copy_options::recursive);
+  const PhRustProject there("", moved.string(),
+                            PhRustProject::buildRootOf(moved.string()), "");
+  EXPECT_TRUE(there.prebuiltMatches());
+
+  writeScript(moved / "assets" / "scripts" / "shipped.rs",
+              code + "// changed\n");
+  EXPECT_FALSE(there.prebuiltMatches());
+  std::error_code error;
+  fs::remove_all(moved, error);
+  fs::remove(file, error);
 }

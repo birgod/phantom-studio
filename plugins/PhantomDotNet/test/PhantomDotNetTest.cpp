@@ -22,6 +22,7 @@
 #include <scripting/PhScriptType.hpp>
 #include <scripting/PhScriptingServer.hpp>
 #include <settings/PhSettingsServer.hpp>
+#include "PhCSharpProject.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -2321,4 +2322,90 @@ public class UsesProbe : PhComponent3d
   EXPECT_FALSE(without.success);
   EXPECT_NE(without.diagnostic.find("Phantom"), std::string::npos)
       << without.diagnostic;
+}
+
+// An edit made while the compiler ran is older than the assembly. MSBuild,
+// which goes by time, would take it for built: this one does not compile.
+TEST_F(PhantomDotNetTest, AnEditOlderThanTheBuildIsStillCompiled) {
+  const fs::path file = projectRoot / "assets" / "scripts" / "Racing.cs";
+  const std::string code = R"(using PhantomEngine;
+using PhantomEngine.Scene3d;
+
+public class Racing : PhComponent3d
+{
+}
+)";
+  writeScript(file, code);
+  PhScriptModuleSource source;
+  source.id = "scripts/Racing";
+  source.code = code;
+  source.path = file.string();
+  ASSERT_TRUE(domain->loadModule(source).success);
+
+  const auto before = fs::last_write_time(file);
+  source.code = code + "this does not compile\n";
+  writeScript(file, source.code);
+  fs::last_write_time(file, before);
+  EXPECT_FALSE(domain->loadModule(source).success);
+
+  std::error_code error;
+  fs::remove(file, error);
+}
+
+// A build records what it was made from by content, so where no SDK is -- an
+// export -- the assembly that came with the project is known to be of the
+// scripts there, wherever the project was built. Another script is not.
+TEST_F(PhantomDotNetTest, ABuildIsKnownForItsSourcesWhereverTheProjectIs) {
+  const fs::path file = projectRoot / "assets" / "scripts" / "Shipped.cs";
+  const std::string code = R"(using PhantomEngine;
+using PhantomEngine.Scene3d;
+
+public class Shipped : PhComponent3d
+{
+    [Export] public double Speed = 1.0;
+}
+)";
+  writeScript(file, code);
+  PhScriptModuleSource source;
+  source.id = "scripts/Shipped";
+  source.code = code;
+  source.path = file.string();
+  ASSERT_TRUE(domain->loadModule(source).success);
+
+  const std::string buildRoot =
+      PhCSharpProject::buildRootOf(projectRoot.string());
+  const PhCSharpProject here("", projectRoot.string(), buildRoot);
+  EXPECT_FALSE(here.canBuild());
+  EXPECT_TRUE(here.prebuiltMatches());
+
+  // An edit the build did not see is not built, though the file is older
+  // than the build: one made while the compiler ran.
+  EXPECT_TRUE(here.isUpToDate());
+  const auto written = fs::last_write_time(file);
+  writeScript(file, std::string(code) + "// while building\n");
+  fs::last_write_time(file, written);
+  EXPECT_FALSE(here.isUpToDate());
+  writeScript(file, code);
+  fs::last_write_time(file, written);
+  EXPECT_TRUE(here.isUpToDate());
+
+  // What an export carries: the assets and the build.
+  const fs::path moved = projectRoot.parent_path() /
+                         (projectRoot.filename().string() + "-exported");
+  fs::remove_all(moved);
+  fs::create_directories(moved / ".phantom" / "csharp");
+  fs::copy(projectRoot / "assets", moved / "assets",
+           fs::copy_options::recursive);
+  fs::copy(fs::path(buildRoot) / "bin", moved / ".phantom" / "csharp" / "bin",
+           fs::copy_options::recursive);
+  const PhCSharpProject there("", moved.string(),
+                              PhCSharpProject::buildRootOf(moved.string()));
+  EXPECT_TRUE(there.prebuiltMatches());
+
+  writeScript(moved / "assets" / "scripts" / "Shipped.cs",
+              std::string(code) + "// changed\n");
+  EXPECT_FALSE(there.prebuiltMatches());
+  std::error_code error;
+  fs::remove_all(moved, error);
+  fs::remove(file, error);
 }

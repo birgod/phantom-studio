@@ -74,14 +74,27 @@ public:
   void setModuleFile(const std::string &moduleId, const std::string &path);
   void forgetModule(const std::string &moduleId);
 
-  // True when the library on disk was built from exactly these files, none of
-  // which has changed since. Without it, every launch of the editor pays for a
-  // build to arrive at the file that is already there.
+  // True when the library on disk was built from exactly these files as they
+  // are now. Without it, every launch of the editor pays for a build to arrive
+  // at the file that is already there.
   bool isUpToDate() const;
 
   BuildResult build();
 
   const std::string &libraryPath() const { return _libraryPath; }
+
+  // Whether this machine has a cargo that runs, for build() to use.
+  bool canBuild() const;
+  // The library a build leaves beside its record, and whether it was built
+  // from the scripts as they are now, wherever the project was then. Where
+  // nothing can build, that is the one to load: how an export runs without
+  // cargo.
+  std::string prebuiltLibraryPath() const;
+  bool prebuiltMatches() const;
+  // What packages it was built with, and their lock (fetchedTextOf's shape).
+  std::string prebuiltPackagesText() const;
+  static std::vector<PhScriptPackage>
+  packagesOfRecord(const std::string &record);
 
 private:
   // With the fetched packages.
@@ -89,6 +102,8 @@ private:
   bool writeManifestFor(const std::vector<PhScriptPackage> &packages);
   std::vector<PhProcess::EnvVar> environment() const;
   std::string fetchedPath() const;
+  // The scripts the library compiles, as phScriptSourceRecord has them.
+  std::string sourceRecord() const;
   bool writeModuleTree();
   std::vector<std::string> buildInputs() const;
   std::string inputManifestPath() const;

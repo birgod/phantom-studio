@@ -102,6 +102,9 @@ PhTypeInfo *PhTypeRegistry::registerTypeImpl(const std::type_info &typeInfo,
 }
 
 PhTypeInfo *PhTypeRegistry::getType(const std::type_info *typeInfo) {
+  // What a script declares has no C++ type: a C# method's parameters.
+  if (!typeInfo)
+    return nullptr;
   auto &registry = getInstance();
   std::type_index typeIndex(*typeInfo);
   std::shared_lock lock(registry._impl->mutex);

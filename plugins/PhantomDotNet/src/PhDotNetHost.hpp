@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <memory>
 #include <string>
 
@@ -22,7 +23,10 @@ public:
   // the managed assembly). False with a diagnostic when no runtime of the
   // required version is installed, which is a normal thing to tell a user
   // rather than an error to crash on.
-  bool initialize(const std::string &runtimeConfigPath);
+  // `dotnetRoot` is a runtime to start instead of the machine's (the one
+  // the bundle carries); empty: the machine's.
+  bool initialize(const std::string &runtimeConfigPath,
+                  const std::filesystem::path &dotnetRoot = {});
   bool isInitialized() const;
 
   const std::string &diagnostic() const;

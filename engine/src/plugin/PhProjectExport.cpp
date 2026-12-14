@@ -91,6 +91,8 @@ struct Planner {
   // plugin -> why; ordered so the report reads the same each time.
   std::map<std::string, std::set<std::string>> needs;
   std::map<std::string, std::string> unknownTypes;
+  // plugin -> a compiled language of its the project's scripts are in.
+  std::map<std::string, std::string> compiledLanguages;
   bool hasMovies = false;
 
   std::string relative(const fs::path &path) const {
@@ -231,11 +233,9 @@ struct Planner {
       return;
     const std::string where = relative(path);
     provider("scripting", language, where);
-    if (scripting->languageCaps(language).compile)
-      report.warnings.push_back(std::format(
-          "{} is {}, which is built on the machine that runs it: that "
-          "machine needs the {} toolchain",
-          where, language, language));
+    if (scripting->languageCaps(language).compile &&
+        PhProvided::isKnown("scripting", language))
+      compiledLanguages[PhProvided::ownerOf("scripting", language)] = language;
   }
 
   void scan() {
@@ -337,6 +337,18 @@ struct Planner {
           if (fs::exists(root / PhFilePath::fromUtf8(file), error))
             shipped.files.push_back(std::move(file));
         }
+      // A compiled language ships its build ([export] project_files, under
+      // .phantom/); without one, the machine that runs it has to build.
+      if (const auto compiled = compiledLanguages.find(id);
+          compiled != compiledLanguages.end() &&
+          std::ranges::none_of(shipped.files, [](const std::string &file) {
+            return file.starts_with(".phantom/");
+          }))
+        report.warnings.push_back(std::format(
+            "The {} scripts have not been built here, so the machine that "
+            "runs the export needs the {} toolchain: open the project in "
+            "the editor once before exporting",
+            compiled->second, compiled->second));
       report.plugins.push_back(std::move(shipped));
     }
 

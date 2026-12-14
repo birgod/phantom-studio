@@ -3,7 +3,9 @@
 #include <core/PhLog.hpp>
 #include <os/PhAtomicFile.hpp>
 #include <os/PhFile.hpp>
+#include <os/PhFilePath.hpp>
 #include <os/PhProcess.hpp>
+#include <scripting/PhScriptBuildRecord.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -12,6 +14,7 @@
 #include <format>
 #include <map>
 #include <mutex>
+#include <set>
 #include <sstream>
 
 namespace fs = std::filesystem;
@@ -383,8 +386,13 @@ std::string PhRustProject::fetchedText() const {
 }
 
 std::vector<PhScriptPackage> PhRustProject::fetchedPackages() const {
+  return packagesOfRecord(fetchedText());
+}
+
+std::vector<PhScriptPackage>
+PhRustProject::packagesOfRecord(const std::string &record) {
   std::vector<PhScriptPackage> packages;
-  std::istringstream text(fetchedText());
+  std::istringstream text(record);
   std::string line;
   while (std::getline(text, line) && !line.empty()) {
     PhScriptPackage package;
@@ -415,6 +423,67 @@ bool PhRustProject::setFetched(const std::vector<PhScriptPackage> &packages,
 void PhRustProject::clearFetched() {
   std::error_code ec;
   fs::remove(fetchedPath(), ec);
+}
+
+std::string PhRustProject::sourceRecord() const {
+  std::vector<fs::path> sources;
+  std::error_code ec;
+  for (const auto &entry :
+       fs::recursive_directory_iterator(fs::path(_projectRoot) / "assets", ec))
+    if (entry.is_regular_file(ec) && entry.path().extension() == ".rs")
+      sources.push_back(entry.path());
+  // The generated module tree is not a source: it follows from the others.
+  for (const auto &entry :
+       fs::recursive_directory_iterator(fs::path(_buildRoot) / "src", ec))
+    if (entry.is_regular_file(ec) && entry.path().extension() == ".rs" &&
+        entry.path().filename() != "lib.rs")
+      sources.push_back(entry.path());
+  return phScriptSourceRecord(_projectRoot, sources);
+}
+
+bool PhRustProject::canBuild() const {
+  // A cargo that does not run is none: rustup's proxy stays on the PATH with
+  // no toolchain behind it, and taking it for one fails every build the
+  // shipped library would have served. Only a yes is kept, so a toolchain
+  // installed while the editor runs is seen.
+  static std::mutex mutex;
+  static std::set<std::string> runs;
+  std::error_code ec;
+  if (_cargo.empty() || !fs::exists(_cargo, ec))
+    return false;
+  {
+    std::lock_guard lock(mutex);
+    if (runs.contains(_cargo))
+      return true;
+  }
+  PhProcess process;
+  if (!process.start(_cargo, {"--version"}, environment()))
+    return false;
+  std::string line;
+  while (process.readLine(line)) {
+  }
+  if (process.wait() != 0)
+    return false;
+  std::lock_guard lock(mutex);
+  runs.insert(_cargo);
+  return true;
+}
+
+std::string PhRustProject::prebuiltLibraryPath() const {
+  return (fs::path(_buildRoot) / "bin" / fs::path(_libraryPath).filename())
+      .string();
+}
+
+bool PhRustProject::prebuiltMatches() const {
+  std::error_code ec;
+  const std::string recorded =
+      readText((fs::path(_buildRoot) / "bin" / "sources").string());
+  return fs::exists(prebuiltLibraryPath(), ec) && !recorded.empty() &&
+         recorded == sourceRecord();
+}
+
+std::string PhRustProject::prebuiltPackagesText() const {
+  return readText((fs::path(_buildRoot) / "bin" / "packages").string());
 }
 
 PhRustProject::ToolResult
@@ -501,33 +570,23 @@ std::string PhRustProject::inputManifestPath() const {
 }
 
 std::string PhRustProject::recordedInputs() const {
-  std::string manifest;
+  std::vector<fs::path> inputs;
   for (const std::string &input : buildInputs())
-    manifest += input + "\n";
-  return manifest;
+    inputs.push_back(PhFilePath::fromUtf8(input));
+  return phScriptSourceRecord(_projectRoot, inputs);
 }
 
 bool PhRustProject::isUpToDate() const {
+  // By content, the record taken when the build started: an edit made while
+  // it ran is older than the library, and a timestamp would call it built.
+  // The file list is part of it, so a deleted script is not still in the
+  // library.
   std::error_code ec;
   if (!fs::exists(_libraryPath, ec))
     return false;
-  const auto built = fs::last_write_time(_libraryPath, ec);
-  if (ec)
-    return false;
-
-  // The same files as last time. Timestamps alone cannot say a file was
-  // deleted, and a class whose script is gone must not survive in the library.
   PhFile recorded(inputManifestPath());
-  if (!recorded.open(PhFile::ReadOnly | PhFile::Text) ||
-      recorded.readAll() != recordedInputs())
-    return false;
-
-  for (const std::string &input : buildInputs()) {
-    const auto changed = fs::last_write_time(input, ec);
-    if (ec || changed > built)
-      return false;
-  }
-  return true;
+  return recorded.open(PhFile::ReadOnly | PhFile::Text) &&
+         recorded.readAll() == recordedInputs();
 }
 
 PhScriptDiagnostic PhRustProject::diagnosticOf(const PhArchive &message) const {
@@ -601,8 +660,10 @@ std::vector<PhProcess::EnvVar> PhRustProject::environment() const {
 PhRustProject::BuildResult PhRustProject::build() {
   std::lock_guard lock(gToolMutex);
   BuildResult result;
-  if (_cargo.empty()) {
-    result.diagnostic = "No cargo to compile with";
+  if (!canBuild()) {
+    result.diagnostic =
+        "There is no cargo here to build the scripts with, and the build "
+        "that came with the project is of other sources";
     return result;
   }
   if (!writeManifest()) {
@@ -613,6 +674,11 @@ PhRustProject::BuildResult PhRustProject::build() {
     result.diagnostic = "Could not write the generated module tree";
     return result;
   }
+
+  // What it is built from, as it is now: what changes while the compiler
+  // runs is for the next build.
+  const std::string inputs = recordedInputs();
+  const std::string sources = sourceRecord();
 
   PhProcess process;
   const std::vector<std::string> args = {
@@ -721,6 +787,21 @@ PhRustProject::BuildResult PhRustProject::build() {
   result.libraryPath = _libraryPath;
   // Warnings survive a successful build: they are the author's to see, and the
   // caller reports them without treating the build as failed.
-  PhFile::writeTextIfChanged(inputManifestPath(), recordedInputs());
+  PhFile::writeTextIfChanged(inputManifestPath(), inputs);
+
+  // The library and what it was built from, apart from cargo's own tree,
+  // which an export does not carry.
+  const fs::path shipped = prebuiltLibraryPath();
+  fs::create_directories(shipped.parent_path(), ec);
+  fs::remove(shipped, ec);
+  // Cargo writes a new file rather than into this one, so a link is enough.
+  fs::create_hard_link(_libraryPath, shipped, ec);
+  if (ec)
+    fs::copy_file(_libraryPath, shipped, fs::copy_options::overwrite_existing,
+                  ec);
+  PhFile::writeTextIfChanged((shipped.parent_path() / "sources").string(),
+                             sources);
+  PhFile::writeTextIfChanged((shipped.parent_path() / "packages").string(),
+                             fetchedText());
   return result;
 }

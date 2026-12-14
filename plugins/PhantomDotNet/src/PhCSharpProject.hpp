@@ -81,16 +81,25 @@ public:
   // debounce rather than build per edit.
   BuildResult build();
 
-  // Whether the assembly on disk is already the answer: it exists, it was
-  // built from exactly these files, and none of them has changed since.
-  //
-  // MSBuild works this out too, but only after paying for its own startup --
-  // and that cost lands on every launch of the editor, where nothing has
-  // changed at all. The file list is compared, not just the timestamps, so a
-  // script that was deleted is not still in the assembly.
+  // Whether the assembly on disk is already the answer: it was built from
+  // exactly these files as they are now. MSBuild works this out too, but only
+  // after paying for its own startup, on every launch of the editor.
   bool isUpToDate() const;
 
   const std::string &assemblyPath() const { return _assemblyPath; }
+
+  // Whether this machine has what build() runs: the dotnet CLI and an SDK
+  // (a runtime alone runs scripts but compiles nothing).
+  bool canBuild() const;
+  // Whether the assembly beside its record was built from the scripts as
+  // they are now, wherever the project was then. Where nothing can build,
+  // that is the one to load: how an export runs without the SDK.
+  bool prebuiltMatches() const;
+  // What packages the assembly was built with, and their lock: what a
+  // machine that cannot restore has instead (restoredTextOf's shape).
+  std::string prebuiltPackagesText() const;
+  static std::vector<PhScriptPackage>
+  packagesOfRecord(const std::string &record);
 
 private:
   // One MSBuild diagnostic line as an item, its path resolved.
@@ -100,6 +109,10 @@ private:
   // build reads the assets of a restore that went elsewhere.
   std::vector<std::string> outputArguments() const;
   std::string restoredPath() const;
+  // The scripts the assembly compiles, as phScriptSourceRecord has them; and
+  // every input to the build, the project file and the engine API too.
+  std::string sourceRecord() const;
+  std::string inputRecord() const;
 
   std::string _dotnet;
   // Modules whose code lives in an asset rather than on disk, and so is written

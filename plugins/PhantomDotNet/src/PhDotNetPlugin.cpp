@@ -6,6 +6,7 @@
 #include "PhCSharpLanguage.hpp"
 #include "PhCSharpPackages.hpp"
 #include "PhDotNetBridge.hpp"
+#include "PhDotNetPaths.hpp"
 #include "PhDotNetHost.hpp"
 #include "PhDotNetInterop.hpp"
 
@@ -14,11 +15,6 @@
 
 namespace {
 
-// Where the managed assembly was built. Baked in by CMake so the plugin does
-// not have to guess at a path relative to a binary that may have moved.
-#ifndef PH_DOTNET_MANAGED_DIR
-#define PH_DOTNET_MANAGED_DIR ""
-#endif
 #ifndef PH_DOTNET_CLI
 #define PH_DOTNET_CLI ""
 #endif
@@ -32,12 +28,12 @@ class PhDotNetPlugin : public PhPlugin {
 public:
   bool initialize() override {
     namespace fs = std::filesystem;
-    const fs::path managed(PH_DOTNET_MANAGED_DIR);
+    const fs::path managed = phDotNetManagedDir();
     const fs::path assembly = managed / "PhantomDotNet.dll";
     const fs::path config = managed / "PhantomDotNet.runtimeconfig.json";
 
     g_host = std::make_unique<PhDotNetHost>();
-    if (!g_host->initialize(config.string())) {
+    if (!g_host->initialize(config.string(), phDotNetRuntimeRoot())) {
       // Not fatal: the editor runs fine without C# scripting, and saying why
       // is more useful than refusing to load.
       PH_LOG_WARN("DotNet: {}", g_host->diagnostic());
