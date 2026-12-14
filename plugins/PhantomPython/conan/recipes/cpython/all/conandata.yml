@@ -1,6 +1,34 @@
 sources:
-  "3.15.2":
-    # python.org's own Windows x64 build, as its "python" NuGet package
-    # (https://www.nuget.org/packages/python): the files the installer lays out.
-    url: "https://api.nuget.org/v3-flatcontainer/python/3.15.2/python.3.15.2.nupkg"
-    sha256: "294f5ed7ab97148fcbb57b8c06ba428f6d282c2bbaa266dbe3137284497998f0"
+  "3.15.3":
+    # python-build-standalone (https://github.com/astral-sh/python-build-standalone),
+    # release 20261211. `install` is what runs (install_only_stripped); `full`
+    # is read for the licences of what it links in statically, which
+    # install_only does not carry.
+    "Linux-x86_64":
+      install:
+        url: "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.15.3%2B20261211-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
+        sha256: "9df18f1211e53504f276e17c4f5a4d833ab1a7d18dc33ca61d26cdfeb8d1ded1"
+      full:
+        url: "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.15.3%2B20261211-x86_64-unknown-linux-gnu-pgo%2Blto-full.tar.zst"
+        sha256: "f253dfafb43860af50fdbeb6ae7148e918304ae2bc4d5134e8b6217e91df622a"
+    "Linux-armv8":
+      install:
+        url: "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.15.3%2B20261211-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz"
+        sha256: "a2d8699488b6f03face872573a678039f2cf71c87261fe22cbeba82fecf72f27"
+      full:
+        url: "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.15.3%2B20261211-aarch64-unknown-linux-gnu-pgo%2Blto-full.tar.zst"
+        sha256: "0d949eb543a40d0ec6adac0afd9f12891cbc2ea695a638f9d5f98a22e9a9599e"
+    "Macos-armv8":
+      install:
+        url: "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.15.3%2B20261211-aarch64-apple-darwin-install_only_stripped.tar.gz"
+        sha256: "de308fcaed7217c60ca3c0c4cf8afc1f77c07fc929432100beb77b28b33d0a1b"
+      full:
+        url: "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.15.3%2B20261211-aarch64-apple-darwin-pgo%2Blto-full.tar.zst"
+        sha256: "1f72a0f616a605b0fe01a8e21ff27b5973a7ba580f059940549c061e91488b0c"
+    "Windows-x86_64":
+      install:
+        url: "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.15.3%2B20261211-x86_64-pc-windows-msvc-install_only_stripped.tar.gz"
+        sha256: "d6205403f8dff62c5351d99dc6dbd799e5a12032d8e7c93ab25f9e1b267f93c4"
+      full:
+        url: "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.15.3%2B20261211-x86_64-pc-windows-msvc-pgo-full.tar.zst"
+        sha256: "a2d22fcd0dbfbd6659bab5da404486d9a235e0f14694c8ce474ea97aabad5bed"

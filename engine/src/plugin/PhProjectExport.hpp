@@ -36,6 +36,9 @@ struct PH_API PhExportPlugin {
   // Where it was found to be needed, a few at most: "assets/Show.scene:
   // PhysicsWorldComponent3d uses physics 'jolt'".
   std::vector<std::string> reasons;
+  // What it made in the project on this machine and needs at run time
+  // (PhPluginManifest::exportFiles), relative to the project: copied there.
+  std::vector<std::string> files;
 };
 
 struct PH_API PhExportReport {

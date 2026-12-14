@@ -434,6 +434,31 @@ TEST_F(PluginLifecycle, PluginsAreIdentifiedByTheirManifest) {
   EXPECT_EQ(server.loadedPluginCount(), 2u);
 }
 
+// Files a plugin makes inside a project are named in its manifest, so that an
+// export carries them; {platform} is the platform the export is for.
+TEST(PhPluginManifestTest, ProjectFilesAnExportCarriesAreRead) {
+  const fs::path bundle = fs::temp_directory_path() / "PhPluginManifestExport";
+  fs::remove_all(bundle);
+  fs::create_directories(bundle);
+  std::ofstream(bundle / "plugin.toml") << R"([plugin]
+id = "Exporting"
+name = "Exporting"
+version = "1.0.0"
+api = "1"
+
+[export]
+project_files = [".phantom/exporting/{platform}", "exporting.toml"]
+)";
+  std::string error;
+  const PhPluginManifest manifest =
+      PhPluginManifest::load(PhFilePath::toUtf8(bundle), &error);
+  ASSERT_TRUE(manifest.isValid()) << error;
+  EXPECT_EQ(manifest.exportFiles,
+            (std::vector<std::string>{".phantom/exporting/{platform}",
+                                      "exporting.toml"}));
+  fs::remove_all(bundle);
+}
+
 // The plugin built against a different engine ABI. Refused with a reason, and
 // without disturbing the plugins around it.
 TEST_F(PluginLifecycle, IncompatiblePluginIsRefusedBeforeItRuns) {

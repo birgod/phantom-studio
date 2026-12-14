@@ -5,11 +5,14 @@
 #include <format>
 #include <fstream>
 
+#include <Python.h>
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include <dlfcn.h>
 #endif
 
 namespace fs = std::filesystem;
@@ -65,6 +68,23 @@ fs::path loadedHome() {
   path.resize(length);
   return fs::path(path).parent_path();
 }
+#else
+// The prefix the library in this process sits in (<home>/lib/libpython...),
+// when it is the plugin's own: its standard library is beside it. The
+// system's is left to find its own, which it knows better than a guess from
+// where a distribution put the library.
+fs::path loadedHome() {
+  Dl_info info{};
+  if (!dladdr(reinterpret_cast<void *>(&Py_InitializeFromConfig), &info) ||
+      !info.dli_fname)
+    return {};
+  const fs::path home = fs::path(info.dli_fname).parent_path().parent_path();
+  std::error_code error;
+  if (!fs::exists(home / "lib" / (std::string("python") + kVersion) / "os.py",
+                  error))
+    return {};
+  return home;
+}
 #endif
 
 } // namespace
@@ -72,15 +92,21 @@ fs::path loadedHome() {
 bool PhPythonRuntime::find(const std::string &installation,
                            PhPythonRuntime &runtime, std::string &why) {
   runtime = {};
-#ifdef _WIN32
   runtime.home = loadedHome();
-  if (!runtime.home.empty() && fs::exists(runtime.home / "python.exe"))
-    runtime.executable = runtime.home / "python.exe";
-  runtime.description = std::format("Python {} at {}", kVersion,
-                                    PhFilePath::toUtf8(runtime.home));
+#ifdef _WIN32
+  const fs::path executable = runtime.home / "python.exe";
 #else
-  runtime.description = std::format("the system's Python {}", kVersion);
+  const fs::path executable =
+      runtime.home / "bin" / (std::string("python") + kVersion);
 #endif
+  if (runtime.home.empty()) {
+    runtime.description = std::format("the system's Python {}", kVersion);
+  } else {
+    if (fs::exists(executable))
+      runtime.executable = executable;
+    runtime.description = std::format("Python {} at {}", kVersion,
+                                      PhFilePath::toUtf8(runtime.home));
+  }
 
   if (installation.empty())
     return true;

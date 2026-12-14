@@ -51,6 +51,27 @@ link = true
 [[license]]
 name = "foo-lib"
 spdx = "MIT"
+
+# Optional: files the plugin makes inside a project that an export carries,
+# relative to the project. {platform} is the platform exported for.
+[export]
+project_files = [".phantom/foo/{platform}"]
+
+# Optional: Python packages the plugin's scripts import. Needs [[depends]]
+# id = "Python". At build time the Python that plugin carries installs the
+# lock file (pip --require-hashes, binary wheels only) into the bundle's
+# site_packages folder, which scripts can then import.
+[extensions.python]
+site_packages = "python"
+requirements = "python-requirements.txt"
+```
+
+The lock file pins every package, its dependencies included, with hashes for
+each platform:
+
+```sh
+uv pip compile requirements.in --generate-hashes --universal \
+    --python-version 3.15 -o python-requirements.txt
 ```
 
 `CMakeLists.txt`:

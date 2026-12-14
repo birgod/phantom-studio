@@ -1008,6 +1008,93 @@ TEST_F(PhantomPythonTest, ScriptsRunInThePythonThePluginCarries) {
   EXPECT_NE(modules.value.toString().find("OpenSSL"), std::string::npos);
 }
 
+// A project names the packages its scripts import, and the Python the plugin
+// carries installs them into the project, where an export picks them up.
+TEST_F(PhantomPythonTest, AProjectsPackagesAreInstalledIntoTheProject) {
+  namespace fs = std::filesystem;
+  auto *plugins = PhEngine::getInstance().findSubsystem<PhPluginServer>();
+  ASSERT_NE(plugins, nullptr);
+  if (!fs::is_directory(PhFilePath::resolve(plugins->bundleDir("Python")) /
+                        "runtime" / PhPluginManifest::platformTag()))
+    GTEST_SKIP() << "this build carries no Python, so no pip to run";
+  auto &settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+  PhTypeInfo *section = PhTypeRegistry::getTypeByName("PythonPackageSettings");
+  ASSERT_NE(section, nullptr);
+
+  const fs::path project =
+      fs::temp_directory_path() / "PhantomPythonPackagesTest";
+  fs::remove_all(project);
+  fs::create_directories(project);
+  const fs::path before = PhFilePath::projectRoot();
+  PhFilePath::setProjectRoot(project);
+
+  // A wheel of its own, so that no package index is needed.
+  const fs::path wheel = project / "phprobe-1.0-py3-none-any.whl";
+  PhScriptContext context;
+  context.setValue("wheel", PhVariant(PhFilePath::toUtf8(wheel)));
+  PhScriptResult made =
+      scriptingServer->runStringWithContext(R"PY(
+import base64, hashlib, zipfile
+files = {
+    "phprobe/__init__.py": "VALUE = 42\n",
+    "phprobe-1.0.dist-info/METADATA":
+        "Metadata-Version: 2.1\nName: phprobe\nVersion: 1.0\n",
+    "phprobe-1.0.dist-info/WHEEL":
+        "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\n"
+        "Tag: py3-none-any\n",
+}
+record = ""
+for name, text in files.items():
+    digest = base64.urlsafe_b64encode(
+        hashlib.sha256(text.encode()).digest()).rstrip(b"=").decode()
+    record += f"{name},sha256={digest},{len(text.encode())}\n"
+files["phprobe-1.0.dist-info/RECORD"] = \
+    record + "phprobe-1.0.dist-info/RECORD,,\n"
+with zipfile.ZipFile(wheel, "w") as z:
+    for name, text in files.items():
+        z.writestr(name, text)
+)PY",
+                                            "python", context);
+  ASSERT_TRUE(made.success) << made.error << made.diagnostic;
+
+  ASSERT_TRUE(settings.setValue(
+      section, "packages",
+      PhVariant(std::make_shared<std::vector<std::string>>(
+          std::vector<std::string>{PhFilePath::toUtf8(wheel)}))));
+
+  // pip runs on its own thread; the package is importable once it is done.
+  PhScriptResult imported;
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::minutes(2);
+  while (std::chrono::steady_clock::now() < deadline) {
+    imported = scriptingServer->runString(
+        "import importlib\nimportlib.import_module('phprobe').VALUE", "python");
+    if (imported.success)
+      break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  }
+  ASSERT_TRUE(imported.success) << imported.error << imported.diagnostic;
+  EXPECT_EQ(imported.value.toInteger(), 42);
+  const fs::path folder =
+      project / ".phantom" / "python" / PhPluginManifest::platformTag();
+  EXPECT_TRUE(fs::exists(folder / "phprobe" / "__init__.py"));
+
+  // An emptied list takes the folder away, and off sys.path.
+  ASSERT_TRUE(settings.setValue(
+      section, "packages",
+      PhVariant(std::make_shared<std::vector<std::string>>())));
+  EXPECT_FALSE(fs::exists(folder));
+  PhScriptResult path = scriptingServer->runString(
+      "import sys\nany('PhantomPythonPackagesTest' in p for p in sys.path)",
+      "python");
+  ASSERT_TRUE(path.success) << path.diagnostic;
+  EXPECT_FALSE(path.value.toBool());
+
+  PhFilePath::setProjectRoot(before);
+  std::error_code error;
+  fs::remove_all(project, error);
+}
+
 // A type is reached through the module it belongs to and nowhere else, so a
 // script always says where a name comes from -- the same thing
 // `using PhantomEngine.Scene3d;` does on the C# side. There is no flat spelling

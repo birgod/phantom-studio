@@ -6,12 +6,12 @@
 
 // The Python scripts run in, settled before the interpreter starts.
 //
-// The interpreter is the one the plugin was linked with: on Windows the one it
-// carries (runtime/<platform>/, preloaded before the module), so its home is
-// wherever that DLL was mapped from. PythonSettings can add the packages of
-// an installation or virtual environment of the same version -- python.org's
-// builds of one version share an ABI, so what pip installed there, compiled
-// extensions included, imports here.
+// The interpreter is the one the plugin was linked with: the one it carries
+// (runtime/<platform>/, preloaded before the module), so its home is wherever
+// that library was mapped from; or the system's, which finds its own.
+// PythonSettings can add the packages of an installation or virtual
+// environment of the same version -- builds of one version share an ABI, so
+// what pip installed there, compiled extensions included, imports here.
 struct PhPythonRuntime {
   // Its prefix, the folder Lib/ is in; empty leaves it to Python.
   std::filesystem::path home;

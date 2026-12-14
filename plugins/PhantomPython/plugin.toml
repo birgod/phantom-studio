@@ -12,6 +12,11 @@ default_enabled = false
 [build]
 ci = "changed"
 
+[export]
+# The packages the project's settings name, installed by this plugin
+# (PhPythonPackages), go with the project.
+project_files = [".phantom/python/{platform}"]
+
 [extensions.python]
 # Consumed by the plugin itself, never by the engine: the
 # interpreter's search path additions live here once the

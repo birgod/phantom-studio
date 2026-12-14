@@ -945,6 +945,7 @@ type Physics.RayHit2d
 type Plugin.ExportPlugin
   constructor()
   property bundle: string
+  property files: List<string>
   property id: string
   property reasons: List<string>
 type Plugin.ExportReport
@@ -1022,6 +1023,7 @@ type Plugin.PluginManifest
   property defaultEnabled: bool
   property depends: List<PluginDependency>
   property description: string
+  property exportFiles: List<string>
   property icon: string
   property id: string
   property licenses: List<PluginLicense>

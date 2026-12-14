@@ -55,6 +55,12 @@ struct PH_API PhPluginManifest {
 
   std::string assetRoot; // bundle-relative; empty when the plugin ships none
 
+  // [export] project_files: what this plugin made in the open project on this
+  // machine and needs where an export of it runs (packages it installed, code
+  // it compiled), relative to the project's root. "{platform}" is the platform
+  // tag. The export copies those there are to the same place.
+  std::vector<std::string> exportFiles;
+
   // [extensions.*] verbatim, keyed by sub-table name. The engine never
   // interprets these: PhantomPython reads "python", an ML plugin reads its own.
   // Keeping them opaque is what stops this schema from growing a field per

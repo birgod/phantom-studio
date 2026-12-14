@@ -237,6 +237,11 @@ PhPluginManifest PhPluginManifest::load(const std::string &bundleDir,
     }
   }
 
+  if (const auto *files = table["export"]["project_files"].as_array())
+    for (const auto &value : *files)
+      if (auto path = value.value<std::string>())
+        manifest.exportFiles.push_back(*path);
+
   if (table["assets"].as_table())
     manifest.assetRoot = stringAt(table["assets"]["root"]);
 
@@ -280,5 +285,10 @@ PH_REGISTRATION {
       .property("defaultEnabled", &PhPluginManifest::defaultEnabled)
       .property("depends", &PhPluginManifest::depends)
       .property("licenses", &PhPluginManifest::licenses)
-      .property("assetRoot", &PhPluginManifest::assetRoot);
+      .property("assetRoot", &PhPluginManifest::assetRoot)
+      .property("exportFiles", &PhPluginManifest::exportFiles)
+      .meta(PhMeta::Description,
+            "What the plugin made in the open project and needs where an "
+            "export of it runs, relative to the project; {platform} is the "
+            "platform tag");
 }

@@ -90,7 +90,8 @@ function(ph_read_plugin_manifest MANIFEST_DIR)
     foreach(VARIABLE
             PH_PLUGIN_ID PH_PLUGIN_NAME PH_PLUGIN_VERSION PH_PLUGIN_MODULE
             PH_PLUGIN_DESCRIPTION PH_PLUGIN_CATEGORY PH_PLUGIN_DEFAULT_ENABLED
-            PH_PLUGIN_DEPENDS PH_PLUGIN_LINK_DEPENDS PH_PLUGIN_PLATFORMS)
+            PH_PLUGIN_DEPENDS PH_PLUGIN_LINK_DEPENDS PH_PLUGIN_PLATFORMS
+            PH_PLUGIN_PYTHON_REQUIREMENTS PH_PLUGIN_PYTHON_SITE_PACKAGES)
         set(${VARIABLE} "${${VARIABLE}}" PARENT_SCOPE)
     endforeach()
 endfunction()
@@ -232,6 +233,32 @@ macro(ph_plugin_begin)
     cmake_language(DEFER CALL ph_pch_mark_mismatches)
 endmacro()
 
+# The packages a lock file names (pinned, with hashes), from PyPI into
+# DESTINATION, for scripts to import: installed by PhantomPython's interpreter,
+# so the wheels are the ones the Python the bundle runs with takes. Wheels
+# only, each checked against its hash; installed again when the file changes.
+function(ph_python_packages TARGET_NAME REQUIREMENTS DESTINATION)
+    get_property(PYTHON GLOBAL PROPERTY PH_PYTHON_INSTALLER)
+    if(NOT PYTHON)
+        message(FATAL_ERROR "${TARGET_NAME} carries Python packages, which "
+            "PhantomPython's interpreter installs: enable PH_ENABLE_PYTHON")
+    endif()
+    set(STAMP "${CMAKE_CURRENT_BINARY_DIR}/${TARGET_NAME}-python-packages.stamp")
+    add_custom_command(OUTPUT "${STAMP}"
+        COMMAND ${CMAKE_COMMAND} -E rm -rf "${DESTINATION}"
+        COMMAND "${PYTHON}" -I -m pip install --disable-pip-version-check
+            --no-input --no-deps --only-binary=:all: --require-hashes
+            --target "${DESTINATION}" -r "${REQUIREMENTS}"
+        # Console scripts, which name the interpreter that installed them.
+        COMMAND ${CMAKE_COMMAND} -E rm -rf "${DESTINATION}/bin"
+        COMMAND ${CMAKE_COMMAND} -E touch "${STAMP}"
+        DEPENDS "${REQUIREMENTS}"
+        COMMENT "Installing the Python packages of ${TARGET_NAME}"
+        VERBATIM)
+    add_custom_target(${TARGET_NAME}PythonPackages DEPENDS "${STAMP}")
+    add_dependencies(${TARGET_NAME} ${TARGET_NAME}PythonPackages)
+endfunction()
+
 function(ph_add_plugin PLUGIN_ID)
     cmake_parse_arguments(ARG "NO_VENDOR_DEPS;NO_TESTS" ""
                           "SOURCES;LINK;INCLUDE;PAYLOADS;RUNTIME_DIRS;RUNTIME_FILES;PRELOADS" ${ARGN})
@@ -346,6 +373,11 @@ set(PRELOADS [==[@ARG_PRELOADS@]==])
         COMMENT "Bundling ${PLUGIN_ID}"
         VERBATIM
     )
+
+    if(PH_PLUGIN_PYTHON_REQUIREMENTS)
+        ph_python_packages(${TARGET_NAME} "${PH_PLUGIN_PYTHON_REQUIREMENTS}"
+            "${BUNDLE_DIR}/${PH_PLUGIN_PYTHON_SITE_PACKAGES}")
+    endif()
 
     # The bundle installs as the directory that step assembled: the layout that
     # runs from <plugins>/<Id>/ is the layout that ships. Debugger files are

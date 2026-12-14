@@ -41,6 +41,29 @@ def build_section(source: Path, manifest: dict) -> dict:
             "ci": build.get("ci", "changed")}
 
 
+def python_section(source: Path, manifest: dict, depends: list[dict]) -> dict:
+    """[extensions.python]: a folder of the bundle put on the interpreter's
+    sys.path (site_packages), and the packages the build installs into it from
+    PyPI (requirements: a lock file beside plugin.toml, every package pinned
+    with its hashes). They are installed by PhantomPython's own interpreter,
+    so the plugin depends on Python."""
+    python = manifest.get("extensions", {}).get("python", {})
+    requirements = python.get("requirements", "")
+    if not requirements:
+        return {"requirements": "", "site_packages": ""}
+    site_packages = python.get("site_packages", "")
+    if not site_packages:
+        raise ValueError(f"{source}: extensions.python.requirements needs "
+                         "site_packages, the folder they are installed into")
+    if not any(d.get("id") == "Python" for d in depends):
+        raise ValueError(f"{source}: extensions.python.requirements needs a "
+                         '[[depends]] id = "Python": its interpreter installs them')
+    path = (source.parent / requirements).resolve()
+    if not path.is_file():
+        raise ValueError(f"{source}: extensions.python.requirements: no {path}")
+    return {"requirements": path.as_posix(), "site_packages": site_packages}
+
+
 def main() -> int:
     if len(sys.argv) != 3:
         print(__doc__, file=sys.stderr)
@@ -62,6 +85,11 @@ def main() -> int:
         return 1
 
     depends = manifest.get("depends", [])
+    try:
+        python = python_section(source, manifest, depends)
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 1
     # Split by kind: a linked dependency becomes a link library and an rpath
     # entry, an ordinary one only orders the load.
     linked = [d["id"] for d in depends if d.get("link")]
@@ -80,6 +108,8 @@ def main() -> int:
         f"set(PH_PLUGIN_DEPENDS {cmake_list(ordinary)})",
         f"set(PH_PLUGIN_LINK_DEPENDS {cmake_list(linked)})",
         f"set(PH_PLUGIN_PLATFORMS {cmake_list(build['platforms'])})",
+        f"set(PH_PLUGIN_PYTHON_REQUIREMENTS {cmake_string(python['requirements'])})",
+        f"set(PH_PLUGIN_PYTHON_SITE_PACKAGES {cmake_string(python['site_packages'])})",
         "",
     ]
 

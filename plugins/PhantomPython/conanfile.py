@@ -10,17 +10,11 @@ class PhantomPythonConan(ConanFile):
         "use_system_python": False
     }
 
-    def configure(self):
-        # The Python carried is python.org's Windows build (conan/recipes/
-        # cpython); elsewhere the plugin builds against the system's for now.
-        if self.settings.os != "Windows":
-            self.options.use_system_python = True
-
     def requirements(self):
         self.requires("pybind11/3.1.0")
 
         if not self.options.use_system_python:
-            self.requires("cpython/3.15.2")
+            self.requires("cpython/3.15.3")
 
     def generate(self):
         deps = CMakeDeps(self)

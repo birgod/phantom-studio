@@ -3,6 +3,7 @@
 #include <settings/PhSettings.hpp>
 
 #include <string>
+#include <vector>
 
 // Which Python the scripts run in.
 //
@@ -15,4 +16,15 @@ public:
   // interpreter stays the plugin's own; of one version they share an ABI.
   // Read when the plugin starts, so a change waits for the next start.
   std::string installation;
+};
+
+// The packages the project's scripts import, installed with the Python the
+// plugin carries (PhPythonPackages). Project scope: everyone who opens the
+// project, and the program exported from it, gets the same ones.
+class PhPythonPackageSettings : public PhSettings {
+public:
+  // pip requirement specifiers: "numpy", "opencv-python-headless>=4.10".
+  std::vector<std::string> packages;
+
+  void applied() override;
 };

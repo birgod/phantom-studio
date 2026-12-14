@@ -33,7 +33,7 @@
 #include <utility>
 
 #include <Python.h>
-#if defined(__linux__)
+#if !defined(_WIN32)
 #include <dlfcn.h>
 #endif
 #include <pybind11/embed.h>
@@ -2171,12 +2171,12 @@ bool PhPythonBindings::initialize(const PhPythonRuntime &runtime) {
     PyConfig_Clear(&config);
     return false;
   }
-#if defined(__linux__)
-  // The plugin is opened RTLD_LOCAL, which takes a system libpython it links
-  // to in locally too; an extension module Python opens later (math, _socket)
-  // then cannot find the interpreter's symbols ("undefined symbol:
-  // PyLong_..."). Made global, they resolve. A statically linked interpreter
-  // has none to promote and this does nothing.
+#if !defined(_WIN32)
+  // The plugin and the libpython preloaded for it are opened RTLD_LOCAL, and
+  // an extension module Python opens later (math, _socket) looks the
+  // interpreter's symbols up globally: it would not find them ("undefined
+  // symbol: PyLong_..."). Made global, they resolve. A statically linked
+  // interpreter has none to promote and this does nothing.
   if (Dl_info info{};
       dladdr(reinterpret_cast<void *>(&Py_InitializeFromConfig), &info) &&
       info.dli_fname)
@@ -2230,6 +2230,26 @@ void PhPythonBindings::addSitePackages(const std::vector<std::string> &paths) {
     py::list path = py::module_::import("sys").attr("path");
     for (const auto &entry : paths)
       path.append(entry);
+    // A folder filled after Python first looked at it would otherwise keep
+    // the finder that saw it empty.
+    py::module_::import("importlib").attr("invalidate_caches")();
+  } catch (const std::exception &) {
+  }
+}
+
+void PhPythonBindings::removeSitePackages(
+    const std::vector<std::string> &paths) {
+  if (!Py_IsInitialized() || paths.empty())
+    return;
+
+  py::gil_scoped_acquire gil;
+  try {
+    py::list path = py::module_::import("sys").attr("path");
+    for (const auto &entry : paths) {
+      const py::str text(entry);
+      while (path.contains(text))
+        path.attr("remove")(text);
+    }
   } catch (const std::exception &) {
   }
 }

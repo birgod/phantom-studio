@@ -329,6 +329,14 @@ struct Planner {
         }
         shipped.reasons.push_back(reason);
       }
+      if (const PhPluginManifest *manifest = plugins.manifestOf(id))
+        for (std::string file : manifest->exportFiles) {
+          if (const auto at = file.find("{platform}"); at != std::string::npos)
+            file.replace(at, 10, PhPluginManifest::platformTag());
+          std::error_code error;
+          if (fs::exists(root / PhFilePath::fromUtf8(file), error))
+            shipped.files.push_back(std::move(file));
+        }
       report.plugins.push_back(std::move(shipped));
     }
 
@@ -506,6 +514,22 @@ void copyPlugins(const fs::path &folder, PhExportReport &report) {
   }
 }
 
+void copyPluginFiles(const fs::path &folder, PhExportReport &report) {
+  const fs::path root = PhFilePath::fromUtf8(report.project);
+  std::error_code error;
+  for (const auto &plugin : report.plugins)
+    for (const auto &file : plugin.files) {
+      const fs::path relative = PhFilePath::fromUtf8(file);
+      report.bytes +=
+          copyTree(root / relative, folder / "project" / relative, error);
+      if (error) {
+        report.errors.push_back(std::format("Could not copy {} for {}: {}",
+                                            file, plugin.id, error.message()));
+        return;
+      }
+    }
+}
+
 // A file name beside `dir` that nothing else uses yet.
 fs::path freeName(const fs::path &dir, const fs::path &name) {
   fs::path candidate = dir / name;
@@ -621,8 +645,9 @@ void writeReport(const fs::path &folder, const PhExportReport &report) {
   };
   toml::array plugins;
   for (const auto &plugin : report.plugins)
-    plugins.push_back(
-        toml::table{{"id", plugin.id}, {"reasons", list(plugin.reasons)}});
+    plugins.push_back(toml::table{{"id", plugin.id},
+                                  {"reasons", list(plugin.reasons)},
+                                  {"files", list(plugin.files)}});
   root.insert("plugins", std::move(plugins));
   root.insert("leftOut", list(report.leftOut));
   root.insert("copied", list(report.copied));
@@ -650,7 +675,7 @@ PhExportReport phWriteExport(PhExportReport report,
     return report;
   }
 
-  for (auto step : {copyRuntime, copyPlugins, copyProject}) {
+  for (auto step : {copyRuntime, copyPlugins, copyProject, copyPluginFiles}) {
     step(folder, report);
     if (!report.errors.empty()) {
       report.succeeded = false;
@@ -691,7 +716,11 @@ PH_REGISTRATION {
       .property("id", &PhExportPlugin::id)
       .property("bundle", &PhExportPlugin::bundle)
       .property("reasons", &PhExportPlugin::reasons)
-      .meta(PhMeta::Description, "Where it was found to be needed");
+      .meta(PhMeta::Description, "Where it was found to be needed")
+      .property("files", &PhExportPlugin::files)
+      .meta(PhMeta::Description,
+            "What it made in the project on this machine and needs at run "
+            "time, relative to the project: shipped there");
 
   PhType<PhExportReport>("ExportReport")
       .module("Plugin")

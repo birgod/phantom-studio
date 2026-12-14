@@ -9,6 +9,7 @@
 #include <settings/PhSettingsServer.hpp>
 #include "PhPythonBindings.hpp"
 #include "PhPythonLanguage.hpp"
+#include "PhPythonPackages.hpp"
 #include "PhPythonRuntime.hpp"
 #include "PhPythonSettings.hpp"
 
@@ -85,6 +86,9 @@ bool PhPythonPlugin::initialize() {
       return false;
     PH_LOG_INFO("Python: {}", runtime.description);
     PhPythonBindings::addSitePackages(collectSitePackages());
+    // A project may already be open: this plugin was enabled after it.
+    PhPythonPackages::start(runtime.executable);
+    PhPythonPackages::sync();
 
     _impl->language = std::make_shared<PhPythonLanguage>();
 
@@ -117,6 +121,7 @@ void PhPythonPlugin::finalize() {
     _impl->language.reset();
   }
 
+  PhPythonPackages::stop();
   PhPythonBindings::finalize();
 
   _impl->initialized = false;
