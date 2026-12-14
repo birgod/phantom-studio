@@ -6,9 +6,9 @@
 #include "PhCSharpLanguage.hpp"
 #include "PhCSharpPackages.hpp"
 #include "PhDotNetBridge.hpp"
-#include "PhDotNetPaths.hpp"
 #include "PhDotNetHost.hpp"
 #include "PhDotNetInterop.hpp"
+#include "PhDotNetPaths.hpp"
 
 #include <filesystem>
 #include <memory>

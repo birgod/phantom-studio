@@ -466,8 +466,8 @@ TEST_F(RpcFixture, DescribesAMethodWhoseParametersHaveNoCppType) {
   method.setParameters(std::move(parameters));
   type->addMethod(std::move(method));
 
-  auto res = client->call("reflect.describe",
-                          Json::object({{"type", "RpcScripted"}}));
+  auto res =
+      client->call("reflect.describe", Json::object({{"type", "RpcScripted"}}));
   EXPECT_TRUE(res.ok) << res.errorMessage;
   EXPECT_TRUE(PhTypeRegistry::unregisterDynamicType("RpcScripted"));
 }

@@ -209,10 +209,10 @@ PhScriptPackageStatus PhRustPackages::sync(const PhScriptPackageJob &job,
                     "the project's build was made with others",
                     {});
     const size_t split = prebuilt.find("\n\n");
-    status.locked = lockedOf(prebuilt.starts_with('\n') ? prebuilt.substr(1)
-                             : split == std::string::npos
-                                 ? std::string()
-                                 : prebuilt.substr(split + 2));
+    status.locked =
+        lockedOf(prebuilt.starts_with('\n')   ? prebuilt.substr(1)
+                 : split == std::string::npos ? std::string()
+                                              : prebuilt.substr(split + 2));
     status.diagnostic = PhDiagnostic::ok("Built into the project's build");
     return status;
   }
