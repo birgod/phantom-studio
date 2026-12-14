@@ -32,9 +32,9 @@ struct Found {
 
 // Caller holds g_mutex. No wait: whatever discovery has learned so far.
 // Copied out: the SDK's array is only good until the next call.
-std::vector<Found> currentSources() {
+std::vector<Found> currentSources(bool start = true) {
   std::vector<Found> found;
-  NDIlib_find_instance_t find = finder();
+  NDIlib_find_instance_t find = start ? finder() : g_finder;
   if (!find)
     return found;
   uint32_t count = 0;
@@ -86,6 +86,19 @@ std::shared_ptr<PhNdiReceiver> PhNdiSources::acquire(const std::string &name) {
     return nullptr;
   g_receivers[name] = receiver;
   return receiver;
+}
+
+PhNdiSources::Placement PhNdiSources::placement(const std::string &name,
+                                                const std::string &url) {
+  Placement placed;
+  std::lock_guard lock(g_mutex);
+  for (const auto &source : currentSources(false)) {
+    if (source.name == name)
+      placed.listedAt = source.url;
+    else if (!url.empty() && source.url == url)
+      placed.urlTakenByAnother = true;
+  }
+  return placed;
 }
 
 void PhNdiSources::shutdown() {

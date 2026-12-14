@@ -32,6 +32,21 @@ std::vector<std::string> available();
 // go, so a source that stops being used stops costing bandwidth.
 std::shared_ptr<PhNdiReceiver> acquire(const std::string &name);
 
+// What discovery says about a receiver's connection right now: where it lists
+// `name` (empty when it does not), and whether it lists another source at
+// `url`. Never starts discovery: after shutdown() it knows nothing.
+//
+// ⚠️ This is the only way to tell that a receiver is showing the wrong stream.
+// When a sender comes back on another port and a second sender has taken the
+// old one, the SDK reconnects to the old address and stays there: the second
+// sender's picture, for as long as it runs, while NDIlib_recv_get_source_name
+// goes on naming the first. Measured: 3 runs in 4, with or without the address.
+struct Placement {
+  std::string listedAt;
+  bool urlTakenByAnother = false;
+};
+Placement placement(const std::string &name, const std::string &url);
+
 // Drop receivers nobody holds anymore.
 void collect();
 

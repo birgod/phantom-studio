@@ -6,8 +6,11 @@
 #include <core/PhLog.hpp>
 #include <os/PhThread.hpp>
 #include <video/PhVideoFramePool.hpp>
+#include "PhNdiIdentity.hpp"
+#include "PhNdiSources.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <mutex>
 #include <thread>
@@ -16,6 +19,10 @@ namespace {
 // How much audio to hold when nobody is draining it. The sender's clock is not
 // ours, so without a ceiling a paused consumer would grow this forever.
 constexpr int kAudioBacklogSeconds = 1;
+// The longest a reconnected receiver shows nothing while discovery says
+// nothing new (PhNdiReceiver::Impl::followSource): a sender back on its own
+// port, where nothing in the listing changes.
+constexpr auto kReconnectHold = std::chrono::seconds(2);
 } // namespace
 
 // The frame's timecode (100 ns units) as a label at the frame's rate: the
@@ -43,6 +50,22 @@ struct PhNdiReceiver::Impl {
   std::string sourceUrl; // empty: the SDK looks the name up itself
   NDIlib_recv_instance_t receiver = nullptr;
   std::jthread thread;
+  // Where the receiver was last pointed, and whether another source answers
+  // there now. The capture thread's alone (followSource).
+  std::string connectedUrl;
+  bool misdirected = false;
+  // Whether the SDK had a connection at the last frame, and the hold after it
+  // lost one: since when, what discovery said then, and whether it has said
+  // anything else since.
+  bool connected = false;
+  bool holding = false;
+  std::chrono::steady_clock::time_point heldSince;
+  PhNdiSources::Placement heldListing;
+  bool listingMoved = false;
+  // What the sender on this connection said it is (PhNdiIdentity.hpp):
+  // nothing yet, or ever, from a sender of another make.
+  enum class Said { Nothing, Ours, Another };
+  Said said = Said::Nothing;
 
   mutable std::mutex frameMutex;
   PhVideoFrame latest;
@@ -62,18 +85,107 @@ struct PhNdiReceiver::Impl {
     while (!stop.stop_requested()) {
       NDIlib_video_frame_v2_t video;
       NDIlib_audio_frame_v3_t audioFrame;
+      NDIlib_metadata_frame_t metadata;
       // Blocks briefly, so a stopped receiver is torn down promptly rather
       // than after a whole frame interval.
       const auto type =
-          NDIlib_recv_capture_v3(receiver, &video, &audioFrame, nullptr, 100);
+          NDIlib_recv_capture_v3(receiver, &video, &audioFrame, &metadata, 100);
+      if (type == NDIlib_frame_type_metadata) {
+        if (metadata.p_data)
+          if (const auto name = phNdiIdentityName(metadata.p_data))
+            said = *name == sourceName ? Said::Ours : Said::Another;
+        NDIlib_recv_free_metadata(receiver, &metadata);
+      }
+      const bool ours = followSource();
       if (type == NDIlib_frame_type_video) {
-        takeVideo(video);
+        if (ours)
+          takeVideo(video);
         NDIlib_recv_free_video_v2(receiver, &video);
       } else if (type == NDIlib_frame_type_audio) {
-        takeAudio(audioFrame);
+        if (ours)
+          takeAudio(audioFrame);
         NDIlib_recv_free_audio_v3(receiver, &audioFrame);
       }
     }
+  }
+
+  // Whether what arrives now comes from the source asked for, by what
+  // discovery lists (see PhNdiSources::placement): once a frame, since the
+  // SDK cannot be asked. Capture thread.
+  //
+  // Where another source is listed at the address this is connected to, the
+  // sender has gone and a second one took its port: nothing from it is shown.
+  // Where the source is listed somewhere else, it moved, and is followed there
+  // -- unless that address is someone else's too, which only a listing not yet
+  // caught up says, and the next frame asks again.
+  //
+  // ⚠️ The SDK reconnects before discovery has caught up: for a moment the
+  // listing still has the old sender at the old address, and the newcomer's
+  // frames pass for its own (about 160 ms of the wrong picture, measured). So
+  // once the connection drops, nothing is shown until the listing has changed
+  // from what it said then, and names an address -- or, for a sender that came
+  // back where it was and changed nothing there, until kReconnectHold is up.
+  // A PhantomStudio sender names itself on connecting (PhNdiIdentity.hpp),
+  // and that answers at once, either way, before anything discovery says.
+  bool followSource() {
+    const auto placed = PhNdiSources::placement(sourceName, connectedUrl);
+    if (!placed.listedAt.empty() && placed.listedAt != connectedUrl &&
+        !PhNdiSources::placement(sourceName, placed.listedAt)
+             .urlTakenByAnother) {
+      PH_LOG_INFO("PhantomNDI: '{}' moved to {}; following it", sourceName,
+                  placed.listedAt);
+      connectedUrl = placed.listedAt;
+      NDIlib_source_t source;
+      source.p_ndi_name = sourceName.c_str();
+      source.p_url_address = connectedUrl.c_str();
+      NDIlib_recv_connect(receiver, &source);
+      // Pointed there by the listing itself: nothing to wait for. And the
+      // frame already captured came over the old connection.
+      connected = false;
+      holding = false;
+      said = Said::Nothing;
+      return false;
+    }
+
+    const bool nowConnected = NDIlib_recv_get_no_connections(receiver) > 0;
+    if (connected && !nowConnected) {
+      holding = true;
+      heldSince = std::chrono::steady_clock::now();
+      heldListing = placed;
+      listingMoved = false;
+      said = Said::Nothing; // whoever answers next has not said yet
+    }
+    connected = nowConnected;
+    if (said == Said::Another) {
+      if (!misdirected)
+        PH_LOG_WARN("PhantomNDI: '{}' is gone and another sender answers at "
+                    "{}; showing nothing from it",
+                    sourceName, connectedUrl);
+      misdirected = true;
+      return false;
+    }
+    if (said == Said::Ours) {
+      holding = false;
+      misdirected = false;
+      return true;
+    }
+    if (holding) {
+      listingMoved = listingMoved || placed.listedAt != heldListing.listedAt ||
+                     placed.urlTakenByAnother != heldListing.urlTakenByAnother;
+      if ((listingMoved && !placed.listedAt.empty()) ||
+          std::chrono::steady_clock::now() - heldSince > kReconnectHold)
+        holding = false;
+      else
+        return false;
+    }
+
+    const bool ours = !placed.urlTakenByAnother;
+    if (!ours && !misdirected)
+      PH_LOG_WARN("PhantomNDI: '{}' is gone and another source answers at {}; "
+                  "showing nothing from it",
+                  sourceName, connectedUrl);
+    misdirected = !ours;
+    return ours;
   }
 
   void takeVideo(const NDIlib_video_frame_v2_t &frame) {
@@ -163,6 +275,11 @@ bool PhNdiReceiver::open() {
     return false;
   }
   _impl->sourceName = resolvedName;
+  _impl->connectedUrl = _impl->sourceUrl;
+  _impl->misdirected = false;
+  _impl->connected = false;
+  _impl->holding = false;
+  _impl->said = Impl::Said::Nothing;
   _impl->thread =
       std::jthread([this](std::stop_token stop) { _impl->captureLoop(stop); });
   PH_LOG_INFO("PhantomNDI: receiving '{}'", resolvedName);

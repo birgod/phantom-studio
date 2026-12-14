@@ -8,6 +8,7 @@
 #include <gpu/PhGpuServer.hpp>
 #include <gpu/PhGpuTexture.hpp>
 #include <render/PhOutputCompositor.hpp>
+#include "PhNdiIdentity.hpp"
 #include "PhNdiOutputTarget.hpp"
 #include "PhNdiReceiver.hpp"
 #include "PhNdiRuntime.hpp"
@@ -325,6 +326,141 @@ TEST_F(PhantomNDITest, TheTimecodeRidesTheStream) {
   PhNdiSources::collect();
   compositor.invalidate();
   target.close();
+}
+
+// A sender that closes and opens again, the way an output does when its
+// settings change, comes back on another port when a second sender took its
+// old one meanwhile. The SDK reconnects to the old address and shows the second
+// sender's picture under the first one's name, for as long as both run (it
+// did, 3 runs in 4, before PhNdiReceiver checked). What has to hold is that
+// nothing of the second sender is ever shown, and the first is found again.
+TEST_F(PhantomNDITest, AReceiverNeverShowsTheSenderThatTookItsPort) {
+  if (!PhNdiOutputTarget::available())
+    GTEST_SKIP() << "NDI unavailable: " << PhNdiRuntime::error();
+  auto *device =
+      PhEngine::getInstance().findSubsystem<PhGpuServer>()->getDevice();
+  ASSERT_NE(device, nullptr);
+  auto red = makeSource(*device, 320, 180, 200, 20, 20);
+  auto blue = makeSource(*device, 320, 180, 20, 20, 200);
+  ASSERT_TRUE(red && blue);
+  PhOutputCompositor compositor;
+  PhOutputFeed redLayer, blueLayer;
+  redLayer.texture = red.get();
+  blueLayer.texture = blue.get();
+
+  constexpr const char *kStreamName = "PhantomStudio Wanderer";
+  auto first = std::make_unique<PhNdiOutputTarget>(kStreamName, 320, 180);
+  ASSERT_TRUE(first->open());
+  std::shared_ptr<PhNdiReceiver> receiver;
+  for (const auto until = deadline(); !receiver && before(until);) {
+    first->present(compositor, {redLayer});
+    std::this_thread::sleep_for(std::chrono::milliseconds(16));
+    receiver = PhNdiSources::acquire(kStreamName);
+  }
+  ASSERT_NE(receiver, nullptr) << "the sender was never discovered";
+  for (const auto until = deadline();
+       !receiver->frameCount() && before(until);) {
+    first->present(compositor, {redLayer});
+    std::this_thread::sleep_for(std::chrono::milliseconds(16));
+  }
+  ASSERT_GT(receiver->frameCount(), 0u) << "no frame arrived over NDI";
+
+  first->close();
+  first.reset();
+  // Opened first, so it gets the port just let go of.
+  PhNdiOutputTarget squatter("PhantomStudio Squatter", 320, 180);
+  ASSERT_TRUE(squatter.open());
+  PhNdiOutputTarget second(kStreamName, 320, 180);
+  ASSERT_TRUE(second.open());
+
+  int blueFrames = 0, redFrames = 0;
+  uint64_t looked = receiver->frameCount();
+  // At least long enough to see the wrong picture settle in, had it been let
+  // through; then until the right one is back.
+  const auto atLeast =
+      std::chrono::steady_clock::now() + std::chrono::seconds(3);
+  const auto atMost = deadline();
+  while (before(atMost) && (before(atLeast) || redFrames == 0)) {
+    second.present(compositor, {redLayer});
+    squatter.present(compositor, {blueLayer});
+    std::this_thread::sleep_for(std::chrono::milliseconds(16));
+    if (receiver->frameCount() == looked)
+      continue;
+    looked = receiver->frameCount();
+    const PhVideoFrame frame = receiver->acquireFrame();
+    const size_t middle = (static_cast<size_t>(frame.height / 2) * frame.width +
+                           frame.width / 2) *
+                          4;
+    const uint8_t *pixel = frame.planeData[0] + middle;
+    blueFrames += pixel[2] > 128;
+    redFrames += pixel[0] > 128;
+  }
+  EXPECT_EQ(blueFrames, 0) << "the other sender's picture was shown";
+  EXPECT_GT(redFrames, 0) << "the sender was not found again";
+
+  receiver.reset();
+  PhNdiSources::collect();
+  compositor.invalidate();
+}
+
+// A sender back on the port it had: nothing to tell apart, so the receiver
+// takes it up again rather than waiting on discovery for good.
+TEST_F(PhantomNDITest, AReceiverTakesUpItsSenderBackInPlace) {
+  if (!PhNdiOutputTarget::available())
+    GTEST_SKIP() << "NDI unavailable: " << PhNdiRuntime::error();
+  auto *device =
+      PhEngine::getInstance().findSubsystem<PhGpuServer>()->getDevice();
+  ASSERT_NE(device, nullptr);
+  auto source = makeSource(*device, 320, 180, 200, 20, 20);
+  ASSERT_NE(source, nullptr);
+  PhOutputCompositor compositor;
+  PhOutputFeed layer;
+  layer.texture = source.get();
+
+  constexpr const char *kStreamName = "PhantomStudio Returner";
+  auto first = std::make_unique<PhNdiOutputTarget>(kStreamName, 320, 180);
+  ASSERT_TRUE(first->open());
+  std::shared_ptr<PhNdiReceiver> receiver;
+  for (const auto until = deadline(); !receiver && before(until);) {
+    first->present(compositor, {layer});
+    std::this_thread::sleep_for(std::chrono::milliseconds(16));
+    receiver = PhNdiSources::acquire(kStreamName);
+  }
+  ASSERT_NE(receiver, nullptr) << "the sender was never discovered";
+  for (const auto until = deadline();
+       !receiver->frameCount() && before(until);) {
+    first->present(compositor, {layer});
+    std::this_thread::sleep_for(std::chrono::milliseconds(16));
+  }
+  ASSERT_GT(receiver->frameCount(), 0u) << "no frame arrived over NDI";
+
+  first->close();
+  first.reset();
+  PhNdiOutputTarget second(kStreamName, 320, 180);
+  ASSERT_TRUE(second.open());
+  const uint64_t seen = receiver->frameCount();
+  for (const auto until = deadline();
+       receiver->frameCount() <= seen && before(until);) {
+    second.present(compositor, {layer});
+    std::this_thread::sleep_for(std::chrono::milliseconds(16));
+  }
+  EXPECT_GT(receiver->frameCount(), seen)
+      << "the sender was not taken up again";
+
+  receiver.reset();
+  PhNdiSources::collect();
+  compositor.invalidate();
+}
+
+// What a sender says of itself comes back as the same name, whatever it holds.
+TEST(PhNdiIdentity, ANameComesBackAsItWasSaid) {
+  for (const std::string name :
+       {"MACHINE (Stream)", "A & B \"quoted\" <tag>", "&amp; already"}) {
+    const auto said = phNdiIdentityName(phNdiIdentityMetadata(name));
+    ASSERT_TRUE(said) << name;
+    EXPECT_EQ(*said, name);
+  }
+  EXPECT_FALSE(phNdiIdentityName("<ndi_product long_name=\"x\"/>"));
 }
 
 #if defined(__linux__)

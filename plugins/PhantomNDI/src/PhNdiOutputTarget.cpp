@@ -3,6 +3,7 @@
 #include <core/PhFrameStamp.hpp>
 #include <core/PhLog.hpp>
 #include <device/sensor/PhSensors.hpp>
+#include "PhNdiIdentity.hpp"
 #include "PhNdiRuntime.hpp" // pulls in the SDK headers with their prerequisites
 
 #include <atomic>
@@ -13,6 +14,7 @@
 struct PhNdiOutputTarget::Impl {
   std::string streamName;
   NDIlib_send_instance_t sender = nullptr;
+  std::string identity; // the connection metadata naming this sender
 
   // NDI wants planar float; the mixer produces interleaved. Sender thread.
   std::vector<float> planar;
@@ -86,6 +88,17 @@ bool PhNdiOutputTarget::openOutput() {
   if (!_impl->sender) {
     PH_LOG_ERROR("PhantomNDI: could not create sender '{}'", _impl->streamName);
     return false;
+  }
+  // Said to every receiver as it connects, so one that reconnected to this
+  // port looking for another sender can tell (PhNdiIdentity.hpp).
+  if (const NDIlib_source_t *self = NDIlib_send_get_source_name(_impl->sender);
+      self && self->p_ndi_name) {
+    _impl->identity = phNdiIdentityMetadata(self->p_ndi_name);
+    NDIlib_metadata_frame_t metadata;
+    metadata.length = 0; // the string's own terminator
+    metadata.timecode = NDIlib_send_timecode_synthesize;
+    metadata.p_data = _impl->identity.data();
+    NDIlib_send_add_connection_metadata(_impl->sender, &metadata);
   }
   PH_LOG_INFO("PhantomNDI: sending as '{}'", _impl->streamName);
   return true;
