@@ -189,8 +189,8 @@ canvasBorder = "$teal"
 gizmoLabel = "$white"
 gizmoBackground = "#101018"
 
-# Welcome screen: a standalone splash surface, not a docked panel.
-[color.welcome]
+# Home: the workbench for making, opening and picking up projects.
+[color.home]
 background = "#1a1a2e"
 title = "#f0f0f5"
 subtitle = "#8a8aa0"

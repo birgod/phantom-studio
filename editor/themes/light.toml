@@ -123,7 +123,7 @@ overlayText = "#5a5a70"
 gizmoBackground = "#e0e0ea"
 gizmoLabel = "#101018"
 
-[color.welcome]
+[color.home]
 background = "#ececf4"
 title = "#1a1a2e"
 subtitle = "#5a5a70"

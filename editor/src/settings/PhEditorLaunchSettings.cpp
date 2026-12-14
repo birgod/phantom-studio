@@ -1,0 +1,23 @@
+#include "settings/PhEditorLaunchSettings.hpp"
+
+#include <reflection/PhReflection.hpp>
+
+PH_REGISTRATION {
+  PhEnum<PhEditorLaunch>("EditorLaunch")
+      .module("Editor")
+      .value("Home", PhEditorLaunch::Home)
+      .value("LastProject", PhEditorLaunch::LastProject);
+
+  PhType<PhEditorLaunchSettings>("EditorLaunchSettings")
+      .module("Editor")
+      .base_class<PhSettings>()
+      .constructor<>()
+      .type_meta(PhMeta::SettingsScope, "User")
+      .type_meta(PhMeta::SettingsDomain, "Editor")
+      .type_meta(PhMeta::Category, "Startup")
+      .property("open", &PhEditorLaunchSettings::open)
+      .meta(PhMeta::Description,
+            "What the editor shows when it starts: Home, to make, open or "
+            "pick a project, or the project open last. --tray always opens "
+            "the last project.");
+}

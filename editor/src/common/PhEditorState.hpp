@@ -4,42 +4,99 @@
 #include <QString>
 #include <QVariantList>
 
-// Shared editor workflow state exposed to all QML panels as `editorState`.
-// Drives the welcome page and the enabled/dimmed state of project-dependent
-// panels. The main window owns it and routes the request signals to its own
-// project actions.
+// Shared editor workflow state exposed to all QML as `editorState`: the
+// project, the workbenches and Home. QML asks through the request methods and
+// the main window acts, off the stack of the click -- a project switch tears
+// down the QQuickWidget the click is still being delivered to.
 class PhEditorState : public QObject {
   Q_OBJECT
   Q_PROPERTY(bool projectOpen READ projectOpen NOTIFY projectOpenChanged)
   Q_PROPERTY(QString projectName READ projectName NOTIFY projectOpenChanged)
+  Q_PROPERTY(QString projectPath READ projectPath NOTIFY projectOpenChanged)
+  // {name, path, exists}, latest first.
   Q_PROPERTY(QVariantList recentProjects READ recentProjects NOTIFY
                  recentProjectsChanged)
+  // {id, name, description, plugin}; the empty project first.
+  Q_PROPERTY(QVariantList templates READ templates NOTIFY templatesChanged)
+  // Where Home suggests a new project goes.
+  Q_PROPERTY(QString newProjectLocation READ newProjectLocation NOTIFY
+                 newProjectLocationChanged)
+  // Why the last creation failed; empty once one succeeds.
+  Q_PROPERTY(QString createError READ createError NOTIFY createErrorChanged)
+  // {id, title, icon, enabled}, top to bottom.
+  Q_PROPERTY(
+      QVariantList workbenches READ workbenches NOTIFY workbenchesChanged)
+  Q_PROPERTY(QString currentWorkbench READ currentWorkbench NOTIFY
+                 currentWorkbenchChanged)
 
 public:
   using QObject::QObject;
 
   bool projectOpen() const { return _projectOpen; }
   QString projectName() const { return _projectName; }
+  QString projectPath() const { return _projectPath; }
   QVariantList recentProjects() const { return _recentProjects; }
+  QVariantList templates() const { return _templates; }
+  QString newProjectLocation() const { return _newProjectLocation; }
+  QString createError() const { return _createError; }
+  QVariantList workbenches() const { return _workbenches; }
+  QString currentWorkbench() const { return _currentWorkbench; }
 
-  void setProject(bool open, const QString &name);
+  void setProject(bool open, const QString &name, const QString &path);
   void setRecentProjects(const QVariantList &recent);
+  void setTemplates(const QVariantList &templates);
+  void setNewProjectLocation(const QString &location);
+  void setCreateError(const QString &error);
+  void setWorkbenches(const QVariantList &workbenches);
+  void setCurrentWorkbench(const QString &id);
 
   Q_INVOKABLE void requestNewProject() { emit newProjectRequested(); }
   Q_INVOKABLE void requestOpenProject() { emit openProjectRequested(); }
   Q_INVOKABLE void requestOpenRecent(const QString &path) {
     emit openRecentRequested(path);
   }
+  Q_INVOKABLE void requestForgetRecent(const QString &path) {
+    emit forgetRecentRequested(path);
+  }
+  Q_INVOKABLE void requestCloseProject() { emit closeProjectRequested(); }
+  // The project goes in `location`/`name`.
+  Q_INVOKABLE void requestCreateProject(const QString &location,
+                                        const QString &name,
+                                        const QString &templateId) {
+    emit createProjectRequested(location, name, templateId);
+  }
+  Q_INVOKABLE void requestWorkbench(const QString &id) {
+    emit workbenchRequested(id);
+  }
 
 signals:
   void projectOpenChanged();
   void recentProjectsChanged();
+  void templatesChanged();
+  void newProjectLocationChanged();
+  void createErrorChanged();
+  void workbenchesChanged();
+  void currentWorkbenchChanged();
+  // Home is asked to take someone through making a project (File > New).
+  void newProjectFormShown();
+
   void newProjectRequested();
   void openProjectRequested();
   void openRecentRequested(const QString &path);
+  void forgetRecentRequested(const QString &path);
+  void closeProjectRequested();
+  void createProjectRequested(const QString &location, const QString &name,
+                              const QString &templateId);
+  void workbenchRequested(const QString &id);
 
 private:
   bool _projectOpen = false;
   QString _projectName;
+  QString _projectPath;
   QVariantList _recentProjects;
+  QVariantList _templates;
+  QString _newProjectLocation;
+  QString _createError;
+  QVariantList _workbenches;
+  QString _currentWorkbench;
 };

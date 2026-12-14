@@ -44,6 +44,7 @@
 #include <QQuickWindow>
 #include <QSGRendererInterface>
 #include <QTimer>
+#include <QToolTip>
 #include <QUrl>
 #include <QWidget>
 
@@ -671,6 +672,17 @@ QWidget *PhEditor::popupParent() const {
   if (QWidget *active = QApplication::activeWindow())
     return active;
   return hostWidget();
+}
+
+void PhEditor::showToolTip(QQuickItem *anchor, const QString &text) {
+  QQuickWidget *view = quickHostOf(anchor);
+  if (!view || text.isEmpty()) {
+    QToolTip::hideText();
+    return;
+  }
+  const QPointF right =
+      anchor->mapToScene(QPointF(anchor->width() + 6, anchor->height() / 2));
+  QToolTip::showText(view->mapToGlobal(right.toPoint()), text, view);
 }
 
 QQuickWidget *PhEditor::quickHostOf(QQuickItem *item) {

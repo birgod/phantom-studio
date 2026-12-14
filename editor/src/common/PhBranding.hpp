@@ -11,7 +11,7 @@ namespace PhBranding {
 // need, so the small entries (which drop the pixel blocks) matter.
 QIcon appIcon();
 
-// The logo for QML, e.g. the welcome page.
+// The logo for QML, e.g. Home.
 inline constexpr const char *logoUrl = "qrc:/branding/icon.svg";
 
 } // namespace PhBranding

@@ -174,6 +174,11 @@ public:
   // (TextField/TextArea). Used by PhTextField to replace the built-in QML menu.
   Q_INVOKABLE void showEditMenu(QObject *field);
 
+  // A native tooltip to the right of `anchor`; empty text takes it down. For a
+  // QQuickWidget too narrow to hold a QML tip (the workbench bar), which
+  // squeezes the tip into its width.
+  Q_INVOKABLE void showToolTip(QQuickItem *anchor, const QString &text);
+
   // An application-wide cursor, for a drag that wanders off the item it began
   // on (the viewport navigation buttons). Each set is matched by one restore.
   Q_INVOKABLE void setOverrideCursor(int shape);

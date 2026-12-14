@@ -22,6 +22,7 @@
 #include "sceneflow/PhSceneFlowModel.hpp"
 #include "script/PhLspClient.hpp"
 #include "script/PhTextEditorModel.hpp"
+#include "settings/PhEditorLaunchSettings.hpp"
 #include "settings/PhEditorUiState.hpp"
 #include "settings/PhSettingsDialog.hpp"
 #include "theme/PhTheme.hpp"
@@ -34,6 +35,7 @@
 #include "window/PhAboutDialog.hpp"
 #include "window/PhEditorOnTop.hpp"
 #include "window/PhTrayMode.hpp"
+#include "workbench/PhWorkbenchStack.hpp"
 #include <PhEngine.hpp>
 #include <ai/PhMcpServer.hpp>
 #include <asset/PhAssetServer.hpp>
@@ -246,6 +248,8 @@ void applySceneThreadingPolicy(const std::shared_ptr<PhSceneRuntime> &runtime) {
 // The fixed panels have a plain word; a document's id names what it shows,
 // behind a prefix that keeps the kinds apart.
 const QString kMainWorkspace = QStringLiteral("main");
+const QString kHomeWorkbench = QStringLiteral("home");
+const QString kEditWorkbench = QStringLiteral("edit");
 const QString kOutlinerPanel = QStringLiteral("outliner");
 const QString kPropertiesPanel = QStringLiteral("properties");
 const QString kAssetsPanel = QStringLiteral("assets");
@@ -509,6 +513,15 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
                     tr("Save the changes before closing this project?")))
               loadProject(path);
           });
+  connect(_editorState, &PhEditorState::forgetRecentRequested, this,
+          [this](const QString &path) {
+            PhRecentProjects::forget(path.toStdString());
+            refreshEditorState();
+          });
+  connect(_editorState, &PhEditorState::closeProjectRequested, this,
+          &PhMainWindow::closeProject);
+  connect(_editorState, &PhEditorState::createProjectRequested, this,
+          &PhMainWindow::createProject);
   PhLog::addSink(std::make_shared<PhQtLogSink>(_logModel));
 
   _assetModel = new PhAssetBrowserModel(this);
@@ -709,18 +722,22 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // window. A margin around it (applyDockTheme) has the outermost panels
   // stand as far from the window's edge as from each other.
   _workspace = _dockManager->createWorkspace(kMainWorkspace);
-  auto *central = new QWidget(this);
-  auto *centralLayout = new QVBoxLayout(central);
-  centralLayout->setSpacing(0);
-  centralLayout->addWidget(_workspace);
-  setCentralWidget(central);
+  auto *emptyWidget = createQuickWidget();
+  emptyWidget->setSource(QUrl("qrc:/src/workbench/EmptyWorkspace.qml"));
+  _workspace->setPlaceholderWidget(emptyWidget);
 
-  // While nothing is docked the workspace shows the welcome page: the project
-  // picker while no project is open (showWelcomePage), an empty background
-  // otherwise.
-  auto *welcomeWidget = createQuickWidget();
-  welcomeWidget->setSource(QUrl("qrc:/src/welcome/WelcomePanel.qml"));
-  _workspace->setPlaceholderWidget(welcomeWidget);
+  // The centre is the workbench in front: Home, which needs no project, and
+  // the generic one, which is the docked panels.
+  auto *bar = createQuickWidget();
+  bar->setSource(QUrl("qrc:/src/workbench/WorkbenchBar.qml"));
+  bar->setFixedWidth(44);
+  auto *home = createQuickWidget();
+  home->setSource(QUrl("qrc:/src/workbench/HomeWorkbench.qml"));
+  _workbenches = new PhWorkbenchStack(_editorState, bar, this);
+  _workbenches->add({kHomeWorkbench, tr("Home"), "home", false, home});
+  _workbenches->add(
+      {kEditWorkbench, tr("Edit"), "layout-board-split", true, _workspace});
+  setCentralWidget(_workbenches);
   // The document being worked in, or last worked in, says which scene the
   // outliner and the properties are about. Documents dock anywhere, so it is
   // followed by panel rather than asked of the centre. A layout change may
@@ -880,12 +897,17 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
     _launchMode = PhStartupMode::Tray;
   else if (arguments.contains(QStringLiteral("--editor")))
     _launchMode = PhStartupMode::Editor;
-  if (!recent.empty() && recent.front().exists) {
+  // A show started in the tray has to run its project whatever this person
+  // likes to start with.
+  const auto *launch = PhSettingsServer::section<PhEditorLaunchSettings>();
+  const bool openLast = _launchMode == PhStartupMode::Tray ||
+                        (launch && launch->open == PhEditorLaunch::LastProject);
+  if (openLast && !recent.empty() && recent.front().exists) {
     _startupModePending = !_launchMode.has_value();
     _launchProjectPending = true;
     loadProject(lastProject);
   } else {
-    showWelcomePage();
+    putPanelsAway();
   }
 
   refreshEditorState();
@@ -929,8 +951,8 @@ void PhMainWindow::realizePanel(const PhPanelDescriptor &desc) {
   applyPanelIcon(panel,
                  desc.icon.isEmpty() ? panelIconName(desc.title) : desc.icon);
   // (A layout restored before the plugin arrived may have kept the panel's
-  // place, and registering it put it there.) Not over the welcome page: it
-  // comes out with the others when a project opens.
+  // place, and registering it put it there.) Not without a project: it
+  // comes out with the others when one opens.
   if (!panel->isOpen() && !_workspace->panels().isEmpty())
     _dockManager->openPanels({id});
 }
@@ -1021,7 +1043,7 @@ void PhMainWindow::applyDockTheme() {
   // from docking beside it.
   dockTheme.overlay.guide = QFlexDock::DockGuide::Buttons;
   _dockManager->setTheme(dockTheme);
-  centralWidget()->layout()->setContentsMargins(margin, margin, margin, margin);
+  _workbenches->setContentMargin(margin);
 
   // (The colours are not set here: the docking follows the application's
   // palette and style sheet, which PhTheme::applyToApplication puts in place.)
@@ -1996,23 +2018,26 @@ void PhMainWindow::rebuildWindowMenu() {
 }
 
 void PhMainWindow::newProject() {
-  const QString startPath = QDir(lastBrowseDir()).filePath(tr("NewProject"));
-  const QString projectDir =
-      QFileDialog::getSaveFileName(this, tr("New Project"), startPath);
-  if (projectDir.isEmpty() ||
-      !confirmUnsavedChanges(tr("Save the changes before closing this "
+  _workbenches->setCurrent(kHomeWorkbench);
+  emit _editorState->newProjectFormShown();
+}
+
+void PhMainWindow::createProject(const QString &location, const QString &name,
+                                 const QString &templateId) {
+  if (!confirmUnsavedChanges(tr("Save the changes before closing this "
                                 "project?")))
     return;
-  std::string error;
-  if (!PhProject::create(projectDir.toStdString(),
-                         QFileInfo(projectDir).fileName().toStdString(), {},
-                         &error)) {
-    QMessageBox::critical(this, tr("New Project"),
-                          QString::fromStdString(error));
+  std::string root;
+  try {
+    root = PhEditor::engine().createProject(
+        QDir(location).filePath(name).toStdString(), name.toStdString(),
+        templateId.toStdString());
+  } catch (const std::exception &e) {
+    _editorState->setCreateError(QString::fromUtf8(e.what()));
     return;
   }
-
-  loadProject(QDir(projectDir).filePath("phantom.toml"));
+  _editorState->setCreateError({});
+  loadProject(QDir(QString::fromStdString(root)).filePath("phantom.toml"));
 }
 
 void PhMainWindow::closeProject() {
@@ -2219,7 +2244,7 @@ void PhMainWindow::saveProjectAs() {
 void PhMainWindow::loadProject(const QString &phantomTomlPath) {
   // The switch tears down the viewport QQuickWidgets and re-lays out the
   // panels. That is unsafe to run synchronously from within an event handler:
-  // the welcome screen's recent-project click is delivered while its
+  // Home's recent-project click is delivered while its
   // QQuickWidget still holds the pointer grab, and tearing the docks down here
   // leaves the QtQuick pointer delivery dereferencing a freed QQuickItem on the
   // pending mouse release. Defer to a clean stack so the in-flight event
@@ -2242,7 +2267,7 @@ void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
     // The editor was waiting on this project to say how to come up; it has
     // nothing to say, and the failure needs a window to be read in.
     if (_phantomTomlPath.isEmpty())
-      showWelcomePage();
+      putPanelsAway();
     if (modePending)
       comeUp(PhStartupMode::Editor);
     QMessageBox::critical(
@@ -2265,11 +2290,11 @@ void PhMainWindow::projectClosing() {
   clearAllScenes();
   _phantomTomlPath.clear();
   // Closed and nothing opened in its place (a switch opens on this same
-  // stack): the welcome page.
+  // stack): Home.
   QTimer::singleShot(0, this, [this] {
     if (PhEditor::engine().getProject())
       return;
-    showWelcomePage();
+    putPanelsAway();
     refreshEditorState();
     updateWindowTitle();
     refreshWindowModified();
@@ -2305,7 +2330,7 @@ void PhMainWindow::projectOpened(const PhProjectEvent &event) {
 
   applyProjectToUi();
   // From the default arrangement, which is what a session without a layout of
-  // its own keeps, and brings the tool panels back from the welcome page.
+  // its own keeps, and brings the tool panels back from being put away.
   // Opened as well: the plugins' panels, registered after the default was
   // taken.
   _dockManager->resetLayout();
@@ -2317,6 +2342,7 @@ void PhMainWindow::projectOpened(const PhProjectEvent &event) {
   // default arrangement and overwrite layout.current before it is applied.
   persistOpenScenes();
   refreshEditorState();
+  _workbenches->setCurrent(kEditWorkbench);
 
   updateWindowTitle();
   refreshWindowModified();
@@ -3097,22 +3123,36 @@ void PhMainWindow::applyLayoutState(const QByteArray &state) {
 }
 
 void PhMainWindow::refreshEditorState() {
+  auto &engine = PhEditor::engine();
   QVariantList recent;
-  for (const PhRecentProject &project :
-       PhEditor::engine().getRecentProjects()) {
-    if (!project.exists)
-      continue; // moved or deleted since it was last opened
-    QVariantMap entry;
-    entry["name"] = QString::fromStdString(project.name);
-    entry["path"] = QString::fromStdString(project.root);
-    recent.push_back(entry);
-  }
+  for (const PhRecentProject &project : engine.getRecentProjects())
+    recent.push_back(QVariantMap{{"name", QString::fromStdString(project.name)},
+                                 {"path", QString::fromStdString(project.root)},
+                                 {"exists", project.exists}});
   _editorState->setRecentProjects(recent);
 
-  const bool open = !_phantomTomlPath.isEmpty();
-  const QString name =
-      open ? QFileInfo(_phantomTomlPath).absoluteDir().dirName() : QString();
-  _editorState->setProject(open, name);
+  QVariantList templates;
+  for (const PhProjectTemplate &entry : engine.getProjectTemplates())
+    templates.push_back(
+        QVariantMap{{"id", QString::fromStdString(entry.id)},
+                    {"name", QString::fromStdString(entry.name)},
+                    {"description", QString::fromStdString(entry.description)},
+                    {"plugin", QString::fromStdString(entry.plugin)}});
+  _editorState->setTemplates(templates);
+  // Beside the projects opened before, or else among the documents rather
+  // than loose in the home folder.
+  const bool browsedBefore = phUiState() && !phUiState()->lastBrowseDir.empty();
+  _editorState->setNewProjectLocation(
+      browsedBefore ? lastBrowseDir()
+                    : QStandardPaths::writableLocation(
+                          QStandardPaths::DocumentsLocation));
+
+  const PhProject *project = engine.getProject();
+  _editorState->setProject(
+      project != nullptr,
+      project ? QString::fromStdString(project->getName()) : QString(),
+      project ? QString::fromStdString(project->getRoot()) : QString());
+  _workbenches->setProjectOpen(project != nullptr);
 }
 
 QString PhMainWindow::lastBrowseDir() const {
@@ -3220,7 +3260,7 @@ PhMainWindow::documentPlacement(const QString &except) const {
   return besidePanel(kAssetsPanel, DockArea::Top, 0.75);
 }
 
-void PhMainWindow::showWelcomePage() { _dockManager->closePanels(_panelIds); }
+void PhMainWindow::putPanelsAway() { _dockManager->closePanels(_panelIds); }
 
 DockPanel *
 PhMainWindow::createPanel(const QString &id, const QString &title,

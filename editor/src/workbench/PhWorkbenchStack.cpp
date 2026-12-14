@@ -1,0 +1,82 @@
+#include "workbench/PhWorkbenchStack.hpp"
+
+#include "common/PhEditorState.hpp"
+
+#include <QHBoxLayout>
+#include <QStackedWidget>
+#include <QVariantMap>
+
+PhWorkbenchStack::PhWorkbenchStack(PhEditorState *state, QWidget *bar,
+                                   QWidget *parent)
+    : QWidget(parent), _state(state), _area(new QWidget(this)),
+      _stack(new QStackedWidget(_area)) {
+  auto *layout = new QHBoxLayout(this);
+  layout->setContentsMargins(0, 0, 0, 0);
+  layout->setSpacing(0);
+  layout->addWidget(bar);
+  layout->addWidget(_area, 1);
+  auto *areaLayout = new QHBoxLayout(_area);
+  areaLayout->setContentsMargins(0, 0, 0, 0);
+  areaLayout->addWidget(_stack);
+  connect(_state, &PhEditorState::workbenchRequested, this,
+          [this](const QString &id) { setCurrent(id); });
+}
+
+void PhWorkbenchStack::add(const PhWorkbench &workbench) {
+  _workbenches.push_back(workbench);
+  _stack->addWidget(workbench.content);
+  if (_current.isEmpty() && (!workbench.needsProject || _projectOpen))
+    setCurrent(workbench.id);
+  publish();
+}
+
+bool PhWorkbenchStack::setCurrent(const QString &id) {
+  const PhWorkbench *workbench = find(id);
+  if (!workbench || (workbench->needsProject && !_projectOpen))
+    return false;
+  if (_current != id) {
+    _current = id;
+    _stack->setCurrentWidget(workbench->content);
+    _state->setCurrentWorkbench(id);
+    emit currentChanged(id);
+  }
+  // Chosen, it takes the keyboard: Home's form is typed into straight away.
+  workbench->content->setFocus(Qt::OtherFocusReason);
+  return true;
+}
+
+QString PhWorkbenchStack::current() const { return _current; }
+
+void PhWorkbenchStack::setProjectOpen(bool open) {
+  if (_projectOpen == open)
+    return;
+  _projectOpen = open;
+  publish();
+  if (const PhWorkbench *front = find(_current);
+      front && front->needsProject && !open)
+    for (const PhWorkbench &workbench : _workbenches)
+      if (!workbench.needsProject && setCurrent(workbench.id))
+        break;
+}
+
+void PhWorkbenchStack::setContentMargin(int margin) {
+  _area->layout()->setContentsMargins(0, margin, margin, margin);
+}
+
+const PhWorkbench *PhWorkbenchStack::find(const QString &id) const {
+  for (const PhWorkbench &workbench : _workbenches)
+    if (workbench.id == id)
+      return &workbench;
+  return nullptr;
+}
+
+void PhWorkbenchStack::publish() {
+  QVariantList list;
+  for (const PhWorkbench &workbench : _workbenches)
+    list.push_back(
+        QVariantMap{{"id", workbench.id},
+                    {"title", workbench.title},
+                    {"icon", workbench.icon},
+                    {"enabled", !workbench.needsProject || _projectOpen}});
+  _state->setWorkbenches(list);
+}

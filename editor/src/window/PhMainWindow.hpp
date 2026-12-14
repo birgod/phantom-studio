@@ -43,6 +43,7 @@ class PhEditorOnTop;
 class PhPackagesModel;
 class PhConsoleModel;
 class PhEditorState;
+class PhWorkbenchStack;
 namespace QFlexDock {
 class DockManager;
 class DockPanel;
@@ -88,7 +89,11 @@ protected:
   void resizeEvent(QResizeEvent *event) override;
 
 private slots:
+  // Home, with its form for a new project.
   void newProject();
+  // In `location`/`name`; why it could not be made is shown on Home.
+  void createProject(const QString &location, const QString &name,
+                     const QString &templateId);
   void openProject();
   // False when something could not be written, which it has already said.
   bool saveProject();
@@ -240,8 +245,8 @@ private:
   // the document being placed, which is no place for itself.
   QFlexDock::DockPlacement documentPlacement(const QString &except) const;
   // Without a project the tool panels have nothing to show: they are put
-  // away, which leaves the window to the welcome page.
-  void showWelcomePage();
+  // away, the floating ones too.
+  void putPanelsAway();
   // `key` is what _textEntries knows the document by.
   void showTextDocument(const QString &key, const QString &panelId,
                         PhTextEditorModel *model, QQuickWidget *content);
@@ -275,9 +280,10 @@ private:
   // destructor body has deleted _dockManager and with it every QQuickWidget.
   std::unique_ptr<QQmlEngine> _qmlEngine;
   QFlexDock::DockManager *_dockManager = nullptr;
-  // The window's one workspace: tool panels and documents dock in it alike,
-  // and the welcome page fills it while nothing is docked.
+  // The window's one workspace, the generic workbench: tool panels and
+  // documents dock in it alike.
   QFlexDock::DockWorkspace *_workspace = nullptr;
+  PhWorkbenchStack *_workbenches = nullptr;
 
   PhAgentModel *_agentModel = nullptr;
   // Language servers for the built-in editor, one per language that names a
