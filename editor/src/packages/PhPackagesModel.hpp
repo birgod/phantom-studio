@@ -19,6 +19,8 @@ class PhPackagesModel : public QObject {
 
   // The languages that take packages: their plugins are loaded.
   Q_PROPERTY(QStringList languages READ languages NOTIFY changed)
+  // The same, as people call them ("C#").
+  Q_PROPERTY(QStringList languageLabels READ languageLabels NOTIFY changed)
   Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY changed)
   // What the project lists: [{name, version, features, source, locked}],
   // `locked` the version the lock settled on ("" before it is locked).
@@ -45,6 +47,7 @@ public:
   ~PhPackagesModel() override;
 
   QStringList languages() const;
+  QStringList languageLabels() const;
   QString language() const { return _language; }
   void setLanguage(const QString &language);
   QVariantList packages() const;

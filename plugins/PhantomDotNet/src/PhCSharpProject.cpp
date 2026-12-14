@@ -1,19 +1,108 @@
 #include "PhCSharpProject.hpp"
 
 #include <core/PhLog.hpp>
+#include <os/PhAtomicFile.hpp>
 #include <os/PhFile.hpp>
+#include <os/PhFilePath.hpp>
 #include <os/PhProcess.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
+#include <deque>
 #include <filesystem>
+#include <mutex>
 #include <set>
+#include <sstream>
 
 #ifndef PH_DOTNET_MANAGED_DIR
 #define PH_DOTNET_MANAGED_DIR ""
 #endif
 
 namespace fs = std::filesystem;
+
+namespace {
+
+// One dotnet at a time: a restore and a build of the same project write the
+// same obj/, and MSBuild does not lock it.
+std::mutex gToolMutex;
+
+std::string xmlEscaped(const std::string &text) {
+  std::string out;
+  for (char c : text) {
+    switch (c) {
+    case '&':
+      out += "&amp;";
+      break;
+    case '<':
+      out += "&lt;";
+      break;
+    case '>':
+      out += "&gt;";
+      break;
+    case '"':
+      out += "&quot;";
+      break;
+    default:
+      out += c;
+    }
+  }
+  return out;
+}
+
+std::string readText(const std::string &path) {
+  PhFile file(path);
+  return file.open(PhFile::ReadOnly | PhFile::Text) ? file.readAll()
+                                                    : std::string();
+}
+
+} // namespace
+
+PhCSharpProject::ToolResult
+PhCSharpProject::run(const std::string &dotnet,
+                     const std::vector<std::string> &args, std::stop_token stop,
+                     size_t keepLines) {
+  PhCSharpProject::ToolResult result;
+  PhProcess process;
+  process.setProcessGroup(true);
+  if (!process.start(
+          dotnet, args,
+          {{"DOTNET_CLI_TELEMETRY_OPTOUT", "1"}, {"DOTNET_NOLOGO", "1"}})) {
+    result.output = "Could not run " + dotnet;
+    return result;
+  }
+  std::deque<std::string> tail;
+  std::string line;
+  const auto keep = [&](std::string text) {
+    if (text.empty())
+      return;
+    tail.push_back(std::move(text));
+    if (keepLines && tail.size() > keepLines)
+      tail.pop_front();
+  };
+  while (true) {
+    if (stop.stop_requested()) {
+      process.terminate();
+      process.wait();
+      result.stopped = true;
+      return result;
+    }
+    if (process.readLineFor(line, std::chrono::milliseconds(200)))
+      keep(line);
+    else if (!process.isRunning())
+      break;
+  }
+  while (process.readLineFor(line, std::chrono::milliseconds(0)))
+    keep(line);
+  result.code = process.wait();
+  for (const auto &kept : tail)
+    result.output += kept + "\n";
+  return result;
+}
+
+std::string PhCSharpProject::buildRootOf(const std::string &projectRoot) {
+  return (fs::path(projectRoot) / ".phantom" / "csharp").string();
+}
 
 PhCSharpProject::PhCSharpProject(std::string dotnetExecutable,
                                  std::string projectRoot, std::string buildRoot)
@@ -76,7 +165,6 @@ void PhCSharpProject::unstageSource(const std::string &moduleId) {
 bool PhCSharpProject::writeProjectFile() {
   std::error_code ec;
   fs::create_directories(fs::path(_buildRoot) / "src", ec);
-  fs::create_directories(fs::path(_buildRoot) / "api", ec);
   if (ec)
     return false;
 
@@ -95,6 +183,16 @@ bool PhCSharpProject::writeProjectFile() {
         !keep.contains(entry.path()))
       fs::remove(entry.path(), ec);
   }
+  return writeProjectText(restoredPackages());
+}
+
+bool PhCSharpProject::writeProjectText(
+    const std::vector<PhScriptPackage> &packages) {
+  std::error_code ec;
+  fs::create_directories(fs::path(_buildRoot) / "src", ec);
+  fs::create_directories(fs::path(_buildRoot) / "api", ec);
+  if (ec)
+    return false;
 
   // Relative to the .csproj, which sits at the project root: a generated
   // file full of absolute paths is not one a teammate can check out.
@@ -147,6 +245,32 @@ bool PhCSharpProject::writeProjectFile() {
   // Portable debug information is what ties a class back to the file that
   // declared it, which is how a class reaches the right script asset.
   project += "    <DebugType>portable</DebugType>\n";
+  if (!packages.empty()) {
+    // Every machine restores the versions the lock names. Restored by the
+    // package backend, not by a build: a build must not fetch what nobody
+    // agreed to (the lock is only ever written by `restore`).
+    project +=
+        "    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>\n";
+    // A class library leaves its packages in the NuGet cache; the scripts'
+    // load context resolves them beside PhantomScripts.dll.
+    project +=
+        "    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>\n";
+    std::string sources;
+    for (const PhScriptPackage &package : packages) {
+      if (package.source.empty())
+        continue;
+      std::string source = package.source;
+      if (source.find("://") == std::string::npos &&
+          PhFilePath::fromUtf8(source).is_relative())
+        source = PhFilePath::toUtf8(fs::path(_projectRoot) /
+                                    PhFilePath::fromUtf8(source));
+      if (sources.find(source) == std::string::npos)
+        sources += (sources.empty() ? "" : ";") + source;
+    }
+    if (!sources.empty())
+      project += "    <RestoreAdditionalProjectSources>" + xmlEscaped(sources) +
+                 "</RestoreAdditionalProjectSources>\n";
+  }
   project += "  </PropertyGroup>\n";
   // No global usings at all -- not ours, not .NET's. A script says where every
   // name it uses comes from, the way the Python side does, and a `using` the
@@ -167,6 +291,16 @@ bool PhCSharpProject::writeProjectFile() {
   project += "      <Private>false</Private>\n";
   project += "    </Reference>\n";
   project += "  </ItemGroup>\n";
+  if (!packages.empty()) {
+    project += "  <ItemGroup>\n";
+    for (const PhScriptPackage &package : packages)
+      // No version: the newest stable, which the lock then holds.
+      project += "    <PackageReference Include=\"" + xmlEscaped(package.name) +
+                 "\" Version=\"" +
+                 xmlEscaped(package.version.empty() ? "*" : package.version) +
+                 "\" />\n";
+    project += "  </ItemGroup>\n";
+  }
   project += "</Project>\n";
 
   // Only when it changed: the .csproj is an input to the build, so rewriting
@@ -180,6 +314,9 @@ std::string PhCSharpProject::manifestPath() const {
 
 std::vector<std::string> PhCSharpProject::buildInputs() const {
   std::vector<std::string> inputs{_projectFile};
+  // What the build references: a restore that changed it changed the build.
+  if (std::error_code ec; fs::exists(restoredPath(), ec))
+    inputs.push_back(fs::path(restoredPath()).generic_string());
   const fs::path roots[] = {fs::path(_projectRoot) / "assets",
                             fs::path(_buildRoot) / "src",
                             fs::path(_buildRoot) / "api"};
@@ -259,7 +396,86 @@ PhCSharpProject::diagnosticOf(const std::string &line) const {
   return item;
 }
 
+std::vector<std::string> PhCSharpProject::outputArguments() const {
+  return {"-p:BaseIntermediateOutputPath=" +
+              (fs::path(_buildRoot) / "obj/").string(),
+          // Or MSBuild would put bin/ and obj/ beside the project file, which
+          // is the user's own folder.
+          "-p:BaseOutputPath=" + (fs::path(_buildRoot) / "bin/").string()};
+}
+
+std::string PhCSharpProject::lockPath() const {
+  return (fs::path(_projectRoot) / "packages.lock.json").string();
+}
+
+std::string PhCSharpProject::restoredPath() const {
+  return (fs::path(_buildRoot) / "packages.restored").string();
+}
+
+std::string
+PhCSharpProject::restoredTextOf(const std::vector<PhScriptPackage> &packages,
+                                const std::string &lockText) {
+  // One line a package, then a blank line, then the lock: the packages are
+  // what the .csproj references, the lock is what makes the text change when
+  // the versions do.
+  std::string text;
+  for (const PhScriptPackage &package : packages)
+    text +=
+        package.name + "\t" + package.version + "\t" + package.source + "\n";
+  return text + "\n" + lockText;
+}
+
+std::string PhCSharpProject::restoredText() const {
+  return readText(restoredPath());
+}
+
+std::vector<PhScriptPackage> PhCSharpProject::restoredPackages() const {
+  std::vector<PhScriptPackage> packages;
+  std::istringstream text(restoredText());
+  std::string line;
+  while (std::getline(text, line) && !line.empty()) {
+    PhScriptPackage package;
+    std::istringstream fields(line);
+    std::getline(fields, package.name, '\t');
+    std::getline(fields, package.version, '\t');
+    std::getline(fields, package.source);
+    if (!package.name.empty())
+      packages.push_back(std::move(package));
+  }
+  return packages;
+}
+
+bool PhCSharpProject::setRestored(const std::vector<PhScriptPackage> &packages,
+                                  const std::string &lockText) {
+  std::error_code ec;
+  fs::create_directories(_buildRoot, ec);
+  return phWriteFileAtomically(restoredPath(),
+                               restoredTextOf(packages, lockText));
+}
+
+void PhCSharpProject::clearRestored() {
+  std::error_code ec;
+  fs::remove(restoredPath(), ec);
+}
+
+PhCSharpProject::ToolResult
+PhCSharpProject::restore(const std::vector<PhScriptPackage> &packages,
+                         bool relock, std::stop_token stop) {
+  std::lock_guard lock(gToolMutex);
+  if (_dotnet.empty())
+    return {.output = "No dotnet CLI to restore with"};
+  if (!writeProjectText(packages))
+    return {.output = "Could not write " + _projectFile};
+  std::vector<std::string> args = {
+      "restore", _projectFile, relock ? "--force-evaluate" : "--locked-mode",
+      "-v", "quiet"};
+  const auto output = outputArguments();
+  args.insert(args.end(), output.begin(), output.end());
+  return run(_dotnet, args, stop);
+}
+
 PhCSharpProject::BuildResult PhCSharpProject::build() {
+  std::lock_guard lock(gToolMutex);
   BuildResult result;
   if (_dotnet.empty()) {
     result.diagnostic = "No dotnet CLI to compile with";
@@ -272,14 +488,16 @@ PhCSharpProject::BuildResult PhCSharpProject::build() {
 
   const fs::path output = fs::path(_buildRoot) / "bin";
   PhProcess process;
-  const std::vector<std::string> args = {
-      "build", _projectFile, "-c", "Release", "-o", output.string(),
-      "-p:BaseIntermediateOutputPath=" +
-          (fs::path(_buildRoot) / "obj/").string(),
-      // Or MSBuild would put bin/ and obj/ beside the project file, which is
-      // now the user's own folder.
-      "-p:BaseOutputPath=" + (fs::path(_buildRoot) / "bin/").string(),
-      "--nologo", "-v", "quiet"};
+  std::vector<std::string> args = {"build",    _projectFile, "-c",
+                                   "Release",  "-o",         output.string(),
+                                   "--nologo", "-v",         "quiet"};
+  const auto common = outputArguments();
+  args.insert(args.end(), common.begin(), common.end());
+  // The restore inside a build installs what the lock says and never
+  // rewrites it: a lock pulled from elsewhere that no longer matches waits
+  // for the package backend to restore it, rather than being overwritten.
+  if (!restoredPackages().empty())
+    args.push_back("-p:RestoreLockedMode=true");
 
   if (!process.start(_dotnet, args)) {
     result.diagnostic = "Could not run " + _dotnet;

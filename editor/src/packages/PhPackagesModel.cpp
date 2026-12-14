@@ -4,6 +4,7 @@
 #include "PhEngine.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scripting/PhScriptPackageServer.hpp"
+#include "scripting/PhScriptingServer.hpp"
 #include "settings/PhEditorUiState.hpp"
 #include "settings/PhSettingsServer.hpp"
 #include "PhProject.hpp"
@@ -68,12 +69,13 @@ QString severityName(PhSeverity severity) {
   return {};
 }
 
-// Package names compare the way the indexes do: case and the separators
-// "-", "_" and "." do not matter (PEP 503; crates and NuGet ignore case).
-std::string normalized(std::string name) {
+// Package names compare the way the language's index does: case never
+// matters, and for PyPI neither do "-", "_" and "." (PEP 503).
+std::string normalized(std::string name, const QString &language) {
+  const bool python = language == QStringLiteral("python");
   for (char &c : name) {
     c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    if (c == '_' || c == '.')
+    if (python && (c == '_' || c == '.'))
       c = '-';
   }
   return name;
@@ -126,6 +128,21 @@ QStringList PhPackagesModel::languages() const {
   return out;
 }
 
+QStringList PhPackagesModel::languageLabels() const {
+  auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
+  const auto infos = scripting ? scripting->getRegisteredLanguageInfos()
+                               : std::vector<PhScriptLanguageInfo>{};
+  QStringList out;
+  for (const QString &language : languages()) {
+    const auto it = std::ranges::find(infos, language.toStdString(),
+                                      &PhScriptLanguageInfo::name);
+    out << (it == infos.end() || it->displayName.empty()
+                ? language
+                : QString::fromStdString(it->displayName));
+  }
+  return out;
+}
+
 void PhPackagesModel::setLanguage(const QString &language) {
   if (_language == language)
     return;
@@ -145,9 +162,11 @@ QVariantList PhPackagesModel::packages() const {
   const std::string language = _language.toStdString();
   const auto locked = packages->status(language).locked;
   for (const auto &package : packages->packages(language)) {
-    const auto it = std::ranges::find(
-        locked, normalized(package.name),
-        [](const PhScriptPackageVersion &v) { return normalized(v.name); });
+    const auto it =
+        std::ranges::find(locked, normalized(package.name, _language),
+                          [this](const PhScriptPackageVersion &v) {
+                            return normalized(v.name, _language);
+                          });
     QStringList features;
     for (const auto &feature : package.features)
       features << QString::fromStdString(feature);
@@ -172,7 +191,8 @@ QVariantList PhPackagesModel::dependencies() const {
   for (const auto &version : packages->status(language).locked) {
     const bool isListed =
         std::ranges::any_of(listed, [&](const PhScriptPackage &p) {
-          return normalized(p.name) == normalized(version.name);
+          return normalized(p.name, _language) ==
+                 normalized(version.name, _language);
         });
     if (!isListed)
       out << QVariantMap{{"name", QString::fromStdString(version.name)},

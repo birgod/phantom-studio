@@ -2,6 +2,7 @@
 #include <asset/PhAssetServer.hpp>
 #include <core/PhLog.hpp>
 #include <math/PhVector.hpp>
+#include <os/PhProcess.hpp>
 #include <reflection/PhMeta.hpp>
 #include <reflection/PhPropertyInfo.hpp>
 #include <reflection/PhTypeInfo.hpp>
@@ -16,6 +17,7 @@
 #include <scripting/PhScriptDomain.hpp>
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptInstance.hpp>
+#include <scripting/PhScriptPackageServer.hpp>
 #include <scripting/PhScriptStubGenerator.hpp>
 #include <scripting/PhScriptType.hpp>
 #include <scripting/PhScriptingServer.hpp>
@@ -23,6 +25,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -2192,4 +2195,130 @@ public class Mapped : PhComponent3d
       component->invoke("NameOf", {PhVariant(std::string("home"))}).toString(),
       "Watched");
   component->sceneStop();
+}
+
+namespace {
+
+void setEnvironment(const char *name, const std::string &value) {
+#ifdef _WIN32
+  _putenv_s(name, value.c_str());
+#else
+  if (value.empty())
+    unsetenv(name);
+  else
+    setenv(name, value.c_str(), 1);
+#endif
+}
+
+void waitForPackages(PhScriptPackageServer &packages) {
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::minutes(3);
+  while (packages.busy() && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+}
+
+} // namespace
+
+// A project lists a NuGet package; dotnet restores it against a lock at the
+// project root, and the next build references it, copies it beside the
+// scripts and loads it into their context. A feed of the test's own and a
+// cache of its own: no network, and nothing left in the user's NuGet cache.
+TEST_F(PhantomDotNetTest, AProjectsNuGetPackageReachesItsScripts) {
+  auto &packages =
+      PhEngine::getInstance().getSubsystem<PhScriptPackageServer>();
+  const auto languages = packages.languages();
+  ASSERT_NE(std::ranges::find(languages, "csharp"), languages.end());
+
+  const fs::path library = projectRoot / "probe-source";
+  const fs::path feed = projectRoot / "feed";
+  const fs::path script = projectRoot / "assets" / "scripts" / "UsesProbe.cs";
+  setEnvironment("NUGET_PACKAGES", (projectRoot / "nuget-cache").string());
+  // Whatever happens, the rest of the suite builds this project after.
+  struct Restore {
+    fs::path root, script;
+    ~Restore() {
+      std::error_code error;
+      fs::remove(script, error);
+      fs::remove(root / "nuget.config", error);
+      auto *settings =
+          PhEngine::getInstance().findSubsystem<PhSettingsServer>();
+      settings->setValue(
+          PhTypeRegistry::getTypeByName("CSharpPackageSettings"), "packages",
+          PhVariant(std::make_shared<std::vector<PhScriptPackage>>()));
+      waitForPackages(
+          PhEngine::getInstance().getSubsystem<PhScriptPackageServer>());
+      setEnvironment("NUGET_PACKAGES", "");
+    }
+  } restore{projectRoot, script};
+
+  // Only the feed: nothing asks nuget.org.
+  writeScript(projectRoot / "nuget.config",
+              "<configuration><packageSources><clear />"
+              "</packageSources></configuration>\n");
+  writeScript(library / "Probe.cs",
+              "namespace Phantom.Probe { public static class Probe "
+              "{ public static int Value => 42; } }\n");
+  writeScript(library / "Phantom.Probe.csproj",
+              "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup>"
+              "<TargetFramework>net10.0</TargetFramework>"
+              "<PackageId>Phantom.Probe</PackageId><Version>1.0.0</Version>"
+              "</PropertyGroup></Project>\n");
+  PhProcess pack;
+  ASSERT_TRUE(pack.start(PH_DOTNET_CLI,
+                         {"pack", (library / "Phantom.Probe.csproj").string(),
+                          "-o", feed.string(), "--nologo"}));
+  std::string line, packed;
+  while (pack.readLine(line))
+    packed += line + "\n";
+  ASSERT_EQ(pack.wait(), 0) << packed;
+
+  auto &settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+  ASSERT_TRUE(settings.setValue(
+      PhTypeRegistry::getTypeByName("CSharpPackageSettings"), "packages",
+      PhVariant(std::make_shared<std::vector<PhScriptPackage>>(
+          std::vector<PhScriptPackage>{{.name = "Phantom.Probe",
+                                        .version = "1.0.0",
+                                        .source = "feed"}}))));
+  waitForPackages(packages);
+  const PhScriptPackageStatus status = packages.status("csharp");
+  ASSERT_EQ(status.state, PhScriptPackageState::Ready)
+      << status.diagnostic.message << "\n"
+      << status.output;
+  ASSERT_EQ(status.locked.size(), 1u);
+  EXPECT_EQ(status.locked[0].name, "Phantom.Probe");
+  EXPECT_EQ(status.locked[0].version, "1.0.0");
+  EXPECT_TRUE(fs::exists(projectRoot / "packages.lock.json"));
+
+  // The default is read by making one, so the package's code ran in the
+  // scripts' context.
+  const char *code = R"(using PhantomEngine;
+using PhantomEngine.Scene3d;
+
+public class UsesProbe : PhComponent3d
+{
+    [Export] public double Value = Phantom.Probe.Probe.Value;
+}
+)";
+  writeScript(script, code);
+  PhScriptModuleSource source;
+  source.id = "scripts/UsesProbe";
+  source.code = code;
+  source.path = script.string();
+  const PhScriptModuleResult result = domain->loadModule(source);
+  ASSERT_TRUE(result.success) << result.diagnostic;
+  ASSERT_EQ(result.classes.size(), 1u);
+  const PhScriptProperty *value = result.classes[0].findProperty("Value");
+  ASSERT_NE(value, nullptr);
+  EXPECT_DOUBLE_EQ(value->defaultValue.toDouble(), 42.0);
+  EXPECT_TRUE(fs::exists(projectRoot / ".phantom" / "csharp" / "bin" /
+                         "Phantom.Probe.dll"));
+
+  // Off the list, the build no longer references it.
+  ASSERT_TRUE(packages.remove("csharp", "Phantom.Probe"));
+  waitForPackages(packages);
+  EXPECT_FALSE(fs::exists(projectRoot / "packages.lock.json"));
+  const PhScriptModuleResult without = domain->loadModule(source);
+  EXPECT_FALSE(without.success);
+  EXPECT_NE(without.diagnostic.find("Phantom"), std::string::npos)
+      << without.diagnostic;
 }

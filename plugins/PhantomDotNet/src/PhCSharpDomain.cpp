@@ -110,7 +110,7 @@ metadataOf(const PhArchive &meta) {
 PhCSharpDomain::PhCSharpDomain(std::string projectRoot)
     : _projectRoot(std::move(projectRoot)),
       _project(PH_DOTNET_CLI, _projectRoot,
-               (fs::path(_projectRoot) / ".phantom" / "csharp").string()) {}
+               PhCSharpProject::buildRootOf(_projectRoot)) {}
 
 const std::string &PhCSharpDomain::languageName() const {
   return kLanguageName;
@@ -153,6 +153,15 @@ void PhCSharpDomain::stageModule(const PhScriptModuleSource &source) {
 }
 
 bool PhCSharpDomain::prepareBuild(bool wait) {
+  // A restore changed what the scripts reference: the same sources build
+  // into something else now.
+  if (!_building.valid()) {
+    std::string restored = _project.restoredText();
+    if (restored != _restoredSeen) {
+      _restoredSeen = std::move(restored);
+      _dirty = true;
+    }
+  }
   if (!_dirty && !_building.valid())
     return true;
 

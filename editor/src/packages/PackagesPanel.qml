@@ -45,7 +45,7 @@ Rectangle {
             text: !packagesModel.projectOpen
                   ? qsTr("No project open")
                   : qsTr("No script language that takes packages is loaded. "
-                         + "Enable Python in Settings > Plugins.")
+                         + "Enable Python or DotNet in Settings > Plugins.")
         }
     }
 
@@ -63,9 +63,9 @@ Rectangle {
                 Layout.preferredWidth: 120
                 Layout.preferredHeight: 24
                 font.pixelSize: theme.font.size.normal
-                model: packagesModel.languages
+                model: packagesModel.languageLabels
                 currentIndex: root.languageIndex(packagesModel.language)
-                onActivated: packagesModel.language = currentText
+                onActivated: index => packagesModel.language = packagesModel.languages[index]
             }
 
             PhBusyIndicator {

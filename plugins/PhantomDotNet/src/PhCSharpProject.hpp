@@ -1,8 +1,10 @@
 #pragma once
 
 #include <scripting/PhScriptDomain.hpp>
+#include <scripting/PhScriptPackage.hpp>
 
 #include <set>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -23,13 +25,50 @@ public:
     std::vector<PhScriptDiagnostic> diagnostics;
   };
 
+  // What a `dotnet` run said.
+  struct ToolResult {
+    int code = -1;
+    std::string output; // its last lines
+    bool stopped = false;
+  };
+
   PhCSharpProject(std::string dotnetExecutable, std::string projectRoot,
                   std::string buildRoot);
 
+  // Runs `dotnet args...` until it ends or `stop` is asked, keeping the last
+  // `keepLines` lines it printed (0: all).
+  static ToolResult run(const std::string &dotnet,
+                        const std::vector<std::string> &args,
+                        std::stop_token stop, size_t keepLines = 30);
+
+  // Where a project's build goes.
+  static std::string buildRootOf(const std::string &projectRoot);
+
   // Write the .csproj covering the project's C#. Generated rather than
   // authored: the file list is whatever the asset tree holds, and asking the
-  // user to maintain it would be a second source of truth.
+  // user to maintain it would be a second source of truth. It references the
+  // packages restored last (restoredPackages()), so a build never fetches a
+  // package nobody has said may be fetched.
   bool writeProjectFile();
+
+  // Restore `packages` -- the .csproj is written with them -- against the
+  // lock, packages.lock.json at the project root. `relock` works the
+  // versions out again and rewrites it; otherwise the lock has to answer.
+  ToolResult restore(const std::vector<PhScriptPackage> &packages, bool relock,
+                     std::stop_token stop);
+
+  // What the last successful restore was of: its packages, then the lock it
+  // left. Empty when none was. Builds reference exactly these.
+  std::string restoredText() const;
+  std::vector<PhScriptPackage> restoredPackages() const;
+  bool setRestored(const std::vector<PhScriptPackage> &packages,
+                   const std::string &lockText);
+  void clearRestored();
+  static std::string
+  restoredTextOf(const std::vector<PhScriptPackage> &packages,
+                 const std::string &lockText);
+
+  std::string lockPath() const;
 
   // Put a module's code where the compiler will find it. Only for scripts kept
   // inside an asset; one already on disk in the asset tree is compiled where it
@@ -56,6 +95,11 @@ public:
 private:
   // One MSBuild diagnostic line as an item, its path resolved.
   PhScriptDiagnostic diagnosticOf(const std::string &line) const;
+  bool writeProjectText(const std::vector<PhScriptPackage> &packages);
+  // The properties both build and restore pass: they have to agree, or a
+  // build reads the assets of a restore that went elsewhere.
+  std::vector<std::string> outputArguments() const;
+  std::string restoredPath() const;
 
   std::string _dotnet;
   // Modules whose code lives in an asset rather than on disk, and so is written

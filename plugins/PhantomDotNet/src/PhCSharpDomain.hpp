@@ -76,6 +76,8 @@ private:
   std::future<PhCSharpProject::BuildResult> _building;
   // Sources have changed since the last build was started.
   bool _dirty = true;
+  // The restore the last build was started against.
+  std::string _restoredSeen;
   // The generated engine API has been written for this session. Once is enough:
   // it is settled by the loaded plugins, and those do not come and go while a
   // project is open.

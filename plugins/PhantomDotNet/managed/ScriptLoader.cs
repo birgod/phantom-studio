@@ -19,7 +19,27 @@ namespace PhantomEngine.DotNet;
 /// </summary>
 internal sealed class ScriptContext : AssemblyLoadContext
 {
-    public ScriptContext() : base(isCollectible: true) { }
+    // The project's NuGet packages, which the build copies beside the
+    // scripts' assembly and lists in its deps.json. Null when it has none.
+    private readonly AssemblyDependencyResolver? _resolver;
+    private readonly string _nativeCache;
+
+    public ScriptContext(string assemblyPath) : base(isCollectible: true)
+    {
+        var deps = Path.ChangeExtension(assemblyPath, ".deps.json");
+        if (File.Exists(deps))
+        {
+            try
+            {
+                _resolver = new AssemblyDependencyResolver(assemblyPath);
+            }
+            catch (InvalidOperationException e)
+            {
+                Native.Log(2, $"The scripts' packages cannot be resolved: {e.Message}");
+            }
+        }
+        _nativeCache = Path.Combine(Path.GetDirectoryName(assemblyPath)!, "..", "native");
+    }
 
     // Engine types resolve against the already-loaded PhantomDotNet assembly
     // rather than a second copy, or a script's Component3d would be a
@@ -32,17 +52,45 @@ internal sealed class ScriptContext : AssemblyLoadContext
     protected override Assembly? Load(AssemblyName name)
     {
         var owner = GetLoadContext(typeof(ScriptContext).Assembly);
-        if (owner is null || ReferenceEquals(owner, this))
-            return null;
-        try
+        if (owner is not null && !ReferenceEquals(owner, this))
         {
-            return owner.LoadFromAssemblyName(name);
+            try
+            {
+                return owner.LoadFromAssemblyName(name);
+            }
+            catch (FileNotFoundException)
+            {
+                // Not one of ours: perhaps a package's.
+            }
         }
-        catch (FileNotFoundException)
-        {
-            // Not one of ours; let the default resolution have it.
+        var path = _resolver?.ResolveAssemblyToPath(name);
+        if (path is null)
             return null;
+        // Read into memory, like the scripts: a file held open could not be
+        // replaced by the next build on Windows.
+        return LoadFromStream(new MemoryStream(File.ReadAllBytes(path)));
+    }
+
+    // A native library never unloads, so the one the build copied is not the
+    // one loaded: the next build overwrites that file, and on Linux writing
+    // over a mapped library crashes the process. A copy named by its content
+    // is never written again.
+    protected override IntPtr LoadUnmanagedDll(string name)
+    {
+        var path = _resolver?.ResolveUnmanagedDllToPath(name);
+        if (path is null)
+            return IntPtr.Zero;
+        var bytes = File.ReadAllBytes(path);
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))[..16];
+        var copy = Path.Combine(_nativeCache, hash, Path.GetFileName(path));
+        if (!File.Exists(copy))
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+            var writing = copy + ".writing";
+            File.WriteAllBytes(writing, bytes);
+            File.Move(writing, copy, overwrite: true);
         }
+        return LoadUnmanagedDllFromPath(copy);
     }
 }
 
@@ -89,7 +137,7 @@ public static class ScriptLoader
     {
         Unload();
 
-        _context = new ScriptContext();
+        _context = new ScriptContext(assemblyPath);
         // Read into memory: a file the context holds open cannot be rebuilt,
         // which would break the next reload on Windows.
         // With its symbols, or a stack trace names no file and no line.

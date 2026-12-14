@@ -64,25 +64,38 @@ else()
 endif()
 set(_dotnet_rid "${_dotnet_os}-${_dotnet_arch}")
 
+# A distribution's own build of .NET names its packs for the distribution
+# (Arch: arch-x64), so on Linux one of those does when the portable one is
+# not there.
+set(_dotnet_pack_rids "${_dotnet_rid}")
+if(_dotnet_os STREQUAL "linux")
+    list(APPEND _dotnet_pack_rids "*-${_dotnet_arch}")
+endif()
+
 foreach(_root IN LISTS _dotnet_roots)
-    file(GLOB _host_packs
-         "${_root}/packs/Microsoft.NETCore.App.Host.${_dotnet_rid}/*")
-    # Newest version first: the target framework is the latest, so the host
-    # pack should match it.
-    list(SORT _host_packs COMPARE NATURAL)
-    list(REVERSE _host_packs)
-    foreach(_pack IN LISTS _host_packs)
-        file(GLOB _native "${_pack}/runtimes/${_dotnet_rid}/native")
-        foreach(_dir IN LISTS _native)
-            if(EXISTS "${_dir}/nethost.h" AND EXISTS "${_dir}/hostfxr.h")
-                find_library(DOTNET_HOST_LIBRARY nethost PATHS "${_dir}"
-                             NO_DEFAULT_PATH)
-                if(DOTNET_HOST_LIBRARY)
-                    set(DOTNET_HOST_INCLUDE_DIR "${_dir}")
-                    get_filename_component(DOTNET_HOST_VERSION "${_pack}" NAME)
-                    set(DOTNET_HOST_FOUND TRUE)
-                    break()
+    foreach(_pack_rid IN LISTS _dotnet_pack_rids)
+        file(GLOB _host_packs
+             "${_root}/packs/Microsoft.NETCore.App.Host.${_pack_rid}/*")
+        # Newest version first: the target framework is the latest, so the host
+        # pack should match it.
+        list(SORT _host_packs COMPARE NATURAL)
+        list(REVERSE _host_packs)
+        foreach(_pack IN LISTS _host_packs)
+            file(GLOB _native "${_pack}/runtimes/${_pack_rid}/native")
+            foreach(_dir IN LISTS _native)
+                if(EXISTS "${_dir}/nethost.h" AND EXISTS "${_dir}/hostfxr.h")
+                    find_library(DOTNET_HOST_LIBRARY nethost PATHS "${_dir}"
+                                 NO_DEFAULT_PATH)
+                    if(DOTNET_HOST_LIBRARY)
+                        set(DOTNET_HOST_INCLUDE_DIR "${_dir}")
+                        get_filename_component(DOTNET_HOST_VERSION "${_pack}" NAME)
+                        set(DOTNET_HOST_FOUND TRUE)
+                        break()
+                    endif()
                 endif()
+            endforeach()
+            if(DOTNET_HOST_FOUND)
+                break()
             endif()
         endforeach()
         if(DOTNET_HOST_FOUND)

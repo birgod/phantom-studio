@@ -1,8 +1,10 @@
 #include <PhEngine.hpp>
 #include <core/PhLog.hpp>
 #include <plugin/PhPlugin.hpp>
+#include <scripting/PhScriptPackageServer.hpp>
 #include <scripting/PhScriptingServer.hpp>
 #include "PhCSharpLanguage.hpp"
+#include "PhCSharpPackages.hpp"
 #include "PhDotNetBridge.hpp"
 #include "PhDotNetHost.hpp"
 #include "PhDotNetInterop.hpp"
@@ -16,6 +18,9 @@ namespace {
 // not have to guess at a path relative to a binary that may have moved.
 #ifndef PH_DOTNET_MANAGED_DIR
 #define PH_DOTNET_MANAGED_DIR ""
+#endif
+#ifndef PH_DOTNET_CLI
+#define PH_DOTNET_CLI ""
 #endif
 
 std::unique_ptr<PhDotNetHost> g_host;
@@ -63,10 +68,25 @@ public:
       _language = std::make_shared<PhCSharpLanguage>();
       scripting->registerLanguage(_language);
     }
+
+    // A project may already be open: this plugin was enabled after it.
+    if (auto *server =
+            PhEngine::getInstance().findSubsystem<PhScriptPackageServer>()) {
+      _packages = std::make_shared<PhCSharpPackages>(PH_DOTNET_CLI);
+      server->addBackend(_packages);
+      server->sync(_packages->language());
+    }
     return true;
   }
 
   void finalize() override {
+    if (_packages) {
+      if (auto *server =
+              PhEngine::getInstance().findSubsystem<PhScriptPackageServer>())
+        server->removeBackend(_packages->language());
+      _packages.reset();
+    }
+
     if (_language) {
       if (auto *scripting =
               PhEngine::getInstance().findSubsystem<PhScriptingServer>())
@@ -82,6 +102,7 @@ public:
 
 private:
   std::shared_ptr<PhCSharpLanguage> _language;
+  std::shared_ptr<PhCSharpPackages> _packages;
 };
 
 PH_REGISTER_PLUGIN(PhDotNetPlugin)
