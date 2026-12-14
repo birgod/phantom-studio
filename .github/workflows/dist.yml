@@ -24,6 +24,8 @@ on:
         required: false
       NDI_SDK_WINDOWS_URL:
         required: false
+      EDSDK_URL:
+        required: false
 
 permissions:
   contents: read
@@ -55,6 +57,7 @@ jobs:
             ${{ secrets.NDI_SDK_LINUX_URL != '' && 'NDI_SDK_LINUX_URL' || '' }}
             ${{ secrets.NDI_SDK_MACOS_URL != '' && 'NDI_SDK_MACOS_URL' || '' }}
             ${{ secrets.NDI_SDK_WINDOWS_URL != '' && 'NDI_SDK_WINDOWS_URL' || '' }}
+            ${{ secrets.EDSDK_URL != '' && 'EDSDK_URL' || '' }}
         run: python3 tools/ci/plan.py --all --secrets "$SECRETS"
       - name: Packages to build
         id: deps
@@ -77,6 +80,7 @@ jobs:
       NDI_SDK_LINUX_URL: ${{ secrets.NDI_SDK_LINUX_URL }}
       NDI_SDK_MACOS_URL: ${{ secrets.NDI_SDK_MACOS_URL }}
       NDI_SDK_WINDOWS_URL: ${{ secrets.NDI_SDK_WINDOWS_URL }}
+      EDSDK_URL: ${{ secrets.EDSDK_URL }}
 
   publish-deps:
     name: Publish dependencies
@@ -125,6 +129,7 @@ jobs:
       NDI_SDK_LINUX_URL: ${{ secrets.NDI_SDK_LINUX_URL }}
       NDI_SDK_MACOS_URL: ${{ secrets.NDI_SDK_MACOS_URL }}
       NDI_SDK_WINDOWS_URL: ${{ secrets.NDI_SDK_WINDOWS_URL }}
+      EDSDK_URL: ${{ secrets.EDSDK_URL }}
 
   # What the builds still had to make: a dependency of the engine's that no
   # main push stored yet.

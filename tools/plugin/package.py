@@ -52,6 +52,12 @@ def main() -> int:
         return 1
     version = plugin.get("version", "0.0.0")
 
+    # Built and tested, never handed out: a plugin that carries an SDK whose
+    # terms forbid shipping it (Canon's EDSDK).
+    if manifest.get("build", {}).get("dist", True) is False:
+        print(f"{plugin_id}: not packaged ([build] dist = false)")
+        return 0
+
     args.out.mkdir(parents=True, exist_ok=True)
     archive = args.out / f"{plugin_id}-{version}{platform_suffix(manifest)}.phplugin"
 

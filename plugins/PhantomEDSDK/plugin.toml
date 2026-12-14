@@ -11,4 +11,18 @@ default_enabled = false
 
 [build]
 requires = ["sdk:EDSDK_DIR"]
-ci = "manual"
+ci = "changed"
+# Canon's terms let the SDK ship only inside the licensee's own application,
+# and no development tool may use it: built and tested, never a .phplugin.
+dist = false
+
+# Where CI gets the SDK (tools/ci/sdk.py): the secret is the private
+# repository's https URL with a read-only token as its password. Linux x64 has
+# no library (Canon's Linux build is ARM only): there only the tests build.
+[build.sdk.EDSDK_DIR]
+secret = "EDSDK_URL"
+commit = "b1076455631849978baeada23036215a14345e38" # 13.17.12
+linux-x64 = ["Linux/EDSDK/Header"]
+linux-arm64 = ["Linux/EDSDK/Header", "Linux/EDSDK/Library/ARM64"]
+windows = ["Windows/EDSDK/Header", "Windows/EDSDK_64"]
+macos = ["Macintosh/EDSDK/Header", "Macintosh/EDSDK/Framework"]

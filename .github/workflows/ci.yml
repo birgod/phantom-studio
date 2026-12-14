@@ -66,6 +66,7 @@ jobs:
             ${{ secrets.NDI_SDK_LINUX_URL != '' && 'NDI_SDK_LINUX_URL' || '' }}
             ${{ secrets.NDI_SDK_MACOS_URL != '' && 'NDI_SDK_MACOS_URL' || '' }}
             ${{ secrets.NDI_SDK_WINDOWS_URL != '' && 'NDI_SDK_WINDOWS_URL' || '' }}
+            ${{ secrets.EDSDK_URL != '' && 'EDSDK_URL' || '' }}
         run: |
           if [ "${{ github.event_name }}" = workflow_dispatch ]; then
             python3 tools/ci/plan.py --plugins "$PLUGINS" --secrets "$SECRETS"
@@ -89,6 +90,7 @@ jobs:
       NDI_SDK_LINUX_URL: ${{ secrets.NDI_SDK_LINUX_URL }}
       NDI_SDK_MACOS_URL: ${{ secrets.NDI_SDK_MACOS_URL }}
       NDI_SDK_WINDOWS_URL: ${{ secrets.NDI_SDK_WINDOWS_URL }}
+      EDSDK_URL: ${{ secrets.EDSDK_URL }}
 
   publish-deps:
     name: Publish dependencies

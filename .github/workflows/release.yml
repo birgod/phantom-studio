@@ -52,6 +52,7 @@ jobs:
       NDI_SDK_LINUX_URL: ${{ secrets.NDI_SDK_LINUX_URL }}
       NDI_SDK_MACOS_URL: ${{ secrets.NDI_SDK_MACOS_URL }}
       NDI_SDK_WINDOWS_URL: ${{ secrets.NDI_SDK_WINDOWS_URL }}
+      EDSDK_URL: ${{ secrets.EDSDK_URL }}
     permissions:
       contents: write
       actions: read
