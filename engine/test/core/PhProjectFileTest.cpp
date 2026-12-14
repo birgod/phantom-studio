@@ -4,12 +4,14 @@
 #include "PhEngine.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "os/PhFilePath.hpp"
+#include "resource/3d/PhPrimitiveMeshResources.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "PhProject.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -301,6 +303,50 @@ TEST_F(PhProjectFileTest, RecentProjectsAreLatestFirst) {
 
   EXPECT_TRUE(PhRecentProjects::forget(second.string()));
   EXPECT_TRUE(PhRecentProjects::forget(first.string()));
+}
+
+// A closed project's resources go with it. A reference resolves from the
+// cache before it asks for the asset, so one kept was handed out again as it
+// was left: an edit Discard dropped came back, an edit after reopening was
+// never counted as unsaved, and a project copied from it (same ids) showed
+// the first one's.
+TEST_F(PhProjectFileTest, AClosedProjectsResourcesDoNotComeBack) {
+  auto &engine = PhEngine::getInstance();
+  auto &assets = engine.getSubsystem<PhAssetServer>();
+  const fs::path first = _dir / "First";
+  ASSERT_TRUE(PhProject::create(first.string(), "First"));
+  ASSERT_NE(engine.openProject(first.string()), nullptr);
+  const std::string box = PhFilePath::toUtf8(first / "assets" / "Box.asset");
+  ASSERT_TRUE(assets.createAsset("BoxMesh3dResource", box));
+  const std::string id = assets.getByPath(box)->id;
+  const auto resolved = [&] {
+    // The resolver hands the resource back as the PhResource it caches. A
+    // mesh loads on a worker, and one still loading is not compared with its
+    // file: wait, or an edit reads as saved.
+    auto mesh = std::dynamic_pointer_cast<PhBoxMesh3dResource>(
+        std::static_pointer_cast<PhResource>(PhAssetServer::referenceResolver()
+                                                 .resolve(id, nullptr)
+                                                 .getObjectRef()));
+    if (mesh)
+      mesh->waitLoaded(std::chrono::seconds(30));
+    return mesh;
+  };
+  ASSERT_NE(resolved(), nullptr);
+  resolved()->setSize({4.0f, 4.0f, 4.0f});
+  ASSERT_TRUE(engine.hasUnsavedChanges());
+
+  ASSERT_TRUE(engine.closeProject(PhUnsavedChanges::Discard));
+  ASSERT_NE(engine.openProject(first.string()), nullptr);
+  ASSERT_NE(resolved(), nullptr);
+  EXPECT_EQ(resolved()->getSize().x(), 1.0f) << "Discard dropped it";
+  resolved()->setSize({2.0f, 2.0f, 2.0f});
+  EXPECT_TRUE(assets.isAssetModified(box)) << "an edit after reopening counts";
+
+  const fs::path copy = _dir / "Copy";
+  ASSERT_TRUE(PhProject::createFrom(copy.string(), "Copy", first.string()));
+  ASSERT_NE(engine.openProject(copy.string()), nullptr);
+  EXPECT_EQ(resolved()->getSize().x(), 1.0f)
+      << "the copy's file, not the first project's edit";
 }
 
 } // namespace

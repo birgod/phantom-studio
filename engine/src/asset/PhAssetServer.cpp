@@ -373,11 +373,22 @@ void PhAssetServer::unloadProjectAssets() {
   for (const auto &[path, asset] : _byPath)
     if (!mountFor(path))
       owned.emplace_back(path, asset.id);
+  std::unordered_set<std::string> ids;
   for (const auto &[path, id] : owned) {
     unloadAsset(path);
+    ids.insert(id);
     std::lock_guard lock(_baselineMutex);
     _baselines.erase(id);
   }
+  // Their resources go too, and what a model published of itself: a reference
+  // resolves from the cache before it asks for the asset, so one kept would be
+  // handed out again as it was left -- its discarded edits in it, nothing to
+  // tell it from its file (no baseline), and to the next project made from
+  // the same template, which has the same ids.
+  if (PhResourceServer *rs = resourceServer())
+    for (const std::string &id : rs->getCreatedIds())
+      if (ids.contains(PhSubAsset::ownerOf(id)))
+        rs->destroy(id);
   // Whoever shows what needs saving hears that these no longer do.
   _modifiedCheckOwed = true;
 }

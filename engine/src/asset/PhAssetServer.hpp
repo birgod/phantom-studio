@@ -68,9 +68,10 @@ public:
   int scanDirectory(const std::string &rootPath);
 
   // Unregister every asset but the plugins' -- the project's -- along with
-  // what is known of their edits. PhEngine::load calls this before scanning
-  // the next project: kept, the last one's assets would still be saved, and an
-  // instance asset's data (assets://...) would land in the new project.
+  // what is known of their edits and their resources. PhEngine calls this as
+  // a project closes: kept, the last one's assets would still be saved, an
+  // instance asset's data (assets://...) would land in the next project, and
+  // its resources would be handed out again with their unsaved edits.
   void unloadProjectAssets();
 
   // Mount a plugin's asset directory read-only and register what is in it.
