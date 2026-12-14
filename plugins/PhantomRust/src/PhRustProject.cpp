@@ -1,17 +1,66 @@
 #include "PhRustProject.hpp"
 
 #include <core/PhLog.hpp>
+#include <os/PhAtomicFile.hpp>
 #include <os/PhFile.hpp>
 #include <os/PhProcess.hpp>
 
 #include <algorithm>
+#include <chrono>
+#include <deque>
 #include <filesystem>
 #include <format>
 #include <map>
+#include <mutex>
+#include <sstream>
 
 namespace fs = std::filesystem;
 
 namespace {
+
+// One cargo at a time on a project: a fetch rewrites the Cargo.toml a build
+// is reading.
+std::mutex gToolMutex;
+
+std::string readText(const std::string &path) {
+  PhFile file(path);
+  return file.open(PhFile::ReadOnly | PhFile::Text) ? file.readAll()
+                                                    : std::string();
+}
+
+std::string tomlString(const std::string &text) {
+  std::string out = "\"";
+  for (char c : text) {
+    if (c == '"' || c == '\\')
+      out += '\\';
+    out += c;
+  }
+  return out + "\"";
+}
+
+// `name = { version = "1", features = ["x"], git = "..." }`. A source with a
+// scheme is a git repository, anything else a path (relative to the project
+// root, where Cargo.toml is).
+std::string dependencyOf(const PhScriptPackage &package) {
+  std::string spec;
+  const auto field = [&spec](const std::string &text) {
+    spec += (spec.empty() ? "" : ", ") + text;
+  };
+  if (!package.version.empty() || package.source.empty())
+    field("version = " +
+          tomlString(package.version.empty() ? "*" : package.version));
+  if (!package.features.empty()) {
+    std::string features;
+    for (const std::string &feature : package.features)
+      features += (features.empty() ? "" : ", ") + tomlString(feature);
+    field("features = [" + features + "]");
+  }
+  if (!package.source.empty())
+    field((package.source.find("://") != std::string::npos ? "git = "
+                                                           : "path = ") +
+          tomlString(package.source));
+  return package.name + " = { " + spec + " }\n";
+}
 
 const char *kCrateName = "phantom_scripts";
 
@@ -110,6 +159,10 @@ void emitModules(const ModuleNode &node, std::string &out, int depth) {
 
 } // namespace
 
+std::string PhRustProject::buildRootOf(const std::string &projectRoot) {
+  return (fs::path(projectRoot) / ".phantom" / "rust").string();
+}
+
 PhRustProject::PhRustProject(std::string cargo, std::string projectRoot,
                              std::string buildRoot, std::string crateDir)
     : _cargo(std::move(cargo)), _projectRoot(std::move(projectRoot)),
@@ -172,6 +225,11 @@ void PhRustProject::forgetModule(const std::string &moduleId) {
 }
 
 bool PhRustProject::writeManifest() {
+  return writeManifestFor(fetchedPackages());
+}
+
+bool PhRustProject::writeManifestFor(
+    const std::vector<PhScriptPackage> &packages) {
   std::error_code ec;
   fs::create_directories(fs::path(_buildRoot) / "src", ec);
   if (ec)
@@ -212,6 +270,10 @@ bool PhRustProject::writeManifest() {
   if (hasBindings)
     manifest += std::format("phantom_engine = {{ path = \"{}\" }}\n",
                             relative(bindings));
+  // Only what was fetched: a build is offline, and a crate nobody agreed to
+  // fetch must not have its build script run.
+  for (const PhScriptPackage &package : packages)
+    manifest += dependencyOf(package);
   manifest += "\n";
   manifest += "[profile.dev]\n";
   // What an editing session wants: produced quickly, and with enough debug
@@ -291,8 +353,132 @@ bool PhRustProject::writeModuleTree() {
       (fs::path(_buildRoot) / "src" / "lib.rs").string(), source);
 }
 
+std::string PhRustProject::lockPath() const {
+  return (fs::path(_projectRoot) / "Cargo.lock").string();
+}
+
+std::string PhRustProject::fetchedPath() const {
+  return (fs::path(_buildRoot) / "packages.fetched").string();
+}
+
+std::string
+PhRustProject::fetchedTextOf(const std::vector<PhScriptPackage> &packages,
+                             const std::string &lockText) {
+  // One line a package, then a blank line, then the lock: the packages are
+  // what Cargo.toml depends on, the lock is what makes the text change when
+  // the versions do.
+  std::string text;
+  for (const PhScriptPackage &package : packages) {
+    std::string features;
+    for (const std::string &feature : package.features)
+      features += (features.empty() ? "" : ",") + feature;
+    text += package.name + "\t" + package.version + "\t" + features + "\t" +
+            package.source + "\n";
+  }
+  return text + "\n" + lockText;
+}
+
+std::string PhRustProject::fetchedText() const {
+  return readText(fetchedPath());
+}
+
+std::vector<PhScriptPackage> PhRustProject::fetchedPackages() const {
+  std::vector<PhScriptPackage> packages;
+  std::istringstream text(fetchedText());
+  std::string line;
+  while (std::getline(text, line) && !line.empty()) {
+    PhScriptPackage package;
+    std::string features;
+    std::istringstream fields(line);
+    std::getline(fields, package.name, '\t');
+    std::getline(fields, package.version, '\t');
+    std::getline(fields, features, '\t');
+    std::getline(fields, package.source);
+    std::istringstream list(features);
+    for (std::string feature; std::getline(list, feature, ',');)
+      if (!feature.empty())
+        package.features.push_back(feature);
+    if (!package.name.empty())
+      packages.push_back(std::move(package));
+  }
+  return packages;
+}
+
+bool PhRustProject::setFetched(const std::vector<PhScriptPackage> &packages,
+                               const std::string &lockText) {
+  std::error_code ec;
+  fs::create_directories(_buildRoot, ec);
+  return phWriteFileAtomically(fetchedPath(),
+                               fetchedTextOf(packages, lockText));
+}
+
+void PhRustProject::clearFetched() {
+  std::error_code ec;
+  fs::remove(fetchedPath(), ec);
+}
+
+PhRustProject::ToolResult
+PhRustProject::fetch(const std::vector<PhScriptPackage> &packages, bool update,
+                     std::stop_token stop) {
+  std::lock_guard lock(gToolMutex);
+  ToolResult result;
+  if (_cargo.empty()) {
+    result.output = "No cargo to fetch with";
+    return result;
+  }
+  if (!writeManifestFor(packages)) {
+    result.output = "Could not write " + _manifestPath;
+    return result;
+  }
+  // Cargo reads the target before it fetches anything; a project that never
+  // built has no module tree yet.
+  const std::string library =
+      (fs::path(_buildRoot) / "src" / "lib.rs").string();
+  if (std::error_code ec; !fs::exists(library, ec))
+    PhFile::writeTextIfChanged(library, "");
+
+  PhProcess process;
+  process.setProcessGroup(true);
+  const std::vector<std::string> args = {update ? "update" : "fetch",
+                                         "--manifest-path", _manifestPath};
+  if (!process.start(_cargo, args, environment())) {
+    result.output = "Could not run " + _cargo;
+    return result;
+  }
+  std::deque<std::string> tail;
+  std::string line;
+  const auto keep = [&](std::string text) {
+    if (text.empty())
+      return;
+    tail.push_back(std::move(text));
+    if (tail.size() > 30)
+      tail.pop_front();
+  };
+  while (true) {
+    if (stop.stop_requested()) {
+      process.terminate();
+      process.wait();
+      result.stopped = true;
+      return result;
+    }
+    if (process.readLineFor(line, std::chrono::milliseconds(200)))
+      keep(line);
+    else if (!process.isRunning())
+      break;
+  }
+  while (process.readLineFor(line, std::chrono::milliseconds(0)))
+    keep(line);
+  result.code = process.wait();
+  for (const auto &kept : tail)
+    result.output += kept + "\n";
+  return result;
+}
+
 std::vector<std::string> PhRustProject::buildInputs() const {
   std::vector<std::string> inputs{_manifestPath};
+  // What the build depends on: a fetch that changed it changed the build.
+  if (std::error_code ec; fs::exists(fetchedPath(), ec))
+    inputs.push_back(fs::path(fetchedPath()).generic_string());
   std::error_code ec;
   const fs::path roots[] = {fs::path(_projectRoot) / "assets",
                             fs::path(_buildRoot) / "src",
@@ -387,7 +573,33 @@ PhScriptDiagnostic PhRustProject::diagnosticOf(const PhArchive &message) const {
   return item;
 }
 
+std::vector<PhProcess::EnvVar> PhRustProject::environment() const {
+  // A cargo taken from a toolchain directory must use that toolchain's rustc.
+  //
+  // Cargo does not look beside itself for one: it resolves `rustc` through
+  // PATH, which on a rustup install is a shim that asks rustup which toolchain
+  // is meant. If no default is configured, the shim exits 101 -- so a perfectly
+  // good cargo fails with `rustc -vV` and the editor's builds stop, over a
+  // global setting that has nothing to do with this project.
+  //
+  // Naming the sibling removes the question. It also makes the answer *right*
+  // rather than merely working: the rustc that built a library should be the
+  // one from the toolchain whose cargo drove it.
+  std::vector<PhProcess::EnvVar> environment;
+  std::error_code siblingEc;
+  const fs::path rustc = fs::path(_cargo).parent_path() /
+#ifdef _WIN32
+                         "rustc.exe";
+#else
+                         "rustc";
+#endif
+  if (fs::exists(rustc, siblingEc))
+    environment.emplace_back("RUSTC", rustc.string());
+  return environment;
+}
+
 PhRustProject::BuildResult PhRustProject::build() {
+  std::lock_guard lock(gToolMutex);
   BuildResult result;
   if (_cargo.empty()) {
     result.diagnostic = "No cargo to compile with";
@@ -416,29 +628,14 @@ PhRustProject::BuildResult PhRustProject::build() {
       // json-render-diagnostics, which has cargo render them to stderr and
       // leave them out of the JSON entirely.
       "--message-format=json",
+      // Everything a build depends on was fetched by fetch(), after it was
+      // agreed to: a build itself never asks the network.
+      "--offline",
   };
-
-  // A cargo taken from a toolchain directory must use that toolchain's rustc.
-  //
-  // Cargo does not look beside itself for one: it resolves `rustc` through
-  // PATH, which on a rustup install is a shim that asks rustup which toolchain
-  // is meant. If no default is configured, the shim exits 101 -- so a perfectly
-  // good cargo fails with `rustc -vV` and the editor's builds stop, over a
-  // global setting that has nothing to do with this project.
-  //
-  // Naming the sibling removes the question. It also makes the answer *right*
-  // rather than merely working: the rustc that built a library should be the
-  // one from the toolchain whose cargo drove it.
-  std::vector<PhProcess::EnvVar> environment;
-  std::error_code siblingEc;
-  const fs::path rustc = fs::path(_cargo).parent_path() /
-#ifdef _WIN32
-                         "rustc.exe";
-#else
-                         "rustc";
-#endif
-  if (fs::exists(rustc, siblingEc))
-    environment.emplace_back("RUSTC", rustc.string());
+  const std::vector<PhProcess::EnvVar> environment = this->environment();
+  // Only fetch() writes the lock. A build whose Cargo.toml lists fewer
+  // packages than a lock pulled from elsewhere would prune it.
+  const std::string lockBefore = readText(lockPath());
 
   if (!process.start(_cargo, args, environment)) {
     result.diagnostic = "Could not run " + _cargo;
@@ -487,6 +684,8 @@ PhRustProject::BuildResult PhRustProject::build() {
   }
 
   const int exitCode = process.wait();
+  if (!lockBefore.empty() && readText(lockPath()) != lockBefore)
+    phWriteFileAtomically(lockPath(), lockBefore);
   result.diagnostic = diagnostics;
   // A failure whose errors all lack a place (a linker that could not find a
   // library) would otherwise report only its warnings.

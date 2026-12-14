@@ -2,8 +2,10 @@
 #include <core/PhLog.hpp>
 #include <os/PhFilePath.hpp>
 #include <plugin/PhPlugin.hpp>
+#include <scripting/PhScriptPackageServer.hpp>
 #include <scripting/PhScriptingServer.hpp>
 #include "PhRustLanguage.hpp"
+#include "PhRustPackages.hpp"
 
 #include <filesystem>
 #include <memory>
@@ -20,11 +22,9 @@
 
 // Rust scripting.
 //
-// The plugin owns nothing but the language registration: there is no runtime to
-// start and no interpreter to keep alive, because a project's scripts are a
-// shared library the domain loads when there is one to load. That is the whole
-// difference from the Python and .NET plugins, and it is why this file is
-// short.
+// There is no runtime to start and no interpreter to keep alive: a project's
+// scripts are a shared library the domain loads when there is one to load.
+// The plugin registers the language and the project's crates.
 class PhRustPlugin : public PhPlugin {
 public:
   bool initialize() override {
@@ -36,10 +36,24 @@ public:
     }
     _language = std::make_shared<PhRustLanguage>(PH_CARGO, crateDir());
     scripting->registerLanguage(_language);
+
+    // A project may already be open: this plugin was enabled after it.
+    if (auto *server =
+            PhEngine::getInstance().findSubsystem<PhScriptPackageServer>()) {
+      _packages = std::make_shared<PhRustPackages>(PH_CARGO, crateDir());
+      server->addBackend(_packages);
+      server->sync(_packages->language());
+    }
     return true;
   }
 
   void finalize() override {
+    if (_packages) {
+      if (auto *server =
+              PhEngine::getInstance().findSubsystem<PhScriptPackageServer>())
+        server->removeBackend(_packages->language());
+      _packages.reset();
+    }
     if (!_language)
       return;
     if (auto *scripting =
@@ -71,6 +85,7 @@ private:
   }
 
   std::shared_ptr<PhRustLanguage> _language;
+  std::shared_ptr<PhRustPackages> _packages;
 };
 
 PH_REGISTER_PLUGIN(PhRustPlugin)

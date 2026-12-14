@@ -1,9 +1,12 @@
 #pragma once
 
+#include <os/PhProcess.hpp>
 #include <scripting/PhScriptDomain.hpp>
+#include <scripting/PhScriptPackage.hpp>
 #include <serialization/PhArchive.hpp>
 
 #include <set>
+#include <stop_token>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -28,8 +31,36 @@ public:
   // `crateDir` holds the crates that ship with the plugin (`phantom` and
   // `phantom-macro`). The generated engine API is a third crate, written under
   // `buildRoot` when reflection has been asked for it.
+  // What a cargo run said.
+  struct ToolResult {
+    int code = -1;
+    std::string output; // its last lines
+    bool stopped = false;
+  };
+
   PhRustProject(std::string cargo, std::string projectRoot,
                 std::string buildRoot, std::string crateDir);
+
+  // Where a project's build goes.
+  static std::string buildRootOf(const std::string &projectRoot);
+
+  // Fetch `packages` -- Cargo.toml is written with them -- into cargo's
+  // cache, keeping the versions Cargo.lock at the project root already
+  // pins; `update` works them out again within the listed ranges.
+  ToolResult fetch(const std::vector<PhScriptPackage> &packages, bool update,
+                   std::stop_token stop);
+
+  // What the last successful fetch was of: its packages, then the lock it
+  // left. Empty when none was. Builds depend on exactly these, offline.
+  std::string fetchedText() const;
+  std::vector<PhScriptPackage> fetchedPackages() const;
+  bool setFetched(const std::vector<PhScriptPackage> &packages,
+                  const std::string &lockText);
+  void clearFetched();
+  static std::string fetchedTextOf(const std::vector<PhScriptPackage> &packages,
+                                   const std::string &lockText);
+
+  std::string lockPath() const;
 
   // Where a script kept inside its asset is written so the compiler can see it.
   std::string stagedPathFor(const std::string &moduleId) const;
@@ -53,7 +84,11 @@ public:
   const std::string &libraryPath() const { return _libraryPath; }
 
 private:
+  // With the fetched packages.
   bool writeManifest();
+  bool writeManifestFor(const std::vector<PhScriptPackage> &packages);
+  std::vector<PhProcess::EnvVar> environment() const;
+  std::string fetchedPath() const;
   bool writeModuleTree();
   std::vector<std::string> buildInputs() const;
   std::string inputManifestPath() const;

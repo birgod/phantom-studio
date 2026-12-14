@@ -92,8 +92,7 @@ PhRustDomain::PhRustDomain(std::string cargo, std::string projectRoot,
                            std::string crateDir)
     : _projectRoot(std::move(projectRoot)), _crateDir(std::move(crateDir)),
       _project(std::move(cargo), _projectRoot,
-               (fs::path(_projectRoot) / ".phantom" / "rust").string(),
-               _crateDir) {}
+               PhRustProject::buildRootOf(_projectRoot), _crateDir) {}
 
 const std::string &PhRustDomain::languageName() const { return kLanguageName; }
 
@@ -143,6 +142,15 @@ std::string PhRustDomain::stagedLibraryPath() {
 }
 
 bool PhRustDomain::prepareBuild(bool wait) {
+  // A fetch changed what the scripts depend on: the same sources build into
+  // something else now.
+  if (!_building.valid()) {
+    std::string fetched = _project.fetchedText();
+    if (fetched != _fetchedSeen) {
+      _fetchedSeen = std::move(fetched);
+      _dirty = true;
+    }
+  }
   if (!_dirty && !_building.valid())
     return true;
 

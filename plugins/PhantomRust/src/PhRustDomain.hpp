@@ -71,6 +71,8 @@ private:
 
   std::future<PhRustProject::BuildResult> _building;
   bool _dirty = false;
+  // The fetch the last build was started against.
+  std::string _fetchedSeen;
   bool _instancesInvalidated = false;
   bool _apiWritten = false;
   std::string _lastDiagnostic;

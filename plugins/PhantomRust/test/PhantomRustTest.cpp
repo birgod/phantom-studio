@@ -6,13 +6,17 @@
 #include <scene/3d/PhScene3d.hpp>
 #include <scripting/PhScriptDomain.hpp>
 #include <scripting/PhScriptInstance.hpp>
+#include <scripting/PhScriptPackageServer.hpp>
 #include <scripting/PhScriptingServer.hpp>
+#include <settings/PhSettingsServer.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
 #include <random>
+#include <thread>
 
 #include <gtest/gtest.h>
 
@@ -351,4 +355,100 @@ impl Component3d for Listener {
   instance.reset();
   fs::remove(file);
   domain->unloadModule(source.id);
+}
+
+namespace {
+
+void waitForPackages(PhScriptPackageServer &packages) {
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::minutes(3);
+  while (packages.busy() && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+}
+
+void setRustPackages(std::vector<PhScriptPackage> packages) {
+  PhEngine::getInstance().getSubsystem<PhSettingsServer>().setValue(
+      PhTypeRegistry::getTypeByName("RustPackageSettings"), "packages",
+      PhVariant(
+          std::make_shared<std::vector<PhScriptPackage>>(std::move(packages))));
+}
+
+} // namespace
+
+// A project lists a crate; cargo fetches and locks it at the project root,
+// and the next build -- offline -- compiles it into the scripts' library. A
+// crate in the project, so nothing asks crates.io.
+TEST_F(PhantomRustTest, AProjectsCrateReachesItsScripts) {
+  auto &packages =
+      PhEngine::getInstance().getSubsystem<PhScriptPackageServer>();
+  const auto languages = packages.languages();
+  ASSERT_NE(std::ranges::find(languages, "rust"), languages.end());
+
+  const fs::path script = projectRoot / "assets" / "scripts" / "uses_probe.rs";
+  // Whatever happens, the rest of the suite builds this project after.
+  struct Restore {
+    fs::path script;
+    ~Restore() {
+      std::error_code error;
+      fs::remove(script, error);
+      setRustPackages({});
+      waitForPackages(
+          PhEngine::getInstance().getSubsystem<PhScriptPackageServer>());
+    }
+  } restore{script};
+
+  writeScript(projectRoot / "probe-crate" / "Cargo.toml",
+              "[package]\nname = \"phprobe\"\nversion = \"1.2.0\"\n"
+              "edition = \"2021\"\n\n[features]\ndouble = []\n");
+  writeScript(projectRoot / "probe-crate" / "src" / "lib.rs",
+              "pub fn value() -> f64 {\n"
+              "    if cfg!(feature = \"double\") { 84.0 } else { 42.0 }\n"
+              "}\n");
+  setRustPackages(
+      {{.name = "phprobe", .features = {"double"}, .source = "probe-crate"}});
+  waitForPackages(packages);
+  const PhScriptPackageStatus status = packages.status("rust");
+  ASSERT_EQ(status.state, PhScriptPackageState::Ready)
+      << status.diagnostic.message << "\n"
+      << status.output;
+  EXPECT_TRUE(fs::exists(projectRoot / "Cargo.lock"));
+  ASSERT_EQ(status.locked.size(), 1u);
+  EXPECT_EQ(status.locked[0].name, "phprobe");
+  EXPECT_EQ(status.locked[0].version, "1.2.0");
+
+  const std::string code = R"(use phantom_engine::prelude::*;
+use phantom_engine::scene3d::Component3d;
+
+#[ph::script(base = Component3d)]
+pub struct UsesProbe {
+    #[export]
+    pub value: f64,
+}
+
+impl Default for UsesProbe {
+    fn default() -> Self {
+        Self { value: phprobe::value() }
+    }
+}
+)";
+  writeScript(script, code);
+  PhScriptModuleSource source;
+  source.id = "scripts/uses_probe";
+  source.path = script.string();
+  source.code = code;
+  const PhScriptModuleResult result = domain->loadModule(source);
+  ASSERT_TRUE(result.success) << result.diagnostic;
+  ASSERT_EQ(result.classes.size(), 1u);
+  const PhScriptProperty *value = result.classes[0].findProperty("value");
+  ASSERT_NE(value, nullptr);
+  // The feature reached the crate.
+  EXPECT_DOUBLE_EQ(value->defaultValue.toDouble(), 84.0);
+
+  // Off the list, the build no longer depends on it.
+  ASSERT_TRUE(packages.remove("rust", "phprobe"));
+  waitForPackages(packages);
+  const PhScriptModuleResult without = domain->loadModule(source);
+  EXPECT_FALSE(without.success);
+  EXPECT_NE(without.diagnostic.find("phprobe"), std::string::npos)
+      << without.diagnostic;
 }

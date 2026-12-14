@@ -20,7 +20,8 @@ constexpr const char *kFileName = "phantom.toml";
 // has, and what the engine writes again by itself. The rest -- phantom.toml,
 // the assets, the project's settings (settings.toml, editor.toml), the script
 // tooling's configuration (pyrightconfig.json, .vscode/settings.json, written
-// with relative paths) -- is the project and is shared.
+// with relative paths), the script packages' locks (pylock.*.toml,
+// packages.lock.json, Cargo.lock) -- is the project and is shared.
 constexpr const char *kGitIgnore =
     "# Phantom Studio project. Written once, when the project was made: yours\n"
     "# to edit.\n"
@@ -33,7 +34,6 @@ constexpr const char *kGitIgnore =
     "# paths in them.\n"
     "/PhantomScripts.csproj\n"
     "/Cargo.toml\n"
-    "/Cargo.lock\n"
     "\n"
     "# The operating system's.\n"
     ".DS_Store\n"

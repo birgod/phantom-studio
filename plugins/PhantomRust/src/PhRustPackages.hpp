@@ -1,0 +1,45 @@
+#pragma once
+
+#include <scripting/PhScriptPackage.hpp>
+#include <settings/PhSettings.hpp>
+
+#include <string>
+#include <vector>
+
+// The crates the project's Rust scripts use. Project scope: everyone who
+// opens the project, and the program exported from it, gets the same ones.
+class PhRustPackageSettings : public PhSettings {
+public:
+  std::vector<PhScriptPackage> packages;
+
+  void applied() override;
+};
+
+// Rust's packages: `cargo fetch` locks the project's list into Cargo.lock at
+// the project root and downloads what it names into cargo's cache. Only then
+// does the generated Cargo.toml depend on them, and a build runs offline, so
+// nothing is fetched -- and no build script runs -- that was not agreed to.
+// The crates are compiled into the scripts' library, so a change is in effect
+// after the next build; nothing has to start again.
+class PhRustPackages : public PhScriptPackageBackend {
+public:
+  PhRustPackages(std::string cargo, std::string crateDir);
+  ~PhRustPackages() override;
+
+  // The one the plugin registered, for its settings section; null when none.
+  static PhRustPackages *current();
+
+  std::string language() const override { return "rust"; }
+  std::vector<PhScriptPackage> packages() const override;
+  bool setPackages(const std::vector<PhScriptPackage> &packages) override;
+  bool upToDate(const PhScriptPackageJob &job) override;
+  PhScriptPackageStatus sync(const PhScriptPackageJob &job,
+                             std::stop_token stop,
+                             const Progress &progress) override;
+  std::vector<std::string> versions(const std::string &name,
+                                    std::string &error) override;
+
+private:
+  std::string _cargo;
+  std::string _crateDir;
+};
