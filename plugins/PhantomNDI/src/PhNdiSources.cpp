@@ -25,19 +25,27 @@ NDIlib_find_instance_t finder() {
   return g_finder;
 }
 
+struct Found {
+  std::string name;
+  std::string url;
+};
+
 // Caller holds g_mutex. No wait: whatever discovery has learned so far.
-std::vector<std::string> currentNames() {
-  std::vector<std::string> names;
+// Copied out: the SDK's array is only good until the next call.
+std::vector<Found> currentSources() {
+  std::vector<Found> found;
   NDIlib_find_instance_t find = finder();
   if (!find)
-    return names;
+    return found;
   uint32_t count = 0;
   const NDIlib_source_t *sources =
       NDIlib_find_get_current_sources(find, &count);
   for (uint32_t i = 0; i < count; ++i)
     if (sources[i].p_ndi_name)
-      names.emplace_back(sources[i].p_ndi_name);
-  return names;
+      found.push_back({sources[i].p_ndi_name, sources[i].p_url_address
+                                                  ? sources[i].p_url_address
+                                                  : ""});
+  return found;
 }
 } // namespace
 
@@ -45,7 +53,10 @@ std::vector<std::string> PhNdiSources::available() {
   if (!PhNdiRuntime::available())
     return {};
   std::lock_guard lock(g_mutex);
-  return currentNames();
+  std::vector<std::string> names;
+  for (auto &source : currentSources())
+    names.push_back(std::move(source.name));
+  return names;
 }
 
 std::shared_ptr<PhNdiReceiver> PhNdiSources::acquire(const std::string &name) {
@@ -58,19 +69,19 @@ std::shared_ptr<PhNdiReceiver> PhNdiSources::acquire(const std::string &name) {
     if (auto existing = it->second.lock())
       return existing;
 
-  // Resolve to a full stream name before connecting, so the receiver never has
-  // to discover anything itself.
-  std::string resolved;
-  for (const auto &candidate : currentNames())
-    if (name.empty() || candidate.find(name) != std::string::npos) {
-      resolved = candidate;
+  // Resolve to a full stream name and its address before connecting, so the
+  // receiver never has to discover anything itself.
+  Found resolved;
+  for (auto &candidate : currentSources())
+    if (name.empty() || candidate.name.find(name) != std::string::npos) {
+      resolved = std::move(candidate);
       break;
     }
-  if (resolved.empty())
+  if (resolved.name.empty())
     return nullptr; // not discovered yet; the caller retries
 
   auto receiver = std::make_shared<PhNdiReceiver>();
-  receiver->setResolvedName(resolved);
+  receiver->setResolvedName(resolved.name, resolved.url);
   if (!receiver->open())
     return nullptr;
   g_receivers[name] = receiver;

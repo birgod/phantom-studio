@@ -22,10 +22,15 @@ public:
   PhNdiReceiver(const PhNdiReceiver &) = delete;
   PhNdiReceiver &operator=(const PhNdiReceiver &) = delete;
 
-  // The full NDI name to connect to ("MACHINE (Stream)"). Discovery happens in
-  // PhNdiSources, which resolves it first -- so opening never waits for the
-  // network to answer, and can be called from a thread that must not stop.
-  void setResolvedName(const std::string &name);
+  // The full NDI name to connect to ("MACHINE (Stream)") and where discovery
+  // found it. Discovery happens in PhNdiSources, which resolves both first --
+  // so opening never waits for the network to answer, and can be called from a
+  // thread that must not stop.
+  // ⚠️ The address matters as much as the name. Given a name alone, the SDK
+  // starts a finder of its own to look the source up again, and on Windows
+  // that took four to six seconds before the first frame, every time (two
+  // with the address).
+  void setResolvedName(const std::string &name, const std::string &url = {});
   const std::string &sourceName() const;
 
   bool open() override;

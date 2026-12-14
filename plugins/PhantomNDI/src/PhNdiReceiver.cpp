@@ -40,6 +40,7 @@ phNdiTimecode(const NDIlib_video_frame_v2_t &frame) {
 
 struct PhNdiReceiver::Impl {
   std::string sourceName;
+  std::string sourceUrl; // empty: the SDK looks the name up itself
   NDIlib_recv_instance_t receiver = nullptr;
   std::jthread thread;
 
@@ -129,8 +130,10 @@ const std::string &PhNdiReceiver::sourceName() const {
   return _impl->sourceName;
 }
 
-void PhNdiReceiver::setResolvedName(const std::string &name) {
+void PhNdiReceiver::setResolvedName(const std::string &name,
+                                    const std::string &url) {
   _impl->sourceName = name;
+  _impl->sourceUrl = url;
 }
 
 bool PhNdiReceiver::open() {
@@ -142,7 +145,8 @@ bool PhNdiReceiver::open() {
 
   NDIlib_source_t source;
   source.p_ndi_name = resolvedName.c_str();
-  source.p_url_address = nullptr;
+  source.p_url_address =
+      _impl->sourceUrl.empty() ? nullptr : _impl->sourceUrl.c_str();
 
   NDIlib_recv_create_v3_t desc;
   desc.source_to_connect_to = source;

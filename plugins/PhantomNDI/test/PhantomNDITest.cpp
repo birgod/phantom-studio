@@ -47,6 +47,18 @@ protected:
 
 bool PhantomNDITest::_engineReady = false;
 
+// How long a receiver is given to find the sender, and then to see a frame.
+// Each wait ends the moment it is answered; the limit is for the slow case.
+// On Windows the first frame came 2 s after connecting even with the address
+// in hand (the SDK's own doing), where Linux and macOS take a frame or two:
+// the 1.6 s these were once given failed there every time.
+std::chrono::steady_clock::time_point deadline() {
+  return std::chrono::steady_clock::now() + std::chrono::seconds(10);
+}
+bool before(std::chrono::steady_clock::time_point until) {
+  return std::chrono::steady_clock::now() < until;
+}
+
 // A solid-colour sampleable texture to composite.
 std::unique_ptr<PhGpuTexture> makeSource(PhGpuDevice &device, int w, int h,
                                          uint8_t r, uint8_t g, uint8_t b) {
@@ -214,7 +226,7 @@ TEST_F(PhantomNDITest, SentFrameComesBackThroughAReceiver) {
   // Discovery is asynchronous and never waited on, so acquiring is retried
   // while the sender keeps advertising itself.
   std::shared_ptr<PhNdiReceiver> receiver;
-  for (int attempt = 0; attempt < 100 && !receiver; ++attempt) {
+  for (const auto until = deadline(); !receiver && before(until);) {
     target.present(compositor, {layer});
     std::this_thread::sleep_for(std::chrono::milliseconds(16));
     receiver = PhNdiSources::acquire(kStreamName);
@@ -222,7 +234,7 @@ TEST_F(PhantomNDITest, SentFrameComesBackThroughAReceiver) {
   ASSERT_NE(receiver, nullptr) << "the sender was never discovered";
 
   PhVideoFrame frame;
-  for (int attempt = 0; attempt < 100 && !frame.isValid(); ++attempt) {
+  for (const auto until = deadline(); !frame.isValid() && before(until);) {
     target.present(compositor, {layer});
     std::this_thread::sleep_for(std::chrono::milliseconds(16));
     frame = receiver->acquireFrame();
@@ -285,7 +297,7 @@ TEST_F(PhantomNDITest, TheTimecodeRidesTheStream) {
   layer.texture = source.get();
 
   std::shared_ptr<PhNdiReceiver> receiver;
-  for (int attempt = 0; attempt < 150 && !receiver; ++attempt) {
+  for (const auto until = deadline(); !receiver && before(until);) {
     target.present(compositor, {layer});
     std::this_thread::sleep_for(std::chrono::milliseconds(16));
     receiver = PhNdiSources::acquire(kStreamName);
@@ -293,7 +305,7 @@ TEST_F(PhantomNDITest, TheTimecodeRidesTheStream) {
   ASSERT_NE(receiver, nullptr) << "the sender was never discovered";
 
   PhVideoFrame frame;
-  for (int attempt = 0; attempt < 150 && !frame.timecode; ++attempt) {
+  for (const auto until = deadline(); !frame.timecode && before(until);) {
     target.present(compositor, {layer});
     std::this_thread::sleep_for(std::chrono::milliseconds(16));
     frame = receiver->acquireFrame();
