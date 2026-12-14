@@ -2237,6 +2237,25 @@ void PhPythonBindings::addSitePackages(const std::vector<std::string> &paths) {
   }
 }
 
+bool PhPythonBindings::importedFrom(const std::string &folder) {
+  if (!Py_IsInitialized())
+    return false;
+  py::gil_scoped_acquire gil;
+  try {
+    const py::str prefix(folder);
+    for (auto item :
+         py::module_::import("sys").attr("modules").attr("copy")().attr(
+             "values")()) {
+      py::object file = py::getattr(item, "__file__", py::none());
+      if (py::isinstance<py::str>(file) &&
+          file.attr("startswith")(prefix).cast<bool>())
+        return true;
+    }
+  } catch (const std::exception &) {
+  }
+  return false;
+}
+
 void PhPythonBindings::removeSitePackages(
     const std::vector<std::string> &paths) {
   if (!Py_IsInitialized() || paths.empty())

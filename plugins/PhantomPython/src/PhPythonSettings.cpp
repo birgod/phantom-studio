@@ -1,9 +1,19 @@
 #include "PhPythonSettings.hpp"
 
+#include <PhEngine.hpp>
 #include <reflection/PhReflection.hpp>
+#include <scripting/PhScriptPackageServer.hpp>
 #include "PhPythonPackages.hpp"
 
-void PhPythonPackageSettings::applied() { PhPythonPackages::sync(); }
+void PhPythonPackageSettings::applied() {
+  auto *packages = PhPythonPackages::current();
+  if (!packages)
+    return;
+  packages->settle();
+  if (auto *server =
+          PhEngine::getInstance().findSubsystem<PhScriptPackageServer>())
+    server->sync(packages->language());
+}
 
 PH_REGISTRATION {
   PhType<PhPythonSettings>("PythonSettings")
@@ -35,11 +45,9 @@ PH_REGISTRATION {
       .property("packages", &PhPythonPackageSettings::packages)
       .meta("label", std::string("Python Packages"))
       .meta(PhMeta::Description,
-            std::string("Packages pip installs from PyPI for the project's "
-                        "scripts, by name and version: numpy, "
-                        "opencv-python-headless>=4.10. Binary wheels only. "
-                        "Installed in the background into "
-                        ".phantom/python/<platform> in the project, which an "
-                        "export ships, so the exported program does not "
-                        "install them."));
+            std::string("Packages from PyPI for the project's scripts. pip "
+                        "locks them into pylock.<platform>.toml at the "
+                        "project root -- commit it -- and installs binary "
+                        "wheels into .phantom/python/<platform>, which an "
+                        "export ships"));
 }

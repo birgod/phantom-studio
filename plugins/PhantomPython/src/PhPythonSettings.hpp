@@ -1,5 +1,6 @@
 #pragma once
 
+#include <scripting/PhScriptPackage.hpp>
 #include <settings/PhSettings.hpp>
 
 #include <string>
@@ -23,8 +24,7 @@ public:
 // project, and the program exported from it, gets the same ones.
 class PhPythonPackageSettings : public PhSettings {
 public:
-  // pip requirement specifiers: "numpy", "opencv-python-headless>=4.10".
-  std::vector<std::string> packages;
+  std::vector<PhScriptPackage> packages;
 
   void applied() override;
 };

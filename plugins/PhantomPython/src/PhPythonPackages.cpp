@@ -1,63 +1,47 @@
 #include "PhPythonPackages.hpp"
 
+#include <PhEngine.hpp>
 #include <core/PhLog.hpp>
+#include <os/PhAtomicFile.hpp>
 #include <os/PhFilePath.hpp>
 #include <os/PhProcess.hpp>
 #include <plugin/PhPluginManifest.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <serialization/PhArchive.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include "PhPythonBindings.hpp"
 #include "PhPythonSettings.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <deque>
 #include <fstream>
+#include <memory>
 #include <mutex>
-#include <optional>
+#include <set>
 #include <sstream>
-#include <stop_token>
-#include <thread>
 #include <utility>
 
 namespace fs = std::filesystem;
 
 namespace {
 
-// Marks a folder as ours: only a folder holding it is ever deleted.
+// Marks a folder as ours: only a folder holding it is ever deleted. It holds
+// the lock it was installed from, so an unchanged lock installs nothing.
 constexpr const char *kStamp = ".phantom-packages";
 
-struct Wanted {
-  fs::path folder;
-  std::vector<std::string> requirements;
-};
+PhPythonPackages *gCurrent = nullptr;
 
-struct State {
-  std::mutex mutex;
-  fs::path python;
-  bool started = false;
-  // On sys.path now.
-  std::string added;
-  // What the next install is to make, while one runs.
-  std::optional<Wanted> next;
-  bool busy = false;
-  std::jthread worker;
-};
+std::mutex gPathMutex;
+// On sys.path now.
+std::string gAdded;
 
-State &state() {
-  static State instance;
-  return instance;
-}
-
-std::string readStamp(const fs::path &folder) {
-  std::ifstream in(folder / kStamp, std::ios::binary);
+std::string readText(const fs::path &path) {
+  std::ifstream in(path, std::ios::binary);
   std::ostringstream text;
   text << in.rdbuf();
   return text.str();
-}
-
-bool writeStamp(const fs::path &folder, const std::string &stamp) {
-  std::ofstream out(folder / kStamp, std::ios::binary | std::ios::trunc);
-  out << stamp;
-  return static_cast<bool>(out);
 }
 
 // A folder that is not ours -- the user's own, under the same name -- is
@@ -79,14 +63,13 @@ bool removeOurs(const fs::path &folder) {
 // `refresh`: the folder's contents were replaced, so even the same path is
 // put back, for Python to look at it again.
 void putOnPath(const fs::path &folder, bool refresh = false) {
-  State &s = state();
-  const std::string path = PhFilePath::toUtf8(folder);
+  const std::string path = folder.empty() ? "" : PhFilePath::toUtf8(folder);
   std::string old;
   {
-    std::lock_guard lock(s.mutex);
-    if (s.added == path && !refresh)
+    std::lock_guard lock(gPathMutex);
+    if (gAdded == path && !refresh)
       return;
-    old = std::exchange(s.added, path);
+    old = std::exchange(gAdded, path);
   }
   if (!old.empty())
     PhPythonBindings::removeSitePackages({old});
@@ -105,225 +88,357 @@ bool swapIn(const fs::path &staging, const fs::path &folder) {
   return !error;
 }
 
-bool install(const fs::path &python, const Wanted &wanted,
-             std::stop_token stop) {
-  const fs::path staging = wanted.folder.string() + ".installing";
+std::set<std::string> distributionsIn(const fs::path &folder) {
+  std::set<std::string> found;
   std::error_code error;
-  fs::remove_all(staging, error);
-  fs::create_directories(staging, error);
-  if (error) {
-    PH_LOG_ERROR("Python: cannot make {}: {}", PhFilePath::toUtf8(staging),
-                 error.message());
-    return false;
+  for (const auto &entry : fs::directory_iterator(folder, error))
+    if (entry.path().extension() == ".dist-info")
+      found.insert(PhFilePath::toUtf8(entry.path().filename()));
+  return found;
+}
+
+PhArchive parseLock(const std::string &text) {
+  return PhArchive::parse(text, PhArchive::Format::TOML);
+}
+
+// The requirements the lock was made for, as written into its [tool.phantom]
+// table; empty when it is not one of ours or not of this Python.
+std::vector<std::string> lockedFor(const PhArchive &lock) {
+  const PhArchive *tool = lock.find("tool");
+  const PhArchive *ours = tool ? tool->find("phantom") : nullptr;
+  if (!ours || ours->value("python", "") != PH_PYTHON_VERSION)
+    return {};
+  std::vector<std::string> out;
+  if (const PhArchive *list = ours->find("requirements"))
+    for (const PhArchive &entry : list->elements())
+      out.push_back(entry.asString());
+  return out;
+}
+
+std::vector<PhScriptPackageVersion> lockedVersions(const PhArchive &lock) {
+  std::vector<PhScriptPackageVersion> out;
+  if (const PhArchive *list = lock.find("packages"))
+    for (const PhArchive &entry : list->elements())
+      out.push_back({entry.value("name", ""), entry.value("version", "")});
+  return out;
+}
+
+std::string tomlString(const std::string &text) {
+  std::string out = "\"";
+  for (char c : text) {
+    if (c == '"' || c == '\\')
+      out += '\\';
+    out += c;
   }
+  return out + "\"";
+}
 
+// What PyPI allows in a name (PEP 508); also what keeps a name from being
+// read as one of pip's options.
+bool isName(const std::string &text) {
+  return !text.empty() && std::isalnum(static_cast<unsigned char>(text[0])) &&
+         std::ranges::all_of(text, [](char c) {
+           return std::isalnum(static_cast<unsigned char>(c)) || c == '.' ||
+                  c == '_' || c == '-';
+         });
+}
+
+// The first package pip must not be given, or empty.
+std::string invalidOf(const std::vector<PhScriptPackage> &packages) {
+  for (const auto &package : packages) {
+    if (!isName(package.name) ||
+        !std::ranges::all_of(package.features, isName) ||
+        package.version.starts_with('-') || package.source.starts_with('-'))
+      return package.name.empty() ? std::string("(no name)") : package.name;
+  }
+  return {};
+}
+
+std::vector<std::string>
+requirementsOf(const std::vector<PhScriptPackage> &packages,
+               const fs::path &project) {
+  std::vector<std::string> out;
+  for (const auto &package : packages)
+    if (!package.name.empty())
+      out.push_back(PhPythonPackages::requirementOf(package, project));
+  return out;
+}
+
+struct PipResult {
+  int code = -1;
+  std::string output; // its last lines
+  bool stopped = false;
+};
+
+PipResult runPip(const fs::path &python, const std::string &command,
+                 const std::vector<std::string> &arguments,
+                 std::stop_token stop) {
   // -I: the user's PYTHONPATH and site-packages must not decide what is
-  // installed. Binary wheels only: building from source runs the package's
-  // own build code and needs a compiler this machine may not have.
-  std::vector<std::string> args = {"-I",
-                                   "-m",
-                                   "pip",
-                                   "install",
-                                   "--disable-pip-version-check",
-                                   "--no-input",
-                                   "--only-binary=:all:",
-                                   "--target",
-                                   PhFilePath::toUtf8(staging)};
-  args.insert(args.end(), wanted.requirements.begin(),
-              wanted.requirements.end());
-
-  PH_LOG_INFO("Python: installing the project's packages: {}", [&] {
-    std::string list;
-    for (const auto &r : wanted.requirements)
-      list += (list.empty() ? "" : ", ") + r;
-    return list;
-  }());
-
+  // installed.
+  std::vector<std::string> args = {
+      "-I", "-m", "pip", command, "--disable-pip-version-check", "--no-input"};
+  args.insert(args.end(), arguments.begin(), arguments.end());
+  PipResult result;
   PhProcess pip;
   pip.setProcessGroup(true);
   if (!pip.start(PhFilePath::toUtf8(python), args)) {
-    PH_LOG_ERROR("Python: cannot run {}", PhFilePath::toUtf8(python));
-    return false;
+    result.output = "cannot run " + PhFilePath::toUtf8(python);
+    return result;
   }
-  // pip says why it failed at the end.
   std::deque<std::string> tail;
   std::string line;
+  const auto keep = [&](std::string text) {
+    tail.push_back(std::move(text));
+    if (tail.size() > 30)
+      tail.pop_front();
+  };
   while (true) {
     if (stop.stop_requested()) {
       pip.terminate();
       pip.wait();
-      fs::remove_all(staging, error);
-      return false;
+      result.stopped = true;
+      return result;
     }
-    if (pip.readLineFor(line, std::chrono::milliseconds(200))) {
-      tail.push_back(line);
-      if (tail.size() > 20)
-        tail.pop_front();
-    } else if (!pip.isRunning()) {
+    if (pip.readLineFor(line, std::chrono::milliseconds(200)))
+      keep(line);
+    else if (!pip.isRunning())
       break;
-    }
   }
   while (pip.readLineFor(line, std::chrono::milliseconds(0)))
-    tail.push_back(line);
-  const int code = pip.wait();
-  if (code != 0) {
-    std::string output;
-    for (const auto &l : tail)
-      output += "\n  " + l;
-    PH_LOG_ERROR("Python: pip could not install the project's packages "
-                 "(exit {}):{}",
-                 code, output);
-    fs::remove_all(staging, error);
-    return false;
-  }
-
-  // Their console scripts name this machine's interpreter by its full path.
-  fs::remove_all(staging / "bin", error);
-  fs::remove_all(staging / "Scripts", error);
-  if (!writeStamp(staging, PhPythonPackages::stampOf(wanted.requirements))) {
-    fs::remove_all(staging, error);
-    return false;
-  }
-  if (!swapIn(staging, wanted.folder)) {
-    PH_LOG_WARN("Python: the project's packages are installed and take the "
-                "place of the old ones when Python next starts");
-    return false;
-  }
-  PH_LOG_INFO("Python: the project's packages are installed in {}",
-              PhFilePath::toUtf8(wanted.folder));
-  return true;
+    keep(line);
+  result.code = pip.wait();
+  for (const auto &l : tail)
+    result.output += l + "\n";
+  return result;
 }
 
-// What needs no pip: no packages, or the folder already installed for these.
-// True when that is so and done.
-bool settle(const Wanted &wanted) {
-  if (wanted.folder.empty() || wanted.requirements.empty()) {
-    putOnPath({});
-    if (!wanted.folder.empty())
-      removeOurs(wanted.folder);
-    return true;
-  }
-
-  const std::string stamp = PhPythonPackages::stampOf(wanted.requirements);
-  const fs::path staging = wanted.folder.string() + ".installing";
-  std::error_code error;
-  // An install that could not take the folder's place last time can now,
-  // before Python has loaded anything from the old one.
-  const bool swapped = fs::exists(staging / kStamp, error) &&
-                       readStamp(staging) == stamp &&
-                       swapIn(staging, wanted.folder);
-
-  if (fs::exists(wanted.folder / kStamp, error) &&
-      readStamp(wanted.folder) == stamp) {
-    putOnPath(wanted.folder, swapped);
-    return true;
-  }
-  return false;
-}
-
-void run(std::stop_token stop, Wanted wanted) {
-  State &s = state();
-  fs::path python;
-  {
-    std::lock_guard lock(s.mutex);
-    python = s.python;
-  }
-  while (!stop.stop_requested()) {
-    if (!settle(wanted) && install(python, wanted, stop))
-      putOnPath(wanted.folder, true);
-    std::lock_guard lock(s.mutex);
-    if (!s.next) {
-      s.busy = false;
-      return;
-    }
-    wanted = std::move(*s.next);
-    s.next.reset();
-  }
-  std::lock_guard lock(s.mutex);
-  s.busy = false;
+PhScriptPackageStatus failed(std::string message, std::string output) {
+  PhScriptPackageStatus status;
+  status.state = PhScriptPackageState::Failed;
+  status.diagnostic = PhDiagnostic::error(std::move(message));
+  status.output = std::move(output);
+  PH_LOG_ERROR("Python: {}\n{}", status.diagnostic.message, status.output);
+  return status;
 }
 
 } // namespace
+
+PhPythonPackages::PhPythonPackages(fs::path python)
+    : _python(std::move(python)) {
+  gCurrent = this;
+}
+
+PhPythonPackages::~PhPythonPackages() {
+  if (gCurrent == this)
+    gCurrent = nullptr;
+  std::lock_guard lock(gPathMutex);
+  gAdded.clear();
+}
+
+PhPythonPackages *PhPythonPackages::current() { return gCurrent; }
 
 fs::path PhPythonPackages::folderOf(const fs::path &project) {
   return project / ".phantom" / "python" / PhPluginManifest::platformTag();
 }
 
-std::string
-PhPythonPackages::stampOf(const std::vector<std::string> &requirements) {
-  // The version too: packages built for one Python do not load in another.
-  std::string stamp = "python " PH_PYTHON_VERSION "\n";
-  for (const auto &requirement : requirements)
-    stamp += requirement + "\n";
-  return stamp;
+fs::path PhPythonPackages::lockOf(const fs::path &project) {
+  return project / ("pylock." + PhPluginManifest::platformTag() + ".toml");
 }
 
-void PhPythonPackages::start(fs::path python) {
-  State &s = state();
-  std::lock_guard lock(s.mutex);
-  s.python = std::move(python);
-  s.started = true;
-}
-
-void PhPythonPackages::stop() {
-  State &s = state();
-  std::jthread worker;
-  {
-    std::lock_guard lock(s.mutex);
-    s.started = false;
-    s.next.reset();
-    worker = std::move(s.worker);
+std::string PhPythonPackages::requirementOf(const PhScriptPackage &package,
+                                            const fs::path &project) {
+  std::string out = package.name;
+  if (!package.features.empty()) {
+    out += "[";
+    for (size_t i = 0; i < package.features.size(); ++i)
+      out += (i ? "," : "") + package.features[i];
+    out += "]";
   }
-  worker = {};
-  std::lock_guard lock(s.mutex);
-  s.added.clear();
-  s.busy = false;
+  if (!package.source.empty()) {
+    std::string url = package.source;
+    // A path names a file in the project: pip wants it as a URL.
+    if (url.find("://") == std::string::npos) {
+      fs::path path = PhFilePath::fromUtf8(url);
+      if (path.is_relative())
+        path = project / path;
+      url = path.generic_string();
+      url = "file://" + std::string(url.starts_with('/') ? "" : "/") + url;
+    }
+    return out + " @ " + url;
+  }
+  const std::string &version = package.version;
+  // A bare version means that one, the way the other languages read it.
+  if (!version.empty() && std::isdigit(static_cast<unsigned char>(version[0])))
+    return out + "==" + version;
+  return out + version;
 }
 
-void PhPythonPackages::sync() {
-  State &s = state();
-  {
-    std::lock_guard lock(s.mutex);
-    if (!s.started)
-      return;
-  }
-
-  const fs::path project = PhFilePath::projectRoot();
+std::vector<PhScriptPackage> PhPythonPackages::packages() const {
   const auto *settings = PhSettingsServer::section<PhPythonPackageSettings>();
-  Wanted wanted{project.empty() ? fs::path() : folderOf(project), {}};
-  if (settings) {
-    for (const auto &requirement : settings->packages) {
-      // A name and its version, never an option: a project must not point
-      // pip at another index or a file outside it.
-      if (requirement.empty())
-        continue;
-      if (requirement.front() == '-') {
-        PH_LOG_ERROR("Python: '{}' is not a package; options are not passed "
-                     "to pip",
-                     requirement);
-        continue;
-      }
-      wanted.requirements.push_back(requirement);
-    }
-  }
+  return settings ? settings->packages : std::vector<PhScriptPackage>{};
+}
 
-  // Behind an install under way, or its swap would undo this.
-  {
-    std::lock_guard lock(s.mutex);
-    if (s.busy) {
-      s.next = std::move(wanted);
-      return;
-    }
-  }
-  if (settle(wanted))
-    return;
+bool PhPythonPackages::setPackages(
+    const std::vector<PhScriptPackage> &packages) {
+  auto *server = PhEngine::getInstance().findSubsystem<PhSettingsServer>();
+  PhTypeInfo *type = PhTypeRegistry::getType<PhPythonPackageSettings>();
+  if (!server ||
+      !server->setValue(
+          type, "packages",
+          PhVariant(std::make_shared<std::vector<PhScriptPackage>>(packages))))
+    return false;
+  // Kept, as an edit in the settings panel is.
+  if (PhEngine::getInstance().getProject())
+    server->saveScope(PhSettingsScope::Project);
+  return true;
+}
 
-  std::lock_guard lock(s.mutex);
-  if (s.python.empty()) {
-    PH_LOG_ERROR("Python: the project's packages cannot be installed: this "
-                 "Python has no executable to run pip with");
+void PhPythonPackages::settle() {
+  const fs::path project = PhFilePath::projectRoot();
+  const auto requirements = requirementsOf(packages(), project);
+  if (requirements.empty()) {
+    putOnPath({});
     return;
   }
-  s.busy = true;
-  s.worker = std::jthread(run, std::move(wanted));
+  const fs::path folder = folderOf(project);
+  const std::string lockText = readText(lockOf(project));
+  if (lockText.empty() || lockedFor(parseLock(lockText)) != requirements)
+    return;
+  // An install that could not take the folder's place last time can now,
+  // before Python has loaded anything from the old one.
+  const fs::path staging = folder.string() + ".installing";
+  const bool swapped =
+      readText(staging / kStamp) == lockText && swapIn(staging, folder);
+  if (readText(folder / kStamp) == lockText)
+    putOnPath(folder, swapped);
+}
+
+PhScriptPackageStatus PhPythonPackages::sync(const PhScriptPackageJob &job,
+                                             std::stop_token stop,
+                                             const Progress &progress) {
+  PhScriptPackageStatus status;
+  const fs::path folder = folderOf(job.project);
+  const fs::path lockPath = lockOf(job.project);
+  const auto requirements = requirementsOf(job.packages, job.project);
+  std::error_code error;
+
+  if (requirements.empty()) {
+    putOnPath({});
+    removeOurs(folder);
+    // Only a lock of ours: one written by hand is the person's.
+    if (!lockedFor(parseLock(readText(lockPath))).empty())
+      fs::remove(lockPath, error);
+    status.diagnostic = PhDiagnostic::ok("No packages");
+    return status;
+  }
+  if (_python.empty())
+    return failed("This Python has no executable to run pip with", {});
+  if (const std::string bad = invalidOf(job.packages); !bad.empty())
+    return failed("'" + bad + "' is not a package name pip takes", {});
+
+  // The lock: written again when the list changed, or when asked to.
+  std::string lockText = readText(lockPath);
+  if (job.resolve || lockText.empty() ||
+      lockedFor(parseLock(lockText)) != requirements) {
+    progress(PhScriptPackageState::Resolving, "Working out versions");
+    const fs::path written = lockPath.string() + ".writing";
+    // Binary wheels only: building from source runs the package's own build
+    // code and needs a compiler this machine may not have.
+    std::vector<std::string> args = {"--only-binary=:all:", "-o",
+                                     PhFilePath::toUtf8(written)};
+    args.insert(args.end(), requirements.begin(), requirements.end());
+    const PipResult pip = runPip(_python, "lock", args, stop);
+    if (pip.stopped || pip.code != 0) {
+      fs::remove(written, error);
+      return pip.stopped
+                 ? status
+                 : failed("pip could not work out the versions", pip.output);
+    }
+    // What it was made for, so that the next look knows it still answers.
+    std::string tool =
+        "\n[tool.phantom]\npython = " + tomlString(PH_PYTHON_VERSION) +
+        "\nrequirements = [";
+    for (size_t i = 0; i < requirements.size(); ++i)
+      tool += (i ? ", " : "") + tomlString(requirements[i]);
+    tool += "]\n";
+    lockText = readText(written) + tool;
+    fs::remove(written, error);
+    if (!phWriteFileAtomically(PhFilePath::toUtf8(lockPath), lockText))
+      return failed("Cannot write " + PhFilePath::toUtf8(lockPath), {});
+  }
+  status.locked = lockedVersions(parseLock(lockText));
+
+  if (readText(folder / kStamp) == lockText) {
+    putOnPath(folder);
+    status.diagnostic = PhDiagnostic::ok("Installed");
+    return status;
+  }
+
+  progress(PhScriptPackageState::Installing, "Installing");
+  const fs::path staging = folder.string() + ".installing";
+  fs::remove_all(staging, error);
+  fs::create_directories(staging, error);
+  if (error)
+    return failed("Cannot make " + PhFilePath::toUtf8(staging),
+                  error.message());
+  // The lock names every package, so no dependency is looked for again.
+  const PipResult pip =
+      runPip(_python, "install",
+             {"--no-deps", "--only-binary=:all:", "--target",
+              PhFilePath::toUtf8(staging), "-r", PhFilePath::toUtf8(lockPath)},
+             stop);
+  if (pip.stopped || pip.code != 0) {
+    fs::remove_all(staging, error);
+    return pip.stopped
+               ? status
+               : failed("pip could not install the packages", pip.output);
+  }
+  // Their console scripts name this machine's interpreter by its full path.
+  fs::remove_all(staging / "bin", error);
+  fs::remove_all(staging / "Scripts", error);
+  if (!phWriteFileAtomically(PhFilePath::toUtf8(staging / kStamp), lockText))
+    return failed("Cannot write into " + PhFilePath::toUtf8(staging), {});
+
+  // A version scripts already imported stays in memory -- Python cannot let
+  // go of an extension module -- and a package half old and half new is
+  // worse, so a replaced one waits for the next start (settle() swaps it in).
+  const auto before = distributionsIn(folder);
+  const auto after = distributionsIn(staging);
+  const bool replaced = std::ranges::any_of(
+      before, [&](const std::string &d) { return !after.contains(d); });
+  if ((replaced &&
+       PhPythonBindings::importedFrom(PhFilePath::toUtf8(folder))) ||
+      !swapIn(staging, folder)) {
+    status.state = PhScriptPackageState::RestartNeeded;
+    status.diagnostic = PhDiagnostic::warning(
+        "Installed: the new versions are used once the program starts again");
+    return status;
+  }
+  putOnPath(folder, true);
+  PH_LOG_INFO("Python: the project's packages are installed in {}",
+              PhFilePath::toUtf8(folder));
+  status.diagnostic = PhDiagnostic::ok("Installed");
+  return status;
+}
+
+std::vector<std::string> PhPythonPackages::versions(const std::string &name,
+                                                    std::string &error) {
+  if (_python.empty()) {
+    error = "This Python has no executable to run pip with";
+    return {};
+  }
+  const PipResult pip =
+      runPip(_python, "index", {"versions", "--json", name}, std::stop_token());
+  const auto start = pip.output.find('{');
+  if (pip.code != 0 || start == std::string::npos) {
+    error = pip.output;
+    return {};
+  }
+  const PhArchive answer =
+      PhArchive::parse(pip.output.substr(start), PhArchive::Format::JSON);
+  std::vector<std::string> out;
+  if (const PhArchive *list = answer.find("versions"))
+    for (const PhArchive &entry : list->elements())
+      out.push_back(entry.asString());
+  return out;
 }

@@ -15,10 +15,14 @@ Python scripting, bound from reflection.
 
 - A plugin's own: `[extensions.python] requirements` in its `plugin.toml`
   (see `plugins/README.md`), installed into its bundle at build time.
-- A project's: the `packages` of the Python Packages settings (Project scope).
-  pip installs them in the background into `.phantom/python/<platform>/` in the
-  project, binary wheels only, and again only when the list changes. An export
-  carries that folder, so the exported program does not install anything.
+- A project's: the Python Packages settings (Project scope), edited there or
+  through `ScriptPackageServer` (`add` / `remove` / `update`, which an agent
+  reaches too). pip locks the list into `pylock.<platform>.toml` (PEP 751) at
+  the project root -- commit it -- and installs what the lock names, binary
+  wheels only, into `.phantom/python/<platform>/` in the background. Another
+  machine installs from the lock without working the versions out again; an
+  export carries the folder and never runs pip. A version scripts already
+  imported is replaced at the next start.
 - Packages of a Python installed on the machine: the `installation` setting
   (User scope), the same version as the one carried.
 

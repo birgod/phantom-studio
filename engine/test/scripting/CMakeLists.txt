@@ -7,6 +7,7 @@ add_executable(PhScriptNamingTest ${CMAKE_CURRENT_SOURCE_DIR}/PhScriptNamingTest
 add_executable(PhScriptHookTest ${CMAKE_CURRENT_SOURCE_DIR}/PhScriptHookTest.cpp)
 add_executable(PhScriptPortTest ${CMAKE_CURRENT_SOURCE_DIR}/PhScriptPortTest.cpp)
 add_executable(PhScriptHandleTest ${CMAKE_CURRENT_SOURCE_DIR}/PhScriptHandleTest.cpp)
+add_executable(PhScriptPackageServerTest ${CMAKE_CURRENT_SOURCE_DIR}/PhScriptPackageServerTest.cpp)
 
 target_link_libraries(PhScriptingServerTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhConsoleServerTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
@@ -17,6 +18,7 @@ target_link_libraries(PhScriptNamingTest PRIVATE PhEngine GTest::gtest GTest::gt
 target_link_libraries(PhScriptHookTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhScriptPortTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhScriptHandleTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+target_link_libraries(PhScriptPackageServerTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 
 set_target_properties(PhScriptingServerTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
@@ -38,6 +40,7 @@ set_target_properties(PhScriptClassTest PROPERTIES
 
 ph_gtest_discover_tests(PhScriptingServerTest)
 ph_gtest_discover_tests(PhConsoleServerTest)
+ph_gtest_discover_tests(PhScriptPackageServerTest)
 set_target_properties(PhScriptStubTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
@@ -87,3 +90,9 @@ set_target_properties(PhScriptHandleTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhScriptHandleTest)
+
+set_target_properties(PhScriptPackageServerTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)

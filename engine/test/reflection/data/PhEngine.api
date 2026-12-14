@@ -4970,6 +4970,36 @@ type Scripting.ScriptModuleSource
   property code: string
   property id: string
   property path: string
+type Scripting.ScriptPackage
+  constructor()
+  property features: List<string>
+  property name: string
+  property source: string
+  property version: string
+type Scripting.ScriptPackageServer : Subsystem
+  method add(language: string, name: string, version: string) -> bool
+  method busy() -> bool [reads]
+  method languages() -> List<string> [reads]
+  method packages(language: string) -> List<ScriptPackage> [reads]
+  method remove(language: string, name: string) -> bool
+  method status(language: string) -> ScriptPackageStatus [reads]
+  method sync(language: string) -> void [internal]
+  method update(language: string) -> bool
+  method versions(language: string, name: string) -> List<string> [reads]
+  signal changed(ScriptPackagesChangedEvent)
+type Scripting.ScriptPackageStatus
+  constructor()
+  property diagnostic: Diagnostic
+  property locked: List<ScriptPackageVersion>
+  property output: string
+  property state: ScriptPackageState
+type Scripting.ScriptPackageVersion
+  constructor()
+  property name: string
+  property version: string
+type Scripting.ScriptPackagesChangedEvent
+  constructor()
+  property language: string
 type Scripting.ScriptPort
   constructor()
   property dataType: string
@@ -5184,6 +5214,7 @@ enum SceneDependencyKind: CameraFeed=0 RenderTexture=1
 enum SceneState: Stopped=0 Running=1 Paused=2
 enum SceneSyncPolicy: Wait=0 Latest=1
 enum SceneType: Scene3D=0 Scene2D=1 SceneComposite=2 SceneGraph=3 Custom=4
+enum ScriptPackageState: Ready=0 Resolving=1 Installing=2 Failed=3 RestartNeeded=4
 enum ScriptSourceMode: Asset=0 Embedded=1
 enum SensorAxes: Optical=0 Scene=1
 enum SerialFlowControl: None=0 RtsCts=1 XonXoff=2

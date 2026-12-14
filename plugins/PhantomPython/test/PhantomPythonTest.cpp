@@ -25,6 +25,7 @@
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptInstance.hpp>
 #include <scripting/PhScriptNaming.hpp>
+#include <scripting/PhScriptPackageServer.hpp>
 #include <scripting/PhScriptStubGenerator.hpp>
 #include <scripting/PhScriptType.hpp>
 #include <scripting/PhScriptTypes.hpp>
@@ -1008,8 +1009,9 @@ TEST_F(PhantomPythonTest, ScriptsRunInThePythonThePluginCarries) {
   EXPECT_NE(modules.value.toString().find("OpenSSL"), std::string::npos);
 }
 
-// A project names the packages its scripts import, and the Python the plugin
-// carries installs them into the project, where an export picks them up.
+// A project lists the packages its scripts import; the Python the plugin
+// carries locks them beside the project and installs them into it, where an
+// export picks them up.
 TEST_F(PhantomPythonTest, AProjectsPackagesAreInstalledIntoTheProject) {
   namespace fs = std::filesystem;
   auto *plugins = PhEngine::getInstance().findSubsystem<PhPluginServer>();
@@ -1017,9 +1019,10 @@ TEST_F(PhantomPythonTest, AProjectsPackagesAreInstalledIntoTheProject) {
   if (!fs::is_directory(PhFilePath::resolve(plugins->bundleDir("Python")) /
                         "runtime" / PhPluginManifest::platformTag()))
     GTEST_SKIP() << "this build carries no Python, so no pip to run";
-  auto &settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
-  PhTypeInfo *section = PhTypeRegistry::getTypeByName("PythonPackageSettings");
-  ASSERT_NE(section, nullptr);
+  auto &packages =
+      PhEngine::getInstance().getSubsystem<PhScriptPackageServer>();
+  const auto languages = packages.languages();
+  ASSERT_NE(std::ranges::find(languages, "python"), languages.end());
 
   const fs::path project =
       fs::temp_directory_path() / "PhantomPythonPackagesTest";
@@ -1057,33 +1060,45 @@ with zipfile.ZipFile(wheel, "w") as z:
                                             "python", context);
   ASSERT_TRUE(made.success) << made.error << made.diagnostic;
 
+  // Listed with the file as its source: nothing asks an index.
+  auto &settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
   ASSERT_TRUE(settings.setValue(
-      section, "packages",
-      PhVariant(std::make_shared<std::vector<std::string>>(
-          std::vector<std::string>{PhFilePath::toUtf8(wheel)}))));
+      PhTypeRegistry::getTypeByName("PythonPackageSettings"), "packages",
+      PhVariant(std::make_shared<std::vector<PhScriptPackage>>(
+          std::vector<PhScriptPackage>{
+              {.name = "phprobe", .source = wheel.filename().string()}}))));
+  ASSERT_EQ(packages.packages("python").size(), 1u);
 
-  // pip runs on its own thread; the package is importable once it is done.
-  PhScriptResult imported;
+  // pip runs on the server's thread.
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::minutes(2);
-  while (std::chrono::steady_clock::now() < deadline) {
-    imported = scriptingServer->runString(
-        "import importlib\nimportlib.import_module('phprobe').VALUE", "python");
-    if (imported.success)
-      break;
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
-  }
+  while (packages.busy() && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  const PhScriptPackageStatus status = packages.status("python");
+  ASSERT_EQ(status.state, PhScriptPackageState::Ready)
+      << status.diagnostic.message << "\n"
+      << status.output;
+  ASSERT_EQ(status.locked.size(), 1u);
+  // A file given as the source has no version in the lock (PEP 751).
+  EXPECT_EQ(status.locked[0].name, "phprobe");
+
+  PhScriptResult imported = scriptingServer->runString(
+      "import importlib\nimportlib.import_module('phprobe').VALUE", "python");
   ASSERT_TRUE(imported.success) << imported.error << imported.diagnostic;
   EXPECT_EQ(imported.value.toInteger(), 42);
   const fs::path folder =
       project / ".phantom" / "python" / PhPluginManifest::platformTag();
+  const fs::path lock =
+      project / ("pylock." + PhPluginManifest::platformTag() + ".toml");
   EXPECT_TRUE(fs::exists(folder / "phprobe" / "__init__.py"));
+  EXPECT_TRUE(fs::exists(lock));
 
-  // An emptied list takes the folder away, and off sys.path.
-  ASSERT_TRUE(settings.setValue(
-      section, "packages",
-      PhVariant(std::make_shared<std::vector<std::string>>())));
+  // Off the list, it goes: the folder, its lock, and its place on sys.path.
+  ASSERT_TRUE(packages.remove("python", "phprobe"));
+  while (packages.busy() && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
   EXPECT_FALSE(fs::exists(folder));
+  EXPECT_FALSE(fs::exists(lock));
   PhScriptResult path = scriptingServer->runString(
       "import sys\nany('PhantomPythonPackagesTest' in p for p in sys.path)",
       "python");

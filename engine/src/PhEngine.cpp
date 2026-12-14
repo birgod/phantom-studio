@@ -28,6 +28,7 @@
 #include "scene/PhSceneBoard.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "scripting/PhConsoleServer.hpp"
+#include "scripting/PhScriptPackageServer.hpp"
 #include "scripting/PhScriptingServer.hpp"
 #include "serial/PhSerialServer.hpp"
 #include "settings/PhSettingsServer.hpp"
@@ -222,6 +223,7 @@ bool PhEngine::initialize(const PhEngineConfig &config) {
   registerSubsystem(std::make_unique<PhSceneServer>(config));
   registerSubsystem(std::make_unique<PhOutputServer>());
   registerSubsystem(std::make_unique<PhScriptingServer>());
+  registerSubsystem(std::make_unique<PhScriptPackageServer>());
   registerSubsystem(std::make_unique<PhConsoleServer>());
   registerSubsystem(std::make_unique<PhAiServer>());
   registerSubsystem(std::make_unique<PhMcpServer>());

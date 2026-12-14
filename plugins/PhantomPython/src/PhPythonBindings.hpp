@@ -27,6 +27,8 @@ public:
   // Python payloads plugins ship in their bundles.
   static void addSitePackages(const std::vector<std::string> &paths);
   static void removeSitePackages(const std::vector<std::string> &paths);
+  // Whether a module loaded so far came from under `folder`.
+  static bool importedFrom(const std::string &folder);
   static PhScriptResult runString(const std::string &code);
   static PhScriptResult runStringWithContext(const std::string &code,
                                              const PhScriptContext &context);

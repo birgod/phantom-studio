@@ -4,6 +4,7 @@
 #include <PhEngine.hpp>
 #include <core/PhLog.hpp>
 #include <plugin/PhPluginServer.hpp>
+#include <scripting/PhScriptPackageServer.hpp>
 #include <scripting/PhScriptingServer.hpp>
 #include <serialization/PhArchive.hpp>
 #include <settings/PhSettingsServer.hpp>
@@ -19,6 +20,7 @@
 
 struct PhPythonPlugin::Impl {
   std::shared_ptr<PhPythonLanguage> language;
+  std::shared_ptr<PhPythonPackages> packages;
   bool initialized = false;
 };
 
@@ -87,8 +89,12 @@ bool PhPythonPlugin::initialize() {
     PH_LOG_INFO("Python: {}", runtime.description);
     PhPythonBindings::addSitePackages(collectSitePackages());
     // A project may already be open: this plugin was enabled after it.
-    PhPythonPackages::start(runtime.executable);
-    PhPythonPackages::sync();
+    _impl->packages = std::make_shared<PhPythonPackages>(runtime.executable);
+    if (auto *server = engine.findSubsystem<PhScriptPackageServer>())
+      server->addBackend(_impl->packages);
+    _impl->packages->settle();
+    if (auto *server = engine.findSubsystem<PhScriptPackageServer>())
+      server->sync(_impl->packages->language());
 
     _impl->language = std::make_shared<PhPythonLanguage>();
 
@@ -121,7 +127,13 @@ void PhPythonPlugin::finalize() {
     _impl->language.reset();
   }
 
-  PhPythonPackages::stop();
+  // Before the interpreter goes: an install puts its folder on sys.path.
+  if (_impl->packages) {
+    if (auto *server =
+            PhEngine::getInstance().findSubsystem<PhScriptPackageServer>())
+      server->removeBackend(_impl->packages->language());
+    _impl->packages.reset();
+  }
   PhPythonBindings::finalize();
 
   _impl->initialized = false;
