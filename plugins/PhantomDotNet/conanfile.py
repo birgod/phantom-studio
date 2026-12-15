@@ -7,7 +7,7 @@ class PhantomDotNetConan(ConanFile):
 
     def requirements(self):
         # The runtime the plugin carries (conan/recipes/dotnet-runtime).
-        self.requires("dotnet-runtime/10.0.16")
+        self.requires("dotnet-runtime/11.0.1")
 
     def generate(self):
         deps = CMakeDeps(self)

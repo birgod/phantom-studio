@@ -2266,7 +2266,7 @@ TEST_F(PhantomDotNetTest, AProjectsNuGetPackageReachesItsScripts) {
               "{ public static int Value => 42; } }\n");
   writeScript(library / "Phantom.Probe.csproj",
               "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup>"
-              "<TargetFramework>net10.0</TargetFramework>"
+              "<TargetFramework>net11.0</TargetFramework>"
               "<PackageId>Phantom.Probe</PackageId><Version>1.0.0</Version>"
               "</PropertyGroup></Project>\n");
   PhProcess pack;
@@ -2367,7 +2367,7 @@ TEST_F(PhantomDotNetTest, PackagesComeFromAFeedThatTakesASecret) {
               "{ public static int Value => 7; } }\n");
   writeScript(library / "Phantom.Company.csproj",
               "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup>"
-              "<TargetFramework>net10.0</TargetFramework>"
+              "<TargetFramework>net11.0</TargetFramework>"
               "<PackageId>Phantom.Company</PackageId><Version>1.0.0</Version>"
               "</PropertyGroup></Project>\n");
   PhProcess pack;
