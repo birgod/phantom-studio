@@ -43,6 +43,9 @@ public:
   // After each step of its nodes: whether it is over with that one.
   bool settle(double deltaTime);
 
+  // An object of its Graph Outputs' values: its result once it finished, and
+  // what is on their pins until then.
+  PhVariant outputs() const;
   // How it goes, or went.
   const PhGraphRunInfo &info() const;
 };

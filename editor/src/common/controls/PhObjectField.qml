@@ -131,7 +131,8 @@ RowLayout {
         }
         Text {
             anchors { left: thumbChip.visible ? thumbChip.right : parent.left
-                      right: searchButton.visible ? searchButton.left : parent.right
+                      right: revealButton.visible ? revealButton.left
+                             : searchButton.visible ? searchButton.left : parent.right
                       verticalCenter: parent.verticalCenter; leftMargin: 4; rightMargin: 2 }
             text: !root.hasValue && root.emptyName.length > 0 ? root.emptyName : root.valueName
             color: root.hasValue ? theme.color.control.text

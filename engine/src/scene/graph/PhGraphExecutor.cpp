@@ -538,6 +538,14 @@ void PhGraphExecutor::processNode(PhGraphNode *node) {
   Impl::showValues(plan);
 }
 
+void PhGraphExecutor::readInputs(PhGraphNode &node) {
+  Impl::Step step(*_impl);
+  const PhGraphPlan plan = _impl->plan();
+  std::unordered_set<PhGraphNode *> seen;
+  _impl->refreshFeeders(node, plan, seen);
+  _impl->pullDataInputs(node, plan);
+}
+
 // Rebuild and publish the DSP chain when the signal topology changed.
 //
 // Driven by walking rather than by a dirty flag someone has to remember to

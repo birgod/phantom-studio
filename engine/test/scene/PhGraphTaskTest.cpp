@@ -560,6 +560,68 @@ TEST_F(PhGraphTaskTest, WhatItCannotBeItSays) {
 
   const std::string id = workflows().start(part->asset(), {});
   EXPECT_TRUE(eventually([&] { return workflows().getRun(id).isOver(); }));
-  EXPECT_NE(workflows().getRun(id).error.find("it is a Task"),
+  EXPECT_EQ(workflows().getRun(id).state, PhGraphRunState::Failed);
+  EXPECT_FALSE(workflows().getRun(id).error.empty());
+}
+
+TEST_F(PhGraphTaskTest, TheServerRunsOneForWhoeverIsNotAGraph) {
+  PhGraphScene inner;
+  Work task = makeTask(inner, 0.1);
+  task.input->setDescription("Picks the ball up.");
+  const std::string path = save("Pick", inner);
+  auto given = std::make_shared<std::map<std::string, PhVariant>>();
+  (*given)["speed"] = PhVariant(4.0);
+  std::string id = workflows().start(path, PhVariant(given));
+  ASSERT_TRUE(eventually([&] { return workflows().getRun(id).isOver(); }));
+  PhGraphRunInfo run = workflows().getRun(id);
+  EXPECT_EQ(run.state, PhGraphRunState::Succeeded) << run.error;
+  EXPECT_EQ(phValueText(phValueAt(run.output, "motor").value_or(PhVariant())),
+            "40");
+  EXPECT_GT(run.duration, 0.05);
+
+  // Meanwhile it tells where it is; stopped, it puts things in order first,
+  // and nobody else gets what it has to itself.
+  PhGraphScene slow;
+  task = makeTask(slow, 60.0);
+  task.input->setInputs({"speed (number) = 2", "arm (asset) = Left Arm"});
+  task.input->setExclusive({"arm"});
+  task.output->setOutputs({"motor (number)", "parked"});
+  auto *tidy = add<PhDelayNode>(slow);
+  tidy->setDelaySeconds(0.1);
+  auto *parked = add<PhPulseCountNode>(slow);
+  wire(slow, task.input, "stopping", tidy, "in");
+  wire(slow, tidy, "out", parked, "in");
+  wire(slow, parked, "count", task.output, "parked");
+  const std::string slowPath = save("Slow", slow);
+  id = workflows().start(slowPath, {});
+  const auto at = [&](const char *name) {
+    return phValueAt(workflows().getRun(id).output, name).value_or(PhVariant());
+  };
+  ASSERT_TRUE(eventually([&] { return at("motor").isValid(); }));
+  EXPECT_EQ(workflows().getRun(id).state, PhGraphRunState::Running);
+  const std::string second = workflows().start(slowPath, {});
+  ASSERT_TRUE(eventually([&] { return workflows().getRun(second).isOver(); }));
+  EXPECT_EQ(workflows().getRun(second).state, PhGraphRunState::Failed);
+  EXPECT_NE(workflows().getRun(second).error.find("in use by"),
             std::string::npos);
+  EXPECT_TRUE(workflows().stop(id));
+  ASSERT_TRUE(eventually([&] { return workflows().getRun(id).isOver(); }));
+  EXPECT_EQ(workflows().getRun(id).state, PhGraphRunState::Stopped);
+  EXPECT_TRUE(at("parked").isValid());
+
+  // One that never ends is not one to run, and says so in the list.
+  PhGraphScene endless;
+  add<PhGraphInputNode>(endless);
+  const std::string endlessPath = save("Endless", endless);
+  id = workflows().start(endlessPath, {});
+  ASSERT_TRUE(eventually([&] { return workflows().getRun(id).isOver(); }));
+  EXPECT_NE(workflows().getRun(id).error.find("runs continuously"),
+            std::string::npos);
+
+  std::string listed;
+  for (const auto &graph : workflows().getGraphs())
+    listed += phValueText(graph) + "\n";
+  EXPECT_NE(listed.find("Picks the ball up."), std::string::npos) << listed;
+  EXPECT_NE(listed.find("\"Task\""), std::string::npos) << listed;
+  EXPECT_NE(listed.find("\"speed\""), std::string::npos) << listed;
 }

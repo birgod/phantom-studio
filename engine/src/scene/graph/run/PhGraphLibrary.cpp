@@ -170,6 +170,17 @@ void PhGraphLibrary::clear() {
   _impl->entries.clear();
 }
 
+std::string PhGraphLibrary::nameFor(const std::string &name,
+                                    const std::string &unnamed,
+                                    const std::string &former,
+                                    const std::string &chosen) {
+  const auto nameOf = [&](const std::string &graph) {
+    const auto found = graph.empty() ? nullptr : find(graph);
+    return found && found->error.empty() ? found->name : unnamed;
+  };
+  return name == unnamed || name == nameOf(former) ? nameOf(chosen) : name;
+}
+
 std::string PhGraphLibrary::choices() {
   std::string choices = "\tNone";
   auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();

@@ -5,12 +5,14 @@
 #include "scene/graph/PhGroupNode.hpp"
 #include "scene/graph/run/PhGraphParameterPorts.hpp"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 
 class PhGraphExecutor;
 class PhGraphInputNode;
 class PhGraphRun;
+struct PhGraphDefinition;
 struct PhGraphParameter;
 
 // Another graph of the project, used as one node. Its pins are what that
@@ -40,8 +42,15 @@ public:
   const std::string &asset() const;
   void setAsset(const std::string &graph);
   std::string graphChoices() const;
+  // The graph as this node has it; null before it is in one.
+  const std::shared_ptr<const PhGraphDefinition> &definition() const;
   // What its graph says of an input; null for a pin it does not declare.
   const PhGraphParameter *input(const std::string &name) const;
+  // Fires an input that is a pulse from outside any graph, where no wire does.
+  void pulse(const std::string &input);
+  // How often an output that is a pulse has fired, for whoever has no wire on
+  // it: a wire is led past the pin itself.
+  uint64_t pulses(const std::string &output) const;
   // Gives it the pins of its graph, which otherwise come as it is put in one.
   void readPins();
 

@@ -11,6 +11,7 @@
 #include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphTriggerState.hpp"
 #include "scene/graph/nodes/ai/PhAgentActionNode.hpp"
+#include "scene/graph/nodes/ai/PhAgentGraphToolNode.hpp"
 #include "scene/graph/nodes/ai/PhAgentLinks.hpp"
 #include "scene/graph/nodes/ai/PhAgentObservationNode.hpp"
 #include "scene/graph/nodes/ai/PhAgentToolNode.hpp"
@@ -161,6 +162,8 @@ struct PhAgentNode::Impl {
         observations;
     std::vector<std::shared_ptr<PhAgentActionState>> actions;
     std::vector<std::shared_ptr<PhAgentToolState>> tools;
+    std::vector<PhToolCatalog::Tool> graphs;
+    std::stop_source stop; // of what the graphs run
   };
 
   // The run's snapshot (graph thread -> worker). The observations are put in
@@ -212,6 +215,7 @@ struct PhAgentNode::Impl {
     }
     if (running)
       running->cancel();
+    jobLinks.stop.request_stop();
     // A tool waiting on the graph is let go at once.
     for (const auto &tool : jobLinks.tools)
       tool->stop();
@@ -385,6 +389,9 @@ bool PhAgentNode::prepareJob() {
       } else if (auto *tool = dynamic_cast<PhAgentToolNode *>(node)) {
         tool->syncState();
         links.tools.push_back(tool->state());
+      } else if (auto *graph = dynamic_cast<PhAgentGraphToolNode *>(node)) {
+        if (auto callable = graph->tool(links.stop.get_token()))
+          links.graphs.push_back(std::move(*callable));
       }
     }
 
@@ -429,7 +436,7 @@ bool PhAgentNode::prepareJob() {
   const bool keeps = _impl->keepsConversation();
   const std::string system = systemPromptFor(
       _impl->instructions, !links.observations.empty(), !links.actions.empty(),
-      !links.tools.empty(), _impl->toolAccess);
+      !links.tools.empty() || !links.graphs.empty(), _impl->toolAccess);
   std::string context = "Now: " + localTime();
   if (since >= 0)
     context += " (" + ago(since) + " since your last run)";
@@ -580,6 +587,9 @@ bool PhAgentNode::prepareJob() {
     tool.handler = [state](const Json &args) { return state->call(args); };
     tools.own.push_back(std::move(tool));
   }
+
+  for (const auto &graph : links.graphs)
+    tools.own.push_back(graph);
 
   _impl->jobText = std::move(text);
   _impl->jobObservations = std::move(observations);
@@ -745,8 +755,8 @@ PH_REGISTRATION {
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "AI")
       .type_meta(PhMeta::Description,
-                 "An agent that runs on its own: wire Observations, Actions "
-                 "and Agent Tools to `agent`.")
+                 "An agent that runs on its own: wire Observations, Actions, "
+                 "Agent Tools and Graph Tools to `agent`.")
       .begin_enum<PhAgentRunMode>("AgentRunMode")
       .value("Trigger", PhAgentRunMode::Trigger)
       .value("Interval", PhAgentRunMode::Interval)

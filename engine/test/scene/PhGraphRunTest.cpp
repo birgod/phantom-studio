@@ -11,6 +11,7 @@
 #include <network/PhHttpServer.hpp>
 #include <os/PhFilePath.hpp>
 #include <scene/PhDropServer.hpp>
+#include <scene/graph/PhGraphArchive.hpp>
 #include <scene/graph/PhGraphConnection.hpp>
 #include <scene/graph/PhGraphInterfaceNode.hpp>
 #include <scene/graph/PhGraphNode.hpp>
@@ -523,6 +524,62 @@ TEST_F(PhGraphRunTest, ARequestIsAskedAgainOnlyWhenThatMayHelp) {
   EXPECT_NE(run.error.find("404"), std::string::npos) << run.error;
   EXPECT_EQ(missing, 1);
   server.stop();
+}
+
+TEST_F(PhGraphRunTest, APartIsNamedAfterItsGraphUntilSomeoneNamesIt) {
+  PhGraphScene inner;
+  add<PhMathNode>(inner);
+  const std::string arm = save("Arm", inner);
+  const std::string hand = save("Hand", inner);
+
+  PhGraphScene scene;
+  auto *part = addPart(scene, arm);
+  EXPECT_EQ(part->getName(), "Arm");
+  part->setAsset(hand);
+  EXPECT_EQ(part->getName(), "Hand");
+  part->setAsset("");
+  EXPECT_EQ(part->getName(), "Graph");
+  part->setAsset(arm);
+  part->setName("Left arm");
+  part->setAsset(hand);
+  EXPECT_EQ(part->getName(), "Left arm");
+
+  // One called what its kind is stays so: opening a file changes nothing.
+  part->setName("Graph");
+  PhGraphScene read;
+  ASSERT_TRUE(PhGraphArchive::loadScene(read, scene.saveArchive()));
+  EXPECT_EQ(read.getNodes()[0]->getName(), "Graph");
+}
+
+TEST_F(PhGraphRunTest, RunByHandAPartIsCalled) {
+  PhGraphScene echo;
+  echo.setExecution(PhGraphExecution::PerEvent);
+  auto *input = add<PhGraphInputNode>(echo);
+  input->setInputs({"text"});
+  auto *output = add<PhGraphOutputNode>(echo);
+  wire(echo, input, "text", output, "result");
+  wire(echo, input, "started", output, "finish");
+
+  PhGraphScene scene;
+  auto *part = addPart(scene, save("Echo", echo));
+  // A list typed on a pin is its value, saved with the graph.
+  auto typed = phValueFromJson(R"(["a", {"b": 2}])");
+  part->findInput("text")->setValue(*typed);
+  PhGraphScene read;
+  ASSERT_TRUE(PhGraphArchive::loadScene(read, scene.saveArchive()));
+  EXPECT_EQ(phValueText(read.getNodes()[0]->findInput("text")->value()),
+            R"(["a",{"b":2}])");
+
+  scene.load();
+  scene.start();
+  scene.processNode(part);
+  EXPECT_TRUE(eventually([&] {
+    scene.update(0.01);
+    return part->pulses("done") > 0;
+  }));
+  EXPECT_EQ(phValueText(part->findOutput("result")->value()),
+            R"(["a",{"b":2}])");
+  scene.stop();
 }
 
 TEST_F(PhGraphRunTest, AWorkflowThatIsNotThereFailsByName) {

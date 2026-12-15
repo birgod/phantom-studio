@@ -86,9 +86,12 @@ bool PhGraphContainer::canConnect(const PhGraphPort *from,
   if (from->dataType() == "any" || to->dataType() == "any" ||
       from->dataType() == to->dataType())
     return true;
-  // An asset is on a wire as its id.
-  if ((from->dataType() == "asset" && to->dataType() == "string") ||
-      (from->dataType() == "string" && to->dataType() == "asset"))
+  // An asset, and a node of a scene, are on a wire as their ids.
+  const auto named = [](const std::string &type) {
+    return type == "asset" || type == "node";
+  };
+  if ((named(from->dataType()) && to->dataType() == "string") ||
+      (from->dataType() == "string" && named(to->dataType())))
     return true;
   // A json value may be any of the plain ones, and each of them is one. A list
   // or an object arrives at a text pin as its JSON (PhGraphExecutor).

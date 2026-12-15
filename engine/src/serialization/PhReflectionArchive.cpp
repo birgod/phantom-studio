@@ -9,6 +9,10 @@
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhVariant.hpp"
 
+#include <map>
+#include <string>
+#include <vector>
+
 namespace {
 
 // A "refType" property serializes as an id string, except when marked "owned":
@@ -16,6 +20,19 @@ namespace {
 // identity in the resource graph, so it is serialized inline like a value.
 bool isReference(PhPropertyInfo *prop) {
   return prop && prop->hasMetadata("refType") && !prop->hasMetadata("owned");
+}
+
+// A list or an object of plain values: what JSON is as a value.
+bool isStructured(const PhVariant &v) {
+  return v.isObjectRef() && (v.getAs<std::map<std::string, PhVariant>>() ||
+                             v.getAs<std::vector<PhVariant>>());
+}
+
+// Whether a list in this property is the value it was given, and not a
+// container of the object's own to fill in.
+bool holdsList(const PhPropertyInfo &prop) {
+  return prop.holdsAnything() && !prop.hasMetadata("refType") &&
+         !prop.hasMetadata("refElement");
 }
 
 PhArchive valueToArchive(const PhVariant &v, PhPropertyInfo *prop,
@@ -43,6 +60,8 @@ PhArchive valueToArchive(const PhVariant &v, PhPropertyInfo *prop,
     return PhArchive{};
 
   if (prop) {
+    if (holdsList(*prop) && isStructured(v))
+      return PhArchive::fromVariant(v);
     PhTypeInfo *pt = prop->getType();
     if (pt && pt->isEnum()) {
       if (auto *ei = pt->getEnumInfo())
@@ -267,6 +286,12 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
     return true;
   }
 
+  if (holdsList(*prop) && !value.find("__type") &&
+      (value.isObject() || value.isArray())) {
+    prop->setValue(obj, value.toVariant());
+    return true;
+  }
+
   if (value.isObject()) {
     PhVariant cur = prop->getValue(obj);
     void *subPtr = cur.isRawRef()      ? cur.getRawPtr()
@@ -392,6 +417,9 @@ bool PhReflectionArchive::valueEquals(const PhVariant &a, const PhVariant &b) {
   if (aObj || bObj) {
     if (!aObj || !bObj || a.getTypeInfo() != b.getTypeInfo())
       return false;
+    if (isStructured(a))
+      return PhArchive::fromVariant(a).toJson() ==
+             PhArchive::fromVariant(b).toJson();
     PhTypeInfo *ti = PhTypeRegistry::getType(&a.getTypeInfo());
     if (!ti)
       return false;

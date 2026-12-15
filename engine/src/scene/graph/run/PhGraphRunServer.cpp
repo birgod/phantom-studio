@@ -8,6 +8,7 @@
 #include "core/PhLog.hpp"
 #include "core/PhObjectAffinity.hpp"
 #include "math/PhRandom.hpp"
+#include "os/PhFilePath.hpp"
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/PhSceneIdRemap.hpp"
@@ -103,18 +104,20 @@ struct PhGraphRunServer::Impl {
   Definition read(const std::string &graph) {
     auto definition =
         std::make_shared<PhGraphDefinition>(*library.latest(graph));
-    if (definition->error.empty() &&
-        definition->execution != PhGraphExecution::PerEvent)
-      definition->error = phWhyNotPerEvent(*definition);
-    if (!definition->error.empty())
+    // One that runs continuously is refused as it is run.
+    if (!definition->error.empty() ||
+        definition->execution == PhGraphExecution::Continuous)
       return definition;
+    const bool isCalled = definition->execution == PhGraphExecution::PerEvent;
     PhArchive own = definition->archive;
     PhSceneIdRemap::freshen(own);
     definition->keeper = std::make_shared<PhGraphScene>();
-    definition->keeper->beginRun(std::make_shared<PhGraphRun>());
+    if (isCalled)
+      definition->keeper->beginRun(std::make_shared<PhGraphRun>());
     if (PhGraphArchive::loadScene(*definition->keeper, own))
       definition->keeper->load();
-    definition->error = phWhyNotRun(*definition->keeper);
+    if (isCalled)
+      definition->error = phWhyNotRun(*definition->keeper);
     return definition;
   }
 
@@ -249,6 +252,12 @@ struct PhGraphRunServer::Impl {
     request.trigger = run.trigger;
     request.input = run.info.input;
     request.stop = run.stop.get_token();
+    request.progress = [this, &run](const PhGraphRunInfo &info) {
+      std::lock_guard lock(mutex);
+      run.info.output = info.output;
+      run.info.startedAt = info.startedAt;
+      run.info.duration = info.duration;
+    };
     if (!request.definition)
       request.definition = acquire(run.graph, request.stop);
     return runOf(request);
@@ -393,6 +402,30 @@ bool PhGraphRunServer::stop(const std::string &runId) {
   return false;
 }
 
+std::vector<PhVariant> PhGraphRunServer::getGraphs() const {
+  std::vector<PhVariant> graphs;
+  const auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  if (!assets)
+    return graphs;
+  const auto *executions = PhTypeRegistry::getEnumInfo<PhGraphExecution>();
+  for (const auto &path : assets->assetPathsOfType("GraphScene")) {
+    const auto definition = _impl->library.find(path);
+    const PhGraphSignature &signature = definition->signature;
+    auto graph = std::make_shared<std::map<std::string, PhVariant>>();
+    (*graph)["graph"] = PhFilePath::shorten(path);
+    (*graph)["name"] = definition->name;
+    (*graph)["execution"] =
+        executions->toString(static_cast<int64_t>(definition->execution));
+    (*graph)["description"] = signature.description;
+    (*graph)["inputs"] = phDescribeParameters(signature.inputs);
+    (*graph)["outputs"] = phDescribeParameters(signature.outputs);
+    if (!definition->error.empty())
+      (*graph)["error"] = definition->error;
+    graphs.push_back(PhVariant(std::move(graph)));
+  }
+  return graphs;
+}
+
 PhGraphRunInfo PhGraphRunServer::getRun(const std::string &runId) const {
   std::lock_guard lock(_impl->mutex);
   for (const auto &run : _impl->runs)
@@ -518,25 +551,34 @@ PH_REGISTRATION {
       .module("SceneGraph")
       .base_class<PhSubsystem>()
       .signal("finished", &PhGraphRunServer::finished)
+      .method("getGraphs", &PhGraphRunServer::getGraphs)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "The project's node graphs: what each is for, how it runs "
+            "(Continuous, Task, PerEvent) and what it takes and gives. Those "
+            "of execution Task or PerEvent are run with start.")
       .method("start", &PhGraphRunServer::start)
       .params({"graph", "input"})
       .defaults({PhVariant()})
       .meta(PhMeta::Description,
-            "Run a node graph whose execution is PerEvent once, "
-            "as its file is. graph: its asset's path or id; input: an "
+            "Run a node graph whose execution is Task or PerEvent once, as "
+            "its file is. graph: its asset's path or id; input: an "
             "object of its Graph Input's values by name. Returns the run's "
             "id at once: getRun tells how it goes, the finished signal when "
             "it is over.")
       .method("stop", &PhGraphRunServer::stop)
       .params({"runId"})
-      .meta(PhMeta::Description, "Ask a run to end; false when it already has.")
+      .meta(PhMeta::Description,
+            "Ask a run to end; false when it already has. A Task cleans up "
+            "first: getRun tells when it is over.")
       .method("getRun", &PhGraphRunServer::getRun)
       .meta(PhMeta::ReadOnly, true)
       .params({"runId"})
       .meta(PhMeta::Description,
             "How a run goes or went: its state (Queued, Running, Succeeded, "
-            "Failed, Stopped, NoOutput), what went in and came out, and the "
-            "node that failed with its error.")
+            "Failed, Stopped, NoOutput), what went in and came out -- from a "
+            "Task that is running, what it gives now, such as its progress -- "
+            "and the node that failed with its error.")
       .method("getRuns", &PhGraphRunServer::getRuns)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,

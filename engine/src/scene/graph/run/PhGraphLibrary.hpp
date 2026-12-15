@@ -38,6 +38,11 @@ public:
   uint64_t revision() const;
   void clear();
 
+  // What a node set from one graph to another is to be named: the graph's name,
+  // unless someone gave it another. `unnamed` is what its kind is called.
+  std::string nameFor(const std::string &name, const std::string &unnamed,
+                      const std::string &former, const std::string &chosen);
+
   // The project's graphs as choices for a property: "id\tname" lines.
   static std::string choices();
 };

@@ -2811,6 +2811,23 @@ type Scene2d.DetectionTrackerComponent2d : Component2d
   property showTracks: bool
   property steps: int [readonly] [transient]
   property summary: string [readonly] [transient]
+type Scene2d.GraphComponent2d : Component2d
+  constructor()
+  method cancel() -> void
+  method graphChoices() -> string [reads]
+  method output(name: string) -> Variant [reads]
+  method pulse(input: string) -> void
+  method setInput(name: string, value: Variant) -> void
+  method start() -> void
+  property error: string [readonly] [transient]
+  property graph: string
+  property inputs: Variant
+  property outputs: Variant [readonly] [transient]
+  property parameters: Variant [readonly] [transient]
+  property running: bool [readonly] [transient]
+  property startWithScene: bool
+  property status: Diagnostic [readonly] [transient]
+  signal finished(GraphRunInfo)
 type Scene2d.JointComponent2d : PhysicsComponent2d
   constructor()
   property anchor: Vector2f
@@ -3212,6 +3229,23 @@ type Scene3d.GaussianSplatRendererComponent3d : Component3d
   property shDegree: int
   property splatScale: float
   property splats: Ref<GaussianSplatResource>
+type Scene3d.GraphComponent3d : Component3d
+  constructor()
+  method cancel() -> void
+  method graphChoices() -> string [reads]
+  method output(name: string) -> Variant [reads]
+  method pulse(input: string) -> void
+  method setInput(name: string, value: Variant) -> void
+  method start() -> void
+  property error: string [readonly] [transient]
+  property graph: string
+  property inputs: Variant
+  property outputs: Variant [readonly] [transient]
+  property parameters: Variant [readonly] [transient]
+  property running: bool [readonly] [transient]
+  property startWithScene: bool
+  property status: Diagnostic [readonly] [transient]
+  signal finished(GraphRunInfo)
 type Scene3d.GridRendererComponent3d : Component3d
   constructor()
   property axisAligned: bool
@@ -3735,6 +3769,23 @@ type SceneComposite.EdgeBlendLayerComponent : LayerComponent
   property widthLeft: float [transient]
   property widthRight: float [transient]
   property widthTop: float [transient]
+type SceneComposite.GraphLayerComponent : LayerComponent
+  constructor()
+  method cancel() -> void
+  method graphChoices() -> string [reads]
+  method output(name: string) -> Variant [reads]
+  method pulse(input: string) -> void
+  method setInput(name: string, value: Variant) -> void
+  method start() -> void
+  property error: string [readonly] [transient]
+  property graph: string
+  property inputs: Variant
+  property outputs: Variant [readonly] [transient]
+  property parameters: Variant [readonly] [transient]
+  property running: bool [readonly] [transient]
+  property startWithScene: bool
+  property status: Diagnostic [readonly] [transient]
+  signal finished(GraphRunInfo)
 type SceneComposite.GuideLayerComponent : LayerComponent
   constructor()
   property color: Color
@@ -3931,6 +3982,11 @@ type SceneGraph.AgentActionNode : GraphNode
   property description: string
   property hold: double
   property valueType: AgentValueType
+type SceneGraph.AgentGraphToolNode : GraphNode
+  constructor()
+  method graphChoices() -> string [reads]
+  property graph: string
+  property status: Diagnostic [readonly] [transient]
 type SceneGraph.AgentNode : AsyncGraphNode
   constructor()
   property instructions: string
@@ -4273,6 +4329,7 @@ type SceneGraph.GraphRunInfo
 type SceneGraph.GraphRunServer : Subsystem
   method duplicateGraph(node: GraphReferenceNode, assetPath: string) -> Diagnostic
   method extractGraph(group: GroupNode, assetPath: string) -> Diagnostic
+  method getGraphs() -> List<Variant> [reads]
   method getRun(runId: string) -> GraphRunInfo [reads]
   method getRuns() -> List<GraphRunInfo> [reads]
   method start(graph: string, input: Variant = default) -> string
@@ -5394,6 +5451,8 @@ node AgentActionNode
   input agent: agent
   output changed: exec
   output value: number
+node AgentGraphToolNode
+  input agent: agent
 node AgentNode
   input model: chatModel
   input prompt: string

@@ -579,6 +579,21 @@ void PhGraphScene::routePulses(PhGraphNode &node) {
 
 double PhGraphScene::startMoment() { return _impl->executor.startMoment(); }
 
+std::string PhGraphScene::startTask(const PhVariant &input) {
+  PhGraphInputNode *start = nullptr;
+  for (auto *node : _impl->container.getNodes())
+    if (!start)
+      start = dynamic_cast<PhGraphInputNode *>(node);
+  const std::string why = _impl->task.begin(start, input, getName(), nullptr);
+  if (why.empty())
+    start->startRun(input);
+  return why;
+}
+
+PhVariant PhGraphScene::taskOutputs() const { return _impl->task.outputs(); }
+
+void PhGraphScene::cancelTask() { _impl->task.stop(PhGraphRunState::Stopped); }
+
 void PhGraphScene::processNode(PhGraphNode *node) {
   if (node && _impl->execution == PhGraphExecution::PerEvent && !_impl->run) {
     if (auto *workflows =
@@ -596,19 +611,14 @@ void PhGraphScene::processNode(PhGraphNode *node) {
   }
   if (auto *input = dynamic_cast<PhGraphInputNode *>(node);
       input && _impl->execution == PhGraphExecution::Task && !_impl->run) {
-    if (!_impl->task.isGoing() &&
-        _impl->task
-            .begin(input,
-                   phValueFromJson(input->sample()).value_or(PhVariant()),
-                   getName(), nullptr)
-            .empty())
-      input->startRun({});
+    startTask(phValueFromJson(input->sample()).value_or(PhVariant()));
     return;
   }
-  // To run a node that is a Task is to start it.
-  if (auto *task = dynamic_cast<PhGraphReferenceNode *>(node);
-      task && task->runsApart() && task->isStarted())
-    task->findInput("start")->receivePulse();
+  // To run a node that is a graph with an end is to start it.
+  if (auto *part = dynamic_cast<PhGraphReferenceNode *>(node);
+      part && part->definition() &&
+      part->definition()->execution != PhGraphExecution::Continuous)
+    part->pulse("start");
   _impl->executor.processNode(node);
 }
 

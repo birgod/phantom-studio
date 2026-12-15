@@ -3,8 +3,10 @@
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <os/PhFilePath.hpp>
+#include <reflection/PhReflection.hpp>
 #include <scene/graph/PhGraphConnection.hpp>
 #include <scene/graph/PhGraphNode.hpp>
+#include <scene/graph/PhGraphPort.hpp>
 #include <scene/graph/PhGraphScene.hpp>
 #include <scene/graph/nodes/graph/PhGraphReferenceNode.hpp>
 #include <scene/graph/run/PhGraphRunServer.hpp>
@@ -17,6 +19,29 @@
 #include <thread>
 
 #include <gtest/gtest.h>
+
+// Counts the pulses it was given: what a clean-up leaves behind.
+class PhPulseCountNode : public PhGraphNode {
+public:
+  PhPulseCountNode() {
+    setName("Count");
+    setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+    addExecInput("in");
+    addOutput("count", "number");
+  }
+  void process() override {
+    findOutput("count")->setValue(PhVariant(++_count));
+  }
+
+private:
+  double _count = 0.0;
+};
+
+PH_REGISTRATION {
+  PhType<PhPulseCountNode>("TestPulseCountNode")
+      .constructor<>()
+      .base_class<PhGraphNode>();
+}
 
 template <typename T> T *add(PhGraphScene &scene) {
   return static_cast<T *>(scene.addNode(std::make_shared<T>()));

@@ -49,6 +49,9 @@ public:
   void processAll();
   void processNode(PhGraphNode *node);
   void update(const PhGraphFrameContext &context);
+  // Brings what is on the node's inputs up to date without running it: what a
+  // pulse wrote in the last of a step reaches a pin in the next one.
+  void readInputs(PhGraphNode &node);
 
   // Send on the pulses a node put on its exec outputs from outside the graph's
   // own run -- a remote tool, the console, a test calling trigger(). Within a

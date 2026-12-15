@@ -60,6 +60,38 @@ PhGraphRunState runToEnd(PhGraphScene &scene, PhGraphRun &run,
   return PhGraphRunState::Succeeded;
 }
 
+// Steps the instance at the pace of a scene until its Task is over.
+PhGraphRunInfo runTask(PhGraphScene &scene, const PhGraphRunRequest &request,
+                       PhGraphRunInfo told) {
+  constexpr auto kFrame = std::chrono::microseconds(16667);
+  constexpr auto kTells = std::chrono::milliseconds(200);
+  scene.startTask(request.input);
+  auto last = Clock::now();
+  auto tells = last;
+  bool asked = false;
+  // Held: it lets go of it as it ends.
+  while (const auto run = scene.run()) {
+    if (!asked && request.stop.stop_requested()) {
+      asked = true;
+      scene.cancelTask();
+    }
+    // Until the next frame, or a node's work is done.
+    run->waitForWork(std::chrono::ceil<std::chrono::milliseconds>(
+        std::max(Clock::duration::zero(), last + kFrame - Clock::now())));
+    const auto now = Clock::now();
+    scene.update(std::chrono::duration<double>(now - last).count());
+    last = now;
+    if (request.progress && now >= tells) {
+      tells = now + kTells;
+      told.state = PhGraphRunState::Running;
+      told.output = scene.taskOutputs();
+      told.duration = scene.taskInfo().duration;
+      request.progress(told);
+    }
+  }
+  return scene.taskInfo();
+}
+
 } // namespace
 
 PhGraphRunInfo phRunGraph(const PhGraphRunRequest &request) {
@@ -77,8 +109,9 @@ PhGraphRunInfo phRunGraph(const PhGraphRunRequest &request) {
       request.trigger.empty() ? definition.inputNode : request.trigger;
   if (!definition.error.empty())
     info.error = definition.error;
-  else if (definition.execution != PhGraphExecution::PerEvent)
-    info.error = phWhyNotPerEvent(definition);
+  else if (definition.execution == PhGraphExecution::Continuous)
+    info.error = "it runs continuously, so a run of it would never end: set "
+                 "its execution to Task or PerEvent";
   else if (request.outer && request.outer->depth() + 1 >= kDeepest)
     info.error = std::format("workflows call each other {} deep", kDeepest);
   else if (trigger.empty())
@@ -86,6 +119,7 @@ PhGraphRunInfo phRunGraph(const PhGraphRunRequest &request) {
   if (!info.error.empty())
     return info;
 
+  const bool isTask = definition.execution == PhGraphExecution::Task;
   const auto start = Clock::now();
   // Ids of its own: the registry finds an object by its id, and the same
   // graph may be open in the editor and running many times over.
@@ -96,7 +130,9 @@ PhGraphRunInfo phRunGraph(const PhGraphRunRequest &request) {
   run->outer = request.outer;
   run->stop = request.stop;
   PhGraphScene scene;
-  scene.beginRun(run);
+  scene.setName(definition.name);
+  if (!isTask)
+    scene.beginRun(run);
   PhGraphNode *starter = nullptr;
   if (PhGraphArchive::loadScene(scene, archive))
     if (const auto id = ids.find(trigger); id != ids.end())
@@ -110,12 +146,25 @@ PhGraphRunInfo phRunGraph(const PhGraphRunRequest &request) {
   scene.start();
   // Once before the event, so nodes that work out a value have one.
   scene.update(0.0);
-  starter->startRun(request.input);
-  info.state = runToEnd(scene, *run, request, start, info.error);
-  if (run->failed()) {
+  std::string failedNode;
+  if (isTask) {
+    const PhGraphRunInfo task = runTask(scene, request, info);
+    info.state = task.state;
+    info.error = task.error;
+    info.output = scene.taskOutputs();
+    info.nodeName = task.nodeName;
+    failedNode = task.nodeId;
+  } else {
+    starter->startRun(request.input);
+    info.state = runToEnd(scene, *run, request, start, info.error);
+    info.output = PhVariant(
+        std::make_shared<std::map<std::string, PhVariant>>(run->output()));
     info.nodeName = run->failedNodeName();
+    failedNode = run->failedNode();
+  }
+  if (!failedNode.empty()) {
     // Inside a part the file knows only the node that is the part.
-    for (const PhGraphNode *node = scene.findNodeRecursive(run->failedNode());
+    for (const PhGraphNode *node = scene.findNodeRecursive(failedNode);
          node && info.nodeId.empty(); node = node->getParent())
       if (const auto id =
               std::ranges::find(ids, node->getId(),
@@ -123,8 +172,6 @@ PhGraphRunInfo phRunGraph(const PhGraphRunRequest &request) {
           id != ids.end())
         info.nodeId = id->first;
   }
-  info.output = PhVariant(
-      std::make_shared<std::map<std::string, PhVariant>>(run->output()));
   info.duration = secondsSince(start);
   // Stops what is still at work before the instance goes.
   scene.stop();

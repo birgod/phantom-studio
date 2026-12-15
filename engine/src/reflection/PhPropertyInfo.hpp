@@ -51,6 +51,9 @@ public:
   // translation units is unspecified, so a property can be declared before the
   // type it refers to exists.
   void setTypeId(const std::type_info *typeId);
+  // Declared as PhVariant: whatever value it is given is its value, a list or
+  // an object too.
+  bool holdsAnything() const;
 
   const std::function<PhVariant(void *)> &getGetter() const;
   void setGetter(std::function<PhVariant(void *)> func);

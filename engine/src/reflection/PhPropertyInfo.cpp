@@ -136,6 +136,9 @@ void PhPropertyInfo::setType(PhTypeInfo *type) { _impl->type = type; }
 void PhPropertyInfo::setTypeId(const std::type_info *typeId) {
   _impl->typeId = typeId;
 }
+bool PhPropertyInfo::holdsAnything() const {
+  return _impl->typeId && *_impl->typeId == typeid(PhVariant);
+}
 
 const std::function<PhVariant(void *)> &PhPropertyInfo::getGetter() const {
   return _impl->getter;

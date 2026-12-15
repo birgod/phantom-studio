@@ -19,10 +19,11 @@ class PhGraphRun;
 class PhGraphScene;
 class PhGroupNode;
 
-// Runs workflows: node graphs whose execution is PerEvent. Each run is an
-// instance of the graph of its own, stepped to its end on a thread of this
-// server's, so a hundred calls at once are a hundred graphs and no value of
-// one is seen by another.
+// Runs node graphs that have an end, for whoever is not a graph: an assistant,
+// a script, a webhook. Each run is an instance of the graph of its own, stepped
+// to its end on a thread of this server's, so a hundred calls at once are a
+// hundred graphs and no value of one is seen by another. A Task cleans up
+// before it ends, also when it is stopped.
 //
 // A graph is named by its scene asset: its id, or its path. It runs as its
 // file is, read again when the file changes -- save the graph to have a call
@@ -49,6 +50,10 @@ public:
                          const PhVariant &event = {});
   // Asks the run to end; false when it has, or was never there.
   bool stop(const std::string &runId);
+
+  // The project's graphs, for whoever is to choose one: {graph, name,
+  // execution, description, inputs, outputs}. The engine's thread.
+  std::vector<PhVariant> getGraphs() const;
 
   // One without an id when it is unknown, or forgotten since: the last few
   // hundred are kept.

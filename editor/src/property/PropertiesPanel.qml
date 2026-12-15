@@ -922,13 +922,32 @@ Rectangle {
                         }
                     }
 
+                    Flow {
+                        readonly property var actions: modelData.actions ?? []
+                        visible: actions.length > 0
+                        Layout.fillWidth: true
+                        spacing: theme.metric.spacingSmall
+                        Repeater {
+                            model: parent.actions
+                            delegate: PhButton {
+                                required property var modelData
+                                text: modelData.label
+                                toolTip: modelData.toolTip
+                                enabled: propertyModel.scenePlaying
+                                onClicked: propertyModel.runComponentAction(compDelegate.compIndex, modelData.method)
+                            }
+                        }
+                    }
+
                     // Generic properties from reflection (incl. mesh ref +
                     // materials ref-list for MeshRenderer)
                     Repeater {
                         model: modelData.properties ?? []
                         delegate: PropertyField {
                             enabled: compDelegate.editable
-                            prop: modelData
+                            prop: (modelData.readonly === true
+                                   ? propertyModel.liveRows[compDelegate.compIndex + ":" + modelData.name]
+                                   : undefined) ?? modelData
                             labelColumn: root.labels
                             revisionKey: propertyModel.revision
                             objectKey: propertyModel.nodeKey

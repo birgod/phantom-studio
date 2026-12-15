@@ -70,6 +70,18 @@ set_target_properties(PhAgentNodeTest PROPERTIES
 
 ph_gtest_discover_tests(PhAgentNodeTest)
 
+add_executable(PhAgentGraphToolTest ${CMAKE_CURRENT_SOURCE_DIR}/PhAgentGraphToolTest.cpp)
+
+target_link_libraries(PhAgentGraphToolTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhAgentGraphToolTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhAgentGraphToolTest)
+
 add_executable(PhMemoryVectorIndexTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMemoryVectorIndexTest.cpp)
 target_link_libraries(PhMemoryVectorIndexTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 set_target_properties(PhMemoryVectorIndexTest PROPERTIES

@@ -818,8 +818,8 @@ void PhGraphModel::showNodeMenu(const QString &id) {
                    });
     if (!pins.isEmpty()) {
       menu.addSeparator();
-      const QStringList dataTypes = {"any",  "number", "string",
-                                     "bool", "json",   "vec2",
+      const QStringList dataTypes = {"any",  "number", "string", "bool",
+                                     "json", "asset",  "node",   "vec2",
                                      "vec3", "image",  "tensor"};
       for (const auto &pin : pins) {
         const auto pm = pin.toMap();
@@ -1454,7 +1454,13 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container) {
     m["locked"] = n->isLockedInHierarchy();
     m["inputs"] = portList(n->getInputs());
     m["outputs"] = portList(n->getOutputs());
-    m["executionPolicy"] = executionPolicyName(n->executionPolicy());
+    // One with an end runs when it is started, not as its wires change.
+    const bool startable =
+        part && part->definition() &&
+        part->definition()->execution != PhGraphExecution::Continuous;
+    m["startable"] = startable;
+    m["executionPolicy"] = executionPolicyName(
+        startable ? PhGraphExecutionPolicy::OnExecute : n->executionPolicy());
     m["manualTrigger"] =
         n->executionPolicy() == PhGraphExecutionPolicy::Manual &&
         hasExecOutput(*n);

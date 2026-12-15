@@ -59,6 +59,12 @@ class PH_EDITOR_API PhPropertyModel : public QObject {
   Q_PROPERTY(bool hasNode READ hasNode NOTIFY nodeChanged)
   Q_PROPERTY(QVariantList transformRows READ transformRows NOTIFY nodeChanged)
   Q_PROPERTY(QVariantList components READ components NOTIFY nodeChanged)
+  // The scene the node is in plays (sceneRunning is of an inspected scene).
+  Q_PROPERTY(bool scenePlaying READ scenePlaying NOTIFY scenePlayingChanged)
+  // The components' rows that only tell something, as they are now while the
+  // scene plays, by "<component index>:<row name>". Apart from `components`,
+  // which would make every row again, and the one being typed in with them.
+  Q_PROPERTY(QVariantMap liveRows READ liveRows NOTIFY liveRowsChanged)
 
   Q_PROPERTY(bool hasResource READ hasResource NOTIFY resourceChanged)
   Q_PROPERTY(QString resourceName READ resourceName NOTIFY resourceChanged)
@@ -290,6 +296,8 @@ public:
 
   // Unified scene playback (acts on the active scene shown in the inspector).
   bool sceneRunning() const;
+  bool scenePlaying() const;
+  QVariantMap liveRows() const;
   bool scenePaused() const;
   Q_INVOKABLE void startScene();
   Q_INVOKABLE void stopScene();
@@ -330,6 +338,9 @@ public:
   Q_INVOKABLE void setRefPropertyFromAsset(int componentIndex,
                                            const QString &propName,
                                            const QString &assetPath);
+  // A button of the component's card (PhMeta::ComponentAction).
+  Q_INVOKABLE void runComponentAction(int componentIndex,
+                                      const QString &method);
   Q_INVOKABLE void setComponentProperty(int componentIndex, const QString &name,
                                         const QVariant &value);
 
@@ -538,6 +549,8 @@ signals:
   void sceneChanged();
   void objectChanged();
   void objectPortValuesChanged();
+  void scenePlayingChanged();
+  void liveRowsChanged();
   void headerChanged();
   void selectionCountChanged();
   void mixedChanged();
@@ -615,6 +628,10 @@ private:
   void removeObjectScript(const QString &objectId);
   void reassignObjectScript(const QString &objectId);
   void emitNodeChanged();
+  void restartLiveRows();
+  // True when the scene started or stopped since it was last asked.
+  bool readScenePlaying();
+  void refreshLiveRows();
   void emitObjectChanged();
   void emitResourceChanged();
   void emitSceneChanged();
@@ -820,6 +837,9 @@ private:
   QVariantMap _objectPortValuesSnapshot;
   bool _objectHasPorts = false; // gates the live port-value timer
   QTimer *_objectPortTimer = nullptr;
+  QTimer *_liveRowTimer = nullptr; // runs while a node is inspected
+  QVariantMap _liveRows;
+  bool _scenePlaying = false;
   QString _sceneNameSnapshot;
   QString _sceneTypeSnapshot;
   bool _sceneRunningSnapshot = false;

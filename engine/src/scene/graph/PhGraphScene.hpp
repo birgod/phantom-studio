@@ -148,8 +148,16 @@ public:
   // See PhGraphExecutor::forgetPulses.
   void forgetPulses(const PhGraphPort *port);
   bool isStepping() const;
+  // Starts this graph, a Task, while it plays and gives it `input`, an object
+  // of its Graph Input's values. Why not, when it cannot; taskInfo() has it
+  // too.
+  std::string startTask(const PhVariant &input);
+  // Ends it once it has cleaned up.
+  void cancelTask();
   // How the open Task goes, or went.
   const PhGraphRunInfo &taskInfo() const;
+  // What it gives now: PhGraphTask::outputs.
+  PhVariant taskOutputs() const;
 
   // Evaluate nodes in dependency (topological) order.
   void process();

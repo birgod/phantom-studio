@@ -109,6 +109,7 @@
 #include <QSet>
 #include <QTimer>
 #include <QUrl>
+#include <QUuid>
 #include <QVariantMap>
 #include <QWidget>
 #include <QtGlobal>
@@ -259,6 +260,8 @@ ObjectSnapshot buildObjectSnapshot(PhObject *object);
 QVariantMap buildObjectPortValues(PhObject *object);
 SceneSnapshot buildSceneSnapshot(PhScene *scene);
 QVariantList buildComponentSnapshot(PhSceneNode *node);
+QVariantList buildComponentSnapshot(const PhSceneObjectDirectory &directory,
+                                    const std::string &nodeId);
 PhPropertyInfo *phResolveAndConvert(PhObject *target, const std::string &name,
                                     const QVariant &value, PhVariant &out);
 
@@ -287,8 +290,9 @@ QString phDisplayTypeName(const QString &typeName) {
   QString s = phReflectedTypeName(typeName);
   for (const QString &suffix :
        {QStringLiteral("Resource"), QStringLiteral("LayerComponent"),
-        QStringLiteral("Component3d"), QStringLiteral("Component"),
-        QStringLiteral("2d"), QStringLiteral("3d")}) {
+        QStringLiteral("Component3d"), QStringLiteral("Component2d"),
+        QStringLiteral("Component"), QStringLiteral("2d"),
+        QStringLiteral("3d")}) {
     if (s.endsWith(suffix)) {
       s.chop(suffix.size());
       if (suffix == QStringLiteral("Resource"))
@@ -548,6 +552,14 @@ PhPropertyModel::PhPropertyModel(QObject *parent)
   _objectPortTimer->setInterval(33);
   connect(_objectPortTimer, &QTimer::timeout, this,
           [this]() { refreshObjectPortValues(); });
+
+  _liveRowTimer = new QTimer(this);
+  _liveRowTimer->setInterval(100);
+  connect(_liveRowTimer, &QTimer::timeout, this,
+          [this]() { refreshLiveRows(); });
+  // The first to hear it: the panel then finds no row of the node before.
+  connect(this, &PhPropertyModel::nodeChanged, this,
+          [this]() { restartLiveRows(); });
 }
 
 PhPropertyModel::~PhPropertyModel() {
@@ -560,6 +572,58 @@ void PhPropertyModel::emitNodeChanged() {
   if (!_editGestureActive)
     emit nodeChanged();
 }
+
+void PhPropertyModel::restartLiveRows() {
+  if (_nodeId.empty())
+    _liveRowTimer->stop();
+  else if (!_liveRowTimer->isActive())
+    _liveRowTimer->start();
+  readScenePlaying();
+  // The rows themselves are as new as they get.
+  if (!_liveRows.isEmpty()) {
+    _liveRows.clear();
+    emit liveRowsChanged();
+  }
+}
+
+bool PhPropertyModel::readScenePlaying() {
+  const bool playing =
+      PhEditor::engine().getSubsystem<PhSceneServer>().getSceneStateForId(
+          _sceneId) == PhScene::SceneState::Running;
+  if (std::exchange(_scenePlaying, playing) == playing)
+    return false;
+  emit scenePlayingChanged();
+  return true;
+}
+
+void PhPropertyModel::refreshLiveRows() {
+  // What it stopped with.
+  if (readScenePlaying() && !_scenePlaying)
+    refreshFromLocalEdit();
+  // Of several nodes a row shows what they have in common.
+  auto runtime = _scenePlaying && _selectionOthers.empty()
+                     ? runtimeForSceneId(_sceneId)
+                     : nullptr;
+  const auto directory = runtime ? runtime->latestObjectDirectory() : nullptr;
+  if (!directory)
+    return;
+  QVariantMap live;
+  for (const QVariant &component :
+       buildComponentSnapshot(*directory, _nodeId)) {
+    const QVariantMap card = component.toMap();
+    const QString prefix = card.value("index").toString() + ':';
+    for (const QVariant &row : card.value("properties").toList())
+      if (const QVariantMap fields = row.toMap();
+          fields.value("readonly").toBool())
+        live.insert(prefix + fields.value("name").toString(), fields);
+  }
+  if (live == _liveRows)
+    return;
+  _liveRows = std::move(live);
+  emit liveRowsChanged();
+}
+
+QVariantMap PhPropertyModel::liveRows() const { return _liveRows; }
 
 void PhPropertyModel::emitObjectChanged() {
   // Suppressed mid-gesture so a per-commit refresh (e.g. wheel scrubbing a
@@ -3686,7 +3750,8 @@ struct SceneObjectRef {
   std::string id;
   std::string label;
 };
-std::vector<SceneObjectRef> collectSceneObjectRefs() {
+std::vector<SceneObjectRef>
+collectSceneObjectRefs(const PhTypeInfo *kind = nullptr) {
   std::vector<SceneObjectRef> out;
   auto &ss = PhEditor::engine().getSubsystem<PhSceneServer>();
   for (const auto &sceneInfo : ss.getSceneInfos()) {
@@ -3701,6 +3766,14 @@ std::vector<SceneObjectRef> collectSceneObjectRefs() {
     if (!directory)
       continue;
     for (const auto &entry : directory->objects) {
+      // The editor's own: its camera, its grid.
+      if (entry.hiddenInHierarchy)
+        continue;
+      if (kind) {
+        const auto *type = PhTypeRegistry::getTypeByName(entry.typeName);
+        if (!type || !type->isDerivedFrom(kind))
+          continue;
+      }
       const QString label =
           prefix + " / " + QString::fromStdString(entry.name) + " (" +
           phDisplayTypeName(QString::fromStdString(entry.typeName)) + ")";
@@ -3792,6 +3865,11 @@ QVariantMap refListElement(const PhVariant &element) {
   return row;
 }
 
+// What a row's name starts with when it is one member of a property that is an
+// object by the names of a graph's inputs or outputs (PhMeta::Widget
+// "parameters"): "member:<property>/<name>".
+constexpr std::string_view kMemberRow = "member:";
+
 // Whether a component's property holds an object id rather than a resource
 // reference. Read from reflection through the snapshot's type name, so it needs
 // neither the live object nor its runtime thread.
@@ -3810,6 +3888,8 @@ bool isObjectRefProperty(const QVariantList &components, int index,
                          const QString &propName) {
   if (index < 0 || index >= components.size())
     return false;
+  if (propName.startsWith(QLatin1StringView(kMemberRow)))
+    return true;
   auto *type = PhTypeRegistry::getTypeByName(
       components.at(index).toMap().value("typeName").toString().toStdString());
   const auto *prop = type ? type->getProperty(propName.toStdString()) : nullptr;
@@ -3948,10 +4028,199 @@ QString phRowTypeLabel(const QVariantMap &row, const PhPropertyInfo *prop) {
 void phLabelRowTypes(QVariantList &rows, PhTypeInfo *typeInfo) {
   for (auto &row : rows) {
     QVariantMap pm = row.toMap();
+    if (pm.contains("typeLabel"))
+      continue;
     pm["typeLabel"] = phRowTypeLabel(
         pm, typeInfo->getProperty(pm.value("name").toString().toStdString()));
     row = pm;
   }
+}
+
+// Any of the project's, by name; what is stored is the id, as a wire has it.
+void offerAssets(QVariantMap &row) {
+  const auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
+  QVariantList ids{QString()};
+  QVariantList names{QObject::tr("None")};
+  for (const std::string &path : assets.assetPaths())
+    if (const PhAsset *asset = assets.getByPath(path)) {
+      ids.append(QString::fromStdString(asset->id));
+      names.append(QFileInfo(QString::fromStdString(path)).completeBaseName());
+    }
+  row["typeName"] = QStringLiteral("stringOptions");
+  row["options"] = ids;
+  row["optionLabels"] = names;
+}
+
+// The nodes of every open scene, for a value that names one by its id.
+void offerNodes(QVariantMap &row, const QString &value, const QString &unset) {
+  QVariantList candidates;
+  QVariantList ids;
+  row["valueName"] = value.isEmpty() ? QStringLiteral("None") : value;
+  for (const auto &ref :
+       collectSceneObjectRefs(PhTypeRegistry::getType<PhSceneNode>())) {
+    const QString id = QString::fromStdString(ref.id);
+    const QString name = QString::fromStdString(ref.label);
+    candidates.append(QVariantMap{{"id", id}, {"name", name}});
+    ids.append(id);
+    if (id == value)
+      row["valueName"] = name;
+  }
+  row["typeName"] = QStringLiteral("ref");
+  row["refTypeName"] = QStringLiteral("SceneNode");
+  row["value"] = value;
+  row["emptyName"] = unset;
+  row["candidates"] = candidates;
+  row["candidateIds"] = ids;
+}
+
+// Whether a value of this pin type is one to type or to choose: not a
+// picture, nor a sound.
+bool isTypedKind(const std::string &kind) {
+  static const std::unordered_set<std::string_view> kTyped = {
+      "number", "bool", "string", "text", "json", "asset", "node", "any"};
+  return kTyped.contains(kind);
+}
+
+// A row that edits a value of a graph's pin type (PhGraphParameter::type).
+QVariantMap typedRow(const std::string &rowName, const std::string &name,
+                     const std::string &kind, const std::string &description,
+                     const PhVariant &value,
+                     const QString &unsetNode = QStringLiteral("None")) {
+  QVariantMap row;
+  row["name"] = QString::fromStdString(rowName);
+  row["label"] = QString::fromStdString(name);
+  row["typeLabel"] = QString::fromStdString(kind);
+  row["readonly"] = false;
+  row["meta"] =
+      description.empty()
+          ? QVariantMap{}
+          : QVariantMap{{"description", QString::fromStdString(description)}};
+  if (kind == "number") {
+    row["typeName"] = QStringLiteral("double");
+    row["value"] = value.isNumeric() ? value.toDouble() : 0.0;
+  } else if (kind == "bool") {
+    row["typeName"] = QStringLiteral("bool");
+    row["value"] = value.isBool() && value.toBool();
+  } else {
+    row["typeName"] = QStringLiteral("string");
+    row["value"] = QString::fromStdString(phValueText(value));
+  }
+  if (kind == "asset")
+    offerAssets(row);
+  else if (kind == "node")
+    offerNodes(row, row["value"].toString(), unsetNode);
+  return row;
+}
+
+// What was typed for a value of a pin type; for one that takes anything it is
+// JSON when it reads as it, and text otherwise.
+PhVariant valueOfKind(const std::string &kind, const QVariant &typed) {
+  if (kind == "number")
+    return PhVariant(typed.toDouble());
+  if (kind == "bool")
+    return PhVariant(typed.toBool());
+  const std::string text = typed.toString().toStdString();
+  if (kind == "json" || kind == "any")
+    if (auto value = phValueFromJson(text))
+      return *value;
+  return PhVariant(text);
+}
+
+using Members = std::map<std::string, PhVariant>;
+
+std::string memberText(const Members &members, const char *name) {
+  const auto found = members.find(name);
+  return found != members.end() && found->second.isString()
+             ? found->second.toString()
+             : std::string();
+}
+
+// A row for each input the graph declares (the list PhMeta::WidgetSource
+// names), showing the graph's own default until it is given one; for what only
+// tells, a row for each member it has.
+void appendMemberRows(const PhPropertyInfo *property, const PhVariant &value,
+                      const PhVariant &declared, bool readOnly,
+                      QVariantList &rows) {
+  const std::string prefix =
+      std::string(kMemberRow) + property->getName() + "/";
+  const auto given = value.getAs<Members>();
+  if (const auto list = declared.getAs<std::vector<PhVariant>>()) {
+    for (const PhVariant &item : *list) {
+      const auto parameter = item.getAs<Members>();
+      if (!parameter)
+        continue;
+      const std::string name = memberText(*parameter, "name");
+      const std::string kind = memberText(*parameter, "type");
+      if (!isTypedKind(kind))
+        continue;
+      PhVariant shown;
+      if (given && given->contains(name))
+        shown = given->at(name);
+      else if (parameter->contains("default"))
+        shown = parameter->at("default");
+      QVariantMap row = typedRow(prefix + name, name, kind,
+                                 memberText(*parameter, "description"), shown,
+                                 QObject::tr("This node"));
+      row["readonly"] = readOnly;
+      rows.append(row);
+    }
+    return;
+  }
+  if (!given)
+    return;
+  for (const auto &[name, member] : *given) {
+    QVariantMap row;
+    row["name"] = QString::fromStdString(prefix + name);
+    row["label"] = QString::fromStdString(name);
+    row["typeName"] = QStringLiteral("string");
+    row["typeLabel"] =
+        member.isValid() ? phVariantTypeName(member) : QStringLiteral("any");
+    row["readonly"] = true;
+    row["meta"] = QVariantMap{};
+    const QString text = phPortValueText(member);
+    // An id on the wire says nothing to a person; what it names does.
+    row["value"] = QUuid::fromString(text).isNull()
+                       ? text
+                       : objectRefDisplayName(text.toStdString());
+    rows.append(row);
+  }
+}
+
+// The edit of the property a member row is of, with that member changed.
+// Nothing, as text taken away, leaves the member out: the graph's own default
+// again.
+std::optional<PhScenePropertyEdit>
+makeMemberEdit(PhObject *object, std::string_view row, const QVariant &typed) {
+  row.remove_prefix(kMemberRow.size());
+  const size_t slash = row.find('/');
+  if (!object || slash == std::string_view::npos)
+    return std::nullopt;
+  const std::string propertyName(row.substr(0, slash));
+  const std::string name(row.substr(slash + 1));
+  auto *type = object->getTypeInfo();
+  const auto *property = type->getProperty(propertyName);
+  if (!property || property->isReadOnly())
+    return std::nullopt;
+  std::string kind;
+  if (const auto *source =
+          type->getProperty(property->metaString(PhMeta::WidgetSource)))
+    if (const auto list =
+            source->getValue(object).getAs<std::vector<PhVariant>>())
+      for (const PhVariant &item : *list)
+        if (const auto parameter = item.getAs<Members>();
+            parameter && memberText(*parameter, "name") == name)
+          kind = memberText(*parameter, "type");
+  if (kind.empty())
+    return std::nullopt;
+  const auto given = property->getValue(object).getAs<Members>();
+  auto changed = std::make_shared<Members>(given ? *given : Members());
+  PhVariant value = valueOfKind(kind, typed);
+  if (!typed.isValid() || (value.isString() && value.toString().empty()))
+    changed->erase(name);
+  else
+    (*changed)[name] = std::move(value);
+  return PhScenePropertyEdit{PhRef<PhObject>(object), propertyName,
+                             PhVariant(std::move(changed))};
 }
 
 } // namespace
@@ -3987,6 +4256,12 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
     pm["name"] = QString::fromStdString(prop->getName());
     pm["readonly"] = prop->isReadOnly();
     pm["meta"] = phPropertyMetadata(prop);
+    if (prop->metaString(PhMeta::Widget) == "parameters") {
+      appendMemberRows(prop, val,
+                       siblingValue(prop->metaString(PhMeta::WidgetSource)),
+                       pm["readonly"].toBool(), props);
+      continue;
+    }
     pm["widgetSource"] = phWidgetSourceValue(prop, siblingValue);
 
     // Resource reference: serialized as an object id with a friendly name.
@@ -4194,27 +4469,10 @@ namespace {
 // property; the pin's name follows.
 constexpr std::string_view kPinRow = "pin:";
 
-// Any of the project's, by name; what is stored is the id, as a wire has it.
-void offerAssets(QVariantMap &row) {
-  const auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
-  QVariantList ids{QString()};
-  QVariantList names{QObject::tr("None")};
-  for (const std::string &path : assets.assetPaths())
-    if (const PhAsset *asset = assets.getByPath(path)) {
-      ids.append(QString::fromStdString(asset->id));
-      names.append(QFileInfo(QString::fromStdString(path)).completeBaseName());
-    }
-  row["typeName"] = QStringLiteral("stringOptions");
-  row["options"] = ids;
-  row["optionLabels"] = names;
-}
-
 // The inputs of a group, and of a node that is another graph, are its
 // settings: one nothing is wired to is set here, and shows the graph's own
 // default until then.
 void appendPinRows(const PhGroupNode &node, QVariantList &rows) {
-  static const std::unordered_set<std::string_view> kTyped = {
-      "number", "bool", "string", "json", "asset", "any"};
   const auto *part = dynamic_cast<const PhGraphReferenceNode *>(&node);
   std::unordered_set<const PhGraphPort *> wired;
   if (const auto *container = node.owningContainer())
@@ -4222,51 +4480,16 @@ void appendPinRows(const PhGroupNode &node, QVariantList &rows) {
       wired.insert(wire->toPort());
   for (const auto *pin : node.getInputs()) {
     // A picture, a sound: nothing to type.
-    if (pin->isExec() || wired.contains(pin) ||
-        !kTyped.contains(pin->dataType()))
+    if (pin->isExec() || wired.contains(pin) || !isTypedKind(pin->dataType()))
       continue;
     const auto *parameter = part ? part->input(pin->getName()) : nullptr;
     const PhVariant value = pin->value().isValid() || !parameter
                                 ? pin->value()
                                 : parameter->fallback;
-    QVariantMap row;
-    row["name"] = QString::fromStdString(std::string(kPinRow) + pin->getName());
-    row["label"] = QString::fromStdString(pin->getName());
-    row["typeLabel"] = QString::fromStdString(pin->dataType());
-    row["readonly"] = false;
-    row["meta"] =
-        parameter
-            ? QVariantMap{{"description",
-                           QString::fromStdString(parameter->description)}}
-            : QVariantMap{};
-    if (pin->dataType() == "number") {
-      row["typeName"] = QStringLiteral("double");
-      row["value"] = value.isNumeric() ? value.toDouble() : 0.0;
-    } else if (pin->dataType() == "bool") {
-      row["typeName"] = QStringLiteral("bool");
-      row["value"] = value.isBool() && value.toBool();
-    } else {
-      row["typeName"] = QStringLiteral("string");
-      row["value"] = QString::fromStdString(phValueText(value));
-    }
-    if (pin->dataType() == "asset")
-      offerAssets(row);
-    rows.append(row);
+    rows.append(typedRow(
+        std::string(kPinRow) + pin->getName(), pin->getName(), pin->dataType(),
+        parameter ? parameter->description : std::string(), value));
   }
-}
-
-// A value typed for a pin, as the pin's type; what is written for one that
-// takes anything is JSON when it reads as it, and text otherwise.
-PhVariant pinValueOf(const PhGraphPort &pin, const QVariant &typed) {
-  if (pin.dataType() == "number")
-    return PhVariant(typed.toDouble());
-  if (pin.dataType() == "bool")
-    return PhVariant(typed.toBool());
-  const std::string text = typed.toString().toStdString();
-  if (pin.dataType() == "json" || pin.dataType() == "any")
-    if (auto value = phValueFromJson(text))
-      return *value;
-  return PhVariant(text);
 }
 
 } // namespace
@@ -4358,6 +4581,12 @@ QVariantList phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry,
     pm["readonly"] = prop->isReadOnly() || !entry.unsupportedFeature.empty() ||
                      propertyUnsupported;
     pm["meta"] = phPropertyMetadata(prop);
+    if (prop->metaString(PhMeta::Widget) == "parameters") {
+      appendMemberRows(prop, val,
+                       siblingValue(prop->metaString(PhMeta::WidgetSource)),
+                       pm["readonly"].toBool(), props);
+      continue;
+    }
     pm["widgetSource"] = phWidgetSourceValue(prop, siblingValue);
     if (!entry.unsupportedFeature.empty())
       pm["unsupportedReason"] =
@@ -4781,6 +5010,17 @@ void phFillCardState(QVariantMap &m, const std::string &id,
       type ? QString::fromStdString(type->metaString(PhMeta::Description))
            : QString();
   m["canReset"] = type && type->getConstructorCount() > 0;
+  QVariantList actions;
+  if (type)
+    for (const PhMethodInfo &method : type->getMethods())
+      if (method.hasMetadata(PhMeta::ComponentAction))
+        actions.append(QVariantMap{
+            {"method", QString::fromStdString(method.getName())},
+            {"label", QString::fromStdString(
+                          method.metaString(PhMeta::ComponentAction))},
+            {"toolTip",
+             QString::fromStdString(method.metaString(PhMeta::Description))}});
+  m["actions"] = actions;
 }
 
 QVariantList buildComponentSnapshot(PhSceneNode *node) {
@@ -5480,8 +5720,10 @@ phMakeValueEdit(PhObject *object, std::string propName, const QVariant &value) {
     if (!pin)
       return std::nullopt;
     return PhScenePropertyEdit{PhRef<PhObject>(pin), "value",
-                               pinValueOf(*pin, value)};
+                               valueOfKind(pin->dataType(), value)};
   }
+  if (propName.starts_with(kMemberRow))
+    return makeMemberEdit(object, propName, value);
   PhVariant converted;
   if (!phResolveAndConvert(object, propName, value, converted))
     return std::nullopt;
@@ -5494,6 +5736,9 @@ phMakeValueEdit(PhObject *object, std::string propName, const QVariant &value) {
 std::optional<PhScenePropertyEdit>
 phMakeRefEdit(PhObject *object, std::string propName, const std::string &id,
               std::shared_ptr<PhResource> resource) {
+  if (propName.starts_with(kPinRow) || propName.starts_with(kMemberRow))
+    return phMakeValueEdit(object, std::move(propName),
+                           QString::fromStdString(id));
   auto *typeInfo = object ? object->getTypeInfo() : nullptr;
   void *owner = object;
   auto *prop =
@@ -5791,6 +6036,24 @@ void PhPropertyModel::setRefPropertyFromAsset(int componentIndex,
       return;
     }
   }
+}
+
+bool PhPropertyModel::scenePlaying() const { return _scenePlaying; }
+
+void PhPropertyModel::runComponentAction(int componentIndex,
+                                         const QString &method) {
+  auto runtime = runtimeForSceneId(_sceneId);
+  if (_nodeId.empty() || !runtime)
+    return;
+  runtime->postTask([nodeId = _nodeId, componentIndex,
+                     method = method.toStdString()](PhScene &scene) {
+    PhObject *component = componentAt(
+        findSceneNodeById<PhSceneNode>(scene, nodeId), componentIndex);
+    auto *type = component ? component->getTypeInfo() : nullptr;
+    const auto *action = type ? type->getMethod(method) : nullptr;
+    if (action && action->hasMetadata(PhMeta::ComponentAction))
+      type->invoke(method, component);
+  });
 }
 
 void PhPropertyModel::setComponentProperty(int componentIndex,
@@ -6362,6 +6625,25 @@ void PhPropertyModel::showPropertyMenu(const QString &target, int index,
     action->setEnabled(enabled);
     connect(action, &QAction::triggered, this, std::move(act));
   };
+  if (property.starts_with(kMemberRow)) {
+    add(tr("Reset to Default"), editable,
+        [=, this] { setComponentProperty(index, name, QVariant()); });
+    menu->addSeparator();
+    add(tr("Copy Value"), true, [=, this] {
+      for (const QVariant &component : _componentsSnapshot)
+        if (component.toMap().value("index").toInt() == index)
+          for (const QVariant &row :
+               component.toMap().value("properties").toList())
+            if (row.toMap().value("name").toString() == name)
+              if (QClipboard *board = QGuiApplication::clipboard())
+                board->setText(row.toMap().value("value").toString());
+    });
+    add(tr("Paste Value"), editable && !clipboard.empty(), [=, this] {
+      setComponentProperty(index, name, QString::fromStdString(clipboard));
+    });
+    menu->popup(QCursor::pos());
+    return;
+  }
   add(tr("Reset to Default"), editable, [=, this] {
     setRowValue(target, index, property, [property](PhObject &object) {
       return phDefaultPropertyValue(object, property);

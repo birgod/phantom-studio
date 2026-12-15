@@ -9,6 +9,8 @@
 #include "scene/graph/run/PhGraphParameterPorts.hpp"
 
 #include <algorithm>
+#include <map>
+#include <memory>
 
 namespace {
 
@@ -112,7 +114,7 @@ PhVariant fallbackOf(std::string_view written, const std::string &type) {
   if (text.empty())
     return {};
   const auto value = phValueFromJson(text);
-  if (type == "string" || type == "asset")
+  if (type == "string" || type == "asset" || type == "node")
     return value && value->isString() ? *value : PhVariant(text);
   // "any" left unquoted is text unless it reads as something else.
   if (value || type != "any")
@@ -157,6 +159,59 @@ std::optional<PhGraphParameter> PhGraphParameter::parse(std::string_view line) {
   if (line.starts_with(':'))
     parameter.description = trimmed(line.substr(1));
   return parameter;
+}
+
+PhVariant
+phDescribeParameters(const std::vector<PhGraphParameter> &parameters) {
+  auto list = std::make_shared<std::vector<PhVariant>>();
+  for (const auto &parameter : parameters) {
+    auto item = std::make_shared<std::map<std::string, PhVariant>>();
+    (*item)["name"] = parameter.name;
+    (*item)["type"] = parameter.isExec()           ? std::string("pulse")
+                      : parameter.type == "string" ? std::string("text")
+                                                   : parameter.type;
+    (*item)["description"] = parameter.description;
+    if (parameter.fallback.isValid())
+      (*item)["default"] = parameter.fallback;
+    list->push_back(PhVariant(std::move(item)));
+  }
+  return PhVariant(std::move(list));
+}
+
+PhArchive phParameterSchema(const std::vector<PhGraphParameter> &parameters) {
+  PhArchive properties = PhArchive::object();
+  PhArchive required = PhArchive::array();
+  for (const auto &parameter : parameters) {
+    if (parameter.isExec())
+      continue;
+    PhArchive schema = PhArchive::object();
+    std::string about = parameter.description;
+    const auto add = [&](const char *note) {
+      about += (about.empty() ? "" : " ") + std::string(note);
+    };
+    if (parameter.type == "number")
+      schema["type"] = "number";
+    else if (parameter.type == "bool")
+      schema["type"] = "boolean";
+    else if (parameter.type != "json" && parameter.type != "any")
+      schema["type"] = "string";
+    if (parameter.type == "asset")
+      add("(an asset, by its path or id)");
+    else if (parameter.type == "node")
+      add("(a node of an open scene, by its id)");
+    if (!about.empty())
+      schema["description"] = about;
+    if (parameter.fallback.isValid())
+      schema["default"] = phValueToArchive(parameter.fallback);
+    else
+      required.push(PhArchive(parameter.name));
+    properties[parameter.name] = std::move(schema);
+  }
+  PhArchive schema =
+      PhArchive::object({{"type", "object"}, {"properties", properties}});
+  if (!required.elements().empty())
+    schema["required"] = std::move(required);
+  return schema;
 }
 
 const PhGraphParameter *PhGraphSignature::input(std::string_view name) const {
@@ -220,13 +275,6 @@ std::vector<std::string_view> phRunOutputs(PhGraphExecution execution) {
     return {"error", "done", "failed"};
   }
   return {};
-}
-
-std::string phWhyNotPerEvent(const PhGraphDefinition &definition) {
-  return definition.execution == PhGraphExecution::Task
-             ? "it is a Task, which runs in the graph a node of it is in"
-             : "it runs continuously: set its execution to PerEvent to run it "
-               "per event";
 }
 
 std::string phWhyNotRun(const PhGraphScene &scene) {

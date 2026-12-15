@@ -176,6 +176,10 @@ inline constexpr std::string_view EditComponent = "editComponent";
 // offers them, so an action belongs to the type and is undone like any edit;
 // an agent runs the same command through command_execute.
 inline constexpr std::string_view ComponentCommands = "componentCommands";
+// On a method of a component without arguments: the label of a button its card
+// has while the scene plays. For what is done to the running thing (start it,
+// cancel it), where a ComponentCommand edits the scene.
+inline constexpr std::string_view ComponentAction = "componentAction";
 // On a property or method of a PhProcedureResource: the name of the step it
 // belongs to (PhProcedureStep::name). The editor groups the rows and the
 // actions by it; whatever names none is shown above the steps.

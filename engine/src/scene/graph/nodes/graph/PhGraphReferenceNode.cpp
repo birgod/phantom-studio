@@ -25,6 +25,8 @@
 
 namespace {
 
+constexpr const char *kDefaultName = "Graph";
+
 PhGraphLibrary *library() {
   auto *runs = PhEngine::getInstance().findSubsystem<PhGraphRunServer>();
   return runs ? &runs->library() : nullptr;
@@ -84,7 +86,7 @@ struct PhGraphReferenceNode::Impl {
 };
 
 PhGraphReferenceNode::PhGraphReferenceNode()
-    : PhGroupNode("Graph"), _impl(std::make_unique<Impl>(*this)) {
+    : PhGroupNode(kDefaultName), _impl(std::make_unique<Impl>(*this)) {
   clearContents();
 }
 
@@ -99,11 +101,19 @@ void PhGraphReferenceNode::setAsset(const std::string &graph) {
   const std::string &id = known.empty() ? graph : known;
   if (_impl->asset == id)
     return;
-  _impl->asset = id;
+  const std::string former = std::exchange(_impl->asset, id);
   _impl->built = false;
+  // Out of a graph it is being read from a file, which says its name.
+  if (auto *known = getGraph() ? library() : nullptr)
+    setName(known->nameFor(getName(), kDefaultName, former, id));
   if (getGraph())
     getGraph()->refreshParts();
   notifyPropertyChanged("graph");
+}
+
+const std::shared_ptr<const PhGraphDefinition> &
+PhGraphReferenceNode::definition() const {
+  return _impl->definition;
 }
 
 std::string PhGraphReferenceNode::graphChoices() const {
@@ -359,6 +369,41 @@ bool PhGraphReferenceNode::takePulse(const std::string &input) {
   return port && port->isExec() && Impl::isNew(*port, _impl->taken);
 }
 
+void PhGraphReferenceNode::pulse(const std::string &input) {
+  auto *port = findInput(input);
+  if (!port || !port->isExec() || !isStarted())
+    return;
+  if (runsApart()) {
+    port->receivePulse();
+    return;
+  }
+  // Nothing of what it is listens to its own pins: a wire is led through them.
+  if (auto *graph = inputNode()) {
+    graph->trigger(input);
+    return;
+  }
+  for (auto *node : container().getNodes())
+    if (auto *call = dynamic_cast<PhGraphCallNode *>(node)) {
+      call->findInput(input)->receivePulse();
+      getGraph()->processNode(call);
+    }
+}
+
+uint64_t PhGraphReferenceNode::pulses(const std::string &output) const {
+  const PhGraphPort *port = nullptr;
+  if (runsApart())
+    port = findOutput(output);
+  else
+    for (const auto *node : container().getNodes())
+      if (!port)
+        port = dynamic_cast<const PhGraphCallNode *>(node)
+                   ? node->findOutput(output)
+               : dynamic_cast<const PhGraphOutputNode *>(node)
+                   ? node->findInput(output)
+                   : nullptr;
+  return port && port->isExec() ? port->revision() : 0;
+}
+
 void PhGraphReferenceNode::onStart() {
   PhGroupNode::onStart();
   // What came in before is over.
@@ -483,27 +528,13 @@ void PhGraphReferenceNode::stepTask(double deltaTime) {
 void PhGraphReferenceNode::showOutputs() {
   findOutput("running")->setValue(PhVariant(isGoing()));
   findOutput("error")->setValue(PhVariant(_impl->failure));
-  const auto given =
-      _impl->task.info().output.getAs<std::map<std::string, PhVariant>>();
-  for (const auto &parameter : _impl->definition->signature.outputs) {
-    auto *port = findOutput(parameter.name);
-    if (!port || parameter.isExec())
-      continue;
-    PhVariant value;
-    if (const auto result = given
-                                ? given->find(parameter.name)
-                                : std::map<std::string, PhVariant>::iterator{};
-        given && result != given->end())
-      value = result->second;
-    else
-      for (const auto *node : container().getNodes())
-        if (const auto *pin = dynamic_cast<const PhGraphOutputNode *>(node)
-                                  ? node->findInput(parameter.name)
-                                  : nullptr;
-            pin && !value.isValid())
-          value = pin->value();
-    port->setValue(std::move(value));
-  }
+  const auto outputs =
+      _impl->task.outputs().getAs<std::map<std::string, PhVariant>>();
+  for (const auto &parameter : _impl->definition->signature.outputs)
+    if (auto *port = findOutput(parameter.name); port && port->isData()) {
+      const auto value = outputs->find(parameter.name);
+      port->setValue(value != outputs->end() ? value->second : PhVariant());
+    }
 }
 
 // Its graph lets its Tasks clean up before it stops (PhGraphScene); this is for

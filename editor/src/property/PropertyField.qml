@@ -124,8 +124,10 @@ RowLayout {
     // engine names it and its reflected type -- the name a script or an AI
     // tool writes to, which the humanized label hides.
     function toolTipText() {
+        // One member of a property that holds several by name.
+        var path = pName.replace(/^member:([^\/]+)\//, "$1.")
         var signature = "<span style=\"color:" + theme.color.textFaint + "\">"
-                + escapeHtml(pName) + " : " + escapeHtml(pTypeLabel) + "</span>"
+                + escapeHtml(path) + " : " + escapeHtml(pTypeLabel) + "</span>"
         var description = pMeta.description ?? ""
         var text = description !== "" ? escapeHtml(description) + "<br>" + signature
                                       : signature

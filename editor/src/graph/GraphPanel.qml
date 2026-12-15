@@ -1448,7 +1448,7 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 4
                         HeaderToggle {
-                            visible: nodeRect.modelData.isTask === true
+                            visible: nodeRect.modelData.startable === true
                             icon: nodeRect.going ? "player-stop" : "player-play"
                             checked: nodeRect.going
                             toolTip: nodeRect.going ? qsTr("Cancel") : qsTr("Start")

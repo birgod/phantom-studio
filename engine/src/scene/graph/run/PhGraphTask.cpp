@@ -5,9 +5,11 @@
 #include "core/PhRef.hpp"
 #include "scene/graph/PhGraphContainer.hpp"
 #include "scene/graph/PhGraphExecutor.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphRun.hpp"
 #include "scene/graph/PhGraphValue.hpp"
 #include "scene/graph/nodes/graph/PhGraphInputNode.hpp"
+#include "scene/graph/nodes/graph/PhGraphOutputNode.hpp"
 #include "scene/graph/nodes/graph/PhGraphReferenceNode.hpp"
 #include "scene/graph/run/PhGraphClaims.hpp"
 #include "scene/graph/run/PhGraphParameterPorts.hpp"
@@ -97,6 +99,20 @@ const std::shared_ptr<PhGraphRun> &PhGraphTask::run() const {
   return _impl->run;
 }
 const PhGraphRunInfo &PhGraphTask::info() const { return _impl->info; }
+
+PhVariant PhGraphTask::outputs() const {
+  auto values = std::make_shared<std::map<std::string, PhVariant>>();
+  if (const auto given =
+          _impl->info.output.getAs<std::map<std::string, PhVariant>>())
+    *values = *given;
+  for (const auto *node : _impl->contents.getNodes())
+    if (const auto *output = dynamic_cast<const PhGraphOutputNode *>(node))
+      for (const auto *pin : output->getInputs())
+        if (pin->isData())
+          if (auto &value = (*values)[pin->getName()]; !value.isValid())
+            value = pin->value();
+  return PhVariant(std::move(values));
+}
 
 std::string PhGraphTask::begin(PhGraphInputNode *input, const PhVariant &values,
                                const std::string &name,
@@ -206,11 +222,15 @@ bool PhGraphTask::settle(double deltaTime) {
     return false;
   }
   _impl->stoppingFor += deltaTime;
-  if (run.hasOutput() || _impl->executor.isQuiet())
-    return _impl->over();
-  if (_impl->stoppingFor < _impl->stopTimeout)
-    return false;
-  PH_LOG_WARN("Task {} was still cleaning up after {} s", _impl->info.graph,
-              _impl->stopTimeout);
+  if (!run.hasOutput() && !_impl->executor.isQuiet()) {
+    if (_impl->stoppingFor < _impl->stopTimeout)
+      return false;
+    PH_LOG_WARN("Task {} was still cleaning up after {} s", _impl->info.graph,
+                _impl->stopTimeout);
+  }
+  // What the clean-up said last.
+  for (auto *node : _impl->contents.getNodes())
+    if (dynamic_cast<PhGraphOutputNode *>(node))
+      _impl->executor.readInputs(*node);
   return _impl->over();
 }

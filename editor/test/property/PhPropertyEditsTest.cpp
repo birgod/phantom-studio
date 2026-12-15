@@ -137,6 +137,16 @@ private:
   mutable std::atomic<bool> _delayNextPublish{false};
 };
 
+// Tells how often it was stepped.
+class PhTickingComponent3d : public PhComponent3d {
+public:
+  int64_t ticks() const { return _ticks; }
+  void onUpdate(double) override { ++_ticks; }
+
+private:
+  std::atomic<int64_t> _ticks{0};
+};
+
 // Runs the Qt event loop until `done` or the deadline: the model's refresh
 // arrives through a queued connection.
 bool pumpUntil(const std::function<bool()> &done, int timeoutMs = 4000) {
@@ -712,6 +722,58 @@ TEST_F(PhPropertyEditsTest, AnOpenGestureHoldsTheRowsUntilItCloses) {
   EXPECT_TRUE(appeared);
 }
 
+// What a component only tells is followed while its scene plays, whether the
+// node was chosen before the scene started or after, without its rows being
+// made again: one of them may be being typed in.
+TEST_F(PhPropertyEditsTest, WhatAComponentTellsIsFollowedWhileTheScenePlays) {
+  auto &scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  constexpr auto sceneName = "property-live-rows-test";
+  auto scene = std::make_shared<PhScene3d>();
+  auto *node = scene->createNode("Counter");
+  node->addComponent(std::make_shared<PhTickingComponent3d>());
+  ASSERT_TRUE(scenes.registerScene(sceneName, scene));
+  auto runtime = scenes.getRuntimeForSceneId(scene->getId());
+  ASSERT_NE(runtime, nullptr);
+  runtime->setThreaded(true);
+  const auto onScene = [&](auto &&act) {
+    runtime->runTaskSync([&](PhScene &) { act(); });
+  };
+
+  const auto ticks = [](const PhPropertyModel &model) {
+    return model.liveRows()
+        .value("0:ticks")
+        .toMap()
+        .value("value")
+        .toLongLong();
+  };
+  const auto goesUp = [&](PhPropertyModel &model) {
+    return pumpUntil([&] { return ticks(model) > 0; }) &&
+           pumpUntil([&, seen = ticks(model)] { return ticks(model) > seen; });
+  };
+  {
+    PhPropertyModel before;
+    before.setNodeId(scene->getId(), node->getId());
+    EXPECT_FALSE(before.scenePlaying());
+    onScene([&] { scene->start(); });
+    EXPECT_TRUE(pumpUntil([&] { return before.scenePlaying(); }));
+    int rebuilt = 0;
+    QObject::connect(&before, &PhPropertyModel::nodeChanged,
+                     [&] { ++rebuilt; });
+    EXPECT_TRUE(goesUp(before));
+    EXPECT_EQ(rebuilt, 0);
+
+    PhPropertyModel after;
+    after.setNodeId(scene->getId(), node->getId());
+    EXPECT_TRUE(after.scenePlaying());
+    EXPECT_TRUE(goesUp(after));
+
+    onScene([&] { scene->stop(); });
+    EXPECT_TRUE(pumpUntil([&] { return !after.scenePlaying(); }));
+  }
+  runtime->setThreaded(false);
+  scenes.unregisterScene(sceneName);
+}
+
 // The addressing itself, which is what the edits above are made of.
 TEST_F(PhPropertyEditsTest, RowsAreAddressedTheWayTheirContainerAddressesThem) {
   declare("dictprop marks double\n");
@@ -904,6 +966,7 @@ TEST_F(PhPropertyEditsTest, ALookupTableCanBeEdited) {
 TEST_F(PhPropertyEditsTest, ATypeNameLosesOnlyThePhPrefix) {
   EXPECT_EQ(phDisplayTypeName("PhysicsMaterialResource"), "Physics Material");
   EXPECT_EQ(phDisplayTypeName("PhMeshRendererComponent3d"), "Mesh Renderer");
+  EXPECT_EQ(phDisplayTypeName("PhGraphComponent2d"), "Graph");
   EXPECT_EQ(phReflectedTypeName("PhNode3d"), "Node3d");
   EXPECT_EQ(phReflectedTypeName("PhysicsWorld"), "PhysicsWorld");
 }
@@ -1180,6 +1243,11 @@ public:
 } // namespace
 
 PH_REGISTRATION {
+  PhType<PhTickingComponent3d>("TickingTestComponent3d")
+      .module("Scene3d")
+      .constructor<>()
+      .base_class<PhComponent3d>()
+      .readonly_property("ticks", &PhTickingComponent3d::ticks);
   PhType<ModelRowsNode>("ModelRowsTestNode")
       .module("SceneGraph")
       .constructor<>()
