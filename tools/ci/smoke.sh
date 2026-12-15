@@ -31,7 +31,9 @@ linux-*)
     export QT_QPA_PLATFORM=offscreen
     ;;
 windows-*)
-    unzip -q "$DIST"/PhantomStudio-*.zip -d "$WORK/app"
+    # Git Bash has no unzip; Windows' own tar (bsdtar) reads zip.
+    mkdir -p "$WORK/app"
+    "$(cygpath -S -u)/tar.exe" -xf "$DIST"/PhantomStudio-*.zip -C "$WORK/app"
     APP="$(find "$WORK/app" -name PhantomStudio.exe -printf '%h\n' | head -n 1)"
     EDITOR="$APP/PhantomStudio.exe"
     EXE=.exe

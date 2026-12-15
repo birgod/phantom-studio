@@ -149,6 +149,8 @@ jobs:
   smoke:
     name: Smoke ${{ matrix.name }}
     needs: [ready, build]
+    # Without it, deps skipped (all cached) skip this too.
+    if: always() && needs.build.result == 'success'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
