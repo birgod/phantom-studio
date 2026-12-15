@@ -154,16 +154,13 @@ void PhTcpServerNode::process() {
 bool PhTcpServerNode::needsGraphTick() const { return true; }
 
 void PhTcpServerNode::publishSendResult() {
-  ++_impl->donePulse;
-  if (!_impl->success) {
-    ++_impl->failedPulse;
-  }
+  ++(_impl->success ? _impl->donePulse : _impl->failedPulse);
 
   auto outs = getOutputs();
   if (outs.size() > 1) {
     outs[1]->setValue(PhVariant(_impl->success));
   }
-  if (outs.size() > 2) {
+  if (outs.size() > 2 && _impl->donePulse > 0) {
     outs[2]->setValue(_impl->donePulse);
   }
   if (outs.size() > 3 && _impl->failedPulse > 0) {
@@ -177,6 +174,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
+      .type_meta(PhMeta::LiveOnly, true)
       .property(
           "port", [](const PhTcpServerNode &n) { return n.port(); },
           [](PhTcpServerNode &n, int v) { n.setPort(v); });

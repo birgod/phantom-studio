@@ -1,7 +1,6 @@
 #pragma once
 
-#include "command/PhCommand.hpp"
-#include "core/PhRef.hpp"
+#include "command/graph/PhGraphEditCommand.hpp"
 #include "scene/graph/PhGraphConnection.hpp"
 #include "scene/graph/PhGraphContainer.hpp"
 #include "scene/graph/PhGraphPort.hpp"
@@ -16,20 +15,19 @@
 
 // Links two ports as one undoable step. Endpoints are stored by id so the
 // command survives across undo/redo even as objects are reconstructed.
-class PhConnectGraphCommand : public PhCommand {
-  PhRef<PhGraphScene> _scene;
+class PhConnectGraphCommand : public PhGraphEditCommand {
   std::string _fromId;
   std::string _toId;
   std::shared_ptr<PhGraphConnection> _conn;
   // Connections displaced from a single-value input (restored on undo).
   std::vector<std::shared_ptr<PhGraphConnection>> _replaced;
-  std::string _groupId; // container that owns the new connection
 
 public:
   PhConnectGraphCommand(PhGraphScene *scene, PhGraphPort *from, PhGraphPort *to,
                         std::string groupId = {})
-      : _scene(scene), _fromId(from ? from->getId() : std::string{}),
-        _toId(to ? to->getId() : std::string{}), _groupId(std::move(groupId)) {}
+      : PhGraphEditCommand(scene, std::move(groupId)),
+        _fromId(from ? from->getId() : std::string{}),
+        _toId(to ? to->getId() : std::string{}) {}
 
   void execute() override {
     auto *s = _scene.get();
@@ -73,9 +71,9 @@ public:
   std::string whyNot() const override {
     if (_conn)
       return {}; // made once: a redo puts it back
+    if (const std::string why = PhGraphEditCommand::whyNot(); !why.empty())
+      return why;
     auto *s = _scene.get();
-    if (!s || !s->containerForGroup(_groupId))
-      return "no such graph";
     auto *from = s->findPort(_fromId);
     auto *to = s->findPort(_toId);
     if (!from || !to)

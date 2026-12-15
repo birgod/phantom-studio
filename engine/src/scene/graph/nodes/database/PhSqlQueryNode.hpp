@@ -3,7 +3,7 @@
 #include "core/PhRef.hpp"
 #include "db/PhSql.hpp"
 #include "reflection/PhApi.hpp"
-#include "scene/graph/PhAsyncGraphNode.hpp"
+#include "scene/graph/PhRequestGraphNode.hpp"
 
 #include <memory>
 #include <string>
@@ -12,10 +12,10 @@ class PhDatabaseResource;
 
 // Runs its SQL on a Database asset when triggered. Each `:name` in the SQL is
 // an input port of that name, whose value goes in as a parameter (never into
-// the SQL's text). Outputs: "rows" (JSON: [{column: value}]), "first" (the
+// the SQL's text). Outputs: "rows" (a list of {column: value}), "first" (the
 // first row's first value), "rowCount", "affected", "insertId", "error", and
 // "done" / "failed" (exec). Stopping the graph stops the statement under way.
-class PH_API PhSqlQueryNode : public PhAsyncGraphNode {
+class PH_API PhSqlQueryNode : public PhRequestGraphNode {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -33,10 +33,8 @@ public:
 
 protected:
   bool prepareJob() override;
-  void runJob() override;
+  PhRequestOutcome runRequest() override;
   void publishResult() override;
   void onProcessTick() override;
   void onAsyncReset() override;
-  // Stops the statement under way rather than waiting for it.
-  void onStop() override;
 };

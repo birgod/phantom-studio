@@ -17,11 +17,11 @@ class PhSetPropertyCommand;
 
 // What a tool's step does with what it solved: moves the target's node there,
 // as one undoable step, and the tool remembers the target (appliedTo). Made
-// from {workflow, target}. It works the place out on the first execute, so a
+// from {procedure, target}. It works the place out on the first execute, so a
 // redo puts it where it was put, whatever has moved since.
 class PH_API PhPlaceFromCalibratorCommand : public PhCommand {
 public:
-  PhPlaceFromCalibratorCommand(PhObject *workflow, PhObject *target);
+  PhPlaceFromCalibratorCommand(PhObject *procedure, PhObject *target);
   ~PhPlaceFromCalibratorCommand() override;
 
   void execute() override;
@@ -39,11 +39,11 @@ protected:
   virtual PhNode3d *nodeOf(PhObject &component) const = 0;
 
   // The tool, as its type; null when it is another.
-  template <typename T> T *workflow() const {
-    return dynamic_cast<T *>(_workflow.get());
+  template <typename T> T *procedure() const {
+    return dynamic_cast<T *>(_procedure.get());
   }
 
-  PhRef<PhObject> _workflow;
+  PhRef<PhObject> _procedure;
   PhRef<PhObject> _component;
 
 private:
@@ -76,14 +76,14 @@ private:
 // lights, for a warp to fit itself to. One undoable step.
 class PH_API PhBakeScanToUvCommand : public PhCommand {
 public:
-  PhBakeScanToUvCommand(PhObject *workflow, PhObject *target);
+  PhBakeScanToUvCommand(PhObject *procedure, PhObject *target);
 
   void execute() override;
   void undo() override;
   std::string getName() const override { return "Bake Scan To UV"; }
 
 private:
-  PhRef<PhObject> _workflow;
+  PhRef<PhObject> _procedure;
   PhRef<PhObject> _component;
   bool _worked = false;
   std::vector<float> _points;

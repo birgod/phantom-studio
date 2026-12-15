@@ -2,6 +2,7 @@
 
 #include "reflection/PhReflection.hpp"
 #include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphScene.hpp"
 
 struct PhManualTriggerNode::Impl {
   uint64_t pulseCount = 0;
@@ -24,6 +25,12 @@ void PhManualTriggerNode::process() {
     outputs.front()->setValue(_impl->pulseCount);
 }
 
+void PhManualTriggerNode::startRun(const PhVariant &) {
+  process();
+  if (auto *graph = getGraph())
+    graph->routePulses(*this);
+}
+
 void PhManualTriggerNode::onStart() { _impl->pulseCount = 0; }
 
 PH_REGISTRATION {
@@ -32,5 +39,8 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Flow")
+      .type_meta(PhMeta::Description,
+                 "Fires when its button is pressed. In a workflow each press "
+                 "starts a run.")
       .readonly_property("pulseCount", &PhManualTriggerNode::pulseCount);
 }

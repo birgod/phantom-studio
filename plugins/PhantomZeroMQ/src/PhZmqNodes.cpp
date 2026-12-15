@@ -358,6 +358,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhZmqNode>()
       .type_meta(PhMeta::Category, "Network")
+      .type_meta(PhMeta::LiveOnly, true)
       .type_meta("label", std::string("ZeroMQ Receive"))
       .property("pattern", &PhZmqReceiveNode::getPattern,
                 &PhZmqReceiveNode::setPattern)

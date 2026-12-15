@@ -249,7 +249,7 @@ TEST(PhImageGraphTest, SaveFailedExecPulsesOnMissingImage) {
   ASSERT_GT(save->getOutputs().size(), 2u);
   EXPECT_TRUE(save->getOutputs()[1]->isExec());
   EXPECT_TRUE(save->getOutputs()[2]->isExec());
-  EXPECT_EQ(save->getOutputs()[1]->value().toInteger(), 1);
+  EXPECT_EQ(save->getOutputs()[1]->value().toInteger(), 0);
   EXPECT_EQ(save->getOutputs()[2]->value().toInteger(), 1);
   EXPECT_FALSE(std::filesystem::exists(outPath));
 

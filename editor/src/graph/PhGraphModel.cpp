@@ -1,6 +1,7 @@
 #include "graph/PhGraphModel.hpp"
 
 #include "PhEditor.hpp"
+#include "common/PhDragItem.hpp"
 #include "common/PhLiveImageProvider.hpp"
 #include "common/PhSelectionEdits.hpp"
 #include "property/PhReflectedProperties.hpp"
@@ -18,6 +19,7 @@
 #include <command/graph/PhRemoveGraphNodeCommand.hpp>
 #include <command/graph/PhRemoveGroupSlotCommand.hpp>
 #include <command/graph/PhUngroupNodesCommand.hpp>
+#include <command/graph/PhUnpackGraphCommand.hpp>
 #include <core/PhDateTime.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhObject.hpp>
@@ -41,7 +43,6 @@
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
 #include <scene/graph/PhAsyncGraphNode.hpp>
-#include <scene/graph/PhGraphArchive.hpp>
 #include <scene/graph/PhGraphAudioPreview.hpp>
 #include <scene/graph/PhGraphConnection.hpp>
 #include <scene/graph/PhGraphContainer.hpp>
@@ -50,6 +51,9 @@
 #include <scene/graph/PhGraphPort.hpp>
 #include <scene/graph/PhGraphScene.hpp>
 #include <scene/graph/PhGroupNode.hpp>
+#include <scene/graph/nodes/graph/PhGraphReferenceNode.hpp>
+#include <scene/graph/run/PhGraphLibrary.hpp>
+#include <scene/graph/run/PhGraphRunServer.hpp>
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptNaming.hpp>
 #include <scripting/PhScriptType.hpp>
@@ -57,12 +61,13 @@
 
 #include <QCursor>
 #include <QDateTime>
-#include <QFileDialog>
+#include <QDir>
 #include <QFileInfo>
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QMenu>
 #include <QPointer>
+#include <QRegularExpression>
 #include <QTimer>
 #include <QVariantMap>
 #include <QWidget>
@@ -98,6 +103,17 @@ PhGraphContainer *containerForPath(PhGraphScene &scene,
   return container;
 }
 
+// The file a node that is another graph is, or empty.
+QString partPathOf(const PhGraphReferenceNode &part) {
+  if (part.asset().empty())
+    return {};
+  return QString::fromStdString(PhEditor::engine()
+                                    .getSubsystem<PhGraphRunServer>()
+                                    .library()
+                                    .find(part.asset())
+                                    ->assetPath);
+}
+
 QVariantList buildBreadcrumb(PhGraphScene &scene,
                              const std::vector<std::string> &path) {
   QVariantList out;
@@ -111,6 +127,8 @@ QVariantList buildBreadcrumb(PhGraphScene &scene,
     m["id"] = QString::fromStdString(groupId);
     m["name"] = node ? QString::fromStdString(node->getName())
                      : QStringLiteral("(missing)");
+    const auto *part = dynamic_cast<PhGraphReferenceNode *>(node);
+    m["part"] = part ? partPathOf(*part) : QString();
     out.append(m);
   }
   return out;
@@ -768,6 +786,17 @@ void PhGraphModel::showNodeMenu(const QString &id) {
     }
   }
 
+  // What is in another graph is looked at here, and changed there.
+  if (const QString path = viewedPart(); !path.isEmpty()) {
+    if (isGroup)
+      menu.addAction(tr("Look Inside"), this, [this, id] { enterGroup(id); });
+    menu.addAction(tr("Open Graph"), this,
+                   [this, path] { emit graphOpenRequested(path); });
+    menu.addAction(tr("Copy"), this, [this, id] { copyNodes(nodesFor(id)); });
+    menu.popup(QCursor::pos());
+    return;
+  }
+
   // Interface anchors (Group Input / Group Output): their menu manages the
   // open group's interface pins. Input anchor exposes group inputs as its
   // output pins; output anchor exposes group outputs as its input pins.
@@ -789,8 +818,9 @@ void PhGraphModel::showNodeMenu(const QString &id) {
                    });
     if (!pins.isEmpty()) {
       menu.addSeparator();
-      const QStringList dataTypes = {"any",  "number", "string", "bool",
-                                     "vec2", "vec3",   "image",  "tensor"};
+      const QStringList dataTypes = {"any",  "number", "string",
+                                     "bool", "json",   "vec2",
+                                     "vec3", "image",  "tensor"};
       for (const auto &pin : pins) {
         const auto pm = pin.toMap();
         const QString portId = pm.value("id").toString();
@@ -850,15 +880,24 @@ void PhGraphModel::showNodeMenu(const QString &id) {
                  [this, groupSel] { groupNodes(groupSel); });
 
   if (isGroup) {
-    menu.addAction(tr("Enter Group"), this, [this, id] { enterGroup(id); });
-    menu.addAction(tr("Ungroup"), this, [this, id] { ungroupNode(id); });
-    menu.addAction(tr("Save as Prefab…"), this, [this, id, parent] {
-      const QString path = QFileDialog::getSaveFileName(
-          parent, tr("Save Group Prefab"), QString(),
-          tr("Graph Prefab (*.prefab *.graph)"));
-      if (!path.isEmpty())
-        saveGroupPrefab(id, path);
-    });
+    const bool isPart = nodeMap.value("isPart").toBool();
+    menu.addAction(isPart ? tr("Look Inside") : tr("Enter Group"), this,
+                   [this, id] { enterGroup(id); });
+    if (isPart) {
+      const QString path = nodeMap.value("partPath").toString();
+      for (QAction *action :
+           {menu.addAction(tr("Open Graph"), this,
+                           [this, path] { emit graphOpenRequested(path); }),
+            menu.addAction(tr("Unpack to Group"), this,
+                           [this, id] { unpackGraph(id); }),
+            menu.addAction(tr("Duplicate as New Graph"), this,
+                           [this, id] { duplicateGraph(id); })})
+        action->setEnabled(!path.isEmpty());
+    } else {
+      menu.addAction(tr("Ungroup"), this, [this, id] { ungroupNode(id); });
+      menu.addAction(tr("Extract as Graph"), this,
+                     [this, id] { extractGraph(id); });
+    }
     menu.addSeparator();
   }
   // The script on this node, if it has one -- or the offer to write one. A
@@ -1114,6 +1153,13 @@ void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
   auto *parent = qobject_cast<QWidget *>(this->parent());
   QMenu menu(parent);
 
+  if (const QString path = viewedPart(); !path.isEmpty()) {
+    menu.addAction(tr("Open Graph"), this,
+                   [this, path] { emit graphOpenRequested(path); });
+    menu.exec(QCursor::pos());
+    return;
+  }
+
   // Group the current selection, if any, from the canvas background too.
   if (const QStringList sel = selectedNodeIds(); !sel.isEmpty())
     menu.addAction(tr("Group Selection (%1)").arg(sel.size()), this,
@@ -1144,6 +1190,7 @@ void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
   // exactly when someone is looking for how to make the first one.
   static const QString kScriptCategory = QStringLiteral("Script");
   byCategory[kScriptCategory];
+  static const QString kGraphCategory = QStringLiteral("Graph");
 
   // Render alphabetically, but keep the catch-all "Other" submenu last.
   auto appendCategory = [&](const QString &category, QStringList types) {
@@ -1173,6 +1220,16 @@ void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
       sub->addAction(nodeTypeLabel(type), this, [this, type, worldX, worldY] {
         addNode(type, worldX, worldY);
       });
+    // The project's own graphs, each a node of this one.
+    if (category == kGraphCategory) {
+      const auto graphs = projectGraphs();
+      if (!graphs.isEmpty())
+        sub->addSection(tr("This Project"));
+      for (const auto &[name, path] : graphs)
+        sub->addAction(name, this, [this, path, worldX, worldY] {
+          addGraphs({path}, worldX, worldY);
+        });
+    }
   };
 
   for (auto &[category, types] : byCategory)
@@ -1182,48 +1239,10 @@ void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
       it != byCategory.end())
     appendCategory(it->first, it->second);
 
-  menu.addSeparator();
-  menu.addAction(tr("Add Prefab Instance…"), this,
-                 [this, parent, worldX, worldY] {
-                   const QString path = QFileDialog::getOpenFileName(
-                       parent, tr("Add Graph Prefab"), QString(),
-                       tr("Graph Prefab (*.prefab *.graph)"));
-                   if (!path.isEmpty())
-                     addPrefabInstance(path, worldX, worldY);
-                 });
-
   menu.exec(QCursor::pos());
 }
 
 namespace {
-// Human-readable port value. Vector object-refs would otherwise stringify as
-// "[object @ 0x..]"; format them as (x, y[, z]).
-QString formatPortValue(const PhVariant &v) {
-  if (!v.isValid())
-    return {};
-  if (auto vec3 = v.getAs<PhVector3f>())
-    return QStringLiteral("(%1, %2, %3)")
-        .arg(QString::number(vec3->x(), 'g', 4),
-             QString::number(vec3->y(), 'g', 4),
-             QString::number(vec3->z(), 'g', 4));
-  if (auto vec2 = v.getAs<PhVector2f>())
-    return QStringLiteral("(%1, %2)")
-        .arg(QString::number(vec2->x(), 'g', 4),
-             QString::number(vec2->y(), 'g', 4));
-  if (auto dt = v.getAs<PhDateTime>())
-    return QString::fromStdString(dt->toIso8601());
-  if (auto img = v.getAs<PhImage>())
-    return QStringLiteral("image %1x%2").arg(img->width()).arg(img->height());
-  if (auto t = v.getAs<PhTensor>()) {
-    QStringList dims;
-    for (int64_t d : t->shape())
-      dims << QString::number(d);
-    return QStringLiteral("tensor [%1] %2")
-        .arg(dims.join(','), QString::fromLatin1(phDTypeName(t->dtype())));
-  }
-  return QString::fromStdString(v.toString());
-}
-
 QVariantList portList(const std::vector<PhGraphPort *> &ports) {
   QVariantList out;
   for (auto *p : ports) {
@@ -1232,7 +1251,7 @@ QVariantList portList(const std::vector<PhGraphPort *> &ports) {
     m["name"] = QString::fromStdString(p->getName());
     m["dataType"] = QString::fromStdString(p->dataType());
     m["kind"] = p->isExec() ? QStringLiteral("exec") : QStringLiteral("data");
-    m["value"] = formatPortValue(p->value());
+    m["value"] = phPortValueText(p->value());
     out.append(m);
   }
   return out;
@@ -1398,6 +1417,14 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container) {
     // Group / interface-anchor flags let the canvas render a descend
     // affordance and pin the anchors to the view edges.
     m["isGroup"] = dynamic_cast<PhGroupNode *>(n) != nullptr;
+    const auto *part = dynamic_cast<PhGraphReferenceNode *>(n);
+    m["isPart"] = part != nullptr;
+    m["partPath"] = part ? partPathOf(*part) : QString();
+    const PhDiagnostic status = part ? part->status() : PhDiagnostic();
+    m["problem"] = status.severity == PhSeverity::Error ||
+                           status.severity == PhSeverity::Warning
+                       ? QString::fromStdString(status.message)
+                       : QString();
     if (auto *anchor = dynamic_cast<PhGraphInterfaceNode *>(n)) {
       m["isAnchor"] = true;
       m["anchorSide"] = anchor->isOutputSide() ? QStringLiteral("output")
@@ -1445,12 +1472,15 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container) {
   return out;
 }
 
-// The nodes' property revisions, folded: changes when any node's property
-// does, however it was changed.
+// The nodes and their property revisions, folded: changes when a property
+// does, however it was changed, and when a graph shown as a part is made again
+// from its file.
 uint64_t paramSignature(PhGraphContainer &container) {
   uint64_t signature = 1469598103934665603ull;
   for (auto *n : container.getNodes())
-    signature = (signature ^ n->getPropertyRevision()) * 1099511628211ull;
+    signature = (signature ^ std::hash<std::string>{}(n->getId()) ^
+                 n->getPropertyRevision()) *
+                1099511628211ull;
   return signature;
 }
 
@@ -1458,7 +1488,7 @@ QVariantMap buildPortValuesSnapshot(PhGraphContainer &container) {
   QVariantMap out;
   for (auto *n : container.getNodes())
     for (auto *p : n->getAllPorts()) {
-      const QString v = formatPortValue(p->value());
+      const QString v = phPortValueText(p->value());
       if (!v.isEmpty())
         out[QString::fromStdString(p->getId())] = v;
     }
@@ -1493,7 +1523,7 @@ PhPreviewSamples buildPreviewSamples(PhGraphScene &graph,
       } else if (v.isNumeric()) {
         sample.number = v.toDouble();
       } else if (!v.getAs<PhAudioBuffer>()) {
-        sample.text = formatPortValue(v);
+        sample.text = phPortValueText(v);
       }
     }
     out.push_back(std::move(sample));
@@ -1664,42 +1694,167 @@ void PhGraphModel::removeGroupSlotForPort(const QString &portId) {
     refresh();
 }
 
-void PhGraphModel::saveGroupPrefab(const QString &id, const QString &path) {
-  if (!hasCurrentGraphScene() || path.isEmpty())
-    return;
-  const std::string nodeId = id.toStdString();
-  const std::string filePath = path.toStdString();
+void PhGraphModel::selectNew() {
+  std::unordered_set<std::string> known;
+  for (const auto &node : _nodesSnapshot)
+    known.insert(node.toMap().value("id").toString().toStdString());
+  QPointer<PhGraphModel> guard(this);
   runSceneTask(
-      [nodeId, filePath](PhGraphScene &scene) {
-        if (auto *group =
-                dynamic_cast<PhGroupNode *>(scene.findNodeRecursive(nodeId)))
-          PhGraphArchive::savePrefab(*group, filePath);
+      [guard, known = std::move(known),
+       groupId = currentGroupId().toStdString()](PhGraphScene &scene) {
+        const auto *container = scene.containerForGroup(groupId);
+        QStringList made;
+        if (container)
+          for (const auto *node : container->getNodes())
+            if (!known.contains(node->getId()) &&
+                !dynamic_cast<const PhGraphInterfaceNode *>(node))
+              made << QString::fromStdString(node->getId());
+        if (!made.isEmpty() && guard)
+          QMetaObject::invokeMethod(
+              guard,
+              [guard, made] {
+                if (guard)
+                  guard->setSelection(made, made.back());
+              },
+              Qt::QueuedConnection);
       },
       false);
 }
 
-QString PhGraphModel::addPrefabInstance(const QString &path, qreal x, qreal y) {
-  if (!hasCurrentGraphScene() || path.isEmpty())
-    return {};
-  auto node = PhGraphArchive::instantiatePrefab(path.toStdString());
-  if (!node)
-    return {};
-  node->setPosition({static_cast<float>(x), static_cast<float>(y)});
-  const QString nodeId = QString::fromStdString(node->getId());
+QString PhGraphModel::viewedPart() const {
+  // The innermost: what is shown is that graph's.
+  for (auto it = _breadcrumbSnapshot.rbegin(); it != _breadcrumbSnapshot.rend();
+       ++it)
+    if (const QString path = it->toMap().value("part").toString();
+        !path.isEmpty())
+      return path;
+  return {};
+}
+
+QString PhGraphModel::sceneAssetPath() const {
+  // An open scene is named by its asset's path.
+  for (const auto &info :
+       PhEditor::engine().getSubsystem<PhSceneServer>().getSceneInfos())
+    if (info.id == _sceneId)
+      return QString::fromStdString(info.name);
+  return {};
+}
+
+QList<std::pair<QString, QString>> PhGraphModel::projectGraphs() const {
+  QList<std::pair<QString, QString>> graphs;
+  const QString own = sceneAssetPath();
+  for (const auto &path :
+       PhEditor::engine().getSubsystem<PhAssetServer>().assetPathsOfType(
+           "GraphScene"))
+    if (const QString file = QString::fromStdString(path); file != own)
+      graphs.append({QFileInfo(file).completeBaseName(), file});
+  std::ranges::sort(graphs, [](const auto &a, const auto &b) {
+    return a.first.localeAwareCompare(b.first) < 0;
+  });
+  return graphs;
+}
+
+void PhGraphModel::addGraphs(const QStringList &paths, qreal x, qreal y) {
+  std::vector<PhDragItem> items;
+  for (const QString &path : paths)
+    items.push_back(PhDragItem::asset(path, QStringLiteral("GraphScene")));
+  dropItem(PhDragItem::describe(items), x, y);
+}
+
+bool PhGraphModel::canDropItem(const QString &descriptor) const {
+  return viewedPart().isEmpty() &&
+         PhDragItem::canDropAny(descriptor, PhDropTarget::SceneGraph);
+}
+
+void PhGraphModel::dropItem(const QString &descriptor, qreal x, qreal y) {
+  if (!hasCurrentGraphScene() || !_cs || !viewedPart().isEmpty())
+    return;
+  auto &drops = PhEditor::engine().getSubsystem<PhDropServer>();
+  std::vector<std::shared_ptr<PhGraphNode>> made;
+  for (const PhDragItem &item : PhDragItem::parseAll(descriptor))
+    if (auto outcome =
+            drops.resolve(PhDropTarget::SceneGraph, item.toPayload());
+        outcome.graphNode) {
+      // Several land as a staircase, none on top of another.
+      const float step = 40.0f * static_cast<float>(made.size());
+      outcome.graphNode->setPosition(
+          {static_cast<float>(x) + step, static_cast<float>(y) + step});
+      made.push_back(std::move(outcome.graphNode));
+    }
+  if (made.empty())
+    return;
   const std::string groupId = currentGroupId().toStdString();
   const bool synchronized = runSceneTask(
-      [cs = _cs, node = std::move(node), groupId](PhGraphScene &scene) mutable {
-        if (!node)
-          return;
-        if (cs)
-          cs->execute(std::make_unique<PhAddGraphNodeCommand>(
-              &scene, std::move(node), groupId));
-        else
-          scene.addNodeToGroup(groupId, std::move(node));
+      [cs = _cs, made = std::move(made), groupId](PhGraphScene &scene) {
+        PhCommandGroupScope step(cs, made.size(), "Add Nodes");
+        for (const auto &node : made)
+          cs->execute(
+              std::make_unique<PhAddGraphNodeCommand>(&scene, node, groupId));
       });
+  selectNew();
   if (synchronized)
     refresh();
-  return nodeId;
+}
+
+void PhGraphModel::unpackGraph(const QString &id) {
+  if (!hasCurrentGraphScene() || !_cs)
+    return;
+  const bool synchronized =
+      runSceneTask([cs = _cs, nodeId = id.toStdString()](PhGraphScene &scene) {
+        if (auto *node = scene.findNodeRecursive(nodeId))
+          cs->execute(std::make_unique<PhUnpackGraphCommand>(node));
+      });
+  selectNew();
+  if (synchronized)
+    refresh();
+}
+
+void PhGraphModel::extractGraph(const QString &id) {
+  makeGraphOf(
+      id, [](PhGraphRunServer &runs, PhObject *node, const std::string &path) {
+        return runs.extractGraph(dynamic_cast<PhGroupNode *>(node), path);
+      });
+}
+
+void PhGraphModel::duplicateGraph(const QString &id) {
+  makeGraphOf(
+      id, [](PhGraphRunServer &runs, PhObject *node, const std::string &path) {
+        return runs.duplicateGraph(dynamic_cast<PhGraphReferenceNode *>(node),
+                                   path);
+      });
+}
+
+void PhGraphModel::makeGraphOf(
+    const QString &id,
+    const std::function<PhDiagnostic(PhGraphRunServer &, PhObject *,
+                                     const std::string &)> &make) {
+  // Beside the graph it came from, by the node's name.
+  const QString own = sceneAssetPath();
+  QString name;
+  for (const auto &node : _nodesSnapshot)
+    if (node.toMap().value("id").toString() == id)
+      name = node.toMap().value("name").toString();
+  if (own.isEmpty() || name.isEmpty())
+    return;
+  static const QRegularExpression kNotInFileNames(
+      QStringLiteral("[\\\\/:*?\"<>|]"));
+  name.replace(kNotInFileNames, QStringLiteral(" "));
+  const QDir folder = QFileInfo(own).dir();
+  auto &engine = PhEditor::engine();
+  const std::string file =
+      engine.getSubsystem<PhAssetServer>().uniqueAssetBaseName(
+          folder.path().toStdString(), name.simplified().toStdString());
+  const PhDiagnostic made = make(
+      engine.getSubsystem<PhGraphRunServer>(),
+      PhObjectRegistry::resolve(id.toStdString()),
+      folder.filePath(QString::fromStdString(file) + QStringLiteral(".asset"))
+          .toStdString());
+  if (made.severity == PhSeverity::Error)
+    PhEditor::getInstance().warn(tr("Node Graph"),
+                                 QString::fromStdString(made.message));
+  emit assetsChanged();
+  selectNew();
+  refresh();
 }
 
 QVariantList PhGraphModel::nodes() const { return _nodesSnapshot; }

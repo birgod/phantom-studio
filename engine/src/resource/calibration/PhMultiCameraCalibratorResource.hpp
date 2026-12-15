@@ -5,7 +5,7 @@
 #include "math/PhCameraIntrinsics.hpp"
 #include "math/PhMatrix.hpp"
 #include "reflection/PhApi.hpp"
-#include "resource/workflow/PhWorkflowResource.hpp"
+#include "resource/procedure/PhProcedureResource.hpp"
 
 #include <functional>
 #include <memory>
@@ -26,7 +26,7 @@ class PhLensCalibratorResource;
 // takes its place with Place From Multi-Camera.
 //
 // The picture shows each camera, edged green while it sees the board.
-class PH_API PhMultiCameraCalibratorResource : public PhWorkflowResource {
+class PH_API PhMultiCameraCalibratorResource : public PhProcedureResource {
 public:
   struct Impl;
 
@@ -37,7 +37,7 @@ public:
   PhMultiCameraCalibratorResource();
   ~PhMultiCameraCalibratorResource() override;
 
-  std::vector<PhWorkflowStep> getSteps() const override;
+  std::vector<PhProcedureStep> getSteps() const override;
 
   std::vector<std::shared_ptr<PhSensorSourceResource>> getCameras() const;
   void

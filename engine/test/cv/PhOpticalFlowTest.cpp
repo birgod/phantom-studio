@@ -711,7 +711,7 @@ TEST_F(PhOpticalFlowFixture, TrackPointsFollowsWhatItIsSeededWith) {
   node.runJob();
   node.publishResult();
   EXPECT_EQ(node.findOutput("points")->value().getAs<PhTensor>()->dim(0), 2);
-  node.findInput("seed")->receivePulse(PhVariant(1.0));
+  node.findInput("seed")->receivePulse();
   ASSERT_TRUE(node.prepareJob());
   node.runJob();
   node.publishResult();

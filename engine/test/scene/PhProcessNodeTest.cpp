@@ -344,7 +344,7 @@ TEST(PhProcessNode, TimesOutLongRunningProcess) {
 
   ASSERT_TRUE(waitForStatus(node, "timeout"));
   EXPECT_TRUE(timedOutOf(node));
-  EXPECT_EQ(donePulseOf(node), 1);
+  EXPECT_EQ(donePulseOf(node), 0);
   EXPECT_EQ(failedPulseOf(node), 1);
 
   node.sceneStop();

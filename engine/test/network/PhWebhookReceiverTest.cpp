@@ -6,6 +6,7 @@
 #include "network/PhWebhook.hpp"
 #include "resource/network/PhWebhookReceiverResource.hpp"
 #include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphValue.hpp"
 #include "scene/graph/nodes/network/PhWebhookReceiveNode.hpp"
 #include "settings/PhCredentialSettings.hpp"
 #include "settings/PhSettingsServer.hpp"
@@ -222,7 +223,7 @@ TEST_F(ReceiverFixture, TheNodeFiresOncePerCallAFrame) {
     node.process();
     if (const uint64_t r = node.findOutput("received")->revision(); r != seen) {
       seen = r;
-      data.push_back(node.findOutput("data")->value().toString());
+      data.push_back(phValueText(node.findOutput("data")->value()));
     }
   }
   EXPECT_EQ(data,
@@ -241,9 +242,9 @@ TEST_F(ReceiverFixture, AFormComesOutAsJson) {
                 {{"Authorization", "Bearer s3cret"}});
   ASSERT_TRUE(eventually([&] {
     node.process();
-    return !node.findOutput("data")->value().toString().empty();
+    return node.findOutput("data")->value().isValid();
   }));
-  EXPECT_EQ(node.findOutput("data")->value().toString(),
+  EXPECT_EQ(phValueText(node.findOutput("data")->value()),
             R"({"command":"/show","n":"3","text":"hello world"})");
   node.sceneStop();
 }
@@ -262,7 +263,7 @@ TEST_F(ReceiverFixture, FromGraphTheCallerGetsTheGraphsReply) {
   }));
   node.findInput("status")->setValue(PhVariant(201));
   node.findInput("response")->setValue(PhVariant(std::string(R"({"x":1})")));
-  node.findInput("reply")->receivePulse(PhVariant(uint64_t(1)));
+  node.findInput("reply")->receivePulse();
   node.process();
   const auto answer = call.get();
   EXPECT_EQ(answer.status, 201);

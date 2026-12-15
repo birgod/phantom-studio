@@ -509,7 +509,7 @@ TEST_F(MailSenderFixture, TheNodeSendsWithoutWaiting) {
   node.findInput("to")->setValue(PhVariant(std::string("a@example.com")));
   node.findInput("subject")->setValue(PhVariant(std::string("From a graph")));
   node.findInput("html")->setValue(PhVariant(std::string("<p>Hi</p>")));
-  node.findInput("trigger")->receivePulse(PhVariant(1));
+  node.findInput("trigger")->receivePulse();
   node.process();
   EXPECT_EQ(node.findOutput("waiting")->value().toInteger(), 1);
   ASSERT_TRUE(eventually([&] {
@@ -531,7 +531,7 @@ TEST_F(MailSenderFixture, TheNodeSaysWhatIsMissing) {
   PhSendMailNode node;
   node.sceneStart();
   node.findInput("to")->setValue(PhVariant(std::string("a@example.com")));
-  node.findInput("trigger")->receivePulse(PhVariant(1));
+  node.findInput("trigger")->receivePulse();
   node.process();
   EXPECT_NE(node.findOutput("error")->value().toString().find("No mailer"),
             std::string::npos);
@@ -602,9 +602,10 @@ TEST(PhFormatText, HtmlKeepsAValueFromAddingMarkup) {
             "&lt;b&gt;&quot;Tom&quot; &amp; &#39;Jerry&#39;&lt;/b&gt;<br>\n"
             "next");
   PhFormatTextNode node;
-  node.setFormat("<p>Welcome, {a}!</p><style>p { color: red }</style>");
+  node.setFormat("<p>Welcome, {{name}}!</p><style>p { color: red }</style>");
   node.setEncode(PhTextEncoding::Html);
-  node.findInput("a")->setValue(PhVariant(std::string("<script>x</script>")));
+  node.findInput("name")->setValue(
+      PhVariant(std::string("<script>x</script>")));
   node.process();
   EXPECT_EQ(node.findOutput("text")->value().toString(),
             "<p>Welcome, &lt;script&gt;x&lt;/script&gt;!</p>"

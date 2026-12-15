@@ -3,37 +3,20 @@
 #include "reflection/PhApi.hpp"
 #include "scene/graph/PhGraphNode.hpp"
 
-#include <functional>
 #include <memory>
 #include <string>
 
-// How Format Text writes each value into its pattern.
-enum class PhTextEncoding {
-  None,
-  // Percent-encoded, for a URL's query.
-  Url,
-  // A JSON value: a text quoted and escaped, a number or a bool as it is,
-  // nothing as null. Gluing a text in by hand breaks at its first quote.
-  Json,
-  // Text in HTML: & < > " ' escaped and line breaks as <br>, so a value
-  // cannot add markup (a mail's body).
-  Html,
-};
-
-// Text made from a pattern and up to four values: "{a}" in the pattern is the
-// value on `a` as text, "{b}" the one on `b`, and so on; "{{" and "}}" are
-// braces. A whole number reads without a decimal point. `encode` writes each
-// value for where it goes: Url percent-encodes it, for a URL's query
+// Text with values in it: "{{order.customer.name}}" in `format` is that part
+// of what is on the input `order`, which is there because the text names it.
+// `encode` writes each value for where the text goes: Url for a URL's query
 //
-//   http://localhost:8080/api/insertAction?type={a}&category={b}&count=1
+//   http://localhost:8080/api/insertAction?type={{type}}&count=1
 //
-// Json writes it as a JSON value, for a body to send:
+// Json for a body to send
 //
-//   {"zone": {a}, "count": {b}, "at": {"x": {c}}}
+//   {"zone": {{zone}}, "note": "seen at {{time}}"}
 //
-// and Html escapes it, for a mail's HTML: <p>Welcome, {a}!</p>
-//
-// A Json pattern's braces are its own: "}}" there closes two objects.
+// and Html for a mail's HTML: <p>Welcome, {{name}}!</p>
 class PH_API PhFormatTextNode : public PhGraphNode {
 private:
   struct Impl;
@@ -50,14 +33,3 @@ public:
 
   void process() override;
 };
-
-// The pattern with each "{name}" replaced by `values(name)`, and with
-// `escapes`, "{{" and "}}" by braces. A name the function does not know stays
-// as it was written.
-PH_API std::string phFormatText(
-    const std::string &pattern,
-    const std::function<bool(const std::string &, std::string &)> &values,
-    bool escapes = true);
-
-// Text for HTML: & < > " ' as entities, each line break as <br>.
-PH_API std::string phHtmlEscape(const std::string &text);

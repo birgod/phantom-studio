@@ -1,7 +1,6 @@
 #pragma once
 
-#include "command/PhCommand.hpp"
-#include "core/PhRef.hpp"
+#include "command/graph/PhGraphEditCommand.hpp"
 #include "scene/graph/PhGraphConnection.hpp"
 #include "scene/graph/PhGraphContainer.hpp"
 #include "scene/graph/PhGraphInterfaceNode.hpp"
@@ -17,9 +16,7 @@
 
 // Removes one interface slot from a group, keeping its two ports and every
 // incident connection alive so undo restores them exactly.
-class PhRemoveGroupSlotCommand : public PhCommand {
-  PhRef<PhGraphScene> _scene;
-  std::string _groupId;
+class PhRemoveGroupSlotCommand : public PhGraphEditCommand {
   std::string _slotId;
 
   bool _captured = false;
@@ -32,7 +29,7 @@ class PhRemoveGroupSlotCommand : public PhCommand {
 public:
   PhRemoveGroupSlotCommand(PhGraphScene *scene, std::string groupId,
                            std::string slotId)
-      : _scene(scene), _groupId(std::move(groupId)),
+      : PhGraphEditCommand(scene, std::move(groupId)),
         _slotId(std::move(slotId)) {}
 
   void execute() override {

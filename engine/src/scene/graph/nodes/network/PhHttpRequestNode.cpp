@@ -4,27 +4,19 @@
 #include "reflection/PhReflection.hpp"
 #include "resource/network/PhOAuth2Resource.hpp"
 #include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphValue.hpp"
 
+#include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <string>
 #include <utility>
 
-#include <nlohmann/json.hpp>
-
 namespace {
 
-// {"X-Key": "v", "X-Count": 3} -> its pairs; anything else, none.
-PhHttpClient::Headers headersOf(const std::string &json) {
-  PhHttpClient::Headers headers;
-  if (json.empty())
-    return headers;
-  const auto parsed = nlohmann::json::parse(json, nullptr, false);
-  if (!parsed.is_object())
-    return headers;
-  for (const auto &[name, value] : parsed.items())
-    headers.emplace_back(name, value.is_string() ? value.get<std::string>()
-                                                 : value.dump());
-  return headers;
+bool worthAskingAgain(int status) {
+  return status == 0 || status == 408 || status == 425 || status == 429 ||
+         status >= 500;
 }
 
 } // namespace
@@ -34,6 +26,9 @@ struct PhHttpRequestNode::Impl {
   std::string url = "http://127.0.0.1:8080/";
   Method method = Method::Get;
   std::string contentType = "application/json";
+  std::string body;
+  std::map<std::string, std::string> headers;
+  int timeout = 30;
   PhRef<PhOAuth2Resource> oauth;
 
   // Snapshot taken in prepareJob(), consumed by runJob() on the worker.
@@ -42,15 +37,18 @@ struct PhHttpRequestNode::Impl {
   std::string jobBody;
   std::string jobContentType;
   PhHttpClient::Headers jobHeaders;
+  int jobTimeout = 30;
   std::shared_ptr<PhOAuth2Resource> jobOAuth;
 
   // Result written by runJob(), moved to published fields in publishResult().
   int resultStatus = 0;
   std::string resultBody;
+  PhVariant resultJson;
 
   // Published outputs (graph thread), emitted every tick.
   int status = 0;
   std::string response;
+  PhVariant json;
   uint64_t donePulse = 0;
   uint64_t failedPulse = 0;
 };
@@ -61,14 +59,22 @@ PhHttpRequestNode::PhHttpRequestNode() : _impl(std::make_unique<Impl>()) {
   addExecInput("trigger");
   addInput("body", "string");
   addInput("url", "string");
-  addInput("headers", "string");
+  addInput("headers", "json");
   addOutput("status", "number");
   addOutput("response", "string");
+  addOutput("json", "json");
   addExecOutput("done");
   addExecOutput("failed");
 }
 
-PhHttpRequestNode::~PhHttpRequestNode() = default;
+PhHttpRequestNode::~PhHttpRequestNode() { onStop(); }
+
+void PhHttpRequestNode::syncTexts() {
+  std::vector<std::string_view> texts = {_impl->url, _impl->body};
+  for (const auto &[name, value] : _impl->headers)
+    texts.push_back(value);
+  syncHoles(texts);
+}
 
 const std::string &PhHttpRequestNode::url() const { return _impl->url; }
 void PhHttpRequestNode::setUrl(const std::string &url) {
@@ -76,7 +82,38 @@ void PhHttpRequestNode::setUrl(const std::string &url) {
     return;
   }
   _impl->url = url;
+  syncTexts();
   notifyPropertyChanged("url");
+}
+
+const std::string &PhHttpRequestNode::body() const { return _impl->body; }
+void PhHttpRequestNode::setBody(const std::string &body) {
+  if (_impl->body == body)
+    return;
+  _impl->body = body;
+  syncTexts();
+  notifyPropertyChanged("body");
+}
+
+const std::map<std::string, std::string> &PhHttpRequestNode::headers() const {
+  return _impl->headers;
+}
+void PhHttpRequestNode::setHeaders(
+    const std::map<std::string, std::string> &headers) {
+  if (_impl->headers == headers)
+    return;
+  _impl->headers = headers;
+  syncTexts();
+  notifyPropertyChanged("headers");
+}
+
+int PhHttpRequestNode::timeout() const { return _impl->timeout; }
+void PhHttpRequestNode::setTimeout(int seconds) {
+  seconds = std::clamp(seconds, 1, 3600);
+  if (_impl->timeout == seconds)
+    return;
+  _impl->timeout = seconds;
+  notifyPropertyChanged("timeout");
 }
 
 PhHttpRequestNode::Method PhHttpRequestNode::method() const {
@@ -114,39 +151,47 @@ void PhHttpRequestNode::setOAuth(PhRef<PhOAuth2Resource> oauth) {
 void PhHttpRequestNode::onAsyncReset() {
   _impl->status = 0;
   _impl->response.clear();
+  _impl->json = PhVariant();
 }
 
 bool PhHttpRequestNode::prepareJob() {
-  auto ins = getInputs();
-  const PhVariant triggerValue = ins.size() > 0 ? ins[0]->value() : PhVariant();
-  if (!detectTrigger(triggerValue))
+  if (!detectTrigger(findInput("trigger")->value()))
     return false;
 
-  // Snapshot inputs/properties for the worker thread. A URL on the input, made
-  // per request (Format Text), stands in for the property's.
-  const PhVariant urlValue = ins.size() > 2 ? ins[2]->value() : PhVariant();
-  const std::string url =
-      urlValue.isString() ? urlValue.toString() : std::string();
-  _impl->jobUrl = url.empty() ? _impl->url : url;
+  _impl->jobUrl = textOr("url", _impl->url, PhTextEncoding::Url);
   _impl->jobMethod = _impl->method;
   _impl->jobContentType = _impl->contentType;
-  // An input nothing is wired to holds no value, which toString() writes as
-  // a word.
-  const auto textOn = [&](size_t i) {
-    const PhVariant value = ins.size() > i ? ins[i]->value() : PhVariant();
-    return value.isString() ? value.toString() : std::string();
-  };
-  _impl->jobBody = textOn(1);
-  _impl->jobHeaders = headersOf(textOn(3));
+  const std::string &type = _impl->contentType;
+  _impl->jobBody = textOr(
+      "body", _impl->body,
+      type.find("json") != std::string::npos         ? PhTextEncoding::Json
+      : type.find("urlencoded") != std::string::npos ? PhTextEncoding::Url
+                                                     : PhTextEncoding::None);
+  _impl->jobHeaders.clear();
+  for (const auto &[name, value] : _impl->headers)
+    _impl->jobHeaders.emplace_back(name, filled(value));
+  const auto more = phValueAt(findInput("headers")->value(), "");
+  if (more) {
+    const PhArchive object = phValueToArchive(
+        more->isString()
+            ? phValueFromJson(more->toString()).value_or(PhVariant())
+            : *more);
+    if (object.isObject())
+      for (const auto &[name, value] : object.members())
+        _impl->jobHeaders.emplace_back(name, phValueText(value.toVariant()));
+  }
+  _impl->jobTimeout = _impl->timeout;
   _impl->jobOAuth = _impl->oauth.shared();
   return true;
 }
 
-void PhHttpRequestNode::runJob() {
+PhRequestOutcome PhHttpRequestNode::runRequest() {
+  _impl->resultJson = PhVariant();
   const auto [base, path] = phSplitUrl(_impl->jobUrl);
   PhHttpClient client(base);
   client.setConnectionTimeout(5);
-  client.setReadTimeout(10);
+  client.setReadTimeout(_impl->jobTimeout);
+  client.setStopToken(stopToken());
   const auto &body = _impl->jobBody;
   const auto &type = _impl->jobContentType;
   const auto send = [&](const std::string &token) {
@@ -181,7 +226,7 @@ void PhHttpRequestNode::runJob() {
       // Not sent: what the OAuth2 asset says is the response.
       _impl->resultStatus = 0;
       _impl->resultBody = token.error;
-      return;
+      return PhRequestOutcome::Failed;
     }
     result = send(token.token.accessToken);
     if (result.status == 401) {
@@ -195,34 +240,54 @@ void PhHttpRequestNode::runJob() {
     result = send({});
   }
   _impl->resultStatus = result.status;
-  _impl->resultBody = result.body;
+  _impl->resultBody = result.status == 0 ? result.error : result.body;
+  if (const size_t start = result.body.find_first_not_of(" \t\r\n");
+      start != std::string::npos &&
+      (result.body[start] == '{' || result.body[start] == '[' ||
+       result.header("Content-Type").find("json") != std::string::npos))
+    _impl->resultJson = phValueFromJson(result.body).value_or(PhVariant());
+  if (result.ok())
+    return PhRequestOutcome::Done;
+  if (!worthAskingAgain(result.status))
+    return PhRequestOutcome::Failed;
+  askAgainAfter(std::strtof(result.header("Retry-After").c_str(), nullptr));
+  return PhRequestOutcome::TryAgain;
+}
+
+std::string PhHttpRequestNode::failureMessage() const {
+  // The start of what the server said: an error page is long.
+  constexpr size_t kShown = 300;
+  std::string said = _impl->response.substr(0, kShown);
+  return _impl->status == 0 ? "no answer (" + said + ")"
+                            : "HTTP " + std::to_string(_impl->status) +
+                                  (said.empty() ? "" : ": " + said);
 }
 
 void PhHttpRequestNode::publishResult() {
   _impl->status = _impl->resultStatus;
-  _impl->response = _impl->resultBody;
-  ++_impl->donePulse;
+  _impl->response = std::move(_impl->resultBody);
+  _impl->json = std::move(_impl->resultJson);
   if (_impl->status < 200 || _impl->status >= 300)
     ++_impl->failedPulse;
+  else
+    ++_impl->donePulse;
 }
 
 void PhHttpRequestNode::onProcessTick() {
-  auto outs = getOutputs();
-  if (outs.size() > 0)
-    outs[0]->setValue(PhVariant(_impl->status));
-  if (outs.size() > 1)
-    outs[1]->setValue(PhVariant(_impl->response));
-  if (outs.size() > 2 && _impl->donePulse > 0)
-    outs[2]->setValue(_impl->donePulse);
-  if (outs.size() > 3 && _impl->failedPulse > 0)
-    outs[3]->setValue(_impl->failedPulse);
+  findOutput("status")->setValue(PhVariant(_impl->status));
+  findOutput("response")->setValue(PhVariant(_impl->response));
+  findOutput("json")->setValue(_impl->json);
+  if (_impl->donePulse > 0)
+    findOutput("done")->setValue(_impl->donePulse);
+  if (_impl->failedPulse > 0)
+    findOutput("failed")->setValue(_impl->failedPulse);
 }
 
 PH_REGISTRATION {
   PhType<PhHttpRequestNode>("HttpRequestNode")
       .module("SceneGraph")
       .constructor<>()
-      .base_class<PhAsyncGraphNode>()
+      .base_class<PhRequestGraphNode>()
       .type_meta(PhMeta::Category, "Network")
       .begin_enum<PhHttpRequestNode::Method>("HttpMethod")
       .value("GET", PhHttpRequestNode::Method::Get)
@@ -234,6 +299,10 @@ PH_REGISTRATION {
       .property(
           "url", [](const PhHttpRequestNode &n) { return n.url(); },
           [](PhHttpRequestNode &n, const std::string &v) { n.setUrl(v); })
+      .meta(PhMeta::TextTemplate, true)
+      .meta(PhMeta::Description,
+            "Where to send it. {{name}} is a value from an input of that "
+            "name, percent-encoded (as it is when the URL starts with it).")
       .property(
           "method",
           [](const PhHttpRequestNode &n) {
@@ -249,6 +318,30 @@ PH_REGISTRATION {
           [](PhHttpRequestNode &n, const std::string &v) {
             n.setContentType(v);
           })
+      .property(
+          "headers", [](const PhHttpRequestNode &n) { return n.headers(); },
+          [](PhHttpRequestNode &n,
+             const std::map<std::string, std::string> &v) { n.setHeaders(v); })
+      .meta(PhMeta::TextTemplate, true)
+      .meta(PhMeta::Description,
+            "Headers to send; a value may have {{name}} in it. Saved with the "
+            "project: a secret goes in an OAuth2 asset, not here.")
+      .property(
+          "body", [](const PhHttpRequestNode &n) { return n.body(); },
+          [](PhHttpRequestNode &n, const std::string &v) { n.setBody(v); })
+      .meta(PhMeta::Widget, "multiline")
+      .meta(PhMeta::TextTemplate, true)
+      .meta(PhMeta::Description,
+            "What POST, PUT and PATCH send, unless the body input has any. In "
+            "a JSON body {{order}} is a JSON value, and inside quotes its "
+            "text: {\"order\": {{order}}, \"note\": \"for {{order.name}}\"}.")
+      .property("timeout", &PhHttpRequestNode::timeout,
+                &PhHttpRequestNode::setTimeout)
+      .meta(PhMeta::Min, 1)
+      .meta(PhMeta::Max, 3600)
+      .meta(PhMeta::Unit, "s")
+      .meta(PhMeta::Description,
+            "How long it waits for an answer before it counts as none.")
       .property("oauth", &PhHttpRequestNode::oauth,
                 &PhHttpRequestNode::setOAuth)
       .meta(PhMeta::Description,

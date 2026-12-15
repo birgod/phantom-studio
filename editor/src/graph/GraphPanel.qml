@@ -77,6 +77,9 @@ Rectangle {
 
     // Breadcrumb path (root -> current group) as [{id,name}].
     property var breadcrumbData: []
+    // The file of the graph being looked at inside a node that is it; nothing
+    // is edited there.
+    readonly property string viewedPart: breadcrumbData ? graphModel.viewedPart() : ""
 
     // Per-container view transform (pan/zoom). Each group (and the root) keeps
     // its own view so entering/leaving a group restores where you last were
@@ -131,7 +134,8 @@ Rectangle {
 
     // The view opens on the nodes, not on the origin: a graph laid out away
     // from it would open out of sight. Once, when there are both nodes and
-    // room to show them; later visits keep where the view was left.
+    // room to show them; later visits keep where the view was left, and what
+    // someone adds to an empty graph stays where they put it.
     property bool framedOnOpen: false
     function frameOnOpen() {
         if (framedOnOpen || width <= 0 || height <= 0 || nodeData.length === 0)
@@ -651,8 +655,8 @@ Rectangle {
     }
 
     // When the open container changes (enter/exit a group), stash the current
-    // view under the old container and restore the new one's — or center on the
-    // origin for a container visited for the first time.
+    // view under the old container and restore the new one's — or frame the
+    // nodes of a container visited for the first time.
     function syncViewForContainer() {
         var key = graphModel ? graphModel.currentGroupId() : ""
         if (key === currentContainerKey)
@@ -663,8 +667,8 @@ Rectangle {
         if (t) {
             world.scale = t.scale; world.x = t.x; world.y = t.y
         } else {
-            // First visit: center the world origin in the viewport at 1:1.
-            world.scale = 1; world.x = width / 2; world.y = height / 2
+            // First visit: what is in it.
+            frameAll()
         }
         viewTransforms = saved
         currentContainerKey = key
@@ -894,6 +898,7 @@ Rectangle {
             root.forceActiveFocus()
             if (m.button === Qt.RightButton) {
                 var w = world.mapFromItem(bg, m.x, m.y)
+                root.framedOnOpen = true
                 graphModel.showAddMenu(w.x, w.y)
                 return
             }
@@ -936,6 +941,21 @@ Rectangle {
                 root.marqueeActive = false
             }
             panning = false
+        }
+    }
+
+    // A graph dropped here is a node of this one.
+    PhDropZone {
+        anchors.fill: parent
+        accepts: (descriptor) => graphModel.canDropItem(descriptor)
+        acceptText: qsTr("Add as a node")
+        rejectText: root.viewedPart !== "" ? qsTr("Open the graph to change it")
+                                           : qsTr("Can't be added to a node graph")
+        onItemDropped: (descriptor, drop) => {
+            var w = world.mapFromItem(root, drop.x, drop.y)
+            root.framedOnOpen = true
+            graphModel.dropItem(descriptor, w.x, w.y)
+            root.forceActiveFocus()
         }
     }
 
@@ -1228,6 +1248,9 @@ Rectangle {
                 // wires so that undoing that brings it back whole; saying so
                 // here is what stops it reading as an ordinary empty node.
                 readonly property bool scriptMissing: modelData.scriptMissing === true
+                // What is wrong with a node that is another graph.
+                readonly property string problem: modelData.problem || ""
+                readonly property bool broken: scriptMissing || problem !== ""
                 readonly property bool collapsed: root.isCollapsed(modelData)
 
                 // Make this node the current selection. Called from nodeBody and
@@ -1249,8 +1272,8 @@ Rectangle {
                 z: root.stackOrder[nodeId] || 0
                 radius: 6
                 color: theme.color.graph.node
-                border.width: (locked || scriptMissing) ? 1 : 0
-                border.color: scriptMissing ? theme.color.graph.nodeMissing
+                border.width: ((locked && root.viewedPart === "") || broken) ? 1 : 0
+                border.color: broken ? theme.color.graph.nodeMissing
                                             : theme.color.graph.nodeLocked
 
                 // Bottom layer covering the whole node: press anywhere to
@@ -1414,7 +1437,7 @@ Rectangle {
                         }
                         // Edit-lock indicator (toggled from the Outliner / Inspector).
                         Image {
-                            visible: nodeRect.locked
+                            visible: nodeRect.locked && root.viewedPart === ""
                             anchors.verticalCenter: parent.verticalCenter
                             width: 13; height: 13; smooth: true
                             sourceSize.width: 13; sourceSize.height: 13
@@ -1474,7 +1497,7 @@ Rectangle {
                         }
                         Rectangle {
                             id: missingBadge
-                            visible: nodeRect.scriptMissing
+                            visible: nodeRect.broken
                             width: 20
                             height: 18
                             radius: 3
@@ -1486,7 +1509,8 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             PhToolTip {
                                 hovered: missingHover.containsMouse
-                                text: modelData.scriptDiagnostic
+                                text: nodeRect.problem !== "" ? nodeRect.problem
+                                      : modelData.scriptDiagnostic
                                       && modelData.scriptDiagnostic.length > 0
                                       ? modelData.scriptDiagnostic
                                       : qsTr("This node's script is missing. Restore the script asset to bring it back.")
@@ -2053,6 +2077,54 @@ Rectangle {
                             onClicked: graphModel.exitToDepth(index)
                         }
                     }
+                }
+            }
+        }
+    }
+
+    // Looking inside another graph: whose it is, and the way to change it.
+    Rectangle {
+        anchors.left: breadcrumbBar.right
+        anchors.top: breadcrumbBar.top
+        anchors.leftMargin: 6
+        z: 5
+        visible: root.viewedPart !== ""
+        height: 24
+        width: partRow.width + 16
+        radius: 4
+        color: theme.color.graph.crumbBackground
+        border.color: theme.color.graph.nodeLocked
+        border.width: 1
+
+        Row {
+            id: partRow
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.left: parent.left
+            anchors.leftMargin: 8
+            spacing: 6
+            Image {
+                anchors.verticalCenter: parent.verticalCenter
+                sourceSize: Qt.size(13, 13)
+                source: "image://phicon/lock?color=" + encodeURIComponent(theme.color.graph.nodeLocked)
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: qsTr("Another graph, shown as it runs")
+                color: theme.color.graph.crumbSeparator
+                font.pixelSize: theme.font.size.medium
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: qsTr("Open Graph")
+                color: theme.color.graph.crumbLink
+                font.pixelSize: theme.font.size.medium
+                font.underline: openPartArea.containsMouse
+                MouseArea {
+                    id: openPartArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: graphModel.openGraph(root.viewedPart)
                 }
             }
         }

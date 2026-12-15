@@ -30,7 +30,7 @@ phCreateCommand(const std::string &typeName, const PhArchive &params,
 // the thread of the scene that owns an object its arguments name (by id, or
 // {"$ref": id}), and waits; here when it names no scene object (settings,
 // assets). The one way a command is run by name: command_execute and the
-// editor's workflow steps both come here. False with why in `diagnostic`.
+// editor's procedure steps both come here. False with why in `diagnostic`.
 PH_API bool phExecuteCommand(const std::string &typeName,
                              const PhArchive &params,
                              std::string *diagnostic = nullptr);

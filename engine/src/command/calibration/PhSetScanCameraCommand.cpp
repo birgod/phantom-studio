@@ -6,12 +6,12 @@
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/PhNodeComponent.hpp"
 
-PhSetScanCameraCommand::PhSetScanCameraCommand(PhObject *workflow,
+PhSetScanCameraCommand::PhSetScanCameraCommand(PhObject *procedure,
                                                PhObject *target)
-    : _workflow(workflow), _target(target) {}
+    : _procedure(procedure), _target(target) {}
 
 void PhSetScanCameraCommand::execute() {
-  auto *scanner = dynamic_cast<PhStructuredLightResource *>(_workflow.get());
+  auto *scanner = dynamic_cast<PhStructuredLightResource *>(_procedure.get());
   PhObject *target = _target.get();
   if (!scanner || !target)
     return;
@@ -31,7 +31,7 @@ void PhSetScanCameraCommand::execute() {
 }
 
 void PhSetScanCameraCommand::undo() {
-  auto *scanner = dynamic_cast<PhStructuredLightResource *>(_workflow.get());
+  auto *scanner = dynamic_cast<PhStructuredLightResource *>(_procedure.get());
   if (!_done || !scanner)
     return;
   scanner->setScanCamera(_previous);
@@ -46,5 +46,5 @@ PH_REGISTRATION {
       .base_class<PhCommand>()
       .type_meta("label", std::string("Set Scan Camera"))
       .constructor<PhObject *, PhObject *>()
-      .params({"workflow", "target"});
+      .params({"procedure", "target"});
 }

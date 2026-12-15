@@ -590,7 +590,7 @@ TEST(PhStillCaptureNode, AnUnwiredNodeSaysSo) {
   auto ins = node.getInputs();
   auto outs = node.getOutputs();
   const uint64_t failed = outs[4]->revision();
-  ins[0]->receivePulse(PhVariant(1));
+  ins[0]->receivePulse();
   node.process();
   EXPECT_FALSE(node.running());
   EXPECT_FALSE(outs[2]->value().toString().empty());
@@ -620,7 +620,7 @@ TEST(PhStillCaptureNode, ShootsOnThePulseAndFiresDone) {
 
   // The value of a pulse means nothing: a source that starts over counts from 1
   // again, and that is still a pulse.
-  ins[0]->receivePulse(PhVariant(1));
+  ins[0]->receivePulse();
   runAsync(node);
   EXPECT_EQ(body->captures, 1);
   EXPECT_EQ(outs[3]->revision(), done + 1);
@@ -630,14 +630,14 @@ TEST(PhStillCaptureNode, ShootsOnThePulseAndFiresDone) {
   EXPECT_TRUE(fs::exists(outs[1]->value().toString()));
   EXPECT_TRUE(outs[2]->value().toString().empty());
 
-  ins[0]->receivePulse(PhVariant(1));
+  ins[0]->receivePulse();
   runAsync(node);
   EXPECT_EQ(body->captures, 2);
   EXPECT_EQ(outs[3]->revision(), done + 2);
 
   body->captureFails = true;
   const uint64_t failed = outs[4]->revision();
-  ins[0]->receivePulse(PhVariant(1));
+  ins[0]->receivePulse();
   runAsync(node);
   EXPECT_EQ(outs[4]->revision(), failed + 1);
   EXPECT_EQ(outs[2]->value().toString(), "no focus");
@@ -660,8 +660,8 @@ TEST(PhStillCaptureNode, FocusesFirstWhenBothArriveTogether) {
   auto ins = node.getInputs();
   node.process();
 
-  ins[0]->receivePulse(PhVariant(1));
-  ins[1]->receivePulse(PhVariant(1));
+  ins[0]->receivePulse();
+  ins[1]->receivePulse();
   runAsync(node);
   EXPECT_EQ(body->focuses, 1);
   EXPECT_EQ(body->captures, 0);

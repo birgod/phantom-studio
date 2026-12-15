@@ -1,0 +1,107 @@
+#pragma once
+
+#include "reflection/PhApi.hpp"
+#include "reflection/PhVariant.hpp"
+#include "serialization/PhArchive.hpp"
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+enum class PhGraphExecution;
+class PhGraphScene;
+
+enum class PhGraphRunState {
+  Queued,
+  Running,
+  Succeeded,
+  // A node failed and nothing in the graph takes the failure up.
+  Failed,
+  // Asked to, or it took longer than its Graph Input allows.
+  Stopped,
+  // It has a Graph Output and came to rest without reaching it: a branch that
+  // leads nowhere. Not a success -- whoever called waits for a result.
+  NoOutput,
+};
+
+// One value a graph takes or gives, as a line of its Graph Input or Output
+// declares it:
+//
+//   name
+//   name: what it is
+//   speed (number) = 0.5: how fast, in m/s
+//   address (text) = "http://host:80/"
+struct PhGraphParameter {
+  std::string name;
+  std::string type = "any"; // of its pin; "exec" for a pulse
+  std::string description;
+  // What it is when nobody gives it.
+  PhVariant fallback;
+
+  bool isExec() const { return type == "exec"; }
+
+  // Nothing for a line that names none.
+  static PH_API std::optional<PhGraphParameter> parse(std::string_view line);
+};
+
+// What a graph is to whoever uses it: what its Graph Input and Outputs say.
+struct PhGraphSignature {
+  std::string description;
+  std::vector<PhGraphParameter> inputs;
+  std::vector<PhGraphParameter> outputs;
+  double timeout = 600.0; // seconds
+
+  const PhGraphParameter *input(std::string_view name) const;
+};
+
+// A graph as its file has it: read once, instantiated by each run and each
+// node that is one of it.
+struct PhGraphDefinition {
+  // What people call it, and the asset it is from (empty for an open graph).
+  std::string name;
+  std::string assetPath;
+  std::string assetId;
+  PhArchive archive;
+  PhGraphExecution execution{};
+  PhGraphSignature signature;
+  // The Graph Input's id; empty when it has none.
+  std::string inputNode;
+  bool hasOutput = false;
+  // The graphs its Graph nodes are.
+  std::vector<std::string> parts;
+  // Why it cannot be used; empty when it can.
+  std::string error;
+  // The graph loaded and never played: it holds what the runs draw on (a
+  // model, a database's connection) from one run to the next.
+  std::shared_ptr<PhGraphScene> keeper;
+};
+
+// The graph `archive` is. Any thread; leaves `keeper` out.
+PH_API PhGraphDefinition phReadGraph(PhArchive archive, std::string name);
+
+// Why a run could not have the nodes of `scene`, parts and all; empty when it
+// can. What runs for as long as its graph does never ends one.
+PH_API std::string phWhyNotRun(const PhGraphScene &scene);
+
+// One run, as it is told about.
+struct PH_API PhGraphRunInfo {
+  std::string id;
+  std::string graph; // the asset's path, or the open graph's name
+  PhGraphRunState state = PhGraphRunState::Queued;
+  PhVariant input;
+  // An object of the Graph Outputs' values by name.
+  PhVariant output;
+  std::string error;
+  // The node that failed, as the graph's file names it.
+  std::string nodeId;
+  std::string nodeName;
+  double startedAt = 0.0; // seconds since 1970, 0 while queued
+  double duration = 0.0;  // seconds
+
+  bool isOver() const {
+    return state != PhGraphRunState::Queued &&
+           state != PhGraphRunState::Running;
+  }
+};

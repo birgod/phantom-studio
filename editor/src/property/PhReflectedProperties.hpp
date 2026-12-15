@@ -52,6 +52,10 @@ QVariantList phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry,
 // a row cannot be on one and missing from the other.
 QVariantList phGraphNodeProperties(PhGraphNode *node);
 
+// What is on a pin, for people: numbers short, a list or an object as JSON, a
+// picture by its size.
+QString phPortValueText(const PhVariant &value);
+
 // A resource's rows: each class it derives from, down from Resource, then its
 // own. A property moved to a base stays on the panel.
 QVariantList phResourceProperties(PhResource *resource);

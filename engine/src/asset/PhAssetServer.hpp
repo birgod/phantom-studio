@@ -121,13 +121,13 @@ public:
   // which the caller asked for. Empty takes the type's first, which is what a
   // type with only one format wants.
   //
-  // `baseTypeName` is the engine type a new script extends. Empty means the
-  // caller has no opinion and takes whichever base is conventional, which is
-  // what a plain "New Script" wants; the editor passes one when the place the
-  // script was created from implies it (a 2D node, a graph).
+  // `variant` is which of the things a type can be made as: for a script the
+  // engine type it extends (empty takes the conventional one; the editor passes
+  // one when the place it was created from implies it), for a scene one of its
+  // type's PhMeta::Starters (empty is an empty scene).
   bool createAsset(const std::string &typeName, const std::string &assetPath,
                    const std::string &sourceExtension = {},
-                   const std::string &baseTypeName = {});
+                   const std::string &variant = {});
 
   // Move an asset (its .asset file and owned source) to the OS trash and
   // unregister it. Recoverable from the trash.

@@ -18,6 +18,8 @@ public:
   uint64_t pulseCount() const;
 
   void process() override;
+  bool startsRun() const override { return true; }
+  void startRun(const PhVariant &event) override;
 
 protected:
   void onStart() override;

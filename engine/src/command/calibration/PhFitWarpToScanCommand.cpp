@@ -19,15 +19,15 @@ constexpr int kRows = 11;
 
 } // namespace
 
-PhFitWarpToScanCommand::PhFitWarpToScanCommand(PhObject *workflow,
+PhFitWarpToScanCommand::PhFitWarpToScanCommand(PhObject *procedure,
                                                PhObject *target)
-    : _workflow(workflow), _component(target) {}
+    : _procedure(procedure), _component(target) {}
 
 PhFitWarpToScanCommand::~PhFitWarpToScanCommand() = default;
 
 void PhFitWarpToScanCommand::execute() {
   auto *warpComponent = dynamic_cast<PhWarpLayerComponent *>(_component.get());
-  auto *scanner = dynamic_cast<PhStructuredLightResource *>(_workflow.get());
+  auto *scanner = dynamic_cast<PhStructuredLightResource *>(_procedure.get());
   if (!warpComponent || !scanner)
     return;
   if (!_set) {
@@ -75,7 +75,7 @@ void PhFitWarpToScanCommand::undo() {
     return;
   _set->undo();
   if (auto *scanner =
-          dynamic_cast<PhStructuredLightResource *>(_workflow.get()))
+          dynamic_cast<PhStructuredLightResource *>(_procedure.get()))
     scanner->setAppliedTo(_previousTarget);
 }
 
@@ -86,5 +86,5 @@ PH_REGISTRATION {
       .base_class<PhCommand>()
       .type_meta("label", std::string("Fit Warp To Scan"))
       .constructor<PhObject *, PhObject *>()
-      .params({"workflow", "target"});
+      .params({"procedure", "target"});
 }

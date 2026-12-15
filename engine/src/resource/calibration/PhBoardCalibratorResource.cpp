@@ -191,12 +191,12 @@ PH_REGISTRATION {
   PhType<PhBoardCalibratorResource>("BoardCalibratorResource")
       .type_meta(PhMeta::UsesProviders, "calibration")
       .module("Resource")
-      .base_class<PhWorkflowResource>()
+      .base_class<PhProcedureResource>()
       .method("getSensorListStr", &PhBoardCalibratorResource::getSensorListStr)
       .property("camera", &PhBoardCalibratorResource::getCamera,
                 &PhBoardCalibratorResource::setCamera)
       .meta(PhMeta::Description, "The camera that sees the board.")
-      .meta(PhMeta::WorkflowStep, "setup")
+      .meta(PhMeta::ProcedureStep, "setup")
       .property(
           "sensor",
           [](const PhBoardCalibratorResource &c) { return c.getSensor(); },
@@ -205,11 +205,11 @@ PH_REGISTRATION {
           })
       .meta("options_method", "getSensorListStr")
       .meta(PhMeta::Description, "The camera's picture. Empty is its first.")
-      .meta(PhMeta::WorkflowStep, "setup")
+      .meta(PhMeta::ProcedureStep, "setup")
       .property("lensCalibrator", &PhBoardCalibratorResource::getLensCalibrator,
                 &PhBoardCalibratorResource::setLensCalibrator)
       .meta(PhMeta::Description,
             "The Lens Calibrator that solved this camera's lens. With none, "
             "what the camera says of itself.")
-      .meta(PhMeta::WorkflowStep, "setup");
+      .meta(PhMeta::ProcedureStep, "setup");
 }

@@ -109,6 +109,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Time")
+      .type_meta(PhMeta::LiveOnly, true)
       .property(
           "intervalSeconds",
           [](const PhTimerNode &n) { return n.intervalSeconds(); },

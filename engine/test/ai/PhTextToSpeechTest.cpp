@@ -255,7 +255,7 @@ protected:
   }
   void pulse(PhGraphNode *node, const std::string &input) {
     auto *port = node->findInput(input);
-    port->receivePulse(PhVariant(int64_t(port->value().toInteger() + 1)));
+    port->receivePulse();
   }
   void say(const std::string &text) {
     tts->findInput("text")->setValue(PhVariant(text));

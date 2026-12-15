@@ -1,7 +1,6 @@
 #pragma once
 
-#include "command/PhCommand.hpp"
-#include "core/PhRef.hpp"
+#include "command/graph/PhGraphEditCommand.hpp"
 #include "scene/graph/PhGraphNode.hpp"
 #include "scene/graph/PhGraphScene.hpp"
 
@@ -10,15 +9,13 @@
 #include <utility>
 
 // Adds a pre-built node to a graph as one undoable step.
-class PhAddGraphNodeCommand : public PhCommand {
-  PhRef<PhGraphScene> _scene;
+class PhAddGraphNodeCommand : public PhGraphEditCommand {
   std::shared_ptr<PhGraphNode> _node;
-  std::string _groupId; // empty = graph root
 
 public:
   PhAddGraphNodeCommand(PhGraphScene *scene, std::shared_ptr<PhGraphNode> node,
                         std::string groupId = {})
-      : _scene(scene), _node(std::move(node)), _groupId(std::move(groupId)) {}
+      : PhGraphEditCommand(scene, std::move(groupId)), _node(std::move(node)) {}
 
   void execute() override {
     if (auto *s = _scene.get())

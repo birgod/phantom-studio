@@ -9,15 +9,15 @@
 
 #include <algorithm>
 
-PhApplyTrackingDelayCommand::PhApplyTrackingDelayCommand(PhObject *workflow,
+PhApplyTrackingDelayCommand::PhApplyTrackingDelayCommand(PhObject *procedure,
                                                          PhObject *target)
-    : _workflow(workflow), _component(target) {}
+    : _procedure(procedure), _component(target) {}
 
 PhApplyTrackingDelayCommand::~PhApplyTrackingDelayCommand() = default;
 
 void PhApplyTrackingDelayCommand::execute() {
   PhObject *component = _component.get();
-  auto *meter = dynamic_cast<PhTrackingDelayResource *>(_workflow.get());
+  auto *meter = dynamic_cast<PhTrackingDelayResource *>(_procedure.get());
   if (!component || !meter)
     return;
   if (!_set) {
@@ -52,7 +52,7 @@ void PhApplyTrackingDelayCommand::undo() {
   if (!_set || !_component.get())
     return;
   _set->undo();
-  if (auto *meter = dynamic_cast<PhTrackingDelayResource *>(_workflow.get()))
+  if (auto *meter = dynamic_cast<PhTrackingDelayResource *>(_procedure.get()))
     meter->setAppliedTo(_previousTarget);
 }
 
@@ -63,5 +63,5 @@ PH_REGISTRATION {
       .base_class<PhCommand>()
       .type_meta("label", std::string("Apply Measured Delay"))
       .constructor<PhObject *, PhObject *>()
-      .params({"workflow", "target"});
+      .params({"procedure", "target"});
 }

@@ -109,7 +109,7 @@ TEST(PhLlmNode, ReportsErrorWithoutAModel) {
     EXPECT_NE(error.find("no model"), std::string::npos) << error;
     ASSERT_GT(node.getOutputs().size(), 2u);
     EXPECT_TRUE(node.getOutputs()[2]->isExec());
-    EXPECT_EQ(node.getOutputs()[2]->value().toInteger(), 1);
+    EXPECT_EQ(node.getOutputs()[2]->value().toInteger(), 0);
     ASSERT_GT(node.getOutputs().size(), 3u);
     EXPECT_TRUE(node.getOutputs()[3]->isExec());
     EXPECT_EQ(node.getOutputs()[3]->value().toInteger(), 1);

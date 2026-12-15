@@ -248,6 +248,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Audio")
+      .type_meta(PhMeta::LiveOnly, true)
       .type_meta(PhMeta::Description,
                  "Cuts speech out of `audio` an utterance at a time, for "
                  "Speech to Text, with the voice detector wired into "

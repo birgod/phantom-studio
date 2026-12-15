@@ -12,7 +12,7 @@
 #include <resource/calibration/PhPointAlignResource.hpp>
 #include <resource/calibration/PhProjectorCalibratorResource.hpp>
 #include <resource/calibration/PhTestPatternResource.hpp>
-#include <resource/workflow/PhWorkflowResource.hpp>
+#include <resource/procedure/PhProcedureResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/3d/components/PhProjectorComponent3d.hpp>
@@ -581,23 +581,23 @@ TEST(PhCalibrationCommands, ToolsAreOfferedOnlyWhereAToolIsAsked) {
       PhTypeChain::offeredFor(lensCalibrator, type("SensorSourceResource")));
   EXPECT_FALSE(PhTypeChain::offeredFor(lensCalibrator, type("Resource")));
   EXPECT_TRUE(
-      PhTypeChain::offeredFor(lensCalibrator, type("WorkflowResource")));
+      PhTypeChain::offeredFor(lensCalibrator, type("ProcedureResource")));
   EXPECT_TRUE(PhTypeChain::offeredFor(lensCalibrator, lensCalibrator));
   EXPECT_TRUE(PhTypeChain::offeredFor(type("WebCameraResource"),
                                       type("SensorSourceResource")));
   EXPECT_TRUE(PhTypeChain::offeredFor(type("BodyTrackerResource"),
                                       type("SensorSourceResource")));
   EXPECT_FALSE(PhTypeChain::offeredFor(type("WebCameraResource"),
-                                       type("WorkflowResource")));
+                                       type("ProcedureResource")));
 }
 
-// A tool's steps name commands made from {workflow, target}: each must exist
+// A tool's steps name commands made from {procedure, target}: each must exist
 // and take them, and say what it applies to.
-TEST(PhCalibrationCommands, EveryWorkflowCommandCanBeMadeByName) {
+TEST(PhCalibrationCommands, EveryProcedureCommandCanBeMadeByName) {
   PhNode3d node("Node");
   auto camera = std::make_shared<PhCameraComponent3d>();
   node.addComponent(camera);
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("WorkflowResource");
+  PhTypeInfo *base = PhTypeRegistry::getTypeByName("ProcedureResource");
   ASSERT_NE(base, nullptr);
   size_t tools = 0;
   size_t commands = 0;
@@ -605,13 +605,13 @@ TEST(PhCalibrationCommands, EveryWorkflowCommandCanBeMadeByName) {
     if (type->getConstructorCount() == 0)
       continue;
     PhVariant made = type->create();
-    auto *tool = static_cast<PhWorkflowResource *>(
+    auto *tool = static_cast<PhProcedureResource *>(
         PhTypeChain::upcast(type, base, made.getObjectRef().get()));
     ASSERT_NE(tool, nullptr) << type->getName();
     ++tools;
     const auto steps = tool->getSteps();
     EXPECT_FALSE(steps.empty()) << type->getName() << " has no steps";
-    for (const PhWorkflowStep &step : steps) {
+    for (const PhProcedureStep &step : steps) {
       EXPECT_EQ(step.commands.empty(), step.targetType.empty())
           << type->getName() << " / " << step.name;
       for (const std::string &command : step.commands) {

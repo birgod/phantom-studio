@@ -3,7 +3,7 @@
 #include "core/PhRef.hpp"
 #include "cv/PhStructureFromMotion.hpp"
 #include "reflection/PhApi.hpp"
-#include "resource/workflow/PhWorkflowResource.hpp"
+#include "resource/procedure/PhProcedureResource.hpp"
 
 #include <map>
 #include <memory>
@@ -22,7 +22,7 @@
 // long side, and the lenses are in that size.
 class PhCalibrationBoardResource;
 
-class PH_API PhPhotoReconstructionResource : public PhWorkflowResource {
+class PH_API PhPhotoReconstructionResource : public PhProcedureResource {
 public:
   struct Impl;
 
@@ -33,7 +33,7 @@ public:
   PhPhotoReconstructionResource();
   ~PhPhotoReconstructionResource() override;
 
-  std::vector<PhWorkflowStep> getSteps() const override;
+  std::vector<PhProcedureStep> getSteps() const override;
 
   // A folder of photos (project:// works); every picture in it, by name.
   const std::string &getPhotos() const;

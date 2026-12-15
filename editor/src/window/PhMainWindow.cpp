@@ -1510,6 +1510,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     // A node's embedded script opens in the same editor a script asset does.
     connect(graphModel, &PhGraphModel::scriptEditRequested, this,
             &PhMainWindow::openObjectScriptEditor);
+    connect(graphModel, &PhGraphModel::graphOpenRequested, this,
+            &PhMainWindow::requestSceneOpen);
     qw->rootContext()->setContextProperty("graphModel", graphModel);
     qw->rootContext()->setContextProperty("documentSceneId",
                                           QString::fromStdString(sceneId));
@@ -3338,12 +3340,21 @@ void PhMainWindow::refreshProjectScenes() {
         type ? type->getMetadata(PhMeta::Description) : PhVariant();
     types.push_back(QVariantMap{
         {"type", name},
+        {"starter", QString()},
         {"name", _assetModel->displayTypeName(name)},
         {"description", description.isValid()
                             ? QString::fromStdString(description.toString())
                             : QString()},
         {"icon", QString::fromStdString(desc.icon)},
         {"color", QString::fromStdString(desc.color)}});
+    for (const auto &[starter, what] : phSceneStarters(name))
+      types.push_back(
+          QVariantMap{{"type", name},
+                      {"starter", starter},
+                      {"name", starter},
+                      {"description", what},
+                      {"icon", QString::fromStdString(desc.icon)},
+                      {"color", QString::fromStdString(desc.color)}});
   }
   _editorState->setSceneTypes(types);
 
@@ -3372,17 +3383,19 @@ void PhMainWindow::refreshProjectScenes() {
   _editorState->setScenes(scenes);
 }
 
-void PhMainWindow::createSceneAsset(const QString &typeName) {
+void PhMainWindow::createSceneAsset(const QString &typeName,
+                                    const QString &starter) {
   const QString root = _assetModel->rootPath();
   if (!PhEditor::engine().getProject() || root.isEmpty())
     return;
   auto &as = PhEditor::engine().getSubsystem<PhAssetServer>();
   const std::string base = as.uniqueAssetBaseName(
       root.toStdString(),
-      _assetModel->defaultAssetName(typeName).toStdString());
+      _assetModel->defaultAssetName(typeName, starter).toStdString());
   const QString path = QDir(root).filePath(QString::fromStdString(base) +
                                            QStringLiteral(".asset"));
-  if (!as.createAsset(typeName.toStdString(), path.toStdString())) {
+  if (!as.createAsset(typeName.toStdString(), path.toStdString(), {},
+                      starter.toStdString())) {
     QMessageBox::warning(this, tr("New Scene"),
                          tr("Could not make the scene:\n%1").arg(path));
     return;

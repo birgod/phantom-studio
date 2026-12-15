@@ -3,18 +3,24 @@
 #include "ai/PhAiTypes.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphValue.hpp"
 #include "scene/graph/nodes/ai/PhChatModelNode.hpp"
 
 #include <cstdint>
 
 struct PhLlmNode::Impl {
-  // Snapshot taken in prepareJob(), consumed by runJob() on the worker.
+  // Authoring properties (graph thread).
+  std::string prompt;
+  std::string system;
+
+  // Snapshot taken in prepareJob(), read by runRequest() on the worker.
   std::string jobPrompt;
   std::string jobSystem;
   std::shared_ptr<PhChatModel> jobModel;
   std::string jobError; // why there is no model
 
-  // Result written by runJob(), moved to published fields in publishResult().
+  // Result written by runRequest(), moved to published fields in
+  // publishResult().
   std::string resultText;
   std::string resultError;
 
@@ -38,7 +44,25 @@ PhLlmNode::PhLlmNode() : _impl(std::make_unique<Impl>()) {
   addExecOutput("failed");
 }
 
-PhLlmNode::~PhLlmNode() = default;
+PhLlmNode::~PhLlmNode() { onStop(); }
+
+const std::string &PhLlmNode::prompt() const { return _impl->prompt; }
+void PhLlmNode::setPrompt(const std::string &prompt) {
+  if (_impl->prompt == prompt)
+    return;
+  _impl->prompt = prompt;
+  syncHoles({_impl->prompt, _impl->system});
+  notifyPropertyChanged("prompt");
+}
+
+const std::string &PhLlmNode::system() const { return _impl->system; }
+void PhLlmNode::setSystem(const std::string &system) {
+  if (_impl->system == system)
+    return;
+  _impl->system = system;
+  syncHoles({_impl->prompt, _impl->system});
+  notifyPropertyChanged("system");
+}
 
 void PhLlmNode::onAsyncReset() {
   _impl->response.clear();
@@ -46,46 +70,48 @@ void PhLlmNode::onAsyncReset() {
 }
 
 bool PhLlmNode::prepareJob() {
-  auto ins = getInputs();
-  const PhVariant triggerValue = ins.size() > 0 ? ins[0]->value() : PhVariant();
-  if (!detectTrigger(triggerValue))
+  if (!detectTrigger(findInput("trigger")->value()))
     return false;
 
-  _impl->jobPrompt = ins.size() > 1 ? ins[1]->value().toString() : "";
-  _impl->jobSystem = ins.size() > 2 ? ins[2]->value().toString() : "";
+  _impl->jobPrompt = textOr("prompt", _impl->prompt);
+  _impl->jobSystem = textOr("system", _impl->system);
   _impl->jobModel = phTakeChatModel(*this, _impl->jobError);
   return true;
 }
 
-void PhLlmNode::runJob() {
+PhRequestOutcome PhLlmNode::runRequest() {
   _impl->resultText.clear();
   _impl->resultError.clear();
 
   if (!_impl->jobModel) {
     _impl->resultError = _impl->jobError;
-    return;
+    return PhRequestOutcome::Failed;
   }
 
   PhAiRequest request;
+  request.stop = stopToken();
   if (!_impl->jobSystem.empty())
     request.messages.push_back({PhAiRole::System, _impl->jobSystem});
   request.messages.push_back({PhAiRole::User, _impl->jobPrompt});
 
   const PhAiResponse response = _impl->jobModel->complete(request);
-  _impl->jobModel.reset();
-  if (response.ok)
-    _impl->resultText = response.message.content;
-  else
+  if (!response.ok) {
     _impl->resultError = response.errorMessage.empty() ? "request failed"
                                                        : response.errorMessage;
+    return PhRequestOutcome::TryAgain;
+  }
+  _impl->resultText = response.message.content;
+  return PhRequestOutcome::Done;
 }
 
 void PhLlmNode::publishResult() {
+  _impl->jobModel.reset();
   _impl->response = _impl->resultText;
   _impl->error = _impl->resultError;
-  ++_impl->donePulse;
   if (!_impl->error.empty())
     ++_impl->failedPulse;
+  else
+    ++_impl->donePulse;
 }
 
 void PhLlmNode::onProcessTick() {
@@ -104,8 +130,21 @@ PH_REGISTRATION {
   PhType<PhLlmNode>("LlmNode")
       .module("SceneGraph")
       .constructor<>()
-      .base_class<PhAsyncGraphNode>()
+      .base_class<PhRequestGraphNode>()
       .type_meta(PhMeta::Category, "AI")
       .type_meta(PhMeta::Description,
-                 "Runs `prompt` through the model wired into `model`.");
+                 "Runs `prompt` through the model wired into `model`.")
+      .property("prompt", &PhLlmNode::prompt, &PhLlmNode::setPrompt)
+      .meta(PhMeta::Widget, "multiline")
+      .meta(PhMeta::TextTemplate, true)
+      .meta(PhMeta::Description,
+            "What to ask, unless the prompt input has any. {{name}} is the "
+            "value of an input of that name, {{order.items[0]}} a part of "
+            "one.")
+      .property("system", &PhLlmNode::system, &PhLlmNode::setSystem)
+      .meta(PhMeta::Widget, "multiline")
+      .meta(PhMeta::TextTemplate, true)
+      .meta(PhMeta::Description,
+            "How the model should behave, unless the system input has any. "
+            "May have {{name}} in it.");
 }

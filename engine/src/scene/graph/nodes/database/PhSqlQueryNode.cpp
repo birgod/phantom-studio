@@ -8,10 +8,23 @@
 
 #include <algorithm>
 #include <array>
-#include <stop_token>
 
 namespace {
 constexpr std::array<std::string_view, 1> kFixedInputs = {"trigger"};
+
+PhVariant noRows() {
+  return PhVariant(std::make_shared<std::vector<PhVariant>>());
+}
+
+// Whether the statement might go through a moment later: the connection went,
+// or the database put it off (a deadlock, too many connections, shutting
+// down) rather than refused it.
+bool worthAskingAgain(const PhSqlError &error) {
+  const std::string &state = error.sqlState;
+  return error.connectionLost || state.starts_with("08") ||
+         state.starts_with("40") || state.starts_with("53") ||
+         state.starts_with("57P");
+}
 } // namespace
 
 struct PhSqlQueryNode::Impl {
@@ -24,11 +37,10 @@ struct PhSqlQueryNode::Impl {
   std::string jobSql;
   PhSqlArgs jobArgs;
   PhSqlAccess jobAccess = PhSqlAccess::Read;
-  std::stop_source jobStop;
   PhDatabaseResource::Outcome jobOutcome;
 
   // What the outputs show (graph thread).
-  std::string rows = "[]";
+  PhVariant rows = noRows();
   PhVariant first;
   int64_t rowCount = 0;
   int64_t affected = 0;
@@ -42,7 +54,7 @@ PhSqlQueryNode::PhSqlQueryNode() : _impl(std::make_unique<Impl>()) {
   setName("SQL Query");
   setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
   addExecInput("trigger");
-  addOutput("rows", "string");
+  addOutput("rows", "json");
   addOutput("first", "any");
   addOutput("rowCount", "number");
   addOutput("affected", "number");
@@ -52,14 +64,7 @@ PhSqlQueryNode::PhSqlQueryNode() : _impl(std::make_unique<Impl>()) {
   addExecOutput("failed");
 }
 
-// The job uses this node's members: it ends before they go, not in the base's
-// destructor.
 PhSqlQueryNode::~PhSqlQueryNode() { onStop(); }
-
-void PhSqlQueryNode::onStop() {
-  _impl->jobStop.request_stop();
-  PhAsyncGraphNode::onStop();
-}
 
 PhRef<PhDatabaseResource> PhSqlQueryNode::database() const {
   return _impl->database.shared();
@@ -101,7 +106,7 @@ void PhSqlQueryNode::setAccess(PhSqlAccess access) {
 }
 
 void PhSqlQueryNode::onAsyncReset() {
-  _impl->rows = "[]";
+  _impl->rows = noRows();
   _impl->first = PhVariant();
   _impl->rowCount = 0;
   _impl->affected = 0;
@@ -117,26 +122,28 @@ bool PhSqlQueryNode::prepareJob() {
   _impl->jobSql = _impl->sql;
   _impl->jobAccess = _impl->access;
   _impl->jobArgs.clear();
-  _impl->jobStop = std::stop_source();
   for (const auto &name : phSqlParamNames(_impl->sql))
     if (auto *port = findInput(name))
       _impl->jobArgs[name] = phSqlValueFrom(port->value());
   return true;
 }
 
-void PhSqlQueryNode::runJob() {
+PhRequestOutcome PhSqlQueryNode::runRequest() {
   if (!_impl->jobDatabase) {
     _impl->jobOutcome = {};
     _impl->jobOutcome.error.message = "No database: choose a Database asset.";
-    return;
+    return PhRequestOutcome::Failed;
   }
-  _impl->jobOutcome = _impl->jobDatabase->run(
-      std::move(_impl->jobSql), std::move(_impl->jobArgs), _impl->jobAccess,
-      _impl->jobStop.get_token());
-  _impl->jobDatabase.reset();
+  _impl->jobOutcome = _impl->jobDatabase->run(_impl->jobSql, _impl->jobArgs,
+                                              _impl->jobAccess, stopToken());
+  if (_impl->jobOutcome.ok)
+    return PhRequestOutcome::Done;
+  return worthAskingAgain(_impl->jobOutcome.error) ? PhRequestOutcome::TryAgain
+                                                   : PhRequestOutcome::Failed;
 }
 
 void PhSqlQueryNode::publishResult() {
+  _impl->jobDatabase.reset();
   const auto outcome = std::move(_impl->jobOutcome);
   if (!outcome.ok) {
     _impl->error = outcome.error.message;
@@ -145,7 +152,7 @@ void PhSqlQueryNode::publishResult() {
   }
   const PhSqlResult &result = outcome.result;
   _impl->error.clear();
-  _impl->rows = phSqlRowsJson(result);
+  _impl->rows = phSqlRowsToVariant(result);
   _impl->rowCount = static_cast<int64_t>(result.rows.size());
   _impl->first = !result.rows.empty() && !result.rows[0].empty()
                      ? phSqlValueToVariant(result.rows[0][0])
@@ -160,7 +167,7 @@ void PhSqlQueryNode::onProcessTick() {
     if (auto *port = findOutput(name))
       port->setValue(std::move(value));
   };
-  set("rows", PhVariant(_impl->rows));
+  set("rows", _impl->rows);
   set("first", _impl->first);
   set("rowCount", PhVariant(_impl->rowCount));
   set("affected", PhVariant(_impl->affected));
@@ -176,12 +183,12 @@ PH_REGISTRATION {
   PhType<PhSqlQueryNode>("SqlQueryNode")
       .module("SceneGraph")
       .constructor<>()
-      .base_class<PhAsyncGraphNode>()
+      .base_class<PhRequestGraphNode>()
       .type_meta(PhMeta::Category, "Database")
       .type_meta(PhMeta::Description,
                  "Runs SQL on a Database asset when triggered. Each :name in "
                  "the SQL becomes an input whose value is passed as a "
-                 "parameter. rows is JSON, an object per row.")
+                 "parameter. rows is a list with an object per row.")
       .property("database", &PhSqlQueryNode::database,
                 &PhSqlQueryNode::setDatabase)
       .meta(PhMeta::Description, "The Database asset to run it on.")

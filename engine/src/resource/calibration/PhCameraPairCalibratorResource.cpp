@@ -220,7 +220,7 @@ std::string PhCameraPairCalibratorResource::getSolution() const {
                      inFirst(0, 3), inFirst(1, 3), inFirst(2, 3));
 }
 
-std::vector<PhWorkflowStep> PhCameraPairCalibratorResource::getSteps() const {
+std::vector<PhProcedureStep> PhCameraPairCalibratorResource::getSteps() const {
   const bool setUp = getStructuredLight().get() && getFirstLens().get() &&
                      getSecondLens().get();
   return {
@@ -228,20 +228,20 @@ std::vector<PhWorkflowStep> PhCameraPairCalibratorResource::getSteps() const {
        "Scan and Lenses",
        "A Structured Light scan both cameras read (its Other Cameras), the "
        "Lens Calibrator of each and how far apart they are.",
-       phWorkflowState(true, setUp),
+       phProcedureState(true, setUp),
        {},
        {}},
       {"solve",
        "Solve",
        "Where the second camera is from the first.",
-       phWorkflowState(setUp, hasSolution()),
+       phProcedureState(setUp, hasSolution()),
        {},
        {}},
       {"apply",
        "Apply",
        "Puts the second camera there, from the camera the first's Lens "
        "Calibrator was applied to.",
-       phWorkflowState(hasSolution(), false),
+       phProcedureState(hasSolution(), false),
        "CameraComponent3d",
        {"PlaceCameraFromPairCommand"}},
   };
@@ -251,7 +251,7 @@ PH_REGISTRATION {
   PhType<PhCameraPairCalibratorResource>("CameraPairCalibratorResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhWorkflowResource>()
+      .base_class<PhProcedureResource>()
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta("label", std::string("Camera Pair Calibrator"))
@@ -261,24 +261,24 @@ PH_REGISTRATION {
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The scan both cameras watched: its camera is the first.")
-      .meta(PhMeta::WorkflowStep, "setup")
+      .meta(PhMeta::ProcedureStep, "setup")
       .property("secondCamera",
                 &PhCameraPairCalibratorResource::getSecondCamera,
                 &PhCameraPairCalibratorResource::setSecondCamera)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
             "Which of the scan's Other Cameras is the second, from 1.")
-      .meta(PhMeta::WorkflowStep, "setup")
+      .meta(PhMeta::ProcedureStep, "setup")
       .property("firstLens", &PhCameraPairCalibratorResource::getFirstLens,
                 &PhCameraPairCalibratorResource::setFirstLens)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description, "The first camera's solved lens.")
-      .meta(PhMeta::WorkflowStep, "setup")
+      .meta(PhMeta::ProcedureStep, "setup")
       .property("secondLens", &PhCameraPairCalibratorResource::getSecondLens,
                 &PhCameraPairCalibratorResource::setSecondLens)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description, "The second camera's solved lens.")
-      .meta(PhMeta::WorkflowStep, "setup")
+      .meta(PhMeta::ProcedureStep, "setup")
       .property("baseline", &PhCameraPairCalibratorResource::getBaseline,
                 &PhCameraPairCalibratorResource::setBaseline)
       .meta(PhMeta::Min, 0.0f)
@@ -286,14 +286,14 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Metres between the two cameras' lenses, measured. Nothing seen "
             "says how big things are.")
-      .meta(PhMeta::WorkflowStep, "setup")
+      .meta(PhMeta::ProcedureStep, "setup")
       .readonly_property("solution",
                          &PhCameraPairCalibratorResource::getSolution)
       .meta(PhMeta::Transient, true)
-      .meta(PhMeta::WorkflowStep, "solve")
+      .meta(PhMeta::ProcedureStep, "solve")
       .method("solve", &PhCameraPairCalibratorResource::solve)
       .meta(PhMeta::AssetAction, "Solve")
       .meta(PhMeta::Description,
             "Relates the two cameras from what both saw of the last scan.")
-      .meta(PhMeta::WorkflowStep, "solve");
+      .meta(PhMeta::ProcedureStep, "solve");
 }

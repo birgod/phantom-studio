@@ -1,7 +1,6 @@
 #pragma once
 
-#include "command/PhCommand.hpp"
-#include "core/PhRef.hpp"
+#include "command/graph/PhGraphEditCommand.hpp"
 #include "math/PhVector.hpp"
 #include "scene/graph/PhGraphConnection.hpp"
 #include "scene/graph/PhGraphContainer.hpp"
@@ -24,9 +23,7 @@
 // edges, outputs for outgoing edges). Undo/redo toggle where the nodes live and
 // which edges are attached, keeping the created group (and its ports) intact so
 // endpoint ids stay stable.
-class PhGroupNodesCommand : public PhCommand {
-  PhRef<PhGraphScene> _scene;
-  std::string _groupId; // container the selection currently lives in
+class PhGroupNodesCommand : public PhGraphEditCommand {
   std::vector<std::string> _nodeIds;
   std::string _groupName;
 
@@ -42,7 +39,7 @@ public:
   PhGroupNodesCommand(PhGraphScene *scene, std::string groupId,
                       std::vector<std::string> nodeIds,
                       std::string groupName = "Group")
-      : _scene(scene), _groupId(std::move(groupId)),
+      : PhGraphEditCommand(scene, std::move(groupId)),
         _nodeIds(std::move(nodeIds)), _groupName(std::move(groupName)) {}
 
   PhGroupNode *group() const { return _group.get(); }

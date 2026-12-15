@@ -1175,18 +1175,26 @@ QStringList PhAssetBrowserModel::availableAssetTypes() const {
   return result;
 }
 
+QList<std::pair<QString, QString>> phSceneStarters(const QString &typeName) {
+  QList<std::pair<QString, QString>> starters;
+  const QString lines = QString::fromStdString(PhTypeChain::metadataString(
+      typeName.toStdString(), PhMeta::Starters, ""));
+  for (const QString &line : lines.split(u'\n', Qt::SkipEmptyParts))
+    starters.append({line.section(u'\t', 0, 0), line.section(u'\t', 1)});
+  return starters;
+}
+
 bool PhAssetBrowserModel::createAsset(const QString &typeName,
                                       const QString &fileName,
                                       const QString &sourceExtension,
-                                      const QString &baseTypeName) {
+                                      const QString &variant) {
   if (!_as || !_currentNode || _currentNode->absolutePath.isEmpty()) {
     emit importFailed("No project open.");
     return false;
   }
   const QString assetPath = QDir(_currentNode->absolutePath).filePath(fileName);
   if (!_as->createAsset(typeName.toStdString(), assetPath.toStdString(),
-                        sourceExtension.toStdString(),
-                        baseTypeName.toStdString())) {
+                        sourceExtension.toStdString(), variant.toStdString())) {
     emit importFailed("Failed to create asset: " + fileName);
     return false;
   }
@@ -1197,8 +1205,9 @@ bool PhAssetBrowserModel::createAsset(const QString &typeName,
 // One wording for the menu entry and the file it creates: the entry that says
 // "3D Scene" makes "New 3D Scene". A type spelling its own out here as well
 // lets the menu disagree with the file it writes.
-QString PhAssetBrowserModel::defaultAssetName(const QString &typeName) const {
-  const QString words = displayTypeName(typeName);
+QString PhAssetBrowserModel::defaultAssetName(const QString &typeName,
+                                              const QString &starter) const {
+  const QString words = starter.isEmpty() ? displayTypeName(typeName) : starter;
   return QStringLiteral("New %1").arg(words.isEmpty() ? QStringLiteral("Asset")
                                                       : words);
 }
@@ -1426,21 +1435,23 @@ QString PhAssetBrowserModel::createDirForPath(const QString &path) const {
 void PhAssetBrowserModel::createAssetInteractive(const QString &typeName,
                                                  const QString &destDir,
                                                  const QString &sourceExtension,
-                                                 const QString &baseTypeName) {
+                                                 const QString &variant) {
   if (!destDir.isEmpty())
     navigateToPath(destDir);
   if (!_as || !_currentNode || _currentNode->absolutePath.isEmpty()) {
     emit importFailed("No project open.");
     return;
   }
+  // A script's class is named by its file; a scene by what it starts as.
+  const QString starter = sourceExtension.isEmpty() ? variant : QString();
   // No dialog: create immediately with an auto-numbered friendly default name,
   // then drop straight into inline rename (Unity-style).
-  const QString base = QString::fromStdString(
-      _as->uniqueAssetBaseName(_currentNode->absolutePath.toStdString(),
-                               defaultAssetName(typeName).toStdString()));
+  const QString base = QString::fromStdString(_as->uniqueAssetBaseName(
+      _currentNode->absolutePath.toStdString(),
+      defaultAssetName(typeName, starter).toStdString()));
   const QString newPath =
       QDir(_currentNode->absolutePath).filePath(base + ".asset");
-  if (!createAsset(typeName, base + ".asset", sourceExtension, baseTypeName))
+  if (!createAsset(typeName, base + ".asset", sourceExtension, variant))
     return;
   const int row = rowForChildName(base);
   if (row >= 0) {
@@ -1808,6 +1819,10 @@ void PhAssetBrowserModel::addCreateAssetActions(QMenu *parent,
       }
       sub->addAction(displayTypeName(type), this,
                      [this, type, dir] { createAssetInteractive(type, dir); });
+      for (const auto &[starter, what] : phSceneStarters(type))
+        sub->addAction(starter, this, [this, type, dir, starter] {
+          createAssetInteractive(type, dir, {}, starter);
+        });
     }
   }
 }

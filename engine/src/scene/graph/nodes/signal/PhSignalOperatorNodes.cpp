@@ -40,7 +40,8 @@ PhSignalDelayNode::PhSignalDelayNode() {
       .module("SceneGraph")                                                    \
       .constructor<>()                                                         \
       .base_class<PhGraphNode>()                                               \
-      .type_meta(PhMeta::Category, "Signal")
+      .type_meta(PhMeta::Category, "Signal")                                   \
+      .type_meta(PhMeta::LiveOnly, true)
 
 PH_REGISTRATION {
   PH_REGISTER_SIGNAL_OPERATOR(PhSignalAddNode, "SignalAddNode");
@@ -61,6 +62,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Signal")
+      .type_meta(PhMeta::LiveOnly, true)
       .property("value", &PhSignalConstantNode::value,
                 &PhSignalConstantNode::setValue);
 }

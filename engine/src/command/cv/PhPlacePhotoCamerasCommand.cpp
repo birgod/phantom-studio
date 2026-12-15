@@ -14,9 +14,9 @@
 
 #include <filesystem>
 
-PhPlacePhotoCamerasCommand::PhPlacePhotoCamerasCommand(PhObject *workflow,
+PhPlacePhotoCamerasCommand::PhPlacePhotoCamerasCommand(PhObject *procedure,
                                                        PhObject *target)
-    : _workflow(workflow), _parent(dynamic_cast<PhNode3d *>(target)) {}
+    : _procedure(procedure), _parent(dynamic_cast<PhNode3d *>(target)) {}
 
 PhPlacePhotoCamerasCommand::~PhPlacePhotoCamerasCommand() = default;
 
@@ -26,7 +26,7 @@ void PhPlacePhotoCamerasCommand::execute() {
     return;
   if (!_node && !_placed.get()) {
     auto *photos =
-        dynamic_cast<PhPhotoReconstructionResource *>(_workflow.get());
+        dynamic_cast<PhPhotoReconstructionResource *>(_procedure.get());
     if (!photos || !photos->hasResult()) {
       PH_LOG_WARN("Place Cameras: reconstruct first.");
       return;
@@ -85,5 +85,5 @@ PH_REGISTRATION {
       .base_class<PhCommand>()
       .type_meta("label", std::string("Place Cameras"))
       .constructor<PhObject *, PhObject *>()
-      .params({"workflow", "target"});
+      .params({"procedure", "target"});
 }

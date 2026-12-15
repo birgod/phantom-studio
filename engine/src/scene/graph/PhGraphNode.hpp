@@ -4,9 +4,11 @@
 #include "reflection/PhApi.hpp"
 #include "scene/PhSceneObject.hpp"
 #include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhTextTemplate.hpp"
 
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class PhGraphContainer;
@@ -104,6 +106,9 @@ public:
   // the owning container; used for hierarchy navigation and breadcrumbs.
   PhGroupNode *getParent() const;
   void setParent(PhGroupNode *parent);
+  // Also when it is in a node that is another graph: that graph's file is
+  // where it is changed.
+  bool isLockedInHierarchy() const override;
 
   // Fire an exec output: whatever it is wired to runs next.
   //
@@ -121,7 +126,32 @@ public:
   virtual void process();
   virtual bool needsGraphTick() const;
 
+  // Whether an event of this node starts a run of a PerEvent graph: what such
+  // a graph keeps listening while it plays.
+  virtual bool startsRun() const { return false; }
+  // In a run's instance of the graph, the event that started it: puts what it
+  // brought on the outputs and fires. `event` is what the node in the open
+  // graph, or whoever asked for the run, gave.
+  virtual void startRun(const PhVariant & /*event*/) {}
+  // What went wrong, as its `failed` fires with nothing wired to it: the
+  // reason the run gives.
+  virtual std::string failureMessage() const;
+
 protected:
+  // The holes of the node's texts (PhTextTemplate, PhMeta::TextTemplate) as its
+  // input pins: one per name, added as a name appears and dropped as the last
+  // hole asking for it goes, its wire with it. A hole named like a pin the node
+  // has anyway reads that one. Every setter of such a text calls it with all of
+  // the node's.
+  void syncHoles(const std::vector<std::string_view> &texts);
+  // `text` with its holes filled from the pins. Graph thread.
+  std::string filled(std::string_view text,
+                     PhTextEncoding encoding = PhTextEncoding::None) const;
+  // The text of a pin that may stand in for a property: the pin's when it
+  // carries any, else `text` filled.
+  std::string textOr(const std::string &input, std::string_view text,
+                     PhTextEncoding encoding = PhTextEncoding::None) const;
+
   // Move this frame's values between the pins and the script's members.
   //
   // Two halves because the node kinds sit either side of different work:

@@ -1,7 +1,6 @@
 #pragma once
 
-#include "command/PhCommand.hpp"
-#include "core/PhRef.hpp"
+#include "command/graph/PhGraphEditCommand.hpp"
 #include "scene/graph/PhGraphConnection.hpp"
 #include "scene/graph/PhGraphContainer.hpp"
 #include "scene/graph/PhGraphScene.hpp"
@@ -10,16 +9,14 @@
 #include <string>
 
 // Removes a connection from a graph, restoring it on undo.
-class PhDisconnectGraphCommand : public PhCommand {
-  PhRef<PhGraphScene> _scene;
+class PhDisconnectGraphCommand : public PhGraphEditCommand {
   PhGraphConnection *_target;
   std::shared_ptr<PhGraphConnection> _conn;
-  std::string _groupId; // container that owns the connection
 
 public:
   PhDisconnectGraphCommand(PhGraphScene *scene, PhGraphConnection *conn,
                            std::string groupId = {})
-      : _scene(scene), _target(conn), _groupId(std::move(groupId)) {}
+      : PhGraphEditCommand(scene, std::move(groupId)), _target(conn) {}
 
   void execute() override {
     auto *s = _scene.get();

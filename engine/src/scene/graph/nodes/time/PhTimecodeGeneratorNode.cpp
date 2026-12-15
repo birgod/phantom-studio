@@ -499,6 +499,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Time")
+      .type_meta(PhMeta::LiveOnly, true)
       .type_meta(PhMeta::Description,
                  "Sends a timecode: LTC on an audio bus, Art-Net, or both.")
       .property("sendLtc", &PhTimecodeGeneratorNode::sendLtc,

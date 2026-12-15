@@ -1,0 +1,36 @@
+#pragma once
+
+#include "reflection/PhApi.hpp"
+#include "reflection/PhVariant.hpp"
+#include "serialization/PhArchive.hpp"
+
+#include <optional>
+#include <string>
+#include <string_view>
+
+// What a "json" pin carries: null, a truth value, a number, text, a list or an
+// object -- the last two a std::vector<PhVariant> and a std::map<std::string,
+// PhVariant>, which every script language reads and writes as its own. A value
+// on a wire is shared by everything it reaches, so nobody changes one in
+// place.
+
+// Whether it is a list or an object.
+PH_API bool phIsStructured(const PhVariant &value);
+
+// JSON text as a value; nothing when it is not JSON.
+PH_API std::optional<PhVariant> phValueFromJson(std::string_view json);
+// The value as a document. Nothing on a pin is null.
+PH_API PhArchive phValueToArchive(const PhVariant &value);
+// The value as a person reads it: text as it is, a whole number without a
+// decimal point, a list or an object as its JSON, nothing as "".
+PH_API std::string phValueText(const PhVariant &value);
+// The value as JSON text: a text quoted, nothing as null.
+PH_API std::string phValueJson(const PhVariant &value);
+
+// The value at `path` in it: "rows[0].zone", "0.zone",
+// "choices[0].message.content". Keys are separated by dots, a list's element
+// is [n] or a number between dots; a leading "$" is allowed and an empty path
+// is the whole. Text is read as JSON when there is a path to follow. Nothing
+// when the path leads nowhere.
+PH_API std::optional<PhVariant> phValueAt(const PhVariant &value,
+                                          std::string_view path);

@@ -3,7 +3,7 @@
 #include "calibration/PhCalibration.hpp"
 #include "core/PhRef.hpp"
 #include "reflection/PhApi.hpp"
-#include "resource/workflow/PhWorkflowResource.hpp"
+#include "resource/procedure/PhProcedureResource.hpp"
 
 #include <memory>
 #include <string>
@@ -23,7 +23,7 @@ class PhLensResource;
 // settings without shooting it again. The answer is ordinary data, which its
 // last step puts on a camera (PhApplyCalibrationCommand) or into a Lens asset,
 // so nothing in the show refers to this asset afterwards.
-class PH_API PhLensCalibratorResource : public PhWorkflowResource {
+class PH_API PhLensCalibratorResource : public PhProcedureResource {
 public:
   struct Impl;
 
@@ -112,7 +112,7 @@ public:
   // little of it; "Known", this view is already taken; "New", hold it there.
   std::string getBoardSeen() const;
 
-  std::vector<PhWorkflowStep> getSteps() const override;
+  std::vector<PhProcedureStep> getSteps() const override;
 
 protected:
   void onEnable() override;

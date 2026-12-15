@@ -16,7 +16,7 @@ Rectangle {
     // where the scope outlives every delegate.
     // A tool's rows or actions of one step ("": those of none).
     function inStep(list, step) {
-        if (!propertyModel.hasWorkflow)
+        if (!propertyModel.hasProcedure)
             return step === "" ? list : []
         return list.filter(r => (r.step || "") === step)
     }
@@ -729,16 +729,16 @@ Rectangle {
             }
         }
 
-        // A tool's steps (PhWorkflowResource), one card each.
+        // A tool's steps (PhProcedureResource), one card each.
         Repeater {
-            model: propertyModel.hasWorkflow ? propertyModel.workflowSteps : []
+            model: propertyModel.hasProcedure ? propertyModel.procedureSteps : []
             delegate: PropertyCard {
                 id: stepCard
                 required property var modelData
                 readonly property var step: modelData
                 title: step.number + ". " + step.title + (step.state === "Done" ? "  \u2713" : "")
                 toolTip: step.state === "NotReady" ? "Not yet: finish the steps above first" : step.help
-                cardKey: "Workflow." + propertyModel.resourceTypeName + "." + step.name
+                cardKey: "Procedure." + propertyModel.resourceTypeName + "." + step.name
                 opacity: step.state === "NotReady" ? 0.55 : 1.0
 
                 PhLabel {
@@ -781,7 +781,7 @@ Rectangle {
                     textRole: "label"
                     currentIndex: Math.max(0, targets.findIndex(t => t.id === stepCard.step.target))
                     onActivated: index => currentIndex = index
-                    onOpened: targets = propertyModel.workflowTargets(stepCard.step.targetType)
+                    onOpened: targets = propertyModel.procedureTargets(stepCard.step.targetType)
                     readonly property string chosenId: targets.length > 0 && currentIndex >= 0 && currentIndex < targets.length ? targets[currentIndex].id : ""
                 }
 
@@ -795,7 +795,7 @@ Rectangle {
                             required property var modelData
                             text: modelData.label
                             enabled: targetField.chosenId.length > 0 && stepCard.step.state !== "NotReady"
-                            onClicked: propertyModel.runWorkflowCommand(modelData.type, targetField.chosenId)
+                            onClicked: propertyModel.runProcedureCommand(modelData.type, targetField.chosenId)
                         }
                     }
                 }

@@ -1,5 +1,6 @@
 #include "command/graph/PhPropertyPinCommand.hpp"
 
+#include "command/graph/PhGraphEditCommand.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/graph/PhGraphContainer.hpp"
 
@@ -52,6 +53,11 @@ void PhPropertyPinCommand::undo() {
     detach();
   else
     attach();
+}
+
+std::string PhPropertyPinCommand::whyNot() const {
+  const auto *node = _node.get();
+  return node ? phWhyNotEditGroup(node->getParent()) : "no such node";
 }
 
 PH_REGISTRATION {

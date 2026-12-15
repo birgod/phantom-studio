@@ -3,6 +3,8 @@
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphRun.hpp"
+#include "scene/graph/PhGraphScene.hpp"
 #include "scripting/PhScriptHook.hpp"
 
 #include <chrono>
@@ -29,17 +31,22 @@ void PhAsyncGraphNode::process() {
   // Launch a new job only while idle.
   if (prepareJob()) {
     _hasDeferredTrigger = false;
-    _pending = std::async(std::launch::async, [this] {
+    // A run sleeps while its nodes work.
+    const auto run = getGraph() ? getGraph()->run() : nullptr;
+    _pending = std::async(std::launch::async, [this, run] {
       // A step has a deadline; a job only has to finish. The threads an
       // inference library starts from here, and a process (a CLI agent),
       // inherit the priority on Linux. Put back after: std::async may run
       // on a pooled thread (MSVC).
       PhThread::setCurrentThreadPriority(PhThread::Priority::Low);
       struct Restore {
+        std::shared_ptr<PhGraphRun> run;
         ~Restore() {
           PhThread::setCurrentThreadPriority(PhThread::Priority::Normal);
+          if (run)
+            run->wake();
         }
-      } restore;
+      } restore{run};
       runJob();
     });
   } else if (_hasDeferredTrigger) {

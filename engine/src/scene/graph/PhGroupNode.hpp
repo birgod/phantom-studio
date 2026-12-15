@@ -70,6 +70,15 @@ public:
   // Change a slot's kind (Data <-> Exec) on both faces. Incident connections
   // become cross-kind and are the caller's responsibility to drop/restore.
   void setSlotKind(const std::string &slotId, PhGraphPortKind kind);
+  // The slot's face inside the group.
+  PhGraphPort *proxyPort(const PhGraphInterfaceSlot &slot) const;
+  // What an input the parent gives nothing is inside; nothing to leave what
+  // reads it with what it has.
+  virtual PhVariant slotFallback(const PhGraphInterfaceSlot & /*slot*/) const {
+    return {};
+  }
+  // Whether the sub-graph is this node's own, saved and edited with it.
+  virtual bool ownsContents() const { return true; }
   const PhGraphInterfaceSlot *findSlot(const std::string &slotId) const;
   const PhGraphInterfaceSlot *slotForPort(const std::string &portId) const;
 
@@ -91,9 +100,10 @@ protected:
   // Its inner nodes.
   size_t drivenCount() const override;
   PhSceneObject *drivenAt(size_t index) const override;
+  void ensureAnchors();
+  void clearSlots();
 
 private:
-  void ensureAnchors();
   PhGraphInterfaceNode *anchorFor(PhGraphPortDirection direction) const;
 
   struct Impl;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common/PhSelectionModel.hpp"
+#include <core/PhDiagnostic.hpp>
 #include <scene/PhSceneRuntime.hpp>
 
 #include <QHash>
@@ -19,6 +20,8 @@
 
 class PhGraphScene;
 class PhGraphNode;
+class PhGraphRunServer;
+class PhObject;
 class PhCommandServer;
 class PhImage;
 class PhSceneRuntime;
@@ -116,10 +119,23 @@ public:
   // behind an anchor pin.
   Q_INVOKABLE void editGroupSlot(const QString &portId, const QString &name,
                                  const QString &dataType, bool exec);
-  // Save a group node (and its whole sub-graph) as a reusable .prefab.
-  Q_INVOKABLE void saveGroupPrefab(const QString &id, const QString &path);
-  // Instantiate a prefab (fresh ids) into the current view at world x,y.
-  Q_INVOKABLE QString addPrefabInstance(const QString &path, qreal x, qreal y);
+  // The file of the graph being looked at from inside a node that is it, and
+  // is not edited here; empty in this graph's own.
+  Q_INVOKABLE QString viewedPart() const;
+  // Turn a node that is another graph into a group of this one's own.
+  Q_INVOKABLE void unpackGraph(const QString &id);
+  // Make a graph asset of a group, beside this one, and the node that graph.
+  Q_INVOKABLE void extractGraph(const QString &id);
+  // Copy the graph a node is, and make the node the copy.
+  Q_INVOKABLE void duplicateGraph(const QString &id);
+  // Open that graph itself.
+  Q_INVOKABLE void openGraph(const QString &path) {
+    emit graphOpenRequested(path);
+  }
+  // A drag over the canvas (PhDragItem): what it becomes is put in the group
+  // shown, at world x,y.
+  Q_INVOKABLE bool canDropItem(const QString &descriptor) const;
+  Q_INVOKABLE void dropItem(const QString &descriptor, qreal x, qreal y);
 
   Q_INVOKABLE QString addNode(const QString &typeName, qreal x, qreal y);
   // Edits on nodes (PhSelectionEdits), each one step to undo however many
@@ -202,6 +218,8 @@ signals:
   // Open this node's embedded script in the text editor. The panel does not
   // own docks; the window that does listens for this.
   void scriptEditRequested(const QString &sceneId, const QString &objectId);
+  // The same for another graph of the project, by its asset's path.
+  void graphOpenRequested(const QString &assetPath);
 
 private:
   // Mirror the hub's selection onto the canvas highlight.
@@ -211,6 +229,14 @@ private:
   // What a menu on node `id` acts on: the selection when `id` is part of it.
   QStringList nodesFor(const QString &id) const;
   bool hasCurrentGraphScene() const;
+  QString sceneAssetPath() const;
+  // The project's other graphs: name and path.
+  QList<std::pair<QString, QString>> projectGraphs() const;
+  void addGraphs(const QStringList &paths, qreal x, qreal y);
+  void
+  makeGraphOf(const QString &id,
+              const std::function<PhDiagnostic(PhGraphRunServer &, PhObject *,
+                                               const std::string &)> &make);
   std::shared_ptr<PhSceneRuntime> runtimeForScene() const;
   std::shared_ptr<PhSceneRuntime>
   runtimeForSceneId(const std::string &sceneId) const;
@@ -221,6 +247,9 @@ private:
   // Fold the commands executed until endCommandGroup() into one undo step.
   void beginCommandGroup(const std::string &label);
   void endCommandGroup();
+  // Selects the nodes this graph got since the last snapshot: call it after the
+  // change and before refresh().
+  void selectNew();
   bool runSceneTask(std::function<void(PhGraphScene &)> task,
                     bool refreshWhenThreaded = true);
   bool applyGraphPropertyEdit(

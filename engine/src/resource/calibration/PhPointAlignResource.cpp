@@ -210,7 +210,7 @@ PhVector2i PhPointAlignResource::getPictureSize() const {
   return size;
 }
 
-std::vector<PhWorkflowStep> PhPointAlignResource::getSteps() const {
+std::vector<PhProcedureStep> PhPointAlignResource::getSteps() const {
   const size_t points = getPoints().size();
   const size_t enough = getSolveLens() ? kFewestForLens : kFewestPoints;
   return {
@@ -218,7 +218,7 @@ std::vector<PhWorkflowStep> PhPointAlignResource::getSteps() const {
        "Picture",
        "For a projector, the Test Pattern on its output that shows the "
        "crosshair; for a camera, the size of its picture.",
-       phWorkflowState(true, true),
+       phProcedureState(true, true),
        {},
        {}},
       {"mark",
@@ -226,14 +226,14 @@ std::vector<PhWorkflowStep> PhPointAlignResource::getSteps() const {
        std::format("For each known place, choose it (a node, or a position), "
                    "move the cursor onto it and Add Point: {} or more{}.",
                    enough, getSolveLens() ? ", not all on one plane" : ""),
-       phWorkflowState(true, points >= enough),
+       phProcedureState(true, points >= enough),
        {},
        {}},
       {"apply",
        "Apply",
        "Puts a camera or a projector where each place lands on its pixel; "
        "with Solve Lens, gives it the lens too.",
-       phWorkflowState(points >= enough, false),
+       phProcedureState(points >= enough, false),
        "CameraComponent3d ProjectorComponent3d",
        {"PlaceFromPointsCommand"}},
   };
@@ -251,7 +251,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::UsesProviders, "calibration")
       .module("Resource")
       .constructor<>()
-      .base_class<PhWorkflowResource>()
+      .base_class<PhProcedureResource>()
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta("label", std::string("Point Align"))
@@ -262,22 +262,22 @@ PH_REGISTRATION {
             "The Test Pattern on the projector's output that shows the "
             "crosshair: it is set to Crosshair and follows the cursor. Empty "
             "for a camera.")
-      .meta(PhMeta::WorkflowStep, "setup")
+      .meta(PhMeta::ProcedureStep, "setup")
       .property("width", &PhPointAlignResource::getWidth,
                 &PhPointAlignResource::setWidth)
       .meta(PhMeta::Description, "The width of the picture the pixels are of.")
-      .meta(PhMeta::WorkflowStep, "setup")
+      .meta(PhMeta::ProcedureStep, "setup")
       .property("height", &PhPointAlignResource::getHeight,
                 &PhPointAlignResource::setHeight)
       .meta(PhMeta::Description, "The height of the picture the pixels are of.")
-      .meta(PhMeta::WorkflowStep, "setup")
+      .meta(PhMeta::ProcedureStep, "setup")
       .property("cursor", &PhPointAlignResource::getCursor,
                 &PhPointAlignResource::setCursor)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "The pixel to mark. The pattern shows it: through a projector, the "
             "crosshair lands on what it is aimed at.")
-      .meta(PhMeta::WorkflowStep, "mark")
+      .meta(PhMeta::ProcedureStep, "mark")
       .property(
           "cursorAnchor",
           [](const PhPointAlignResource &r) { return r.getCursorAnchor(); },
@@ -289,33 +289,33 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The node that marks the place in the scene. With none, Cursor "
             "Position is the place.")
-      .meta(PhMeta::WorkflowStep, "mark")
+      .meta(PhMeta::ProcedureStep, "mark")
       .property("cursorPosition", &PhPointAlignResource::getCursorPosition,
                 &PhPointAlignResource::setCursorPosition)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "The place, in the scene, with no node.")
-      .meta(PhMeta::WorkflowStep, "mark")
+      .meta(PhMeta::ProcedureStep, "mark")
       .property("solveLens", &PhPointAlignResource::getSolveLens,
                 &PhPointAlignResource::setSolveLens)
       .meta(PhMeta::Description,
             "Solve the lens as well as the place: a projector's throw and lens "
             "shift. Needs six points, not on one plane.")
-      .meta(PhMeta::WorkflowStep, "setup")
+      .meta(PhMeta::ProcedureStep, "setup")
       .property("points", &PhPointAlignResource::getPoints,
                 &PhPointAlignResource::setPoints)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("pointList", &PhPointAlignResource::getPointList)
       .meta(PhMeta::Transient, true)
-      .meta(PhMeta::WorkflowStep, "mark")
+      .meta(PhMeta::ProcedureStep, "mark")
       .method("addPoint", &PhPointAlignResource::addPoint)
       .meta(PhMeta::AssetAction, "Add Point")
       .meta(PhMeta::Description,
             "Takes the cursor as the pixel of the place set above.")
-      .meta(PhMeta::WorkflowStep, "mark")
+      .meta(PhMeta::ProcedureStep, "mark")
       .method("removeLastPoint", &PhPointAlignResource::removeLastPoint)
       .meta(PhMeta::AssetAction, "Remove Last Point")
-      .meta(PhMeta::WorkflowStep, "mark")
+      .meta(PhMeta::ProcedureStep, "mark")
       .method("clearPoints", &PhPointAlignResource::clearPoints)
       .meta(PhMeta::AssetAction, "Clear Points")
-      .meta(PhMeta::WorkflowStep, "mark");
+      .meta(PhMeta::ProcedureStep, "mark");
 }

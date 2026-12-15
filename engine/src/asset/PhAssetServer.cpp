@@ -679,7 +679,7 @@ bool PhAssetServer::reimport(const std::string &assetPath) {
 bool PhAssetServer::createAsset(const std::string &typeName,
                                 const std::string &assetPath,
                                 const std::string &sourceExtension,
-                                const std::string &baseTypeName) {
+                                const std::string &variant) {
   if (refuseReadOnly(assetPath, "create an asset in"))
     return false;
   const std::string canonicalType = canonicalAssetTypeName(typeName);
@@ -711,6 +711,11 @@ bool PhAssetServer::createAsset(const std::string &typeName,
     // the moment it was first opened.
     if (scene)
       scene->setAutoStart(false);
+    if (scene && !variant.empty() && !scene->startAs(variant)) {
+      PH_LOG_WARN("PhAssetServer: a {} cannot start as \"{}\"", canonicalType,
+                  variant);
+      return false;
+    }
     if (!scene || !scene->saveToFile(pathString(dataPath)))
       return false;
   } else if (createsSourceFile(canonicalType)) {
@@ -746,8 +751,7 @@ bool PhAssetServer::createAsset(const std::string &typeName,
     PhFile file(pathString(dataPath));
     if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
       return false;
-    if (!file.write(
-            sourceFileTemplate(extension, asset.originalName, baseTypeName)))
+    if (!file.write(sourceFileTemplate(extension, asset.originalName, variant)))
       return false;
   } else {
     // Instance-backed resource: its data is a sibling .res TOML, rewritten
@@ -1819,7 +1823,12 @@ PH_REGISTRATION {
             "importer's settings as TOML, usually empty. Returns what was "
             "made; check succeeded.")
       .method("createAsset", &PhAssetServer::createAsset)
-      .params({"typeName", "assetPath", "sourceExtension", "baseTypeName"})
+      .params({"typeName", "assetPath", "sourceExtension", "variant"})
+      .meta(PhMeta::Description,
+            "Make an asset of a type at assetPath (.asset). variant: for a "
+            "script the engine type its class extends (\"Component3d\"), for a "
+            "scene what it starts with, one of its type's `starters` (a "
+            "GraphScene's \"Workflow\"); empty is the plain one.")
       .method("deleteAsset", &PhAssetServer::deleteAsset)
       .params({"assetPath"})
       .method("renameAsset", &PhAssetServer::renameAsset)

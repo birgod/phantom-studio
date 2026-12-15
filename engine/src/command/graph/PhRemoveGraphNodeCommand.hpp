@@ -1,7 +1,6 @@
 #pragma once
 
-#include "command/PhCommand.hpp"
-#include "core/PhRef.hpp"
+#include "command/graph/PhGraphEditCommand.hpp"
 #include "scene/graph/PhGraphConnection.hpp"
 #include "scene/graph/PhGraphContainer.hpp"
 #include "scene/graph/PhGraphNode.hpp"
@@ -12,17 +11,15 @@
 #include <vector>
 
 // Removes a node and its incident connections, restoring both on undo.
-class PhRemoveGraphNodeCommand : public PhCommand {
-  PhRef<PhGraphScene> _scene;
+class PhRemoveGraphNodeCommand : public PhGraphEditCommand {
   PhGraphNode *_target;
   std::shared_ptr<PhGraphNode> _node;
   std::vector<std::shared_ptr<PhGraphConnection>> _removedConns;
-  std::string _groupId; // empty = graph root
 
 public:
   PhRemoveGraphNodeCommand(PhGraphScene *scene, PhGraphNode *node,
                            std::string groupId = {})
-      : _scene(scene), _target(node), _groupId(std::move(groupId)) {}
+      : PhGraphEditCommand(scene, std::move(groupId)), _target(node) {}
 
   void execute() override {
     auto *s = _scene.get();

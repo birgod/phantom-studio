@@ -14,6 +14,10 @@ class PhResourceServer;
 class PhAssetServer;
 class PhPreviewServer;
 
+// What a new scene of the type may start as (PhMeta::Starters): name and
+// description.
+QList<std::pair<QString, QString>> phSceneStarters(const QString &typeName);
+
 class PhAssetBrowserModel : public QAbstractListModel {
   Q_OBJECT
   Q_PROPERTY(
@@ -201,16 +205,19 @@ public:
   Q_INVOKABLE void activateScene(int row);
   Q_INVOKABLE QString displayTypeName(const QString &typeName) const;
   // Friendly default for a freshly created asset: "New " and the label above,
-  // e.g. "PhWebcamTextureResource" -> "New Webcam Texture".
-  Q_INVOKABLE QString defaultAssetName(const QString &typeName) const;
+  // e.g. "PhWebcamTextureResource" -> "New Webcam Texture";
+  // for a scene made as one of its starters, after that.
+  Q_INVOKABLE QString defaultAssetName(const QString &typeName,
+                                       const QString &starter = {}) const;
 
   Q_INVOKABLE QStringList availableAssetTypes() const;
   // `sourceExtension` picks the format for a type that offers several (a
-  // script's language); empty takes the type's default. `baseTypeName` is the
-  // engine class a new script extends; empty takes the conventional one.
+  // script's language); empty takes the type's default. `variant` is the
+  // engine class a new script extends, or what a new scene starts as; empty
+  // takes the conventional one (PhAssetServer::createAsset).
   Q_INVOKABLE bool createAsset(const QString &typeName, const QString &fileName,
                                const QString &sourceExtension = {},
-                               const QString &baseTypeName = {});
+                               const QString &variant = {});
   Q_INVOKABLE bool createFolder(const QString &folderName);
   Q_INVOKABLE bool deleteItem(int row);
   Q_INVOKABLE bool renameItem(int row, const QString &newName);
@@ -222,7 +229,7 @@ public:
   Q_INVOKABLE void createAssetInteractive(const QString &typeName,
                                           const QString &destDir = {},
                                           const QString &sourceExtension = {},
-                                          const QString &baseTypeName = {});
+                                          const QString &variant = {});
   Q_INVOKABLE void createFolderInteractive(const QString &destDir = {});
   // Delete what `path` stands for -- the whole selection when it is part of
   // it -- after asking.

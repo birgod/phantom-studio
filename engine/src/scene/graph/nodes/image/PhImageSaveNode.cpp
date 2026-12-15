@@ -46,9 +46,10 @@ void PhImageSaveNode::process() {
     if (auto img = ins[1]->value().getAs<PhImage>())
       _impl->success = img->save(_impl->path.c_str());
   }
-  ++_impl->donePulse;
   if (!_impl->success)
     ++_impl->failedPulse;
+  else
+    ++_impl->donePulse;
 
   if (!outs.empty())
     outs[0]->setValue(PhVariant(_impl->success));

@@ -164,6 +164,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Animation")
+      .type_meta(PhMeta::LiveOnly, true)
       .property("clip", &PhAnimationNode::getClip, &PhAnimationNode::setClip)
       .property("autoPlay", &PhAnimationNode::autoPlay,
                 &PhAnimationNode::setAutoPlay)

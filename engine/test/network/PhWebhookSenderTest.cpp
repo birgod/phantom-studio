@@ -303,7 +303,7 @@ TEST_F(SenderFixture, TheNodeSendsWithoutWaiting) {
   node.setWebhook(hook);
   node.sceneStart();
   node.findInput("text")->setValue(PhVariant(std::string("hello")));
-  node.findInput("trigger")->receivePulse(PhVariant(1));
+  node.findInput("trigger")->receivePulse();
   node.process();
   EXPECT_EQ(node.findOutput("waiting")->value().toInteger(), 1);
   ASSERT_TRUE(eventually([&] {

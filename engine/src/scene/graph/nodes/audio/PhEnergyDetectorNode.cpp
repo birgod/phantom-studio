@@ -15,6 +15,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhVoiceDetectorNode>()
       .type_meta(PhMeta::Category, "Audio")
+      .type_meta(PhMeta::LiveOnly, true)
       .type_meta(PhMeta::Description,
                  "Speech as loudness above the room, for a Voice Activity "
                  "node's `detector`. Needs no model; a door slam is speech to "

@@ -301,7 +301,7 @@ void PhLidarCameraCalibratorResource::onDisable() {
   PhBoardCalibratorResource::onDisable();
 }
 
-std::vector<PhWorkflowStep> PhLidarCameraCalibratorResource::getSteps() const {
+std::vector<PhProcedureStep> PhLidarCameraCalibratorResource::getSteps() const {
   const bool setUp =
       getCamera().get() && getBoard().get() && getScanner().get();
   const auto views = static_cast<size_t>(getViewCount());
@@ -309,7 +309,7 @@ std::vector<PhWorkflowStep> PhLidarCameraCalibratorResource::getSteps() const {
       {"setup",
        "Camera, Board and Scanner",
        "The camera, the board both will see and the scanner to place.",
-       phWorkflowState(true, setUp),
+       phProcedureState(true, setUp),
        {},
        {}},
       {"capture",
@@ -317,20 +317,20 @@ std::vector<PhWorkflowStep> PhLidarCameraCalibratorResource::getSteps() const {
        std::format("Hold the board where both see it, turned three different "
                    "ways over the views: {} or more.",
                    kFewestViews),
-       phWorkflowState(setUp, views >= kFewestViews),
+       phProcedureState(setUp, views >= kFewestViews),
        {},
        {}},
       {"solve",
        "Solve",
        "Where the scanner is from the camera.",
-       phWorkflowState(views >= kFewestViews, hasSolution()),
+       phProcedureState(views >= kFewestViews, hasSolution()),
        {},
        {}},
       {"apply",
        "Apply",
        "Puts a Sensor's node there, from the camera this camera's Lens "
        "Calibrator was applied to.",
-       phWorkflowState(hasSolution(), false),
+       phProcedureState(hasSolution(), false),
        "SensorComponent3d",
        {"PlaceScannerFromCalibratorCommand"}},
   };
@@ -355,11 +355,11 @@ PH_REGISTRATION {
       .type_meta("label", std::string("LiDAR Camera Calibrator"))
       .property("board", &PhLidarCameraCalibratorResource::getBoard,
                 &PhLidarCameraCalibratorResource::setBoard)
-      .meta(PhMeta::WorkflowStep, "setup")
+      .meta(PhMeta::ProcedureStep, "setup")
       .property("scanner", &PhLidarCameraCalibratorResource::getScanner,
                 &PhLidarCameraCalibratorResource::setScanner)
       .meta(PhMeta::Description, "The 3D scanner, or any device with points.")
-      .meta(PhMeta::WorkflowStep, "setup")
+      .meta(PhMeta::ProcedureStep, "setup")
       .method("getPointSensorListStr",
               &PhLidarCameraCalibratorResource::getPointSensorListStr)
       .property(
@@ -371,47 +371,47 @@ PH_REGISTRATION {
             c.setPointSensor(v);
           })
       .meta("options_method", "getPointSensorListStr")
-      .meta(PhMeta::WorkflowStep, "setup")
+      .meta(PhMeta::ProcedureStep, "setup")
       .property("regionMin", &PhLidarCameraCalibratorResource::getRegionMin,
                 &PhLidarCameraCalibratorResource::setRegionMin)
       .meta(PhMeta::Description,
             "The box to look for the board in, in the scanner's frame: nothing "
             "flatter or bigger than the board may be in it.")
-      .meta(PhMeta::WorkflowStep, "capture")
+      .meta(PhMeta::ProcedureStep, "capture")
       .property("regionMax", &PhLidarCameraCalibratorResource::getRegionMax,
                 &PhLidarCameraCalibratorResource::setRegionMax)
-      .meta(PhMeta::WorkflowStep, "capture")
+      .meta(PhMeta::ProcedureStep, "capture")
       .property("tolerance", &PhLidarCameraCalibratorResource::getTolerance,
                 &PhLidarCameraCalibratorResource::setTolerance)
       .meta(PhMeta::Description,
             "How far off the plane a point may be and still count, in metres: "
             "about the scanner's range noise.")
-      .meta(PhMeta::WorkflowStep, "capture")
+      .meta(PhMeta::ProcedureStep, "capture")
       .property("minPoints", &PhLidarCameraCalibratorResource::getMinPoints,
                 &PhLidarCameraCalibratorResource::setMinPoints)
-      .meta(PhMeta::WorkflowStep, "capture")
+      .meta(PhMeta::ProcedureStep, "capture")
       .property("minCorners", &PhLidarCameraCalibratorResource::getMinCorners,
                 &PhLidarCameraCalibratorResource::setMinCorners)
-      .meta(PhMeta::WorkflowStep, "capture")
+      .meta(PhMeta::ProcedureStep, "capture")
       .property("views", &PhLidarCameraCalibratorResource::getViews,
                 &PhLidarCameraCalibratorResource::setViews)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("viewCount",
                          &PhLidarCameraCalibratorResource::getViewCount)
       .meta(PhMeta::Transient, true)
-      .meta(PhMeta::WorkflowStep, "capture")
+      .meta(PhMeta::ProcedureStep, "capture")
       .readonly_property("solution",
                          &PhLidarCameraCalibratorResource::getSolution)
       .meta(PhMeta::Transient, true)
-      .meta(PhMeta::WorkflowStep, "solve")
+      .meta(PhMeta::ProcedureStep, "solve")
       .method("capture", &PhLidarCameraCalibratorResource::capture)
       .meta(PhMeta::AssetAction, "Capture")
       .meta(PhMeta::Description, "Counts what is in view now.")
-      .meta(PhMeta::WorkflowStep, "capture")
+      .meta(PhMeta::ProcedureStep, "capture")
       .method("solve", &PhLidarCameraCalibratorResource::solve)
       .meta(PhMeta::AssetAction, "Solve")
-      .meta(PhMeta::WorkflowStep, "solve")
+      .meta(PhMeta::ProcedureStep, "solve")
       .method("clearViews", &PhLidarCameraCalibratorResource::clearViews)
       .meta(PhMeta::AssetAction, "Clear Views")
-      .meta(PhMeta::WorkflowStep, "capture");
+      .meta(PhMeta::ProcedureStep, "capture");
 }

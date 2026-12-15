@@ -84,7 +84,7 @@ type Asset.AssetServer : Subsystem
   method assetPathsOfType(typeName: string) -> List<string> [reads]
   method availableAssetTypes() -> List<string> [reads]
   method canImport(sourcePath: string) -> bool [reads]
-  method createAsset(typeName: string, assetPath: string, sourceExtension: string, baseTypeName: string) -> bool
+  method createAsset(typeName: string, assetPath: string, sourceExtension: string, variant: string) -> bool
   method createFolder(parentDir: string, name: string) -> bool
   method deleteAsset(assetPath: string) -> bool
   method deleteFolder(dirPath: string) -> bool
@@ -320,13 +320,13 @@ type Command.AddComponentCommand : Command
 type Command.AddGroupSlotCommand : Command
   constructor(graph: GraphScene, groupId: string, direction: GraphPortDirection, name: string, dataType: string = default, kind: GraphPortKind = default)
 type Command.ApplyLensCalibrationCommand : Command
-  constructor(workflow: Object, target: Object)
+  constructor(procedure: Object, target: Object)
 type Command.ApplyProjectorCalibrationCommand : PlaceFromCalibratorCommand
-  constructor(workflow: Object, target: Object)
+  constructor(procedure: Object, target: Object)
 type Command.ApplyTrackingDelayCommand : Command
-  constructor(workflow: Object, target: Object)
+  constructor(procedure: Object, target: Object)
 type Command.BakeScanToUvCommand : Command
-  constructor(workflow: Object, target: Object)
+  constructor(procedure: Object, target: Object)
 type Command.Command [abstract]
 type Command.CommandServer : Subsystem
   method canRedo() -> bool
@@ -357,7 +357,7 @@ type Command.DisconnectGraphCommand : Command
 type Command.EditGroupSlotCommand : Command
   constructor(graph: GraphScene, groupId: string, slotId: string, name: string, dataType: string, kind: GraphPortKind)
 type Command.FitWarpToScanCommand : Command
-  constructor(workflow: Object, target: Object)
+  constructor(procedure: Object, target: Object)
 type Command.GroupNodesCommand : Command
   constructor(graph: GraphScene, groupId: string, nodeIds: List<string>, groupName: string = default)
 type Command.HistoryChangedEvent
@@ -373,22 +373,22 @@ type Command.MoveNodeCommand : Command
 type Command.PasteComponentValuesCommand : Command
   constructor(component: Object, copy: string)
 type Command.PlaceCameraFromBoardCommand : Command
-  constructor(workflow: Object, target: Object)
+  constructor(procedure: Object, target: Object)
 type Command.PlaceCameraFromGroupCommand : PlaceFromCalibratorCommand
-  constructor(workflow: Object, target: Object)
+  constructor(procedure: Object, target: Object)
 type Command.PlaceCameraFromPairCommand : PlaceFromCalibratorCommand
-  constructor(workflow: Object, target: Object)
+  constructor(procedure: Object, target: Object)
 type Command.PlaceCameraOnCarrierCommand : PlaceFromCalibratorCommand
-  constructor(workflow: Object, target: Object)
+  constructor(procedure: Object, target: Object)
 type Command.PlaceFromCalibratorCommand : Command [abstract]
 type Command.PlaceFromPointsCommand : Command
-  constructor(workflow: Object, target: Object)
+  constructor(procedure: Object, target: Object)
 type Command.PlacePhotoCamerasCommand : Command
-  constructor(workflow: Object, target: Object)
+  constructor(procedure: Object, target: Object)
 type Command.PlaceProjectorFromScanCommand : PlaceFromCalibratorCommand
-  constructor(workflow: Object, target: Object)
+  constructor(procedure: Object, target: Object)
 type Command.PlaceScannerFromCalibratorCommand : PlaceFromCalibratorCommand
-  constructor(workflow: Object, target: Object)
+  constructor(procedure: Object, target: Object)
 type Command.PropertyPinCommand : Command
   constructor(node: GraphNode, property: string, exposed: bool = default)
 type Command.RemoveComponentCommand : Command
@@ -397,12 +397,16 @@ type Command.RemoveGraphNodeCommand : Command
   constructor(graph: GraphScene, node: GraphNode, groupId: string = default)
 type Command.RemoveGroupSlotCommand : Command
   constructor(graph: GraphScene, groupId: string, slotId: string)
+type Command.ReplaceWithGraphCommand : Command
+  constructor(node: GraphNode, graph: string)
 type Command.ResetComponentCommand : Command
   constructor(component: Object)
 type Command.SetScanCameraCommand : Command
-  constructor(workflow: Object, target: Object)
+  constructor(procedure: Object, target: Object)
 type Command.UngroupNodesCommand : Command
   constructor(graph: GraphScene, containerId: string, targetId: string)
+type Command.UnpackGraphCommand : Command
+  constructor(node: GraphNode)
 type Core.ByteArray
   constructor()
   constructor(arg0: unsigned long)
@@ -1184,7 +1188,7 @@ type Resource.AudioClipResource : Resource
   constructor()
   property duration: double [readonly]
   property sourcePath: string
-type Resource.BoardCalibratorResource : WorkflowResource [abstract]
+type Resource.BoardCalibratorResource : ProcedureResource [abstract]
   method getSensorListStr() -> string
   property camera: Ref<SensorSourceResource>
   property lensCalibrator: Ref<LensCalibratorResource>
@@ -1230,7 +1234,7 @@ type Resource.CalibrationBoardResource : TextureResource
   property status: Diagnostic [readonly] [transient]
   property typesCircle: bool [readonly] [transient]
   property typesMarker: bool [readonly] [transient]
-type Resource.CameraPairCalibratorResource : WorkflowResource
+type Resource.CameraPairCalibratorResource : ProcedureResource
   constructor()
   method solve() -> bool
   property baseline: float
@@ -1480,7 +1484,7 @@ type Resource.KnowledgeBaseResource : Resource
   property database: Ref<DatabaseResource>
   property provider: string
   property table: string
-type Resource.LensCalibratorResource : WorkflowResource
+type Resource.LensCalibratorResource : ProcedureResource
   constructor()
   method addToLens() -> bool
   method capture() -> bool
@@ -1708,7 +1712,7 @@ type Resource.MovieResource : MediaResource
   property height: int [readonly]
   property sourcePath: string
   property width: int [readonly]
-type Resource.MultiCameraCalibratorResource : WorkflowResource
+type Resource.MultiCameraCalibratorResource : ProcedureResource
   constructor()
   method captureAndWait() -> bool
   method clearViews() -> void
@@ -1834,7 +1838,7 @@ type Resource.PbrMaterial3dResource : SurfaceMaterial3dResource
   property specularRoughness: float
   property specularWeight: float
   property uvScale: Vector2f
-type Resource.PhotoReconstructionResource : WorkflowResource
+type Resource.PhotoReconstructionResource : ProcedureResource
   constructor()
   method buildSurfaceAndWait() -> bool
   method cancel() -> void
@@ -1888,7 +1892,7 @@ type Resource.PinHeaderResource : DeviceResource [abstract]
 type Resource.PlaneMesh3dResource : PrimitiveMesh3dResource
   constructor()
   property size: Vector2f
-type Resource.PointAlignResource : WorkflowResource
+type Resource.PointAlignResource : ProcedureResource
   constructor()
   method addPoint() -> void
   method clearPoints() -> void
@@ -1944,6 +1948,17 @@ type Resource.PointCloudTrackerResource : ProcessorResource
   property trackDistance: float
   property zones: List<Ref<TrackingZoneResource>>
 type Resource.PrimitiveMesh3dResource : Mesh3dResource [abstract]
+type Resource.ProcedureResource : SensorSourceResource
+  property appliedTo: string
+  property steps: List<ProcedureStep> [readonly] [transient]
+type Resource.ProcedureStep
+  constructor()
+  property commands: List<string>
+  property help: string
+  property name: string
+  property state: ProcedureState
+  property targetType: string
+  property title: string
 type Resource.ProcessorResource : SensorSourceResource
 type Resource.ProjectorCalibratorResource : BoardCalibratorResource
   constructor()
@@ -1966,7 +1981,7 @@ type Resource.ProjectorCalibratorResource : BoardCalibratorResource
   property viewCount: int [readonly] [transient]
   property viewErrors: List<double> [readonly] [transient]
   property views: List<ProjectorView>
-type Resource.ProjectorColorCalibratorResource : WorkflowResource
+type Resource.ProjectorColorCalibratorResource : ProcedureResource
   constructor()
   method bakeLut() -> bool
   method cancelMeasure() -> void
@@ -2304,7 +2319,7 @@ type Resource.StillCameraResource : DeviceResource [abstract]
   property saveDirectory: string
   property shutterSpeed: string
   property whiteBalance: string
-type Resource.StructuredLightResource : WorkflowResource
+type Resource.StructuredLightResource : ProcedureResource
   constructor()
   method cancelScan() -> void
   method clearScan() -> void
@@ -2384,7 +2399,7 @@ type Resource.TorusMesh3dResource : PrimitiveMesh3dResource
   property rings: int
   property segments: int
   property tubeRadius: float
-type Resource.TrackingDelayResource : WorkflowResource
+type Resource.TrackingDelayResource : ProcedureResource
   constructor()
   method cancel() -> void
   method getLensSensorListStr() -> string
@@ -2507,17 +2522,6 @@ type Resource.WindowOutputResource : OutputResource
   property screenName: string
   property screenPort: string
   property windowSize: Vector2i
-type Resource.WorkflowResource : SensorSourceResource
-  property appliedTo: string
-  property steps: List<WorkflowStep> [readonly] [transient]
-type Resource.WorkflowStep
-  constructor()
-  property commands: List<string>
-  property help: string
-  property name: string
-  property state: WorkflowState
-  property targetType: string
-  property title: string
 type Resource.ZoomSweepCalibratorResource : BoardCalibratorResource
   constructor()
   method capture() -> bool
@@ -4100,7 +4104,7 @@ type SceneGraph.DoNNode : GraphNode
   property blockedCount: unsigned long [readonly]
   property pulseCount: unsigned long [readonly]
   property resetCount: unsigned long [readonly]
-type SceneGraph.EmbedNode : AsyncGraphNode
+type SceneGraph.EmbedNode : RequestGraphNode
   constructor()
 type SceneGraph.EmbedderNode : GraphNode [abstract]
 type SceneGraph.EncodePointCloudNode : GraphNode
@@ -4180,6 +4184,7 @@ type SceneGraph.GpioWriteNode : PinNode
   method getPinListStr() -> string
   property activeLow: bool
   property pin: int
+type SceneGraph.GraphCallNode : RequestGraphNode
 type SceneGraph.GraphConnection : Object
   constructor()
   property fromPort: GraphPort [readonly]
@@ -4187,6 +4192,12 @@ type SceneGraph.GraphConnection : Object
   property toPort: GraphPort [readonly]
   property toPortId: string
   property valid: bool [readonly]
+type SceneGraph.GraphInputNode : GraphNode
+  constructor()
+  property description: string
+  property inputs: List<string>
+  property sample: string
+  property timeout: double [s]
 type SceneGraph.GraphInterfaceNode : GraphNode
   constructor()
   property outputSide: bool
@@ -4221,6 +4232,9 @@ type SceneGraph.GraphNode : SceneObject [scriptable]
   property previewPort: string
   property previewVisible: bool
   property width: float
+type SceneGraph.GraphOutputNode : GraphNode
+  constructor()
+  property outputs: List<string>
 type SceneGraph.GraphPort : Object
   constructor()
   method isData() -> bool
@@ -4235,6 +4249,35 @@ type SceneGraph.GraphPort : Object
   property node: GraphNode [readonly]
   property revision: long [readonly]
   property value: Variant
+type SceneGraph.GraphReferenceNode : GroupNode
+  constructor()
+  method graphChoices() -> string [reads]
+  property graph: string
+  property status: Diagnostic [readonly]
+type SceneGraph.GraphRunInfo
+  constructor()
+  property duration: double
+  property error: string
+  property graph: string
+  property id: string
+  property input: Variant
+  property nodeId: string
+  property nodeName: string
+  property output: Variant
+  property startedAt: double
+  property state: GraphRunState
+type SceneGraph.GraphRunServer : Subsystem
+  method duplicateGraph(node: GraphReferenceNode, assetPath: string) -> Diagnostic
+  method extractGraph(group: GroupNode, assetPath: string) -> Diagnostic
+  method getRun(runId: string) -> GraphRunInfo [reads]
+  method getRuns() -> List<GraphRunInfo> [reads]
+  method start(graph: string, input: Variant = default) -> string
+  method stop(runId: string) -> bool
+  signal finished(GraphRunInfo)
+type SceneGraph.GraphRunSettings : Settings
+  constructor()
+  property concurrentRuns: int
+  property queueLimit: int
 type SceneGraph.GraphScene : Scene
   constructor()
   method connect(arg0: GraphPort, arg1: GraphPort) -> GraphConnection
@@ -4269,6 +4312,7 @@ type SceneGraph.GraphScene : Scene
   property allNodes: List<GraphNode> [readonly]
   property connectionCount: long [readonly]
   property connections: List<GraphConnection> [readonly]
+  property execution: GraphExecution
   property nodeCount: long [readonly]
   property nodeTypeCatalog: List<Variant> [readonly]
   property nodeTypeNames: List<string> [readonly]
@@ -4276,11 +4320,14 @@ type SceneGraph.GraphScene : Scene
 type SceneGraph.GroupNode : GraphNode
   constructor()
   constructor(arg0: string)
-type SceneGraph.HttpRequestNode : AsyncGraphNode
+type SceneGraph.HttpRequestNode : RequestGraphNode
   constructor()
+  property body: string
   property contentType: string
+  property headers: Map<string, string>
   property method: HttpMethod
   property oauth: Ref<OAuth2Resource>
+  property timeout: int [s]
   property url: string
 type SceneGraph.HttpServerNode : GraphNode
   constructor()
@@ -4376,8 +4423,10 @@ type SceneGraph.LerpNode : GraphNode
 type SceneGraph.LineCrossingsNode : GraphNode
   constructor()
   property line: string
-type SceneGraph.LlmNode : AsyncGraphNode
+type SceneGraph.LlmNode : RequestGraphNode
   constructor()
+  property prompt: string
+  property system: string
 type SceneGraph.LogNode : GraphNode
   constructor()
   property lastValue: string [readonly]
@@ -4555,7 +4604,11 @@ type SceneGraph.RegisterPointCloudsNode : AsyncGraphNode
   property refine: bool
   property upright: bool
   property voxel: float [m]
-type SceneGraph.RetrieveNode : AsyncGraphNode
+type SceneGraph.RequestGraphNode : AsyncGraphNode [abstract]
+  property attempts: int [readonly]
+  property retries: int
+  property retryDelay: float [s]
+type SceneGraph.RetrieveNode : RequestGraphNode
   constructor()
   property documents: string
   property knowledgeBase: Ref<KnowledgeBaseResource>
@@ -4696,7 +4749,7 @@ type SceneGraph.SqlListenNode : GraphNode
   constructor()
   property channel: string
   property database: Ref<DatabaseResource>
-type SceneGraph.SqlQueryNode : AsyncGraphNode
+type SceneGraph.SqlQueryNode : RequestGraphNode
   constructor()
   property access: SqlAccess
   property database: Ref<DatabaseResource>
@@ -4871,7 +4924,7 @@ type SceneGraph.VideoFrameNode : GraphNode
   property playOnStart: bool
   property sensor: string
   property source: Ref<Resource>
-type SceneGraph.VisionNode : AsyncGraphNode
+type SceneGraph.VisionNode : RequestGraphNode
   constructor()
   property format: VisionFormat
 type SceneGraph.VoiceActivityNode : GraphNode
@@ -5159,8 +5212,10 @@ enum GpuSampleCount: Count1=0 Count2=1 Count4=2 Count8=3
 enum GpuTextureFormat: Unknown=0 R8=1 RG8=2 RGBA8=3 BGRA8=4 R16F=8 RG16F=9 RGBA16F=10 R32F=11 RG32F=12 RGBA32F=13 D16=14 D24S8=15 D32F=16 D32FS8=17
 enum GpuTextureType: Texture2D=0 Texture2DArray=1 Texture3D=2 Cube=3 CubeArray=4
 enum GpuTextureUsage: None=0 Sampler=1 ColorTarget=2 DepthStencilTarget=4 GraphicsStorage=8 ComputeStorageRead=16 ComputeStorageWrite=32
+enum GraphExecution: Continuous=0 PerEvent=1
 enum GraphPortDirection: Input=0 Output=1
 enum GraphPortKind: Data=0 Exec=1
+enum GraphRunState: Queued=0 Running=1 Succeeded=2 Failed=3 Stopped=4 NoOutput=5
 enum HdrMasteringDisplay: BT2020=0 P3D65=1
 enum HmacAlgorithm: Sha256=0 Sha1=1 Sha512=2
 enum HttpMethod: GET=0 POST=1 PUT=2 PATCH=3 DELETE=4
@@ -5223,6 +5278,7 @@ enum PluginState: Discovered=0 Disabled=1 Unsupported=2 Incompatible=3 Unresolve
 enum PointCloudEncoding: Raw=0 PointCloud2=1 Pcd=2
 enum PointShape: Square=0 Round=1 Cube=2
 enum PointSizeUnit: Pixels=0 Metres=1
+enum ProcedureState: NotReady=0 Ready=1 Done=2
 enum ProjectionType: Perspective=0 Orthographic=1
 enum ProjectorBlendMode: Normal=0 Additive=1 Multiply=2
 enum ProjectorProjectionType: Perspective=0 Orthographic=1
@@ -5290,7 +5346,6 @@ enum WarpScanFit: CameraView=0 ModelUv=1
 enum WebhookFormat: Json=0 Slack=1 Discord=2
 enum WebhookReply: Immediately=0 FromGraph=1
 enum WebhookScheme: None=0 Token=1 Hmac=2 StandardWebhooks=3 GitHub=4 Slack=5 Stripe=6 Line=7 Shopify=8
-enum WorkflowState: NotReady=0 Ready=1 Done=2
 enum ZoneShape: Box=0 Cylinder=1
 enum ZoneUse: Include=0 Exclude=1
 module CV
@@ -5561,10 +5616,6 @@ node FlowStatsNode
   output started: exec
   output stopped: exec
 node FormatTextNode
-  input a: any
-  input b: any
-  input c: any
-  input d: any
   output text: string
 node ForwardKinematicsNode
   input joints: tensor
@@ -5605,15 +5656,23 @@ node GpioReadNode
 node GpioWriteNode
   input level: bool
   output state: bool
+node GraphInputNode
+  output input: json
+  output started: exec
 node GraphInterfaceNode
+node GraphOutputNode
+  input finish: exec
+  input result: any
+node GraphReferenceNode
 node GroupNode
 node HttpRequestNode
   input body: string
-  input headers: string
+  input headers: json
   input trigger: exec
   input url: string
   output done: exec
   output failed: exec
+  output json: json
   output response: string
   output status: number
 node HttpServerNode
@@ -5691,7 +5750,7 @@ node InverseKinematicsNode
   output reached: bool
   output rotationError: number
 node JsonGetNode
-  input json: string
+  input json: json
   output found: bool
   output value: any
 node KeyboardNode
@@ -6158,7 +6217,7 @@ node SqlQueryNode
   output first: any
   output insertId: number
   output rowCount: number
-  output rows: string
+  output rows: json
 node StillCaptureNode
   input autofocus: exec
   input capture: exec
@@ -6404,12 +6463,12 @@ node WebhookReceiveNode
   input response: string
   input status: number
   output body: string
-  output data: string
+  output data: json
   output error: string
   output event: string
-  output headers: string
+  output headers: json
   output id: string
-  output query: string
+  output query: json
   output received: exec
   output waiting: number
 node WebhookSendNode

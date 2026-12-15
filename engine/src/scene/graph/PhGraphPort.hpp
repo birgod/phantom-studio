@@ -60,9 +60,9 @@ public:
   // Transient dataflow value (carried during process(); not serialized).
   const PhVariant &value() const;
   void setValue(PhVariant value);
-  // An execution pulse arriving: news even when it carries the value the last
-  // one did -- a source that starts over counts from 1 again. setValue() would
-  // see no change, and the receiver would miss the pulse.
-  void receivePulse(PhVariant value);
+  // An execution pulse arriving. The pin then holds how many it has had, so
+  // each is a new value: the sources' own counts would not do, as two of them
+  // send the same number and one that starts over repeats it.
+  void receivePulse();
   uint64_t revision() const;
 };

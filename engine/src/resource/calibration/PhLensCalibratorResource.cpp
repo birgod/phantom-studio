@@ -872,8 +872,8 @@ void PhLensCalibratorResource::onDisable() {
   }
 }
 
-std::vector<PhWorkflowStep> PhLensCalibratorResource::getSteps() const {
-  using State = PhWorkflowState;
+std::vector<PhProcedureStep> PhLensCalibratorResource::getSteps() const {
+  using State = PhProcedureState;
   const bool setUp = getCamera().get() && getBoard().get();
   const size_t views = static_cast<size_t>(getViewCount());
   const bool solved = hasSolution();
@@ -917,14 +917,14 @@ PH_REGISTRATION {
       .type_meta(PhMeta::UsesProviders, "calibration")
       .module("Resource")
       .constructor<>()
-      .base_class<PhWorkflowResource>()
+      .base_class<PhProcedureResource>()
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta("label", std::string("Lens Calibrator"))
       .property("camera", &PhLensCalibratorResource::getCamera,
                 &PhLensCalibratorResource::setCamera)
-      .meta(PhMeta::WorkflowStep, "setup")
+      .meta(PhMeta::ProcedureStep, "setup")
       .method("getSensorListStr", &PhLensCalibratorResource::getSensorListStr)
       .property(
           "sensor",
@@ -933,18 +933,18 @@ PH_REGISTRATION {
             r.setSensor(v);
           })
       .meta("options_method", "getSensorListStr")
-      .meta(PhMeta::WorkflowStep, "setup")
+      .meta(PhMeta::ProcedureStep, "setup")
       .property("board", &PhLensCalibratorResource::getBoard,
                 &PhLensCalibratorResource::setBoard)
       .meta(PhMeta::NoClaim, true)
-      .meta(PhMeta::WorkflowStep, "setup")
+      .meta(PhMeta::ProcedureStep, "setup")
       .property("lens", &PhLensCalibratorResource::getLens,
                 &PhLensCalibratorResource::setLens)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The Lens asset Add To Lens adds this solution to, as what the "
             "lens does at the position below.")
-      .meta(PhMeta::WorkflowStep, "apply")
+      .meta(PhMeta::ProcedureStep, "apply")
       .property("lensZoom", &PhLensCalibratorResource::getLensZoom,
                 &PhLensCalibratorResource::setLensZoom)
       .meta(PhMeta::Step, 0.01f)
@@ -952,7 +952,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, 1.0f)
       .meta(PhMeta::Description,
             "Where the zoom ring is for these views, 0 to 1.")
-      .meta(PhMeta::WorkflowStep, "apply")
+      .meta(PhMeta::ProcedureStep, "apply")
       .property("lensFocus", &PhLensCalibratorResource::getLensFocus,
                 &PhLensCalibratorResource::setLensFocus)
       .meta(PhMeta::Step, 0.01f)
@@ -960,7 +960,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, 1.0f)
       .meta(PhMeta::Description,
             "Where the focus ring is for these views, 0 to 1.")
-      .meta(PhMeta::WorkflowStep, "apply")
+      .meta(PhMeta::ProcedureStep, "apply")
       .property("model", &PhLensCalibratorResource::getModel,
                 &PhLensCalibratorResource::setModel)
       .meta(
@@ -968,21 +968,21 @@ PH_REGISTRATION {
           "How much of the lens to solve for. Radial2 suits most lenses; a "
           "higher order needs the whole picture covered, or it fits the noise "
           "and bends the corners, however low its error.")
-      .meta(PhMeta::WorkflowStep, "solve")
+      .meta(PhMeta::ProcedureStep, "solve")
       .property("fixPrincipalPoint",
                 &PhLensCalibratorResource::getFixPrincipalPoint,
                 &PhLensCalibratorResource::setFixPrincipalPoint)
       .meta(PhMeta::Description,
             "Keeps the optical centre in the middle of the picture. For a long "
             "lens, where it cannot be told from a small turn of the camera.")
-      .meta(PhMeta::WorkflowStep, "solve")
+      .meta(PhMeta::ProcedureStep, "solve")
       .property("fixAspectRatio", &PhLensCalibratorResource::getFixAspectRatio,
                 &PhLensCalibratorResource::setFixAspectRatio)
       .meta(PhMeta::Description, "Square pixels: fx and fy are one number.")
-      .meta(PhMeta::WorkflowStep, "solve")
+      .meta(PhMeta::ProcedureStep, "solve")
       .property("zeroTangent", &PhLensCalibratorResource::getZeroTangent,
                 &PhLensCalibratorResource::setZeroTangent)
-      .meta(PhMeta::WorkflowStep, "solve")
+      .meta(PhMeta::ProcedureStep, "solve")
       .property("showUndistorted",
                 &PhLensCalibratorResource::getShowUndistorted,
                 &PhLensCalibratorResource::setShowUndistorted)
@@ -990,16 +990,16 @@ PH_REGISTRATION {
             "Shows the picture with the solved lens taken out. Lines in the "
             "world coming out straight, out to the corners, are how to see "
             "that a solution is good.")
-      .meta(PhMeta::WorkflowStep, "solve")
+      .meta(PhMeta::ProcedureStep, "solve")
       .property("autoCapture", &PhLensCalibratorResource::getAutoCapture,
                 &PhLensCalibratorResource::setAutoCapture)
       .meta(PhMeta::Description,
             "Takes a view by itself when the board holds still somewhere new.")
-      .meta(PhMeta::WorkflowStep, "capture")
+      .meta(PhMeta::ProcedureStep, "capture")
       .property("minCorners", &PhLensCalibratorResource::getMinCorners,
                 &PhLensCalibratorResource::setMinCorners)
       .meta(PhMeta::Min, 4)
-      .meta(PhMeta::WorkflowStep, "capture")
+      .meta(PhMeta::ProcedureStep, "capture")
       .property("views", &PhLensCalibratorResource::getViews,
                 &PhLensCalibratorResource::setViews)
       .meta(PhMeta::EditorVisible, false)
@@ -1011,7 +1011,7 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("solution", &PhLensCalibratorResource::getSolution)
       .meta(PhMeta::Transient, true)
-      .meta(PhMeta::WorkflowStep, "solve")
+      .meta(PhMeta::ProcedureStep, "solve")
       .readonly_property("viewCount", &PhLensCalibratorResource::getViewCount)
       .meta(PhMeta::Transient, true)
       .readonly_property("coverage", &PhLensCalibratorResource::getCoverage)
@@ -1019,7 +1019,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How much of the picture the captured corners have covered. The "
             "edges are where a lens bends most.")
-      .meta(PhMeta::WorkflowStep, "capture")
+      .meta(PhMeta::ProcedureStep, "capture")
       .readonly_property("boardSeen", &PhLensCalibratorResource::getBoardSeen)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
@@ -1034,13 +1034,13 @@ PH_REGISTRATION {
       .method("capture", &PhLensCalibratorResource::capture)
       .meta(PhMeta::AssetAction, "Capture")
       .meta(PhMeta::Description, "Counts what is in view now.")
-      .meta(PhMeta::WorkflowStep, "capture")
+      .meta(PhMeta::ProcedureStep, "capture")
       .method("solve", &PhLensCalibratorResource::solve)
       .meta(PhMeta::AssetAction, "Solve")
       .meta(PhMeta::Description,
             "Fits the lens to the views, on its own thread: read status, or "
             "isSolving, for when it is done.")
-      .meta(PhMeta::WorkflowStep, "solve")
+      .meta(PhMeta::ProcedureStep, "solve")
       .method("solveAndWait", &PhLensCalibratorResource::solveAndWait)
       .meta(PhMeta::Description,
             "The same, returning true once solved. Seconds, with many views.")
@@ -1051,19 +1051,19 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Each view's error as last solved, in pixels: the one far above "
             "the rest is the one Remove Worst drops.")
-      .meta(PhMeta::WorkflowStep, "solve")
+      .meta(PhMeta::ProcedureStep, "solve")
       .method("removeWorstView", &PhLensCalibratorResource::removeWorstView)
       .meta(PhMeta::AssetAction, "Remove Worst View")
       .meta(PhMeta::Description,
             "Drops the view the last solution fitted worst, and solves again.")
-      .meta(PhMeta::WorkflowStep, "solve")
+      .meta(PhMeta::ProcedureStep, "solve")
       .method("clearViews", &PhLensCalibratorResource::clearViews)
       .meta(PhMeta::AssetAction, "Clear Views")
-      .meta(PhMeta::WorkflowStep, "capture")
+      .meta(PhMeta::ProcedureStep, "capture")
       .method("addToLens", &PhLensCalibratorResource::addToLens)
       .meta(PhMeta::AssetAction, "Add To Lens")
       .meta(PhMeta::Description,
             "Adds the solution to the Lens asset, at lensZoom and lensFocus. A "
             "point already there is replaced.")
-      .meta(PhMeta::WorkflowStep, "apply");
+      .meta(PhMeta::ProcedureStep, "apply");
 }

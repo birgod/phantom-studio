@@ -1,18 +1,14 @@
 #pragma once
 
 #include "reflection/PhApi.hpp"
-#include "reflection/PhVariant.hpp"
 #include "scene/graph/PhGraphNode.hpp"
 
 #include <memory>
-#include <optional>
 #include <string>
 
-// One value out of JSON text, by a path: "rows[0].zone", "0.zone",
-// "choices[0].message.content". Keys are separated by dots, an array's
-// element is [n] or a number between dots; a leading "$" is allowed. What
-// databases, HTTP replies and agents answer is JSON, and a graph mostly needs
-// one value of it.
+// One value out of a json value (or JSON text), by a path: "rows[0].zone",
+// "choices[0].message.content" (phValueAt). A list or an object comes out as
+// itself; null as an empty value that was found.
 class PH_API PhJsonGetNode : public PhGraphNode {
 private:
   struct Impl;
@@ -27,9 +23,3 @@ public:
 
   void process() override;
 };
-
-// The value at `path` in `json`: a string, number or bool as itself, null as
-// an empty value, an object or array as its JSON text. Nothing when the text
-// is not JSON or the path leads nowhere.
-PH_API std::optional<PhVariant> phJsonGet(const std::string &json,
-                                          const std::string &path);

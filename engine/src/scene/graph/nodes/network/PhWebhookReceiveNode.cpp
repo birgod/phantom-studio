@@ -4,6 +4,7 @@
 #include "reflection/PhReflection.hpp"
 #include "resource/network/PhWebhookReceiverResource.hpp"
 #include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphValue.hpp"
 
 #include <deque>
 
@@ -11,9 +12,11 @@
 
 namespace {
 
-std::string objectJson(const std::map<std::string, std::string> &fields) {
-  return nlohmann::json(fields).dump(-1, ' ', false,
-                                     nlohmann::json::error_handler_t::replace);
+PhVariant objectOf(const std::map<std::string, std::string> &fields) {
+  auto object = std::make_shared<std::map<std::string, PhVariant>>();
+  for (const auto &[name, value] : fields)
+    (*object)[name] = PhVariant(value);
+  return PhVariant(std::move(object));
 }
 
 } // namespace
@@ -52,10 +55,10 @@ PhWebhookReceiveNode::PhWebhookReceiveNode() : _impl(std::make_unique<Impl>()) {
   addInput("status", "number");
   addInput("response", "string");
   addOutput("event", "string");
-  addOutput("data", "string");
+  addOutput("data", "json");
   addOutput("body", "string");
-  addOutput("query", "string");
-  addOutput("headers", "string");
+  addOutput("query", "json");
+  addOutput("headers", "json");
   addOutput("id", "string");
   addOutput("waiting", "number");
   addOutput("error", "string");
@@ -130,7 +133,7 @@ void PhWebhookReceiveNode::process() {
       const int code = status.isValid() && status.toInteger() >= 100
                            ? static_cast<int>(status.toInteger())
                            : 200;
-      const std::string body = findInput("response")->value().toString();
+      const std::string body = phValueText(findInput("response")->value());
       // JSON when it reads as JSON, text otherwise.
       const bool json = nlohmann::json::accept(body);
       _impl->current.reply->answer(code, body,
@@ -146,10 +149,11 @@ void PhWebhookReceiveNode::process() {
     _impl->arrived.pop_front();
     const PhWebhookDelivery &d = _impl->current.delivery;
     findOutput("event")->setValue(PhVariant(d.event));
-    findOutput("data")->setValue(PhVariant(phWebhookData(d)));
+    findOutput("data")->setValue(
+        phValueFromJson(phWebhookData(d)).value_or(PhVariant(d.body)));
     findOutput("body")->setValue(PhVariant(d.body));
-    findOutput("query")->setValue(PhVariant(objectJson(d.query)));
-    findOutput("headers")->setValue(PhVariant(objectJson(d.headers)));
+    findOutput("query")->setValue(objectOf(d.query));
+    findOutput("headers")->setValue(objectOf(d.headers));
     findOutput("id")->setValue(PhVariant(d.id));
     findOutput("waiting")->setValue(
         PhVariant(static_cast<int64_t>(_impl->arrived.size())));
@@ -168,11 +172,12 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
+      .type_meta(PhMeta::LiveOnly, true)
       .type_meta("label", std::string("Webhook Receive"))
       .type_meta(PhMeta::Description,
                  "Fires for each call a Webhook Receiver takes -- a GitHub "
                  "push, a payment, an n8n workflow's end -- with its event "
-                 "and its body as JSON (read it with JSON Get). With the "
+                 "and what it carried as data. With the "
                  "asset's reply FromGraph, the caller waits for reply.")
       .property("webhook", &PhWebhookReceiveNode::webhook,
                 &PhWebhookReceiveNode::setWebhook)

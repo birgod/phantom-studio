@@ -1,12 +1,12 @@
 #pragma once
 
-#include "command/PhCommand.hpp"
-#include "core/PhRef.hpp"
+#include "command/graph/PhGraphEditCommand.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhVariant.hpp"
 #include "scene/graph/PhGraphNode.hpp"
 #include "scene/graph/PhGraphScene.hpp"
+#include "scene/graph/PhGroupNode.hpp"
 
 #include <memory>
 #include <string>
@@ -15,10 +15,8 @@
 //
 // Like adding a component by type, the node is made here: a caller coming in
 // through reflection cannot hold one until it has a place in the graph.
-class PhCreateGraphNodeCommand : public PhCommand {
-  PhRef<PhGraphScene> _sceneRef;
+class PhCreateGraphNodeCommand : public PhGraphEditCommand {
   std::string _typeName;
-  std::string _groupId;
   float _x = 0.0f;
   float _y = 0.0f;
   std::shared_ptr<PhGraphNode> _node;
@@ -27,11 +25,11 @@ public:
   PhCreateGraphNodeCommand(PhGraphScene *scene, std::string typeName,
                            float x = 0.0f, float y = 0.0f,
                            std::string groupId = {})
-      : _sceneRef(scene), _typeName(std::move(typeName)),
-        _groupId(std::move(groupId)), _x(x), _y(y) {}
+      : PhGraphEditCommand(scene, std::move(groupId)),
+        _typeName(std::move(typeName)), _x(x), _y(y) {}
 
   void execute() override {
-    PhGraphScene *scene = _sceneRef.get();
+    PhGraphScene *scene = _scene.get();
     if (!scene)
       return;
     if (!_node) {
@@ -46,8 +44,10 @@ public:
           std::static_pointer_cast<PhObject>(instance));
       if (!_node)
         return;
-      // A base node arrives without ports; give it a pair to connect.
-      if (_node->getAllPorts().empty()) {
+      // A base node arrives without ports; give it a pair to connect. A
+      // group's are its interface.
+      if (_node->getAllPorts().empty() &&
+          !dynamic_cast<PhGroupNode *>(_node.get())) {
         _node->addInput("in");
         _node->addOutput("out");
       }
@@ -60,7 +60,7 @@ public:
   }
 
   void undo() override {
-    PhGraphScene *scene = _sceneRef.get();
+    PhGraphScene *scene = _scene.get();
     if (!scene || !_node)
       return;
     if (_groupId.empty())

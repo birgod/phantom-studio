@@ -166,9 +166,10 @@ void PhTrainNode::publishResult() {
   _impl->modelPath = std::move(_impl->resultModelPath);
   _impl->error = _impl->resultError;
   _impl->metric = _impl->resultMetric;
-  ++_impl->donePulse;
   if (!_impl->error.empty())
     ++_impl->failedPulse;
+  else
+    ++_impl->donePulse;
 }
 
 void PhTrainNode::onProcessTick() {

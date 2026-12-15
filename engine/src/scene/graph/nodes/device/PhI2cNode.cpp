@@ -92,16 +92,17 @@ void PhI2cNode::process() {
         static_cast<size_t>(_impl->readLength < 0 ? 0 : _impl->readLength));
   }
 
-  ++_impl->donePulse;
   if (!success)
     ++_impl->failedPulse;
+  else
+    ++_impl->donePulse;
 
   auto outs = getOutputs();
   if (outs.size() > 0)
     outs[0]->setValue(PhVariant(rx));
   if (outs.size() > 1)
     outs[1]->setValue(PhVariant(success));
-  if (outs.size() > 2)
+  if (outs.size() > 2 && _impl->donePulse > 0)
     outs[2]->setValue(_impl->donePulse);
   if (outs.size() > 3 && _impl->failedPulse > 0)
     outs[3]->setValue(_impl->failedPulse);

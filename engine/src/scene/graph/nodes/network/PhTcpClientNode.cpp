@@ -136,14 +136,15 @@ void PhTcpClientNode::process() {
 bool PhTcpClientNode::needsGraphTick() const { return true; }
 
 void PhTcpClientNode::publishSendResult() {
-  ++_impl->donePulse;
   if (!_impl->success)
     ++_impl->failedPulse;
+  else
+    ++_impl->donePulse;
 
   auto outs = getOutputs();
   if (outs.size() > 1)
     outs[1]->setValue(PhVariant(_impl->success));
-  if (outs.size() > 2)
+  if (outs.size() > 2 && _impl->donePulse > 0)
     outs[2]->setValue(_impl->donePulse);
   if (outs.size() > 3 && _impl->failedPulse > 0)
     outs[3]->setValue(_impl->failedPulse);
@@ -155,6 +156,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
+      .type_meta(PhMeta::LiveOnly, true)
       .property(
           "address", [](const PhTcpClientNode &n) { return n.address(); },
           [](PhTcpClientNode &n, const std::string &v) { n.setAddress(v); })

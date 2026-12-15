@@ -4,7 +4,7 @@
 #include "core/PhRef.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
-#include "resource/workflow/PhWorkflowResource.hpp"
+#include "resource/procedure/PhProcedureResource.hpp"
 
 #include <memory>
 #include <string>
@@ -33,7 +33,7 @@ class PhTestPatternResource;
 // projector's throw and lens shift, without a calibration of their own.
 //
 // Its last step puts a camera or a projector there (PhPlaceFromPointsCommand).
-class PH_API PhPointAlignResource : public PhWorkflowResource {
+class PH_API PhPointAlignResource : public PhProcedureResource {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -42,7 +42,7 @@ public:
   PhPointAlignResource();
   ~PhPointAlignResource() override;
 
-  std::vector<PhWorkflowStep> getSteps() const override;
+  std::vector<PhProcedureStep> getSteps() const override;
 
   // The Test Pattern that shows the crosshair, on the projector's output. Its
   // area is then the picture the pixels are of.

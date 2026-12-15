@@ -229,7 +229,7 @@ TEST(PhUdpSendNode, FailedExecPulsesOnEmptyPayload) {
 
   ASSERT_GT(node.getOutputs().size(), 2u);
   EXPECT_FALSE(node.getOutputs()[0]->value().toBool());
-  EXPECT_EQ(node.getOutputs()[1]->value().toInteger(), 1);
+  EXPECT_EQ(node.getOutputs()[1]->value().toInteger(), 0);
   EXPECT_EQ(node.getOutputs()[2]->value().toInteger(), 1);
 
   node.sceneStop();

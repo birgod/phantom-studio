@@ -1,7 +1,7 @@
 #pragma once
 
 #include "reflection/PhApi.hpp"
-#include "scene/graph/PhAsyncGraphNode.hpp"
+#include "scene/graph/PhRequestGraphNode.hpp"
 
 #include <memory>
 
@@ -11,7 +11,7 @@
 // flows straight into the ML graph. Inputs: "trigger" (exec), "text",
 // "embedder". Outputs: "embedding" (tensor), "error", "done" and "failed"
 // (exec).
-class PH_API PhEmbedNode : public PhAsyncGraphNode {
+class PH_API PhEmbedNode : public PhRequestGraphNode {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -22,7 +22,7 @@ public:
 
 protected:
   bool prepareJob() override;
-  void runJob() override;
+  PhRequestOutcome runRequest() override;
   void publishResult() override;
   void onProcessTick() override;
   void onAsyncReset() override;

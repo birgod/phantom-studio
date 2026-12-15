@@ -216,6 +216,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Audio")
+      .type_meta(PhMeta::LiveOnly, true)
       .type_meta(PhMeta::Description,
                  "Plays each sound that arrives on `audio` after the one "
                  "before it: what a Text to Speech node says.")

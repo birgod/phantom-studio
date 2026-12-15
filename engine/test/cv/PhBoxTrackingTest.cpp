@@ -274,7 +274,7 @@ TEST_F(PhBoxTrackingFixture, TrackBoxStartsFromABoxAndSaysWhenItLosesIt) {
   EXPECT_EQ(pulses(node, "lost"), lost);
 
   // Stopped, the next box starts it again -- the row asked for.
-  node.findInput("stop")->receivePulse(PhVariant(1.0));
+  node.findInput("stop")->receivePulse();
   step(node, scene({0, 0, 0, 0}));
   EXPECT_FALSE(node.findOutput("box")->value().getAs<PhTensor>());
   node.setRow(1);
@@ -288,7 +288,7 @@ TEST_F(PhBoxTrackingFixture, TrackBoxStartsFromABoxAndSaysWhenItLosesIt) {
   // `start` starts again from the box there is, on the same picture.
   node.setRow(0);
   started = pulses(node, "started");
-  node.findInput("start")->receivePulse(PhVariant(1.0));
+  node.findInput("start")->receivePulse();
   step(node, scene({90, 60, 12, 12}));
   EXPECT_NE(pulses(node, "started"), started);
   EXPECT_EQ(rowBox(*node.findOutput("box")->value().getAs<PhTensor>()).x(),
@@ -315,7 +315,7 @@ TEST_F(PhBoxTrackingFixture, ANetworkWayNeedsItsModelsAndIsLostWhenUnsure) {
       PhRef<PhResource>(std::static_pointer_cast<PhResource>(backbone)));
   node.setSecondModel(
       PhRef<PhResource>(std::static_pointer_cast<PhResource>(head)));
-  node.findInput("start")->receivePulse(PhVariant(1.0));
+  node.findInput("start")->receivePulse();
   step(node, scene({20, 20, 16, 16}));
   EXPECT_EQ(node.findOutput("error")->value().toString(), "");
   step(node, scene({25, 20, 16, 16}));

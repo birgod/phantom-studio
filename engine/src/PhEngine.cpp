@@ -27,6 +27,7 @@
 #include "scene/PhDropServer.hpp"
 #include "scene/PhSceneBoard.hpp"
 #include "scene/PhSceneServer.hpp"
+#include "scene/graph/run/PhGraphRunServer.hpp"
 #include "scripting/PhConsoleServer.hpp"
 #include "scripting/PhScriptPackageServer.hpp"
 #include "scripting/PhScriptingServer.hpp"
@@ -225,6 +226,7 @@ bool PhEngine::initialize(const PhEngineConfig &config) {
   registerSubsystem(std::make_unique<PhDropServer>());
   registerSubsystem(std::make_unique<PhPreviewServer>());
   registerSubsystem(std::make_unique<PhSceneServer>(config));
+  registerSubsystem(std::make_unique<PhGraphRunServer>());
   registerSubsystem(std::make_unique<PhOutputServer>());
   registerSubsystem(std::make_unique<PhScriptingServer>());
   registerSubsystem(std::make_unique<PhScriptPackageServer>());
@@ -319,6 +321,10 @@ void PhEngine::finalize() {
     ss->shutdownAllRuntimes();
     ss->unloadAllScenes();
   }
+
+  // And the runs: their nodes may be a plugin's.
+  if (auto *ws = findSubsystem<PhGraphRunServer>())
+    ws->clear();
 
   // Mirror of Phase B: plugins hand back what they registered -- their own
   // subsystems included -- before the servers holding it are torn down. The
@@ -546,6 +552,7 @@ void PhEngine::update() {
   getSubsystem<PhResourceServer>().processQueuedReloads();
   getSubsystem<PhResourceServer>().keepWithinBudget();
   getSubsystem<PhSceneServer>().updateRuntimes();
+  getSubsystem<PhGraphRunServer>().update();
   // Which scene draws with which one's pictures, worked out again whenever a
   // scene has published something new. Here because it looks inside
   // materials, and those are edited on this thread.
@@ -673,6 +680,7 @@ void PhEngine::closeOpenProject() {
   _impl->projectClosing.notify(event);
   // Scenes before their assets: a scene still running holds what it draws.
   getSubsystem<PhSceneServer>().closeAllScenes();
+  getSubsystem<PhGraphRunServer>().clear();
   // The project's assets go before another's are found, or they would be
   // saved into it.
   getSubsystem<PhAssetServer>().unloadProjectAssets();

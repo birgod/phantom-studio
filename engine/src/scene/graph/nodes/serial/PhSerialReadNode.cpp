@@ -174,6 +174,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Serial")
+      .type_meta(PhMeta::LiveOnly, true)
       .property(
           "path", [](const PhSerialReadNode &n) { return n.path(); },
           [](PhSerialReadNode &n, const std::string &v) { n.setPath(v); })

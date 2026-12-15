@@ -171,6 +171,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
+      .type_meta(PhMeta::LiveOnly, true)
       .property(
           "port", [](const PhHttpServerNode &n) { return n.port(); },
           [](PhHttpServerNode &n, int v) { n.setPort(v); })

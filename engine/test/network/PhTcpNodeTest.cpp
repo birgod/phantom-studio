@@ -158,7 +158,7 @@ TEST(PhTcpClientNode, NoServerDoesNotCrash) {
   EXPECT_EQ(outputOf(client), "");
   ASSERT_GT(client.getOutputs().size(), 3u);
   EXPECT_FALSE(client.getOutputs()[1]->value().toBool());
-  EXPECT_EQ(client.getOutputs()[2]->value().toInteger(), 1);
+  EXPECT_EQ(client.getOutputs()[2]->value().toInteger(), 0);
   EXPECT_EQ(client.getOutputs()[3]->value().toInteger(), 1);
 
   client.sceneStop();
@@ -181,7 +181,7 @@ TEST(PhTcpServerNode, NoClientDoesNotCrash) {
   EXPECT_EQ(outputOf(server), "");
   ASSERT_GT(server.getOutputs().size(), 3u);
   EXPECT_FALSE(server.getOutputs()[1]->value().toBool());
-  EXPECT_EQ(server.getOutputs()[2]->value().toInteger(), 1);
+  EXPECT_EQ(server.getOutputs()[2]->value().toInteger(), 0);
   EXPECT_EQ(server.getOutputs()[3]->value().toInteger(), 1);
 
   server.sceneStop();

@@ -39,9 +39,9 @@ PhNode3d *nodeHolding(PhNode3d *node, const PhCalibrationBoardResource *board) {
 
 } // namespace
 
-PhApplyLensCalibrationCommand::PhApplyLensCalibrationCommand(PhObject *workflow,
-                                                             PhObject *target)
-    : _calibrator(PhRef<PhLensCalibratorResource>(asCalibrator(workflow))),
+PhApplyLensCalibrationCommand::PhApplyLensCalibrationCommand(
+    PhObject *procedure, PhObject *target)
+    : _calibrator(PhRef<PhLensCalibratorResource>(asCalibrator(procedure))),
       _camera(asCamera(target)) {}
 
 void PhApplyLensCalibrationCommand::execute() {
@@ -77,9 +77,9 @@ void PhApplyLensCalibrationCommand::undo() {
     calibrator->setAppliedTo(_previousTarget);
 }
 
-PhPlaceCameraFromBoardCommand::PhPlaceCameraFromBoardCommand(PhObject *workflow,
-                                                             PhObject *target)
-    : _calibrator(PhRef<PhLensCalibratorResource>(asCalibrator(workflow))),
+PhPlaceCameraFromBoardCommand::PhPlaceCameraFromBoardCommand(
+    PhObject *procedure, PhObject *target)
+    : _calibrator(PhRef<PhLensCalibratorResource>(asCalibrator(procedure))),
       _camera(asCamera(target)) {}
 
 PhPlaceCameraFromBoardCommand::~PhPlaceCameraFromBoardCommand() = default;
@@ -153,7 +153,7 @@ PH_REGISTRATION {
       .base_class<PhCommand>()
       .type_meta("label", std::string("Apply Calibration"))
       .constructor<PhObject *, PhObject *>()
-      .params({"workflow", "target"});
+      .params({"procedure", "target"});
 
   PhType<PhPlaceCameraFromBoardCommand>("PlaceCameraFromBoardCommand")
       .module("Command")
@@ -161,5 +161,5 @@ PH_REGISTRATION {
       .base_class<PhCommand>()
       .type_meta("label", std::string("Place From Board"))
       .constructor<PhObject *, PhObject *>()
-      .params({"workflow", "target"});
+      .params({"procedure", "target"});
 }

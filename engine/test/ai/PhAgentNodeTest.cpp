@@ -247,7 +247,7 @@ protected:
 
   void fire(const std::string &input = "trigger") {
     auto *port = agent->findInput(input);
-    port->receivePulse(PhVariant(int64_t(port->value().toInteger() + 1)));
+    port->receivePulse();
   }
 
   // How many times an exec output fired. Not its value: a node that fires
@@ -281,7 +281,7 @@ TEST_F(AgentGraph, AFailedRunFiresFailedAndSaysWhy) {
   fire();
   ASSERT_TRUE(runUntil([&] { return pulses(agent, "failed") == 1; }));
   EXPECT_EQ(output(agent, "error").toString(), "agent failed");
-  EXPECT_EQ(pulses(agent, "done"), 1);
+  EXPECT_EQ(pulses(agent, "done"), 0);
 }
 
 // The robot's loop in one run: what it observes goes into the turn, and what it

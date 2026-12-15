@@ -32,8 +32,8 @@ PhAssetActions::forType(const std::string &typeName) {
       action.parameterCount = method->getParameterCount();
       if (method->hasMetadata("assetActionWhen"))
         action.condition = method->getMetadata("assetActionWhen").toString();
-      if (method->hasMetadata("workflowStep"))
-        action.step = method->getMetadata("workflowStep").toString();
+      if (method->hasMetadata("procedureStep"))
+        action.step = method->getMetadata("procedureStep").toString();
       actions.push_back(std::move(action));
     }
     return false; // visit the whole chain

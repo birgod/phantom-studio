@@ -39,8 +39,10 @@ PhGraphNode *PhGroupNode::addNode(std::shared_ptr<PhGraphNode> node) {
   if (!node)
     return nullptr;
   auto *raw = node.get();
-  raw->setGraph(getGraph());
+  // Its parents first: a node that is another graph looks up through them for
+  // itself (PhGraphReferenceNode).
   raw->setParent(this);
+  raw->setGraph(getGraph());
   syncDriven(*raw);
   _impl->container.addNode(std::move(node));
   return raw;
@@ -190,6 +192,15 @@ void PhGroupNode::setSlotKind(const std::string &slotId, PhGraphPortKind kind) {
   notifyPropertyChanged("interface");
 }
 
+PhGraphPort *PhGroupNode::proxyPort(const PhGraphInterfaceSlot &slot) const {
+  if (const PhGraphInterfaceNode *anchor = anchorFor(slot.direction))
+    if (auto *port = anchor->findPort(slot.proxyPortId))
+      return port;
+  return _impl->container.findPortLocal(slot.proxyPortId);
+}
+
+void PhGroupNode::clearSlots() { _impl->slots.clear(); }
+
 const PhGraphInterfaceSlot *
 PhGroupNode::findSlot(const std::string &slotId) const {
   for (const auto &s : _impl->slots)
@@ -222,12 +233,14 @@ void PhGroupNode::eraseSlotRecord(const std::string &slotId) {
 
 void PhGroupNode::clearContents() {
   for (auto *child : _impl->container.getNodes())
-    detachNode(child);
+    removeNode(child);
   _impl->inputAnchor = nullptr;
   _impl->outputAnchor = nullptr;
 }
 
 void PhGroupNode::rebindInterface() {
+  if (!ownsContents())
+    return;
   // Anchors are serialized as ordinary interface nodes in the container; find
   // them again after a load so slot faces resolve to live ports.
   _impl->inputAnchor = nullptr;

@@ -614,6 +614,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhDdsNode>()
       .type_meta(PhMeta::Category, "Network")
+      .type_meta(PhMeta::LiveOnly, true)
       .type_meta("label", std::string("DDS Receive"))
       .property("queue", &PhDdsReceiveNode::getQueue,
                 &PhDdsReceiveNode::setQueue)

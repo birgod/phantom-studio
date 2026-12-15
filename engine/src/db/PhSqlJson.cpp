@@ -1,8 +1,12 @@
 #include "db/PhSqlJson.hpp"
 
 #include "core/PhBase64.hpp"
+#include "serialization/PhArchive.hpp"
 
 #include <cmath>
+#include <map>
+#include <memory>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -111,7 +115,24 @@ PhSqlValue phSqlValueFrom(const PhVariant &value) {
     return value.toInteger();
   if (value.isReal())
     return value.toDouble();
-  return value.toString();
+  if (value.isString())
+    return value.toString();
+  const PhArchive archive = PhArchive::fromVariant(value);
+  if (archive.isNull())
+    return std::monostate{};
+  return archive.toJson();
+}
+
+PhVariant phSqlRowsToVariant(const PhSqlResult &result) {
+  auto rows = std::make_shared<std::vector<PhVariant>>();
+  rows->reserve(result.rows.size());
+  for (const auto &row : result.rows) {
+    auto object = std::make_shared<std::map<std::string, PhVariant>>();
+    for (size_t i = 0; i < row.size() && i < result.columns.size(); ++i)
+      (*object)[result.columns[i].name] = phSqlValueToVariant(row[i]);
+    rows->push_back(PhVariant(std::move(object)));
+  }
+  return PhVariant(std::move(rows));
 }
 
 PhVariant phSqlValueToVariant(const PhSqlValue &value) {

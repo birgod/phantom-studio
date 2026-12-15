@@ -1,0 +1,549 @@
+#include "scene/graph/run/PhGraphRunServer.hpp"
+
+#include "PhEngine.hpp"
+#include "asset/PhAssetServer.hpp"
+#include "command/PhCommandServer.hpp"
+#include "command/graph/PhGraphEditCommand.hpp"
+#include "command/graph/PhReplaceWithGraphCommand.hpp"
+#include "core/PhLog.hpp"
+#include "core/PhObjectAffinity.hpp"
+#include "math/PhRandom.hpp"
+#include "os/PhThread.hpp"
+#include "reflection/PhReflection.hpp"
+#include "scene/PhSceneIdRemap.hpp"
+#include "scene/PhSceneRuntime.hpp"
+#include "scene/PhSceneServer.hpp"
+#include "scene/graph/PhGraphArchive.hpp"
+#include "scene/graph/PhGraphNode.hpp"
+#include "scene/graph/PhGraphRun.hpp"
+#include "scene/graph/PhGraphScene.hpp"
+#include "scene/graph/PhGroupNode.hpp"
+#include "scene/graph/nodes/graph/PhGraphReferenceNode.hpp"
+#include "scene/graph/run/PhGraphConversion.hpp"
+#include "scene/graph/run/PhGraphLibrary.hpp"
+#include "scene/graph/run/PhGraphRunSettings.hpp"
+#include "scene/graph/run/PhGraphRunner.hpp"
+#include "settings/PhSettingsServer.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <map>
+#include <mutex>
+#include <thread>
+#include <unordered_set>
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+using Definition = std::shared_ptr<const PhGraphDefinition>;
+
+constexpr size_t kRemembered = 500;
+// How long a graph nothing holds stays read.
+constexpr auto kKeptFor = std::chrono::seconds(60);
+// How often the files are looked at. A call looks at its own as it is made.
+constexpr auto kLooksEvery = std::chrono::milliseconds(250);
+
+void refreshOpenGraphs() {
+  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+  if (!scenes)
+    return;
+  for (const auto &info : scenes->getSceneInfos())
+    if (const auto runtime = scenes->getRuntimeForSceneId(info.id);
+        runtime && info.type == PhScene::SceneType::SceneGraph)
+      runtime->postTask([](PhScene &scene) {
+        static_cast<PhGraphScene &>(scene).refreshParts();
+      });
+}
+
+} // namespace
+
+struct PhGraphRunServer::Impl {
+  // A graph asked for by name. ⚠️ Its keeper is a scene: made and destroyed
+  // on the engine's thread.
+  struct Entry {
+    Definition definition; // null until read
+    uint64_t stamp = 0;    // PhGraphLibrary::stampOf as it was read
+    Clock::time_point used = Clock::now();
+    bool wanted = true; // to be read at the next update
+  };
+
+  struct Run {
+    PhGraphRunInfo info;
+    std::stop_source stop;
+    // What to run: a graph by name, or the open graph's definition.
+    std::string graph;
+    Definition definition;
+    std::string trigger;
+  };
+
+  mutable std::mutex mutex;
+  std::condition_variable_any changed; // an entry read, a run queued
+  std::map<std::string, std::shared_ptr<Entry>> entries;
+  // Definitions replaced since, kept while a run still goes by them.
+  std::vector<Definition> former;
+  std::deque<std::shared_ptr<Run>> queue;
+  std::deque<std::shared_ptr<Run>> runs; // oldest first
+  std::vector<std::jthread> workers;
+  size_t idle = 0;
+  std::stop_source stopping;
+  std::thread::id engineThread;
+  PhGraphLibrary library;
+  uint64_t moved = 0; // the connection to PhAssetServer::changed
+  std::atomic<bool> assetsMoved{false};
+  Clock::time_point looked; // at the files
+  PhSignal<PhGraphRunInfo> finished;
+
+  // --- Reading (the engine's thread) ----------------------------------------
+
+  Definition read(const std::string &graph) {
+    auto definition =
+        std::make_shared<PhGraphDefinition>(*library.latest(graph));
+    if (definition->error.empty() &&
+        definition->execution != PhGraphExecution::PerEvent)
+      definition->error = "it runs continuously: set its execution to PerEvent "
+                          "to run it per event";
+    if (!definition->error.empty())
+      return definition;
+    PhArchive own = definition->archive;
+    PhSceneIdRemap::freshen(own);
+    definition->keeper = std::make_shared<PhGraphScene>();
+    definition->keeper->beginRun(std::make_shared<PhGraphRun>());
+    if (PhGraphArchive::loadScene(*definition->keeper, own))
+      definition->keeper->load();
+    definition->error = phWhyNotRun(*definition->keeper);
+    return definition;
+  }
+
+  bool isStale(const std::string &graph, const Entry &entry) {
+    return !entry.definition || !library.isCurrent(graph) ||
+           library.stampOf(graph) != entry.stamp;
+  }
+
+  // Locked on entry and on return; not while reading.
+  void readInto(const std::string &graph, Entry &entry,
+                std::unique_lock<std::mutex> &lock) {
+    lock.unlock();
+    Definition definition;
+    try {
+      definition = read(graph);
+    } catch (const std::exception &e) {
+      auto failed = std::make_shared<PhGraphDefinition>();
+      failed->name = graph;
+      failed->error = e.what();
+      definition = std::move(failed);
+    }
+    const uint64_t stamp = library.stampOf(graph);
+    lock.lock();
+    if (entry.definition)
+      former.push_back(std::move(entry.definition));
+    entry.definition = std::move(definition);
+    entry.stamp = stamp;
+    entry.wanted = false;
+    changed.notify_all();
+  }
+
+  std::shared_ptr<Entry> entryFor(const std::string &graph) {
+    auto &entry = entries[graph];
+    if (!entry)
+      entry = std::make_shared<Entry>();
+    entry->used = Clock::now();
+    return entry;
+  }
+
+  // The graph as its file is now: read here on the engine's thread,
+  // waited for on any other.
+  Definition acquire(const std::string &graph, std::stop_token stop) {
+    std::unique_lock lock(mutex);
+    const auto entry = entryFor(graph);
+    if (!isStale(graph, *entry))
+      return entry->definition;
+    if (std::this_thread::get_id() == engineThread) {
+      readInto(graph, *entry, lock);
+      return entry->definition;
+    }
+    entry->wanted = true;
+    PhEngine::getInstance().wake();
+    changed.wait(lock, stop,
+                 [&] { return stopping.stop_requested() || !entry->wanted; });
+    return entry->wanted ? nullptr : entry->definition;
+  }
+
+  // --- Running --------------------------------------------------------------
+
+  void remember(std::shared_ptr<Run> run) {
+    runs.push_back(std::move(run));
+    while (runs.size() > kRemembered) {
+      const auto over = std::ranges::find_if(
+          runs, [](const auto &old) { return old->info.isOver(); });
+      if (over == runs.end())
+        break;
+      runs.erase(over);
+    }
+  }
+
+  std::string enqueue(std::shared_ptr<Run> run) {
+    const auto *settings = PhSettingsServer::section<PhGraphRunSettings>();
+    const size_t most = static_cast<size_t>(
+        std::max(1, settings ? settings->concurrentRuns : 16));
+    const size_t limit = static_cast<size_t>(
+        std::max(1, settings ? settings->queueLimit : 1000));
+    std::unique_lock lock(mutex);
+    run->info.id = PhRandom::randId();
+    const std::string id = run->info.id;
+    if (stopping.stop_requested() || queue.size() >= limit) {
+      run->info.state = PhGraphRunState::Failed;
+      run->info.error =
+          "too many runs are waiting (" + std::to_string(queue.size()) + ")";
+      const PhGraphRunInfo info = run->info;
+      remember(std::move(run));
+      lock.unlock();
+      tell(info);
+      return id;
+    }
+    queue.push_back(run);
+    remember(std::move(run));
+    if (idle < queue.size() && workers.size() < most)
+      workers.emplace_back([this] { work(); });
+    lock.unlock();
+    changed.notify_all();
+    return id;
+  }
+
+  void work() {
+    PhThread::setCurrentThreadName("Workflow");
+    const std::stop_token over = stopping.get_token();
+    std::unique_lock lock(mutex);
+    for (;;) {
+      ++idle;
+      changed.wait(lock, over, [&] { return !queue.empty(); });
+      --idle;
+      if (over.stop_requested())
+        return;
+      const std::shared_ptr<Run> run = std::move(queue.front());
+      queue.pop_front();
+      run->info.state = PhGraphRunState::Running;
+      const std::string id = run->info.id;
+      lock.unlock();
+
+      PhGraphRunInfo info = perform(*run);
+      info.id = id;
+      if (info.graph.empty())
+        info.graph = run->info.graph;
+
+      lock.lock();
+      run->info = info;
+      run->definition.reset();
+      lock.unlock();
+      tell(info);
+      lock.lock();
+    }
+  }
+
+  PhGraphRunInfo perform(Run &run) {
+    PhGraphRunRequest request;
+    request.definition = run.definition;
+    request.trigger = run.trigger;
+    request.input = run.info.input;
+    request.stop = run.stop.get_token();
+    if (!request.definition)
+      request.definition = acquire(run.graph, request.stop);
+    return runOf(request);
+  }
+
+  static PhGraphRunInfo runOf(const PhGraphRunRequest &request) {
+    PhGraphRunInfo info;
+    info.input = request.input;
+    if (!request.definition || request.stop.stop_requested()) {
+      info.state = PhGraphRunState::Stopped;
+      info.error = "stopped";
+      return info;
+    }
+    try {
+      return phRunGraph(request);
+    } catch (const std::exception &e) {
+      info.state = PhGraphRunState::Failed;
+      info.error = e.what();
+      return info;
+    }
+  }
+
+  void tell(const PhGraphRunInfo &info) {
+    if (info.state == PhGraphRunState::Failed ||
+        info.state == PhGraphRunState::NoOutput)
+      PH_LOG_WARN("Workflow {} did not finish{}: {}", info.graph,
+                  info.nodeName.empty() ? "" : " (" + info.nodeName + ")",
+                  info.error);
+    finished.notify(info);
+  }
+
+  // --- Letting go (the engine's thread) -------------------------------------
+
+  // What stays: what someone holds or asked for lately, and what those call.
+  std::unordered_set<std::string> inUse() const {
+    std::unordered_set<std::string> kept;
+    std::vector<std::string> open;
+    const auto now = Clock::now();
+    for (const auto &[name, entry] : entries)
+      if (entry.use_count() > 1 || now - entry->used < kKeptFor)
+        open.push_back(name);
+    while (!open.empty()) {
+      const std::string name = std::move(open.back());
+      open.pop_back();
+      const auto entry = entries.find(name);
+      if (entry == entries.end() || !kept.insert(name).second ||
+          !entry->second->definition)
+        continue;
+      for (const auto &part : entry->second->definition->parts)
+        open.push_back(part);
+    }
+    return kept;
+  }
+};
+
+PhGraphRunServer::PhGraphRunServer() : _impl(std::make_unique<Impl>()) {}
+PhGraphRunServer::~PhGraphRunServer() { finalize(); }
+
+namespace {
+
+PhDiagnostic replaceWithNew(PhGraphNode &node, const std::string &assetPath,
+                            const PhArchive &graph) {
+  if (const std::string why = phWhyNotCreateGraphAsset(assetPath); !why.empty())
+    return PhDiagnostic::error(why);
+  const std::string asset = phCreateGraphAsset(assetPath, graph);
+  if (asset.empty())
+    return PhDiagnostic::error("could not write " + assetPath);
+  phRunWhereOwned(&node, [&] {
+    PhEngine::getInstance().getSubsystem<PhCommandServer>().execute(
+        std::make_unique<PhReplaceWithGraphCommand>(&node, asset));
+  });
+  return PhDiagnostic::ok(assetPath);
+}
+
+} // namespace
+
+bool PhGraphRunServer::initialize() {
+  _impl->engineThread = std::this_thread::get_id();
+  _impl->stopping = std::stop_source();
+  if (auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>())
+    _impl->moved = assets->changed().connect(
+        [this](const PhAssetsChangedEvent &) { _impl->assetsMoved = true; });
+  return true;
+}
+
+void PhGraphRunServer::finalize() {
+  if (auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>())
+    assets->changed().disconnect(_impl->moved);
+  _impl->moved = 0;
+  clear();
+}
+
+void PhGraphRunServer::clear() {
+  _impl->stopping.request_stop();
+  std::vector<std::jthread> workers;
+  {
+    std::lock_guard lock(_impl->mutex);
+    for (const auto &run : _impl->runs)
+      run->stop.request_stop();
+    workers = std::move(_impl->workers);
+  }
+  _impl->changed.notify_all();
+  workers.clear();
+  _impl->queue.clear();
+  _impl->runs.clear();
+  _impl->former.clear();
+  _impl->entries.clear();
+  _impl->library.clear();
+  _impl->stopping = std::stop_source();
+}
+
+std::string PhGraphRunServer::start(const std::string &graph,
+                                    const PhVariant &input) {
+  auto run = std::make_shared<Impl::Run>();
+  run->graph = graph;
+  run->info.graph = graph;
+  run->info.input = input;
+  return _impl->enqueue(std::move(run));
+}
+
+std::string PhGraphRunServer::startGraph(const PhGraphScene &graph,
+                                         const PhGraphNode &trigger,
+                                         const PhVariant &event) {
+  auto run = std::make_shared<Impl::Run>();
+  auto definition = std::make_shared<PhGraphDefinition>(
+      phReadGraph(graph.saveArchive(), graph.getName()));
+  if (definition->error.empty())
+    definition->error = phWhyNotRun(graph);
+  run->definition = std::move(definition);
+  run->trigger = trigger.getId();
+  run->info.graph = graph.getName();
+  run->info.input = event;
+  return _impl->enqueue(std::move(run));
+}
+
+bool PhGraphRunServer::stop(const std::string &runId) {
+  std::lock_guard lock(_impl->mutex);
+  for (const auto &run : _impl->runs)
+    if (run->info.id == runId && !run->info.isOver())
+      return run->stop.request_stop();
+  return false;
+}
+
+PhGraphRunInfo PhGraphRunServer::getRun(const std::string &runId) const {
+  std::lock_guard lock(_impl->mutex);
+  for (const auto &run : _impl->runs)
+    if (run->info.id == runId)
+      return run->info;
+  return {};
+}
+
+std::vector<PhGraphRunInfo> PhGraphRunServer::getRuns() const {
+  std::lock_guard lock(_impl->mutex);
+  std::vector<PhGraphRunInfo> infos;
+  infos.reserve(_impl->runs.size());
+  for (auto run = _impl->runs.rbegin(); run != _impl->runs.rend(); ++run)
+    infos.push_back((*run)->info);
+  return infos;
+}
+
+PhSignal<PhGraphRunInfo> &PhGraphRunServer::finished() {
+  return _impl->finished;
+}
+
+PhGraphRunInfo PhGraphRunServer::runHere(const std::string &graph,
+                                         const PhVariant &input,
+                                         std::stop_token stop, int depth) {
+  PhGraphRunRequest request;
+  request.definition = _impl->acquire(graph, stop);
+  request.input = input;
+  request.stop = std::move(stop);
+  request.depth = depth;
+  return Impl::runOf(request);
+}
+
+std::shared_ptr<void> PhGraphRunServer::hold(const std::string &graph) {
+  std::lock_guard lock(_impl->mutex);
+  auto entry = _impl->entryFor(graph);
+  if (entry->wanted)
+    PhEngine::getInstance().wake();
+  return entry;
+}
+
+PhDiagnostic PhGraphRunServer::extractGraph(PhGroupNode *group,
+                                            const std::string &assetPath) {
+  if (!group)
+    return PhDiagnostic::error("no such group");
+  std::string why;
+  PhArchive graph;
+  phRunWhereOwned(group, [&] {
+    if (why = phWhyNotEditGroup(group); why.empty())
+      graph = phExtractGraph(*group);
+  });
+  return why.empty() ? replaceWithNew(*group, assetPath, graph)
+                     : PhDiagnostic::error(why);
+}
+
+PhDiagnostic PhGraphRunServer::duplicateGraph(PhGraphReferenceNode *node,
+                                              const std::string &assetPath) {
+  if (!node)
+    return PhDiagnostic::error("no such node");
+  const auto definition = library().latest(node->asset());
+  if (definition->assetId.empty())
+    return PhDiagnostic::error(definition->error);
+  std::string why;
+  phRunWhereOwned(node, [&] { why = phWhyNotEditGroup(node->getParent()); });
+  if (!why.empty())
+    return PhDiagnostic::error(why);
+  PhArchive graph = definition->archive;
+  PhSceneIdRemap::freshen(graph);
+  return replaceWithNew(*node, assetPath, graph);
+}
+
+PhGraphLibrary &PhGraphRunServer::library() { return _impl->library; }
+
+void PhGraphRunServer::update() {
+  const auto now = Clock::now();
+  const bool moved = _impl->assetsMoved.exchange(false);
+  if (moved || now - _impl->looked > kLooksEvery) {
+    _impl->looked = now;
+    // The open graphs that have what changed as a part.
+    if (_impl->library.refresh(moved))
+      refreshOpenGraphs();
+  }
+
+  std::vector<Definition> gone;
+  {
+    std::unique_lock lock(_impl->mutex);
+    if (_impl->entries.empty() && _impl->former.empty())
+      return;
+    std::vector<std::pair<std::string, std::shared_ptr<Impl::Entry>>> asked;
+    for (const auto &[name, entry] : _impl->entries)
+      if (entry->wanted ||
+          (entry->definition && _impl->library.stampOf(name) != entry->stamp))
+        asked.emplace_back(name, entry);
+    for (const auto &[name, entry] : asked)
+      _impl->readInto(name, *entry, lock);
+    asked.clear();
+
+    const auto kept = _impl->inUse();
+    std::erase_if(_impl->entries, [&](auto &item) {
+      if (kept.contains(item.first))
+        return false;
+      if (item.second->definition)
+        _impl->former.push_back(std::move(item.second->definition));
+      return true;
+    });
+    std::erase_if(_impl->former, [&](Definition &definition) {
+      if (definition.use_count() > 1)
+        return false;
+      gone.push_back(std::move(definition));
+      return true;
+    });
+  }
+  // Their scenes unload here, outside the lock: a node letting go of what it
+  // holds may ask this server.
+  gone.clear();
+}
+
+PH_REGISTRATION {
+  PhType<PhGraphRunServer>("GraphRunServer")
+      .module("SceneGraph")
+      .base_class<PhSubsystem>()
+      .signal("finished", &PhGraphRunServer::finished)
+      .method("start", &PhGraphRunServer::start)
+      .params({"graph", "input"})
+      .defaults({PhVariant()})
+      .meta(PhMeta::Description,
+            "Run a node graph whose execution is PerEvent once, "
+            "as its file is. graph: its asset's path or id; input: an "
+            "object of its Graph Input's values by name. Returns the run's "
+            "id at once: getRun tells how it goes, the finished signal when "
+            "it is over.")
+      .method("stop", &PhGraphRunServer::stop)
+      .params({"runId"})
+      .meta(PhMeta::Description, "Ask a run to end; false when it already has.")
+      .method("getRun", &PhGraphRunServer::getRun)
+      .meta(PhMeta::ReadOnly, true)
+      .params({"runId"})
+      .meta(PhMeta::Description,
+            "How a run goes or went: its state (Queued, Running, Succeeded, "
+            "Failed, Stopped, NoOutput), what went in and came out, and the "
+            "node that failed with its error.")
+      .method("getRuns", &PhGraphRunServer::getRuns)
+      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::Description,
+            "The latest runs of every graph, newest first.")
+      .method("extractGraph", &PhGraphRunServer::extractGraph)
+      .params({"group", "assetPath"})
+      .meta(PhMeta::Description,
+            "Make a node graph asset of a group at assetPath (.asset), and a "
+            "node that is that graph of the group, to use it elsewhere too. "
+            "The message is the asset's path, or why it was not made.")
+      .method("duplicateGraph", &PhGraphRunServer::duplicateGraph)
+      .params({"node", "assetPath"})
+      .meta(PhMeta::Description,
+            "Copy the graph a node is to a new asset at assetPath (.asset), "
+            "and make the node that copy: for a version of its own.");
+}

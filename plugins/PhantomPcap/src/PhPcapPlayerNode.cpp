@@ -261,6 +261,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
+      .type_meta(PhMeta::LiveOnly, true)
       .method("deviceChoices", &PhPcapPlayerNode::deviceChoices)
       .meta(PhMeta::ReadOnly, true)
       .property(

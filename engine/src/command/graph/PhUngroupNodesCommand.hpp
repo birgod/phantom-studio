@@ -1,7 +1,6 @@
 #pragma once
 
-#include "command/PhCommand.hpp"
-#include "core/PhRef.hpp"
+#include "command/graph/PhGraphEditCommand.hpp"
 #include "scene/graph/PhGraphConnection.hpp"
 #include "scene/graph/PhGraphContainer.hpp"
 #include "scene/graph/PhGraphInterfaceNode.hpp"
@@ -21,10 +20,8 @@
 // re-groups by moving the children back into the (kept-alive) group and
 // restoring the original boundary edges. Mirrors PhGroupNodesCommand in
 // reverse.
-class PhUngroupNodesCommand : public PhCommand {
-  PhRef<PhGraphScene> _scene;
-  std::string _containerId; // container that holds the group (empty = root)
-  std::string _targetId;    // group node to dissolve
+class PhUngroupNodesCommand : public PhGraphEditCommand {
+  std::string _targetId; // group node to dissolve
 
   bool _built = false;
   std::shared_ptr<PhGroupNode> _group;
@@ -36,12 +33,19 @@ class PhUngroupNodesCommand : public PhCommand {
 public:
   PhUngroupNodesCommand(PhGraphScene *scene, std::string containerId,
                         std::string targetId)
-      : _scene(scene), _containerId(std::move(containerId)),
+      : PhGraphEditCommand(scene, std::move(containerId)),
         _targetId(std::move(targetId)) {}
+
+  std::string whyNot() const override {
+    if (const std::string why = PhGraphEditCommand::whyNot(); !why.empty())
+      return why;
+    return phWhyNotEditGroup(dynamic_cast<PhGroupNode *>(
+        _scene.get()->findNodeRecursive(_targetId)));
+  }
 
   void execute() override {
     auto *scene = _scene.get();
-    auto *container = scene ? scene->containerForGroup(_containerId) : nullptr;
+    auto *container = scene ? scene->containerForGroup(_groupId) : nullptr;
     if (!scene || !container)
       return;
     if (_built) {
@@ -54,14 +58,14 @@ public:
 
   void undo() override {
     auto *scene = _scene.get();
-    auto *container = scene ? scene->containerForGroup(_containerId) : nullptr;
+    auto *container = scene ? scene->containerForGroup(_groupId) : nullptr;
     if (!scene || !container || !_group)
       return;
-    scene->addNodeToGroup(_containerId, _group);
+    scene->addNodeToGroup(_groupId, _group);
     for (auto &c : _newConns)
       container->detachConnection(c.get());
     for (auto &child : _movedChildren) {
-      scene->detachNodeFromGroup(_containerId, child.get());
+      scene->detachNodeFromGroup(_groupId, child.get());
       _group->addNode(child);
     }
     for (auto &c : _movedInternal) {
@@ -80,7 +84,7 @@ private:
   void dissolve(PhGraphScene &scene, PhGraphContainer &container) {
     for (auto &child : _movedChildren) {
       _group->detachNode(child.get());
-      scene.addNodeToGroup(_containerId, child);
+      scene.addNodeToGroup(_groupId, child);
     }
     for (auto &c : _movedInternal) {
       _group->container().detachConnection(c.get());
@@ -90,7 +94,7 @@ private:
       container.detachConnection(c.get());
     for (auto &c : _newConns)
       container.addConnection(c);
-    scene.detachNodeFromGroup(_containerId, _group.get());
+    scene.detachNodeFromGroup(_groupId, _group.get());
     scene.rebindConnections();
   }
 
@@ -158,7 +162,7 @@ private:
     // finally detach the (now empty of children) group — kept alive for undo.
     for (auto *child : children)
       if (auto owned = group->detachNode(child)) {
-        scene.addNodeToGroup(_containerId, owned);
+        scene.addNodeToGroup(_groupId, owned);
         _movedChildren.push_back(std::move(owned));
       }
     for (auto *c : childInternal)
@@ -172,7 +176,7 @@ private:
     for (auto &c : _newConns)
       container.addConnection(c);
     _group = std::static_pointer_cast<PhGroupNode>(
-        scene.detachNodeFromGroup(_containerId, group));
+        scene.detachNodeFromGroup(_groupId, group));
     scene.rebindConnections();
   }
 };

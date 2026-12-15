@@ -34,6 +34,9 @@
 #include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
 #include <scene/composite/components/PhWarpLayerComponent.hpp>
 #include <scene/graph/PhGraphNode.hpp>
+#include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/PhGraphValue.hpp>
+#include <scene/graph/PhGroupNode.hpp>
 #include <scene/graph/nodes/device/PhRfidBlockNode.hpp>
 #include <scene/graph/nodes/scene/PhSetPropertyNode.hpp>
 #include <scene/graph/nodes/text/PhLookupNode.hpp>
@@ -806,6 +809,34 @@ TEST_F(PhPropertyEditsTest, EveryRowNamesTheTypeItEdits) {
               rowNamed(lookupRows, row.toMap().value("name").toString())
                   .value("typeLabel"))
         << row.toMap().value("name").toString().toStdString();
+}
+
+// ⚠️ A group's inputs are its settings, and a part unpacked into one keeps the
+// values typed there: without a row they would act with nothing showing them.
+TEST_F(PhPropertyEditsTest, AGroupsInputsAreSetWhereItIsPlaced) {
+  PhGroupNode group;
+  group.addSlot(PhGraphPortDirection::Input, "speed", "number");
+  group.addSlot(PhGraphPortDirection::Input, "note", "json");
+  group.addSlot(PhGraphPortDirection::Input, "camera", "texture");
+  const QVariantList before = phGraphNodeProperties(&group);
+  EXPECT_EQ(rowNamed(before, "pin:speed").value("typeName"), "double");
+  // Nothing to type for a picture.
+  EXPECT_FALSE(hasProperty(before, "pin:camera"));
+
+  const auto set = [&](const char *row, const QVariant &value) {
+    const auto edit = phMakeValueEdit(&group, row, value);
+    ASSERT_TRUE(edit.has_value());
+    edit->target.get()->setProperty(edit->name, edit->value);
+  };
+  set("pin:speed", 0.8);
+  set("pin:note", QStringLiteral("{\"a\":1}"));
+  EXPECT_DOUBLE_EQ(group.findInput("speed")->value().toDouble(), 0.8);
+  EXPECT_EQ(phValueText(group.findInput("note")->value()), "{\"a\":1}");
+  EXPECT_DOUBLE_EQ(rowNamed(phGraphNodeProperties(&group), "pin:speed")
+                       .value("value")
+                       .toDouble(),
+                   0.8);
+  EXPECT_FALSE(phMakeValueEdit(&group, "pin:gone", 1.0));
 }
 
 // ⚠️ An object reference stores the id it was given. The panel resolved every

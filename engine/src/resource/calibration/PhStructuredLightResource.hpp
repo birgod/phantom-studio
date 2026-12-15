@@ -4,7 +4,7 @@
 #include "core/PhRef.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
-#include "resource/workflow/PhWorkflowResource.hpp"
+#include "resource/procedure/PhProcedureResource.hpp"
 
 #include <functional>
 #include <memory>
@@ -36,7 +36,7 @@ enum class PhWarpScanFit : uint8_t { CameraView, ModelUv };
 // Other Cameras watch the same scan and each read what they see: two cameras
 // that saw the same projector pixel saw the same place, which relates them
 // with no board (a Camera Pair Calibrator). Every step waits for the slowest.
-class PH_API PhStructuredLightResource : public PhWorkflowResource {
+class PH_API PhStructuredLightResource : public PhProcedureResource {
 public:
   struct Impl;
 
@@ -47,7 +47,7 @@ public:
   PhStructuredLightResource();
   ~PhStructuredLightResource() override;
 
-  std::vector<PhWorkflowStep> getSteps() const override;
+  std::vector<PhProcedureStep> getSteps() const override;
 
   PhRef<PhSensorSourceResource> getCamera() const;
   void setCamera(PhRef<PhSensorSourceResource> camera);

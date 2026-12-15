@@ -1,0 +1,24 @@
+#pragma once
+
+#include "reflection/PhApi.hpp"
+#include "scene/graph/run/PhGraphDefinition.hpp"
+
+#include <memory>
+#include <stop_token>
+#include <string>
+
+// What to run, and what with.
+struct PhGraphRunRequest {
+  std::shared_ptr<const PhGraphDefinition> definition;
+  // The node whose event this is, by its id in the definition; empty for the
+  // Graph Input: a call.
+  std::string trigger;
+  PhVariant input;
+  std::stop_token stop;
+  int depth = 0;
+};
+
+// Runs an instance of the graph to its end on this thread, sleeping while its
+// nodes wait for something. Fills the state, the output, the error and the
+// time of what it returns.
+PH_API PhGraphRunInfo phRunGraph(const PhGraphRunRequest &request);

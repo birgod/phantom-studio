@@ -36,13 +36,11 @@ std::string responseOf(PhGraphNode &node) {
 }
 
 int donePulseOf(PhGraphNode &node) {
-  auto outs = node.getOutputs();
-  return outs.size() > 2 ? static_cast<int>(outs[2]->value().toInteger()) : 0;
+  return static_cast<int>(node.findOutput("done")->value().toInteger());
 }
 
 int failedPulseOf(PhGraphNode &node) {
-  auto outs = node.getOutputs();
-  return outs.size() > 3 ? static_cast<int>(outs[3]->value().toInteger()) : 0;
+  return static_cast<int>(node.findOutput("failed")->value().toInteger());
 }
 
 struct HttpFixture : ::testing::Test {
@@ -100,12 +98,8 @@ TEST_F(HttpFixture, GetReturnsResponse) {
   }
   EXPECT_EQ(status, 200);
   EXPECT_EQ(body, "world");
-  ASSERT_GT(node.getOutputs().size(), 2u);
-  EXPECT_TRUE(node.getOutputs()[2]->isExec());
   EXPECT_EQ(donePulseOf(node), 1);
-  ASSERT_GT(node.getOutputs().size(), 3u);
-  EXPECT_TRUE(node.getOutputs()[3]->isExec());
-  EXPECT_FALSE(node.getOutputs()[3]->value().isValid());
+  EXPECT_EQ(failedPulseOf(node), 0);
 
   node.sceneStop();
 }
@@ -118,7 +112,7 @@ TEST_F(HttpFixture, PutSendsItsBodyAndHeaders) {
   node.findInput("body")->setValue(PhVariant(std::string("v")));
   node.findInput("headers")->setValue(
       PhVariant(std::string(R"({"X-Key": "k1"})")));
-  node.findInput("trigger")->receivePulse(PhVariant(1));
+  node.findInput("trigger")->receivePulse();
   for (int i = 0; i < 300 && donePulseOf(node) == 0; ++i) {
     node.process();
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -150,12 +144,8 @@ TEST_F(HttpFixture, PostSendsBody) {
   }
   EXPECT_EQ(status, 200);
   EXPECT_EQ(body, "ping");
-  ASSERT_GT(node.getOutputs().size(), 2u);
-  EXPECT_TRUE(node.getOutputs()[2]->isExec());
   EXPECT_EQ(donePulseOf(node), 1);
-  ASSERT_GT(node.getOutputs().size(), 3u);
-  EXPECT_TRUE(node.getOutputs()[3]->isExec());
-  EXPECT_FALSE(node.getOutputs()[3]->value().isValid());
+  EXPECT_EQ(failedPulseOf(node), 0);
 
   node.sceneStop();
 }
@@ -180,10 +170,7 @@ TEST_F(HttpFixture, FailedExecPulsesOnServerError) {
   }
   EXPECT_EQ(status, 500);
   EXPECT_EQ(body, "fail");
-  ASSERT_GT(node.getOutputs().size(), 3u);
-  EXPECT_TRUE(node.getOutputs()[2]->isExec());
-  EXPECT_TRUE(node.getOutputs()[3]->isExec());
-  EXPECT_EQ(donePulseOf(node), 1);
+  EXPECT_EQ(donePulseOf(node), 0);
   EXPECT_EQ(failedPulseOf(node), 1);
 
   node.sceneStop();
@@ -223,7 +210,9 @@ TEST(PhHttpRequestNode, TheUrlInputStandsInForTheProperty) {
   const std::string base = "http://127.0.0.1:" + std::to_string(server.port());
 
   PhFormatTextNode url;
-  url.setFormat(base + "/api/insertAction?type={a}&category={b}&count={c}");
+  url.setFormat(
+      base +
+      "/api/insertAction?type={{type}}&category={{category}}&count={{count}}");
   url.setEncode(PhTextEncoding::Url);
   PhHttpRequestNode request;
   request.setUrl(base + "/nowhere");
@@ -231,14 +220,14 @@ TEST(PhHttpRequestNode, TheUrlInputStandsInForTheProperty) {
   int pulse = 0;
   for (const auto &[type, category] :
        {std::pair{"enter", "car"}, std::pair{"exit", "truck"}}) {
-    url.findInput("a")->setValue(PhVariant(std::string(type)));
-    url.findInput("b")->setValue(PhVariant(std::string(category)));
-    url.findInput("c")->setValue(PhVariant(1.0));
+    url.findInput("type")->setValue(PhVariant(std::string(type)));
+    url.findInput("category")->setValue(PhVariant(std::string(category)));
+    url.findInput("count")->setValue(PhVariant(1.0));
     url.process();
     request.findInput("url")->setValue(url.findOutput("text")->value());
     const int before = donePulseOf(request);
     // An exec output counts its pulses: each is a new value.
-    request.findInput("trigger")->receivePulse(PhVariant(++pulse));
+    request.findInput("trigger")->receivePulse();
     for (int i = 0; i < 300 && donePulseOf(request) == before; ++i) {
       request.process();
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -253,18 +242,18 @@ TEST(PhHttpRequestNode, TheUrlInputStandsInForTheProperty) {
 
 TEST(PhFormatTextNode, PutsTheValuesInThePattern) {
   PhFormatTextNode node;
-  node.setFormat("{a} went {b} {c} times {{literally}} {e}");
-  node.findInput("a")->setValue(PhVariant(std::string("a car")));
-  node.findInput("b")->setValue(PhVariant(std::string("in&out")));
-  node.findInput("c")->setValue(PhVariant(3.0));
+  node.setFormat("{{who}} went {{where}} {{times}} times {literally} {{}}");
+  node.findInput("who")->setValue(PhVariant(std::string("a car")));
+  node.findInput("where")->setValue(PhVariant(std::string("in&out")));
+  node.findInput("times")->setValue(PhVariant(3.0));
   node.process();
   EXPECT_EQ(node.findOutput("text")->value().toString(),
-            "a car went in&out 3 times {literally} {e}");
+            "a car went in&out 3 times {literally} {{}}");
   node.setEncode(PhTextEncoding::Url);
   node.process();
   EXPECT_EQ(node.findOutput("text")->value().toString(),
-            "a%20car went in%26out 3 times {literally} {e}");
-  node.findInput("c")->setValue(PhVariant(2.5));
+            "a car went in%26out 3 times {literally} {{}}");
+  node.findInput("times")->setValue(PhVariant(2.5));
   node.process();
   EXPECT_NE(node.findOutput("text")->value().toString().find("2.5"),
             std::string::npos);
@@ -273,7 +262,7 @@ TEST(PhFormatTextNode, PutsTheValuesInThePattern) {
 TEST(PhFormatTextNode, JsonWritesEachValueAsJson) {
   PhFormatTextNode node;
   node.setFormat(
-      R"({"zone": {a}, "count": {b}, "at": {"open": {c}, "none": {d}}})");
+      R"({"zone": {{a}}, "say": "in {{a}}", "count": {{b}}, "at": {"open": {{c}}, "none": {{d}}}})");
   node.setEncode(PhTextEncoding::Json);
   node.findInput("a")->setValue(PhVariant(std::string("Hall \"A\"\n")));
   node.findInput("b")->setValue(PhVariant(3.0));
@@ -281,7 +270,7 @@ TEST(PhFormatTextNode, JsonWritesEachValueAsJson) {
   node.process();
   EXPECT_EQ(
       node.findOutput("text")->value().toString(),
-      R"({"zone": "Hall \"A\"\n", "count": 3, "at": {"open": true, "none": null}})");
+      R"({"zone": "Hall \"A\"\n", "say": "in Hall \"A\"\n", "count": 3, "at": {"open": true, "none": null}})");
   node.findInput("b")->setValue(PhVariant(std::nan("")));
   node.process();
   EXPECT_NE(

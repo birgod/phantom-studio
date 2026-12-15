@@ -11,10 +11,10 @@ class PhObject;
 class PhSetPropertyCommand;
 
 // Gives a Tracked Pose or a Tracked Lens the delay a Tracking Delay Meter
-// measured, as one undoable step. Made from {workflow, target}.
+// measured, as one undoable step. Made from {procedure, target}.
 class PH_API PhApplyTrackingDelayCommand : public PhCommand {
 public:
-  PhApplyTrackingDelayCommand(PhObject *workflow, PhObject *target);
+  PhApplyTrackingDelayCommand(PhObject *procedure, PhObject *target);
   ~PhApplyTrackingDelayCommand() override;
 
   void execute() override;
@@ -22,7 +22,7 @@ public:
   std::string getName() const override { return "Apply Measured Delay"; }
 
 private:
-  PhRef<PhObject> _workflow;
+  PhRef<PhObject> _procedure;
   PhRef<PhObject> _component;
   std::string _previousTarget;
   std::unique_ptr<PhSetPropertyCommand> _set;

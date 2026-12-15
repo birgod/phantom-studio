@@ -370,7 +370,7 @@ std::shared_ptr<PhTensor> rows(const std::vector<PhDetection> &found) {
 }
 
 void pulse(PhGraphNode &node, const char *name) {
-  node.findInput(name)->receivePulse(PhVariant(true));
+  node.findInput(name)->receivePulse();
 }
 
 // A detector's rows into Track Detections, its tracks into Count Crossings,

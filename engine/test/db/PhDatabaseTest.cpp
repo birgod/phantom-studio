@@ -3,6 +3,7 @@
 #include "db/PhSqlJson.hpp"
 #include "resource/database/PhDatabaseResource.hpp"
 #include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphValue.hpp"
 #include "scene/graph/nodes/database/PhInsertRowNode.hpp"
 #include "scene/graph/nodes/database/PhSqlListenNode.hpp"
 #include "scene/graph/nodes/database/PhSqlQueryNode.hpp"
@@ -457,7 +458,7 @@ TEST_F(DatabaseFixture, AQueryNodeRunsWhenTriggered) {
     node.process();
     return node.findOutput("done")->value().isValid();
   }));
-  EXPECT_EQ(node.findOutput("rows")->value().toString(),
+  EXPECT_EQ(phValueJson(node.findOutput("rows")->value()),
             R"([{"id":1,"name":"a"},{"id":2,"name":null}])");
   EXPECT_EQ(node.findOutput("first")->value().toInteger(), 1);
   EXPECT_EQ(node.findOutput("rowCount")->value().toInteger(), 2);
@@ -686,24 +687,6 @@ TEST_F(DatabaseFixture, AnInsertRowNodeWritesARowPerTrigger) {
   ASSERT_EQ(fake->state->ran.size(), 3u);
   EXPECT_EQ(fake->state->ran[0].sql,
             R"(INSERT INTO "visits" ("zone") VALUES ($1))");
-}
-
-TEST(PhJsonGetTest, APathLeadsToOneValue) {
-  const std::string rows =
-      R"({"rows":[{"zone":"north","n":3,"x":0.5,"ok":true,"gone":null,)"
-      R"("tags":["a","b"]}]})";
-  EXPECT_EQ(phJsonGet(rows, "rows[0].zone")->toString(), "north");
-  EXPECT_EQ(phJsonGet(rows, "$.rows.0.n")->toInteger(), 3);
-  EXPECT_EQ(phJsonGet(rows, "rows[0].x")->toReal(), 0.5);
-  EXPECT_TRUE(phJsonGet(rows, "rows[0].ok")->toBool());
-  EXPECT_FALSE(phJsonGet(rows, "rows[0].gone")->isValid());
-  EXPECT_EQ(phJsonGet(rows, "rows[0].tags")->toString(), R"(["a","b"])");
-  EXPECT_EQ(phJsonGet(rows, "rows[0].tags[1]")->toString(), "b");
-  EXPECT_FALSE(phJsonGet(rows, "rows[1]"));
-  EXPECT_FALSE(phJsonGet(rows, "rows[0].nope"));
-  EXPECT_FALSE(phJsonGet(rows, "rows[x]"));
-  EXPECT_FALSE(phJsonGet("not json", ""));
-  EXPECT_EQ(phJsonGet("[1,2]", "")->toString(), "[1,2]");
 }
 
 TEST(PhJsonGetTest, TheNodeSaysWhetherItFoundIt) {

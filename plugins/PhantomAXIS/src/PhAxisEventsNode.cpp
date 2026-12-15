@@ -116,6 +116,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Device")
+      .type_meta(PhMeta::LiveOnly, true)
       .type_meta("label", std::string("AXIS Events"))
       .type_meta(PhMeta::Description,
                  "An AXIS camera's events as they happen (tampering, a "

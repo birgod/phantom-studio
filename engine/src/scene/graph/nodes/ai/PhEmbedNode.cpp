@@ -3,17 +3,19 @@
 #include "core/PhTensor.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphValue.hpp"
 #include "scene/graph/nodes/ai/PhEmbedderNode.hpp"
 
 #include <cstdint>
 
 struct PhEmbedNode::Impl {
-  // Snapshot taken in prepareJob(), consumed by runJob() on the worker.
+  // Snapshot taken in prepareJob(), read by runRequest() on the worker.
   std::string jobText;
   std::shared_ptr<PhEmbedder> jobEmbedder;
   std::string jobError; // why there is no embedder
 
-  // Result written by runJob(), moved to published fields in publishResult().
+  // Result written by runRequest(), moved to published fields in
+  // publishResult().
   std::shared_ptr<PhTensor> resultEmbedding;
   std::string resultError;
 
@@ -36,7 +38,7 @@ PhEmbedNode::PhEmbedNode() : _impl(std::make_unique<Impl>()) {
   addExecOutput("failed");
 }
 
-PhEmbedNode::~PhEmbedNode() = default;
+PhEmbedNode::~PhEmbedNode() { onStop(); }
 
 void PhEmbedNode::onAsyncReset() {
   _impl->embedding.reset();
@@ -49,35 +51,38 @@ bool PhEmbedNode::prepareJob() {
   if (!detectTrigger(triggerValue))
     return false;
 
-  _impl->jobText = ins.size() > 1 ? ins[1]->value().toString() : "";
+  _impl->jobText = ins.size() > 1 ? phValueText(ins[1]->value()) : "";
   _impl->jobEmbedder = phTakeEmbedder(*this, _impl->jobError);
   return true;
 }
 
-void PhEmbedNode::runJob() {
+PhRequestOutcome PhEmbedNode::runRequest() {
   _impl->resultEmbedding.reset();
   _impl->resultError.clear();
 
-  const std::shared_ptr<PhEmbedder> embedder = std::move(_impl->jobEmbedder);
+  const std::shared_ptr<PhEmbedder> embedder = _impl->jobEmbedder;
   if (!embedder) {
     _impl->resultError = _impl->jobError;
-    return;
+    return PhRequestOutcome::Failed;
   }
   const std::vector<float> vector = embedder->embed(_impl->jobText);
   if (vector.empty()) {
     _impl->resultError = "embedding failed (empty result)";
-    return;
+    return PhRequestOutcome::TryAgain;
   }
   _impl->resultEmbedding = PhTensor::fromFloats(
       {static_cast<int64_t>(vector.size())}, vector.data());
+  return PhRequestOutcome::Done;
 }
 
 void PhEmbedNode::publishResult() {
+  _impl->jobEmbedder.reset();
   _impl->embedding = std::move(_impl->resultEmbedding);
   _impl->error = _impl->resultError;
-  ++_impl->donePulse;
   if (!_impl->error.empty())
     ++_impl->failedPulse;
+  else
+    ++_impl->donePulse;
 }
 
 void PhEmbedNode::onProcessTick() {
@@ -97,7 +102,7 @@ PH_REGISTRATION {
   PhType<PhEmbedNode>("EmbedNode")
       .module("SceneGraph")
       .constructor<>()
-      .base_class<PhAsyncGraphNode>()
+      .base_class<PhRequestGraphNode>()
       .type_meta(PhMeta::Category, "AI")
       .type_meta(PhMeta::Description,
                  "Embeds `text` with the embedder wired into `embedder`.");

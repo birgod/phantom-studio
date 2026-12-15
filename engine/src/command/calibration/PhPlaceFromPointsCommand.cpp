@@ -39,9 +39,9 @@ PhVector3f toObject(const PhVector3f &world) {
 
 } // namespace
 
-PhPlaceFromPointsCommand::PhPlaceFromPointsCommand(PhObject *workflow,
+PhPlaceFromPointsCommand::PhPlaceFromPointsCommand(PhObject *procedure,
                                                    PhObject *target)
-    : _workflow(workflow), _component(target) {}
+    : _procedure(procedure), _component(target) {}
 
 PhPlaceFromPointsCommand::~PhPlaceFromPointsCommand() = default;
 
@@ -62,7 +62,7 @@ void PhPlaceFromPointsCommand::execute() {
                                : nullptr;
   if (!node)
     return;
-  auto *align = dynamic_cast<PhPointAlignResource *>(_workflow.get());
+  auto *align = dynamic_cast<PhPointAlignResource *>(_procedure.get());
   if (!align) {
     PH_LOG_WARN("Place From Points: no Point Align to take it from.");
     return;
@@ -168,7 +168,7 @@ void PhPlaceFromPointsCommand::undo() {
   _position->undo();
   if (_previousLens)
     setLens(*_previousLens);
-  if (auto *align = dynamic_cast<PhPointAlignResource *>(_workflow.get()))
+  if (auto *align = dynamic_cast<PhPointAlignResource *>(_procedure.get()))
     align->setAppliedTo(_previousTarget);
 }
 
@@ -179,5 +179,5 @@ PH_REGISTRATION {
       .base_class<PhCommand>()
       .type_meta("label", std::string("Place From Points"))
       .constructor<PhObject *, PhObject *>()
-      .params({"workflow", "target"});
+      .params({"procedure", "target"});
 }

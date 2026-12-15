@@ -4,6 +4,8 @@
 #include "PhEngine.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "os/PhFilePath.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
 #include "resource/3d/PhPrimitiveMeshResources.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneRuntime.hpp"

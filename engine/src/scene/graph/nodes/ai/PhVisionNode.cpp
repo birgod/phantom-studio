@@ -6,6 +6,7 @@
 #include "core/PhImageOps.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphValue.hpp"
 #include "scene/graph/nodes/ai/PhChatModelNode.hpp"
 
 #include <cstdint>
@@ -23,14 +24,15 @@ struct PhVisionNode::Impl {
   // Authoring properties (graph thread).
   Format format = Format::Png;
 
-  // Snapshot taken in prepareJob(), consumed by runJob() on the worker.
+  // Snapshot taken in prepareJob(), read by runRequest() on the worker.
   std::string jobPrompt;
   std::shared_ptr<PhChatModel> jobModel;
   std::string jobError; // why there is no model
   Format jobFormat = Format::Png;
   std::shared_ptr<PhImage> jobImage;
 
-  // Result written by runJob(), moved to published fields in publishResult().
+  // Result written by runRequest(), moved to published fields in
+  // publishResult().
   std::string resultText;
   std::string resultError;
 
@@ -54,7 +56,7 @@ PhVisionNode::PhVisionNode() : _impl(std::make_unique<Impl>()) {
   addExecOutput("failed");
 }
 
-PhVisionNode::~PhVisionNode() = default;
+PhVisionNode::~PhVisionNode() { onStop(); }
 
 PhVisionNode::Format PhVisionNode::format() const { return _impl->format; }
 void PhVisionNode::setFormat(Format format) {
@@ -80,7 +82,7 @@ bool PhVisionNode::prepareJob() {
   if (!image)
     return false;
 
-  _impl->jobPrompt = ins.size() > 1 ? ins[1]->value().toString() : "";
+  _impl->jobPrompt = ins.size() > 1 ? phValueText(ins[1]->value()) : "";
   _impl->jobModel = phTakeChatModel(*this, _impl->jobError);
   if (_impl->jobModel && !_impl->jobModel->supportsVision()) {
     _impl->jobError = _impl->jobModel->displayName() + " does not see images";
@@ -91,14 +93,14 @@ bool PhVisionNode::prepareJob() {
   return true;
 }
 
-void PhVisionNode::runJob() {
+PhRequestOutcome PhVisionNode::runRequest() {
   _impl->resultText.clear();
   _impl->resultError.clear();
 
-  const std::shared_ptr<PhChatModel> model = std::move(_impl->jobModel);
+  const std::shared_ptr<PhChatModel> model = _impl->jobModel;
   if (!model) {
     _impl->resultError = _impl->jobError;
-    return;
+    return PhRequestOutcome::Failed;
   }
 
   // What the format can hold: JPEG has no alpha (a camera's RGBA8 frame), and
@@ -114,7 +116,7 @@ void PhVisionNode::runJob() {
   PhByteArray encoded;
   if (!source.encode(extFor(_impl->jobFormat), encoded) || encoded.empty()) {
     _impl->resultError = "failed to encode image";
-    return;
+    return PhRequestOutcome::Failed;
   }
 
   PhAiImage aiImage;
@@ -127,22 +129,28 @@ void PhVisionNode::runJob() {
   message.images.push_back(std::move(aiImage));
 
   PhAiRequest request;
+  request.stop = stopToken();
   request.messages.push_back(std::move(message));
 
   const PhAiResponse response = model->complete(request);
-  if (response.ok)
-    _impl->resultText = response.message.content;
-  else
+  if (!response.ok) {
     _impl->resultError = response.errorMessage.empty() ? "request failed"
                                                        : response.errorMessage;
+    return PhRequestOutcome::TryAgain;
+  }
+  _impl->resultText = response.message.content;
+  return PhRequestOutcome::Done;
 }
 
 void PhVisionNode::publishResult() {
+  _impl->jobModel.reset();
+  _impl->jobImage.reset();
   _impl->response = _impl->resultText;
   _impl->error = _impl->resultError;
-  ++_impl->donePulse;
   if (!_impl->error.empty())
     ++_impl->failedPulse;
+  else
+    ++_impl->donePulse;
 }
 
 void PhVisionNode::onProcessTick() {
@@ -161,7 +169,7 @@ PH_REGISTRATION {
   PhType<PhVisionNode> type("VisionNode");
   type.module("SceneGraph")
       .constructor<>()
-      .base_class<PhAsyncGraphNode>()
+      .base_class<PhRequestGraphNode>()
       .type_meta(PhMeta::Category, "AI")
       .type_meta(PhMeta::Description,
                  "Asks the model wired into `model` about `image`.")

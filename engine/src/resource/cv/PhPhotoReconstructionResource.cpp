@@ -937,7 +937,7 @@ bool PhPhotoReconstructionResource::exportForSplats() {
   return true;
 }
 
-std::vector<PhWorkflowStep> PhPhotoReconstructionResource::getSteps() const {
+std::vector<PhProcedureStep> PhPhotoReconstructionResource::getSteps() const {
   const int photos = getPhotoCount();
   const bool made = hasResult();
   return {
@@ -946,14 +946,14 @@ std::vector<PhWorkflowStep> PhPhotoReconstructionResource::getSteps() const {
        "A folder of photos of one place or thing, from all around it, each "
        "sharing much of what it shows with the next. Sharp, evenly lit, and "
        "nothing in it moving.",
-       phWorkflowState(true, photos >= 2),
+       phProcedureState(true, photos >= 2),
        {},
        {}},
       {"reconstruct",
        "Reconstruct",
        "Where each photo was taken from, with what lens, and the points they "
        "share. It takes minutes for a hundred photos.",
-       phWorkflowState(photos >= 2, made),
+       phProcedureState(photos >= 2, made),
        {},
        {}},
       {"scale",
@@ -962,7 +962,7 @@ std::vector<PhWorkflowStep> PhPhotoReconstructionResource::getSteps() const {
        "board (printed, of known size) in some of the photos, the "
        "reconstruction is scaled to metres by it; or scale it by a known "
        "factor (scaleModel).",
-       phWorkflowState(made, isScaled()),
+       phProcedureState(made, isScaled()),
        {},
        {}},
       {"scene",
@@ -970,7 +970,7 @@ std::vector<PhWorkflowStep> PhPhotoReconstructionResource::getSteps() const {
        "Under the node chosen: the points, and a camera for each placed "
        "photo where it was taken, with its lens. Looking through one, the "
        "points lie on what the photo shows.",
-       phWorkflowState(made, false),
+       phProcedureState(made, false),
        "Node3d",
        {"PlacePhotoCamerasCommand"}},
       {"surface",
@@ -978,7 +978,7 @@ std::vector<PhWorkflowStep> PhPhotoReconstructionResource::getSteps() const {
        "A surface through the points, turned out towards the photos, as a "
        ".glb beside the model. Poisson closes it over what no photo saw; "
        "Trim cuts the least certain of that away.",
-       phWorkflowState(made, hasSurface()),
+       phProcedureState(made, hasSurface()),
        {},
        {}},
       {"export",
@@ -986,14 +986,14 @@ std::vector<PhWorkflowStep> PhPhotoReconstructionResource::getSteps() const {
        "The photos straightened and the model beside them, as a Gaussian "
        "splatting trainer (3DGS, gsplat, nerfstudio) reads them. Its .ply "
        "comes back as a Gaussian Splat asset.",
-       phWorkflowState(made, false),
+       phProcedureState(made, false),
        {},
        {}},
   };
 }
 
 void PhPhotoReconstructionResource::onEnable() {
-  PhWorkflowResource::onEnable();
+  PhProcedureResource::onEnable();
   {
     std::lock_guard lock(_impl->mutex);
     _impl->photoNames = photosIn(_impl->photos);
@@ -1010,7 +1010,7 @@ void PhPhotoReconstructionResource::onDisable() {
     std::lock_guard drawingLock(_impl->drawingMutex);
     _impl->stopDrawing();
   }
-  PhWorkflowResource::onDisable();
+  PhProcedureResource::onDisable();
 }
 
 PH_REGISTRATION {
@@ -1036,7 +1036,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::UsesProviders, "sfm surface calibration")
       .module("Resource")
       .constructor<>()
-      .base_class<PhWorkflowResource>()
+      .base_class<PhProcedureResource>()
       .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "camera")
       .type_meta(PhMeta::AssetPreview, "media")
@@ -1049,11 +1049,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "A folder of photos (project:// works): every JPEG, PNG, TIFF, "
             "BMP or WebP in it, in name order.")
-      .meta(PhMeta::WorkflowStep, "photos")
+      .meta(PhMeta::ProcedureStep, "photos")
       .readonly_property("photoCount", &R::getPhotoCount)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "How many photos the folder has.")
-      .meta(PhMeta::WorkflowStep, "photos")
+      .meta(PhMeta::ProcedureStep, "photos")
       .property(
           "method", [](const R &r) { return r.getMethod(); },
           [](R &r, const std::string &v) { r.setMethod(v); })
@@ -1061,19 +1061,19 @@ PH_REGISTRATION {
       .meta("options_method", "getMethodListStr")
       .meta(PhMeta::Description,
             "The way of working it out. Empty is the first there is.")
-      .meta(PhMeta::WorkflowStep, "reconstruct")
+      .meta(PhMeta::ProcedureStep, "reconstruct")
       .method("getMethodListStr", &R::getMethodListStr)
       .meta(PhMeta::ReadOnly, true)
       .property("lensModel", &R::getLensModel, &R::setLensModel)
       .meta(PhMeta::Description,
             "How much of the lens's bending is solved: Radial3 suits most "
             "cameras, Pinhole one already straightened, Fisheye a fisheye.")
-      .meta(PhMeta::WorkflowStep, "reconstruct")
+      .meta(PhMeta::ProcedureStep, "reconstruct")
       .property("oneLens", &R::getOneLens, &R::setOneLens)
       .meta(PhMeta::Description,
             "Every photo taken with one camera at one zoom: one lens is "
             "solved for them all, which holds it better.")
-      .meta(PhMeta::WorkflowStep, "reconstruct")
+      .meta(PhMeta::ProcedureStep, "reconstruct")
       .property("fieldOfView", &R::getFieldOfView, &R::setFieldOfView)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Min, 0.0f)
@@ -1081,22 +1081,22 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "A guess at the horizontal field of view in degrees, for photos "
             "whose EXIF does not tell the focal length. 0 guesses for you.")
-      .meta(PhMeta::WorkflowStep, "reconstruct")
+      .meta(PhMeta::ProcedureStep, "reconstruct")
       .property("density", &R::getDensity, &R::setDensity)
       .meta(PhMeta::Description,
             "How many features are looked for in each photo: more finds more "
             "in plain surfaces and takes longer.")
-      .meta(PhMeta::WorkflowStep, "reconstruct")
+      .meta(PhMeta::ProcedureStep, "reconstruct")
       .property("matching", &R::getMatching, &R::setMatching)
       .meta(PhMeta::Description,
             "Which photos are compared: every pair, or each with its "
             "neighbours in name order (frames of a video, a walk around).")
-      .meta(PhMeta::WorkflowStep, "reconstruct")
+      .meta(PhMeta::ProcedureStep, "reconstruct")
       .property("neighbours", &R::getNeighbours, &R::setNeighbours)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
             "With Sequential matching, how many photos on each side.")
-      .meta(PhMeta::WorkflowStep, "reconstruct")
+      .meta(PhMeta::ProcedureStep, "reconstruct")
       .property("maxSize", &R::getMaxSize, &R::setMaxSize)
       .meta(PhMeta::Unit, "px")
       .meta(PhMeta::Min, 0)
@@ -1104,10 +1104,10 @@ PH_REGISTRATION {
             "The photos are read this many pixels on their long side at most "
             "(0: as they are). Smaller is faster; trainers rarely want more "
             "than 2000.")
-      .meta(PhMeta::WorkflowStep, "reconstruct")
+      .meta(PhMeta::ProcedureStep, "reconstruct")
       .property("options", &R::getOptions, &R::setOptions)
       .meta(PhMeta::Description, "The way's own settings, by its names.")
-      .meta(PhMeta::WorkflowStep, "reconstruct")
+      .meta(PhMeta::ProcedureStep, "reconstruct")
       .property(
           "model", [](const R &r) { return r.getModel(); },
           [](R &r, const std::string &v) { r.setModel(v); })
@@ -1117,33 +1117,33 @@ PH_REGISTRATION {
             "Where the reconstruction is kept, as a COLMAP model (a folder "
             "with cameras.txt, images.txt and points3D.txt). Reconstruct "
             "writes it; another COLMAP model can be read from here too.")
-      .meta(PhMeta::WorkflowStep, "reconstruct")
+      .meta(PhMeta::ProcedureStep, "reconstruct")
       .readonly_property("busy", &R::isBusy)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("placedCount", &R::getPlacedCount)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "How many photos were placed.")
-      .meta(PhMeta::WorkflowStep, "reconstruct")
+      .meta(PhMeta::ProcedureStep, "reconstruct")
       .readonly_property("pointCount", &R::getPointCount)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "How many points were found.")
-      .meta(PhMeta::WorkflowStep, "reconstruct")
+      .meta(PhMeta::ProcedureStep, "reconstruct")
       .readonly_property("meanError", &R::getMeanError)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "How far off its observations a point lands, on average, in "
             "pixels: under 1 is good.")
-      .meta(PhMeta::WorkflowStep, "reconstruct")
+      .meta(PhMeta::ProcedureStep, "reconstruct")
       .method("startReconstruct", &R::startReconstruct)
       .meta(PhMeta::AssetAction, "Reconstruct")
       .meta(PhMeta::Description,
             "Works out where each photo was taken and what they show, on a "
             "thread of its own.")
-      .meta(PhMeta::WorkflowStep, "reconstruct")
+      .meta(PhMeta::ProcedureStep, "reconstruct")
       .method("cancel", &R::cancel)
       .meta(PhMeta::AssetAction, "Cancel")
-      .meta(PhMeta::WorkflowStep, "reconstruct")
+      .meta(PhMeta::ProcedureStep, "reconstruct")
       .method("reconstructAndWait", &R::reconstructAndWait)
       .meta(PhMeta::Description,
             "Reconstructs and waits for it; false when it did not finish.")
@@ -1161,7 +1161,7 @@ PH_REGISTRATION {
       .meta("options_method", "getSurfaceMethodListStr")
       .meta(PhMeta::Description,
             "The way of making the surface. Empty is the first there is.")
-      .meta(PhMeta::WorkflowStep, "surface")
+      .meta(PhMeta::ProcedureStep, "surface")
       .method("getSurfaceMethodListStr", &R::getSurfaceMethodListStr)
       .meta(PhMeta::ReadOnly, true)
       .property("surfaceDepth", &R::getSurfaceDepth, &R::setSurfaceDepth)
@@ -1170,7 +1170,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How finely: 2^depth cells across the points. 8 is coarse and "
             "quick, 10 fine; each step more is about four times the work.")
-      .meta(PhMeta::WorkflowStep, "surface")
+      .meta(PhMeta::ProcedureStep, "surface")
       .property("surfaceTrim", &R::getSurfaceTrim, &R::setSurfaceTrim)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Max, 0.9f)
@@ -1178,7 +1178,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The share of the surface, made from the fewest points, that is "
             "cut away: what was closed over and never seen.")
-      .meta(PhMeta::WorkflowStep, "surface")
+      .meta(PhMeta::ProcedureStep, "surface")
       .property(
           "surfaceFile", [](const R &r) { return r.getSurfaceFile(); },
           [](R &r, const std::string &v) { r.setSurfaceFile(v); })
@@ -1187,20 +1187,20 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Where Build Surface writes (.glb, replaced). Empty names "
             "surface.glb beside the model.")
-      .meta(PhMeta::WorkflowStep, "surface")
+      .meta(PhMeta::ProcedureStep, "surface")
       .property("scaleBoard", &R::getScaleBoard, &R::setScaleBoard)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The calibration board in the photos, as printed: its size is "
             "what the reconstruction is scaled to. A ChArUco board can be "
             "seen in part.")
-      .meta(PhMeta::WorkflowStep, "scale")
+      .meta(PhMeta::ProcedureStep, "scale")
       .method("startScaleToBoard", &R::startScaleToBoard)
       .meta(PhMeta::AssetAction, "Scale to Board")
       .meta(PhMeta::Description,
             "Finds the board in the placed photos, measures it in the "
             "reconstruction and scales the reconstruction to metres.")
-      .meta(PhMeta::WorkflowStep, "scale")
+      .meta(PhMeta::ProcedureStep, "scale")
       .method("scaleToBoardAndWait", &R::scaleToBoardAndWait)
       .meta(PhMeta::Description,
             "Scales to the board and waits; false when it did not.")
@@ -1214,12 +1214,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "What the reconstruction has been scaled by since it was made or "
             "read: 1 when it has not been.")
-      .meta(PhMeta::WorkflowStep, "scale")
+      .meta(PhMeta::ProcedureStep, "scale")
       .method("startBuildSurface", &R::startBuildSurface)
       .meta(PhMeta::AssetAction, "Build Surface")
       .meta(PhMeta::Description,
             "Makes a surface through the points and writes it as a .glb.")
-      .meta(PhMeta::WorkflowStep, "surface")
+      .meta(PhMeta::ProcedureStep, "surface")
       .method("buildSurfaceAndWait", &R::buildSurfaceAndWait)
       .meta(PhMeta::Description,
             "Builds the surface and waits for it; false when it did not.")
@@ -1231,11 +1231,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Where Export for Splats writes: an images folder and sparse/0, "
             "what the trainer is pointed at.")
-      .meta(PhMeta::WorkflowStep, "export")
+      .meta(PhMeta::ProcedureStep, "export")
       .method("exportForSplats", &R::exportForSplats)
       .meta(PhMeta::AssetAction, "Export for Splats")
       .meta(PhMeta::Description,
             "Writes the placed photos straightened, and the model with "
             "straight lenses beside them.")
-      .meta(PhMeta::WorkflowStep, "export");
+      .meta(PhMeta::ProcedureStep, "export");
 }

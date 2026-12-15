@@ -121,14 +121,15 @@ void PhSetPropertyNode::process() {
 }
 
 void PhSetPropertyNode::publishResult() {
-  ++_impl->donePulse;
   if (!_impl->success)
     ++_impl->failedPulse;
+  else
+    ++_impl->donePulse;
 
   auto outs = getOutputs();
   if (!outs.empty())
     outs[0]->setValue(PhVariant(_impl->success));
-  if (outs.size() > 1)
+  if (outs.size() > 1 && _impl->donePulse > 0)
     outs[1]->setValue(_impl->donePulse);
   if (outs.size() > 2 && _impl->failedPulse > 0)
     outs[2]->setValue(_impl->failedPulse);

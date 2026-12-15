@@ -697,7 +697,7 @@ TEST_F(OAuth2Assets, AnHttpRequestCarriesATokenAndAsksAgainOn401) {
   node.setUrl(api.url());
   node.setOAuth(PhRef<PhOAuth2Resource>(oauth));
   node.sceneStart();
-  node.findInput("trigger")->receivePulse(PhVariant(1));
+  node.findInput("trigger")->receivePulse();
   const auto done = [&] {
     auto outs = node.getOutputs();
     return outs.size() > 2 && outs[2]->value().isValid();

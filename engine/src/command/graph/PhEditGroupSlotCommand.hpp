@@ -1,7 +1,6 @@
 #pragma once
 
-#include "command/PhCommand.hpp"
-#include "core/PhRef.hpp"
+#include "command/graph/PhGraphEditCommand.hpp"
 #include "scene/graph/PhGraphConnection.hpp"
 #include "scene/graph/PhGraphContainer.hpp"
 #include "scene/graph/PhGraphPort.hpp"
@@ -16,9 +15,7 @@
 // data type and/or flips its kind (Data <-> Exec). A kind flip makes the slot's
 // existing connections cross-kind, so they are dropped (and kept alive for
 // undo). The caller passes the full desired {name, dataType, kind}.
-class PhEditGroupSlotCommand : public PhCommand {
-  PhRef<PhGraphScene> _scene;
-  std::string _groupId;
+class PhEditGroupSlotCommand : public PhGraphEditCommand {
   std::string _slotId;
   std::string _newName;
   std::string _newType;
@@ -35,9 +32,9 @@ public:
   PhEditGroupSlotCommand(PhGraphScene *scene, std::string groupId,
                          std::string slotId, std::string name,
                          std::string dataType, PhGraphPortKind kind)
-      : _scene(scene), _groupId(std::move(groupId)), _slotId(std::move(slotId)),
-        _newName(std::move(name)), _newType(std::move(dataType)),
-        _newKind(kind) {}
+      : PhGraphEditCommand(scene, std::move(groupId)),
+        _slotId(std::move(slotId)), _newName(std::move(name)),
+        _newType(std::move(dataType)), _newKind(kind) {}
 
   void execute() override {
     auto *scene = _scene.get();

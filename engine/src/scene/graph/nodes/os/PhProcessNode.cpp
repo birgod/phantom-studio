@@ -305,9 +305,10 @@ void PhProcessNode::publishResult() {
   _impl->running = false;
   _impl->timedOut = _impl->resultTimedOut;
   _impl->status = std::move(_impl->resultStatus);
-  ++_impl->donePulse;
   if (_impl->timedOut || _impl->status != "done" || _impl->exitCode != 0)
     ++_impl->failedPulse;
+  else
+    ++_impl->donePulse;
 }
 
 void PhProcessNode::onProcessTick() {

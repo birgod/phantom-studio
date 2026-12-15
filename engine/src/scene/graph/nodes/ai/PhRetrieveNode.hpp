@@ -2,7 +2,7 @@
 
 #include "core/PhRef.hpp"
 #include "reflection/PhApi.hpp"
-#include "scene/graph/PhAsyncGraphNode.hpp"
+#include "scene/graph/PhRequestGraphNode.hpp"
 
 #include <memory>
 #include <string>
@@ -19,7 +19,7 @@ class PhKnowledgeBaseResource;
 // the embedder) changes. Embedding runs off the graph thread via
 // PhAsyncGraphNode. Inputs: "trigger" (exec), "query", "embedder". Outputs:
 // "context", "count", "error", "done" and "failed" (exec).
-class PH_API PhRetrieveNode : public PhAsyncGraphNode {
+class PH_API PhRetrieveNode : public PhRequestGraphNode {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -41,7 +41,7 @@ public:
 
 protected:
   bool prepareJob() override;
-  void runJob() override;
+  PhRequestOutcome runRequest() override;
   void publishResult() override;
   void onProcessTick() override;
   void onAsyncReset() override;

@@ -14,6 +14,18 @@ class PhGraphNode;
 class PhGraphPort;
 class PhGraphConnection;
 class PhGraphContainer;
+class PhGraphRun;
+
+// How a graph runs while it plays.
+enum class PhGraphExecution {
+  // One graph stepped every frame, its values the latest there are: sensors,
+  // pictures, sound, robots, a show.
+  Continuous,
+  // A workflow: every event (a call, a mail, a press of a trigger) runs an
+  // instance of the graph of its own, to its end. The graph that is open only
+  // listens for events.
+  PerEvent,
+};
 
 // A node-graph scene: a flat set of nodes linked by directed connections.
 // Mirrors the Node + Serialization conventions of the 2D/3D scenes; rendering
@@ -111,8 +123,30 @@ public:
   // Re-resolve connection endpoints to live ports (after load).
   void rebindConnections();
 
+  PhGraphExecution execution() const;
+  void setExecution(PhGraphExecution execution);
+
+  // Makes this graph the instance of one run: it steps whole whatever
+  // execution() says. Before it loads and starts. Null for the graph that is
+  // open.
+  void beginRun(std::shared_ptr<PhGraphRun> run);
+  const std::shared_ptr<PhGraphRun> &run() const;
+  // Whether nothing is left to do: no pulse waiting, no node at work.
+  bool isIdle() const;
+  // Whether a pulse is waiting for the next step.
+  bool hasPulses() const;
+
+  // Brings the nodes that are other graphs up to date with those graphs'
+  // files. Put off to the next step when called from within one.
+  void refreshParts();
+  // See PhGraphExecutor::forgetPulses.
+  void forgetPulses(const PhGraphPort *port);
+  bool isStepping() const;
+
   // Evaluate nodes in dependency (topological) order.
   void process();
+  // Runs the node now, with what it fires. One that starts runs, in a
+  // PerEvent graph, starts one (PhGraphRunServer).
   void processNode(PhGraphNode *node);
   // See PhGraphExecutor::routePulses / startMoment.
   void routePulses(PhGraphNode &node);
@@ -130,6 +164,7 @@ public:
   bool loadArchiveText(const std::string &text,
                        const std::string &format = "yaml");
   bool saveToFile(const std::string &path) const override;
+  bool startAs(const std::string &starter) override;
   PhArchive saveArchive() const override;
   bool loadFromFile(const std::string &path) override;
 

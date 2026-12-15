@@ -468,7 +468,7 @@ TEST(PhGraphArchiveTest, AnExecPinOpensWithoutAPulse) {
   auto *node = scene.addNode(std::make_shared<PhGraphNode>("Watcher"));
   auto *go = node->addExecInput("go");
   auto *amount = node->addInput("amount", "number");
-  go->receivePulse(PhVariant(uint64_t{3}));
+  go->receivePulse();
   amount->setValue(PhVariant(0.5));
 
   PhArchive archive = PhGraphArchive::saveScene(scene);
@@ -1732,7 +1732,7 @@ TEST(PhGraphDataflowTest, SetPropertyFailedExecPulsesWhenTargetMissing) {
 
   ASSERT_GT(sp->getOutputs().size(), 2u);
   EXPECT_FALSE(sp->getOutputs()[0]->value().toBool());
-  EXPECT_EQ(sp->getOutputs()[1]->value().toInteger(), 1);
+  EXPECT_EQ(sp->getOutputs()[1]->value().toInteger(), 0);
   EXPECT_EQ(sp->getOutputs()[2]->value().toInteger(), 1);
 }
 
@@ -2186,7 +2186,7 @@ TEST(PhGraphDataflowTest, ATimerRestartsWhenTold) {
   auto *tp = static_cast<PhTimerNode *>(scene.addNode(timer));
   auto restart = [&] {
     auto *port = tp->findInput("restart");
-    port->receivePulse(PhVariant(int64_t(port->value().toInteger() + 1)));
+    port->receivePulse();
   };
 
   scene.start();

@@ -3,7 +3,7 @@
 #include "calibration/PhCalibration.hpp"
 #include "core/PhRef.hpp"
 #include "reflection/PhApi.hpp"
-#include "resource/workflow/PhWorkflowResource.hpp"
+#include "resource/procedure/PhProcedureResource.hpp"
 
 #include <memory>
 #include <string>
@@ -19,7 +19,7 @@ class PhLensCalibratorResource;
 //
 // A view is captured by hand: these need the board and whatever it is being
 // related to held still together, which only the person holding them knows.
-class PH_API PhBoardCalibratorResource : public PhWorkflowResource {
+class PH_API PhBoardCalibratorResource : public PhProcedureResource {
 public:
   struct Impl;
 

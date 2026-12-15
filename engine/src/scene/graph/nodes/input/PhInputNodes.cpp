@@ -389,6 +389,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Input")
+      .type_meta(PhMeta::LiveOnly, true)
       .method("getDeviceListStr", &PhKeyboardNode::getDeviceListStr)
       .property("key", &PhKeyboardNode::key, &PhKeyboardNode::setKey)
       .meta(PhMeta::Description,
@@ -413,6 +414,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Input")
+      .type_meta(PhMeta::LiveOnly, true)
       .method("getDeviceListStr", &PhMouseNode::getDeviceListStr)
       .property("button", &PhMouseNode::button, &PhMouseNode::setButton)
       .property("scope", &PhMouseNode::scope, &PhMouseNode::setScope)
@@ -432,13 +434,15 @@ PH_REGISTRATION {
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhSensorNode>()
-      .type_meta(PhMeta::Category, "Input");
+      .type_meta(PhMeta::Category, "Input")
+      .type_meta(PhMeta::LiveOnly, true);
 
   PhType<PhGamepadButtonNode>("GamepadButtonNode")
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhSensorNode>()
       .type_meta(PhMeta::Category, "Input")
+      .type_meta(PhMeta::LiveOnly, true)
       .property("button", &PhGamepadButtonNode::button,
                 &PhGamepadButtonNode::setButton)
       .meta(PhMeta::Description,

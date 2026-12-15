@@ -697,9 +697,10 @@ void PhAgentNode::publishResult() {
     while (_impl->recentReplies.size() > 3)
       _impl->recentReplies.pop_front();
   }
-  ++_impl->donePulse;
-  if (_impl->error.empty())
+  if (_impl->error.empty()) {
+    ++_impl->donePulse;
     return;
+  }
   ++_impl->failedPulse;
   if (_impl->onFailure == PhAgentFailureAction::Reset)
     for (const auto &action : _impl->jobLinks.actions) {

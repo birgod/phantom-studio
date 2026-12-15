@@ -36,6 +36,7 @@ struct PhGraphPort::Impl {
   std::string drivesProperty;
   PhVariant value;
   uint64_t revision = 0;
+  uint64_t pulses = 0;
 };
 
 PhGraphPort::PhGraphPort() : _impl(std::make_unique<Impl>()) {
@@ -112,8 +113,8 @@ void PhGraphPort::setValue(PhVariant value) {
   _impl->value = std::move(value);
   ++_impl->revision;
 }
-void PhGraphPort::receivePulse(PhVariant value) {
-  _impl->value = std::move(value);
+void PhGraphPort::receivePulse() {
+  _impl->value = PhVariant(++_impl->pulses);
   ++_impl->revision;
 }
 uint64_t PhGraphPort::revision() const { return _impl->revision; }

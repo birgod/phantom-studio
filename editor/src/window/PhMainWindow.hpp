@@ -270,7 +270,7 @@ private:
   // Every open scene's playback, for the bar under each scene.
   void refreshSceneStates();
   void controlScenePlayback(const QString &sceneId, const QString &action);
-  void createSceneAsset(const QString &typeName);
+  void createSceneAsset(const QString &typeName, const QString &starter);
   // `key` is what _textEntries knows the document by.
   void showTextDocument(const QString &key, const QString &panelId,
                         PhTextEditorModel *model, QQuickWidget *content);

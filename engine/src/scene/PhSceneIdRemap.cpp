@@ -50,8 +50,10 @@ void applyIds(PhArchive &node, const IdMap &ids) {
 
 } // namespace
 
-void PhSceneIdRemap::freshen(PhArchive &nodeArchive) {
+std::unordered_map<std::string, std::string>
+PhSceneIdRemap::freshen(PhArchive &nodeArchive) {
   IdMap ids;
   collectIds(nodeArchive, ids);
   applyIds(nodeArchive, ids);
+  return ids;
 }

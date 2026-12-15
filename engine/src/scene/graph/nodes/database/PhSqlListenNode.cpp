@@ -99,6 +99,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Database")
+      .type_meta(PhMeta::LiveOnly, true)
       .type_meta("label", std::string("SQL Listen"))
       .type_meta(PhMeta::Description,
                  "Fires when the database sends a notification on a channel "

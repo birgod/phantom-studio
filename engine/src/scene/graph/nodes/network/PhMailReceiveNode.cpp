@@ -151,6 +151,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
+      .type_meta(PhMeta::LiveOnly, true)
       .type_meta("label", std::string("Mail Receive"))
       .type_meta(PhMeta::Description,
                  "Fires for each message a Mailbox takes -- an order, a "

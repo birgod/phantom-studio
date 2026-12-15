@@ -83,10 +83,20 @@ bool PhGraphContainer::canConnect(const PhGraphPort *from,
   if ((from->dataType() == "signal") != (to->dataType() == "signal"))
     return false;
 
-  if (from->dataType() != "any" && to->dataType() != "any" &&
-      from->dataType() != to->dataType())
-    return false;
-  return true;
+  if (from->dataType() == "any" || to->dataType() == "any" ||
+      from->dataType() == to->dataType())
+    return true;
+  // An asset is on a wire as its id.
+  if ((from->dataType() == "asset" && to->dataType() == "string") ||
+      (from->dataType() == "string" && to->dataType() == "asset"))
+    return true;
+  // A json value may be any of the plain ones, and each of them is one. A list
+  // or an object arrives at a text pin as its JSON (PhGraphExecutor).
+  const auto plain = [](const std::string &type) {
+    return type == "string" || type == "number" || type == "bool";
+  };
+  return (from->dataType() == "json" && plain(to->dataType())) ||
+         (to->dataType() == "json" && plain(from->dataType()));
 }
 
 PhGraphConnection *PhGraphContainer::connect(PhGraphPort *from,

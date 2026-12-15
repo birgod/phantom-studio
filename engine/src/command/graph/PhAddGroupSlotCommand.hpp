@@ -1,7 +1,6 @@
 #pragma once
 
-#include "command/PhCommand.hpp"
-#include "core/PhRef.hpp"
+#include "command/graph/PhGraphEditCommand.hpp"
 #include "scene/graph/PhGraphInterfaceNode.hpp"
 #include "scene/graph/PhGraphNode.hpp"
 #include "scene/graph/PhGraphPort.hpp"
@@ -15,9 +14,7 @@
 // Adds one interface slot (input or output) to a group. Undo detaches the two
 // created ports but keeps them alive, so redo reattaches the very same ports
 // (and ids), keeping any later connect commands on the stack valid.
-class PhAddGroupSlotCommand : public PhCommand {
-  PhRef<PhGraphScene> _scene;
-  std::string _groupId;
+class PhAddGroupSlotCommand : public PhGraphEditCommand {
   PhGraphPortDirection _direction;
   std::string _name;
   std::string _dataType;
@@ -33,7 +30,7 @@ public:
                         PhGraphPortDirection direction, std::string name,
                         std::string dataType = "any",
                         PhGraphPortKind kind = PhGraphPortKind::Data)
-      : _scene(scene), _groupId(std::move(groupId)), _direction(direction),
+      : PhGraphEditCommand(scene, std::move(groupId)), _direction(direction),
         _name(std::move(name)), _dataType(std::move(dataType)), _kind(kind) {}
 
   void execute() override {

@@ -135,6 +135,9 @@ public:
 
   // The scene's contents to and from its file. Each scene type writes its own
   // archive; the base has none.
+  // Puts in a new scene what one of its type's PhMeta::Starters has; false for
+  // a name it does not know.
+  virtual bool startAs(const std::string & /*starter*/) { return false; }
   virtual bool saveToFile(const std::string &path) const;
   // What saveToFile writes, before it is put in a format: what a scene is
   // compared by to tell whether it still holds what its file does. Null for a

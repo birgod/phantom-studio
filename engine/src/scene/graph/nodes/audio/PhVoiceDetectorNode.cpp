@@ -29,6 +29,7 @@ PH_REGISTRATION {
       .module("SceneGraph")
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Audio")
+      .type_meta(PhMeta::LiveOnly, true)
       .type_meta(PhMeta::Description,
                  "What tells speech from the rest, for a Voice Activity "
                  "node's `detector`.")

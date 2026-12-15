@@ -9,7 +9,7 @@
 #include "property/PhPropertyEdits.hpp"
 #include "property/PhReflectedProperties.hpp"
 #include "reflection/PhTypeChain.hpp"
-#include "resource/workflow/PhWorkflowResource.hpp"
+#include "resource/procedure/PhProcedureResource.hpp"
 #include "scene/PhSceneObjectDirectory.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "script/PhScriptCreate.hpp"
@@ -34,6 +34,7 @@
 #include <core/PhLog.hpp>
 #include <core/PhObject.hpp>
 #include <core/PhObjectRegistry.hpp>
+#include <core/PhTensor.hpp>
 #include <math/PhMath.hpp>
 #include <math/PhMatrix.hpp>
 #include <math/PhQuaternion.hpp>
@@ -75,8 +76,16 @@
 #include <scene/PhSceneObjectDirectory.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
+#include <scene/graph/PhGraphConnection.hpp>
+#include <scene/graph/PhGraphContainer.hpp>
+#include <scene/graph/PhGraphInterfaceNode.hpp>
 #include <scene/graph/PhGraphNode.hpp>
 #include <scene/graph/PhGraphPort.hpp>
+#include <scene/graph/PhGraphScene.hpp>
+#include <scene/graph/PhGraphValue.hpp>
+#include <scene/graph/PhGroupNode.hpp>
+#include <scene/graph/nodes/graph/PhGraphReferenceNode.hpp>
+#include <scene/graph/run/PhGraphDefinition.hpp>
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptNaming.hpp>
 #include <scripting/PhScriptType.hpp>
@@ -2760,27 +2769,27 @@ void PhPropertyModel::runResourceAction(const QString &method) {
     }
 }
 
-bool PhPropertyModel::hasWorkflow() const {
-  return dynamic_cast<PhWorkflowResource *>(_resource.get()) != nullptr;
+bool PhPropertyModel::hasProcedure() const {
+  return dynamic_cast<PhProcedureResource *>(_resource.get()) != nullptr;
 }
 
-QVariantList PhPropertyModel::workflowSteps() const {
+QVariantList PhPropertyModel::procedureSteps() const {
   QVariantList steps;
-  auto *workflow = dynamic_cast<PhWorkflowResource *>(_resource.get());
-  if (!workflow)
+  auto *procedure = dynamic_cast<PhProcedureResource *>(_resource.get());
+  if (!procedure)
     return steps;
-  const QString appliedTo = QString::fromStdString(workflow->getAppliedTo());
+  const QString appliedTo = QString::fromStdString(procedure->getAppliedTo());
   int number = 0;
-  for (const PhWorkflowStep &step : workflow->getSteps()) {
+  for (const PhProcedureStep &step : procedure->getSteps()) {
     QVariantMap row;
     row[QStringLiteral("name")] = QString::fromStdString(step.name);
     row[QStringLiteral("number")] = ++number;
     row[QStringLiteral("title")] = QString::fromStdString(step.title);
     row[QStringLiteral("help")] = QString::fromStdString(step.help);
     row[QStringLiteral("state")] =
-        step.state == PhWorkflowState::Done    ? QStringLiteral("Done")
-        : step.state == PhWorkflowState::Ready ? QStringLiteral("Ready")
-                                               : QStringLiteral("NotReady");
+        step.state == PhProcedureState::Done    ? QStringLiteral("Done")
+        : step.state == PhProcedureState::Ready ? QStringLiteral("Ready")
+                                                : QStringLiteral("NotReady");
     row[QStringLiteral("targetType")] = QString::fromStdString(step.targetType);
     QVariantList commands;
     for (const std::string &command : step.commands) {
@@ -2795,7 +2804,7 @@ QVariantList PhPropertyModel::workflowSteps() const {
     row[QStringLiteral("commands")] = commands;
     if (!step.targetType.empty()) {
       const QVariantList targets =
-          workflowTargets(QString::fromStdString(step.targetType));
+          procedureTargets(QString::fromStdString(step.targetType));
       row[QStringLiteral("targets")] = targets;
       // The one it was last applied to, else the first there is.
       QString chosen;
@@ -2811,7 +2820,7 @@ QVariantList PhPropertyModel::workflowSteps() const {
   return steps;
 }
 
-QVariantList PhPropertyModel::workflowTargets(const QString &typeName) const {
+QVariantList PhPropertyModel::procedureTargets(const QString &typeName) const {
   QVariantList targets;
   auto &scenes = PhEditor::engine().getSubsystem<PhSceneServer>();
   // One type, or several separated by spaces.
@@ -2859,9 +2868,9 @@ QVariantList PhPropertyModel::workflowTargets(const QString &typeName) const {
   return targets;
 }
 
-void PhPropertyModel::runWorkflowCommand(const QString &command,
-                                         const QString &targetId) {
-  if (!hasWorkflow() || targetId.isEmpty())
+void PhPropertyModel::runProcedureCommand(const QString &command,
+                                          const QString &targetId) {
+  if (!hasProcedure() || targetId.isEmpty())
     return;
   std::string why;
   if (!phExecuteCommand(
@@ -4149,12 +4158,129 @@ void appendGraphNodeRows(PhTypeInfo *type, void *object, PhTypeInfo *stopAt,
 
 } // namespace
 
+QString phPortValueText(const PhVariant &v) {
+  if (!v.isValid())
+    return {};
+  if (auto vec3 = v.getAs<PhVector3f>())
+    return QStringLiteral("(%1, %2, %3)")
+        .arg(QString::number(vec3->x(), 'g', 4),
+             QString::number(vec3->y(), 'g', 4),
+             QString::number(vec3->z(), 'g', 4));
+  if (auto vec2 = v.getAs<PhVector2f>())
+    return QStringLiteral("(%1, %2)")
+        .arg(QString::number(vec2->x(), 'g', 4),
+             QString::number(vec2->y(), 'g', 4));
+  if (auto dt = v.getAs<PhDateTime>())
+    return QString::fromStdString(dt->toIso8601());
+  if (auto img = v.getAs<PhImage>())
+    return QStringLiteral("image %1x%2").arg(img->width()).arg(img->height());
+  if (auto t = v.getAs<PhTensor>()) {
+    QStringList dims;
+    for (int64_t d : t->shape())
+      dims << QString::number(d);
+    return QStringLiteral("tensor [%1] %2")
+        .arg(dims.join(','), QString::fromLatin1(phDTypeName(t->dtype())));
+  }
+  if (v.isReal())
+    return QString::number(v.toReal(), 'g', 6);
+  // A list or an object as the JSON it is.
+  const std::string text = phValueText(v);
+  return QString::fromStdString(text.empty() ? v.toString() : text);
+}
+
+namespace {
+
+// What a row's name starts with when it is an input pin's value and not a
+// property; the pin's name follows.
+constexpr std::string_view kPinRow = "pin:";
+
+// Any of the project's, by name; what is stored is the id, as a wire has it.
+void offerAssets(QVariantMap &row) {
+  const auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
+  QVariantList ids{QString()};
+  QVariantList names{QObject::tr("None")};
+  for (const std::string &path : assets.assetPaths())
+    if (const PhAsset *asset = assets.getByPath(path)) {
+      ids.append(QString::fromStdString(asset->id));
+      names.append(QFileInfo(QString::fromStdString(path)).completeBaseName());
+    }
+  row["typeName"] = QStringLiteral("stringOptions");
+  row["options"] = ids;
+  row["optionLabels"] = names;
+}
+
+// The inputs of a group, and of a node that is another graph, are its
+// settings: one nothing is wired to is set here, and shows the graph's own
+// default until then.
+void appendPinRows(const PhGroupNode &node, QVariantList &rows) {
+  static const std::unordered_set<std::string_view> kTyped = {
+      "number", "bool", "string", "json", "asset", "any"};
+  const auto *part = dynamic_cast<const PhGraphReferenceNode *>(&node);
+  std::unordered_set<const PhGraphPort *> wired;
+  if (const auto *container = node.owningContainer())
+    for (const auto *wire : container->connectionsForNode(&node))
+      wired.insert(wire->toPort());
+  for (const auto *pin : node.getInputs()) {
+    // A picture, a sound: nothing to type.
+    if (pin->isExec() || wired.contains(pin) ||
+        !kTyped.contains(pin->dataType()))
+      continue;
+    const auto *parameter = part ? part->input(pin->getName()) : nullptr;
+    const PhVariant value = pin->value().isValid() || !parameter
+                                ? pin->value()
+                                : parameter->fallback;
+    QVariantMap row;
+    row["name"] = QString::fromStdString(std::string(kPinRow) + pin->getName());
+    row["label"] = QString::fromStdString(pin->getName());
+    row["typeLabel"] = QString::fromStdString(pin->dataType());
+    row["readonly"] = false;
+    row["meta"] =
+        parameter
+            ? QVariantMap{{"description",
+                           QString::fromStdString(parameter->description)}}
+            : QVariantMap{};
+    if (pin->dataType() == "number") {
+      row["typeName"] = QStringLiteral("double");
+      row["value"] = value.isNumeric() ? value.toDouble() : 0.0;
+    } else if (pin->dataType() == "bool") {
+      row["typeName"] = QStringLiteral("bool");
+      row["value"] = value.isBool() && value.toBool();
+    } else {
+      row["typeName"] = QStringLiteral("string");
+      row["value"] = QString::fromStdString(phValueText(value));
+    }
+    if (pin->dataType() == "asset")
+      offerAssets(row);
+    rows.append(row);
+  }
+}
+
+// A value typed for a pin, as the pin's type; what is written for one that
+// takes anything is JSON when it reads as it, and text otherwise.
+PhVariant pinValueOf(const PhGraphPort &pin, const QVariant &typed) {
+  if (pin.dataType() == "number")
+    return PhVariant(typed.toDouble());
+  if (pin.dataType() == "bool")
+    return PhVariant(typed.toBool());
+  const std::string text = typed.toString().toStdString();
+  if (pin.dataType() == "json" || pin.dataType() == "any")
+    if (auto value = phValueFromJson(text))
+      return *value;
+  return PhVariant(text);
+}
+
+} // namespace
+
 QVariantList phGraphNodeProperties(PhGraphNode *node) {
   QVariantList rows;
   QSet<QString> seen;
-  if (node)
-    appendGraphNodeRows(node->getTypeInfo(), node,
-                        PhTypeRegistry::getType<PhGraphNode>(), rows, seen);
+  // A group's own ends say which side they are, and are not asked.
+  if (!node || dynamic_cast<PhGraphInterfaceNode *>(node))
+    return rows;
+  appendGraphNodeRows(node->getTypeInfo(), node,
+                      PhTypeRegistry::getType<PhGraphNode>(), rows, seen);
+  if (const auto *group = dynamic_cast<const PhGroupNode *>(node))
+    appendPinRows(*group, rows);
   return rows;
 }
 
@@ -4176,9 +4302,9 @@ void appendResourceRows(PhTypeInfo *type, void *object, PhTypeInfo *stopAt,
       continue;
     seen.insert(name);
     if (const PhPropertyInfo *property = type->getProperty(name.toStdString());
-        property && property->hasMetadata(PhMeta::WorkflowStep))
+        property && property->hasMetadata(PhMeta::ProcedureStep))
       map[QStringLiteral("step")] =
-          QString::fromStdString(property->metaString(PhMeta::WorkflowStep));
+          QString::fromStdString(property->metaString(PhMeta::ProcedureStep));
     rows.append(map);
   }
 }
@@ -4798,24 +4924,6 @@ buildNodeSnapshot(const PhSceneObjectDirectory &directory,
   return snapshot;
 }
 
-// Display string for a transient port value (empty while unset / not running).
-QString formatPortValue(const PhVariant &v) {
-  if (!v.isValid())
-    return {};
-  if (auto vec3 = v.getAs<PhVector3f>())
-    return QStringLiteral("(%1, %2, %3)")
-        .arg(QString::number(vec3->x(), 'g', 4),
-             QString::number(vec3->y(), 'g', 4),
-             QString::number(vec3->z(), 'g', 4));
-  if (auto vec2 = v.getAs<PhVector2f>())
-    return QStringLiteral("(%1, %2)")
-        .arg(QString::number(vec2->x(), 'g', 4),
-             QString::number(vec2->y(), 'g', 4));
-  if (auto dt = v.getAs<PhDateTime>())
-    return QString::fromStdString(dt->toIso8601());
-  return QString::fromStdString(v.toString());
-}
-
 QVariantList portInfoList(const std::vector<PhGraphPort *> &ports) {
   QVariantList out;
   for (auto *p : ports) {
@@ -4824,7 +4932,7 @@ QVariantList portInfoList(const std::vector<PhGraphPort *> &ports) {
     m["name"] = QString::fromStdString(p->getName());
     m["dataType"] = QString::fromStdString(p->dataType());
     m["kind"] = p->isExec() ? QStringLiteral("exec") : QStringLiteral("data");
-    m["value"] = formatPortValue(p->value());
+    m["value"] = phPortValueText(p->value());
     out.append(m);
   }
   return out;
@@ -4838,7 +4946,7 @@ QVariantMap buildObjectPortValues(PhObject *object) {
   if (!node)
     return out;
   for (auto *p : node->getAllPorts()) {
-    const QString v = formatPortValue(p->value());
+    const QString v = phPortValueText(p->value());
     if (!v.isEmpty())
       out[QString::fromStdString(p->getId())] = v;
   }
@@ -4882,7 +4990,12 @@ SceneSnapshot buildSceneSnapshot(PhScene *scene) {
                       : QString::fromStdString(scene->getName());
   snapshot.running = scene->isRunning();
   snapshot.paused = scene->getSceneState() == PhScene::SceneState::Paused;
-  snapshot.properties =
+  // How a graph runs is its own property, and the first thing about it.
+  if (dynamic_cast<PhGraphScene *>(scene))
+    for (const QVariant &row : phReflectedPropertiesFor(scene, typeInfo))
+      if (!row.toMap().value("readonly").toBool())
+        snapshot.properties.append(row);
+  snapshot.properties +=
       phReflectedPropertiesFor(scene, PhTypeRegistry::getType<PhScene>());
   return snapshot;
 }
@@ -5359,6 +5472,16 @@ std::optional<PhScenePropertyEdit> phMakeListValueEdit(PhObject *comp,
 
 std::optional<PhScenePropertyEdit>
 phMakeValueEdit(PhObject *object, std::string propName, const QVariant &value) {
+  if (propName.starts_with(kPinRow)) {
+    auto *node = dynamic_cast<PhGraphNode *>(object);
+    auto *pin = node && !node->isLockedInHierarchy()
+                    ? node->findInput(propName.substr(kPinRow.size()))
+                    : nullptr;
+    if (!pin)
+      return std::nullopt;
+    return PhScenePropertyEdit{PhRef<PhObject>(pin), "value",
+                               pinValueOf(*pin, value)};
+  }
   PhVariant converted;
   if (!phResolveAndConvert(object, propName, value, converted))
     return std::nullopt;

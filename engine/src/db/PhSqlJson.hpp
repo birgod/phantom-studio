@@ -26,7 +26,10 @@ PH_API std::string phSqlColumnsJson(const std::vector<PhSqlColumn> &columns);
 PH_API std::optional<PhSqlArgs> phSqlArgsFromJson(std::string_view json,
                                                   std::string &error);
 
-// A graph value as a parameter (a number stays a number, text stays text) and
-// a column's value as a graph value (a blob becomes Base64 text).
+// A graph value as a parameter (a number stays a number, text stays text, a
+// list or an object goes as its JSON) and a column's value as a graph value (a
+// blob becomes Base64 text).
 PH_API PhSqlValue phSqlValueFrom(const PhVariant &value);
 PH_API PhVariant phSqlValueToVariant(const PhSqlValue &value);
+// The rows as a list of objects: what a graph's json pin carries.
+PH_API PhVariant phSqlRowsToVariant(const PhSqlResult &result);

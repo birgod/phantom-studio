@@ -13,7 +13,7 @@
 #include <resource/calibration/PhCalibrationBoardResource.hpp>
 #include <resource/calibration/PhLensCalibratorResource.hpp>
 #include <resource/calibration/PhLensResource.hpp>
-#include <resource/workflow/PhWorkflowResource.hpp>
+#include <resource/procedure/PhProcedureResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
@@ -601,34 +601,34 @@ TEST_F(PhCalibrationFixture, ACameraTakesTheLensAndGivesItBack) {
   EXPECT_FLOAT_EQ(component->getFieldOfView(), 40.0f);
 }
 
-// The calibrator is a workflow: its steps say where it is, and its last step's
-// commands are made by name from {workflow, target} and remember the camera.
-TEST_F(PhCalibrationFixture, AWorkflowGoesStepByStepAndRemembersItsCamera) {
+// The calibrator is a procedure: its steps say where it is, and its last step's
+// commands are made by name from {procedure, target} and remember the camera.
+TEST_F(PhCalibrationFixture, AProcedureGoesStepByStepAndRemembersItsCamera) {
   auto stateOf = [&](const std::string &name) {
-    for (const PhWorkflowStep &step : calibrator->getSteps())
+    for (const PhProcedureStep &step : calibrator->getSteps())
       if (step.name == name)
         return step.state;
     ADD_FAILURE() << "no step " << name;
-    return PhWorkflowState::NotReady;
+    return PhProcedureState::NotReady;
   };
   calibrator->setAutoCapture(false);
-  EXPECT_EQ(stateOf("setup"), PhWorkflowState::Done);
-  EXPECT_EQ(stateOf("capture"), PhWorkflowState::Ready);
-  EXPECT_EQ(stateOf("solve"), PhWorkflowState::NotReady);
-  EXPECT_EQ(stateOf("apply"), PhWorkflowState::NotReady);
+  EXPECT_EQ(stateOf("setup"), PhProcedureState::Done);
+  EXPECT_EQ(stateOf("capture"), PhProcedureState::Ready);
+  EXPECT_EQ(stateOf("solve"), PhProcedureState::NotReady);
+  EXPECT_EQ(stateOf("apply"), PhProcedureState::NotReady);
 
   calibrator->enable();
   for (const int where : {4, 8, 12}) {
     showAndWait(where);
     ASSERT_TRUE(calibrator->capture());
   }
-  EXPECT_EQ(stateOf("solve"), PhWorkflowState::Ready);
+  EXPECT_EQ(stateOf("solve"), PhProcedureState::Ready);
   ASSERT_TRUE(calibrator->solveAndWait());
-  EXPECT_EQ(stateOf("solve"), PhWorkflowState::Done);
-  EXPECT_EQ(stateOf("apply"), PhWorkflowState::Ready);
+  EXPECT_EQ(stateOf("solve"), PhProcedureState::Done);
+  EXPECT_EQ(stateOf("apply"), PhProcedureState::Ready);
 
   const auto steps = calibrator->getSteps();
-  const PhWorkflowStep &apply = steps.back();
+  const PhProcedureStep &apply = steps.back();
   EXPECT_EQ(apply.targetType, "CameraComponent3d");
   ASSERT_FALSE(apply.commands.empty());
 

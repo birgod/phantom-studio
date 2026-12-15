@@ -8,6 +8,8 @@
 
 class PhGraphScene;
 class PhGraphNode;
+class PhGraphPort;
+class PhGraphRun;
 
 struct PhGraphFrameContext {
   double deltaTime = 0.0;
@@ -55,5 +57,16 @@ public:
   void syncSignalChain(PhGraphScene &scene);
   PhGraphExecutionLimits executionLimits() const;
   void setExecutionLimits(const PhGraphExecutionLimits &limits);
+  // The run the graph is the instance of: told of a failure nothing takes up,
+  // and no signal chain is built -- the one heard is the playing graph's.
+  void setRun(std::shared_ptr<PhGraphRun> run);
+  // Drops the pulses waiting to come from or go to a pin that is leaving the
+  // graph.
+  void forgetPulses(const PhGraphPort *port);
+  // Whether nodes are being run: what they are must not change until the step
+  // is over.
+  bool isStepping() const;
+  // Whether a pulse is waiting to be delivered.
+  bool hasPulses() const;
   void reset();
 };

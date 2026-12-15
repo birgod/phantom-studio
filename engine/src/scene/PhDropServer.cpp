@@ -42,6 +42,7 @@
 #include "scene/composite/components/PhRendererLayerComponent.hpp"
 #include "scene/composite/components/PhSpriteLayerComponent.hpp"
 #include "scene/graph/PhGraphNode.hpp"
+#include "scene/graph/nodes/graph/PhGraphReferenceNode.hpp"
 #include "scripting/PhScriptHost.hpp"
 #include "scripting/PhScriptingServer.hpp"
 
@@ -328,6 +329,17 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
   }
 
   case PhDropTarget::SceneGraph: {
+    if (payload.typeName == "GraphScene") {
+      const PhAsset *asset =
+          assetServer() ? assetServer()->getByPath(payload.path) : nullptr;
+      if (!asset)
+        return outcome;
+      auto part = std::make_shared<PhGraphReferenceNode>();
+      part->setName(stemOf(payload.path));
+      part->setAsset(asset->id);
+      outcome.graphNode = std::move(part);
+      return outcome;
+    }
     if (const auto *factory = _impl->factoriesGraph.find(payload.typeName))
       outcome.graphNode = (*factory)(payload, *this);
     return outcome;
@@ -502,7 +514,8 @@ bool PhDropServer::canAccept(PhDropTarget target, const PhDropPayload &payload,
            PhTypeChain::derivesFrom(payload.typeName, slot.acceptedTypeName);
 
   case PhDropTarget::SceneGraph:
-    return _impl->factoriesGraph.find(payload.typeName) != nullptr;
+    return payload.typeName == "GraphScene" ||
+           _impl->factoriesGraph.find(payload.typeName) != nullptr;
 
   case PhDropTarget::Component:
     // Answered from the declared type alone: compiling the script to count its

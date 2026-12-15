@@ -135,6 +135,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
+      .type_meta(PhMeta::LiveOnly, true)
       .type_meta("label", std::string("OSC Receive"))
       .property(
           "port", [](const PhOscReceiveNode &n) { return n.port(); },

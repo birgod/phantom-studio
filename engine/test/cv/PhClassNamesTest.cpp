@@ -262,7 +262,7 @@ TEST(PhClassNames, CountCrossingsSaysTheModelsNames) {
         1, 100, 120.0f + 4.0f * step, 100, 80, 0.8f, 1, 1, 0, 0, 1, 10, 1};
     count.findInput("tracks")->setValue(
         PhVariant(PhTensor::fromFloats({1, 13}, row)));
-    count.findInput("step")->receivePulse(PhVariant(true));
+    count.findInput("step")->receivePulse();
     count.process();
   }
   EXPECT_EQ(count.forwardCount(), 1);

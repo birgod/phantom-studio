@@ -2,6 +2,9 @@
 
 #include "reflection/PhApi.hpp"
 
+#include <string>
+#include <unordered_map>
+
 class PhArchive;
 
 // Regenerates every object id inside a serialized node archive and repoints the
@@ -15,5 +18,7 @@ class PhArchive;
 // copied set follow the copy, links leaving it keep pointing at the original
 // target.
 namespace PhSceneIdRemap {
-PH_API void freshen(PhArchive &nodeArchive);
-}
+// Returns what each id became.
+PH_API std::unordered_map<std::string, std::string>
+freshen(PhArchive &nodeArchive);
+} // namespace PhSceneIdRemap

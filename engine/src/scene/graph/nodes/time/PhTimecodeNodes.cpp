@@ -240,6 +240,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhSensorNode>()
       .type_meta(PhMeta::Category, "Time")
+      .type_meta(PhMeta::LiveOnly, true)
       .type_meta(PhMeta::Description,
                  "Fires when a timecode plays through a frame.")
       .property(
@@ -259,6 +260,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhSensorNode>()
       .type_meta(PhMeta::Category, "Time")
+      .type_meta(PhMeta::LiveOnly, true)
       .type_meta(PhMeta::Description,
                  "A cue list on a timecode: which cue the clock is in.")
       .property(

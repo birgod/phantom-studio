@@ -7,6 +7,7 @@
 #include "scene/graph/PhGraphConnection.hpp"
 #include "scene/graph/PhGraphContainer.hpp"
 #include "scene/graph/PhGraphScene.hpp"
+#include "scene/graph/PhGraphValue.hpp"
 #include "scene/graph/PhGroupNode.hpp"
 #include "scripting/PhScriptClass.hpp"
 #include "scripting/PhScriptHook.hpp"
@@ -40,6 +41,7 @@ std::string portDataTypeOf(const PhTypeInfo *type) {
       {"std::string", "string"}, {"string", "string"},
       {"Vector2f", "vec2"},      {"Vector3f", "vec3"},
       {"Image", "image"},        {"Tensor", "tensor"},
+      {"list", "json"},          {"dict", "json"},
   };
   const std::string &name = type->getName();
   if (const auto it = words.find(name); it != words.end())
@@ -73,6 +75,11 @@ struct PhGraphNode::Impl {
   // Ports the bound script class asked for, by id. Kept so dropping the script
   // takes its ports with it and leaves a native node's own alone.
   std::vector<std::string> scriptPortIds;
+  // The pins that are there for a hole in one of the node's texts.
+  std::vector<std::string> holes;
+  // The pins of holes no longer in the text, kept with their wires for the
+  // name coming back: an undo, or a name half typed.
+  std::map<std::string, std::shared_ptr<PhGraphPort>> formerHoles;
   // What each property pin last wrote, by the pin's revision.
   std::map<const PhGraphPort *, uint64_t> appliedPins;
 };
@@ -200,6 +207,8 @@ void PhGraphNode::addPort(std::shared_ptr<PhGraphPort> port) {
 
 void PhGraphNode::removePort(PhGraphPort *port) {
   _impl->appliedPins.erase(port);
+  if (_impl->graph)
+    _impl->graph->forgetPulses(port);
   _impl->ports.erase(
       std::remove_if(_impl->ports.begin(), _impl->ports.end(),
                      [port](const auto &p) { return p.get() == port; }),
@@ -218,6 +227,8 @@ std::shared_ptr<PhGraphPort> PhGraphNode::detachPort(PhGraphPort *port) {
   for (auto it = _impl->ports.begin(); it != _impl->ports.end(); ++it)
     if (it->get() == port) {
       _impl->appliedPins.erase(port);
+      if (_impl->graph)
+        _impl->graph->forgetPulses(port);
       auto owned = std::move(*it);
       _impl->ports.erase(it);
       owned->setNode(nullptr);
@@ -292,6 +303,9 @@ PhGraphPort *PhGraphNode::findOutput(const std::string &name) const {
 
 PhGraphScene *PhGraphNode::getGraph() const { return _impl->graph; }
 void PhGraphNode::setGraph(PhGraphScene *graph) {
+  if (_impl->graph && _impl->graph != graph)
+    for (const auto &port : _impl->ports)
+      _impl->graph->forgetPulses(port.get());
   _impl->graph = graph;
   // Kept when it leaves (see PhNode3d::setScene).
   if (const PhScene *scene = graph) {
@@ -304,6 +318,16 @@ void PhGraphNode::setGraph(PhGraphScene *graph) {
 PhGroupNode *PhGraphNode::getParent() const { return _impl->parent; }
 void PhGraphNode::setParent(PhGroupNode *parent) { _impl->parent = parent; }
 
+bool PhGraphNode::isLockedInHierarchy() const {
+  if (isLocked())
+    return true;
+  for (const PhGroupNode *group = getParent(); group;
+       group = group->getParent())
+    if (!group->ownsContents())
+      return true;
+  return false;
+}
+
 bool PhGraphNode::trigger(const std::string &name) {
   PhGraphPort *port = findOutput(name);
   if (!port || !port->isExec())
@@ -312,6 +336,47 @@ bool PhGraphNode::trigger(const std::string &name) {
   if (auto *graph = getGraph())
     graph->routePulses(*this);
   return true;
+}
+
+void PhGraphNode::syncHoles(const std::vector<std::string_view> &texts) {
+  std::vector<std::string> wanted;
+  for (const auto text : texts)
+    for (auto &name : PhTextTemplate::names(text))
+      if (std::find(wanted.begin(), wanted.end(), name) == wanted.end())
+        wanted.push_back(std::move(name));
+  std::erase_if(_impl->holes, [&](const std::string &name) {
+    if (std::find(wanted.begin(), wanted.end(), name) != wanted.end())
+      return false;
+    if (auto *port = findInput(name))
+      _impl->formerHoles[name] = detachPort(port);
+    return true;
+  });
+  for (const auto &name : wanted)
+    if (!findInput(name)) {
+      if (auto former = _impl->formerHoles.extract(name))
+        addPort(std::move(former.mapped()));
+      else
+        addInput(name, "any");
+      _impl->holes.push_back(name);
+    }
+}
+
+std::string PhGraphNode::filled(std::string_view text,
+                                PhTextEncoding encoding) const {
+  return PhTextTemplate::fill(
+      text,
+      [this](const std::string &name) {
+        const PhGraphPort *port = findInput(name);
+        return port ? port->value() : PhVariant();
+      },
+      encoding);
+}
+
+std::string PhGraphNode::textOr(const std::string &input, std::string_view text,
+                                PhTextEncoding encoding) const {
+  const PhGraphPort *port = findInput(input);
+  const std::string given = port ? phValueText(port->value()) : std::string();
+  return given.empty() ? filled(text, encoding) : given;
 }
 
 // The node's evaluation. Nothing by itself -- a node kind does the work, and a
@@ -520,6 +585,12 @@ void PhGraphNode::applyPropertyPins() {
 }
 
 bool PhGraphNode::needsGraphTick() const { return false; }
+
+std::string PhGraphNode::failureMessage() const {
+  const PhGraphPort *error = findOutput("error");
+  const std::string said = error ? phValueText(error->value()) : std::string();
+  return said.empty() ? "failed" : said;
+}
 
 PH_REGISTRATION {
   PhType<PhGraphNode>("GraphNode")

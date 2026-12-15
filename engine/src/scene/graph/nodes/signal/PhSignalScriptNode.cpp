@@ -112,6 +112,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Signal")
+      .type_meta(PhMeta::LiveOnly, true)
       .property("language", &PhSignalScriptNode::language,
                 &PhSignalScriptNode::setLanguage)
       .property("className", &PhSignalScriptNode::className,

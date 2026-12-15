@@ -240,14 +240,14 @@ TEST_F(PhLtcDeviceTest, AGeneratorSendsItsCodeOnTheMix) {
 
   // Located, it carries on from there.
   ltc->findInput("locateTo")->setValue(PhVariant(std::string("10:00:30:00")));
-  ltc->findInput("locate")->receivePulse(PhVariant(1));
+  ltc->findInput("locate")->receivePulse();
   const size_t before = ear.frames.size();
   run(100);
   ASSERT_GT(ear.frames.size(), before);
   EXPECT_EQ(ear.frames.back().timecode.toString().substr(0, 8), "10:00:30");
 
   // Stopped, it is silent.
-  ltc->findInput("stop")->receivePulse(PhVariant(1));
+  ltc->findInput("stop")->receivePulse();
   run(2);
   run(10);
   for (float s : output->buffer())

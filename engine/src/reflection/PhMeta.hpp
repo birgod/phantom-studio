@@ -141,6 +141,20 @@ inline constexpr std::string_view TransformProperties = "transformProperties";
 // it as it is (a layer's size). Copy and Paste still carry it.
 inline constexpr std::string_view KeptOnReset = "keptOnReset";
 
+// --- Scenes -----------------------------------------------------------------
+// Type-level, on a kind of scene: what a new one may start as other than
+// empty, "name\tdescription" lines, each made by PhScene::startAs.
+inline constexpr std::string_view Starters = "starters";
+
+// --- Graph nodes ------------------------------------------------------------
+// Property-level, on a node's text: it may have holes, "{{order.name}}", each
+// name an input pin of the node (PhTextTemplate, PhGraphNode::syncHoles).
+inline constexpr std::string_view TextTemplate = "textTemplate";
+// Type-level, on a node kind that runs for as long as its graph does -- a
+// clock, a listener, a place in the audio chain. A workflow ends, so it holds
+// none (PhGraphExecution::PerEvent).
+inline constexpr std::string_view LiveOnly = "liveOnly";
+
 // --- Component composition --------------------------------------------------
 // At most one component of this exact type per node.
 inline constexpr std::string_view Unique = "unique";
@@ -162,10 +176,10 @@ inline constexpr std::string_view EditComponent = "editComponent";
 // offers them, so an action belongs to the type and is undone like any edit;
 // an agent runs the same command through command_execute.
 inline constexpr std::string_view ComponentCommands = "componentCommands";
-// On a property or method of a PhWorkflowResource: the name of the step it
-// belongs to (PhWorkflowStep::name). The editor groups the rows and the actions
-// by it; whatever names none is shown above the steps.
-inline constexpr std::string_view WorkflowStep = "workflowStep";
+// On a property or method of a PhProcedureResource: the name of the step it
+// belongs to (PhProcedureStep::name). The editor groups the rows and the
+// actions by it; whatever names none is shown above the steps.
+inline constexpr std::string_view ProcedureStep = "procedureStep";
 // Type-level. A reference that asks for a base of this type does not offer it:
 // only one that asks for this type, or one between it and its derived types.
 // Tools are sensor sources (they show what they see), but a property that reads
