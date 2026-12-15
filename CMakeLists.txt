@@ -275,6 +275,22 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/studio)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/plugins)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/3rdparty)
 
+# The project templates, at exe://templates (PhProject::templates). Copied
+# afresh each build: a template removed here must not linger in bin/. A
+# dependency of the engine, so that its tests find them.
+add_custom_target(PhTemplates ALL
+    COMMAND ${CMAKE_COMMAND} -E rm -rf "${PH_BIN_DIR}/templates"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/templates" "${PH_BIN_DIR}/templates"
+    COMMENT "Copying the project templates"
+    VERBATIM
+)
+add_dependencies(PhEngine PhTemplates)
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/templates/"
+    DESTINATION "${PH_INSTALL_DIR}/templates"
+    COMPONENT ${PH_INSTALL_COMPONENT}
+)
+
 # CI names the plugins it builds (tools/ci/pr.cmake). One that skips itself
 # when its SDK or toolchain is not found would otherwise pass, built and tested
 # nowhere. A plugin with only its tests here says so (PH_TESTS_ONLY_PLUGINS).

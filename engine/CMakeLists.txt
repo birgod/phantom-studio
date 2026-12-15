@@ -277,22 +277,6 @@ install(FILES ${SHADER_BINARIES}
     COMPONENT ${PH_INSTALL_COMPONENT}
 )
 
-# The project templates, at exe://templates (PhProject::templates). Copied
-# afresh each build: a template removed here must not linger in bin/.
-set(PH_TEMPLATES_DIR "${CMAKE_CURRENT_SOURCE_DIR}/templates")
-add_custom_target(PhEngineTemplates ALL
-    COMMAND ${CMAKE_COMMAND} -E rm -rf "${PH_BIN_DIR}/templates"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${PH_TEMPLATES_DIR}"
-            "${PH_BIN_DIR}/templates"
-    COMMENT "Copying the project templates"
-    VERBATIM
-)
-add_dependencies(PhEngine PhEngineTemplates)
-install(DIRECTORY "${PH_TEMPLATES_DIR}/"
-    DESTINATION "${PH_INSTALL_DIR}/templates"
-    COMPONENT ${PH_INSTALL_COMPONENT}
-)
-
 # Export compile commands for IDE support
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
