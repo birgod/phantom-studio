@@ -68,6 +68,7 @@ public:
   Q_INVOKABLE void requestWorkbench(const QString &id) {
     emit workbenchRequested(id);
   }
+  Q_INVOKABLE void requestSettings() { emit settingsRequested(); }
 
 signals:
   void projectOpenChanged();
@@ -88,6 +89,7 @@ signals:
   void createProjectRequested(const QString &location, const QString &name,
                               const QString &templateId);
   void workbenchRequested(const QString &id);
+  void settingsRequested();
 
 private:
   bool _projectOpen = false;

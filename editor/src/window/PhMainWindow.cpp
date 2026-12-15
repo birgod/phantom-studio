@@ -522,6 +522,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
           &PhMainWindow::closeProject);
   connect(_editorState, &PhEditorState::createProjectRequested, this,
           &PhMainWindow::createProject);
+  connect(_editorState, &PhEditorState::settingsRequested, this,
+          [this] { phShowSettingsDialog(this); });
   PhLog::addSink(std::make_shared<PhQtLogSink>(_logModel));
 
   _assetModel = new PhAssetBrowserModel(this);
