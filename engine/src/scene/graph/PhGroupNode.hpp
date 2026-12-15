@@ -82,6 +82,13 @@ public:
   // Whether the sub-graph steps on its own when this node is run, rather than
   // as if it were spliced into the graph around it.
   virtual bool runsApart() const { return false; }
+  // The innermost one around `node` that does; null when the node steps with
+  // its graph.
+  static PhGroupNode *apartAround(const PhGraphNode &node);
+  // Of one that runs apart: whether it is under way, its clean-up included, and
+  // to end it, once what goes on in it has cleaned up.
+  virtual bool isGoing() const { return false; }
+  virtual void cancel() {}
   const PhGraphInterfaceSlot *findSlot(const std::string &slotId) const;
   const PhGraphInterfaceSlot *slotForPort(const std::string &portId) const;
 
@@ -95,7 +102,7 @@ public:
   void clearContents();
 
   // Re-bind anchors and slot faces to live ports after a load (ids are stable).
-  void rebindInterface();
+  virtual void rebindInterface();
 
   void process() override; // no-op; groups do not execute
 

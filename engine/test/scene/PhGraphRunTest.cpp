@@ -115,6 +115,17 @@ TEST(PhGraphValue, AValueReadsAsAPersonWritesIt) {
 
 // ------------------------------------------------------------- Templates
 
+TEST(PhTextTemplate, AHoleSaysWhereItIs) {
+  const std::string text = "名前: {{ order.name }}, {{n}} {{";
+  const auto holes = PhTextTemplate::holes(text);
+  ASSERT_EQ(holes.size(), 2u);
+  EXPECT_EQ(holes[0].name, "order");
+  EXPECT_EQ(holes[0].path, ".name");
+  EXPECT_EQ(text.substr(holes[0].begin, holes[0].end - holes[0].begin),
+            "{{ order.name }}");
+  EXPECT_EQ(holes[1].path, "");
+}
+
 TEST(PhTextTemplate, OnlyNamesInDoubleBracesAreHoles) {
   EXPECT_EQ(
       PhTextTemplate::names("{{a}} {{ order.items[0].name }} {{a.b}} {{名前}}"),

@@ -403,6 +403,8 @@ type Command.ResetComponentCommand : Command
   constructor(component: Object)
 type Command.SetScanCameraCommand : Command
   constructor(procedure: Object, target: Object)
+type Command.TurnIntoForEachCommand : Command
+  constructor(group: GraphNode)
 type Command.UngroupNodesCommand : Command
   constructor(graph: GraphScene, containerId: string, targetId: string)
 type Command.UnpackGraphCommand : Command
@@ -4186,6 +4188,9 @@ type SceneGraph.EstimateDepthNode : AsyncGraphNode
   property values: MonoDepthValues
 type SceneGraph.FaceSensorNode : SensorNode
   constructor()
+type SceneGraph.FailNode : GraphNode
+  constructor()
+  property message: string
 type SceneGraph.FlipFlopNode : GraphNode
   constructor()
   property aCount: unsigned long [readonly]
@@ -4206,6 +4211,13 @@ type SceneGraph.FlowStatsNode : GraphNode
   property rows: int
   property threshold: float
   property trigger: float
+type SceneGraph.ForEachNode : GroupNode
+  constructor()
+  property finished: long [readonly]
+  property onError: ForEachOnError
+  property parallel: int
+  property status: Diagnostic [readonly]
+  property total: long [readonly]
 type SceneGraph.FormatTextNode : GraphNode
   constructor()
   property encode: TextEncoding
@@ -4316,9 +4328,11 @@ type SceneGraph.GraphReferenceNode : GroupNode
   property status: Diagnostic [readonly]
 type SceneGraph.GraphRunInfo
   constructor()
+  property caller: string
   property duration: double
   property error: string
   property graph: string
+  property graphId: string
   property id: string
   property input: Variant
   property nodeId: string
@@ -4331,14 +4345,30 @@ type SceneGraph.GraphRunServer : Subsystem
   method extractGraph(group: GroupNode, assetPath: string) -> Diagnostic
   method getGraphs() -> List<Variant> [reads]
   method getRun(runId: string) -> GraphRunInfo [reads]
-  method getRuns() -> List<GraphRunInfo> [reads]
+  method getRuns(graph: string = default) -> List<GraphRunInfo> [reads]
+  method getSteps(runId: string) -> List<GraphRunStep> [reads]
   method start(graph: string, input: Variant = default) -> string
   method stop(runId: string) -> bool
   signal finished(GraphRunInfo)
 type SceneGraph.GraphRunSettings : Settings
   constructor()
   property concurrentRuns: int
+  property history: int
   property queueLimit: int
+type SceneGraph.GraphRunStep
+  constructor()
+  property attempts: long
+  property duration: double
+  property error: string
+  property fired: List<string>
+  property inputs: Variant
+  property item: string
+  property nodeId: string
+  property nodeName: string
+  property outputs: Variant
+  property runs: long
+  property startedAt: double
+  property state: GraphRunState
 type SceneGraph.GraphScene : Scene
   constructor()
   method connect(arg0: GraphPort, arg1: GraphPort) -> GraphConnection
@@ -5003,6 +5033,10 @@ type SceneGraph.VoxelizeNode : GraphNode
   property minPoints: int
   property point: VoxelPoint
   property voxelSize: float
+type SceneGraph.WaitAllNode : GraphNode
+  constructor()
+  property branches: int
+  property waitsFor: string [readonly]
 type SceneGraph.WaitUntilNode : GraphNode
   constructor()
   property timeout: double [s]
@@ -5269,6 +5303,7 @@ enum FlowColours: Wheel=0 Dark=1
 enum FlowKind: Dense=0 Points=1
 enum FlowModelValues: Auto=0 Byte=1 Unit=2 Centered=3
 enum FlowQuality: Fast=0 Balanced=1 Fine=2
+enum ForEachOnError: Stop=0 KeepError=1 Drop=2
 enum FrameRate: Fps_2398=0 Fps_24=1 Fps_25=2 Fps_2997=3 Fps_30=4 Fps_4795=5 Fps_48=6 Fps_50=7 Fps_5994=8 Fps_60=9 Fps_9590=10 Fps_96=11 Fps_100=12 Fps_11988=13 Fps_120=14 Fps_Custom=15
 enum FullBodyEffector: Hips=0 Head=1 LeftHand=2 RightHand=3 LeftFoot=4 RightFoot=5
 enum GamepadAxis: LeftX=0 LeftY=1 RightX=2 RightY=3 LeftTrigger=4 RightTrigger=5
@@ -5665,6 +5700,9 @@ node FaceSensorNode
   output received: exec
   output recognized: exec
   output timestamp: number
+node FailNode
+  input in: exec
+  output failed: exec
 node FlipFlopNode
   input in: exec
   input reset: exec
@@ -5683,6 +5721,15 @@ node FlowStatsNode
   output speed: number
   output started: exec
   output stopped: exec
+node ForEachNode
+  input items: json
+  input start: exec
+  output count: number
+  output done: exec
+  output error: string
+  output failed: exec
+  output failedCount: number
+  output results: json
 node FormatTextNode
   output text: string
 node ForwardKinematicsNode
@@ -6513,6 +6560,10 @@ node VoxelizeNode
   input pointCloud: pointCloud
   output count: number
   output pointCloud: pointCloud
+node WaitAllNode
+  input in1: exec
+  input in2: exec
+  output done: exec
 node WaitUntilNode
   input condition: bool
   input start: exec

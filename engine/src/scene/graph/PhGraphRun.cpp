@@ -1,6 +1,7 @@
 #include "scene/graph/PhGraphRun.hpp"
 
 #include "scene/graph/PhGraphNode.hpp"
+#include "scene/graph/run/PhGraphRunRecord.hpp"
 
 void PhGraphRun::give(const std::map<std::string, PhVariant> &values) {
   _given = true;
@@ -14,6 +15,8 @@ void PhGraphRun::fail(const PhGraphNode &node, std::string message) {
   _failedNode = node.getId();
   _failedNodeName = node.getName();
   _failure = std::move(message);
+  if (record)
+    record->failed(node, _failure);
 }
 
 void PhGraphRun::clearFailure() {

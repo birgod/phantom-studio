@@ -12,6 +12,7 @@
 #include <string>
 
 class PhGraphNode;
+class PhGraphRunRecord;
 
 // One run of a graph, from its start to its end (PhGraphExecution::PerEvent and
 // Task): what its nodes and whoever steps it share. A graph that just plays has
@@ -20,10 +21,14 @@ class PH_API PhGraphRun {
 public:
   // The run this one is in: of the graph that called it, or has it as a part.
   std::shared_ptr<PhGraphRun> outer;
+  // As PhGraphRunServer has it; empty for one that is not among its runs.
+  std::string id;
   // How far in this one is.
   int depth() const;
   // Set when the run is to end.
   std::stop_token stop;
+  // What its nodes did; null when nobody is to look.
+  std::shared_ptr<PhGraphRunRecord> record;
 
   // What the run gives back: a Graph Output's values by name. A later one
   // replaces an earlier one's of the same name. Graph thread, like all but

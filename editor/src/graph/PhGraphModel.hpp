@@ -21,6 +21,7 @@
 class PhGraphScene;
 class PhGraphNode;
 class PhGraphRunServer;
+class PhGraphRunView;
 class PhObject;
 class PhCommandServer;
 class PhImage;
@@ -51,6 +52,8 @@ struct PhGraphPreviewSample {
 // changes (undo/redo).
 class PhGraphModel : public QObject {
   Q_OBJECT
+  // The runs of a graph that has them, and what its nodes did in one.
+  Q_PROPERTY(QObject *runView READ runView CONSTANT)
 
 public:
   explicit PhGraphModel(QObject *parent = nullptr);
@@ -61,6 +64,7 @@ public:
   // Shared selection hub: canvas picks are reported to it and the canvas
   // highlight reflects its current selection.
   void setSelectionModel(PhSelectionModel *selection);
+  QObject *runView() const;
 
   // Snapshots for QML. Node: {id,name,type,x,y,
   //   inputs:[{id,name,dataType,value}], outputs:[...],
@@ -71,8 +75,10 @@ public:
   // Connection: {id,from,to}.
   Q_INVOKABLE QVariantList nodes() const;
   Q_INVOKABLE QVariantList connections() const;
-  // Live dataflow values: {portId: formatted value}. Refreshed each update via
-  // portValuesChanged while the scene runs (no canvas rebuild).
+  // Live dataflow values: {portId: formatted value}, what they were in the run
+  // looked at where there is one. Refreshed each update via portValuesChanged
+  // while the scene runs (no canvas rebuild). A node's own id has how far it
+  // is, 0 to 1, while it is a Task or a For Each that goes on.
   Q_INVOKABLE QVariantMap portValues() const;
   // Live node previews, {nodeId: {kind, port, info, ...}} by what the pin
   // carries: "image" {source: image://phlive URL}, "audio" {peaks: [min, max,
@@ -124,6 +130,8 @@ public:
   Q_INVOKABLE QString viewedPart() const;
   // Turn a node that is another graph into a group of this one's own.
   Q_INVOKABLE void unpackGraph(const QString &id);
+  // Have a group run once for each element of a list.
+  Q_INVOKABLE void turnIntoForEach(const QString &id);
   // Make a graph asset of a group, beside this one, and the node that graph.
   Q_INVOKABLE void extractGraph(const QString &id);
   // Copy the graph a node is, and make the node the copy.
@@ -180,7 +188,7 @@ public:
   // model only repaints live values while the scene is running on the loop.
   Q_INVOKABLE void process();
   Q_INVOKABLE void executeNode(const QString &id);
-  // End a node that is a Task, once it has put things in order.
+  // End a node that is a Task or a For Each, once it has put things in order.
   Q_INVOKABLE void cancelTask(const QString &id);
 
   Q_INVOKABLE void refresh();
@@ -257,6 +265,8 @@ private:
   bool applyGraphPropertyEdit(
       std::function<std::optional<PhScenePropertyEdit>(PhGraphScene &)> make);
   void rebuildSnapshots(bool emitChanged = true);
+  // Tells _runView what the canvas shows.
+  void showRunsOfView();
   void rebuildPortValues();
   // Turn the latest samples into the {nodeId: preview} snapshot: publish new
   // frames to PhLiveImageProvider, extend the waveform / plot histories.
@@ -265,6 +275,7 @@ private:
 
 private:
   std::string _sceneId;
+  PhGraphRunView *_runView = nullptr;
   // Group ids from the graph root to the currently open sub-graph (empty =
   // root). All snapshots and structural edits are scoped to this container.
   std::vector<std::string> _containerPath;

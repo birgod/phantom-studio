@@ -79,6 +79,9 @@ struct PhGraphRunServer::Impl {
     std::string graph;
     Definition definition;
     std::string trigger;
+    std::shared_ptr<PhGraphRun> outer;
+    // What its nodes do; null when it is too old to be looked into.
+    std::shared_ptr<PhGraphRunRecord> record;
   };
 
   mutable std::mutex mutex;
@@ -98,6 +101,7 @@ struct PhGraphRunServer::Impl {
   std::atomic<bool> assetsMoved{false};
   Clock::time_point looked; // at the files
   PhSignal<PhGraphRunInfo> finished;
+  std::atomic<uint64_t> revision{0};
 
   // --- Reading (the engine's thread) ----------------------------------------
 
@@ -117,7 +121,7 @@ struct PhGraphRunServer::Impl {
     if (PhGraphArchive::loadScene(*definition->keeper, own))
       definition->keeper->load();
     if (isCalled)
-      definition->error = phWhyNotRun(*definition->keeper);
+      definition->error = phWhyNotRun(definition->keeper->rootContainer());
     return definition;
   }
 
@@ -177,15 +181,42 @@ struct PhGraphRunServer::Impl {
 
   // --- Running --------------------------------------------------------------
 
+  static size_t history() {
+    const auto *settings = PhSettingsServer::section<PhGraphRunSettings>();
+    return static_cast<size_t>(std::max(
+        0, settings ? settings->history : PhGraphRunSettings().history));
+  }
+
+  // Of each graph the last few keep what their nodes did. One called from
+  // another is there to be looked into, and goes with it; one that was started
+  // has someone who may ask for its result.
+  void forgetOld() {
+    const size_t most = history();
+    std::map<std::string, size_t> seen;
+    size_t started = 0;
+    std::deque<std::shared_ptr<Run>> kept;
+    for (auto it = runs.rbegin(); it != runs.rend(); ++it) {
+      const auto &run = *it;
+      const std::string &graph =
+          run->info.graphId.empty() ? run->info.graph : run->info.graphId;
+      const bool isRecent = ++seen[graph] <= most;
+      const bool isCalled = !run->info.caller.empty();
+      started += isCalled ? 0 : 1;
+      if (run->info.isOver()) {
+        if (!isRecent)
+          run->record.reset();
+        if (isCalled ? !isRecent : started > kRemembered)
+          continue;
+      }
+      kept.push_front(run);
+    }
+    runs = std::move(kept);
+  }
+
   void remember(std::shared_ptr<Run> run) {
     runs.push_back(std::move(run));
-    while (runs.size() > kRemembered) {
-      const auto over = std::ranges::find_if(
-          runs, [](const auto &old) { return old->info.isOver(); });
-      if (over == runs.end())
-        break;
-      runs.erase(over);
-    }
+    forgetOld();
+    ++revision;
   }
 
   std::string enqueue(std::shared_ptr<Run> run) {
@@ -228,22 +259,35 @@ struct PhGraphRunServer::Impl {
         return;
       const std::shared_ptr<Run> run = std::move(queue.front());
       queue.pop_front();
-      run->info.state = PhGraphRunState::Running;
-      const std::string id = run->info.id;
       lock.unlock();
-
-      PhGraphRunInfo info = perform(*run);
-      info.id = id;
-      if (info.graph.empty())
-        info.graph = run->info.graph;
-
-      lock.lock();
-      run->info = info;
-      run->definition.reset();
-      lock.unlock();
-      tell(info);
+      tell(carryOut(*run));
       lock.lock();
     }
+  }
+
+  // From its start to its end, on this thread. Not locked.
+  PhGraphRunInfo carryOut(Run &run) {
+    {
+      std::lock_guard lock(mutex);
+      run.info.state = PhGraphRunState::Running;
+      run.info.startedAt =
+          std::chrono::duration<double>(
+              std::chrono::system_clock::now().time_since_epoch())
+              .count();
+    }
+    ++revision;
+    PhGraphRunInfo info = perform(run);
+    std::lock_guard lock(mutex);
+    info.id = run.info.id;
+    info.caller = run.info.caller;
+    info.graphId = run.info.graphId;
+    if (info.graph.empty())
+      info.graph = run.info.graph;
+    run.info = info;
+    run.definition.reset();
+    run.outer.reset();
+    ++revision;
+    return info;
   }
 
   PhGraphRunInfo perform(Run &run) {
@@ -252,6 +296,8 @@ struct PhGraphRunServer::Impl {
     request.trigger = run.trigger;
     request.input = run.info.input;
     request.stop = run.stop.get_token();
+    request.id = run.info.id;
+    request.outer = run.outer;
     request.progress = [this, &run](const PhGraphRunInfo &info) {
       std::lock_guard lock(mutex);
       run.info.output = info.output;
@@ -260,6 +306,17 @@ struct PhGraphRunServer::Impl {
     };
     if (!request.definition)
       request.definition = acquire(run.graph, request.stop);
+    if (request.definition) {
+      if (history() > 0 &&
+          request.definition->execution == PhGraphExecution::PerEvent)
+        request.record = std::make_shared<PhGraphRunRecord>();
+      std::lock_guard lock(mutex);
+      run.info.graphId = request.definition->archive.value("id", "");
+      if (!request.definition->assetPath.empty())
+        run.info.graph = request.definition->assetPath;
+      run.record = request.record;
+      forgetOld();
+    }
     return runOf(request);
   }
 
@@ -362,10 +419,22 @@ void PhGraphRunServer::clear() {
   }
   _impl->changed.notify_all();
   workers.clear();
-  _impl->queue.clear();
-  _impl->runs.clear();
-  _impl->former.clear();
-  _impl->entries.clear();
+  // A node's worker may be in here still (runHere), and a scene that unloads
+  // asks: let go of outside the lock.
+  decltype(_impl->runs) runs;
+  decltype(_impl->former) former;
+  decltype(_impl->entries) entries;
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->queue.clear();
+    runs.swap(_impl->runs);
+    former.swap(_impl->former);
+    entries.swap(_impl->entries);
+  }
+  runs.clear();
+  former.clear();
+  entries.clear();
+  ++_impl->revision;
   _impl->library.clear();
   _impl->stopping = std::stop_source();
 }
@@ -386,7 +455,7 @@ std::string PhGraphRunServer::startGraph(const PhGraphScene &graph,
   auto definition = std::make_shared<PhGraphDefinition>(
       phReadGraph(graph.saveArchive(), graph.getName()));
   if (definition->error.empty())
-    definition->error = phWhyNotRun(graph);
+    definition->error = phWhyNotRun(graph.rootContainer());
   run->definition = std::move(definition);
   run->trigger = trigger.getId();
   run->info.graph = graph.getName();
@@ -434,14 +503,44 @@ PhGraphRunInfo PhGraphRunServer::getRun(const std::string &runId) const {
   return {};
 }
 
-std::vector<PhGraphRunInfo> PhGraphRunServer::getRuns() const {
+std::vector<PhGraphRunInfo>
+PhGraphRunServer::getRuns(const std::string &graph) const {
   std::lock_guard lock(_impl->mutex);
+  // An asset's id, or a path written another way, by what was read for it.
+  std::string graphId = graph;
+  if (const auto entry = _impl->entries.find(graph);
+      entry != _impl->entries.end() && entry->second->definition)
+    graphId = entry->second->definition->archive.value("id", graph);
   std::vector<PhGraphRunInfo> infos;
-  infos.reserve(_impl->runs.size());
   for (auto run = _impl->runs.rbegin(); run != _impl->runs.rend(); ++run)
-    infos.push_back((*run)->info);
+    if (const PhGraphRunInfo &info = (*run)->info;
+        graph.empty() || info.graph == graph || info.graphId == graphId)
+      infos.push_back(info);
   return infos;
 }
+
+std::vector<PhGraphRunStep>
+PhGraphRunServer::getSteps(const std::string &runId) const {
+  std::shared_ptr<PhGraphRunRecord> record;
+  bool isOver = false;
+  {
+    std::lock_guard lock(_impl->mutex);
+    for (const auto &run : _impl->runs)
+      if (run->info.id == runId) {
+        record = run->record;
+        isOver = run->info.isOver();
+      }
+  }
+  auto steps = record ? record->steps() : std::vector<PhGraphRunStep>();
+  // What was at work when the run was stopped, or ran out of time.
+  if (isOver)
+    for (auto &step : steps)
+      if (step.state == PhGraphRunState::Running)
+        step.state = PhGraphRunState::Stopped;
+  return steps;
+}
+
+uint64_t PhGraphRunServer::revision() const { return _impl->revision; }
 
 PhSignal<PhGraphRunInfo> &PhGraphRunServer::finished() {
   return _impl->finished;
@@ -451,12 +550,20 @@ PhGraphRunInfo PhGraphRunServer::runHere(const std::string &graph,
                                          const PhVariant &input,
                                          std::stop_token stop,
                                          std::shared_ptr<PhGraphRun> outer) {
-  PhGraphRunRequest request;
-  request.definition = _impl->acquire(graph, stop);
-  request.input = input;
-  request.stop = std::move(stop);
-  request.outer = std::move(outer);
-  return Impl::runOf(request);
+  auto run = std::make_shared<Impl::Run>();
+  run->graph = graph;
+  run->info.id = PhRandom::randId();
+  run->info.graph = graph;
+  run->info.input = input;
+  run->info.caller = outer ? outer->id : std::string();
+  run->outer = std::move(outer);
+  const std::stop_callback stops(std::move(stop),
+                                 [&run] { run->stop.request_stop(); });
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->remember(run);
+  }
+  return _impl->carryOut(*run);
 }
 
 std::shared_ptr<void> PhGraphRunServer::hold(const std::string &graph) {
@@ -474,7 +581,12 @@ PhDiagnostic PhGraphRunServer::extractGraph(PhGroupNode *group,
   std::string why;
   PhArchive graph;
   phRunWhereOwned(group, [&] {
-    if (why = phWhyNotEditGroup(group); why.empty())
+    why = phWhyNotEditGroup(group);
+    if (why.empty() && group->runsApart())
+      why = "\"" + group->getName() +
+            "\" runs what is in it on its own: group it, to make a graph of "
+            "that group";
+    if (why.empty())
       graph = phExtractGraph(*group);
   });
   return why.empty() ? replaceWithNew(*group, assetPath, graph)
@@ -581,8 +693,20 @@ PH_REGISTRATION {
             "and the node that failed with its error.")
       .method("getRuns", &PhGraphRunServer::getRuns)
       .meta(PhMeta::ReadOnly, true)
+      .params({"graph"})
+      .defaults({std::string()})
       .meta(PhMeta::Description,
-            "The latest runs of every graph, newest first.")
+            "The latest runs, newest first: of every graph, or of one, by its "
+            "asset's path or id. A run another one called has that one's id "
+            "as its caller.")
+      .method("getSteps", &PhGraphRunServer::getSteps)
+      .meta(PhMeta::ReadOnly, true)
+      .params({"runId"})
+      .meta(PhMeta::Description,
+            "What each node of a run did: what it took and gave, how long it "
+            "took, how often it ran and asked, and its error. In a For Each "
+            "once for each item. Of the last runs of a graph that runs per "
+            "event; none for a Task.")
       .method("extractGraph", &PhGraphRunServer::extractGraph)
       .params({"group", "assetPath"})
       .meta(PhMeta::Description,

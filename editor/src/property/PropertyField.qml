@@ -43,6 +43,9 @@ RowLayout {
     property var commitListElementKey: null    // function(name, index, key)
     property var commitListAppend: null        // function(name)
     property var commitListRemove: null        // function(name, index)
+    // Optional: what offers the values a text can be written from
+    // (PhPropertyModel's hole functions). Without it such a text is plain.
+    property var holes: null
     // Optional code completion hook: function(name, code, cursor) -> items.
     property var codeComplete: null
     // Optional code execution hook: function(name, code).
@@ -167,6 +170,9 @@ RowLayout {
     })
 
     function fullEditorFor() {
+        if (pMeta.textTemplate && holes !== null && !pReadonly && !pMixed
+                && pType === "string")
+            return templateEditor
         // How a thing is doing reads the same whether or not it can be edited.
         if (pType === "Diagnostic")
             return diagnosticEditor
@@ -411,6 +417,17 @@ RowLayout {
                 sent = text
                 field.doCommit(text)
             }
+        } }
+
+    Component { id: templateEditor
+        TemplateField {
+            Layout.fillWidth: true
+            text: prop.value ?? ""
+            name: field.pName
+            holes: field.holes
+            isMultiline: field.pMeta.widget === "multiline"
+            revisionKey: field.revisionKey
+            onCommit: t => field.doCommit(t)
         } }
 
     Component { id: textAreaEditor

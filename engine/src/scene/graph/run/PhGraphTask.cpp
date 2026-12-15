@@ -8,9 +8,9 @@
 #include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphRun.hpp"
 #include "scene/graph/PhGraphValue.hpp"
+#include "scene/graph/PhGroupNode.hpp"
 #include "scene/graph/nodes/graph/PhGraphInputNode.hpp"
 #include "scene/graph/nodes/graph/PhGraphOutputNode.hpp"
-#include "scene/graph/nodes/graph/PhGraphReferenceNode.hpp"
 #include "scene/graph/run/PhGraphClaims.hpp"
 #include "scene/graph/run/PhGraphParameterPorts.hpp"
 #include "scene/graph/run/PhGraphRunServer.hpp"
@@ -24,7 +24,7 @@ struct PhGraphTask::Impl {
   enum class Phase {
     Over,
     Running,
-    // Its own Tasks are ending.
+    // What goes on in it, its own Tasks, is ending.
     EndingParts,
     CleaningUp,
   };
@@ -40,10 +40,10 @@ struct PhGraphTask::Impl {
   double stoppingFor = 0.0;
   PhGraphRunInfo info;
 
-  std::vector<PhGraphReferenceNode *> parts() const {
-    std::vector<PhGraphReferenceNode *> going;
+  std::vector<PhGroupNode *> parts() const {
+    std::vector<PhGroupNode *> going;
     for (auto *node : phNodesSteppedWith(contents))
-      if (auto *part = dynamic_cast<PhGraphReferenceNode *>(node);
+      if (auto *part = dynamic_cast<PhGroupNode *>(node);
           part && part->isGoing())
         going.push_back(part);
     return going;

@@ -9,6 +9,7 @@
 #include <string>
 
 class PhGraphRun;
+class PhGraphRunRecord;
 
 // What to run, and what with.
 struct PhGraphRunRequest {
@@ -18,8 +19,12 @@ struct PhGraphRunRequest {
   std::string trigger;
   PhVariant input;
   std::stop_token stop;
+  // Its id among the server's runs, for what it calls to say who called.
+  std::string id;
   // The run it is called from.
   std::shared_ptr<PhGraphRun> outer;
+  // Takes down what the nodes do, of one that runs per event.
+  std::shared_ptr<PhGraphRunRecord> record;
   // A Task, as it goes: a few times a second, on this thread.
   std::function<void(const PhGraphRunInfo &)> progress;
 };

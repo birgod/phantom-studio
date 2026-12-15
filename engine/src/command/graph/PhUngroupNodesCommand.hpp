@@ -39,8 +39,12 @@ public:
   std::string whyNot() const override {
     if (const std::string why = PhGraphEditCommand::whyNot(); !why.empty())
       return why;
-    return phWhyNotEditGroup(dynamic_cast<PhGroupNode *>(
-        _scene.get()->findNodeRecursive(_targetId)));
+    const auto *group =
+        dynamic_cast<PhGroupNode *>(_scene.get()->findNodeRecursive(_targetId));
+    if (group && group->ownsContents() && group->runsApart())
+      return "\"" + group->getName() +
+             "\" runs what is in it on its own: copy its nodes out instead";
+    return phWhyNotEditGroup(group);
   }
 
   void execute() override {

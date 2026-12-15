@@ -105,6 +105,7 @@ class PH_EDITOR_API PhPropertyModel : public QObject {
   // nodes), so an external edit — e.g. from the graph canvas — updates the
   // displayed value even when the field's delegate is reused.
   Q_PROPERTY(qulonglong objectRevision READ objectRevision NOTIFY objectChanged)
+  Q_PROPERTY(QString objectId READ objectId NOTIFY objectChanged)
   // Graph-node ports (empty for non-graph objects): name/dataType/id rows
   // shown read-only above the editable properties.
   Q_PROPERTY(QVariantList objectInputs READ objectInputs NOTIFY objectChanged)
@@ -266,11 +267,23 @@ public:
   QString objectError() const { return _objectErrorSnapshot; }
   QVariantList objectProperties() const;
   qulonglong objectRevision() const { return _objectRevision; }
+  QString objectId() const { return QString::fromStdString(_objectId); }
   QVariantList objectInputs() const;
   QVariantList objectOutputs() const;
   QVariantMap objectPortValues() const;
   Q_INVOKABLE void setObjectProperty(const QString &name,
                                      const QVariant &value);
+  // A text with holes ({{order.name}}, PhMeta::TextTemplate) of the inspected
+  // graph node; see PhGraphHoles. describeHoles() answers with
+  // holesDescribed(), so that a step that takes long does not hold the panel.
+  Q_INVOKABLE QVariantList holeCandidates(const QString &text);
+  Q_INVOKABLE void describeHoles(const QString &name, const QString &text);
+  Q_INVOKABLE QVariantMap insertHole(const QString &name, const QString &text,
+                                     int start, int end, const QString &portId,
+                                     const QString &path);
+  // Moves when a run did, or the canvas shows another: what describeHoles()
+  // said may read otherwise now.
+  Q_INVOKABLE qulonglong runsRevision() const;
   // Assign a reference on the inspected object from a picked id: a resource
   // (refType, e.g. a texture) or a scene object (a graph node's target).
   Q_INVOKABLE void setObjectRefProperty(const QString &name,
@@ -549,6 +562,7 @@ signals:
   void sceneChanged();
   void objectChanged();
   void objectPortValuesChanged();
+  void holesDescribed(const QString &name, const QVariantMap &told);
   void scenePlayingChanged();
   void liveRowsChanged();
   void headerChanged();

@@ -301,6 +301,13 @@ PhSceneObject *PhGroupNode::drivenAt(size_t index) const {
   return _impl->container.nodeAt(index);
 }
 
+PhGroupNode *PhGroupNode::apartAround(const PhGraphNode &node) {
+  for (PhGroupNode *group = node.getParent(); group; group = group->getParent())
+    if (group->runsApart())
+      return group;
+  return nullptr;
+}
+
 void PhGroupNode::process() {}
 
 PH_REGISTRATION {

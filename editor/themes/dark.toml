@@ -311,7 +311,7 @@ gridDash = "$gray65"
 emptyHint = "#5a5a5a"
 overlayText = "#8c8c90"
 # Breadcrumb bar for sub-graph navigation.
-crumbBackground = "#2a2a2ae6"
+crumbBackground = "#e62a2a2a"
 crumbSeparator = "#6a6a6a"
 crumbCurrent = "#e0e0e0"
 crumbLink = "$azureLight"

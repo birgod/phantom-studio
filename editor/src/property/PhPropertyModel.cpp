@@ -6,6 +6,8 @@
 #include "common/PhDragItem.hpp"
 #include "common/PhLiveImageProvider.hpp"
 #include "common/PhLiveTexture.hpp"
+#include "graph/PhGraphHoles.hpp"
+#include "graph/PhGraphRunView.hpp"
 #include "property/PhPropertyEdits.hpp"
 #include "property/PhReflectedProperties.hpp"
 #include "reflection/PhTypeChain.hpp"
@@ -86,6 +88,7 @@
 #include <scene/graph/PhGroupNode.hpp>
 #include <scene/graph/nodes/graph/PhGraphReferenceNode.hpp>
 #include <scene/graph/run/PhGraphDefinition.hpp>
+#include <scene/graph/run/PhGraphRunServer.hpp>
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptNaming.hpp>
 #include <scripting/PhScriptType.hpp>
@@ -2664,6 +2667,64 @@ void PhPropertyModel::setObjectProperty(const QString &name,
   });
 }
 
+QVariantList PhPropertyModel::holeCandidates(const QString &text) {
+  QVariantList found;
+  // A wire goes into one node: several selected have none to offer.
+  if (auto runtime = runtimeForSceneId(_sceneId);
+      runtime && !_objectId.empty() && _selectionOthers.empty())
+    runtime->runTaskSync(
+        [&](PhScene &scene) {
+          if (const auto *node = dynamic_cast<PhGraphNode *>(
+                  findSceneObjectById(scene, _objectId)))
+            found = PhGraphHoles::candidates(*node, text);
+        },
+        PhSceneRuntime::Publish::WithNextStep);
+  return found;
+}
+
+void PhPropertyModel::describeHoles(const QString &name, const QString &text) {
+  auto runtime = runtimeForSceneId(_sceneId);
+  if (!runtime || _objectId.empty())
+    return;
+  QPointer<PhPropertyModel> guard(this);
+  runtime->postTask([guard, name, text, id = _objectId](PhScene &scene) {
+    const auto *node =
+        dynamic_cast<PhGraphNode *>(findSceneObjectById(scene, id));
+    if (!node || !guard)
+      return;
+    QMetaObject::invokeMethod(
+        guard,
+        [guard, name, id, told = PhGraphHoles::describe(*node, text)] {
+          if (guard && guard->_objectId == id)
+            emit guard->holesDescribed(name, told);
+        },
+        Qt::QueuedConnection);
+  });
+}
+
+QVariantMap PhPropertyModel::insertHole(const QString &name,
+                                        const QString &text, int start, int end,
+                                        const QString &portId,
+                                        const QString &path) {
+  QVariantMap now;
+  auto runtime = runtimeForSceneId(_sceneId);
+  if (!runtime || !_cs || _objectId.empty())
+    return now;
+  runtime->runTaskSync([&](PhScene &scene) {
+    if (auto *node =
+            dynamic_cast<PhGraphNode *>(findSceneObjectById(scene, _objectId)))
+      now = PhGraphHoles::insert(*node, *_cs, name, text, start, end, portId,
+                                 path);
+  });
+  refreshObjectSnapshot(true);
+  return now;
+}
+
+qulonglong PhPropertyModel::runsRevision() const {
+  const auto *runs = PhEditor::engine().findSubsystem<PhGraphRunServer>();
+  return (runs ? runs->revision() : 0) + PhGraphRunView::looks();
+}
+
 void PhPropertyModel::setObjectRefProperty(const QString &name,
                                            const QString &objectId) {
   // Resolved here because it may open an asset; an object id resolves to
@@ -4458,6 +4519,8 @@ QString phPortValueText(const PhVariant &v) {
   }
   if (v.isReal())
     return QString::number(v.toReal(), 'g', 6);
+  if (v.isNull())
+    return QStringLiteral("null");
   // A list or an object as the JSON it is.
   const std::string text = phValueText(v);
   return QString::fromStdString(text.empty() ? v.toString() : text);

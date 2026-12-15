@@ -11,6 +11,7 @@
 #include <vector>
 
 enum class PhGraphExecution;
+class PhGraphContainer;
 class PhGraphScene;
 
 enum class PhGraphRunState {
@@ -97,14 +98,17 @@ PH_API PhGraphDefinition phReadGraph(PhArchive archive, std::string name);
 std::vector<std::string_view> phRunInputs(PhGraphExecution execution);
 std::vector<std::string_view> phRunOutputs(PhGraphExecution execution);
 
-// Why a run could not have the nodes of `scene`, parts and all; empty when it
-// can. What runs for as long as its graph does never ends one.
-PH_API std::string phWhyNotRun(const PhGraphScene &scene);
+// Why a run could not have these nodes, parts and all; empty when it can. What
+// runs for as long as its graph does never ends one.
+PH_API std::string phWhyNotRun(const PhGraphContainer &contents);
 
 // One run, as it is told about.
 struct PH_API PhGraphRunInfo {
   std::string id;
   std::string graph; // the asset's path, or the open graph's name
+  // The graph's own id, the same in its file and open with unsaved edits.
+  std::string graphId;
+  std::string caller; // the run that called it, if one did
   PhGraphRunState state = PhGraphRunState::Queued;
   PhVariant input;
   // An object of the Graph Outputs' values by name.

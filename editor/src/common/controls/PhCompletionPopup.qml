@@ -8,6 +8,7 @@ Rectangle {
     property var items: []
     property int currentIndex: -1
     property int maximumHeight: 220
+    property int displayElide: Text.ElideRight
     property var applyCompletion: function(item) {}
     property var moveCurrentIndex: function(index) {}
 
@@ -103,7 +104,7 @@ Rectangle {
                         color: theme.color.textStrong
                         font.pixelSize: theme.font.size.normal
                         font.family: "monospace"
-                        elide: Text.ElideRight
+                        elide: popup.displayElide
                     }
 
                     Text {

@@ -595,10 +595,19 @@ Rectangle {
                    font.pixelSize: theme.font.size.normal; font.bold: true } }
 
         Repeater {
-            model: propertyModel.hasObject ? propertyModel.objectProperties : []
+            id: objectRows
+            // Rows are made anew for other rows only: a value that moved would
+            // take the focus from the field being typed in.
+            readonly property string shape: propertyModel.hasObject
+                ? [propertyModel.objectId].concat(propertyModel.objectProperties.map(
+                      p => p.name + ":" + p.typeName)).join("\n") : ""
+            onShapeChanged: model = shape === "" ? []
+                : propertyModel.objectProperties.map((p, index) => index)
             delegate: PropertyField {
+                required property int modelData
                 enabled: !propertyModel.headerLocked
-                prop: modelData
+                prop: propertyModel.objectProperties[modelData] ?? ({})
+                holes: propertyModel
                 labelColumn: root.labels
                 // Object rows have no per-node property revision; the object
                 // snapshot counter drives imperative value re-sync instead.

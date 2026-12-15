@@ -6,6 +6,7 @@
 #include "scene/graph/PhGraphNode.hpp"
 #include "scene/graph/PhGraphScene.hpp"
 #include "scene/graph/PhGraphValue.hpp"
+#include "scene/graph/nodes/flow/PhForEachNode.hpp"
 #include "scene/graph/run/PhGraphParameterPorts.hpp"
 
 #include <algorithm>
@@ -277,10 +278,14 @@ std::vector<std::string_view> phRunOutputs(PhGraphExecution execution) {
   return {};
 }
 
-std::string phWhyNotRun(const PhGraphScene &scene) {
-  for (const auto *node : phNodesSteppedWith(scene.rootContainer()))
+std::string phWhyNotRun(const PhGraphContainer &contents) {
+  for (const auto *node : phNodesSteppedWith(contents)) {
     if (PhTypeChain::metadataBool(node->getTypeInfo(), PhMeta::LiveOnly, false))
       return neverEnds(node->getName());
+    if (const auto *each = dynamic_cast<const PhForEachNode *>(node))
+      if (std::string why = phWhyNotRun(each->container()); !why.empty())
+        return why;
+  }
   return {};
 }
 
@@ -299,6 +304,8 @@ PH_REGISTRATION {
       .constructor<>()
       .property("id", &PhGraphRunInfo::id)
       .property("graph", &PhGraphRunInfo::graph)
+      .property("graphId", &PhGraphRunInfo::graphId)
+      .property("caller", &PhGraphRunInfo::caller)
       .property("state", &PhGraphRunInfo::state)
       .property("input", &PhGraphRunInfo::input)
       .property("output", &PhGraphRunInfo::output)

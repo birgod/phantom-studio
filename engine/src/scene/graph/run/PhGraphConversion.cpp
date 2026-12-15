@@ -9,6 +9,7 @@
 #include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphScene.hpp"
 #include "scene/graph/PhGroupNode.hpp"
+#include "scene/graph/nodes/flow/PhForEachNode.hpp"
 #include "scene/graph/nodes/graph/PhGraphInputNode.hpp"
 #include "scene/graph/nodes/graph/PhGraphOutputNode.hpp"
 #include "scene/graph/nodes/graph/PhGraphReferenceNode.hpp"
@@ -113,6 +114,95 @@ std::shared_ptr<PhGroupNode> phUnpackGraph(const PhGraphReferenceNode &part) {
   for (auto *node : ends)
     group->removeNode(node);
   return group;
+}
+
+namespace {
+
+// Which of the group's inputs has the list, by its place among the slots.
+size_t listSlotOf(const PhGroupNode &group) {
+  const auto &slots = group.interfaceSlots();
+  size_t listed = slots.size();
+  size_t only = slots.size();
+  int inputs = 0;
+  for (size_t i = 0; i < slots.size(); ++i) {
+    if (slots[i].direction != PhGraphPortDirection::Input ||
+        slots[i].kind != PhGraphPortKind::Data)
+      continue;
+    only = i;
+    ++inputs;
+    const auto *port = group.findPort(slots[i].externalPortId);
+    if (listed == slots.size() && port &&
+        port->value().getAs<std::vector<PhVariant>>())
+      listed = i;
+  }
+  return listed < slots.size() ? listed : inputs == 1 ? only : slots.size();
+}
+
+} // namespace
+
+std::shared_ptr<PhForEachNode> phForEachOf(const PhGroupNode &group,
+                                           PhForEachPins &pins) {
+  const auto copy = std::dynamic_pointer_cast<PhGroupNode>(
+      PhGraphArchive::instantiateNode(PhGraphArchive::saveNode(group)));
+  if (!copy)
+    return nullptr;
+  auto each = std::make_shared<PhForEachNode>();
+  if (group.getName() != PhGroupNode().getName())
+    each->setName(group.getName());
+  PhGraphInterfaceNode *in = each->inputAnchor();
+  PhGraphInterfaceNode *out = each->outputAnchor();
+  in->setPosition(copy->inputAnchor()->position());
+  out->setPosition(copy->outputAnchor()->position());
+
+  const size_t list = listSlotOf(group);
+  const auto &slots = copy->interfaceSlots();
+  const auto isResult = [](const PhGraphInterfaceSlot &slot) {
+    return slot.direction == PhGraphPortDirection::Output &&
+           slot.kind == PhGraphPortKind::Data;
+  };
+  const bool hasOneResult = std::ranges::count_if(slots, isResult) == 1;
+  // What stands inside for each of the group's pins.
+  std::map<std::string, PhGraphPort *> ends;
+  for (size_t i = 0; i < slots.size(); ++i) {
+    const auto &slot = slots[i];
+    const bool isInput = slot.direction == PhGraphPortDirection::Input;
+    const bool isExec = slot.kind == PhGraphPortKind::Exec;
+    std::string &pin = (isInput ? pins.inputs : pins.outputs)[slot.name];
+    if (isInput && isExec) {
+      pin = "start";
+      ends[slot.proxyPortId] = in->findOutput("each");
+    } else if (isExec) {
+      pin = slot.name == "failed" ? "failed" : "done";
+    } else if (i == list) {
+      pin = "items";
+      ends[slot.proxyPortId] = in->findOutput("item");
+    } else if (!isInput && hasOneResult) {
+      pin = "results";
+      ends[slot.proxyPortId] = out->findInput("result");
+    } else {
+      pin = slot.name;
+      const auto id = each->addSlot(slot.direction, slot.name, slot.dataType);
+      ends[slot.proxyPortId] = each->proxyPort(*each->findSlot(id));
+    }
+  }
+
+  std::vector<std::pair<PhGraphPort *, PhGraphPort *>> wires;
+  for (const auto *wire : copy->container().getConnections()) {
+    PhGraphPort *from = wire->fromPort();
+    PhGraphPort *to = wire->toPort();
+    if (from && from->getNode() == copy->inputAnchor())
+      from = ends[from->getId()];
+    if (to && to->getNode() == copy->outputAnchor())
+      to = ends[to->getId()];
+    if (from && to)
+      wires.emplace_back(from, to);
+  }
+  for (auto *node : copy->container().getNodes())
+    if (!dynamic_cast<PhGraphInterfaceNode *>(node))
+      each->addNode(copy->detachNode(node));
+  for (const auto &[from, to] : wires)
+    each->container().connect(from, to);
+  return each;
 }
 
 PhArchive phExtractGraph(const PhGroupNode &group) {

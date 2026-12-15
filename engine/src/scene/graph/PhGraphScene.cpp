@@ -17,6 +17,7 @@
 #include "scene/graph/PhGraphRun.hpp"
 #include "scene/graph/PhGraphValue.hpp"
 #include "scene/graph/PhGroupNode.hpp"
+#include "scene/graph/nodes/flow/PhForEachNode.hpp"
 #include "scene/graph/nodes/graph/PhGraphInputNode.hpp"
 #include "scene/graph/nodes/graph/PhGraphOutputNode.hpp"
 #include "scene/graph/nodes/graph/PhGraphReferenceNode.hpp"
@@ -577,6 +578,10 @@ void PhGraphScene::routePulses(PhGraphNode &node) {
   _impl->executor.routePulses(node);
 }
 
+void PhGraphScene::readInputs(PhGraphNode &node) {
+  _impl->executor.readInputs(node);
+}
+
 double PhGraphScene::startMoment() { return _impl->executor.startMoment(); }
 
 std::string PhGraphScene::startTask(const PhVariant &input) {
@@ -609,9 +614,15 @@ void PhGraphScene::processNode(PhGraphNode *node) {
       task->executor().processNode(node);
     return;
   }
+  // What is in a For Each has its turn with an item, and none without.
+  if (PhGroupNode::apartAround(*node))
+    return;
   if (auto *input = dynamic_cast<PhGraphInputNode *>(node);
-      input && _impl->execution == PhGraphExecution::Task && !_impl->run) {
-    startTask(phValueFromJson(input->sample()).value_or(PhVariant()));
+      input && !_impl->run && input->getParent() == nullptr) {
+    if (_impl->execution == PhGraphExecution::Task)
+      startTask(phValueFromJson(input->sample()).value_or(PhVariant()));
+    else
+      input->startRun({}); // nothing else starts one that goes on
     return;
   }
   // To run a node that is a graph with an end is to start it.
@@ -619,6 +630,8 @@ void PhGraphScene::processNode(PhGraphNode *node) {
       part && part->definition() &&
       part->definition()->execution != PhGraphExecution::Continuous)
     part->pulse("start");
+  else if (auto *each = dynamic_cast<PhForEachNode *>(node))
+    each->findInput("start")->receivePulse();
   _impl->executor.processNode(node);
 }
 
@@ -691,33 +704,37 @@ void PhGraphScene::onSceneStart() {
       n->sceneStart();
 }
 
-void PhGraphScene::endTasks() {
-  const auto anyGoing = [this] {
-    return _impl->task.isGoing() ||
-           std::ranges::any_of(
-               phNodesSteppedWith(_impl->container), [](const auto *node) {
-                 const auto *part =
-                     dynamic_cast<const PhGraphReferenceNode *>(node);
-                 return part && part->isGoing();
-               });
-  };
-  if (!anyGoing())
-    return;
-  _impl->ending = true;
+bool PhGraphScene::isAnyGoing() const {
+  return _impl->task.isGoing() ||
+         std::ranges::any_of(
+             phNodesSteppedWith(_impl->container), [](const auto *node) {
+               const auto *part = dynamic_cast<const PhGroupNode *>(node);
+               return part && part->isGoing();
+             });
+}
+
+void PhGraphScene::endGoing() {
   if (_impl->task.isGoing()) {
     _impl->task.stop(PhGraphRunState::Stopped);
-  } else {
-    // What they fire as they end starts nothing new.
-    _impl->executor.holdPulses();
-    for (auto *node : phNodesSteppedWith(_impl->container))
-      if (auto *part = dynamic_cast<PhGraphReferenceNode *>(node))
-        part->cancel();
+    return;
   }
+  // What they fire as they end starts nothing new.
+  _impl->executor.holdPulses();
+  for (auto *node : phNodesSteppedWith(_impl->container))
+    if (auto *part = dynamic_cast<PhGroupNode *>(node))
+      part->cancel();
+}
+
+void PhGraphScene::endTasks() {
+  if (!isAnyGoing())
+    return;
+  _impl->ending = true;
+  endGoing();
   // At the pace of a frame: a clean-up watches what it moves.
   auto last = std::chrono::steady_clock::now();
-  for (double due = 0.0; anyGoing();) {
+  for (double due = 0.0; isAnyGoing();) {
     onSceneUpdate(due);
-    if (!anyGoing())
+    if (!isAnyGoing())
       break;
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
     const auto now = std::chrono::steady_clock::now();

@@ -32,6 +32,10 @@ protected:
   virtual std::string whyNotSwap(const PhGraphNode &node) const = 0;
   // What takes the place of `node`; null to leave it.
   virtual std::shared_ptr<PhGraphNode> replacementFor(PhGraphNode &node) = 0;
+  // The pin of `next` that takes the wires of `pin`, one of the node it
+  // replaces; null to drop them.
+  virtual PhGraphPort *counterpart(const PhGraphNode &next,
+                                   const PhGraphPort &pin) const;
 
 public:
   void execute() override;

@@ -8,25 +8,22 @@
 
 #include <algorithm>
 
-namespace {
-
-// The pin of `node` that stands for `pin`: the one of its name, or in its
-// place where the two have the same pins under names of their own.
-PhGraphPort *counterpart(const PhGraphNode &node, const PhGraphPort &pin) {
-  auto *named = pin.isInput() ? node.findInput(pin.getName())
-                              : node.findOutput(pin.getName());
+// The one of its name, or in its place where the two have the same pins under
+// names of their own.
+PhGraphPort *PhSwapGraphNodeCommand::counterpart(const PhGraphNode &next,
+                                                 const PhGraphPort &pin) const {
+  auto *named = pin.isInput() ? next.findInput(pin.getName())
+                              : next.findOutput(pin.getName());
   if (named && named->kind() == pin.kind())
     return named;
   const auto former =
       pin.isInput() ? pin.getNode()->getInputs() : pin.getNode()->getOutputs();
-  const auto pins = pin.isInput() ? node.getInputs() : node.getOutputs();
+  const auto pins = pin.isInput() ? next.getInputs() : next.getOutputs();
   if (former.size() != pins.size())
     return nullptr;
   auto *placed = pins[std::ranges::find(former, &pin) - former.begin()];
   return placed->kind() == pin.kind() ? placed : nullptr;
 }
-
-} // namespace
 
 void PhSwapGraphNodeCommand::swap(
     const std::shared_ptr<PhGraphNode> &out,

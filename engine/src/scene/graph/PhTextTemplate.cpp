@@ -8,12 +8,7 @@
 
 namespace {
 
-struct Hole {
-  size_t begin = 0; // of "{{"
-  size_t end = 0;   // past "}}"
-  std::string name;
-  std::string path; // after the name, "" for the whole value
-};
+using Hole = PhTextTemplate::Hole;
 
 bool isNameByte(char c) {
   const auto u = static_cast<unsigned char>(c);
@@ -83,6 +78,13 @@ std::string written(const PhVariant &value, PhTextEncoding encoding,
 }
 
 } // namespace
+
+std::vector<Hole> PhTextTemplate::holes(std::string_view text) {
+  std::vector<Hole> holes;
+  for (auto hole = nextHole(text, 0); hole; hole = nextHole(text, hole->end))
+    holes.push_back(*hole);
+  return holes;
+}
 
 std::vector<std::string> PhTextTemplate::names(std::string_view text) {
   std::vector<std::string> names;

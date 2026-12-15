@@ -3,9 +3,11 @@
 #include "reflection/PhApi.hpp"
 #include "serialization/PhArchive.hpp"
 
+#include <map>
 #include <memory>
 #include <string>
 
+class PhForEachNode;
 class PhGraphReferenceNode;
 class PhGroupNode;
 
@@ -15,6 +17,17 @@ class PhGroupNode;
 PH_API std::string phWhyNotUnpack(const PhGraphReferenceNode &part);
 PH_API std::shared_ptr<PhGroupNode>
 phUnpackGraph(const PhGraphReferenceNode &part);
+
+// The group as a For Each with a copy of its contents: its pulse starts it, the
+// input that is a list, or the only one, has the items, and the only output the
+// results; the others stay. `pins` gets its pins' names by the group's, inputs
+// and outputs apart.
+struct PhForEachPins {
+  std::map<std::string, std::string> inputs;
+  std::map<std::string, std::string> outputs;
+};
+PH_API std::shared_ptr<PhForEachNode> phForEachOf(const PhGroupNode &group,
+                                                  PhForEachPins &pins);
 
 // The group as a graph of its own: its contents, with a Graph Input and Output
 // in place of its pins.

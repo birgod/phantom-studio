@@ -254,14 +254,18 @@ PhArchive PhGraphArchive::saveNode(const PhGraphNode &node) {
 }
 
 std::shared_ptr<PhGraphNode> PhGraphArchive::createNode(const PhArchive &node) {
-  return createNodeImpl(node, makeResolver(nullptr));
+  auto made = createNodeImpl(node, makeResolver(nullptr));
+  if (auto *group = dynamic_cast<PhGroupNode *>(made.get());
+      group && group->ownsContents())
+    bindWires(group->container());
+  return made;
 }
 
 std::shared_ptr<PhGraphNode>
 PhGraphArchive::instantiateNode(const PhArchive &node) {
   PhArchive fresh = node;
   PhSceneIdRemap::freshen(fresh);
-  return createNodeImpl(fresh, makeResolver(nullptr));
+  return createNode(fresh);
 }
 
 void PhGraphArchive::fillGroup(PhGroupNode &group, const PhArchive &graph) {

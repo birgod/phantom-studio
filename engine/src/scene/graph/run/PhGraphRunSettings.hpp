@@ -12,4 +12,6 @@ public:
   // Runs waiting; one more is refused rather than kept for later than anyone
   // waits.
   int queueLimit = 1000;
+  // Runs of each graph whose nodes can be looked into afterwards, in memory.
+  int history = 50;
 };

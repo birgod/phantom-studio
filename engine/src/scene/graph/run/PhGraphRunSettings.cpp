@@ -21,5 +21,11 @@ PH_REGISTRATION {
       .property("queueLimit", &PhGraphRunSettings::queueLimit)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
-            "How many runs may wait their turn; one more is refused.");
+            "How many runs may wait their turn; one more is refused.")
+      .property("history", &PhGraphRunSettings::history)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1000)
+      .meta(PhMeta::Description,
+            "Of how many runs of each graph to keep what every node took and "
+            "gave, until the project closes. Large values are cut short.");
 }

@@ -30,6 +30,14 @@ enum class PhTextEncoding {
 };
 
 struct PhTextTemplate {
+  // Where one is in the text, braces and all, and what it asks for.
+  struct Hole {
+    size_t begin = 0;
+    size_t end = 0;
+    std::string name;
+    std::string path; // after the name (".items[0]"), "" for the whole value
+  };
+  static PH_API std::vector<Hole> holes(std::string_view text);
   // A hole's value by name; nothing when there is none.
   using Values = std::function<PhVariant(const std::string &)>;
 

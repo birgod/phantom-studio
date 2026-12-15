@@ -334,10 +334,7 @@ void PhGraphReferenceNode::makeContents() {
 
 PhGraphReferenceNode *
 PhGraphReferenceNode::taskAround(const PhGraphNode &node) {
-  for (PhGroupNode *group = node.getParent(); group; group = group->getParent())
-    if (group->runsApart())
-      return dynamic_cast<PhGraphReferenceNode *>(group);
-  return nullptr;
+  return dynamic_cast<PhGraphReferenceNode *>(apartAround(node));
 }
 
 bool PhGraphReferenceNode::runsApart() const {

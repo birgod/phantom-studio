@@ -164,7 +164,13 @@ public:
   // Runs the node now, with what it fires. One that starts runs, in a
   // PerEvent graph, starts one (PhGraphRunServer).
   void processNode(PhGraphNode *node);
-  // See PhGraphExecutor::routePulses / startMoment.
+  // Whether a Task, or a For Each, goes on in it.
+  bool isAnyGoing() const;
+  // Ends those, once they have cleaned up: they go on until then.
+  void endGoing();
+
+  // See PhGraphExecutor::readInputs / routePulses / startMoment.
+  void readInputs(PhGraphNode &node);
   void routePulses(PhGraphNode &node);
   double startMoment();
   int64_t processUntilIdle(int64_t maxTicks = 64,

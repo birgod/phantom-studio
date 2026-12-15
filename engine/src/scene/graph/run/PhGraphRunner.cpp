@@ -1,11 +1,10 @@
 #include "scene/graph/run/PhGraphRunner.hpp"
 
-#include "scene/PhSceneIdRemap.hpp"
-#include "scene/graph/PhGraphArchive.hpp"
 #include "scene/graph/PhGraphNode.hpp"
 #include "scene/graph/PhGraphRun.hpp"
 #include "scene/graph/PhGraphScene.hpp"
-#include "scene/graph/PhGroupNode.hpp"
+#include "scene/graph/nodes/flow/PhWaitAllNode.hpp"
+#include "scene/graph/run/PhGraphInstance.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -23,37 +22,51 @@ double secondsSince(Clock::time_point start) {
   return std::chrono::duration<double>(Clock::now() - start).count();
 }
 
+// The Wait All nodes some of whose pulses came, and some not.
+std::string waitingIn(const PhGraphScene &scene) {
+  std::string waiting;
+  for (const auto *node : scene.getAllNodesRecursive())
+    if (const auto *wait = dynamic_cast<const PhWaitAllNode *>(node);
+        wait && wait->isWaiting())
+      waiting += (waiting.empty() ? "" : "; ") + wait->waitsFor();
+  return waiting;
+}
+
 // Steps the instance until nothing is left to do, and says how that ended.
-PhGraphRunState runToEnd(PhGraphScene &scene, PhGraphRun &run,
+PhGraphRunState runToEnd(PhGraphInstance &instance,
                          const PhGraphRunRequest &request,
                          Clock::time_point start, std::string &error) {
   constexpr auto kShortest = std::chrono::milliseconds(1);
   constexpr auto kLongest = std::chrono::milliseconds(20);
+  PhGraphRun &run = instance.run();
   auto nap = kShortest;
   auto last = Clock::now();
+  double due = 0.0;
   const double timeout = request.definition->signature.timeout;
-  for (;;) {
-    if (run.failed()) {
-      error = run.failure();
-      return PhGraphRunState::Failed;
-    }
-    if (request.stop.stop_requested()) {
-      error = "stopped";
-      return PhGraphRunState::Stopped;
-    }
-    if (scene.isIdle())
-      break;
+  while (!instance.step(due)) {
     if (timeout > 0.0 && secondsSince(start) > timeout) {
       error = std::format("took longer than {} s", timeout);
       return PhGraphRunState::Stopped;
     }
-    if (!scene.hasPulses())
+    if (!instance.scene().hasPulses())
       nap = run.waitForWork(nap) ? kShortest : std::min(nap * 2, kLongest);
     const auto now = Clock::now();
-    scene.update(std::chrono::duration<double>(now - last).count());
+    due = std::chrono::duration<double>(now - last).count();
     last = now;
   }
-  if (request.definition->hasOutput && !run.hasOutput()) {
+  if (run.failed()) {
+    error = run.failure();
+    return PhGraphRunState::Failed;
+  }
+  if (request.stop.stop_requested()) {
+    error = "stopped";
+    return PhGraphRunState::Stopped;
+  }
+  if (run.hasOutput())
+    return PhGraphRunState::Succeeded;
+  if (error = waitingIn(instance.scene()); !error.empty())
+    return PhGraphRunState::NoOutput;
+  if (request.definition->hasOutput) {
     error = "it came to rest without reaching its Graph Output";
     return PhGraphRunState::NoOutput;
   }
@@ -121,33 +134,25 @@ PhGraphRunInfo phRunGraph(const PhGraphRunRequest &request) {
 
   const bool isTask = definition.execution == PhGraphExecution::Task;
   const auto start = Clock::now();
-  // Ids of its own: the registry finds an object by its id, and the same
-  // graph may be open in the editor and running many times over.
-  PhArchive archive = definition.archive;
-  const auto ids = PhSceneIdRemap::freshen(archive);
-
   auto run = std::make_shared<PhGraphRun>();
   run->outer = request.outer;
+  run->id = request.id;
   run->stop = request.stop;
-  PhGraphScene scene;
-  scene.setName(definition.name);
   if (!isTask)
-    scene.beginRun(run);
-  PhGraphNode *starter = nullptr;
-  if (PhGraphArchive::loadScene(scene, archive))
-    if (const auto id = ids.find(trigger); id != ids.end())
-      starter = scene.findNodeRecursive(id->second);
+    run->record = request.record;
+  PhGraphInstance instance(definition.archive, definition.name, run);
+  PhGraphScene &scene = instance.scene();
+  PhGraphNode *starter = instance.node(trigger);
   if (!starter) {
     info.error = "the graph could not be read";
     return info;
   }
 
-  scene.load();
-  scene.start();
-  // Once before the event, so nodes that work out a value have one.
-  scene.update(0.0);
   std::string failedNode;
   if (isTask) {
+    // It has a run of its own, from its start.
+    scene.beginRun(nullptr);
+    instance.open();
     const PhGraphRunInfo task = runTask(scene, request, info);
     info.state = task.state;
     info.error = task.error;
@@ -155,26 +160,16 @@ PhGraphRunInfo phRunGraph(const PhGraphRunRequest &request) {
     info.nodeName = task.nodeName;
     failedNode = task.nodeId;
   } else {
-    starter->startRun(request.input);
-    info.state = runToEnd(scene, *run, request, start, info.error);
+    instance.open();
+    instance.begin(*starter, [&] { starter->startRun(request.input); });
+    info.state = runToEnd(instance, request, start, info.error);
     info.output = PhVariant(
         std::make_shared<std::map<std::string, PhVariant>>(run->output()));
     info.nodeName = run->failedNodeName();
     failedNode = run->failedNode();
   }
-  if (!failedNode.empty()) {
-    // Inside a part the file knows only the node that is the part.
-    for (const PhGraphNode *node = scene.findNodeRecursive(failedNode);
-         node && info.nodeId.empty(); node = node->getParent())
-      if (const auto id =
-              std::ranges::find(ids, node->getId(),
-                                [](const auto &entry) { return entry.second; });
-          id != ids.end())
-        info.nodeId = id->first;
-  }
+  if (!failedNode.empty())
+    info.nodeId = instance.fileId(failedNode);
   info.duration = secondsSince(start);
-  // Stops what is still at work before the instance goes.
-  scene.stop();
-  scene.unload();
   return info;
 }

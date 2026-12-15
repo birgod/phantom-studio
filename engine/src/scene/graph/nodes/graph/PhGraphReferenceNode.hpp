@@ -68,9 +68,9 @@ public:
   // none.
   static PhGraphReferenceNode *taskAround(const PhGraphNode &node);
   // Whether its Task goes on, clean-up included.
-  bool isGoing() const;
+  bool isGoing() const override;
   // Ends it once it has cleaned up; "cancelled" says when.
-  void cancel();
+  void cancel() override;
   std::shared_ptr<PhGraphRun> taskRun() const;
   PhGraphExecutor &executor();
 

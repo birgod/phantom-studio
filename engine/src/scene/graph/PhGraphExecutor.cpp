@@ -13,6 +13,7 @@
 #include "scene/graph/PhGraphValue.hpp"
 #include "scene/graph/PhGroupNode.hpp"
 #include "scene/graph/PhSignalChainBuilder.hpp"
+#include "scene/graph/run/PhGraphRunRecord.hpp"
 
 #include <algorithm>
 #include <deque>
@@ -68,10 +69,11 @@ PhGraphPlan buildPlan(const PhGraphContainer &contents,
   collect(contents, allNodes, &allConnections);
 
   // Groups and their anchors are structural, and spliced out; the node the
-  // contents are in is run by the graph around it.
+  // contents are in is run by the graph around it. The anchors of what a For
+  // Each has in it, instantiated, are in no group: the ends of their graph.
   const auto isExecutable = [face](PhGraphNode *node) {
     return node && node != face && !splicedGroup(node) &&
-           !dynamic_cast<PhGraphInterfaceNode *>(node);
+           !(node->getParent() && dynamic_cast<PhGraphInterfaceNode *>(node));
   };
 
   // Group boundaries. dataBridge maps a producer-face output port to the input
@@ -283,6 +285,17 @@ struct PhGraphExecutor::Impl {
     ~Step() { --impl.depth; }
   };
 
+  void process(PhGraphNode &node) {
+    PhGraphRunRecord *record = run ? run->record.get() : nullptr;
+    if (!record) {
+      node.process();
+      return;
+    }
+    const auto began = PhGraphRunRecord::Clock::now();
+    node.process();
+    record->ran(node, began, PhGraphRunRecord::Clock::now());
+  }
+
   // Send on what pulsed nodes put on their outputs, and what that runs.
   void drainWithPulses(const PhGraphPlan &plan,
                        std::unordered_set<PhGraphNode *> &ranNodes) {
@@ -329,7 +342,7 @@ struct PhGraphExecutor::Impl {
       refreshFeeders(*source, plan, seen);
       pullDataInputs(*source, plan);
       if (consumeInputChanges(*source, PhGraphPortKind::Data)) {
-        source->process();
+        process(*source);
         snapshotInputs(*source);
       }
     }
@@ -480,7 +493,7 @@ struct PhGraphExecutor::Impl {
       std::unordered_set<PhGraphNode *> seen;
       refreshFeeders(*targetNode, plan, seen);
       pullDataInputs(*targetNode, plan);
-      targetNode->process();
+      process(*targetNode);
       snapshotInputs(*targetNode);
       ranNodes.insert(targetNode);
       enqueueExecOutputs(*targetNode, plan, ranNodes);
@@ -513,7 +526,7 @@ void PhGraphExecutor::processAll() {
   std::unordered_set<PhGraphNode *> ranNodes;
   for (auto *node : plan.order) {
     _impl->pullDataInputs(*node, plan);
-    node->process();
+    _impl->process(*node);
     _impl->snapshotInputs(*node);
     ranNodes.insert(node);
     _impl->enqueueExecOutputs(*node, plan, ranNodes);
@@ -530,7 +543,7 @@ void PhGraphExecutor::processNode(PhGraphNode *node) {
   _impl->carryDeferredExecEvents();
   std::unordered_set<PhGraphNode *> ranNodes;
   _impl->pullDataInputs(*node, plan);
-  node->process();
+  _impl->process(*node);
   _impl->snapshotInputs(*node);
   ranNodes.insert(node);
   _impl->enqueueExecOutputs(*node, plan, ranNodes);
@@ -627,7 +640,7 @@ void PhGraphExecutor::update(const PhGraphFrameContext &context) {
       const bool everyFrame =
           node->executionPolicy() == PhGraphExecutionPolicy::EveryFrame;
       const bool pulsed = everyFrame && _impl->takeQueuedPulses(*node);
-      node->process();
+      _impl->process(*node);
       _impl->snapshotInputs(*node);
       if (pulsed || !everyFrame)
         ranNodes.insert(node);

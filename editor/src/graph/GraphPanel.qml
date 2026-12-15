@@ -39,6 +39,9 @@ Rectangle {
     // PhGraphModel::nodePreviews), for the nodes requested by
     // updatePreviewRequests().
     property var nodePreviews: ({})
+    // What each node did in the run looked at, by its id (PhGraphRunView).
+    readonly property var runSteps: graphModel ? graphModel.runView.steps : ({})
+    readonly property bool showsRun: Object.keys(runSteps).length > 0
     // The ids last handed to graphModel.setPreviewNodes, joined.
     property string previewRequestKey: ""
     property var previousPortVals: ({})
@@ -211,6 +214,19 @@ Rectangle {
         if (policy === "manual")
             return theme.color.graph.policyManual
         return theme.color.graph.policyDefault
+    }
+
+    // What a node did in a run, for its tooltip.
+    function stepText(step) {
+        var lines = []
+        if (step.error)
+            lines.push(step.error)
+        lines.push(runs.stateText(step.state) + " \u00b7 " + step.duration)
+        if (step.runs > 1)
+            lines.push(qsTr("Ran %1 times").arg(step.runs))
+        if (step.attempts > 1)
+            lines.push(qsTr("Asked %1 times").arg(step.attempts))
+        return lines.join("\n")
     }
 
     function asyncStatusTooltip(n) {
@@ -446,14 +462,6 @@ Rectangle {
 
     function portIdColor(portId) {
         return portColor(portById[portId])
-    }
-
-    // The live value of a node's output, by the pin's name.
-    function outputText(n, name) {
-        for (var i = 0; i < n.outputs.length; ++i)
-            if (n.outputs[i].name === name)
-                return portVals[n.outputs[i].id] || ""
-        return ""
     }
 
     function syncPortValues(values) {
@@ -1017,6 +1025,14 @@ Rectangle {
                 readonly property var fromPort: root.portById[modelData.from]
                 readonly property bool execLine:
                     !!fromPort && fromPort.kind === "exec"
+                // A branch the run looked at did not take.
+                readonly property bool untaken: {
+                    if (!execLine || !root.showsRun || !root.portMap[modelData.from])
+                        return false
+                    var step = root.runSteps[root.portMap[modelData.from].nodeId]
+                    return !step || step.fired.indexOf(fromPort.name) < 0
+                }
+                opacity: untaken ? 0.3 : 1.0
                 property int pulseToken:
                     execLine ? (root.pulsePorts[modelData.from] || 0) : 0
                 property int dataPulseToken:
@@ -1259,9 +1275,11 @@ Rectangle {
                 // What is wrong with a node that is another graph.
                 readonly property string problem: modelData.problem || ""
                 readonly property bool broken: scriptMissing || problem !== ""
-                // A node that is a Task: whether it goes on now.
-                readonly property bool going: modelData.isTask === true
-                                              && root.outputText(modelData, "running") === "true"
+                // A node that is a Task or a For Each: whether it goes on now.
+                readonly property bool going: root.portVals[nodeId] !== undefined
+                // What it did in the run looked at.
+                readonly property var step: root.runSteps[nodeId]
+                readonly property string stepState: step ? step.state : ""
                 readonly property bool collapsed: root.isCollapsed(modelData)
 
                 // Make this node the current selection. Called from nodeBody and
@@ -1283,9 +1301,12 @@ Rectangle {
                 z: root.stackOrder[nodeId] || 0
                 radius: 6
                 color: theme.color.graph.node
-                border.width: ((locked && root.viewedPart === "") || broken) ? 1 : 0
-                border.color: broken ? theme.color.graph.nodeMissing
-                                            : theme.color.graph.nodeLocked
+                border.width: stepState === "failed" || stepState === "running" ? 2
+                              : ((locked && root.viewedPart === "") || broken) ? 1 : 0
+                border.color: stepState === "failed" ? theme.color.error
+                              : stepState === "running" ? theme.color.accent
+                              : broken ? theme.color.graph.nodeMissing
+                                       : theme.color.graph.nodeLocked
 
                 // Bottom layer covering the whole node: press anywhere to
                 // select, drag empty areas to move. Param editors, ports and the
@@ -1433,13 +1454,10 @@ Rectangle {
                     }
                     // A Task at work, and how far it is when it says.
                     Rectangle {
-                        readonly property string progress:
-                            nodeRect.going ? root.outputText(nodeRect.modelData, "progress") : ""
                         visible: nodeRect.going
                         anchors { left: parent.left; bottom: parent.bottom }
                         height: 2
-                        width: parent.width * (progress === "" || isNaN(Number(progress))
-                                               ? 1 : Math.max(0, Math.min(1, Number(progress))))
+                        width: parent.width * (nodeRect.going ? root.portVals[nodeRect.nodeId] : 0)
                         color: theme.color.accent
                     }
                     Row {
@@ -1447,8 +1465,24 @@ Rectangle {
                         anchors.right: parent.right; anchors.rightMargin: 6
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 4
+                        // How it went in the run looked at.
+                        Image {
+                            visible: nodeRect.stepState !== ""
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 13; height: 13; smooth: true
+                            sourceSize: Qt.size(13, 13)
+                            source: nodeRect.stepState === "" ? ""
+                                    : "image://phicon/" + runs.stateIcon(nodeRect.stepState)
+                                      + "?color="
+                                      + encodeURIComponent(runs.stateColor(nodeRect.stepState))
+                            PhToolTip {
+                                text: nodeRect.step ? root.stepText(nodeRect.step) : ""
+                            }
+                        }
                         HeaderToggle {
                             visible: nodeRect.modelData.startable === true
+                                     // What it is given comes from a run.
+                                     && !(nodeRect.modelData.isEach === true && runs.visible)
                             icon: nodeRect.going ? "player-stop" : "player-play"
                             checked: nodeRect.going
                             toolTip: nodeRect.going ? qsTr("Cancel") : qsTr("Start")
@@ -2112,6 +2146,24 @@ Rectangle {
                 }
             }
         }
+    }
+
+    // A press anywhere else puts the list away, and still does what it does.
+    MouseArea {
+        anchors.fill: parent
+        z: 4
+        visible: runs.open
+        acceptedButtons: Qt.AllButtons
+        onPressed: m => { runs.open = false; m.accepted = false }
+    }
+
+    GraphRuns {
+        id: runs
+        anchors.left: breadcrumbBar.left
+        anchors.top: breadcrumbBar.bottom
+        anchors.topMargin: 4
+        z: 5
+        view: graphModel ? graphModel.runView : null
     }
 
     // Looking inside another graph: whose it is, and the way to change it.

@@ -5,7 +5,9 @@
 #include "core/PhSubsystem.hpp"
 #include "reflection/PhApi.hpp"
 #include "scene/graph/run/PhGraphDefinition.hpp"
+#include "scene/graph/run/PhGraphRunRecord.hpp"
 
+#include <cstdint>
 #include <memory>
 #include <stop_token>
 #include <string>
@@ -58,8 +60,15 @@ public:
   // One without an id when it is unknown, or forgotten since: the last few
   // hundred are kept.
   PhGraphRunInfo getRun(const std::string &runId) const;
-  // The latest first, going on or over.
-  std::vector<PhGraphRunInfo> getRuns() const;
+  // The latest first, going on or over, those called from others too; of one
+  // graph, by its asset or its own id, or of all.
+  std::vector<PhGraphRunInfo> getRuns(const std::string &graph = {}) const;
+  // What its nodes did, in order, those of a For Each's items after the
+  // graph's own. Empty for a Task, and for a run older than the last few of
+  // its graph (PhGraphRunSettings::history).
+  std::vector<PhGraphRunStep> getSteps(const std::string &runId) const;
+  // Moves as a run starts, ends or is forgotten. Any thread.
+  uint64_t revision() const;
   // On the run's thread, as it ends.
   PhSignal<PhGraphRunInfo> &finished();
 
