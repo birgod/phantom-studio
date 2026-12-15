@@ -97,7 +97,19 @@ if ! kill -0 "$EDITOR_PID" 2>/dev/null; then
     echo "::error::the editor quit with $code"
     exit 1
 fi
+# SIGTERM is how a session or a service manager ends it: it must quit, and
+# not leave wait below hanging until the job's timeout.
 kill "$EDITOR_PID"
+for _ in $(seq 30); do
+    kill -0 "$EDITOR_PID" 2>/dev/null || break
+    sleep 1
+done
+if kill -0 "$EDITOR_PID" 2>/dev/null; then
+    kill -KILL "$EDITOR_PID"
+    cat "$WORK/editor.out"
+    echo "::error::the editor was still up 30 s after SIGTERM"
+    exit 1
+fi
 wait "$EDITOR_PID" || true
 if grep -rsEi 'is not installed|is not a type|cannot load library|qt platform plugin' \
     "$WORK/editor.out" "$PH_USER_DIR/logs"; then

@@ -84,6 +84,10 @@ public:
   void revealAsset(const QString &assetPath) override;
   void revealSceneNode(const QString &nodeId, const QString &sceneId) override;
 
+  // SIGINT / SIGTERM: what Quit keeps (open scenes, window, layout) without
+  // the question about unsaved changes, which nobody may be there to answer.
+  void quitWithoutAsking();
+
 protected:
   void showEvent(QShowEvent *event) override;
   void closeEvent(QCloseEvent *event) override;
@@ -186,6 +190,9 @@ private:
   // Session restore: open scenes are persisted to the session file as they are
   // opened/closed (independent of Save Project) and reopened on project load.
   void persistOpenScenes();
+  // Open scenes, geometry and layout to disk now: quitting stops the loop
+  // that would write them later.
+  void saveSession();
   // Coalesce frequent persists (e.g. tab switches) into one disk write so the
   // heavy layout serialization doesn't run on every interaction.
   void schedulePersist();

@@ -1057,13 +1057,7 @@ void PhMainWindow::closeEvent(QCloseEvent *event) {
     event->ignore();
     return;
   }
-  // Final capture, now rather than when the debounce timer would get to it.
-  persistOpenScenes();
-  if (auto *ui = phUiState()) {
-    ui->windowGeometry = saveGeometry().toBase64().toStdString();
-  }
-  // Now, not coalesced: the event loop is about to stop.
-  phFlushUiState();
+  saveSession();
   QMainWindow::closeEvent(event);
   // Closing this window is quitting, said outright: Qt's quit-on-last-window
   // does not fire while the tray icon is up on KDE, whose KStatusNotifierItem
@@ -1071,6 +1065,27 @@ void PhMainWindow::closeEvent(QCloseEvent *event) {
   if (event->isAccepted())
     QMetaObject::invokeMethod(qApp, &QCoreApplication::quit,
                               Qt::QueuedConnection);
+}
+
+void PhMainWindow::saveSession() {
+  persistOpenScenes();
+  if (auto *ui = phUiState())
+    ui->windowGeometry = saveGeometry().toBase64().toStdString();
+  phFlushUiState();
+}
+
+void PhMainWindow::quitWithoutAsking() {
+  auto &engine = PhEditor::engine();
+  const auto modified =
+      engine.getSubsystem<PhAssetServer>().getModifiedAssets().size() +
+      engine.getSubsystem<PhSceneServer>().getModifiedScenes().size();
+  if (modified > 0)
+    PH_LOG_WARN("Quitting on a signal; {} unsaved file(s) left as they were "
+                "last saved",
+                modified);
+  saveSession();
+  QMetaObject::invokeMethod(qApp, &QCoreApplication::quit,
+                            Qt::QueuedConnection);
 }
 
 PhTheme *PhMainWindow::theme() const { return PhEditor::getInstance().theme(); }

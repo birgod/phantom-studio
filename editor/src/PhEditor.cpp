@@ -288,6 +288,12 @@ bool PhEditor::initialize(PhEngine &engine) {
   QTimer *timer = _engineUpdateTimer.get();
   QObject::connect(timer, &QTimer::timeout, this, [this, timer] {
     updateEngine();
+    // SDL turns SIGINT / SIGTERM into the engine's quit(), which only run()'s
+    // loop reads: missed here, a plain `kill` leaves the editor up.
+    if (PhEditor::engine().getState() == PhEngineState::Quitting) {
+      _mainWindow->quitWithoutAsking();
+      return;
+    }
     timer->start(PhEditor::engine().getUpdateInterval());
   });
   engine.setWakeHandler([timer] {
