@@ -87,6 +87,21 @@ def downloads(folder: Path, tag: str) -> str:
     return "## Download Phantom Studio\n\n| Platform | Download |\n|---|---|\n" + "".join(rows) + "\n"
 
 
+def install_notes(repository: str, built: str) -> str:
+    """What every release says under the downloads: how to run an unsigned
+    build, and where the plugins are."""
+    return (
+        "Unsigned: on macOS run `xattr -dr com.apple.quarantine "
+        '"/Applications/Phantom Studio.app"` once, and on Windows let '
+        "SmartScreen run it (More info > Run anyway).\n\n"
+        "No plugin is in the application: each comes as a .phplugin (a zip). "
+        f"Settings > Plugins lists the ones built with {built} "
+        "and installs them, or takes a downloaded .phplugin. "
+        "SHA256SUMS lists every file; each is "
+        f"attested (`gh attestation verify <file> -R {repository}`).\n\n"
+    )
+
+
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -167,18 +182,12 @@ def nightly(folder: Path) -> None:
            "-f", f"ref=refs/tags/{NIGHTLY}", "-f", f"sha={commit}")
 
     built = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    notes = downloads(folder, NIGHTLY) + (
-        f"Built {built} from {commit[:10]}. Replaced every night main has moved: "
+    notes = (
+        downloads(folder, NIGHTLY)
+        + f"Built {built} from {commit[:10]}. Replaced every night main has moved: "
         "for trying what is coming, not for keeping.\n\n"
-        "Unsigned: on macOS run `xattr -dr com.apple.quarantine "
-        '"/Applications/Phantom Studio.app"` once, and on Windows let '
-        "SmartScreen run it (More info > Run anyway).\n\n"
-        "No plugin is in the application: each comes as a .phplugin (a zip). "
-        "Settings > Plugins lists the ones built with this night's application "
-        "and installs them, or takes a downloaded .phplugin. "
-        "SHA256SUMS lists every file; each is "
-        "attested (`gh attestation verify <file> -R " + repository + "`)."
-    )
+        + install_notes(repository, "this night's application")
+    ).rstrip() + "\n"
     if gh("release", "view", NIGHTLY, check=False).returncode != 0:
         gh("release", "create", NIGHTLY, "--prerelease", "--title", "Nightly",
            "--verify-tag", "--notes", notes)
@@ -196,31 +205,42 @@ def nightly(folder: Path) -> None:
        "--notes", notes)
 
 
-def release_notes(tag: str) -> str:
-    """The commits since the last version tag, by the kind their subject names."""
+def version_key(tag: str) -> tuple:
+    """v1.2.3 after v1.2.3-rc.1, which git's version sort does not know."""
+    number, _, suffix = tag.removeprefix("v").partition("-")
+    parts = tuple(int(part) for part in number.split("."))
+    return parts + ((1,) if not suffix else (0, suffix))
+
+
+def previous_version(tag: str) -> str | None:
+    """The version this one follows: a release follows the last release, a
+    prerelease whatever came last."""
     tags = [
-        t for t in git("tag", "--list", "v*", "--sort=-version:refname").splitlines()
-        if t != tag
+        t for t in git("tag", "--list", "v*").splitlines()
+        if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?", t)
     ]
-    since = f"{tags[0]}..{tag}" if tags else tag
-    groups = {"feat": "Features", "fix": "Fixes"}
-    sections: dict[str, list[str]] = {title: [] for title in groups.values()}
-    sections["Other"] = []
-    for line in git("log", "--format=%s", "--no-merges", since).splitlines():
-        kind = re.match(r"^(\w+)(\([^)]*\))?!?:", line)
-        title = groups.get(kind.group(1), "Other") if kind else "Other"
-        sections[title].append(f"- {line}")
-    body = "".join(
-        f"## {title}\n\n" + "\n".join(lines) + "\n\n"
-        for title, lines in sections.items()
-        if lines
-    )
-    return (tags and f"Changes since {tags[0]}.\n\n" or "") + body
+    if "-" not in tag:
+        tags = [t for t in tags if "-" not in t]
+    earlier = [t for t in tags if version_key(t) < version_key(tag)]
+    return max(earlier, key=version_key, default=None)
+
+
+def changelog(tag: str) -> str:
+    """A link to the commits rather than a list of them: GitHub shows them
+    better than a page of subjects would."""
+    base = f"https://github.com/{os.environ['GH_REPO']}"
+    since = previous_version(tag)
+    if since:
+        return f"**Full changelog**: [{since}...{tag}]({base}/compare/{since}...{tag})\n"
+    return f"**Full changelog**: [{tag}]({base}/commits/{tag})\n"
 
 
 def draft(folder: Path, tag: str) -> None:
     arguments = ["release", "create", tag, "--draft", "--verify-tag",
-                 "--title", tag, "--notes", downloads(folder, tag) + release_notes(tag)]
+                 "--title", tag, "--notes",
+                 downloads(folder, tag)
+                 + install_notes(os.environ["GH_REPO"], "this version")
+                 + changelog(tag)]
     if "-" in tag:
         arguments.append("--prerelease")
     gh(*arguments)
