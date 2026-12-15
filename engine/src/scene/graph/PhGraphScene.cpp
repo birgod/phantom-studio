@@ -2,6 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "audio/PhAudioBuffer.hpp"
+#include "core/PhLog.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeChain.hpp"
 #include "reflection/PhTypeInfo.hpp"
@@ -14,12 +15,15 @@
 #include "scene/graph/PhGraphNode.hpp"
 #include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphRun.hpp"
+#include "scene/graph/PhGraphValue.hpp"
 #include "scene/graph/PhGroupNode.hpp"
 #include "scene/graph/nodes/graph/PhGraphInputNode.hpp"
 #include "scene/graph/nodes/graph/PhGraphOutputNode.hpp"
 #include "scene/graph/nodes/graph/PhGraphReferenceNode.hpp"
+#include "scene/graph/nodes/time/PhTweenNode.hpp"
 #include "scene/graph/run/PhGraphLibrary.hpp"
 #include "scene/graph/run/PhGraphRunServer.hpp"
+#include "scene/graph/run/PhGraphTask.hpp"
 #include "serialization/PhArchive.hpp"
 
 #include <algorithm>
@@ -122,7 +126,10 @@ portDescriptors(const std::vector<PhGraphPort *> &ports) {
 
 struct PhGraphScene::Impl {
   PhGraphContainer container;
-  PhGraphExecutor executor;
+  PhGraphExecutor executor{container};
+  // An open Task's, started by its Graph Input's button.
+  PhGraphTask task{container, executor};
+  bool ending = false;
   double sceneTime = 0.0;
   uint64_t frameIndex = 0;
   PhGraphExecution execution = PhGraphExecution::Continuous;
@@ -134,7 +141,7 @@ struct PhGraphScene::Impl {
   // Whether `node` plays: all of them, but in a PerEvent graph that is open
   // only the ones whose events start runs.
   bool plays(const PhGraphNode &node) const {
-    return execution == PhGraphExecution::Continuous || run || node.startsRun();
+    return execution != PhGraphExecution::PerEvent || run || node.startsRun();
   }
 
   // By port id: see audioPreview().
@@ -506,19 +513,24 @@ void PhGraphScene::beginRun(std::shared_ptr<PhGraphRun> run) {
 }
 
 const std::shared_ptr<PhGraphRun> &PhGraphScene::run() const {
-  return _impl->run;
+  return _impl->run ? _impl->run : _impl->task.run();
+}
+
+const PhGraphRunInfo &PhGraphScene::taskInfo() const {
+  return _impl->task.info();
 }
 
 bool PhGraphScene::isIdle() const {
-  return !hasPulses() && std::ranges::none_of(getAllNodesRecursive(),
-                                              &PhGraphNode::needsGraphTick);
+  return !hasPulses() &&
+         std::ranges::none_of(phNodesSteppedWith(_impl->container),
+                              &PhGraphNode::needsGraphTick);
 }
 
 bool PhGraphScene::hasPulses() const { return _impl->executor.hasPulses(); }
 
 void PhGraphScene::process() {
-  if (_impl->execution == PhGraphExecution::Continuous || _impl->run)
-    _impl->executor.processAll(*this);
+  if (_impl->execution != PhGraphExecution::PerEvent || _impl->run)
+    _impl->executor.processAll();
 }
 
 void PhGraphScene::refreshParts() {
@@ -543,13 +555,26 @@ void PhGraphScene::refreshParts() {
 }
 
 void PhGraphScene::forgetPulses(const PhGraphPort *port) {
-  _impl->executor.forgetPulses(port);
+  if (auto *task = port->getNode()
+                       ? PhGraphReferenceNode::taskAround(*port->getNode())
+                       : nullptr)
+    task->executor().forgetPulses(port);
+  else
+    _impl->executor.forgetPulses(port);
 }
 
-bool PhGraphScene::isStepping() const { return _impl->executor.isStepping(); }
+bool PhGraphScene::isStepping() const {
+  return _impl->ending || _impl->executor.isStepping();
+}
 
 void PhGraphScene::routePulses(PhGraphNode &node) {
-  _impl->executor.routePulses(*this, node);
+  // A Task's go on in its next step: it may be anywhere in this one.
+  if (auto *task = PhGraphReferenceNode::taskAround(node)) {
+    if (task->isGoing())
+      task->executor().notePulses(node);
+    return;
+  }
+  _impl->executor.routePulses(node);
 }
 
 double PhGraphScene::startMoment() { return _impl->executor.startMoment(); }
@@ -562,7 +587,29 @@ void PhGraphScene::processNode(PhGraphNode *node) {
       workflows->startGraph(*this, *node);
     return;
   }
-  _impl->executor.processNode(*this, node);
+  if (!node)
+    return;
+  if (auto *task = PhGraphReferenceNode::taskAround(*node)) {
+    if (task->isGoing())
+      task->executor().processNode(node);
+    return;
+  }
+  if (auto *input = dynamic_cast<PhGraphInputNode *>(node);
+      input && _impl->execution == PhGraphExecution::Task && !_impl->run) {
+    if (!_impl->task.isGoing() &&
+        _impl->task
+            .begin(input,
+                   phValueFromJson(input->sample()).value_or(PhVariant()),
+                   getName(), nullptr)
+            .empty())
+      input->startRun({});
+    return;
+  }
+  // To run a node that is a Task is to start it.
+  if (auto *task = dynamic_cast<PhGraphReferenceNode *>(node);
+      task && task->runsApart() && task->isStarted())
+    task->findInput("start")->receivePulse();
+  _impl->executor.processNode(node);
 }
 
 int64_t PhGraphScene::processUntilIdle(int64_t maxTicks,
@@ -633,7 +680,45 @@ void PhGraphScene::onSceneStart() {
     if (_impl->plays(*n))
       n->sceneStart();
 }
+
+void PhGraphScene::endTasks() {
+  const auto anyGoing = [this] {
+    return _impl->task.isGoing() ||
+           std::ranges::any_of(
+               phNodesSteppedWith(_impl->container), [](const auto *node) {
+                 const auto *part =
+                     dynamic_cast<const PhGraphReferenceNode *>(node);
+                 return part && part->isGoing();
+               });
+  };
+  if (!anyGoing())
+    return;
+  _impl->ending = true;
+  if (_impl->task.isGoing()) {
+    _impl->task.stop(PhGraphRunState::Stopped);
+  } else {
+    // What they fire as they end starts nothing new.
+    _impl->executor.holdPulses();
+    for (auto *node : phNodesSteppedWith(_impl->container))
+      if (auto *part = dynamic_cast<PhGraphReferenceNode *>(node))
+        part->cancel();
+  }
+  // At the pace of a frame: a clean-up watches what it moves.
+  auto last = std::chrono::steady_clock::now();
+  for (double due = 0.0; anyGoing();) {
+    onSceneUpdate(due);
+    if (!anyGoing())
+      break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    const auto now = std::chrono::steady_clock::now();
+    due = std::chrono::duration<double>(now - last).count();
+    last = now;
+  }
+  _impl->ending = false;
+}
+
 void PhGraphScene::onSceneStop() {
+  endTasks();
   for (auto *n : _impl->container.getNodes())
     n->sceneStop();
   _impl->executor.reset();
@@ -652,8 +737,15 @@ void PhGraphScene::onSceneUpdate(double deltaTime) {
   _impl->sceneTime += deltaTime;
   if (_impl->execution == PhGraphExecution::PerEvent && !_impl->run)
     return;
-  _impl->executor.update(*this, PhGraphFrameContext{deltaTime, _impl->sceneTime,
-                                                    _impl->frameIndex++});
+  _impl->executor.update(
+      PhGraphFrameContext{deltaTime, _impl->sceneTime, _impl->frameIndex++});
+  if (_impl->task.settle(deltaTime) &&
+      _impl->task.info().state != PhGraphRunState::Failed)
+    PH_LOG_INFO("Task {} {} after {:.1f} s", getName(),
+                _impl->task.info().state == PhGraphRunState::Succeeded
+                    ? "finished"
+                    : "was stopped",
+                _impl->task.info().duration);
   recordAudioPreviews(deltaTime);
 }
 
@@ -691,6 +783,21 @@ void PhGraphScene::recordAudioPreviews(double deltaTime) {
 }
 
 bool PhGraphScene::startAs(const std::string &starter) {
+  if (starter == "Task") {
+    setExecution(PhGraphExecution::Task);
+    auto *from = addNode(std::make_shared<PhGraphInputNode>());
+    // Stands in for the work, until there is some.
+    auto *work = addNode(std::make_shared<PhTweenNode>());
+    work->setPosition({320.0f, 0.0f});
+    auto output = std::make_shared<PhGraphOutputNode>();
+    output->setOutputs({"progress (number): 0 to 1"});
+    output->setPosition({640.0f, 0.0f});
+    auto *to = addNode(std::move(output));
+    connect(from->findOutput("started"), work->findInput("in"));
+    connect(work->findOutput("done"), to->findInput("finish"));
+    connect(work->findOutput("progress"), to->findInput("progress"));
+    return true;
+  }
   if (starter != "Workflow")
     return false;
   setExecution(PhGraphExecution::PerEvent);
@@ -710,6 +817,7 @@ PH_REGISTRATION {
   PhEnum<PhGraphExecution>("GraphExecution")
       .module("SceneGraph")
       .value("Continuous", PhGraphExecution::Continuous)
+      .value("Task", PhGraphExecution::Task)
       .value("PerEvent", PhGraphExecution::PerEvent);
 
   PhType<PhGraphScene>("GraphScene")
@@ -720,17 +828,22 @@ PH_REGISTRATION {
                  "Nodes wired into logic that runs while the project plays.")
       .type_meta(PhMeta::SceneKind, "Graph")
       .type_meta(PhMeta::Starters,
+                 "Task\tStarted, runs to its end, and can be cancelled: grasp, "
+                 "drive to the dock.\n"
                  "Workflow\tRuns once for each event, from its input to its "
                  "output.")
       .type_meta(PhMeta::AssetIcon, "binary-tree")
       .type_meta(PhMeta::AssetColor, "#c586c0")
       .property("execution", &PhGraphScene::execution,
                 &PhGraphScene::setExecution)
-      .meta(PhMeta::Description,
-            "Continuous steps the graph every frame, with the latest values: "
-            "sensors, pictures, sound, robots. PerEvent makes it a workflow: "
-            "each event (a call, a press of a trigger) runs a copy of the "
-            "graph of its own to its end, many at once.")
+      .meta(
+          PhMeta::Description,
+          "Continuous steps the graph every frame, with the latest values: "
+          "sensors, pictures, sound, robots. Task is started by the graph "
+          "it is a node of, steps every frame until it is over, and can be "
+          "cancelled: grasp, drive to the dock. PerEvent makes it a workflow: "
+          "each event (a call, a press of a trigger) runs a copy of the "
+          "graph of its own to its end, many at once.")
       .readonly_property("nodes", &PhGraphScene::getNodes)
       .readonly_property("nodeCount",
                          [](const PhGraphScene &s) {

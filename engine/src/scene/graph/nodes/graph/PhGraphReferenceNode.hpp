@@ -8,6 +8,9 @@
 #include <memory>
 #include <string>
 
+class PhGraphExecutor;
+class PhGraphInputNode;
+class PhGraphRun;
 struct PhGraphParameter;
 
 // Another graph of the project, used as one node. Its pins are what that
@@ -20,6 +23,10 @@ struct PhGraphParameter;
 // the rest. One that runs per event is called: "start" runs it once
 // (PhGraphRunServer), and "done" or "failed", with "error", tells how it
 // ended.
+//
+// A Task is started, steps with this graph in nodes it has to itself until it
+// is over (PhGraphTask), and can be cancelled. Every start begins with fresh
+// nodes; those of the last one stay to be looked at.
 class PH_API PhGraphReferenceNode : public PhGroupNode {
 private:
   struct Impl;
@@ -48,12 +55,38 @@ public:
   // the wires are there: with them still to come, every pin looks unwired.
   void dropAbsentPins();
 
+  // The Task `node` is in: what steps it, rather than its graph. Null when
+  // none.
+  static PhGraphReferenceNode *taskAround(const PhGraphNode &node);
+  // Whether its Task goes on, clean-up included.
+  bool isGoing() const;
+  // Ends it once it has cleaned up; "cancelled" says when.
+  void cancel();
+  std::shared_ptr<PhGraphRun> taskRun() const;
+  PhGraphExecutor &executor();
+
   void setGraph(PhGraphScene *graph) override;
   PhVariant slotFallback(const PhGraphInterfaceSlot &slot) const override;
   bool ownsContents() const override { return false; }
+  bool runsApart() const override;
+  void process() override;
+  bool needsGraphTick() const override { return isGoing(); }
+  std::string failureMessage() const override;
+
+protected:
+  bool playsDriven() const override { return !runsApart(); }
+  void onStart() override;
+  void onStop() override;
+  void onUpdate(double deltaTime) override;
 
 private:
   void build();
+  void makeContents();
+  PhGraphInputNode *inputNode() const;
+  bool takePulse(const std::string &input);
+  void startTask();
+  void stepTask(double deltaTime);
+  void showOutputs();
   bool keepsItsCall();
   void syncPins(PhAbsentPin absent);
   bool isInsideItself(const std::string &assetId) const;

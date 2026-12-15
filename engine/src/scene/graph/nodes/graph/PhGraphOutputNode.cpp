@@ -3,13 +3,14 @@
 #include "reflection/PhReflection.hpp"
 #include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphRun.hpp"
-#include "scene/graph/PhGraphScene.hpp"
 #include "scene/graph/run/PhGraphParameterPorts.hpp"
 
 #include <map>
+#include <utility>
 
 struct PhGraphOutputNode::Impl {
   std::vector<std::string> outputs = {"result"};
+  uint64_t finishes = 0; // the revision of "finish" last seen
 };
 
 PhGraphOutputNode::PhGraphOutputNode() : _impl(std::make_unique<Impl>()) {
@@ -34,7 +35,11 @@ void PhGraphOutputNode::setOutputs(const std::vector<std::string> &outputs) {
 }
 
 void PhGraphOutputNode::process() {
-  const auto run = getGraph() ? getGraph()->run() : nullptr;
+  // A pulse it passes out of a Task is no end of it.
+  const uint64_t finishes = findInput("finish")->revision();
+  if (std::exchange(_impl->finishes, finishes) == finishes)
+    return;
+  const auto run = this->run();
   if (!run)
     return;
   std::map<std::string, PhVariant> values;
@@ -53,8 +58,8 @@ PH_REGISTRATION {
       .type_meta("label", std::string("Graph Output"))
       .type_meta(PhMeta::Description,
                  "What the graph gives whoever uses it: all the while, or per "
-                 "event when finish fires. A run that comes to rest without "
-                 "reaching one ends as NoOutput.")
+                 "event, or from a Task, when finish fires. A run per event "
+                 "that comes to rest without reaching one ends as NoOutput.")
       .property("outputs", &PhGraphOutputNode::outputs,
                 &PhGraphOutputNode::setOutputs)
       .meta(PhMeta::Description,

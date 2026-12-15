@@ -11,9 +11,11 @@
 #include <string>
 #include <vector>
 
+class PhGraphClaims;
 class PhGraphLibrary;
 class PhGraphNode;
 class PhGraphReferenceNode;
+class PhGraphRun;
 class PhGraphScene;
 class PhGroupNode;
 
@@ -60,7 +62,8 @@ public:
   // given to it (a node's worker, a run inside a run). ⚠️ Not the engine's
   // thread unless the graph was read already (hold).
   PhGraphRunInfo runHere(const std::string &graph, const PhVariant &input,
-                         std::stop_token stop, int depth);
+                         std::stop_token stop,
+                         std::shared_ptr<PhGraphRun> outer = {});
   // Keeps the graph read, with what it draws on (a model) loaded, for as
   // long as what is returned is held; reads it soon when it is not.
   std::shared_ptr<void> hold(const std::string &graph);
@@ -76,6 +79,8 @@ public:
 
   // The graphs the project has, as their files have them.
   PhGraphLibrary &library();
+  // What the Tasks going on have to themselves.
+  PhGraphClaims &claims();
 
   // Every run stopped and every graph let go of: before what they are made
   // of goes (a project closing, plugins being unmapped). The engine's thread.

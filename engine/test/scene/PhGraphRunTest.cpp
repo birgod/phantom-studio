@@ -36,6 +36,7 @@
 #include <scene/graph/nodes/time/PhTickNode.hpp>
 #include <scene/graph/run/PhGraphRunServer.hpp>
 #include <scene/graph/run/PhGraphRunner.hpp>
+#include "PhGraphAssetsTest.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -59,17 +60,6 @@ PhVariant json(const std::string &text) {
 }
 
 PhVariant text(const char *value) { return PhVariant(std::string(value)); }
-
-template <typename T> T *add(PhGraphScene &scene) {
-  return static_cast<T *>(scene.addNode(std::make_shared<T>()));
-}
-
-void wire(PhGraphScene &scene, PhGraphNode *from, const char *output,
-          PhGraphNode *to, const char *input) {
-  ASSERT_NE(scene.connectByPortNames(from, output, to, input), nullptr)
-      << from->getName() << "." << output << " -> " << to->getName() << "."
-      << input;
-}
 
 std::shared_ptr<PhGraphDefinition> definitionOf(const PhGraphScene &scene) {
   return std::make_shared<PhGraphDefinition>(
@@ -226,65 +216,12 @@ TEST(PhGraphParameter, ALineDeclaresAPin) {
 
 namespace {
 
-class PhGraphRunTest : public ::testing::Test {
+class PhGraphRunTest : public PhGraphAssetsTest {
 protected:
-  static void SetUpTestSuite() {
-    if (!PhEngine::getInstance().initialize())
-      FAIL() << "Failed to initialize PhEngine";
-  }
-  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
-
-  void SetUp() override {
-    oldAssetsRoot = PhFilePath::assetsRoot();
-    root = fs::temp_directory_path() /
-           (std::string("PhGraphRunTest_") +
-            ::testing::UnitTest::GetInstance()->current_test_info()->name());
-    fs::remove_all(root);
-    fs::create_directories(root / "assets");
-    PhFilePath::setAssetsRoot(root / "assets");
-  }
-  void TearDown() override {
-    workflows().clear();
-    PhFilePath::setAssetsRoot(oldAssetsRoot);
-    fs::remove_all(root);
-  }
-
-  static PhGraphRunServer &workflows() {
-    return PhEngine::getInstance().getSubsystem<PhGraphRunServer>();
-  }
-
-  // Saves the graph as an asset and returns its path.
-  std::string save(const std::string &name, const PhGraphScene &scene) {
-    auto &assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
-    const std::string path = "assets://" + name + ".asset";
-    if (!assets.getByPath(path)) {
-      EXPECT_TRUE(assets.createAsset("GraphScene", path));
-    }
-    EXPECT_TRUE(scene.saveToFile(
-        PhAssetServer::resolveSource(assets.assetByPath(path))));
-    return path;
-  }
-
-  // Steps the engine until `done`, as its loop would.
-  static bool eventually(const std::function<bool()> &done,
-                         std::chrono::seconds most = 20s) {
-    const auto end = std::chrono::steady_clock::now() + most;
-    while (!done()) {
-      if (std::chrono::steady_clock::now() > end)
-        return false;
-      PhEngine::getInstance().update();
-      std::this_thread::sleep_for(1ms);
-    }
-    return true;
-  }
-
   static PhGraphRunInfo finish(const std::string &id) {
     EXPECT_TRUE(eventually([&] { return workflows().getRun(id).isOver(); }));
     return workflows().getRun(id);
   }
-
-  fs::path root;
-  fs::path oldAssetsRoot;
 };
 
 // Input(name) -> "Hello {{name}}" -> Output(result)
@@ -619,12 +556,6 @@ void makePart(PhGraphScene &scene, double by = 10.0) {
 double numberOf(const PhGraphNode *node, const char *output) {
   const auto *port = node->findOutput(output);
   return port && port->value().isValid() ? port->value().toReal() : -1.0;
-}
-
-PhGraphReferenceNode *addPart(PhGraphScene &scene, const std::string &path) {
-  auto *part = add<PhGraphReferenceNode>(scene);
-  part->setAsset(path);
-  return part;
 }
 
 } // namespace

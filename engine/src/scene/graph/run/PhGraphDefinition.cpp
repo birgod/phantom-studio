@@ -2,6 +2,7 @@
 
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeChain.hpp"
+#include "scene/graph/PhGraphExecutor.hpp"
 #include "scene/graph/PhGraphNode.hpp"
 #include "scene/graph/PhGraphScene.hpp"
 #include "scene/graph/PhGraphValue.hpp"
@@ -171,36 +172,65 @@ PhGraphDefinition phReadGraph(PhArchive archive, std::string name) {
     definition.error = "it is not a node graph";
     return definition;
   }
-  definition.execution = definition.archive.value("execution", "") == "PerEvent"
-                             ? PhGraphExecution::PerEvent
-                             : PhGraphExecution::Continuous;
+  const std::string execution = definition.archive.value("execution", "");
+  definition.execution = execution == "PerEvent" ? PhGraphExecution::PerEvent
+                         : execution == "Task"   ? PhGraphExecution::Task
+                                                 : PhGraphExecution::Continuous;
   readNodes(definition.archive, definition, true);
-  if (definition.execution == PhGraphExecution::PerEvent &&
-      definition.error.empty()) {
-    // Pins every node that calls it has, and pulses with no graph there to
-    // give them to between calls.
-    const auto refuse = [&](const auto &parameters, auto &&isTaken) {
+  if (definition.error.empty()) {
+    const bool called = definition.execution == PhGraphExecution::PerEvent;
+    const auto refuse = [&](const auto &parameters, const auto &taken) {
       for (const auto &parameter : parameters)
-        if (parameter.isExec())
+        if (called && parameter.isExec())
+          // There is no graph to give it to between calls.
           definition.error = "\"" + parameter.name +
-                             "\" is a pulse, which only a Continuous graph "
-                             "takes or gives.";
-        else if (isTaken(parameter.name))
+                             "\" is a pulse, which a graph that runs per "
+                             "event does not take or give.";
+        else if (std::ranges::find(taken, parameter.name) != taken.end())
           definition.error =
               "\"" + parameter.name +
-              "\" is a pin a call has anyway: give it another name.";
+              "\" is a pin a node that runs it has anyway: give it another "
+              "name.";
     };
-    refuse(definition.signature.inputs,
-           [](const std::string &name) { return name == "start"; });
-    refuse(definition.signature.outputs, [](const std::string &name) {
-      return name == "error" || name == "done" || name == "failed";
-    });
+    refuse(definition.signature.inputs, phRunInputs(definition.execution));
+    refuse(definition.signature.outputs, phRunOutputs(definition.execution));
   }
   return definition;
 }
 
+std::vector<std::string_view> phRunInputs(PhGraphExecution execution) {
+  switch (execution) {
+  case PhGraphExecution::Continuous:
+    break;
+  case PhGraphExecution::Task:
+    return {"start", "cancel"};
+  case PhGraphExecution::PerEvent:
+    return {"start"};
+  }
+  return {};
+}
+
+std::vector<std::string_view> phRunOutputs(PhGraphExecution execution) {
+  switch (execution) {
+  case PhGraphExecution::Continuous:
+    break;
+  case PhGraphExecution::Task:
+    return {"running", "error", "done", "failed", "cancelled"};
+  case PhGraphExecution::PerEvent:
+    return {"error", "done", "failed"};
+  }
+  return {};
+}
+
+std::string phWhyNotPerEvent(const PhGraphDefinition &definition) {
+  return definition.execution == PhGraphExecution::Task
+             ? "it is a Task, which runs in the graph a node of it is in"
+             : "it runs continuously: set its execution to PerEvent to run it "
+               "per event";
+}
+
 std::string phWhyNotRun(const PhGraphScene &scene) {
-  for (const auto *node : scene.getAllNodesRecursive())
+  for (const auto *node : phNodesSteppedWith(scene.rootContainer()))
     if (PhTypeChain::metadataBool(node->getTypeInfo(), PhMeta::LiveOnly, false))
       return neverEnds(node->getName());
   return {};

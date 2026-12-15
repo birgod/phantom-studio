@@ -43,7 +43,7 @@ PhGraphRunState runToEnd(PhGraphScene &scene, PhGraphRun &run,
     }
     if (scene.isIdle())
       break;
-    if (secondsSince(start) > timeout) {
+    if (timeout > 0.0 && secondsSince(start) > timeout) {
       error = std::format("took longer than {} s", timeout);
       return PhGraphRunState::Stopped;
     }
@@ -78,9 +78,8 @@ PhGraphRunInfo phRunGraph(const PhGraphRunRequest &request) {
   if (!definition.error.empty())
     info.error = definition.error;
   else if (definition.execution != PhGraphExecution::PerEvent)
-    info.error = "it runs continuously: set its execution to PerEvent to run "
-                 "it per event";
-  else if (request.depth >= kDeepest)
+    info.error = phWhyNotPerEvent(definition);
+  else if (request.outer && request.outer->depth() + 1 >= kDeepest)
     info.error = std::format("workflows call each other {} deep", kDeepest);
   else if (trigger.empty())
     info.error = "it has no Graph Input to be called through";
@@ -94,7 +93,7 @@ PhGraphRunInfo phRunGraph(const PhGraphRunRequest &request) {
   const auto ids = PhSceneIdRemap::freshen(archive);
 
   auto run = std::make_shared<PhGraphRun>();
-  run->depth = request.depth;
+  run->outer = request.outer;
   run->stop = request.stop;
   PhGraphScene scene;
   scene.beginRun(run);

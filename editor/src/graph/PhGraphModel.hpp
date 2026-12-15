@@ -180,6 +180,8 @@ public:
   // model only repaints live values while the scene is running on the loop.
   Q_INVOKABLE void process();
   Q_INVOKABLE void executeNode(const QString &id);
+  // End a node that is a Task, once it has put things in order.
+  Q_INVOKABLE void cancelTask(const QString &id);
 
   Q_INVOKABLE void refresh();
 

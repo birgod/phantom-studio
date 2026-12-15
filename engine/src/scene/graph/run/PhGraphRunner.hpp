@@ -7,6 +7,8 @@
 #include <stop_token>
 #include <string>
 
+class PhGraphRun;
+
 // What to run, and what with.
 struct PhGraphRunRequest {
   std::shared_ptr<const PhGraphDefinition> definition;
@@ -15,7 +17,8 @@ struct PhGraphRunRequest {
   std::string trigger;
   PhVariant input;
   std::stop_token stop;
-  int depth = 0;
+  // The run it is called from.
+  std::shared_ptr<PhGraphRun> outer;
 };
 
 // Runs an instance of the graph to its end on this thread, sleeping while its

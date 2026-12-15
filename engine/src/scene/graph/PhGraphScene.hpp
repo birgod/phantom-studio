@@ -15,12 +15,18 @@ class PhGraphPort;
 class PhGraphConnection;
 class PhGraphContainer;
 class PhGraphRun;
+struct PhGraphRunInfo;
 
 // How a graph runs while it plays.
 enum class PhGraphExecution {
   // One graph stepped every frame, its values the latest there are: sensors,
   // pictures, sound, robots, a show.
   Continuous,
+  // Started, it runs to its end, stepped every frame meanwhile: grasp, drive
+  // to the dock. A node of another graph, which starts it and can cancel it
+  // (PhGraphTask). Open, it plays as a Continuous one does, and its Graph
+  // Input's button starts it.
+  Task,
   // A workflow: every event (a call, a mail, a press of a trigger) runs an
   // instance of the graph of its own, to its end. The graph that is open only
   // listens for events.
@@ -127,9 +133,9 @@ public:
   void setExecution(PhGraphExecution execution);
 
   // Makes this graph the instance of one run: it steps whole whatever
-  // execution() says. Before it loads and starts. Null for the graph that is
-  // open.
+  // execution() says. Before it loads and starts.
   void beginRun(std::shared_ptr<PhGraphRun> run);
+  // That run, or the one of an open Task that was started; null otherwise.
   const std::shared_ptr<PhGraphRun> &run() const;
   // Whether nothing is left to do: no pulse waiting, no node at work.
   bool isIdle() const;
@@ -142,6 +148,8 @@ public:
   // See PhGraphExecutor::forgetPulses.
   void forgetPulses(const PhGraphPort *port);
   bool isStepping() const;
+  // How the open Task goes, or went.
+  const PhGraphRunInfo &taskInfo() const;
 
   // Evaluate nodes in dependency (topological) order.
   void process();
@@ -178,6 +186,8 @@ protected:
   void onSceneUpdate(double deltaTime) override;
 
 private:
+  // Lets the Tasks going on clean up, while the graph steps on.
+  void endTasks();
   // Queue this tick's audio for the open previews' waveforms, draw the next
   // `deltaTime` of each, and drop the waveforms of previews that have closed.
   void recordAudioPreviews(double deltaTime);

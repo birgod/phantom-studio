@@ -5,11 +5,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <vector>
 
-class PhGraphScene;
+class PhGraphContainer;
 class PhGraphNode;
 class PhGraphPort;
 class PhGraphRun;
+class PhGroupNode;
 
 struct PhGraphFrameContext {
   double deltaTime = 0.0;
@@ -21,13 +23,22 @@ struct PhGraphExecutionLimits {
   size_t maxExecEventsPerTick = 1024;
 };
 
+// The nodes that step together with those of `contents`: theirs and their
+// groups', down to what runs apart (PhGroupNode::runsApart).
+PH_API std::vector<PhGraphNode *>
+phNodesSteppedWith(const PhGraphContainer &contents);
+
+// Steps the nodes of one container, the groups in it spliced in.
 class PH_API PhGraphExecutor {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
 public:
-  PhGraphExecutor();
+  // `face` is the node the contents are in, when they run apart from the graph
+  // around it: what it was given is read through its inputs.
+  explicit PhGraphExecutor(PhGraphContainer &contents,
+                           PhGroupNode *face = nullptr);
   ~PhGraphExecutor();
 
   PhGraphExecutor(const PhGraphExecutor &) = delete;
@@ -35,15 +46,17 @@ public:
   PhGraphExecutor(PhGraphExecutor &&) = delete;
   PhGraphExecutor &operator=(PhGraphExecutor &&) = delete;
 
-  void processAll(PhGraphScene &scene);
-  void processNode(PhGraphScene &scene, PhGraphNode *node);
-  void update(PhGraphScene &scene, const PhGraphFrameContext &context);
+  void processAll();
+  void processNode(PhGraphNode *node);
+  void update(const PhGraphFrameContext &context);
 
   // Send on the pulses a node put on its exec outputs from outside the graph's
   // own run -- a remote tool, the console, a test calling trigger(). Within a
   // run they are picked up as it finishes; outside one they go at once, as
   // the Trigger button's processNode does.
-  void routePulses(PhGraphScene &scene, PhGraphNode &node);
+  void routePulses(PhGraphNode &node);
+  // The same, sent on in the next step.
+  void notePulses(PhGraphNode &node);
 
   // The moment, on the mix clock (PhAudioServer::mixTime), that players started
   // by this step start at: one per step, so everything one pulse starts --
@@ -54,7 +67,7 @@ public:
 
   // Recompile and publish the signal chain if the topology changed. Called by
   // update(); public so a test can drive it without a frame.
-  void syncSignalChain(PhGraphScene &scene);
+  void syncSignalChain();
   PhGraphExecutionLimits executionLimits() const;
   void setExecutionLimits(const PhGraphExecutionLimits &limits);
   // The run the graph is the instance of: told of a failure nothing takes up,
@@ -68,5 +81,12 @@ public:
   bool isStepping() const;
   // Whether a pulse is waiting to be delivered.
   bool hasPulses() const;
+
+  // Ends what was under way: the pulses waiting go, and from here on only what
+  // a followed node leads to is run by one. Values still flow. Until reset().
+  void holdPulses();
+  void follow(PhGraphNode &node);
+  // Whether what is followed has nothing left to do.
+  bool isQuiet() const;
   void reset();
 };

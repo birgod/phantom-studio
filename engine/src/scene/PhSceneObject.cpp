@@ -123,9 +123,10 @@ void PhSceneObject::sceneStart() {
 void PhSceneObject::sceneStop() {
   if (!_impl->started)
     return;
-  for (size_t i = drivenCount(); i-- > 0;)
-    if (PhSceneObject *driven = i < drivenCount() ? drivenAt(i) : nullptr)
-      driven->sceneStop();
+  if (playsDriven())
+    for (size_t i = drivenCount(); i-- > 0;)
+      if (PhSceneObject *driven = i < drivenCount() ? drivenAt(i) : nullptr)
+        driven->sceneStop();
   if (isEnabled())
     onDisable();
   onStop();
@@ -140,6 +141,8 @@ void PhSceneObject::sceneUpdate(double deltaTime) {
   // The object before what it drives: a node script setting up state its
   // components read has run by the time they do.
   onUpdate(deltaTime);
+  if (!playsDriven())
+    return;
   for (size_t i = 0; i < drivenCount(); ++i)
     if (PhSceneObject *driven = drivenAt(i))
       driven->sceneUpdate(deltaTime);
@@ -176,12 +179,12 @@ void PhSceneObject::syncDriven(PhSceneObject &driven) const {
   if (!_impl->loaded)
     return;
   driven.sceneLoad();
-  if (_impl->started && isRunning())
+  if (_impl->started && isRunning() && playsDriven())
     driven.sceneStart();
 }
 
 void PhSceneObject::drivenRuns() {
-  if (!_impl->started || !isRunning())
+  if (!_impl->started || !isRunning() || !playsDriven())
     return;
   for (size_t i = 0; i < drivenCount(); ++i)
     if (PhSceneObject *driven = drivenAt(i))

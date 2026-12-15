@@ -458,13 +458,13 @@ protected:
 
   PhAudioServer *server = nullptr;
   PhNullAudioDevice *device = nullptr;
-  PhGraphExecutor executor;
   PhGraphFrameContext frame;
 };
 
 TEST_F(PhSignalChainRebuildTest, EditingTheGraphRebuildsWhatTheDeviceRuns) {
   Trace trace;
   PhGraphScene scene;
+  PhGraphExecutor executor(scene.rootContainer());
   auto node = std::make_shared<TestSignalNode>(&trace, 0);
   auto out = std::make_shared<PhSignalOutputNode>();
   PhGraphPort *from = node->findOutput("out");
@@ -473,25 +473,26 @@ TEST_F(PhSignalChainRebuildTest, EditingTheGraphRebuildsWhatTheDeviceRuns) {
   scene.addNode(out);
 
   // Not wired to the destination yet, so nothing of it runs.
-  executor.update(scene, frame);
+  executor.update(frame);
   device->pump(8);
   EXPECT_TRUE(trace.empty()) << "nothing reaches the output yet";
 
   scene.connect(from, to);
-  executor.update(scene, frame);
+  executor.update(frame);
   device->pump(8);
   EXPECT_EQ(trace, (Trace{0})) << "the edit reached the audio thread";
 
   // A tick that changed nothing must not republish; the same chain keeps
   // running, so it simply runs again.
   trace.clear();
-  executor.update(scene, frame);
+  executor.update(frame);
   device->pump(8);
   EXPECT_EQ(trace, (Trace{0}));
 }
 
 TEST_F(PhSignalChainRebuildTest, AnOscillatorPatchReachesTheDevice) {
   PhGraphScene scene;
+  PhGraphExecutor executor(scene.rootContainer());
   auto osc = std::make_shared<PhSignalOscillatorNode>();
   osc->setWaveform(PhSignalWaveform::Square);
   osc->setFrequency(1000.0f);
@@ -503,7 +504,7 @@ TEST_F(PhSignalChainRebuildTest, AnOscillatorPatchReachesTheDevice) {
   scene.addNode(out);
   scene.connect(from, to);
 
-  executor.update(scene, frame);
+  executor.update(frame);
   device->pump(16);
   EXPECT_FLOAT_EQ(device->buffer()[0], 0.25f)
       << "a patch with no sources at all still makes sound";
@@ -513,6 +514,7 @@ TEST_F(PhSignalChainRebuildTest, AnOscillatorPatchReachesTheDevice) {
 
 TEST_F(PhSignalChainRebuildTest, MovingAValueDoesNotRecompileTheChain) {
   PhGraphScene scene;
+  PhGraphExecutor executor(scene.rootContainer());
   auto osc = std::make_shared<PhSignalOscillatorNode>();
   osc->setWaveform(PhSignalWaveform::Square);
   osc->setFrequency(1000.0f);
@@ -524,7 +526,7 @@ TEST_F(PhSignalChainRebuildTest, MovingAValueDoesNotRecompileTheChain) {
   scene.addNode(out);
   scene.connect(from, to);
 
-  executor.update(scene, frame);
+  executor.update(frame);
   device->pump(16);
   EXPECT_FLOAT_EQ(device->buffer()[0], 0.5f);
 
@@ -543,6 +545,7 @@ TEST_F(PhSignalChainRebuildTest, MovingAValueDoesNotRecompileTheChain) {
 
 TEST_F(PhSignalChainRebuildTest, ASpatialisedSourceMovesBetweenSpeakers) {
   PhGraphScene scene;
+  PhGraphExecutor executor(scene.rootContainer());
   auto osc = std::make_shared<PhSignalOscillatorNode>();
   osc->setWaveform(PhSignalWaveform::Square);
   osc->setFrequency(1.0f); // low enough that a short block stays positive
@@ -560,7 +563,7 @@ TEST_F(PhSignalChainRebuildTest, ASpatialisedSourceMovesBetweenSpeakers) {
   scene.connect(oscOut, placeIn);
   scene.connect(placeOut, outIn);
 
-  executor.update(scene, frame);
+  executor.update(frame);
 
   // Hard left, then hard right. The panner ramps, so each side gets a while.
   place->setAzimuth(-std::numbers::pi_v<float> / 6.0f);

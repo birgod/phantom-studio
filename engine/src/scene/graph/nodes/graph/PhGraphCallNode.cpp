@@ -25,7 +25,7 @@ struct PhGraphCallNode::Impl {
   std::shared_ptr<void> held;
 
   std::shared_ptr<Values> jobInput;
-  int jobDepth = 0;
+  std::shared_ptr<PhGraphRun> jobOuter;
   PhGraphRunInfo jobResult;
 
   PhVariant output;
@@ -76,8 +76,7 @@ bool PhGraphCallNode::prepareJob() {
   for (const auto *port : getInputs())
     if (port->isData() && port->value().isValid())
       (*_impl->jobInput)[port->getName()] = port->value();
-  const auto run = getGraph() ? getGraph()->run() : nullptr;
-  _impl->jobDepth = run ? run->depth + 1 : 0;
+  _impl->jobOuter = run();
   return true;
 }
 
@@ -85,7 +84,7 @@ PhRequestOutcome PhGraphCallNode::runRequest() {
   _impl->jobResult = {};
   if (auto *server = runs())
     _impl->jobResult = server->runHere(_impl->asset, PhVariant(_impl->jobInput),
-                                       stopToken(), _impl->jobDepth);
+                                       stopToken(), _impl->jobOuter);
   return _impl->jobResult.state == PhGraphRunState::Succeeded
              ? PhRequestOutcome::Done
              : PhRequestOutcome::Failed;
@@ -94,6 +93,7 @@ PhRequestOutcome PhGraphCallNode::runRequest() {
 void PhGraphCallNode::publishResult() {
   const PhGraphRunInfo result = std::move(_impl->jobResult);
   _impl->jobInput.reset();
+  _impl->jobOuter.reset();
   _impl->output = result.output;
   _impl->error = result.nodeName.empty()
                      ? result.error

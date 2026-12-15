@@ -32,8 +32,7 @@ void PhAsyncGraphNode::process() {
   if (prepareJob()) {
     _hasDeferredTrigger = false;
     // A run sleeps while its nodes work.
-    const auto run = getGraph() ? getGraph()->run() : nullptr;
-    _pending = std::async(std::launch::async, [this, run] {
+    _pending = std::async(std::launch::async, [this, run = run()] {
       // A step has a deadline; a job only has to finish. The threads an
       // inference library starts from here, and a process (a CLI agent),
       // inherit the priority on Linux. Put back after: std::async may run

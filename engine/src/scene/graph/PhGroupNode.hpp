@@ -79,6 +79,9 @@ public:
   }
   // Whether the sub-graph is this node's own, saved and edited with it.
   virtual bool ownsContents() const { return true; }
+  // Whether the sub-graph steps on its own when this node is run, rather than
+  // as if it were spliced into the graph around it.
+  virtual bool runsApart() const { return false; }
   const PhGraphInterfaceSlot *findSlot(const std::string &slotId) const;
   const PhGraphInterfaceSlot *slotForPort(const std::string &portId) const;
 
@@ -102,6 +105,10 @@ protected:
   PhSceneObject *drivenAt(size_t index) const override;
   void ensureAnchors();
   void clearSlots();
+  // Takes the sub-graph out as it is, loaded: letGo() ends it. What replaces
+  // it in between keeps the resources both use from being let go of.
+  std::vector<std::shared_ptr<PhGraphNode>> takeContents();
+  static void letGo(std::vector<std::shared_ptr<PhGraphNode>> contents);
 
 private:
   PhGraphInterfaceNode *anchorFor(PhGraphPortDirection direction) const;

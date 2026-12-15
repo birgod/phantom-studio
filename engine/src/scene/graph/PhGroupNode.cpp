@@ -48,17 +48,40 @@ PhGraphNode *PhGroupNode::addNode(std::shared_ptr<PhGraphNode> node) {
   return raw;
 }
 
+namespace {
+
+void end(PhGraphNode &node) {
+  if (node.isStarted())
+    node.sceneStop();
+  if (node.isLoaded())
+    node.sceneUnload();
+  node.setGraph(nullptr);
+  node.setParent(nullptr);
+}
+
+} // namespace
+
 std::shared_ptr<PhGraphNode> PhGroupNode::detachNode(PhGraphNode *node) {
   std::shared_ptr<PhGraphNode> owned = _impl->container.detachNode(node);
-  if (!owned)
-    return nullptr;
-  if (owned->isStarted())
-    owned->sceneStop();
-  if (owned->isLoaded())
-    owned->sceneUnload();
-  owned->setGraph(nullptr);
-  owned->setParent(nullptr);
+  if (owned)
+    end(*owned);
   return owned;
+}
+
+std::vector<std::shared_ptr<PhGraphNode>> PhGroupNode::takeContents() {
+  std::vector<std::shared_ptr<PhGraphNode>> taken;
+  for (auto *node : _impl->container.getNodes()) {
+    _impl->container.removeConnectionsForNode(node);
+    taken.push_back(_impl->container.detachNode(node));
+  }
+  _impl->inputAnchor = nullptr;
+  _impl->outputAnchor = nullptr;
+  return taken;
+}
+
+void PhGroupNode::letGo(std::vector<std::shared_ptr<PhGraphNode>> contents) {
+  for (const auto &node : contents)
+    end(*node);
 }
 
 void PhGroupNode::removeNode(PhGraphNode *node) {

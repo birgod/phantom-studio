@@ -4195,9 +4195,12 @@ type SceneGraph.GraphConnection : Object
 type SceneGraph.GraphInputNode : GraphNode
   constructor()
   property description: string
+  property exclusive: List<string>
   property inputs: List<string>
   property sample: string
+  property stopTimeout: double [s]
   property timeout: double [s]
+  property whenRunning: GraphWhenRunning
 type SceneGraph.GraphInterfaceNode : GraphNode
   constructor()
   property outputSide: bool
@@ -4251,6 +4254,7 @@ type SceneGraph.GraphPort : Object
   property value: Variant
 type SceneGraph.GraphReferenceNode : GroupNode
   constructor()
+  method cancel() -> void
   method graphChoices() -> string [reads]
   property graph: string
   property status: Diagnostic [readonly]
@@ -4942,6 +4946,10 @@ type SceneGraph.VoxelizeNode : GraphNode
   property minPoints: int
   property point: VoxelPoint
   property voxelSize: float
+type SceneGraph.WaitUntilNode : GraphNode
+  constructor()
+  property timeout: double [s]
+  property waiting: bool [readonly]
 type SceneGraph.WebSocketClientNode : GraphNode
   constructor()
   property url: string
@@ -5212,10 +5220,11 @@ enum GpuSampleCount: Count1=0 Count2=1 Count4=2 Count8=3
 enum GpuTextureFormat: Unknown=0 R8=1 RG8=2 RGBA8=3 BGRA8=4 R16F=8 RG16F=9 RGBA16F=10 R32F=11 RG32F=12 RGBA32F=13 D16=14 D24S8=15 D32F=16 D32FS8=17
 enum GpuTextureType: Texture2D=0 Texture2DArray=1 Texture3D=2 Cube=3 CubeArray=4
 enum GpuTextureUsage: None=0 Sampler=1 ColorTarget=2 DepthStencilTarget=4 GraphicsStorage=8 ComputeStorageRead=16 ComputeStorageWrite=32
-enum GraphExecution: Continuous=0 PerEvent=1
+enum GraphExecution: Continuous=0 Task=1 PerEvent=2
 enum GraphPortDirection: Input=0 Output=1
 enum GraphPortKind: Data=0 Exec=1
 enum GraphRunState: Queued=0 Running=1 Succeeded=2 Failed=3 Stopped=4 NoOutput=5
+enum GraphWhenRunning: Ignore=0 Restart=1
 enum HdrMasteringDisplay: BT2020=0 P3D65=1
 enum HmacAlgorithm: Sha256=0 Sha1=1 Sha512=2
 enum HttpMethod: GET=0 POST=1 PUT=2 PATCH=3 DELETE=4
@@ -5659,6 +5668,7 @@ node GpioWriteNode
 node GraphInputNode
   output input: json
   output started: exec
+  output stopping: exec
 node GraphInterfaceNode
 node GraphOutputNode
   input finish: exec
@@ -6444,6 +6454,11 @@ node VoxelizeNode
   input pointCloud: pointCloud
   output count: number
   output pointCloud: pointCloud
+node WaitUntilNode
+  input condition: bool
+  input start: exec
+  output done: exec
+  output failed: exec
 node WebSocketClientNode
   input data: string
   input trigger: exec

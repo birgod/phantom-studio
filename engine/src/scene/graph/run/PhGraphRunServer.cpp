@@ -19,6 +19,7 @@
 #include "scene/graph/PhGraphScene.hpp"
 #include "scene/graph/PhGroupNode.hpp"
 #include "scene/graph/nodes/graph/PhGraphReferenceNode.hpp"
+#include "scene/graph/run/PhGraphClaims.hpp"
 #include "scene/graph/run/PhGraphConversion.hpp"
 #include "scene/graph/run/PhGraphLibrary.hpp"
 #include "scene/graph/run/PhGraphRunSettings.hpp"
@@ -91,6 +92,7 @@ struct PhGraphRunServer::Impl {
   std::stop_source stopping;
   std::thread::id engineThread;
   PhGraphLibrary library;
+  PhGraphClaims claims;
   uint64_t moved = 0; // the connection to PhAssetServer::changed
   std::atomic<bool> assetsMoved{false};
   Clock::time_point looked; // at the files
@@ -103,8 +105,7 @@ struct PhGraphRunServer::Impl {
         std::make_shared<PhGraphDefinition>(*library.latest(graph));
     if (definition->error.empty() &&
         definition->execution != PhGraphExecution::PerEvent)
-      definition->error = "it runs continuously: set its execution to PerEvent "
-                          "to run it per event";
+      definition->error = phWhyNotPerEvent(*definition);
     if (!definition->error.empty())
       return definition;
     PhArchive own = definition->archive;
@@ -330,6 +331,7 @@ bool PhGraphRunServer::initialize() {
   if (auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>())
     _impl->moved = assets->changed().connect(
         [this](const PhAssetsChangedEvent &) { _impl->assetsMoved = true; });
+  _impl->claims.readAssets();
   return true;
 }
 
@@ -414,12 +416,13 @@ PhSignal<PhGraphRunInfo> &PhGraphRunServer::finished() {
 
 PhGraphRunInfo PhGraphRunServer::runHere(const std::string &graph,
                                          const PhVariant &input,
-                                         std::stop_token stop, int depth) {
+                                         std::stop_token stop,
+                                         std::shared_ptr<PhGraphRun> outer) {
   PhGraphRunRequest request;
   request.definition = _impl->acquire(graph, stop);
   request.input = input;
   request.stop = std::move(stop);
-  request.depth = depth;
+  request.outer = std::move(outer);
   return Impl::runOf(request);
 }
 
@@ -462,12 +465,15 @@ PhDiagnostic PhGraphRunServer::duplicateGraph(PhGraphReferenceNode *node,
 }
 
 PhGraphLibrary &PhGraphRunServer::library() { return _impl->library; }
+PhGraphClaims &PhGraphRunServer::claims() { return _impl->claims; }
 
 void PhGraphRunServer::update() {
   const auto now = Clock::now();
   const bool moved = _impl->assetsMoved.exchange(false);
   if (moved || now - _impl->looked > kLooksEvery) {
     _impl->looked = now;
+    if (moved)
+      _impl->claims.readAssets();
     // The open graphs that have what changed as a part.
     if (_impl->library.refresh(moved))
       refreshOpenGraphs();

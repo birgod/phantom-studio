@@ -10,7 +10,6 @@
 #include "scene/graph/PhGraphNode.hpp"
 #include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphRun.hpp"
-#include "scene/graph/PhGraphScene.hpp"
 #include "scene/graph/PhGraphValue.hpp"
 #include "scene/graph/PhGroupNode.hpp"
 #include "scene/graph/PhSignalChainBuilder.hpp"
@@ -41,19 +40,39 @@ struct PhGraphExecEvent {
   PhGraphPort *target = nullptr;
 };
 
-// A node executes only if it is neither a group container nor an interface
-// anchor; those two are structural and are spliced out at flatten time.
-bool isExecutable(PhGraphNode *node) {
-  return node && !dynamic_cast<PhGroupNode *>(node) &&
-         !dynamic_cast<PhGraphInterfaceNode *>(node);
+// The group whose contents step with the graph it is in.
+PhGroupNode *splicedGroup(PhGraphNode *node) {
+  auto *group = dynamic_cast<PhGroupNode *>(node);
+  return group && !group->runsApart() ? group : nullptr;
 }
 
-PhGraphPlan buildPlan(PhGraphScene &scene) {
+void collect(const PhGraphContainer &contents,
+             std::vector<PhGraphNode *> &nodes,
+             std::vector<PhGraphConnection *> *connections) {
+  for (auto *node : contents.getNodes())
+    nodes.push_back(node);
+  if (connections)
+    for (auto *connection : contents.getConnections())
+      connections->push_back(connection);
+  for (auto *node : contents.getNodes())
+    if (auto *group = splicedGroup(node))
+      collect(group->container(), nodes, connections);
+}
+
+PhGraphPlan buildPlan(const PhGraphContainer &contents,
+                      const PhGroupNode *face) {
   PhGraphPlan plan;
 
-  const std::vector<PhGraphNode *> allNodes = scene.getAllNodesRecursive();
-  const std::vector<PhGraphConnection *> allConnections =
-      scene.getAllConnectionsRecursive();
+  std::vector<PhGraphNode *> allNodes;
+  std::vector<PhGraphConnection *> allConnections;
+  collect(contents, allNodes, &allConnections);
+
+  // Groups and their anchors are structural, and spliced out; the node the
+  // contents are in is run by the graph around it.
+  const auto isExecutable = [face](PhGraphNode *node) {
+    return node && node != face && !splicedGroup(node) &&
+           !dynamic_cast<PhGraphInterfaceNode *>(node);
+  };
 
   // Group boundaries. dataBridge maps a producer-face output port to the input
   // port whose incoming feed it mirrors (walked backward to a real producer).
@@ -62,26 +81,28 @@ PhGraphPlan buildPlan(PhGraphScene &scene) {
   std::unordered_map<PhGraphPort *, PhGraphPort *> dataBridge;
   std::unordered_map<PhGraphPort *, PhGraphPort *> execForward;
   std::unordered_map<PhGraphPort *, PhVariant> fallbacks;
-  for (auto *node : allNodes) {
-    auto *group = dynamic_cast<PhGroupNode *>(node);
-    if (!group)
-      continue;
-    for (const auto &slot : group->interfaceSlots()) {
-      PhGraphPort *ext = group->findPort(slot.externalPortId);
-      PhGraphPort *proxy = group->proxyPort(slot);
+  const auto bridge = [&](const PhGroupNode &group) {
+    for (const auto &slot : group.interfaceSlots()) {
+      PhGraphPort *ext = group.findPort(slot.externalPortId);
+      PhGraphPort *proxy = group.proxyPort(slot);
       if (!ext || !proxy)
         continue;
       if (slot.direction == PhGraphPortDirection::Input) {
         dataBridge[proxy] = ext; // proxy output re-emits ext input's feed
         execForward[ext] = proxy;
         if (ext->isData())
-          fallbacks[proxy] = group->slotFallback(slot);
-      } else {
+          fallbacks[proxy] = group.slotFallback(slot);
+      } else if (&group != face) {
         dataBridge[ext] = proxy; // ext output re-emits proxy input's feed
         execForward[proxy] = ext;
       }
     }
-  }
+  };
+  if (face)
+    bridge(*face);
+  for (auto *node : allNodes)
+    if (const auto *group = splicedGroup(node))
+      bridge(*group);
 
   std::unordered_map<PhGraphPort *, PhGraphPort *> rawFeeder; // input -> output
   std::unordered_map<PhGraphPort *, std::vector<PhGraphPort *>> rawExecOut;
@@ -216,6 +237,16 @@ PhGraphPlan buildPlan(PhGraphScene &scene) {
 } // namespace
 
 struct PhGraphExecutor::Impl {
+  PhGraphContainer &contents;
+  PhGroupNode *face;
+
+  Impl(PhGraphContainer &of, PhGroupNode *in) : contents(of), face(in) {}
+
+  PhGraphPlan plan() const { return buildPlan(contents, face); }
+
+  // See holdPulses(): the nodes its pulses may come from.
+  std::optional<std::unordered_set<const PhGraphNode *>> followed;
+
   // Last signal topology compiled, so a tick that changed nothing costs one
   // walk rather than a rebuild. 0 means nothing has been compiled yet.
   uint64_t signalSignature = 0;
@@ -380,6 +411,9 @@ struct PhGraphExecutor::Impl {
         revisionIt->second = revision;
       }
 
+      if (followed && !followed->contains(&node))
+        continue;
+
       auto targetsIt = plan.execTargets.find(output);
       if (targetsIt == plan.execTargets.end() || targetsIt->second.empty()) {
         if (run && output->getName() == "failed")
@@ -389,6 +423,8 @@ struct PhGraphExecutor::Impl {
 
       for (auto *target : targetsIt->second) {
         auto *targetNode = target ? target->getNode() : nullptr;
+        if (followed && targetNode)
+          followed->insert(targetNode);
         PhGraphExecEvent event{output, target};
         if (!targetNode || ranNodes.find(targetNode) != ranNodes.end())
           pushExecEvent(nextExecQueue, std::move(event));
@@ -459,12 +495,20 @@ struct PhGraphExecutor::Impl {
   }
 };
 
-PhGraphExecutor::PhGraphExecutor() : _impl(std::make_unique<Impl>()) {}
+std::vector<PhGraphNode *>
+phNodesSteppedWith(const PhGraphContainer &contents) {
+  std::vector<PhGraphNode *> nodes;
+  collect(contents, nodes, nullptr);
+  return nodes;
+}
+
+PhGraphExecutor::PhGraphExecutor(PhGraphContainer &contents, PhGroupNode *face)
+    : _impl(std::make_unique<Impl>(contents, face)) {}
 PhGraphExecutor::~PhGraphExecutor() = default;
 
-void PhGraphExecutor::processAll(PhGraphScene &scene) {
+void PhGraphExecutor::processAll() {
   Impl::Step step(*_impl);
-  const PhGraphPlan plan = buildPlan(scene);
+  const PhGraphPlan plan = _impl->plan();
   _impl->carryDeferredExecEvents();
   std::unordered_set<PhGraphNode *> ranNodes;
   for (auto *node : plan.order) {
@@ -478,11 +522,11 @@ void PhGraphExecutor::processAll(PhGraphScene &scene) {
   Impl::showValues(plan);
 }
 
-void PhGraphExecutor::processNode(PhGraphScene &scene, PhGraphNode *node) {
+void PhGraphExecutor::processNode(PhGraphNode *node) {
   if (!node)
     return;
   Impl::Step step(*_impl);
-  const PhGraphPlan plan = buildPlan(scene);
+  const PhGraphPlan plan = _impl->plan();
   _impl->carryDeferredExecEvents();
   std::unordered_set<PhGraphNode *> ranNodes;
   _impl->pullDataInputs(*node, plan);
@@ -499,12 +543,12 @@ void PhGraphExecutor::processNode(PhGraphScene &scene, PhGraphNode *node) {
 // Driven by walking rather than by a dirty flag someone has to remember to
 // set: a missed flag leaves the audio thread running the previous patch, and
 // nothing about the sound says which edit failed to arrive.
-void PhGraphExecutor::syncSignalChain(PhGraphScene &scene) {
+void PhGraphExecutor::syncSignalChain() {
   auto *server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
   if (!server)
     return;
 
-  const PhGraphContainer &container = scene.rootContainer();
+  const PhGraphContainer &container = _impl->contents;
   const uint64_t signature = phSignalChainSignature(container);
   if (_impl->signalCompiled && signature == _impl->signalSignature)
     return;
@@ -531,13 +575,12 @@ void PhGraphExecutor::syncSignalChain(PhGraphScene &scene) {
   server->setChain(std::move(build.chain));
 }
 
-void PhGraphExecutor::update(PhGraphScene &scene,
-                             const PhGraphFrameContext &context) {
+void PhGraphExecutor::update(const PhGraphFrameContext &context) {
   (void)context;
   Impl::Step step(*_impl);
   if (!_impl->run)
-    syncSignalChain(scene);
-  const PhGraphPlan plan = buildPlan(scene);
+    syncSignalChain();
+  const PhGraphPlan plan = _impl->plan();
   _impl->carryDeferredExecEvents();
   std::unordered_set<PhGraphNode *> ranNodes;
   for (auto *node : plan.order) {
@@ -594,19 +637,24 @@ void PhGraphExecutor::forgetPulses(const PhGraphPort *port) {
   std::erase_if(_impl->execQueue, of);
   std::erase_if(_impl->nextExecQueue, of);
   std::erase(_impl->pulsed, port->getNode());
+  if (_impl->followed)
+    _impl->followed->erase(port->getNode());
 }
 
 bool PhGraphExecutor::isStepping() const { return _impl->depth > 0; }
 
-void PhGraphExecutor::routePulses(PhGraphScene &scene, PhGraphNode &node) {
+void PhGraphExecutor::notePulses(PhGraphNode &node) {
+  if (std::ranges::find(_impl->pulsed, &node) == _impl->pulsed.end())
+    _impl->pulsed.push_back(&node);
+}
+
+void PhGraphExecutor::routePulses(PhGraphNode &node) {
   if (_impl->depth > 0) {
-    if (std::find(_impl->pulsed.begin(), _impl->pulsed.end(), &node) ==
-        _impl->pulsed.end())
-      _impl->pulsed.push_back(&node);
+    notePulses(node);
     return;
   }
   Impl::Step step(*_impl);
-  const PhGraphPlan plan = buildPlan(scene);
+  const PhGraphPlan plan = _impl->plan();
   _impl->carryDeferredExecEvents();
   std::unordered_set<PhGraphNode *> ranNodes;
   _impl->enqueueExecOutputs(node, plan, ranNodes);
@@ -638,7 +686,29 @@ bool PhGraphExecutor::hasPulses() const {
          !_impl->pulsed.empty();
 }
 
+void PhGraphExecutor::holdPulses() {
+  _impl->execQueue.clear();
+  _impl->nextExecQueue.clear();
+  _impl->pulsed.clear();
+  _impl->followed.emplace();
+}
+
+void PhGraphExecutor::follow(PhGraphNode &node) {
+  if (_impl->followed)
+    _impl->followed->insert(&node);
+}
+
+bool PhGraphExecutor::isQuiet() const {
+  return !hasPulses() &&
+         (!_impl->followed ||
+          std::ranges::none_of(*_impl->followed, [](const auto *node) {
+            return node->needsGraphTick();
+          }));
+}
+
 void PhGraphExecutor::reset() {
+  _impl->followed.reset();
+  _impl->pulsed.clear();
   _impl->texts.clear();
   _impl->inputRevisions.clear();
   _impl->execOutputRevisions.clear();

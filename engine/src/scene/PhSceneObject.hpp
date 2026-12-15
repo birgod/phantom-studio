@@ -115,6 +115,9 @@ protected:
   // nodes. Asked by index on every pass, so the list may change between two.
   virtual size_t drivenCount() const { return 0; }
   virtual PhSceneObject *drivenAt(size_t /*index*/) const { return nullptr; }
+  // Whether what it drives starts, steps and stops with it, or it does that
+  // itself when the time comes (a Task). Loaded with it either way.
+  virtual bool playsDriven() const { return true; }
   // Whether it takes part in the scene now, beyond its own `enabled` (a node:
   // active in hierarchy). A kind whose answer changes calls drivenRuns() when
   // it starts to.

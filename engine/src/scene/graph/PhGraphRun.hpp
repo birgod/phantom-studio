@@ -13,13 +13,15 @@
 
 class PhGraphNode;
 
-// One event's run of a graph (PhGraphExecution::PerEvent): what the instance
-// made for it, its nodes and whoever steps it share. A graph that is open and
-// playing has none.
+// One run of a graph, from its start to its end (PhGraphExecution::PerEvent and
+// Task): what its nodes and whoever steps it share. A graph that just plays has
+// none.
 class PH_API PhGraphRun {
 public:
-  // A run inside a run, and so on: how far in this one is.
-  int depth = 0;
+  // The run this one is in: of the graph that called it, or has it as a part.
+  std::shared_ptr<PhGraphRun> outer;
+  // How far in this one is.
+  int depth() const;
   // Set when the run is to end.
   std::stop_token stop;
 
@@ -37,8 +39,11 @@ public:
   const std::string &failedNode() const { return _failedNode; }
   const std::string &failedNodeName() const { return _failedNodeName; }
   const std::string &failure() const { return _failure; }
+  // Forgets the failure, for what is left to do to go on.
+  void clearFailure();
 
-  // A node's work finished: step now. Any thread.
+  // A node's work finished: step now, this one and those it is in. Any
+  // thread.
   void wake();
   // Until wake(), the stop, or `most`. True when woken.
   bool waitForWork(std::chrono::milliseconds most);

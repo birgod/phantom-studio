@@ -885,14 +885,16 @@ void PhGraphModel::showNodeMenu(const QString &id) {
                    [this, id] { enterGroup(id); });
     if (isPart) {
       const QString path = nodeMap.value("partPath").toString();
-      for (QAction *action :
-           {menu.addAction(tr("Open Graph"), this,
-                           [this, path] { emit graphOpenRequested(path); }),
-            menu.addAction(tr("Unpack to Group"), this,
-                           [this, id] { unpackGraph(id); }),
-            menu.addAction(tr("Duplicate as New Graph"), this,
-                           [this, id] { duplicateGraph(id); })})
+      QAction *open = menu.addAction(tr("Open Graph"), this, [this, path] {
+        emit graphOpenRequested(path);
+      });
+      QAction *unpack = menu.addAction(tr("Unpack to Group"), this,
+                                       [this, id] { unpackGraph(id); });
+      QAction *duplicate = menu.addAction(tr("Duplicate as New Graph"), this,
+                                          [this, id] { duplicateGraph(id); });
+      for (QAction *action : {open, duplicate})
         action->setEnabled(!path.isEmpty());
+      unpack->setEnabled(!path.isEmpty() && !nodeMap.value("isTask").toBool());
     } else {
       menu.addAction(tr("Ungroup"), this, [this, id] { ungroupNode(id); });
       menu.addAction(tr("Extract as Graph"), this,
@@ -1420,6 +1422,8 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container) {
     const auto *part = dynamic_cast<PhGraphReferenceNode *>(n);
     m["isPart"] = part != nullptr;
     m["partPath"] = part ? partPathOf(*part) : QString();
+    // A Task has no life of its own as a group: it is started and ends.
+    m["isTask"] = part && part->runsApart();
     const PhDiagnostic status = part ? part->status() : PhDiagnostic();
     m["problem"] = status.severity == PhSeverity::Error ||
                            status.severity == PhSeverity::Warning
@@ -2109,6 +2113,16 @@ void PhGraphModel::executeNode(const QString &id) {
   });
   if (synchronized)
     refresh();
+}
+
+void PhGraphModel::cancelTask(const QString &id) {
+  if (!hasCurrentGraphScene())
+    return;
+  runSceneTask([nodeId = id.toStdString()](PhGraphScene &scene) {
+    if (auto *task = dynamic_cast<PhGraphReferenceNode *>(
+            scene.findNodeRecursive(nodeId)))
+      task->cancel();
+  });
 }
 
 bool PhGraphModel::connectPorts(const QString &fromPortId,

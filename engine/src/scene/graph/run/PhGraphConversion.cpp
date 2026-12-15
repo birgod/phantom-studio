@@ -58,9 +58,10 @@ std::string phWhyNotUnpack(const PhGraphReferenceNode &part) {
   const auto definition = definitionOf(part);
   if (!definition->error.empty())
     return definition->error;
-  return definition->execution == PhGraphExecution::PerEvent
+  return definition->execution != PhGraphExecution::Continuous
              ? "\"" + definition->name +
-                   "\" runs per event, and has nothing to put in this graph"
+                   "\" runs on its own, from its start to its end: there is "
+                   "nothing to put in this graph"
              : std::string();
 }
 

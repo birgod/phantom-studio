@@ -81,6 +81,14 @@ struct PhGraphDefinition {
 // The graph `archive` is. Any thread; leaves `keeper` out.
 PH_API PhGraphDefinition phReadGraph(PhArchive archive, std::string name);
 
+// The pins a node that is a graph has for running it, beside what the graph
+// declares.
+std::vector<std::string_view> phRunInputs(PhGraphExecution execution);
+std::vector<std::string_view> phRunOutputs(PhGraphExecution execution);
+
+// What to tell whoever wants a run of a graph that does not run per event.
+std::string phWhyNotPerEvent(const PhGraphDefinition &definition);
+
 // Why a run could not have the nodes of `scene`, parts and all; empty when it
 // can. What runs for as long as its graph does never ends one.
 PH_API std::string phWhyNotRun(const PhGraphScene &scene);

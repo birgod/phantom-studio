@@ -12,6 +12,7 @@
 #include <vector>
 
 class PhGraphContainer;
+class PhGraphRun;
 class PhGraphScene;
 class PhGroupNode;
 
@@ -100,6 +101,9 @@ public:
   PhGraphPort *findOutput(const std::string &name) const;
 
   PhGraphScene *getGraph() const;
+  // The run it is a node of: of the Task it is in, or of the graph. Null in one
+  // that just plays.
+  std::shared_ptr<PhGraphRun> run() const;
   virtual void setGraph(PhGraphScene *graph);
 
   // Owning group (null when the node lives directly in the graph root). Set by

@@ -448,6 +448,14 @@ Rectangle {
         return portColor(portById[portId])
     }
 
+    // The live value of a node's output, by the pin's name.
+    function outputText(n, name) {
+        for (var i = 0; i < n.outputs.length; ++i)
+            if (n.outputs[i].name === name)
+                return portVals[n.outputs[i].id] || ""
+        return ""
+    }
+
     function syncPortValues(values) {
         var next = values || ({})
         previousPortVals = next
@@ -1251,6 +1259,9 @@ Rectangle {
                 // What is wrong with a node that is another graph.
                 readonly property string problem: modelData.problem || ""
                 readonly property bool broken: scriptMissing || problem !== ""
+                // A node that is a Task: whether it goes on now.
+                readonly property bool going: modelData.isTask === true
+                                              && root.outputText(modelData, "running") === "true"
                 readonly property bool collapsed: root.isCollapsed(modelData)
 
                 // Make this node the current selection. Called from nodeBody and
@@ -1420,11 +1431,30 @@ Rectangle {
                         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
                         height: parent.radius; color: parent.color
                     }
+                    // A Task at work, and how far it is when it says.
+                    Rectangle {
+                        readonly property string progress:
+                            nodeRect.going ? root.outputText(nodeRect.modelData, "progress") : ""
+                        visible: nodeRect.going
+                        anchors { left: parent.left; bottom: parent.bottom }
+                        height: 2
+                        width: parent.width * (progress === "" || isNaN(Number(progress))
+                                               ? 1 : Math.max(0, Math.min(1, Number(progress))))
+                        color: theme.color.accent
+                    }
                     Row {
                         id: headerTools
                         anchors.right: parent.right; anchors.rightMargin: 6
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 4
+                        HeaderToggle {
+                            visible: nodeRect.modelData.isTask === true
+                            icon: nodeRect.going ? "player-stop" : "player-play"
+                            checked: nodeRect.going
+                            toolTip: nodeRect.going ? qsTr("Cancel") : qsTr("Start")
+                            onToggled: nodeRect.going ? graphModel.cancelTask(nodeRect.nodeId)
+                                                      : graphModel.executeNode(nodeRect.nodeId)
+                        }
                         // Opens / closes the live preview. Only on a node
                         // with a pin worth previewing.
                         HeaderToggle {
@@ -1596,8 +1626,10 @@ Rectangle {
                         // show the friendly type as a dim subtitle.
                         Text {
                             id: typeLabel
+                            // A node that is another graph goes by its name.
                             visible: (modelData.typeLabel ?? "") !== ""
                                      && modelData.name !== modelData.typeLabel
+                                     && modelData.isPart !== true
                             text: modelData.typeLabel ?? ""
                             color: theme.color.textFaint; font.pixelSize: theme.font.size.small
                             elide: Text.ElideRight

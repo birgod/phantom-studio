@@ -12,6 +12,9 @@ struct PhGraphInputNode::Impl {
   std::string description;
   std::vector<std::string> inputs;
   double timeout = 600.0;
+  double stopTimeout = 2.0;
+  PhGraphWhenRunning whenRunning = PhGraphWhenRunning::Ignore;
+  std::vector<std::string> exclusive;
   std::string sample;
 };
 
@@ -19,6 +22,7 @@ PhGraphInputNode::PhGraphInputNode() : _impl(std::make_unique<Impl>()) {
   setName("Graph Input");
   setExecutionPolicy(PhGraphExecutionPolicy::Manual);
   addExecOutput("started");
+  addExecOutput("stopping");
   addOutput("input", "json");
 }
 
@@ -42,18 +46,48 @@ void PhGraphInputNode::setInputs(const std::vector<std::string> &inputs) {
     return;
   _impl->inputs = inputs;
   phSyncParameterPorts(*this, PhGraphPortDirection::Output,
-                       phGraphParameters(inputs), {"started", "input"});
+                       phGraphParameters(inputs),
+                       {"started", "stopping", "input"});
   giveDefaults();
   notifyPropertyChanged("inputs");
 }
 
 double PhGraphInputNode::timeout() const { return _impl->timeout; }
 void PhGraphInputNode::setTimeout(double seconds) {
-  seconds = std::max(0.1, seconds);
+  seconds = std::max(0.0, seconds);
   if (_impl->timeout == seconds)
     return;
   _impl->timeout = seconds;
   notifyPropertyChanged("timeout");
+}
+
+double PhGraphInputNode::stopTimeout() const { return _impl->stopTimeout; }
+void PhGraphInputNode::setStopTimeout(double seconds) {
+  seconds = std::max(0.0, seconds);
+  if (_impl->stopTimeout == seconds)
+    return;
+  _impl->stopTimeout = seconds;
+  notifyPropertyChanged("stopTimeout");
+}
+
+PhGraphWhenRunning PhGraphInputNode::whenRunning() const {
+  return _impl->whenRunning;
+}
+void PhGraphInputNode::setWhenRunning(PhGraphWhenRunning when) {
+  if (_impl->whenRunning == when)
+    return;
+  _impl->whenRunning = when;
+  notifyPropertyChanged("whenRunning");
+}
+
+const std::vector<std::string> &PhGraphInputNode::exclusive() const {
+  return _impl->exclusive;
+}
+void PhGraphInputNode::setExclusive(const std::vector<std::string> &assets) {
+  if (_impl->exclusive == assets)
+    return;
+  _impl->exclusive = assets;
+  notifyPropertyChanged("exclusive");
 }
 
 const std::string &PhGraphInputNode::sample() const { return _impl->sample; }
@@ -96,6 +130,11 @@ void PhGraphInputNode::startRun(const PhVariant &event) {
 }
 
 PH_REGISTRATION {
+  PhEnum<PhGraphWhenRunning>("GraphWhenRunning")
+      .module("SceneGraph")
+      .value("Ignore", PhGraphWhenRunning::Ignore)
+      .value("Restart", PhGraphWhenRunning::Restart);
+
   PhType<PhGraphInputNode>("GraphInputNode")
       .module("SceneGraph")
       .constructor<>()
@@ -124,8 +163,27 @@ PH_REGISTRATION {
             "The input to try it with, as JSON: {\"order\": 3}.")
       .property("timeout", &PhGraphInputNode::timeout,
                 &PhGraphInputNode::setTimeout)
-      .meta(PhMeta::Min, 0.1)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Unit, "s")
       .meta(PhMeta::Description,
-            "The longest a run of it per event may take; then it is stopped.");
+            "The longest a run of it per event, or a Task, may take; then it "
+            "is stopped and has failed. 0 is no limit.")
+      .property("stopTimeout", &PhGraphInputNode::stopTimeout,
+                &PhGraphInputNode::setStopTimeout)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Unit, "s")
+      .meta(PhMeta::Description,
+            "A Task ended before it finished fires `stopping`: how long what "
+            "is wired there may take to put things in order.")
+      .property("whenRunning", &PhGraphInputNode::whenRunning,
+                &PhGraphInputNode::setWhenRunning)
+      .meta(PhMeta::Description,
+            "What starting a Task that is going on does: Ignore it, or "
+            "Restart once it has cleaned up.")
+      .property("exclusive", &PhGraphInputNode::exclusive,
+                &PhGraphInputNode::setExclusive)
+      .meta(PhMeta::Description,
+            "What no other Task may use while this one goes on, one per line: "
+            "an input that is an asset, or an asset's name. Another that "
+            "needs it fails instead of starting.");
 }
