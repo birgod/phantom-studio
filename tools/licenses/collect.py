@@ -10,6 +10,10 @@ beside its configs (build/conan/<bundle>/graph.json, cmake/PhConanInstall.cmake)
 work no filesystem sweep could:
 
   context == "build"   a build tool (nasm, cmake). Not linked, not shipped.
+  dependencies         who links whom. A package counts when the conanfile
+                       asks for it, or when one that counts links it or
+                       compiles its headers in; a package only run by another
+                       (automake for libtool's libtoolize) is a tool too.
   binary  == "Skip"    resolved but not needed here, because an option turned
                        it off. Listing it would credit code that is not there.
   license              the recipe's SPDX identifier, straight from conan.
@@ -101,6 +105,37 @@ class Package(NamedTuple):
     folder: Path
 
 
+class Correction(NamedTuple):
+    name: str
+    spdx: str
+    file: str  # in the package folder
+
+
+# A package whose recipe credits something other than what is linked of it.
+# libtool's licenses/ is the GPL of the tool; what links is libltdl, LGPL with
+# an exception, whose text the package keeps with the copy of libltdl's source
+# that libtoolize hands out.
+PACKAGE_CORRECTIONS = {
+    "libtool": Correction(
+        "libltdl", "LGPL-2.1-or-later WITH Libtool-exception", "res/libtool/COPYING.LIB"
+    ),
+}
+
+
+def corrected(package: Package) -> Package:
+    correction = PACKAGE_CORRECTIONS.get(package.name)
+    if not correction:
+        return package
+    file = package.folder / correction.file
+    if not file.is_file():
+        # The recipe moved it: credited as the recipe says, and told, rather
+        # than not at all.
+        print(f"{file}: not found -- {package.name} is credited as its recipe says",
+              file=sys.stderr)
+        return package
+    return Package(correction.name, correction.spdx, file)
+
+
 def spdx_of(node: dict) -> str:
     """A recipe's licence field, which is a list when the package is offered
     under more than one. Joined the way SPDX expresses a choice."""
@@ -118,20 +153,42 @@ def graph_packages(graph: Path) -> list[Package]:
         print(f"{graph}: {error}", file=sys.stderr)
         return []
 
-    packages = []
-    for node in nodes.values():
-        if (
-            not node.get("ref")
-            or node.get("context") != "host"
-            or node.get("binary") == "Skip"
-            or node.get("test")
-            or not node.get("package_folder")
-        ):
-            continue
-        packages.append(
-            Package(node.get("name") or "", spdx_of(node), Path(node["package_folder"]))
+    def shipped(node: dict) -> bool:
+        return (
+            bool(node.get("ref"))
+            and node.get("context") == "host"
+            and node.get("binary") != "Skip"
+            and not node.get("test")
         )
-    return [package for package in packages if package.name]
+
+    def wanted(edge: dict, linked_only: bool) -> bool:
+        if not edge.get("direct") or edge.get("build"):
+            return False
+        return not linked_only or bool(edge.get("libs") or edge.get("headers"))
+
+    # From what the conanfile requires (a runtime it ships whole, too), along
+    # what each of them links.
+    root = nodes.get("0", {})
+    pending = [key for key, edge in root.get("dependencies", {}).items()
+               if wanted(edge, linked_only=False)]
+    credited: list[str] = []
+    while pending:
+        key = pending.pop()
+        node = nodes.get(key)
+        if key in credited or not node or not shipped(node):
+            continue
+        credited.append(key)
+        pending += [dependency for dependency, edge in node.get("dependencies", {}).items()
+                    if wanted(edge, linked_only=True)]
+
+    packages = []
+    for key in sorted(credited, key=list(nodes).index):
+        node = nodes[key]
+        name = node.get("name") or ""
+        if not name or not node.get("package_folder"):
+            continue
+        packages.append(corrected(Package(name, spdx_of(node), Path(node["package_folder"]))))
+    return packages
 
 
 def license_files(root: Path) -> tuple[Path, list[Path]]:

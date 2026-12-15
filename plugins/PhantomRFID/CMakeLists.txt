@@ -34,13 +34,14 @@ set(PH_LLA_BACKEND_DIR "${PH_PLUGIN_DIR}/RFID/bin/${PH_LLA_PLATFORM_TAG}")
 # module would fail to resolve `typeinfo for logicalaccess::MifareCommands` the
 # moment it is mapped.
 #
-# ⚠️ RUNTIME_DIRS is what vendors LLA's core DLLs on Windows, where no rpath
-# leads the bundler to them. One module serves every reader here, so without
-# them the chips this plugin drives directly would not load either.
+# ⚠️ RUNTIME_DIRS is what vendors LLA's core DLLs and libusb-1.0.dll on
+# Windows, where no rpath leads the bundler to them. One module serves every
+# reader here, so without them the chips this plugin drives directly would not
+# load either.
 ph_add_plugin(RFID
     LINK libusb::libusb
          logicalaccess::core
          logicalaccess::mifarecards
          logicalaccess::mifareultralightcards
-    RUNTIME_DIRS ${logicalaccess_BIN_DIRS_RELEASE}
+    RUNTIME_DIRS ${logicalaccess_BIN_DIRS_RELEASE} ${libusb_BIN_DIRS_RELEASE}
     RUNTIME_FILES ${LOGICALACCESS_BACKENDS})

@@ -5,6 +5,12 @@ from conan.tools.cmake import CMakeDeps
 class PhantomRFIDConan(ConanFile):
     settings = "os", "compiler", "build_type", "arch"
 
+    # ⚠️ libusb is LGPL-2.1: linked dynamically and shipped beside the module,
+    # where a user can replace it. Other plugins load libusb-1.0.so.0 into the
+    # same process (PhantomFTDI, PhantomGPhoto2, PhantomRealsense), and
+    # whichever is mapped first serves them all, so all ask for one version.
+    default_options = {"libusb/*:shared": True}
+
     def requirements(self):
         # Raw USB for the chips driven directly. Their protocols are written
         # here, and the SPI / UART transports come from the engine's own pin
