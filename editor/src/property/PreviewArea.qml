@@ -259,12 +259,12 @@ Rectangle {
             }
             // What a material is shown on. After the MouseArea, so a click on
             // a button does not start an orbit.
-            Column {
+            ViewportButtonGroup {
                 visible: propertyModel.previewKind === "material"
                 // The right edge: the square picture is centred, so a panel
                 // wider than tall keeps the buttons beside it, not over it.
-                anchors { right: parent.right; top: parent.top }
-                spacing: 2
+                anchors { right: parent.right; top: parent.top; margins: 4 }
+                vertical: true
                 Repeater {
                     model: propertyModel.previewShapes
                     ViewportToolButton {

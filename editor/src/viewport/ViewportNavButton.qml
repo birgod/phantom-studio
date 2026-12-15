@@ -22,13 +22,13 @@ Rectangle {
 
     implicitWidth: 26
     implicitHeight: 26
-    radius: 3
+    // Flat and round, like ViewportToolButton: the group draws the base.
+    radius: height / 2
     color: root.dragging ? theme.color.viewport.buttonChecked
          : area.containsMouse ? theme.color.viewport.buttonHover
-                              : theme.color.viewport.button
-    border.color: root.dragging ? theme.color.viewport.borderChecked
-                                : theme.color.viewport.border
-    border.width: 1
+                              : "transparent"
+    border.color: theme.color.viewport.borderChecked
+    border.width: root.dragging ? 1 : 0
 
     PhToolTip {
         hovered: area.containsMouse

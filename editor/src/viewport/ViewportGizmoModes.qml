@@ -3,10 +3,9 @@ import QtQuick
 // The transform gizmo's mode, one button each, the current one lit: the same
 // row in every view that has the gizmo (3D, 2D). `view` has an int gizmoMode
 // (PhTransformGizmoMode: 0 translate, 1 rotate, 2 scale).
-Row {
+ViewportButtonGroup {
     id: modes
     property var view
-    spacing: 4
 
     Repeater {
         model: [

@@ -65,3 +65,10 @@ void PhEditorState::setSceneTypes(const QVariantList &types) {
   _sceneTypes = types;
   emit sceneTypesChanged();
 }
+
+void PhEditorState::setSceneStates(const QVariantMap &states) {
+  if (_sceneStates == states)
+    return;
+  _sceneStates = states;
+  emit sceneStatesChanged();
+}

@@ -54,6 +54,15 @@ Rectangle {
         font.pixelSize: theme.font.size.normal
     }
 
+    // Playback of this panel's scene, at the foot between the readouts.
+    ScenePlaybackBar {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 6
+        z: 5
+        sceneId: documentSceneId
+    }
+
     // The scene's update rate, polled rather than read per frame (see the
     // Composite viewport).
     Text {
@@ -78,25 +87,29 @@ Rectangle {
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.margins: 6
-        spacing: 4
+        spacing: 6
 
-        ViewportCaptureButton { view: scene2dView }
-        ViewportToolButton {
-            icon: "home"
-            label: qsTr("Frame everything")
-            onTapped: scene2dView.resetView()
+        ViewportButtonGroup {
+            ViewportCaptureButton { view: scene2dView }
+        }
+        ViewportButtonGroup {
+            ViewportToolButton {
+                icon: "home"
+                label: qsTr("Frame everything")
+                onTapped: scene2dView.resetView()
+            }
         }
     }
 
     ViewportCaptureFrame { view: scene2dView }
 
     // Where the other viewports have them (under the 3D view's axis gizmo).
-    Column {
+    ViewportButtonGroup {
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.topMargin: 6 + 84 + 4
         anchors.rightMargin: 6
-        spacing: 4
+        vertical: true
 
         ViewportNavButton {
             view: scene2dView

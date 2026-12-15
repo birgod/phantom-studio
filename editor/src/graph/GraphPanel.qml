@@ -1895,6 +1895,15 @@ Rectangle {
         color: theme.color.graph.emptyHint; font.pixelSize: theme.font.size.huge
     }
 
+    // Playback of this panel's scene, at the foot between the readouts.
+    ScenePlaybackBar {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 6
+        z: 5
+        sceneId: documentSceneId
+    }
+
     // FPS readout: graph has no rendered viewport, so only the scene (runtime
     // update rate) is shown. Polled on a timer, not per frame: a FrameAnimation
     // keeps the window rendering every frame just to run, which kept the whole
@@ -1936,41 +1945,38 @@ Rectangle {
         }
     }
 
-    // Home (top-right), where the 2D viewport has it.
-    ViewportToolButton {
-        id: homeButton
+    // View controls (top-right), home where the 2D viewport has it.
+    ViewportButtonGroup {
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.margins: 6
         z: 5
-        icon: "home"
-        label: qsTr("Frame all nodes")
-        onTapped: root.frameAll()
-    }
-    // Pins only on every node, properties left to the property panel.
-    ViewportToolButton {
-        anchors.top: parent.top
-        anchors.right: homeButton.left
-        anchors.topMargin: 6
-        anchors.rightMargin: 4
-        z: 5
-        icon: "adjustments"
-        checked: !root.paramsHiddenAll
-        label: root.paramsHiddenAll ? qsTr("Show properties on nodes")
-                                    : qsTr("Hide properties on nodes")
-        onTapped: root.paramsHiddenAll = !root.paramsHiddenAll
+
+        // Pins only on every node, properties left to the property panel.
+        ViewportToolButton {
+            icon: "adjustments"
+            checked: !root.paramsHiddenAll
+            label: root.paramsHiddenAll ? qsTr("Show properties on nodes")
+                                        : qsTr("Hide properties on nodes")
+            onTapped: root.paramsHiddenAll = !root.paramsHiddenAll
+        }
+        ViewportToolButton {
+            icon: "home"
+            label: qsTr("Frame all nodes")
+            onTapped: root.frameAll()
+        }
     }
 
     // Navigation tools down the right edge, where the 2D and 3D viewports
     // have them (under the 3D view's 84 px axis gizmo), so the hand is in the
     // same place whichever kind of scene is open. Press and drag off the
     // button: up / down zooms, any direction pans.
-    Column {
+    ViewportButtonGroup {
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.topMargin: 6 + 84 + 4
         anchors.rightMargin: 6
-        spacing: 4
+        vertical: true
         z: 5
 
         ViewportNavButton {

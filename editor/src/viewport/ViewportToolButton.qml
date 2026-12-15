@@ -3,7 +3,8 @@ import PhantomEditor
 
 // Small toggle/momentary button of the viewport overlays (the 2D toolbar, the
 // graph's home). Shows `icon` when set (a bundled Tabler name,
-// tools/icon/add.py), else `label`.
+// tools/icon/add.py), else `label`. Flat: it sits on a ViewportButtonGroup,
+// which draws the base, and lights only when hovered or checked.
 Rectangle {
     id: btn
     property string label: ""
@@ -23,14 +24,14 @@ Rectangle {
     // side, so their controls read as one set.
     implicitWidth: btn.icon !== "" ? 26 : Math.max(26, btnText.implicitWidth + 16)
     implicitHeight: 26
-    radius: 3
+    // Round, to sit in the group's rounded ends.
+    radius: height / 2
     opacity: btn.active ? 1.0 : 0.4
     color: checked ? theme.color.viewport.buttonChecked
-                    : (btnArea.containsMouse ? theme.color.viewport.buttonHover
-                                             : theme.color.viewport.button)
-    border.color: checked ? theme.color.viewport.borderChecked
-                           : theme.color.viewport.border
-    border.width: 1
+                    : (btnArea.containsMouse && btn.active
+                       ? theme.color.viewport.buttonHover : "transparent")
+    border.color: theme.color.viewport.borderChecked
+    border.width: checked ? 1 : 0
     // An icon button keeps its label as the tooltip, so the mode and its
     // shortcut stay discoverable without widening the toolbar.
     PhToolTip {

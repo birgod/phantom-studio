@@ -120,6 +120,15 @@ Rectangle {
         font.pixelSize: theme.font.size.normal
     }
 
+    // Playback of this panel's scene, at the foot between the readouts.
+    ScenePlaybackBar {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 6
+        z: 5
+        sceneId: documentSceneId
+    }
+
     // FPS readout: the scene's update rate, which is what drives every output.
     // The view's own redraw rate is not shown -- it renders on demand (nothing
     // for a still scene, 30 fps while an output is live), so it says nothing
@@ -149,11 +158,10 @@ Rectangle {
     // shape it carries -- the viewport does not name warp or vector shape, the
     // node's own component decides which editor appears. Crop trims the
     // picture of an image or movie layer.
-    Row {
+    ViewportButtonGroup {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.margins: 6
-        spacing: 4
 
         ViewportToolButton {
             icon: "pointer"
@@ -192,24 +200,29 @@ Rectangle {
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.margins: 6
-        spacing: 4
+        spacing: 6
 
-        ViewportCaptureButton { view: sceneCompositeView }
-
-        // The scene holds the switch, so it means the same thing to a move, a
-        // resize, a warp point and a shape point. Ctrl (Alt while editing a
-        // shape) stays the way to skip it for one drag without touching this.
-        ViewportToolButton {
-            icon: "magnet"
-            label: qsTr("Snap to canvas, layer centres and guides (Shift+Tab)")
-            checked: sceneCompositeView.snapEnabled
-            onTapped: sceneCompositeView.snapEnabled = !sceneCompositeView.snapEnabled
+        ViewportButtonGroup {
+            ViewportCaptureButton { view: sceneCompositeView }
         }
 
-        ViewportToolButton {
-            icon: "home"
-            label: qsTr("Frame everything")
-            onTapped: sceneCompositeView.resetView()
+        ViewportButtonGroup {
+            // The scene holds the switch, so it means the same thing to a
+            // move, a resize, a warp point and a shape point. Ctrl (Alt while
+            // editing a shape) stays the way to skip it for one drag without
+            // touching this.
+            ViewportToolButton {
+                icon: "magnet"
+                label: qsTr("Snap to canvas, layer centres and guides (Shift+Tab)")
+                checked: sceneCompositeView.snapEnabled
+                onTapped: sceneCompositeView.snapEnabled = !sceneCompositeView.snapEnabled
+            }
+
+            ViewportToolButton {
+                icon: "home"
+                label: qsTr("Frame everything")
+                onTapped: sceneCompositeView.resetView()
+            }
         }
     }
 
@@ -220,12 +233,12 @@ Rectangle {
     // zooms, any direction pans. They start where the 3D viewport has them
     // (under its 84 px axis gizmo), so the hand is in the same place whichever
     // kind of scene is open.
-    Column {
+    ViewportButtonGroup {
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.topMargin: 6 + 84 + 4
         anchors.rightMargin: 6
-        spacing: 4
+        vertical: true
 
         ViewportNavButton {
             view: sceneCompositeView

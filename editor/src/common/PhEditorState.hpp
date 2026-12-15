@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QString>
 #include <QVariantList>
+#include <QVariantMap>
 
 // Shared editor workflow state exposed to all QML as `editorState`: the
 // project, the workbenches and Home. QML asks through the request methods and
@@ -33,6 +34,9 @@ class PhEditorState : public QObject {
   // The kinds of scene a new one can be: {type, name, description, icon,
   // color}.
   Q_PROPERTY(QVariantList sceneTypes READ sceneTypes NOTIFY sceneTypesChanged)
+  // Each open scene's playback by its id: "Running", "Paused" or "Stopped",
+  // whoever changed it (a script, a remote tool, these buttons).
+  Q_PROPERTY(QVariantMap sceneStates READ sceneStates NOTIFY sceneStatesChanged)
 
 public:
   using QObject::QObject;
@@ -48,6 +52,7 @@ public:
   QString currentWorkbench() const { return _currentWorkbench; }
   QVariantList scenes() const { return _scenes; }
   QVariantList sceneTypes() const { return _sceneTypes; }
+  QVariantMap sceneStates() const { return _sceneStates; }
 
   void setProject(bool open, const QString &name, const QString &path);
   void setRecentProjects(const QVariantList &recent);
@@ -58,6 +63,7 @@ public:
   void setCurrentWorkbench(const QString &id);
   void setScenes(const QVariantList &scenes);
   void setSceneTypes(const QVariantList &types);
+  void setSceneStates(const QVariantMap &states);
 
   Q_INVOKABLE void requestNewProject() { emit newProjectRequested(); }
   Q_INVOKABLE void requestOpenProject() { emit openProjectRequested(); }
@@ -85,6 +91,11 @@ public:
   Q_INVOKABLE void requestOpenScene(const QString &path) {
     emit openSceneRequested(path);
   }
+  // `action`: "play" (or resume, when paused), "pause", "stop" or "step".
+  Q_INVOKABLE void requestScenePlayback(const QString &sceneId,
+                                        const QString &action) {
+    emit scenePlaybackRequested(sceneId, action);
+  }
 
 signals:
   void projectOpenChanged();
@@ -96,6 +107,7 @@ signals:
   void currentWorkbenchChanged();
   void scenesChanged();
   void sceneTypesChanged();
+  void sceneStatesChanged();
   // Home is asked to take someone through making a project (File > New).
   void newProjectFormShown();
 
@@ -110,6 +122,7 @@ signals:
   void settingsRequested();
   void newSceneRequested(const QString &typeName);
   void openSceneRequested(const QString &path);
+  void scenePlaybackRequested(const QString &sceneId, const QString &action);
 
 private:
   bool _projectOpen = false;
@@ -123,4 +136,5 @@ private:
   QString _currentWorkbench;
   QVariantList _scenes;
   QVariantList _sceneTypes;
+  QVariantMap _sceneStates;
 };

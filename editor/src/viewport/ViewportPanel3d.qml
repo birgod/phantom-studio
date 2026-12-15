@@ -146,6 +146,15 @@ Rectangle {
         }
     }
 
+    // Playback of this panel's scene, at the foot between the readouts.
+    ScenePlaybackBar {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 6
+        z: 5
+        sceneId: documentSceneId
+    }
+
     // FPS readout: the scene's update rate, which is what drives every output.
     // The view's own redraw rate is not shown -- it renders on demand (nothing
     // for a still scene), so it says nothing about performance. Polled on a
@@ -190,15 +199,15 @@ Rectangle {
         spacing: 6
         z: 1
 
-        ViewportCaptureButton { view: scene3dView }
+        ViewportButtonGroup {
+            ViewportCaptureButton { view: scene3dView }
+        }
 
         // Shading mode: one button per mode, exclusive. The current one stays
         // lit, so the view's state is readable without hovering for a tooltip.
         // Ordered least to most shaded, as Blender's viewport does it, so the
         // row reads as a progression rather than as the enum's order.
-        Row {
-            spacing: 4
-
+        ViewportButtonGroup {
             Repeater {
                 model: [
                     { icon: "vector-triangle", name: "Wireframe", mode: 2 },
@@ -206,41 +215,12 @@ Rectangle {
                     { icon: "sphere",          name: "Full",      mode: 0 }
                 ]
 
-                delegate: Rectangle {
+                delegate: ViewportToolButton {
                     required property var modelData
-                    readonly property bool current:
-                        scene3dView.shadingMode === modelData.mode
-
-                    width: 26; height: 26
-                    radius: 3
-                    color: current ? theme.color.viewport.buttonChecked
-                         : shadingArea.containsMouse ? theme.color.viewport.buttonHover
-                                                     : theme.color.viewport.button
-                    border.color: current ? theme.color.viewport.borderChecked
-                                          : theme.color.viewport.border
-                    border.width: 1
-
-                    Image {
-                        anchors.centerIn: parent
-                        source: "image://phicon/" + modelData.icon
-                                + "?color=%23cccccc"
-                        sourceSize.width: 16
-                        sourceSize.height: 16
-                        width: 16
-                        height: 16
-                        smooth: true
-                    }
-
-                    MouseArea {
-                        id: shadingArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: scene3dView.shadingMode = modelData.mode
-                    }
-                    PhToolTip {
-                        hovered: shadingArea.containsMouse
-                        text: modelData.name + " shading"
-                    }
+                    icon: modelData.icon
+                    label: modelData.name + " shading"
+                    checked: scene3dView.shadingMode === modelData.mode
+                    onTapped: scene3dView.shadingMode = modelData.mode
                 }
             }
         }
@@ -254,57 +234,32 @@ Rectangle {
             }
 
             // Zoom and hand, in the order Blender stacks them under its
-            // gizmo. Press and drag off the button: up / down zooms, any
-            // direction pans.
-            ViewportNavButton {
+            // gizmo, then the projection. Press and drag off zoom or hand: up
+            // / down zooms, any direction pans.
+            ViewportButtonGroup {
                 anchors.right: parent.right
-                view: scene3dView
-                tool: PhScene3dView.Zoom
-                icon: "zoom-in"
-                toolTip: "Zoom — drag up or down"
-            }
-            ViewportNavButton {
-                anchors.right: parent.right
-                view: scene3dView
-                tool: PhScene3dView.Pan
-                icon: "hand-stop"
-                toolTip: "Pan — drag"
-            }
+                vertical: true
 
-            // Projection toggle: reads the view's current mode, so a change
-            // from anywhere (shortcut, gizmo) shows up here. "5" mirrors it.
-            Rectangle {
-                anchors.right: parent.right
-                width: 26; height: 26
-                radius: 3
-                color: projectionArea.containsMouse ? theme.color.viewport.buttonHover
-                                                    : theme.color.viewport.button
-                border.color: theme.color.viewport.border
-                border.width: 1
-
-                Image {
-                    anchors.centerIn: parent
-                    source: "image://phicon/"
-                            + (scene3dView.orthographic ? "cube" : "frustum")
-                            + "?color=%23cccccc"
-                    sourceSize.width: 16
-                    sourceSize.height: 16
-                    width: 16
-                    height: 16
-                    smooth: true
+                ViewportNavButton {
+                    view: scene3dView
+                    tool: PhScene3dView.Zoom
+                    icon: "zoom-in"
+                    toolTip: "Zoom — drag up or down"
                 }
-
-                MouseArea {
-                    id: projectionArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    onClicked: scene3dView.orthographic = !scene3dView.orthographic
+                ViewportNavButton {
+                    view: scene3dView
+                    tool: PhScene3dView.Pan
+                    icon: "hand-stop"
+                    toolTip: "Pan — drag"
                 }
-                PhToolTip {
-                    hovered: projectionArea.containsMouse
-                    text: scene3dView.orthographic
-                          ? "Orthographic — click for Perspective (5)"
-                          : "Perspective — click for Orthographic (5)"
+                // Reads the view's current mode, so a change from anywhere
+                // (shortcut, gizmo) shows up here. "5" mirrors it.
+                ViewportToolButton {
+                    icon: scene3dView.orthographic ? "cube" : "frustum"
+                    label: scene3dView.orthographic
+                           ? "Orthographic — click for Perspective (5)"
+                           : "Perspective — click for Orthographic (5)"
+                    onTapped: scene3dView.orthographic = !scene3dView.orthographic
                 }
             }
         }

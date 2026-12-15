@@ -529,6 +529,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
           &PhMainWindow::createSceneAsset);
   connect(_editorState, &PhEditorState::openSceneRequested, this,
           &PhMainWindow::requestSceneOpen);
+  connect(_editorState, &PhEditorState::scenePlaybackRequested, this,
+          &PhMainWindow::controlScenePlayback);
   connect(_editorState, &PhEditorState::settingsRequested, this,
           [this] { phShowSettingsDialog(this); });
   PhLog::addSink(std::make_shared<PhQtLogSink>(_logModel));
@@ -595,6 +597,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
                     return;
                   self->_outlinerModel->refresh();
                   self->_propertyModel->refreshSelection();
+                  self->refreshSceneStates();
                 },
                 Qt::QueuedConnection);
           });
@@ -1383,6 +1386,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
     auto *qw = createQuickWidget();
     qw->installEventFilter(new PhNativeZoomGestureFilter(qw));
+    qw->rootContext()->setContextProperty("documentSceneId",
+                                          QString::fromStdString(sceneId));
     qw->setSource(QUrl("qrc:/src/viewport/ViewportPanelComposite.qml"));
     DockPanel *panel = createScenePanel(panelId, sceneName, "square", qw);
 
@@ -1440,6 +1445,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
 
     auto *qw = createQuickWidget();
     qw->installEventFilter(new PhNativeZoomGestureFilter(qw));
+    qw->rootContext()->setContextProperty("documentSceneId",
+                                          QString::fromStdString(sceneId));
     qw->setSource(QUrl("qrc:/src/viewport/ViewportPanel2d.qml"));
     DockPanel *panel =
         createScenePanel(panelId, sceneName, "square-rotated", qw);
@@ -1504,6 +1511,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     connect(graphModel, &PhGraphModel::scriptEditRequested, this,
             &PhMainWindow::openObjectScriptEditor);
     qw->rootContext()->setContextProperty("graphModel", graphModel);
+    qw->rootContext()->setContextProperty("documentSceneId",
+                                          QString::fromStdString(sceneId));
     qw->setSource(QUrl("qrc:/src/graph/GraphPanel.qml"));
     DockPanel *panel = createScenePanel(panelId, sceneName, "sitemap", qw);
 
@@ -1580,6 +1589,8 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     sceneRuntime->start();
 
   auto *qw = createQuickWidget();
+  qw->rootContext()->setContextProperty("documentSceneId",
+                                        QString::fromStdString(sceneId));
   qw->setSource(QUrl("qrc:/src/viewport/ViewportPanel3d.qml"));
   // Route touchpad pinch (native gesture) from the widget into the 3D view.
   qw->installEventFilter(new PhNativeZoomGestureFilter(qw));
@@ -3263,7 +3274,45 @@ void PhMainWindow::refreshEditorState() {
       project ? QString::fromStdString(project->getRoot()) : QString());
   _workbenches->setProjectOpen(project != nullptr);
   refreshProjectScenes();
+  refreshSceneStates();
   scheduleStartPanelSync();
+}
+
+void PhMainWindow::refreshSceneStates() {
+  QVariantMap states;
+  for (const auto &info :
+       PhEditor::engine().getSubsystem<PhSceneServer>().getSceneInfos()) {
+    const char *state = "Stopped";
+    if (info.state == PhScene::SceneState::Running)
+      state = "Running";
+    else if (info.state == PhScene::SceneState::Paused)
+      state = "Paused";
+    states.insert(QString::fromStdString(info.id), QString(state));
+  }
+  _editorState->setSceneStates(states);
+}
+
+void PhMainWindow::controlScenePlayback(const QString &sceneId,
+                                        const QString &action) {
+  auto &ss = PhEditor::engine().getSubsystem<PhSceneServer>();
+  const std::string id = sceneId.toStdString();
+  const auto state = ss.getSceneStateForId(id);
+  if (!state)
+    return;
+  if (action == "play") {
+    if (*state == PhScene::SceneState::Paused)
+      ss.resumeScene(id);
+    else
+      ss.startScene(id);
+  } else if (action == "pause") {
+    ss.pauseScene(id);
+  } else if (action == "stop") {
+    ss.stopScene(id);
+  } else if (action == "step") {
+    ss.stepScene(id);
+  }
+  // The state signal says it too, but from the scene's thread and later.
+  refreshSceneStates();
 }
 
 void PhMainWindow::refreshProjectScenes() {
@@ -3463,6 +3512,7 @@ void PhMainWindow::showDocumentPanel(DockPanel *panel) {
   // Said outright: opening activates the panel only while the window has the
   // user's attention.
   setCurrentDocument(panel->id());
+  refreshSceneStates();
 }
 
 QFlexDock::DockPlacement

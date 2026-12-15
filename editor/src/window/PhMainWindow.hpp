@@ -267,6 +267,9 @@ private:
   void syncStartPanel();
   // What the Start page lists: the project's scenes and the kinds of scene.
   void refreshProjectScenes();
+  // Every open scene's playback, for the bar under each scene.
+  void refreshSceneStates();
+  void controlScenePlayback(const QString &sceneId, const QString &action);
   void createSceneAsset(const QString &typeName);
   // `key` is what _textEntries knows the document by.
   void showTextDocument(const QString &key, const QString &panelId,
