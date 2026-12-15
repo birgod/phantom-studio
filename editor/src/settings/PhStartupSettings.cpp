@@ -20,5 +20,10 @@ PH_REGISTRATION {
             "How the editor comes up when it opens this project at launch. "
             "Tray hides it to the system tray with the outputs running -- for "
             "a show machine that starts the project on its own. --editor on "
-            "the command line overrides it for one run.");
+            "the command line overrides it for one run.")
+      .property("workbench", &PhStartupSettings::workbench)
+      .meta(PhMeta::Description,
+            "The workbench the editor shows when it opens this project, by "
+            "id (a plugin's is '<plugin>.<id>'). Empty, or one that is not "
+            "there, is the generic workbench of docked panels.");
 }

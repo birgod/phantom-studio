@@ -44,6 +44,23 @@ struct PhPanelDescriptor {
   Area area = Area::Right;
 };
 
+// A workbench contributed to the editor (e.g. by a plugin): one task's own
+// screen, chosen from the bar down the window's left edge. QML that fills the
+// window's centre, and the C++ QObjects behind it, as a panel has. It shares
+// the project, the selection and undo with every other workbench.
+struct PhWorkbenchDescriptor {
+  QString id;
+  QString title;
+  QString qmlUrl;
+  // Tabler icon name for the bar.
+  QString icon;
+  // Without a project open it cannot be chosen, and is left for Home when the
+  // project closes.
+  bool needsProject = true;
+  // As PhPanelDescriptor::contextObjects.
+  QList<QPair<QString, QObject *>> contextObjects;
+};
+
 // Implemented by the concrete editor window (PhMainWindow). Keeps PhEditor
 // decoupled from the dock system and Qt widgets through this seam.
 class PhEditorHost {
@@ -51,6 +68,7 @@ public:
   virtual ~PhEditorHost() = default;
   virtual QWidget *hostWindow() = 0;
   virtual void realizePanel(const PhPanelDescriptor &desc) = 0;
+  virtual void realizeWorkbench(const PhWorkbenchDescriptor &desc) = 0;
   // Show an asset in the asset browser: navigate to its folder and select it.
   // The host owns that panel; this is how anything else asks.
   virtual void revealAsset(const QString &assetPath) = 0;
@@ -62,8 +80,8 @@ public:
 
 // Editor-side counterpart of PhEngine: the GUI hub, extension registry, and
 // native window/dialog service. Always available; the engine never touches it.
-// Exposed to QML as `editor`. Plugins contribute views through registerPanel(),
-// realized once a host window attaches.
+// Exposed to QML as `editor`. Plugins contribute views through registerPanel()
+// and registerWorkbench(), realized once a host window attaches.
 //
 // Things intrinsically tied to the host window (native dialogs, file pickers,
 // window creation) live here directly. Orthogonal future services (theme,
@@ -124,6 +142,9 @@ public:
   // host is attached, otherwise queued until one is (e.g. a plugin loaded by
   // the engine before the main window exists).
   void registerPanel(const PhPanelDescriptor &desc);
+  // Extension point: contribute a workbench, below the editor's own in the
+  // bar. Realized as a panel is.
+  void registerWorkbench(const PhWorkbenchDescriptor &desc);
 
   // What plugins add to the editor (panels, widgets, settings pages, editor
   // modules), read once after the main window is up.
@@ -311,6 +332,7 @@ private:
   std::unique_ptr<PhRhiSlotFlip> _rhiSlotFlip;
   PhEditorHost *_host = nullptr;
   std::vector<PhPanelDescriptor> _pendingPanels;
+  std::vector<PhWorkbenchDescriptor> _pendingWorkbenches;
   mutable std::unique_ptr<PhEngineBridge> _engineBridge;
   std::unique_ptr<PhEditorExtensions> _extensions;
   QString _activeDrag;

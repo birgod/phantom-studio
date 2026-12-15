@@ -12,6 +12,7 @@ Rectangle {
         id: scene2dView
         objectName: "sceneView"
         anchors.fill: parent
+        backgroundColor: theme.color.viewport.background
         focus: true
 
         ViewportEditKeys { id: editKeys; view: scene2dView }

@@ -80,6 +80,7 @@ public:
   // PhEditorHost: lets PhEditor realize plugin-contributed views.
   QWidget *hostWindow() override { return this; }
   void realizePanel(const PhPanelDescriptor &desc) override;
+  void realizeWorkbench(const PhWorkbenchDescriptor &desc) override;
   void revealAsset(const QString &assetPath) override;
   void revealSceneNode(const QString &nodeId, const QString &sceneId) override;
 
@@ -160,6 +161,11 @@ private:
   void setActiveScene(const QString &assetPath);
   QString scenePathFor(const QFlexDock::DockPanel *panel) const;
   void rebuildWindowMenu();
+  // Made again when the workbenches change (never from one of their own
+  // triggers, which would delete the action being triggered); checked when
+  // the one in front does.
+  void rebuildWorkbenchActions();
+  void checkCurrentWorkbench();
   // Schedules the project switch on a clean stack (see definition); the actual
   // teardown + reload runs in performLoadProject.
   void loadProject(const QString &phantomTomlPath);
@@ -292,6 +298,9 @@ private:
   std::map<QString, PhLspClient *> _lspClients;
 
   QMenu *_windowMenu = nullptr;
+  // One per workbench, in the bar's order, with Ctrl+Alt+<n>. Owned by the
+  // window (their shortcuts outlive the Window menu, which is rebuilt).
+  QList<QAction *> _workbenchActions;
   PhTrayMode *_trayMode = nullptr;
   PhEditorOnTop *_onTop = nullptr;
   QAction *_actOnTop = nullptr; // in the Window menu, which is rebuilt

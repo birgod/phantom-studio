@@ -738,6 +738,11 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _workbenches->add(
       {kEditWorkbench, tr("Edit"), "layout-board-split", true, _workspace});
   setCentralWidget(_workbenches);
+  connect(_editorState, &PhEditorState::workbenchesChanged, this,
+          &PhMainWindow::rebuildWorkbenchActions);
+  connect(_editorState, &PhEditorState::currentWorkbenchChanged, this,
+          &PhMainWindow::checkCurrentWorkbench);
+  rebuildWorkbenchActions();
   // The document being worked in, or last worked in, says which scene the
   // outliner and the properties are about. Documents dock anywhere, so it is
   // followed by panel rather than asked of the centre. A layout change may
@@ -955,6 +960,26 @@ void PhMainWindow::realizePanel(const PhPanelDescriptor &desc) {
   // comes out with the others when one opens.
   if (!panel->isOpen() && !_workspace->panels().isEmpty())
     _dockManager->openPanels({id});
+}
+
+void PhMainWindow::realizeWorkbench(const PhWorkbenchDescriptor &desc) {
+  if (!_workbenches || desc.id.isEmpty())
+    return;
+  auto *qw = createQuickWidget();
+  for (const auto &[name, obj] : desc.contextObjects)
+    qw->rootContext()->setContextProperty(name, obj);
+  qw->setSource(QUrl(desc.qmlUrl));
+  if (qw->status() == QQuickWidget::Error)
+    for (const auto &e : qw->errors())
+      PH_LOG_ERROR("Workbench '{}': {}", desc.title.toStdString(),
+                   e.toString().toStdString());
+  if (!_workbenches->add(
+          {desc.id, desc.title,
+           desc.icon.isEmpty() ? QStringLiteral("window") : desc.icon,
+           desc.needsProject, qw})) {
+    PH_LOG_WARN("Workbench '{}' is there already", desc.id.toStdString());
+    delete qw;
+  }
 }
 
 PhMainWindow::~PhMainWindow() {
@@ -1955,10 +1980,45 @@ void PhMainWindow::setupWindowMenu() {
   rebuildWindowMenu();
 }
 
+void PhMainWindow::rebuildWorkbenchActions() {
+  qDeleteAll(_workbenchActions);
+  _workbenchActions.clear();
+  const QString current = _editorState->currentWorkbench();
+  for (const QVariant &entry : _editorState->workbenches()) {
+    const QVariantMap workbench = entry.toMap();
+    const QString id = workbench.value("id").toString();
+    auto *act = new QAction(workbench.value("title").toString(), this);
+    act->setCheckable(true);
+    act->setData(id);
+    act->setChecked(id == current);
+    act->setEnabled(workbench.value("enabled").toBool());
+    // Ctrl+<n> is the viewport's (its view presets).
+    if (const int n = _workbenchActions.size() + 1; n <= 9)
+      act->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | (Qt::Key_0 + n)));
+    act->setShortcutContext(Qt::ApplicationShortcut);
+    connect(act, &QAction::triggered, this, [this, id] {
+      _workbenches->setCurrent(id);
+      checkCurrentWorkbench(); // a check undone, if it could not be chosen
+    });
+    addAction(act);
+    _workbenchActions.append(act);
+  }
+}
+
+void PhMainWindow::checkCurrentWorkbench() {
+  const QString current = _editorState->currentWorkbench();
+  for (QAction *act : std::as_const(_workbenchActions))
+    act->setChecked(act->data().toString() == current);
+}
+
 void PhMainWindow::rebuildWindowMenu() {
   if (!_windowMenu)
     return;
   _windowMenu->clear();
+
+  auto *workbenchMenu = _windowMenu->addMenu(tr("Workbench"));
+  workbenchMenu->addActions(_workbenchActions);
+  _windowMenu->addSeparator();
 
   // Fixed panels: each panel's own action shows and closes it, checked while
   // it is open.
@@ -2342,7 +2402,10 @@ void PhMainWindow::projectOpened(const PhProjectEvent &event) {
   // default arrangement and overwrite layout.current before it is applied.
   persistOpenScenes();
   refreshEditorState();
-  _workbenches->setCurrent(kEditWorkbench);
+  const auto *startup = PhSettingsServer::section<PhStartupSettings>();
+  if (!startup || startup->workbench.empty() ||
+      !_workbenches->setCurrent(QString::fromStdString(startup->workbench)))
+    _workbenches->setCurrent(kEditWorkbench);
 
   updateWindowTitle();
   refreshWindowModified();

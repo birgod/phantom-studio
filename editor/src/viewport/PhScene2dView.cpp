@@ -7,7 +7,6 @@
 #include <command/node/PhInsertNodeCommand.hpp>
 #include <scene/2d/PhNode2d.hpp>
 #include <scene/2d/PhScene2d.hpp>
-#include <scene/2d/PhScene2dRenderer.hpp>
 #include <scene/PhDropServer.hpp>
 #include <scene/PhObjectPreset.hpp>
 #include <scene/PhSceneEdits.hpp>
@@ -182,7 +181,7 @@ void PhScene2dView::updateRuntimeRenderRequest() {
   request.height = static_cast<int>(height());
   request.selectedObjectIds = _selectedIds;
   request.editorView = true;
-  request.clearColor = PhScene2dRenderer::editorBackground();
+  request.clearColor = clearColor();
   request.enabled = request.width > 0 && request.height > 0;
   setRuntimeRenderRequest(std::move(request));
 }

@@ -29,7 +29,9 @@ public:
   PhWorkbenchStack(PhEditorState *state, QWidget *bar,
                    QWidget *parent = nullptr);
 
-  void add(const PhWorkbench &workbench);
+  // Below those added before it. False, and nothing added, when one of that
+  // id is there already.
+  bool add(const PhWorkbench &workbench);
   // False when there is no such workbench, or it needs a project and none is
   // open; the one in front stays.
   bool setCurrent(const QString &id);

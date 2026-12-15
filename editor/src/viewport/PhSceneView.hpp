@@ -10,6 +10,7 @@
 #include <scene/PhScene.hpp>
 #include <scene/PhSceneRuntime.hpp>
 
+#include <QColor>
 #include <QPointF>
 #include <QQuickItem>
 #include <QRectF>
@@ -36,6 +37,10 @@ class PH_EDITOR_API PhSceneView : public QQuickItem {
   // them back.
   Q_PROPERTY(bool inputCaptured READ inputCaptured WRITE setInputCaptured NOTIFY
                  inputCapturedChanged)
+  // Where the scene draws nothing. The panel binds the theme's viewport
+  // background, so the view matches the chrome around it.
+  Q_PROPERTY(QColor backgroundColor READ backgroundColor WRITE
+                 setBackgroundColor NOTIFY backgroundColorChanged)
 
 public:
   explicit PhSceneView(QQuickItem *parent = nullptr);
@@ -58,6 +63,8 @@ public:
   QRectF marqueeRect() const { return _marqueeRect; }
   bool inputCaptured() const { return _inputCaptured; }
   void setInputCaptured(bool captured);
+  QColor backgroundColor() const { return _backgroundColor; }
+  void setBackgroundColor(const QColor &color);
 
   // Navigation by dragging from an overlay button, for pointers that have no
   // middle button or wheel to speak of (a remote desktop, a pen). The press
@@ -106,6 +113,7 @@ signals:
   void sceneFpsChanged();
   void marqueeRectChanged();
   void inputCapturedChanged();
+  void backgroundColorChanged();
 
 protected:
   bool isTextureProvider() const override { return true; }
@@ -211,6 +219,7 @@ protected:
                     std::function<void()> afterPublish);
   void setSceneId(std::string sceneId);
   void setRuntimeRenderRequest(PhSceneRenderRequest request);
+  PhColor clearColor() const;
   std::shared_ptr<const PhSceneRenderFrame> latestRuntimeFrame() const;
   // The textures this view currently offers the runtime to draw into, null
   // when it offers none. What PhSceneFrameNode::sync is handed alongside the
@@ -241,6 +250,7 @@ private:
                              float dy = 0.0f);
   bool _inputCaptured = false;
   std::optional<QPointF> _capturedPointer;
+  QColor _backgroundColor = QColor(0x2a, 0x2a, 0x2d);
 
   void postViewportEvent(PhEvent event,
                          std::function<void(bool)> completion = {});

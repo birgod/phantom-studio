@@ -1176,7 +1176,7 @@ void PhScene3dView::updateRuntimeRenderRequest() {
   const QSize renderSize = (QSizeF(width(), height()) * dpr).toSize();
   request.width = renderSize.width();
   request.height = renderSize.height();
-  request.clearColor = PhColor(0.1f, 0.1f, 0.2f, 1.0f);
+  request.clearColor = clearColor();
   request.cameraId = _cameraComponentId;
   request.selectedObjectIds = _selectedObjectIds;
   request.editorView = true;

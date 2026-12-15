@@ -106,6 +106,24 @@ void PhEditorExtensions::loadPlugin(PhEditor &editor, const std::string &plugin,
     editor.registerPanel(desc);
   }
 
+  for (const PhArchive &workbench : table["workbenches"].elements()) {
+    if (!workbench.isObject())
+      continue;
+    const std::string qml = workbench.value("qml", "");
+    PhWorkbenchDescriptor desc;
+    desc.id = QString::fromStdString(plugin + "." + workbench.value("id", qml));
+    desc.title = QString::fromStdString(workbench.value("title", name));
+    desc.icon = QString::fromStdString(workbench.value("icon", ""));
+    desc.needsProject = workbench.value("needsProject", true);
+    desc.qmlUrl = fileUrl(bundleDir, qml);
+    if (qml.empty() || !std::filesystem::exists(bundle / qml)) {
+      note(plugin, "workbench", desc.id.toStdString(), qml, "no such file");
+      continue;
+    }
+    note(plugin, "workbench", desc.id.toStdString(), qml);
+    editor.registerWorkbench(desc);
+  }
+
   if (const PhArchive &widgets = table["widgets"]; widgets.isObject())
     for (const auto &[widget, file] : widgets.members()) {
       const std::string qml = file.asString();

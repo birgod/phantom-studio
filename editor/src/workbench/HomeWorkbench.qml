@@ -64,225 +64,238 @@ Rectangle {
         radius: theme.metric.panel.radius
         color: theme.color.home.background
 
-            Flickable {
-                id: flick
-                anchors.fill: parent
-                contentHeight: page.height + 96
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: PhScrollBar {}
+        Flickable {
+            id: flick
+            anchors.fill: parent
+            contentHeight: page.height + 96
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: PhScrollBar {}
 
-                ColumnLayout {
-                    id: page
-                    y: 48
-                    x: (flick.width - width) / 2
-                    width: Math.min(flick.width - 64, 980)
-                    spacing: 28
+            ColumnLayout {
+                id: page
+                y: 48
+                x: (flick.width - width) / 2
+                width: Math.min(flick.width - 64, 980)
+                spacing: 28
 
-                    // Who we are, and what this page is for.
-                    RowLayout {
-                        spacing: 16
-                        Image {
-                            source: "qrc:/branding/icon.svg"
-                            sourceSize { width: 56; height: 56 }
+                // Who we are, and what this page is for.
+                RowLayout {
+                    spacing: 16
+                    Image {
+                        source: "qrc:/branding/icon.svg"
+                        sourceSize { width: 56; height: 56 }
+                    }
+                    ColumnLayout {
+                        spacing: 2
+                        Text {
+                            text: "Phantom Studio"
+                            color: theme.color.home.title
+                            font.pixelSize: theme.font.size.display
+                            font.bold: true
                         }
+                        Text {
+                            text: editorState.projectOpen
+                                  ? qsTr("Pick up where you left off, or start something new.")
+                                  : qsTr("Make a project from a template, or open one to begin.")
+                            color: theme.color.home.subtitle
+                            font.pixelSize: theme.font.size.large
+                        }
+                    }
+                }
+
+                // The project open now.
+                Rectangle {
+                    Layout.fillWidth: true
+                    visible: editorState.projectOpen
+                    implicitHeight: current.implicitHeight + 32
+                    radius: theme.metric.panel.radius
+                    color: theme.color.home.secondary
+                    border.color: theme.color.home.secondaryBorder
+
+                    // The edge of what is open, in the accent.
+                    Rectangle {
+                        x: 1
+                        y: parent.radius
+                        width: 3
+                        height: parent.height - 2 * parent.radius
+                        radius: 1.5
+                        color: theme.color.accent
+                    }
+
+                    RowLayout {
+                        id: current
+                        anchors.fill: parent
+                        anchors.margins: 16
+                        anchors.leftMargin: 20
+                        spacing: 12
                         ColumnLayout {
+                            Layout.fillWidth: true
                             spacing: 2
                             Text {
-                                text: "Phantom Studio"
-                                color: theme.color.home.title
-                                font.pixelSize: theme.font.size.display
+                                text: editorState.projectName
+                                color: theme.color.home.itemText
+                                font.pixelSize: theme.font.size.huge
                                 font.bold: true
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
                             }
                             Text {
-                                text: editorState.projectOpen
-                                      ? qsTr("Pick up where you left off, or start something new.")
-                                      : qsTr("Make a project from a template, or open one to begin.")
-                                color: theme.color.home.subtitle
-                                font.pixelSize: theme.font.size.large
+                                text: editorState.projectPath
+                                color: theme.color.home.itemSubtext
+                                font.pixelSize: theme.font.size.small
+                                elide: Text.ElideMiddle
+                                Layout.fillWidth: true
                             }
+                        }
+                        HomeButton {
+                            text: qsTr("Continue Editing")
+                            accent: true
+                            onClicked: editorState.requestWorkbench("edit")
+                        }
+                        HomeButton {
+                            text: qsTr("Close Project")
+                            onClicked: editorState.requestCloseProject()
+                        }
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 40
+
+                    // A new project from a template.
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 3
+                        Layout.alignment: Qt.AlignTop
+                        spacing: 12
+
+                        SectionTitle { text: qsTr("New Project") }
+
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: 2
+                            columnSpacing: 10
+                            rowSpacing: 10
+                            Repeater {
+                                model: editorState.templates
+                                delegate: TemplateCard {
+                                    required property var modelData
+                                    templateData: modelData
+                                }
+                            }
+                        }
+
+                        GridLayout {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 6
+                            columns: 2
+                            columnSpacing: 12
+                            rowSpacing: 8
+
+                            FieldLabel { text: qsTr("Name") }
+                            PhTextField {
+                                id: nameField
+                                Layout.fillWidth: true
+                                implicitHeight: 28
+                                font.pixelSize: theme.font.size.large
+                                text: root.defaultName
+                                onAccepted: root.create()
+                            }
+
+                            FieldLabel { text: qsTr("Location") }
+                            PhPathField {
+                                Layout.fillWidth: true
+                                mode: "directory"
+                                title: qsTr("Where to Make the Project")
+                                value: root.location
+                                onCommit: path => root.location = path
+                            }
+
+                            Item { implicitWidth: 1 }
+                            Text {
+                                Layout.fillWidth: true
+                                text: root.targetFolder().length > 0
+                                      ? qsTr("Makes the folder %1").arg(root.targetFolder())
+                                      : qsTr("Give the project a name and a place.")
+                                color: theme.color.home.itemSubtext
+                                font.pixelSize: theme.font.size.small
+                                elide: Text.ElideMiddle
+                            }
+
+                            Item { implicitWidth: 1; visible: errorText.visible }
+                            Text {
+                                id: errorText
+                                Layout.fillWidth: true
+                                visible: editorState.createError.length > 0
+                                         && root.failedTarget === root.targetFolder()
+                                text: editorState.createError
+                                color: theme.color.error
+                                font.pixelSize: theme.font.size.normal
+                                wrapMode: Text.Wrap
+                            }
+                        }
+
+                        HomeButton {
+                            Layout.alignment: Qt.AlignRight
+                            text: qsTr("Create Project")
+                            accent: true
+                            enabled: root.targetFolder().length > 0
+                            onClicked: root.create()
                         }
                     }
 
-                    // The project open now.
-                    Rectangle {
+                    // Opening one.
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        visible: editorState.projectOpen
-                        implicitHeight: current.implicitHeight + 32
-                        radius: theme.metric.panel.radius
-                        color: theme.color.home.secondary
-                        border.color: theme.color.home.secondaryBorder
+                        Layout.preferredWidth: 2
+                        Layout.alignment: Qt.AlignTop
+                        spacing: 12
 
                         RowLayout {
-                            id: current
-                            anchors.fill: parent
-                            anchors.margins: 16
-                            spacing: 12
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 2
-                                Text {
-                                    text: editorState.projectName
-                                    color: theme.color.home.itemText
-                                    font.pixelSize: theme.font.size.huge
-                                    font.bold: true
-                                    elide: Text.ElideRight
-                                    Layout.fillWidth: true
-                                }
-                                Text {
-                                    text: editorState.projectPath
-                                    color: theme.color.home.itemSubtext
-                                    font.pixelSize: theme.font.size.small
-                                    elide: Text.ElideMiddle
-                                    Layout.fillWidth: true
-                                }
-                            }
-                            HomeButton {
-                                text: qsTr("Continue Editing")
-                                accent: true
-                                onClicked: editorState.requestWorkbench("edit")
-                            }
-                            HomeButton {
-                                text: qsTr("Close Project")
-                                onClicked: editorState.requestCloseProject()
-                            }
-                        }
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 40
-
-                        // A new project from a template.
-                        ColumnLayout {
                             Layout.fillWidth: true
-                            Layout.preferredWidth: 3
-                            Layout.alignment: Qt.AlignTop
-                            spacing: 12
-
-                            SectionTitle { text: qsTr("New Project") }
-
-                            GridLayout {
-                                Layout.fillWidth: true
-                                columns: 2
-                                columnSpacing: 10
-                                rowSpacing: 10
-                                Repeater {
-                                    model: editorState.templates
-                                    delegate: TemplateCard {
-                                        required property var modelData
-                                        templateData: modelData
-                                    }
-                                }
-                            }
-
-                            GridLayout {
-                                Layout.fillWidth: true
-                                Layout.topMargin: 6
-                                columns: 2
-                                columnSpacing: 12
-                                rowSpacing: 8
-
-                                FieldLabel { text: qsTr("Name") }
-                                PhTextField {
-                                    id: nameField
-                                    Layout.fillWidth: true
-                                    implicitHeight: 28
-                                    font.pixelSize: theme.font.size.large
-                                    text: root.defaultName
-                                    onAccepted: root.create()
-                                }
-
-                                FieldLabel { text: qsTr("Location") }
-                                PhPathField {
-                                    Layout.fillWidth: true
-                                    mode: "directory"
-                                    title: qsTr("Where to Make the Project")
-                                    value: root.location
-                                    onCommit: path => root.location = path
-                                }
-
-                                Item { implicitWidth: 1 }
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: root.targetFolder().length > 0
-                                          ? qsTr("Makes the folder %1").arg(root.targetFolder())
-                                          : qsTr("Give the project a name and a place.")
-                                    color: theme.color.home.itemSubtext
-                                    font.pixelSize: theme.font.size.small
-                                    elide: Text.ElideMiddle
-                                }
-
-                                Item { implicitWidth: 1; visible: errorText.visible }
-                                Text {
-                                    id: errorText
-                                    Layout.fillWidth: true
-                                    visible: editorState.createError.length > 0
-                                             && root.failedTarget === root.targetFolder()
-                                    text: editorState.createError
-                                    color: theme.color.error
-                                    font.pixelSize: theme.font.size.normal
-                                    wrapMode: Text.Wrap
-                                }
-                            }
-
+                            SectionTitle { text: qsTr("Recent Projects"); Layout.fillWidth: true }
                             HomeButton {
-                                Layout.alignment: Qt.AlignRight
-                                text: qsTr("Create Project")
-                                accent: true
-                                enabled: root.targetFolder().length > 0
-                                onClicked: root.create()
+                                text: qsTr("Open Project...")
+                                onClicked: editorState.requestOpenProject()
                             }
                         }
 
-                        // Opening one.
+                        Text {
+                            visible: editorState.recentProjects.length === 0
+                            text: qsTr("The projects you open are listed here.")
+                            color: theme.color.home.itemSubtext
+                            font.pixelSize: theme.font.size.normal
+                        }
+
                         ColumnLayout {
                             Layout.fillWidth: true
-                            Layout.preferredWidth: 2
-                            Layout.alignment: Qt.AlignTop
-                            spacing: 12
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                SectionTitle { text: qsTr("Recent Projects"); Layout.fillWidth: true }
-                                HomeButton {
-                                    text: qsTr("Open Project...")
-                                    onClicked: editorState.requestOpenProject()
-                                }
-                            }
-
-                            Text {
-                                visible: editorState.recentProjects.length === 0
-                                text: qsTr("The projects you open are listed here.")
-                                color: theme.color.home.itemSubtext
-                                font.pixelSize: theme.font.size.normal
-                            }
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 2
-                                Repeater {
-                                    model: editorState.recentProjects
-                                    delegate: RecentRow {
-                                        required property var modelData
-                                        project: modelData
-                                    }
+                            spacing: 2
+                            Repeater {
+                                model: editorState.recentProjects
+                                delegate: RecentRow {
+                                    required property var modelData
+                                    project: modelData
                                 }
                             }
                         }
                     }
                 }
             }
-    }
+        }
+}
 
     // As tall as the button beside the recent projects' title, so the two
     // columns start level.
     component SectionTitle: Text {
         Layout.preferredHeight: 32
         verticalAlignment: Text.AlignVCenter
-        color: theme.color.home.subtitle
-        font.pixelSize: theme.font.size.medium
+        color: theme.color.home.heading
+        font.pixelSize: theme.font.size.small
         font.bold: true
+        font.capitalization: Font.AllUppercase
+        font.letterSpacing: 1.2
     }
 
     component FieldLabel: Text {
@@ -329,7 +342,14 @@ Rectangle {
         color: cardMouse.containsMouse ? theme.color.home.secondaryHover
                                        : theme.color.home.secondary
         border.width: chosen ? 2 : 1
-        border.color: chosen ? theme.color.home.action : theme.color.home.secondaryBorder
+        border.color: chosen ? theme.color.accent : theme.color.home.secondaryBorder
+
+        Rectangle {
+            anchors.fill: parent
+            radius: parent.radius
+            visible: card.chosen
+            color: theme.color.home.chosen
+        }
 
         ColumnLayout {
             id: cardText
@@ -344,6 +364,13 @@ Rectangle {
                 font.pixelSize: theme.font.size.large
                 font.bold: true
                 elide: Text.ElideRight
+                Layout.fillWidth: true
+            }
+            Text {
+                text: qsTr("From %1").arg(card.templateData.plugin)
+                visible: card.templateData.plugin.length > 0
+                color: theme.color.home.subtitle
+                font.pixelSize: theme.font.size.tiny
                 Layout.fillWidth: true
             }
             Text {
@@ -392,9 +419,15 @@ Rectangle {
 
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 12
+            anchors.leftMargin: 10
             anchors.rightMargin: 6
-            spacing: 6
+            spacing: 10
+            Image {
+                opacity: row.project.exists ? 1 : 0.5
+                sourceSize: Qt.size(18, 18)
+                source: "image://phicon/folder?color="
+                        + encodeURIComponent(theme.color.home.itemSubtext)
+            }
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 1

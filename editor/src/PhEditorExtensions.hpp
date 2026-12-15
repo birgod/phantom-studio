@@ -15,16 +15,19 @@ class QLibrary;
 // [extensions.editor] table:
 //
 //   [extensions.editor]
-//   api = "1"                                       # PH_EDITOR_API_EPOCH
+//   api = "2"                                       # PH_EDITOR_API_EPOCH
 //   panels = [{ id = "foo", title = "Foo", qml = "qml/FooPanel.qml",
 //               area = "Right", icon = "tool" }]
+//   workbenches = [{ id = "bar", title = "Bar", qml = "qml/Bar.qml",
+//                    icon = "tool", needsProject = true }]
 //   widgets = { fooPicker = "qml/FooPicker.qml" }   # PhMeta::Widget names
 //   module.linux-x64 = "bin/linux-x64/libPhantomFoo.Editor.so"
 //
 // Three tiers, and most plugins need only the first: reflection metadata the
 // editor draws by itself (no table at all); QML from the bundle that reaches
-// the engine through editor.engine and imports PhantomEditor (panels, widgets,
-// a settings page); a C++ editor module (PhEditorPlugin) for what QML cannot.
+// the engine through editor.engine and imports PhantomEditor (panels,
+// workbenches, widgets, a settings page); a C++ editor module (PhEditorPlugin)
+// for what QML cannot.
 //
 // Paths are bundle-relative. Plugins are loaded once per run (turning one on
 // or off asks for a restart), so this is read once, after the main window.
@@ -52,7 +55,8 @@ public:
   QString settingsPageUrl(const std::string &typeName,
                           const QString &page) const;
 
-  // [{ plugin, kind: "panel"|"widget"|"module", name, source, error }] --
+  // [{ plugin, kind: "panel"|"workbench"|"widget"|"module", name, source,
+  //    error }] --
   // what each plugin contributed, and why something it asked for is not there.
   QVariantList contributions() const;
 

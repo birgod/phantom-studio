@@ -19,7 +19,7 @@ class PhEditor;
 // Bumped whenever something an editor module or a plugin's QML can see
 // changes: PhEditor's API, PhEditorPlugin, the PhantomEditor QML module,
 // editor.engine, the [extensions.editor] keys. Must match `api` there.
-#define PH_EDITOR_API_EPOCH 1
+#define PH_EDITOR_API_EPOCH 2
 
 // Read before anything else in the module, for the reason PhPluginAbi is: a
 // module built against another Qt is undefined behaviour, not an error.

@@ -522,6 +522,9 @@ void PhEditor::setHost(PhEditorHost *host) {
   for (const auto &desc : _pendingPanels)
     _host->realizePanel(desc);
   _pendingPanels.clear();
+  for (const auto &desc : _pendingWorkbenches)
+    _host->realizeWorkbench(desc);
+  _pendingWorkbenches.clear();
 }
 
 PhEngineBridge *PhEditor::engineBridge() const {
@@ -539,6 +542,13 @@ void PhEditor::registerPanel(const PhPanelDescriptor &desc) {
     _host->realizePanel(desc);
   else
     _pendingPanels.push_back(desc);
+}
+
+void PhEditor::registerWorkbench(const PhWorkbenchDescriptor &desc) {
+  if (_host)
+    _host->realizeWorkbench(desc);
+  else
+    _pendingWorkbenches.push_back(desc);
 }
 
 QVariantMap PhEditor::openDialog(const QString &qmlUrl, const QString &title,

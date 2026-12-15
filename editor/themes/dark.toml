@@ -45,7 +45,6 @@ white = "#ffffff"
 teal = "#4ec9b0"
 blue = "#569cd6"
 skyBlue = "#9cdcfe"
-steel = "#5a7da0"
 green = "#6a9955"
 olive = "#b5cea8"
 yellow = "#f2c14e"
@@ -57,6 +56,14 @@ purple = "#c586c0"
 magenta = "#d16dff"
 cyan = "#4fc1ff"
 slate = "#8a8d94"
+
+# The brand's azure (branding/icon.svg): the one hue for "this is the one
+# chosen / the thing to press". Everything else stays neutral.
+azure = "#2aa8de"
+azureLight = "#5cbde8"
+azurePressed = "#1d8fc2"
+azureDeep = "#1673ab"        # filled buttons: white text on it stays legible
+azureDeepHover = "#1a83c2"
 
 # ── Semantic roles ──────────────────────────────────────────────────────────
 [color]
@@ -87,18 +94,18 @@ placeholder = "$gray70"
 textOnAccent = "$gray10"
 
 # Interaction.
-accent = "$teal"
-accentHover = "#6fd8c4"
-accentPressed = "#3fae99"
-focusRing = "$teal"
-focusFrame = "$steel"        # panel focus outline 
+accent = "$azure"
+accentHover = "$azureLight"
+accentPressed = "$azurePressed"
+focusRing = "$azure"
+focusFrame = "#3f7290"       # panel focus outline: the accent, quietened
 hover = "#20ffffff"          # translucent, layers over any surface
 pressed = "$gray30"
-selection = "#094771"        # selected row in a list / tree
-selectionSoft = "#1a3a4a"    # softer tint: drop targets, grid selection
+selection = "#124a68"        # selected row in a list / tree
+selectionSoft = "#1b3644"    # softer tint: drop targets, grid selection
 selectionText = "$gray98"
-marqueeFill = "#223399ff"        # rectangle dragged out to select (#AARRGGBB)
-marqueeBorder = "#3399ff"
+marqueeFill = "#222aa8de"   # rectangle dragged out to select (#AARRGGBB)
+marqueeBorder = "$azure"
 rowHover = "#2a2d2e"
 rowDragging = "#3a3d41"
 separator = "$gray05"         # hairline between stacked areas
@@ -130,9 +137,9 @@ iconActive = "$gray95"
 # one turns it `accept` -- or `reject` when it would not take it, so a refusal
 # is shown where it happens rather than only as a cursor.
 [color.drop]
-available = "#804ec9b0"
-accept = "$teal"
-acceptFill = "#1f4ec9b0"
+available = "#802aa8de"
+accept = "$azure"
+acceptFill = "#1f2aa8de"
 reject = "$red"
 rejectFill = "#1af44747"
 label = "#e6202020"          # the pill saying what a drop would do
@@ -151,8 +158,8 @@ flatHover = "$gray40"
 flatPressed = "$gray35"
 flatText = "$gray85"
 # Call-to-action variant (send, confirm).
-primary = "#0e639c"
-primaryHover = "#1177bb"
+primary = "$azureDeep"
+primaryHover = "$azureDeepHover"
 primaryText = "$white"
 
 # Text inputs and other sunken, editable chrome.
@@ -167,41 +174,48 @@ placeholder = "$gray70"
 # distinguish header kinds at a glance; `title` is the default.
 [color.section]
 background = "$gray30"
-title = "$blue"
+title = "$azureLight"
 input = "$teal"
 output = "#ce9178"
 property = "$purple"
 
-# Scene viewport chrome (2D and 3D). Its own blue cast so the canvas reads as a
-# separate surface from the docked panels around it.
+# Scene viewport chrome (2D and 3D). The canvas is a shade lighter than the
+# panels so it reads as its own surface; the buttons float over the scene, so
+# they are translucent rather than a solid of their own.
+# ⚠️ The 3D view clears to `background` before the scene's tone mapping, which
+# darkens it: #3a3a3d shows as about #333337.
 [color.viewport]
-background = "#1a1a2e"
-button = "#2a2a50"
-buttonHover = "#3a3a60"
-buttonChecked = "#4a4aaa"
-border = "#444466"
-borderChecked = "#8888ff"
-text = "#aaaacc"
+background = "#3a3a3d"
+button = "#cc262628"
+buttonHover = "#e0343437"
+buttonChecked = "$azureDeep"
+border = "#24ffffff"
+borderChecked = "$azureLight"
+text = "#c8c8cc"
 textChecked = "$white"
-overlayText = "#888899"
-canvasFill = "#334ec9b0"
-canvasBorder = "$teal"
+overlayText = "#8c8c90"
+canvasFill = "#332aa8de"
+canvasBorder = "$azure"
 gizmoLabel = "$white"
-gizmoBackground = "#101018"
+gizmoBackground = "#1c1c1e"
 
 # Home: the workbench for making, opening and picking up projects.
+# The same neutrals as the panels, so going between Home and the editor
+# changes the content, not the light.
 [color.home]
-background = "#1a1a2e"
-title = "#f0f0f5"
-subtitle = "#8a8aa0"
-action = "#3d5cf5"
-actionHover = "#4f6ef0"
-actionText = "#f0f0f5"
-secondary = "#24243a"
-secondaryHover = "#2c2c40"
-secondaryBorder = "#3a3a52"
-itemText = "#e0e0ea"
-itemSubtext = "#6a6a80"
+background = "$gray20"
+title = "#f2f2f2"
+subtitle = "$gray80"
+heading = "$gray75"          # the small capitals over each column
+action = "$azureDeep"
+actionHover = "$azureDeepHover"
+actionText = "$white"
+secondary = "$gray30"
+secondaryHover = "$gray35"
+secondaryBorder = "$gray45"
+chosen = "#1f2aa8de"         # a chosen card's fill, under its accent outline
+itemText = "$gray98"
+itemSubtext = "$gray75"
 
 # The Timeline panel: darker than the panels so clips read as content.
 [color.timeline]
@@ -221,7 +235,7 @@ trackName = "#e0e0e0"
 trackMeta = "$gray75"
 grid = "$gray40"
 gridStrong = "$gray55"
-trackHeaderSelected = "#2f3a4c"
+trackHeaderSelected = "#22394a"
 clipSelected = "$white"
 # A clip whose player or node is no longer in the scene.
 clipMissing = "#e2564d"
@@ -284,7 +298,7 @@ canvas = "$gray10"
 node = "#2d2d30"
 nodeHeader = "#3c3c40"
 nodeBorder = "#3f3f46"
-nodeSelected = "#007acc"
+nodeSelected = "$azure"
 nodeLocked = "#e0b050"
 # A node whose script is gone: the class it ran was deleted or stopped
 # compiling, and the node is kept so undoing that brings it back whole.
@@ -295,12 +309,12 @@ portLabel = "$gray90"
 deleteHandle = "#3a3d41"
 gridDash = "$gray65"
 emptyHint = "#5a5a5a"
-overlayText = "#888899"
+overlayText = "#8c8c90"
 # Breadcrumb bar for sub-graph navigation.
-crumbBackground = "#2a2a2ee6"
-crumbSeparator = "#6a6a70"
+crumbBackground = "#2a2a2ae6"
+crumbSeparator = "#6a6a6a"
 crumbCurrent = "#e0e0e0"
-crumbLink = "#8ab4f8"
+crumbLink = "$azureLight"
 # Node execution policy badge.
 policyReactive = "$teal"
 policyExec = "$yellow"
@@ -342,7 +356,7 @@ w = "$gray95"
 # Sliders and other range controls.
 [color.slider]
 groove = "$gray60"
-fill = "$blue"
+fill = "$azure"
 handle = "$gray85"
 handleActive = "$gray95"
 

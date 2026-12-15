@@ -441,6 +441,20 @@ PhInputServer *inputServer() {
 
 } // namespace
 
+void PhSceneView::setBackgroundColor(const QColor &color) {
+  if (_backgroundColor == color)
+    return;
+  _backgroundColor = color;
+  emit backgroundColorChanged();
+  refreshRenderRequest();
+}
+
+PhColor PhSceneView::clearColor() const {
+  return PhColor(static_cast<float>(_backgroundColor.redF()),
+                 static_cast<float>(_backgroundColor.greenF()),
+                 static_cast<float>(_backgroundColor.blueF()), 1.0f);
+}
+
 void PhSceneView::setInputCaptured(bool captured) {
   if (_inputCaptured == captured)
     return;

@@ -22,12 +22,15 @@ PhWorkbenchStack::PhWorkbenchStack(PhEditorState *state, QWidget *bar,
           [this](const QString &id) { setCurrent(id); });
 }
 
-void PhWorkbenchStack::add(const PhWorkbench &workbench) {
+bool PhWorkbenchStack::add(const PhWorkbench &workbench) {
+  if (find(workbench.id))
+    return false;
   _workbenches.push_back(workbench);
   _stack->addWidget(workbench.content);
   if (_current.isEmpty() && (!workbench.needsProject || _projectOpen))
     setCurrent(workbench.id);
   publish();
+  return true;
 }
 
 bool PhWorkbenchStack::setCurrent(const QString &id) {

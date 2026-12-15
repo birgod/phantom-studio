@@ -2,6 +2,8 @@
 
 #include <settings/PhSettings.hpp>
 
+#include <string>
+
 // How the editor comes up when it opens this project at launch.
 enum class PhStartupMode {
   Editor, // the editor's windows, as always
@@ -21,6 +23,10 @@ enum class PhStartupMode {
 class PhStartupSettings : public PhSettings {
 public:
   PhStartupMode mode = PhStartupMode::Editor;
+  // The workbench the editor shows whenever it opens this project, by id
+  // ("<plugin>.<id>" for a plugin's); empty, or one that is not there, is the
+  // generic one. A template made for a plugin's workbench says it here.
+  std::string workbench;
   // The scenes it opens are the project's (PhLaunchSettings), the runtime's
   // as much as the editor's.
 };

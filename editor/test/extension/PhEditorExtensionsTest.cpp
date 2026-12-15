@@ -126,6 +126,51 @@ TEST_F(PhEditorExtensionsTest, AWidgetIsTheBundlesFileAndAMissingOneSaysSo) {
   EXPECT_EQ(refused, 1);
 }
 
+// Stands in for the main window: keeps what it is asked to realize.
+class RecordingHost : public PhEditorHost {
+public:
+  QWidget *hostWindow() override { return nullptr; }
+  void realizePanel(const PhPanelDescriptor &) override {}
+  void realizeWorkbench(const PhWorkbenchDescriptor &desc) override {
+    workbenches.push_back(desc);
+  }
+  void revealAsset(const QString &) override {}
+  void revealSceneNode(const QString &, const QString &) override {}
+  std::vector<PhWorkbenchDescriptor> workbenches;
+};
+
+TEST_F(PhEditorExtensionsTest, AWorkbenchIsTheBundlesQmlUnderThePluginsName) {
+  write(bundle() / "qml" / "Survey.qml", "import QtQuick\nItem {}\n");
+  auto &editor = PhEditor::getInstance();
+  RecordingHost host;
+  editor.setHost(&host);
+  {
+    PhEditorExtensions extensions;
+    extensions.loadPlugin(
+        editor, "Test", "Test", bundle().string(),
+        "api = \"" + std::to_string(PH_EDITOR_API_EPOCH) +
+            "\"\nworkbenches = [{ id = \"survey\", title = \"Survey\", qml = "
+            "\"qml/Survey.qml\", icon = \"map\", needsProject = false }, "
+            "{ id = \"gone\", qml = \"qml/Gone.qml\" }]\n");
+    int refused = 0;
+    for (const QVariant &each : extensions.contributions())
+      refused += each.toMap()["error"].toString().isEmpty() ? 0 : 1;
+    EXPECT_EQ(refused, 1);
+  }
+  editor.setHost(nullptr);
+
+  ASSERT_EQ(host.workbenches.size(), 1u);
+  const PhWorkbenchDescriptor &survey = host.workbenches.front();
+  EXPECT_EQ(survey.id, "Test.survey");
+  EXPECT_EQ(survey.title, "Survey");
+  EXPECT_EQ(survey.icon, "map");
+  EXPECT_FALSE(survey.needsProject);
+  EXPECT_EQ(survey.qmlUrl,
+            QUrl::fromLocalFile(QString::fromStdString(
+                                    (bundle() / "qml" / "Survey.qml").string()))
+                .toString());
+}
+
 TEST_F(PhEditorExtensionsTest,
        APluginsQmlLooksLikeTheEditorAndReachesTheEngine) {
   if (!_engineReady)
