@@ -1,0 +1,4 @@
+[template]
+name = "Node Graph"
+description = "A graph moving the cube of a 3D scene: logic to build on"
+order = 40

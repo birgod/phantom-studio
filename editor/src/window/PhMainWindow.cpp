@@ -253,6 +253,9 @@ const QString kEditWorkbench = QStringLiteral("edit");
 const QString kOutlinerPanel = QStringLiteral("outliner");
 const QString kPropertiesPanel = QStringLiteral("properties");
 const QString kAssetsPanel = QStringLiteral("assets");
+const QString kLogPanel = QStringLiteral("log");
+// Not a fixed panel: the editor opens and closes it (syncStartPanel).
+const QString kStartPanel = QStringLiteral("start");
 const QString kScenePanelPrefix = QStringLiteral("scene:");
 const QString kTextPanelPrefix = QStringLiteral("text:");
 const QString kPluginPanelPrefix = QStringLiteral("plugin:");
@@ -522,6 +525,10 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
           &PhMainWindow::closeProject);
   connect(_editorState, &PhEditorState::createProjectRequested, this,
           &PhMainWindow::createProject);
+  connect(_editorState, &PhEditorState::newSceneRequested, this,
+          &PhMainWindow::createSceneAsset);
+  connect(_editorState, &PhEditorState::openSceneRequested, this,
+          &PhMainWindow::requestSceneOpen);
   connect(_editorState, &PhEditorState::settingsRequested, this,
           [this] { phShowSettingsDialog(this); });
   PhLog::addSink(std::make_shared<PhQtLogSink>(_logModel));
@@ -635,6 +642,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
                       return;
                     self->_assetRefreshQueued = false;
                     self->_assetModel->refresh();
+                    self->refreshProjectScenes();
                   },
                   Qt::QueuedConnection);
             },
@@ -756,9 +764,11 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
           });
   connect(_dockManager, &QFlexDock::DockManager::layoutChanged, this,
           &PhMainWindow::syncActiveScene);
-  connect(
-      _dockManager, &QFlexDock::DockManager::panelAboutToBeUnregistered, this,
-      [this](DockPanel *panel) { _documentHistory.removeAll(panel->id()); });
+  connect(_dockManager, &QFlexDock::DockManager::panelAboutToBeUnregistered,
+          this, [this](DockPanel *panel) {
+            if (_documentHistory.removeAll(panel->id()) > 0)
+              scheduleStartPanelSync();
+          });
 
   applyDockTheme();
   // Re-theme in place when the theme changes: no restart, and the QML panels
@@ -775,23 +785,25 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   if (auto *qw = qobject_cast<QQuickWidget *>(outlinerPanel->widget()))
     qw->setAcceptDrops(true);
 
+  // Under the outliner: what the scene is made of above what it can be made
+  // of, both a drag away from the scene.
+  DockPanel *assetPanel = createPanel(
+      kAssetsPanel, tr("Assets"), "qrc:/src/asset/AssetPanel.qml",
+      {{"assetModel", _assetModel}, {"assetTreeModel", _assetTreeModel}},
+      besidePanel(kOutlinerPanel, DockArea::Bottom, 0.45));
+  if (auto *qw = qobject_cast<QQuickWidget *>(assetPanel->widget()))
+    qw->setAcceptDrops(true);
+
   createPanel(kPropertiesPanel, tr("Properties"),
               "qrc:/src/property/PropertiesPanel.qml",
               {{"propertyModel", _propertyModel}},
               inWorkspace(kMainWorkspace, DockArea::Right, 0.2));
 
-  // The middle, between the outliner and the properties; the documents open
-  // above it (documentPlacement).
-  DockPanel *assetPanel = createPanel(
-      kAssetsPanel, tr("Assets"), "qrc:/src/asset/AssetPanel.qml",
-      {{"assetModel", _assetModel}, {"assetTreeModel", _assetTreeModel}},
-      inWorkspace(kMainWorkspace, DockArea::Center));
-  if (auto *qw = qobject_cast<QQuickWidget *>(assetPanel->widget()))
-    qw->setAcceptDrops(true);
-
-  _logPanel = createPanel(
-      QStringLiteral("log"), tr("Log"), "qrc:/src/log/LogPanel.qml",
-      {{"logModel", _logModel}}, besidePanel(kAssetsPanel, DockArea::Center));
+  // The middle, between the outliner and the properties, with the other tool
+  // tabs; the documents open above it (documentPlacement).
+  _logPanel = createPanel(kLogPanel, tr("Log"), "qrc:/src/log/LogPanel.qml",
+                          {{"logModel", _logModel}},
+                          inWorkspace(kMainWorkspace, DockArea::Center));
   connect(_logModel, &PhLogPanelModel::sourceRequested, this,
           &PhMainWindow::openSourceLocation);
   // Counted only while the panel is out of sight: an error the user watched
@@ -823,29 +835,29 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   createPanel(QStringLiteral("history"), tr("History"),
               "qrc:/src/history/CommandHistoryPanel.qml",
               {{"historyModel", _historyModel}},
-              besidePanel(kAssetsPanel, DockArea::Center));
+              besidePanel(kLogPanel, DockArea::Center));
   createPanel(QStringLiteral("console"), tr("Console"),
               "qrc:/src/console/ConsolePanel.qml",
               {{"consoleModel", _consoleModel}},
-              besidePanel(kAssetsPanel, DockArea::Center));
+              besidePanel(kLogPanel, DockArea::Center));
   // The Timeline panel edits a Timeline component's tracks, and an Animation
   // component's (or node's) clip as one of them.
   DockPanel *timelinePanel =
       createPanel(QStringLiteral("timeline"), tr("Timeline"),
                   "qrc:/src/timeline/TimelinePanel.qml",
                   {{"timelineModel", _timelineModel}},
-                  besidePanel(kAssetsPanel, DockArea::Center));
+                  besidePanel(kLogPanel, DockArea::Center));
   // Clips are placed by dropping a player dragged from the outliner.
   if (auto *qw = qobject_cast<QQuickWidget *>(timelinePanel->widget()))
     qw->setAcceptDrops(true);
   createPanel(QStringLiteral("packages"), tr("Packages"),
               "qrc:/src/packages/PackagesPanel.qml",
               {{"packagesModel", _packagesModel}},
-              besidePanel(kAssetsPanel, DockArea::Center));
+              besidePanel(kLogPanel, DockArea::Center));
   createPanel(QStringLiteral("sceneFlow"), tr("Scene Flow"),
               "qrc:/src/sceneflow/SceneFlowPanel.qml",
               {{"sceneFlowModel", _sceneFlowModel}},
-              besidePanel(kAssetsPanel, DockArea::Center));
+              besidePanel(kLogPanel, DockArea::Center));
 
   // Script files edited outside the editor. A second is well under the
   // "did it take?" threshold and costs a stat per watched file.
@@ -858,20 +870,37 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _agentModel = new PhAgentModel(_selection, this);
   DockPanel *agentPanel = createPanel(
       QStringLiteral("agent"), tr("Agent"), "qrc:/src/agent/AgentPanel.qml",
-      {{"agentModel", _agentModel}},
-      besidePanel(kAssetsPanel, DockArea::Center));
+      {{"agentModel", _agentModel}}, besidePanel(kLogPanel, DockArea::Center));
   // Files and assets are attached by dropping them on the conversation; a
   // QQuickWidget delivers no drag to its scene until it takes them itself.
   if (auto *qw = qobject_cast<QQuickWidget *>(agentPanel->widget()))
     qw->setAcceptDrops(true);
 
+  // Shown, not kept: it is there exactly while no document is, so closing it
+  // is left to that (syncStartPanel).
+  auto *startContent = createQuickWidget();
+  startContent->setSource(
+      QUrl(QStringLiteral("qrc:/src/workbench/StartPanel.qml")));
+  if (startContent->status() == QQuickWidget::Error)
+    for (const auto &e : startContent->errors())
+      fprintf(stderr, "[QML:Start] %s\n", qPrintable(e.toString()));
+  DockPanel *startPanel =
+      _dockManager->registerPanel(kStartPanel, startContent, tr("Start"));
+  startPanel->setDefaultPlacement(besidePanel(kLogPanel, DockArea::Top, 0.75));
+  startPanel->setFeatures(
+      QFlexDock::AllDockFeatures &
+      ~QFlexDock::DockFeatures(QFlexDock::DockFeature::Closable));
+  applyPanelIcon(startPanel, QStringLiteral("home"));
+
   // The default arrangement is every panel at its default placement: the
-  // browser and the tabs beside it in the middle, docked first so that the
-  // outliner and the properties go along either side of it.
-  _workspace->addPanel(kAssetsPanel);
+  // log and the tabs beside it in the middle, docked first so that the
+  // outliner and the properties go along either side of it, and the Start
+  // page where the documents go.
+  _workspace->addPanel(kLogPanel);
   _dockManager->openPanels(_panelIds);
-  // Tabbing raises the last added panel; the browser is the everyday tab.
-  _dockManager->raisePanel(kAssetsPanel);
+  _dockManager->openPanel(kStartPanel);
+  // Tabbing raises the last added panel; the log is the everyday tab there.
+  _dockManager->raisePanel(kLogPanel);
 
   setupWindowMenu();
   setupHelpMenu();
@@ -884,6 +913,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // front and a split handle let go of are layout changes too.
   connect(_dockManager, &QFlexDock::DockManager::layoutChanged, this,
           &PhMainWindow::schedulePersist);
+  connect(_dockManager, &QFlexDock::DockManager::layoutChanged, this,
+          &PhMainWindow::scheduleStartPanelSync);
 
   // Dock layouts are saved relative to the window, so restore its geometry
   // before any layout state gets applied.
@@ -943,7 +974,7 @@ void PhMainWindow::realizePanel(const PhPanelDescriptor &desc) {
     placement = besidePanel(kOutlinerPanel, DockArea::Center);
     break;
   case PhPanelDescriptor::Area::Bottom:
-    placement = besidePanel(kAssetsPanel, DockArea::Center);
+    placement = besidePanel(kLogPanel, DockArea::Center);
     break;
   case PhPanelDescriptor::Area::Center:
     placement = documentPlacement({});
@@ -1618,11 +1649,9 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
 
   const QString newSceneName = QFileInfo(newPath).completeBaseName();
 
-  // The scene follows its file: new path, new name.
-  PhEditor::engine().getSubsystem<PhSceneServer>().renameScene(
-      oldPath.toStdString(), newPath.toStdString());
-
-  // The tab follows; its id is the asset's, which a rename leaves alone.
+  // The scene has followed its file already (PhSceneServer hears the
+  // AssetServer's renames); the tab follows; its id is the asset's, which a
+  // rename leaves alone.
   it->second.panel->setTitle(newSceneName);
 
   // Re-key the entry map.
@@ -3218,6 +3247,115 @@ void PhMainWindow::refreshEditorState() {
       project ? QString::fromStdString(project->getName()) : QString(),
       project ? QString::fromStdString(project->getRoot()) : QString());
   _workbenches->setProjectOpen(project != nullptr);
+  refreshProjectScenes();
+  scheduleStartPanelSync();
+}
+
+void PhMainWindow::refreshProjectScenes() {
+  auto &as = PhEditor::engine().getSubsystem<PhAssetServer>();
+
+  // The engine's kinds first, in the order they are usually reached for; a
+  // plugin's after them.
+  static const QStringList kOrder = {"Scene3d", "Scene2d", "SceneComposite",
+                                     "GraphScene"};
+  QStringList typeNames;
+  for (const std::string &name : as.availableAssetTypes())
+    if (PhAssetTypes::describe(name).isScene)
+      typeNames << QString::fromStdString(name);
+  std::ranges::stable_sort(typeNames, {}, [](const QString &name) {
+    const qsizetype at = kOrder.indexOf(name);
+    return at < 0 ? kOrder.size() : at;
+  });
+  QVariantList types;
+  for (const QString &name : typeNames) {
+    const PhAssetTypeDesc &desc = PhAssetTypes::describe(name.toStdString());
+    const PhTypeInfo *type = PhTypeRegistry::getTypeByName(name.toStdString());
+    const PhVariant description =
+        type ? type->getMetadata(PhMeta::Description) : PhVariant();
+    types.push_back(QVariantMap{
+        {"type", name},
+        {"name", _assetModel->displayTypeName(name)},
+        {"description", description.isValid()
+                            ? QString::fromStdString(description.toString())
+                            : QString()},
+        {"icon", QString::fromStdString(desc.icon)},
+        {"color", QString::fromStdString(desc.color)}});
+  }
+  _editorState->setSceneTypes(types);
+
+  // The project's own, not a plugin's: those open read-only.
+  QVariantList scenes;
+  const QString root = _assetModel->rootPath();
+  if (PhEditor::engine().getProject() && !root.isEmpty()) {
+    const QDir rootDir(root);
+    for (const std::string &path : as.assetPaths()) {
+      const QString assetPath = QString::fromStdString(path);
+      const PhAsset *asset = as.getByPath(path);
+      if (!asset || !assetPath.startsWith(root + u'/'))
+        continue;
+      const PhAssetTypeDesc &desc = PhAssetTypes::describe(*asset);
+      if (!desc.isScene)
+        continue;
+      QString name = rootDir.relativeFilePath(assetPath);
+      name.chop(QStringLiteral(".asset").size());
+      scenes.push_back(
+          QVariantMap{{"name", name},
+                      {"path", assetPath},
+                      {"icon", QString::fromStdString(desc.icon)},
+                      {"color", QString::fromStdString(desc.color)}});
+    }
+  }
+  _editorState->setScenes(scenes);
+}
+
+void PhMainWindow::createSceneAsset(const QString &typeName) {
+  const QString root = _assetModel->rootPath();
+  if (!PhEditor::engine().getProject() || root.isEmpty())
+    return;
+  auto &as = PhEditor::engine().getSubsystem<PhAssetServer>();
+  const std::string base = as.uniqueAssetBaseName(
+      root.toStdString(),
+      _assetModel->defaultAssetName(typeName).toStdString());
+  const QString path = QDir(root).filePath(QString::fromStdString(base) +
+                                           QStringLiteral(".asset"));
+  if (!as.createAsset(typeName.toStdString(), path.toStdString())) {
+    QMessageBox::warning(this, tr("New Scene"),
+                         tr("Could not make the scene:\n%1").arg(path));
+    return;
+  }
+  _assetModel->refresh();
+  refreshProjectScenes();
+  openSceneAsset(path);
+}
+
+void PhMainWindow::scheduleStartPanelSync() {
+  if (std::exchange(_startSyncQueued, true))
+    return;
+  QTimer::singleShot(0, this, [this] {
+    _startSyncQueued = false;
+    syncStartPanel();
+  });
+}
+
+void PhMainWindow::syncStartPanel() {
+  DockPanel *start = _dockManager->panel(kStartPanel);
+  if (!start)
+    return;
+  const bool documentOpen =
+      std::ranges::any_of(_documentHistory, [this](const QString &id) {
+        const DockPanel *panel = _dockManager->panel(id);
+        return panel && panel->isOpen();
+      });
+  const bool wanted = PhEditor::engine().getProject() && !documentOpen;
+  if (wanted == start->isOpen())
+    return;
+  if (wanted) {
+    // Where the documents were, so that the next one opens there too.
+    start->setDefaultPlacement(documentPlacement({}));
+    _dockManager->openPanel(kStartPanel);
+  } else {
+    _dockManager->closePanel(kStartPanel);
+  }
 }
 
 QString PhMainWindow::lastBrowseDir() const {
@@ -3320,9 +3458,12 @@ PhMainWindow::documentPlacement(const QString &except) const {
     if (panel && panel->isOpen() && !panel->isAutoHidden())
       return besidePanel(id, DockArea::Center);
   }
-  // ...or, with none open, above the browser, where the default arrangement
-  // has room for it.
-  return besidePanel(kAssetsPanel, DockArea::Top, 0.75);
+  // ...or in the Start page's place, which goes once a document is open...
+  if (const DockPanel *start = _dockManager->panel(kStartPanel);
+      start && start->isOpen() && !start->isAutoHidden())
+    return besidePanel(kStartPanel, DockArea::Center);
+  // ...or above the tool tabs, where the default arrangement has room.
+  return besidePanel(kLogPanel, DockArea::Top, 0.75);
 }
 
 void PhMainWindow::putPanelsAway() { _dockManager->closePanels(_panelIds); }

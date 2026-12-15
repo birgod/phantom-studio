@@ -149,7 +149,8 @@ public:
   bool registerScene(const std::string &name, std::shared_ptr<PhScene> scene);
   bool unregisterScene(const std::string &name);
   // The asset of an open scene moved: the scene follows under its new path,
-  // and takes its new file name.
+  // and takes its new file name. The AssetServer's renames and moves call it
+  // themselves; a caller of its own is one that moved the file itself.
   bool renameScene(const std::string &oldName, const std::string &newName);
 
   bool loadScene(const std::string &sceneId);
@@ -174,4 +175,8 @@ public:
   // Whether updateRuntimes() steps a scene: one without a thread of its own,
   // stepped as often as it is called.
   bool stepsRuntimes() const;
+
+private:
+  // An asset or a folder at `from` is now at `to`.
+  void followAssetMove(const std::string &from, const std::string &to);
 };

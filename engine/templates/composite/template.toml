@@ -1,0 +1,4 @@
+[template]
+name = "Composite"
+description = "Layers over the picture of a 3D camera, with a title on top: a show to build on"
+order = 30

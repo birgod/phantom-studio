@@ -1,0 +1,247 @@
+formatVersion: 2
+__type: Scene3d
+plate: ""
+plateSensor: ""
+stepDevice: ""
+stepSensor: ""
+clearColor:
+  __type: Color
+  r: 0.20000000298023224
+  g: 0.20000000298023224
+  b: 0.20000000298023224
+  a: 1
+ambientLight:
+  __type: Color
+  r: 0.10000000149011612
+  g: 0.10000000149011612
+  b: 0.10000000149011612
+  a: 1
+autoStart: false
+frameRate: Fps_60
+customFrameRate: 60
+colorMode: SDR
+waitForSources: true
+followDisplay: true
+id: 33a498b0-0f11-436e-a338-2d283634a65c
+nodes:
+  - __type: Node3d
+    position:
+      __type: Vector3f
+      x: 0
+      y: 2.5
+      z: -6
+    rotation:
+      __type: Quaternionf
+      w: 0.9848077893257141
+      x: 0.1736481934785843
+      y: 0
+      z: 0
+    scale:
+      __type: Vector3f
+      x: 1
+      y: 1
+      z: 1
+    eulerHint:
+      __type: Vector3f
+      x: 20
+      y: 0
+      z: 0
+    layer: 0
+    active: true
+    transformLocked: false
+    tag: ""
+    flags: 0
+    enabled: true
+    locked: false
+    id: c623172b-75d4-4ae6-b818-0cfea38f7179
+    name: Camera
+    components:
+      - __type: CameraComponent3d
+        projectionType: Perspective
+        lens: ""
+        zoom: 0
+        focus: 0
+        iris: 0
+        fieldOfView: 60
+        resolution:
+          __type: Vector2i
+          x: 1920
+          y: 1080
+        nearPlane: 0.10000000149011612
+        farPlane: 1000
+        lensShift:
+          __type: Vector2f
+          x: 0
+          y: 0
+        pixelAspect: 1
+        distortion: None
+        distortionCoefficients:
+          - 0
+          - 0
+          - 0
+          - 0
+          - 0
+          - 0
+          - 0
+          - 0
+        drawDistortion: true
+        cullingEnabled: true
+        antiAliasing: FXAA
+        targetTexture: ""
+        enabled: true
+        locked: false
+        id: f0dd9cdd-1c2d-449b-b82d-699e1a028d45
+        name: ""
+    children:
+      []
+  - __type: Node3d
+    position:
+      __type: Vector3f
+      x: 0
+      y: 5
+      z: 0
+    rotation:
+      __type: Quaternionf
+      w: 0.8754261136054993
+      x: 0.4082179367542267
+      y: -0.2345697283744812
+      z: 0.10938166081905365
+    scale:
+      __type: Vector3f
+      x: 1
+      y: 1
+      z: 1
+    eulerHint:
+      __type: Vector3f
+      x: 50
+      y: -30
+      z: 0
+    layer: 0
+    active: true
+    transformLocked: false
+    tag: ""
+    flags: 0
+    enabled: true
+    locked: false
+    id: 321c842a-1408-4302-bef5-ffd3239e2182
+    name: Sun
+    components:
+      - __type: LightComponent3d
+        lightType: 0
+        color:
+          __type: Color
+          r: 1
+          g: 1
+          b: 1
+          a: 1
+        intensity: 1
+        range: 10
+        spotAngle: 45
+        innerSpotAngle: 30
+        castShadows: true
+        enabled: true
+        locked: false
+        id: fa9b7899-ee72-431b-a2e2-f28c67be682f
+        name: ""
+    children:
+      []
+  - __type: Node3d
+    position:
+      __type: Vector3f
+      x: 0
+      y: 0
+      z: 0
+    rotation:
+      __type: Quaternionf
+      w: 1
+      x: 0
+      y: 0
+      z: 0
+    scale:
+      __type: Vector3f
+      x: 1
+      y: 1
+      z: 1
+    eulerHint:
+      __type: Vector3f
+      x: 0
+      y: 0
+      z: 0
+    layer: 0
+    active: true
+    transformLocked: false
+    tag: ""
+    flags: 0
+    enabled: true
+    locked: false
+    id: ed57a8ff-80ba-46c5-bce4-b4d1b1629b34
+    name: Floor
+    components:
+      - __type: MeshComponent3d
+        mesh: d3c5cb18-757a-4a76-b56a-009289d778b0
+        enabled: true
+        locked: false
+        id: 93be29d5-006b-4729-8448-1037887d808d
+        name: ""
+      - __type: MeshRendererComponent3d
+        castShadows: true
+        receiveShadows: true
+        receiveProjectors: true
+        materials:
+          - e718177a-2151-4f13-800c-136ad4c2db0f
+        enabled: true
+        locked: false
+        id: 18c5be9a-058b-4c17-bca1-173e6d779765
+        name: ""
+    children:
+      []
+  - __type: Node3d
+    position:
+      __type: Vector3f
+      x: 0
+      y: 0.5
+      z: 0
+    rotation:
+      __type: Quaternionf
+      w: 1
+      x: 0
+      y: 0
+      z: 0
+    scale:
+      __type: Vector3f
+      x: 1
+      y: 1
+      z: 1
+    eulerHint:
+      __type: Vector3f
+      x: 0
+      y: 0
+      z: 0
+    layer: 0
+    active: true
+    transformLocked: false
+    tag: ""
+    flags: 0
+    enabled: true
+    locked: false
+    id: 56ccac32-8737-4e23-8981-e5e98951c8a4
+    name: Cube
+    components:
+      - __type: MeshComponent3d
+        mesh: 01809473-2478-4159-af4b-b679599e9c54
+        enabled: true
+        locked: false
+        id: 48c03576-06af-41be-aec8-dac5f9888b84
+        name: ""
+      - __type: MeshRendererComponent3d
+        castShadows: true
+        receiveShadows: true
+        receiveProjectors: true
+        materials:
+          - 58752d56-d2c7-4484-a4e7-0480e80a18b1
+        enabled: true
+        locked: false
+        id: 17e3a9ca-2f5e-4e18-a38a-e662c6d45bd2
+        name: ""
+    children:
+      []

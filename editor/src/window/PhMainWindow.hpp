@@ -253,6 +253,14 @@ private:
   // Without a project the tool panels have nothing to show: they are put
   // away, the floating ones too.
   void putPanelsAway();
+  // The Start page stands in the documents' place while none is open, so a
+  // project with no scene open still says what to do. Queued: one look per
+  // burst of layout changes.
+  void scheduleStartPanelSync();
+  void syncStartPanel();
+  // What the Start page lists: the project's scenes and the kinds of scene.
+  void refreshProjectScenes();
+  void createSceneAsset(const QString &typeName);
   // `key` is what _textEntries knows the document by.
   void showTextDocument(const QString &key, const QString &panelId,
                         PhTextEditorModel *model, QQuickWidget *content);
@@ -385,4 +393,5 @@ private:
   std::map<QString, TextEntry> _textEntries;
   // Panel ids of the open documents, the one worked in last first.
   QStringList _documentHistory;
+  bool _startSyncQueued = false;
 };

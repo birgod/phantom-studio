@@ -687,6 +687,8 @@ PH_REGISTRATION {
       .module("Scene2d")
       .constructor<>()
       .base_class<PhScene>()
+      .type_meta(PhMeta::Description,
+                 "Sprites and shapes on a plane, seen by a 2D camera.")
       .type_meta(PhMeta::SceneKind, "2D")
       .type_meta(PhMeta::AssetIcon, "square-rotated")
       .type_meta(PhMeta::AssetColor, "#e9c46a")

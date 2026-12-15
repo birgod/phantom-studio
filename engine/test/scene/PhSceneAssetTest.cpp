@@ -105,7 +105,6 @@ TEST_F(PhSceneAssetTest, ASceneIsNamedByItsFileAndDoesNotStoreTheName) {
   ASSERT_TRUE(assets->renameAsset(path, "Show"));
   const std::string renamed =
       PhFilePath::toUtf8(root / "assets" / "Show.asset");
-  ASSERT_TRUE(scenes->renameScene(path, renamed));
   EXPECT_EQ(scenes->getSceneId(renamed), sceneId);
   EXPECT_EQ(sceneName(sceneId), "Show");
 
@@ -115,6 +114,46 @@ TEST_F(PhSceneAssetTest, ASceneIsNamedByItsFileAndDoesNotStoreTheName) {
   ASSERT_FALSE(reopened.empty());
   EXPECT_EQ(sceneName(reopened), "Show");
   scenes->unregisterScene(renamed);
+}
+
+// However the asset moved -- a script or a remote tool, not only the asset
+// browser -- the open scene goes with it, and the old path is free: a new
+// asset made there is a scene of its own.
+TEST_F(PhSceneAssetTest, AnOpenSceneFollowsItsAssetAndFreesTheOldPath) {
+  const std::string main = PhFilePath::toUtf8(root / "assets" / "Main.asset");
+  ASSERT_TRUE(assets->createAsset("Scene3d", main));
+  const std::string stageId = scenes->openSceneAsset(main);
+  ASSERT_FALSE(stageId.empty());
+
+  ASSERT_TRUE(assets->renameAsset("assets://Main.asset", "Stage"));
+  const std::string stage = PhFilePath::toUtf8(root / "assets" / "Stage.asset");
+  EXPECT_EQ(scenes->getSceneId(stage), stageId);
+  EXPECT_EQ(sceneName(stageId), "Stage");
+  EXPECT_TRUE(scenes->getSceneId(main).empty()) << "still answers there";
+
+  ASSERT_TRUE(assets->createAsset("SceneComposite", main));
+  const std::string compositeId = scenes->openSceneAsset(main);
+  ASSERT_FALSE(compositeId.empty());
+  EXPECT_NE(compositeId, stageId) << "the new asset opened as the old scene";
+
+  // A folder takes the scenes in it along, renamed and moved.
+  ASSERT_TRUE(
+      assets->createFolder(PhFilePath::toUtf8(root / "assets"), "Show"));
+  ASSERT_FALSE(assets->move(stage, PhFilePath::toUtf8(root / "assets" / "Show"))
+                   .empty());
+  const std::string moved =
+      PhFilePath::toUtf8(root / "assets" / "Show" / "Stage.asset");
+  EXPECT_EQ(scenes->getSceneId(moved), stageId);
+  ASSERT_TRUE(assets->renameFolder(PhFilePath::toUtf8(root / "assets" / "Show"),
+                                   "Night"));
+  EXPECT_EQ(scenes->getSceneId(
+                PhFilePath::toUtf8(root / "assets" / "Night" / "Stage.asset")),
+            stageId);
+  EXPECT_TRUE(scenes->getSceneId(moved).empty());
+
+  scenes->unregisterScene(main);
+  scenes->unregisterScene(
+      PhFilePath::toUtf8(root / "assets" / "Night" / "Stage.asset"));
 }
 
 // The editor opens a scene by its absolute path; a remote tool names it

@@ -1,0 +1,9 @@
+__type = 'Asset'
+formatVersion = 2
+id = 'bf22c248-de5a-4eab-b3a0-f206d35880ab'
+importOptions = ''
+importer = 'file'
+mode = 'Copy'
+originalName = 'Square'
+source = 'assets://Square.png'
+type = 'ImageTextureResource'

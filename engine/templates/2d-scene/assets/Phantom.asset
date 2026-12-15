@@ -1,0 +1,9 @@
+__type = 'Asset'
+formatVersion = 2
+id = 'c5729609-c244-4bdf-8525-18e3434eb66f'
+importOptions = ''
+importer = 'file'
+mode = 'Copy'
+originalName = 'Phantom'
+source = 'assets://Phantom.png'
+type = 'ImageTextureResource'

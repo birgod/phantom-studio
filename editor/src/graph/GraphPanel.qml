@@ -126,6 +126,18 @@ Rectangle {
         pulsePorts = ({})
         dataPulseConnections = ({})
         rev++ // also asks for the previews again
+        frameOnOpen()
+    }
+
+    // The view opens on the nodes, not on the origin: a graph laid out away
+    // from it would open out of sight. Once, when there are both nodes and
+    // room to show them; later visits keep where the view was left.
+    property bool framedOnOpen: false
+    function frameOnOpen() {
+        if (framedOnOpen || width <= 0 || height <= 0 || nodeData.length === 0)
+            return
+        framedOnOpen = true
+        Qt.callLater(frameAll)
     }
 
     // Tell the model which previews to read: the open ones on screen. Asked
@@ -151,8 +163,8 @@ Rectangle {
             graphModel.setPreviewNodes(ids)
     }
     function schedulePreviewRequests() { Qt.callLater(updatePreviewRequests) }
-    onWidthChanged: schedulePreviewRequests()
-    onHeightChanged: schedulePreviewRequests()
+    onWidthChanged: { schedulePreviewRequests(); frameOnOpen() }
+    onHeightChanged: { schedulePreviewRequests(); frameOnOpen() }
     onRevChanged: schedulePreviewRequests()
 
     // Friendly display name, by the one rule every panel uses.

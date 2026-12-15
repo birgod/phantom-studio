@@ -762,6 +762,9 @@ PH_REGISTRATION {
       .module("SceneComposite")
       .constructor<>()
       .base_class<PhScene>()
+      .type_meta(
+          PhMeta::Description,
+          "Layers stacked into one picture: video, cameras, images and text.")
       .type_meta(PhMeta::SceneKind, "Composite")
       .type_meta(PhMeta::AssetIcon, "square")
       .type_meta(PhMeta::AssetColor, "#4ec9b0")

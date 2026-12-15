@@ -1,0 +1,9 @@
+__type = 'Asset'
+formatVersion = 2
+id = 'fbc5189d-03bf-483a-9e5b-219d3df063c8'
+importOptions = ''
+importer = ''
+mode = 'Internal'
+originalName = 'Main'
+source = 'assets://Main.scene'
+type = 'Scene2d'

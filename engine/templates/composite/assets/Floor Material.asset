@@ -1,0 +1,9 @@
+__type = 'Asset'
+formatVersion = 2
+id = 'e718177a-2151-4f13-800c-136ad4c2db0f'
+importOptions = ''
+importer = ''
+mode = 'Internal'
+originalName = 'Floor Material'
+source = 'assets://Floor Material.res'
+type = 'PbrMaterial3dResource'

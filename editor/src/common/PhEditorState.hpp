@@ -28,6 +28,11 @@ class PhEditorState : public QObject {
       QVariantList workbenches READ workbenches NOTIFY workbenchesChanged)
   Q_PROPERTY(QString currentWorkbench READ currentWorkbench NOTIFY
                  currentWorkbenchChanged)
+  // The open project's scenes: {name, path, icon, color}, by name.
+  Q_PROPERTY(QVariantList scenes READ scenes NOTIFY scenesChanged)
+  // The kinds of scene a new one can be: {type, name, description, icon,
+  // color}.
+  Q_PROPERTY(QVariantList sceneTypes READ sceneTypes NOTIFY sceneTypesChanged)
 
 public:
   using QObject::QObject;
@@ -41,6 +46,8 @@ public:
   QString createError() const { return _createError; }
   QVariantList workbenches() const { return _workbenches; }
   QString currentWorkbench() const { return _currentWorkbench; }
+  QVariantList scenes() const { return _scenes; }
+  QVariantList sceneTypes() const { return _sceneTypes; }
 
   void setProject(bool open, const QString &name, const QString &path);
   void setRecentProjects(const QVariantList &recent);
@@ -49,6 +56,8 @@ public:
   void setCreateError(const QString &error);
   void setWorkbenches(const QVariantList &workbenches);
   void setCurrentWorkbench(const QString &id);
+  void setScenes(const QVariantList &scenes);
+  void setSceneTypes(const QVariantList &types);
 
   Q_INVOKABLE void requestNewProject() { emit newProjectRequested(); }
   Q_INVOKABLE void requestOpenProject() { emit openProjectRequested(); }
@@ -69,6 +78,13 @@ public:
     emit workbenchRequested(id);
   }
   Q_INVOKABLE void requestSettings() { emit settingsRequested(); }
+  // A new scene of `typeName` in the project's assets, opened.
+  Q_INVOKABLE void requestNewScene(const QString &typeName) {
+    emit newSceneRequested(typeName);
+  }
+  Q_INVOKABLE void requestOpenScene(const QString &path) {
+    emit openSceneRequested(path);
+  }
 
 signals:
   void projectOpenChanged();
@@ -78,6 +94,8 @@ signals:
   void createErrorChanged();
   void workbenchesChanged();
   void currentWorkbenchChanged();
+  void scenesChanged();
+  void sceneTypesChanged();
   // Home is asked to take someone through making a project (File > New).
   void newProjectFormShown();
 
@@ -90,6 +108,8 @@ signals:
                               const QString &templateId);
   void workbenchRequested(const QString &id);
   void settingsRequested();
+  void newSceneRequested(const QString &typeName);
+  void openSceneRequested(const QString &path);
 
 private:
   bool _projectOpen = false;
@@ -101,4 +121,6 @@ private:
   QString _createError;
   QVariantList _workbenches;
   QString _currentWorkbench;
+  QVariantList _scenes;
+  QVariantList _sceneTypes;
 };

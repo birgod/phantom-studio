@@ -1,0 +1,9 @@
+__type = 'Asset'
+formatVersion = 2
+id = '86670777-2083-4ac9-89fb-dba076a57f86'
+importOptions = ''
+importer = ''
+mode = 'Internal'
+originalName = 'Main'
+source = 'assets://Main.scene'
+type = 'SceneComposite'

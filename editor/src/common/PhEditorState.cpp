@@ -51,3 +51,17 @@ void PhEditorState::setCurrentWorkbench(const QString &id) {
   _currentWorkbench = id;
   emit currentWorkbenchChanged();
 }
+
+void PhEditorState::setScenes(const QVariantList &scenes) {
+  if (_scenes == scenes)
+    return;
+  _scenes = scenes;
+  emit scenesChanged();
+}
+
+void PhEditorState::setSceneTypes(const QVariantList &types) {
+  if (_sceneTypes == types)
+    return;
+  _sceneTypes = types;
+  emit sceneTypesChanged();
+}

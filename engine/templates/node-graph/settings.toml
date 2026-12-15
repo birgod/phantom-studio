@@ -1,0 +1,2 @@
+[LaunchSettings]
+scenes = [ 'assets://Stage.asset', 'assets://Main.asset' ]

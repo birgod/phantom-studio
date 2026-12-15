@@ -1,0 +1,323 @@
+__type = 'GraphScene'
+autoStart = false
+colorMode = 'SDR'
+customFrameRate = 60.0
+followDisplay = true
+formatVersion = 2
+frameRate = 'Fps_60'
+id = '55274a00-ae6e-4ed3-9c02-09257fbf2e20'
+waitForSources = true
+
+[[connections]]
+__type = 'GraphConnection'
+fromPortId = '69b1fe89-2185-4374-99e6-13758742ed25'
+id = '6b210837-caa1-487c-8f83-e64c423871e8'
+name = 'Connection'
+toPortId = '9be3b647-7d8b-4e95-b5de-09544b0fedb5'
+
+[[connections]]
+__type = 'GraphConnection'
+fromPortId = 'c16c5402-1a99-4063-a913-d057ea5caf2d'
+id = '3c1622fc-da3e-4238-9b80-3e870c9f77a4'
+name = 'Connection'
+toPortId = 'eb3c730c-9e61-49ee-8d9a-c465b595be55'
+
+[[connections]]
+__type = 'GraphConnection'
+fromPortId = 'acd36978-2b73-4ded-87be-9483ceed6f78'
+id = '7fe5f0e7-bd55-42c0-8f4d-bab15a4bd626'
+name = 'Connection'
+toPortId = 'cbc74eb6-a55c-4fb6-bc72-1e5eb1da4b15'
+
+[[connections]]
+__type = 'GraphConnection'
+fromPortId = '7a5f403f-200e-404f-9856-00406f256ec7'
+id = '26916abd-5ff0-4470-9ec0-c0f86d336747'
+name = 'Connection'
+toPortId = 'ff9ca3ec-e7fc-46b5-a26b-47daa7e87d61'
+
+[[connections]]
+__type = 'GraphConnection'
+fromPortId = 'd20014ea-ab1e-42c8-8d4d-cc913c2b7d84'
+id = '59838d41-ff72-4931-9b5f-759f0c2e0da4'
+name = 'Connection'
+toPortId = '85c1456f-060a-47b4-aa17-cefca8a9ad72'
+
+[[nodes]]
+__type = 'TickNode'
+collapsed = false
+enabled = true
+id = 'dca94a05-b585-4637-9ff1-bfd1ea90a592'
+locked = false
+name = 'Tick'
+paramsVisible = true
+previewPort = ''
+previewVisible = false
+width = 0.0
+
+    [nodes.position]
+    __type = 'Vector2f'
+    x = 570.0
+    y = -110.0
+
+    [[nodes.ports]]
+    __type = 'GraphPort'
+    allowsMultiple = false
+    dataType = 'exec'
+    direction = 1
+    drivesProperty = ''
+    id = 'd20014ea-ab1e-42c8-8d4d-cc913c2b7d84'
+    kind = 1
+    name = 'tick'
+
+[[nodes]]
+__type = 'TimeNode'
+collapsed = false
+enabled = true
+id = '7acd86f7-cf0b-43f5-9a4e-6d81abf6dd71'
+locked = false
+name = 'Time'
+paramsVisible = true
+previewPort = ''
+previewVisible = false
+width = 0.0
+
+    [nodes.position]
+    __type = 'Vector2f'
+    x = 0.0
+    y = 0.0
+
+    [[nodes.ports]]
+    __type = 'GraphPort'
+    allowsMultiple = false
+    dataType = 'number'
+    direction = 1
+    drivesProperty = ''
+    id = '69b1fe89-2185-4374-99e6-13758742ed25'
+    kind = 0
+    name = 'time'
+
+[[nodes]]
+__type = 'SineNode'
+amplitude = 0.5
+collapsed = false
+enabled = true
+frequency = 0.5
+id = 'be158043-89da-4aa0-961f-396cbce8cc9e'
+locked = false
+name = 'Sine'
+paramsVisible = true
+previewPort = ''
+previewVisible = false
+width = 0.0
+
+    [nodes.position]
+    __type = 'Vector2f'
+    x = 190.0
+    y = 0.0
+
+    [[nodes.ports]]
+    __type = 'GraphPort'
+    allowsMultiple = false
+    dataType = 'number'
+    direction = 0
+    drivesProperty = ''
+    id = '9be3b647-7d8b-4e95-b5de-09544b0fedb5'
+    kind = 0
+    name = 'x'
+    value = 2.4145962899999995
+
+    [[nodes.ports]]
+    __type = 'GraphPort'
+    allowsMultiple = false
+    dataType = 'number'
+    direction = 1
+    drivesProperty = ''
+    id = 'c16c5402-1a99-4063-a913-d057ea5caf2d'
+    kind = 0
+    name = 'out'
+
+[[nodes]]
+__type = 'MathNode'
+collapsed = false
+enabled = true
+id = 'f7c91d42-2dad-4cb9-867d-312b0f8a8a69'
+locked = false
+name = 'Math'
+operation = 0
+paramsVisible = true
+previewPort = ''
+previewVisible = false
+width = 0.0
+
+    [nodes.position]
+    __type = 'Vector2f'
+    x = 380.0
+    y = 0.0
+
+    [[nodes.ports]]
+    __type = 'GraphPort'
+    allowsMultiple = false
+    dataType = 'number'
+    direction = 0
+    drivesProperty = ''
+    id = 'eb3c730c-9e61-49ee-8d9a-c465b595be55'
+    kind = 0
+    name = 'a'
+    value = 0.467329390236841
+
+    [[nodes.ports]]
+    __type = 'GraphPort'
+    allowsMultiple = false
+    dataType = 'number'
+    direction = 0
+    drivesProperty = ''
+    id = '9e1069bd-b83b-4829-98b8-9eacc24c9756'
+    kind = 0
+    name = 'b'
+    value = 1.0
+
+    [[nodes.ports]]
+    __type = 'GraphPort'
+    allowsMultiple = false
+    dataType = 'number'
+    direction = 1
+    drivesProperty = ''
+    id = 'acd36978-2b73-4ded-87be-9483ceed6f78'
+    kind = 0
+    name = 'out'
+
+[[nodes]]
+__type = 'Vec3Node'
+collapsed = false
+enabled = true
+id = '2e8c9143-7874-4e88-835c-c1ad89119f7c'
+locked = false
+name = 'Vec3'
+paramsVisible = true
+previewPort = ''
+previewVisible = false
+width = 0.0
+
+    [nodes.position]
+    __type = 'Vector2f'
+    x = 570.0
+    y = 0.0
+
+    [[nodes.ports]]
+    __type = 'GraphPort'
+    allowsMultiple = false
+    dataType = 'number'
+    direction = 0
+    drivesProperty = ''
+    id = '4025f933-e7f6-48a8-be28-db9ca44f2aa7'
+    kind = 0
+    name = 'x'
+    value = 0.0
+
+    [[nodes.ports]]
+    __type = 'GraphPort'
+    allowsMultiple = false
+    dataType = 'number'
+    direction = 0
+    drivesProperty = ''
+    id = 'cbc74eb6-a55c-4fb6-bc72-1e5eb1da4b15'
+    kind = 0
+    name = 'y'
+    value = 1.4673293902368409
+
+    [[nodes.ports]]
+    __type = 'GraphPort'
+    allowsMultiple = false
+    dataType = 'number'
+    direction = 0
+    drivesProperty = ''
+    id = '18d1bec7-6dfe-4a2d-8062-96924a319417'
+    kind = 0
+    name = 'z'
+    value = 0.0
+
+    [[nodes.ports]]
+    __type = 'GraphPort'
+    allowsMultiple = false
+    dataType = 'vec3'
+    direction = 1
+    drivesProperty = ''
+    id = '7a5f403f-200e-404f-9856-00406f256ec7'
+    kind = 0
+    name = 'vec'
+
+[[nodes]]
+__type = 'SetPropertyNode'
+collapsed = false
+enabled = true
+id = 'f882122e-851a-47f4-9239-37e27d634465'
+locked = false
+name = 'Set Property'
+paramsVisible = true
+previewPort = ''
+previewVisible = false
+property = 'position'
+targetId = '56ccac32-8737-4e23-8981-e5e98951c8a4'
+width = 0.0
+
+    [nodes.position]
+    __type = 'Vector2f'
+    x = 760.0
+    y = -40.0
+
+    [[nodes.ports]]
+    __type = 'GraphPort'
+    allowsMultiple = false
+    dataType = 'exec'
+    direction = 0
+    drivesProperty = ''
+    id = '85c1456f-060a-47b4-aa17-cefca8a9ad72'
+    kind = 1
+    name = 'trigger'
+
+    [[nodes.ports]]
+    __type = 'GraphPort'
+    allowsMultiple = false
+    dataType = 'any'
+    direction = 0
+    drivesProperty = ''
+    id = 'ff9ca3ec-e7fc-46b5-a26b-47daa7e87d61'
+    kind = 0
+    name = 'value'
+
+        [nodes.ports.value]
+        __type = 'Vector3f'
+        x = 0.0
+        y = 1.4673293828964233
+        z = 0.0
+
+    [[nodes.ports]]
+    __type = 'GraphPort'
+    allowsMultiple = false
+    dataType = 'bool'
+    direction = 1
+    drivesProperty = ''
+    id = 'ce1b73a0-dad5-41d2-9b12-a02220899bdd'
+    kind = 0
+    name = 'success'
+
+    [[nodes.ports]]
+    __type = 'GraphPort'
+    allowsMultiple = false
+    dataType = 'exec'
+    direction = 1
+    drivesProperty = ''
+    id = '26012694-b52c-47bc-a53b-f3f0ffec7997'
+    kind = 1
+    name = 'done'
+
+    [[nodes.ports]]
+    __type = 'GraphPort'
+    allowsMultiple = false
+    dataType = 'exec'
+    direction = 1
+    drivesProperty = ''
+    id = '5b678cf3-6f15-4976-a91b-2a45ba0dcd94'
+    kind = 1
+    name = 'failed'

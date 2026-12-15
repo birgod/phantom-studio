@@ -1,0 +1,7 @@
+formatVersion = 2
+
+[paths]
+assets = 'assets'
+
+[phantom]
+name = '2D Scene'

@@ -1,0 +1,4 @@
+[template]
+name = "2D Scene"
+description = "Sprites on the ground and a 2D camera: a 2D scene to build on"
+order = 20

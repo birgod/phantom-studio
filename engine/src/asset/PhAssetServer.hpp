@@ -38,6 +38,9 @@ struct PH_API PhAssetModifiedEvent {
 struct PH_API PhAssetsChangedEvent {
   // Old and new for a rename or a move.
   std::vector<std::string> paths;
+  // An asset or a folder went from paths[0] to paths[1]. Two paths alone do
+  // not say so: an import of two files names both.
+  bool moved = false;
 };
 
 class PH_API PhAssetServer : public PhSubsystem {
@@ -282,6 +285,7 @@ public:
 private:
   // Tells changed(), on this thread.
   void notifyChanged(const std::vector<std::string> &paths);
+  void notifyMoved(const std::string &from, const std::string &to);
   bool registerAsset(PhAsset asset, const std::string &canonicalPath);
   // Remember what a freshly read resource looks like -- what saving it is
   // compared against -- then put the asset's overrides on it. Once per

@@ -600,6 +600,8 @@ PH_REGISTRATION {
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhScene>()
+      .type_meta(PhMeta::Description,
+                 "Nodes wired into logic that runs while the project plays.")
       .type_meta(PhMeta::SceneKind, "Graph")
       .type_meta(PhMeta::AssetIcon, "binary-tree")
       .type_meta(PhMeta::AssetColor, "#c586c0")

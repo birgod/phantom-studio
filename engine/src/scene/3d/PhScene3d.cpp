@@ -658,6 +658,8 @@ PH_REGISTRATION {
       .module("Scene3d")
       .constructor<>()
       .base_class<PhScene>()
+      .type_meta(PhMeta::Description,
+                 "Nodes in 3D space: models, lights, cameras and physics.")
       .type_meta(PhMeta::SceneKind, "3D")
       .type_meta(PhMeta::AssetIcon, "cube")
       .type_meta(PhMeta::AssetColor, "#569cd6")

@@ -1,0 +1,7 @@
+formatVersion = 2
+
+[paths]
+assets = 'assets'
+
+[phantom]
+name = 'Composite'

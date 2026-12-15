@@ -1195,6 +1195,11 @@ void PhAssetServer::notifyChanged(const std::vector<std::string> &paths) {
   _changed.notify({paths});
 }
 
+void PhAssetServer::notifyMoved(const std::string &from,
+                                const std::string &to) {
+  _changed.notify({{from, to}, true});
+}
+
 void PhAssetServer::update() {
   // No one to tell: nothing is worth comparing every asset for.
   if (_modifiedChanged.empty()) {
@@ -1345,7 +1350,7 @@ bool PhAssetServer::renameAsset(const std::string &assetPath,
     return false;
   if (!loadAsset(pathString(newAssetPath)))
     return false;
-  notifyChanged({assetPath, pathString(newAssetPath)});
+  notifyMoved(assetPath, pathString(newAssetPath));
   return true;
 }
 
@@ -1426,9 +1431,9 @@ bool PhAssetServer::renameFolder(const std::string &dirPath,
     return false;
   if (moveFolder(pathString(source), pathString(newDir)).empty())
     return false;
-  // Picks up any .asset in there the registry did not know yet.
+  // Picks up any .asset in there the registry did not know yet. moveFolder
+  // told of the move.
   scanDirectory(pathString(newDir));
-  notifyChanged({dirPath, pathString(newDir)});
   return true;
 }
 
@@ -1677,7 +1682,7 @@ std::string PhAssetServer::moveAsset(const std::string &assetPath,
     return {};
   }
   relocate(assetPath, target, asset, pathString(newData));
-  notifyChanged({assetPath, target});
+  notifyMoved(assetPath, target);
   return target;
 }
 
@@ -1716,6 +1721,7 @@ std::string PhAssetServer::moveFolder(const std::string &dirPath,
       newData = pathString(to / relativeData);
     relocate(path, pathString(to / relativeAsset), asset, newData);
   }
+  notifyMoved(dirPath, target);
   return target;
 }
 
@@ -1765,7 +1771,10 @@ PH_REGISTRATION {
       .constructor<>()
       .property("paths", &PhAssetsChangedEvent::paths)
       .meta(PhMeta::Description,
-            "The paths touched: old and new for a rename or a move");
+            "The paths touched: old and new for a rename or a move")
+      .property("moved", &PhAssetsChangedEvent::moved)
+      .meta(PhMeta::Description,
+            "Whether something went from the first path to the second");
 
   PhType<PhAssetServer>("AssetServer")
       .module("Asset")

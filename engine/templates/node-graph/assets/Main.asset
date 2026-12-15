@@ -1,0 +1,9 @@
+__type = 'Asset'
+formatVersion = 2
+id = '7fbff0b2-592c-4249-be4e-31edf2125aba'
+importOptions = ''
+importer = ''
+mode = 'Internal'
+originalName = 'Main'
+source = 'assets://Main.scene'
+type = 'GraphScene'

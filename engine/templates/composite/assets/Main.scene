@@ -1,0 +1,324 @@
+formatVersion: 2
+__type: SceneComposite
+clearColor:
+  __type: Color
+  r: 0.10000000149011612
+  g: 0.10000000149011612
+  b: 0.10000000149011612
+  a: 1
+autoStart: false
+frameRate: Fps_60
+customFrameRate: 60
+colorMode: SDR
+waitForSources: true
+followDisplay: true
+id: 1d909295-0689-4862-b4d7-46c1bc59b51d
+nodes:
+  - __type: Layer
+    position:
+      __type: Vector2f
+      x: 0
+      y: 0
+    rotation: 0
+    scale:
+      __type: Vector2f
+      x: 1
+      y: 1
+    size:
+      __type: Vector2f
+      x: 1920
+      y: 1080
+    pivot:
+      __type: Vector2f
+      x: 0.5
+      y: 0.5
+    opacity: 1
+    active: true
+    transformLocked: false
+    tag: ""
+    flags: 0
+    enabled: true
+    locked: false
+    id: e6a6b7e8-aeb4-4077-82c5-5f64a5072841
+    name: Canvas
+    components:
+      - __type: CanvasLayerComponent
+        backgroundColor:
+          __type: Color
+          r: 0
+          g: 0
+          b: 0
+          a: 1
+        targetTexture: ""
+        enabled: true
+        locked: false
+        id: 56a7c78b-45e1-4c1d-b103-475ff096ea78
+        name: ""
+    children:
+      - __type: Layer
+        position:
+          __type: Vector2f
+          x: 0
+          y: 0
+        rotation: 0
+        scale:
+          __type: Vector2f
+          x: 1
+          y: 1
+        size:
+          __type: Vector2f
+          x: 1920
+          y: 1080
+        pivot:
+          __type: Vector2f
+          x: 0.5
+          y: 0.5
+        opacity: 1
+        active: true
+        transformLocked: false
+        tag: ""
+        flags: 0
+        enabled: true
+        locked: false
+        id: f18bde25-aeb0-47d3-a0b5-e8a2f5b96725
+        name: Background
+        components:
+          - __type: SolidColorLayerComponent
+            color:
+              __type: Color
+              r: 0.07000000029802322
+              g: 0.07999999821186066
+              b: 0.10000000149011612
+              a: 1
+            enabled: true
+            locked: false
+            id: f50cacf1-7b91-45eb-bae1-f2ceac4fbf2f
+            name: ""
+          - __type: RendererLayerComponent
+            tint:
+              __type: Color
+              r: 1
+              g: 1
+              b: 1
+              a: 1
+            blendMode: 0
+            enabled: true
+            locked: false
+            id: 7463308f-92a1-41a8-bed8-aada8f5d5582
+            name: ""
+        children:
+          []
+      - __type: Layer
+        position:
+          __type: Vector2f
+          x: 0
+          y: 0
+        rotation: 0
+        scale:
+          __type: Vector2f
+          x: 1
+          y: 1
+        size:
+          __type: Vector2f
+          x: 1920
+          y: 1080
+        pivot:
+          __type: Vector2f
+          x: 0.5
+          y: 0.5
+        opacity: 1
+        active: true
+        transformLocked: false
+        tag: ""
+        flags: 0
+        enabled: true
+        locked: false
+        id: 68e2781a-f099-47b9-9468-f51714a86421
+        name: Stage
+        components:
+          - __type: CameraSourceLayerComponent
+            sourceCamera: f0dd9cdd-1c2d-449b-b82d-699e1a028d45
+            fitMode: 0
+            resolutionMode: 0
+            enabled: true
+            locked: false
+            id: bc7043bc-81b3-47c9-918a-343542c57bf9
+            name: ""
+          - __type: RendererLayerComponent
+            tint:
+              __type: Color
+              r: 1
+              g: 1
+              b: 1
+              a: 1
+            blendMode: 0
+            enabled: true
+            locked: false
+            id: 54f75406-0d0a-416b-b38c-27edfa33a6ae
+            name: ""
+        children:
+          []
+      - __type: Layer
+        position:
+          __type: Vector2f
+          x: -560
+          y: -380
+        rotation: 0
+        scale:
+          __type: Vector2f
+          x: 1
+          y: 1
+        size:
+          __type: Vector2f
+          x: 700
+          y: 140
+        pivot:
+          __type: Vector2f
+          x: 0.5
+          y: 0.5
+        opacity: 1
+        active: true
+        transformLocked: false
+        tag: ""
+        flags: 0
+        enabled: true
+        locked: false
+        id: d723405f-298e-4944-b2a6-6cb5eb0df7a4
+        name: Plate
+        components:
+          - __type: SolidColorLayerComponent
+            color:
+              __type: Color
+              r: 0.05000000074505806
+              g: 0.05999999865889549
+              b: 0.07000000029802322
+              a: 0.7200000286102295
+            enabled: true
+            locked: false
+            id: 9735ee77-df67-4de0-96d6-1a2f784b9c8b
+            name: ""
+          - __type: RendererLayerComponent
+            tint:
+              __type: Color
+              r: 1
+              g: 1
+              b: 1
+              a: 1
+            blendMode: 0
+            enabled: true
+            locked: false
+            id: b6a36bb1-a766-41c4-af29-31ed87ec9391
+            name: ""
+        children:
+          []
+      - __type: Layer
+        position:
+          __type: Vector2f
+          x: -905
+          y: -380
+        rotation: 0
+        scale:
+          __type: Vector2f
+          x: 1
+          y: 1
+        size:
+          __type: Vector2f
+          x: 10
+          y: 140
+        pivot:
+          __type: Vector2f
+          x: 0.5
+          y: 0.5
+        opacity: 1
+        active: true
+        transformLocked: false
+        tag: ""
+        flags: 0
+        enabled: true
+        locked: false
+        id: 27a47392-81ca-495e-b144-47f691f3a3c7
+        name: Accent
+        components:
+          - __type: SolidColorLayerComponent
+            color:
+              __type: Color
+              r: 0.16500000655651093
+              g: 0.6600000262260437
+              b: 0.8700000047683716
+              a: 1
+            enabled: true
+            locked: false
+            id: 2071fb79-3276-4be5-ac03-9f9d71c3ccca
+            name: ""
+          - __type: RendererLayerComponent
+            tint:
+              __type: Color
+              r: 1
+              g: 1
+              b: 1
+              a: 1
+            blendMode: 0
+            enabled: true
+            locked: false
+            id: f831b676-865a-4a7e-ad43-5e55c21db4e1
+            name: ""
+        children:
+          []
+      - __type: Layer
+        position:
+          __type: Vector2f
+          x: -570
+          y: -380
+        rotation: 0
+        scale:
+          __type: Vector2f
+          x: 1
+          y: 1
+        size:
+          __type: Vector2f
+          x: 554.2770385742188
+          y: 99.91199493408203
+        pivot:
+          __type: Vector2f
+          x: 0.5
+          y: 0.5
+        opacity: 1
+        active: true
+        transformLocked: false
+        tag: ""
+        flags: 0
+        enabled: true
+        locked: false
+        id: 1519891d-8ef6-4847-805f-305f95580705
+        name: Title
+        components:
+          - __type: TextLayerComponent
+            text: Phantom Studio
+            font: 152e8275-64cc-42a7-88ba-152b894fccc1
+            fontSize: 69
+            color:
+              __type: Color
+              r: 1
+              g: 1
+              b: 1
+              a: 1
+            align: Left
+            lineSpacing: 1
+            enabled: true
+            locked: false
+            id: c289d966-c3ea-40f6-b442-817932ea3111
+            name: ""
+          - __type: RendererLayerComponent
+            tint:
+              __type: Color
+              r: 1
+              g: 1
+              b: 1
+              a: 1
+            blendMode: 0
+            enabled: true
+            locked: false
+            id: 1a8e308e-c634-4373-8e3b-780c68dc91f4
+            name: ""
+        children:
+          []

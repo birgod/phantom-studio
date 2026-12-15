@@ -96,6 +96,7 @@ struct PhSceneServer::Impl {
   std::unordered_set<std::string> opening;
   PhSignal<PhSceneModifiedEvent> modifiedChanged;
   PhSignal<PhSceneStateEvent> stateChanged;
+  uint64_t assetsChanged = 0;
   // A pointer pressed on a picture of a scene, taken to that scene.
   PhPointerRouter pointers;
 
@@ -148,6 +149,15 @@ bool PhSceneServer::initialize() {
     return false;
   }
   _impl->initialized = true;
+  // An open scene follows its asset however it was renamed or moved (the
+  // asset browser, a script, a remote tool). Left under the old path, it would
+  // keep answering there: a new asset made at that path would open as it.
+  if (auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>())
+    _impl->assetsChanged =
+        assets->changed().connect([this](const PhAssetsChangedEvent &event) {
+          if (event.moved && event.paths.size() == 2)
+            followAssetMove(event.paths[0], event.paths[1]);
+        });
   // A scene object belongs to its scene's runtime thread. Say so to anyone who
   // reaches one from elsewhere -- a script run from the editor, a remote tool
   // -- so the call is carried there instead of racing the runtime's step.
@@ -185,6 +195,9 @@ void PhSceneServer::finalize() {
     return;
   }
   phClearAffinityExecutor(this);
+  if (auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>())
+    assets->changed().disconnect(_impl->assetsChanged);
+  _impl->assetsChanged = 0;
   shutdownAllRuntimes();
   unloadAllScenes();
   {
@@ -711,6 +724,30 @@ bool PhSceneServer::renameScene(const std::string &oldName,
       scene.setName(name);
     });
   return true;
+}
+
+void PhSceneServer::followAssetMove(const std::string &from,
+                                    const std::string &to) {
+  namespace fs = std::filesystem;
+  const fs::path fromKey = PhFilePath::fromUtf8(fileKey(from));
+  std::vector<std::pair<std::string, std::string>> moves;
+  {
+    std::shared_lock lock(_impl->mutex);
+    for (const auto &[name, entry] : _impl->entries) {
+      const fs::path key = PhFilePath::fromUtf8(fileKey(name));
+      if (key == fromKey) {
+        moves.emplace_back(name, to);
+        continue;
+      }
+      // A folder renamed or moved: the scenes under it go along.
+      const fs::path rest = key.lexically_relative(fromKey);
+      if (!rest.empty() && *rest.begin() != "..")
+        moves.emplace_back(
+            name, PhFilePath::toUtf8(PhFilePath::fromUtf8(fileKey(to)) / rest));
+    }
+  }
+  for (const auto &[oldName, newName] : moves)
+    renameScene(oldName, newName);
 }
 
 bool PhSceneServer::loadScene(const std::string &sceneId) {

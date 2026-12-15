@@ -107,6 +107,7 @@ type Asset.AssetServer : Subsystem
   signal modifiedChanged(AssetModifiedEvent)
 type Asset.AssetsChangedEvent
   constructor()
+  property moved: bool
   property paths: List<string>
 type Asset.ImportResult
   constructor()
