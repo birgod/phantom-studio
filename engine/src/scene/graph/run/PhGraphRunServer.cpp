@@ -19,6 +19,7 @@
 #include "scene/graph/PhGraphRun.hpp"
 #include "scene/graph/PhGraphScene.hpp"
 #include "scene/graph/PhGroupNode.hpp"
+#include "scene/graph/nodes/flow/PhStateNode.hpp"
 #include "scene/graph/nodes/graph/PhGraphReferenceNode.hpp"
 #include "scene/graph/run/PhGraphClaims.hpp"
 #include "scene/graph/run/PhGraphConversion.hpp"
@@ -582,7 +583,8 @@ PhDiagnostic PhGraphRunServer::extractGraph(PhGroupNode *group,
   PhArchive graph;
   phRunWhereOwned(group, [&] {
     why = phWhyNotEditGroup(group);
-    if (why.empty() && group->runsApart())
+    if (why.empty() && group->runsApart() &&
+        !dynamic_cast<PhStateNode *>(group))
       why = "\"" + group->getName() +
             "\" runs what is in it on its own: group it, to make a graph of "
             "that group";

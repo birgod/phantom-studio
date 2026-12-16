@@ -7,9 +7,9 @@
 #include "scene/graph/PhGraphConnection.hpp"
 #include "scene/graph/PhGraphContainer.hpp"
 #include "scene/graph/PhGraphScene.hpp"
+#include "scene/graph/PhGraphTaskNode.hpp"
 #include "scene/graph/PhGraphValue.hpp"
 #include "scene/graph/PhGroupNode.hpp"
-#include "scene/graph/nodes/graph/PhGraphReferenceNode.hpp"
 #include "scripting/PhScriptClass.hpp"
 #include "scripting/PhScriptHook.hpp"
 #include "scripting/PhScriptHost.hpp"
@@ -305,7 +305,7 @@ PhGraphPort *PhGraphNode::findOutput(const std::string &name) const {
 PhGraphScene *PhGraphNode::getGraph() const { return _impl->graph; }
 
 std::shared_ptr<PhGraphRun> PhGraphNode::run() const {
-  if (const auto *task = PhGraphReferenceNode::taskAround(*this))
+  if (const auto *task = PhGraphTaskNode::taskAround(*this))
     return task->taskRun();
   return _impl->graph ? _impl->graph->run() : nullptr;
 }

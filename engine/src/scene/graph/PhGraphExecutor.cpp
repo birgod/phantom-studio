@@ -735,4 +735,20 @@ void PhGraphExecutor::reset() {
   _impl->execOutputRevisions.clear();
   _impl->execQueue.clear();
   _impl->nextExecQueue.clear();
+  // Pulses given before are over: started again, the nodes would pass on
+  // their last ones.
+  for (auto *node : phNodesSteppedWith(_impl->contents))
+    for (const auto *output : node->getOutputs())
+      if (output->isExec())
+        _impl->execOutputRevisions[output->getId()] = output->revision();
+}
+
+void PhGraphExecutor::startOver() {
+  // A node counting its pulses from 0 again would not fire on a count its
+  // output still has.
+  for (auto *node : phNodesSteppedWith(_impl->contents))
+    for (auto *output : node->getOutputs())
+      if (output->isExec())
+        output->forgetPulses();
+  reset();
 }

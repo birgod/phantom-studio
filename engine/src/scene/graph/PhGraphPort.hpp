@@ -64,5 +64,8 @@ public:
   // each is a new value: the sources' own counts would not do, as two of them
   // send the same number and one that starts over repeats it.
   void receivePulse();
+  // Forgets its value as no change: an output a node fires by counting, which
+  // counts from 0 again once started over, then fires on its first count.
+  void forgetPulses();
   uint64_t revision() const;
 };

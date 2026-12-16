@@ -18,6 +18,7 @@
 #include "scene/graph/PhGraphValue.hpp"
 #include "scene/graph/PhGroupNode.hpp"
 #include "scene/graph/nodes/flow/PhForEachNode.hpp"
+#include "scene/graph/nodes/flow/PhStateNode.hpp"
 #include "scene/graph/nodes/graph/PhGraphInputNode.hpp"
 #include "scene/graph/nodes/graph/PhGraphOutputNode.hpp"
 #include "scene/graph/nodes/graph/PhGraphReferenceNode.hpp"
@@ -557,7 +558,7 @@ void PhGraphScene::refreshParts() {
 
 void PhGraphScene::forgetPulses(const PhGraphPort *port) {
   if (auto *task = port->getNode()
-                       ? PhGraphReferenceNode::taskAround(*port->getNode())
+                       ? PhGraphTaskNode::taskAround(*port->getNode())
                        : nullptr)
     task->executor().forgetPulses(port);
   else
@@ -570,7 +571,7 @@ bool PhGraphScene::isStepping() const {
 
 void PhGraphScene::routePulses(PhGraphNode &node) {
   // A Task's go on in its next step: it may be anywhere in this one.
-  if (auto *task = PhGraphReferenceNode::taskAround(node)) {
+  if (auto *task = PhGraphTaskNode::taskAround(node)) {
     if (task->isGoing())
       task->executor().notePulses(node);
     return;
@@ -609,7 +610,7 @@ void PhGraphScene::processNode(PhGraphNode *node) {
   }
   if (!node)
     return;
-  if (auto *task = PhGraphReferenceNode::taskAround(*node)) {
+  if (auto *task = PhGraphTaskNode::taskAround(*node)) {
     if (task->isGoing())
       task->executor().processNode(node);
     return;
@@ -632,6 +633,8 @@ void PhGraphScene::processNode(PhGraphNode *node) {
     part->pulse("start");
   else if (auto *each = dynamic_cast<PhForEachNode *>(node))
     each->findInput("start")->receivePulse();
+  else if (auto *state = dynamic_cast<PhStateNode *>(node))
+    state->findInput("start")->receivePulse();
   _impl->executor.processNode(node);
 }
 
@@ -696,7 +699,7 @@ void PhGraphScene::onSceneUnload() {
     n->sceneUnload();
 }
 void PhGraphScene::onSceneStart() {
-  _impl->executor.reset();
+  _impl->executor.startOver();
   _impl->sceneTime = 0.0;
   _impl->frameIndex = 0;
   for (auto *n : _impl->container.getNodes())

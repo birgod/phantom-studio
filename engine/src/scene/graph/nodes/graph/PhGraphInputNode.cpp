@@ -3,6 +3,7 @@
 #include "reflection/PhReflection.hpp"
 #include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphValue.hpp"
+#include "scene/graph/PhGroupNode.hpp"
 #include "scene/graph/run/PhGraphParameterPorts.hpp"
 
 #include <algorithm>
@@ -49,6 +50,8 @@ void PhGraphInputNode::setInputs(const std::vector<std::string> &inputs) {
                        phGraphParameters(inputs),
                        {"started", "stopping", "input"});
   giveDefaults();
+  if (auto *group = getParent())
+    group->contentsDeclared();
   notifyPropertyChanged("inputs");
 }
 

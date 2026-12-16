@@ -1650,10 +1650,6 @@ Rectangle {
                                                 - (asyncBadge.visible
                                                    ? asyncBadge.width
                                                      + parent.spacing
-                                                   : 0)
-                                                - (typeLabel.visible
-                                                   ? typeLabel.implicitWidth
-                                                     + parent.spacing
                                                    : 0)))
                         }
                         // Renamed nodes lose the type hint from their name, so
@@ -1668,6 +1664,8 @@ Rectangle {
                             color: theme.color.textFaint; font.pixelSize: theme.font.size.small
                             elide: Text.ElideRight
                             anchors.verticalCenter: parent.verticalCenter
+                            // What the name leaves: the name says more.
+                            width: Math.min(implicitWidth, Math.max(0, parent.width - x))
                         }
                     }
                 }

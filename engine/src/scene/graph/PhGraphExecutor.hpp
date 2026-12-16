@@ -91,5 +91,8 @@ public:
   void follow(PhGraphNode &node);
   // Whether what is followed has nothing left to do.
   bool isQuiet() const;
+  // Nothing waits, and the pulses given before are over.
   void reset();
+  // As reset(), before the nodes start again; what they fired is forgotten.
+  void startOver();
 };

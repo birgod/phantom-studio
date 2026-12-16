@@ -4320,9 +4320,8 @@ type SceneGraph.GraphPort : Object
   property node: GraphNode [readonly]
   property revision: long [readonly]
   property value: Variant
-type SceneGraph.GraphReferenceNode : GroupNode
+type SceneGraph.GraphReferenceNode : GraphTaskNode
   constructor()
-  method cancel() -> void
   method graphChoices() -> string [reads]
   property graph: string
   property status: Diagnostic [readonly]
@@ -4408,6 +4407,9 @@ type SceneGraph.GraphScene : Scene
   property nodeTypeCatalog: List<Variant> [readonly]
   property nodeTypeNames: List<string> [readonly]
   property nodes: List<GraphNode> [readonly]
+type SceneGraph.GraphTaskNode : GroupNode [abstract]
+  method cancel() -> void
+  method pulse(input: string) -> void
 type SceneGraph.GroupNode : GraphNode
   constructor()
   constructor(arg0: string)
@@ -4845,6 +4847,12 @@ type SceneGraph.SqlQueryNode : RequestGraphNode
   property access: SqlAccess
   property database: Ref<DatabaseResource>
   property sql: string
+type SceneGraph.StateMachineNode : StateNode
+  constructor()
+  property currentState: string [readonly]
+type SceneGraph.StateNode : GraphTaskNode
+  constructor()
+  property status: Diagnostic [readonly]
 type SceneGraph.StillCaptureNode : AsyncGraphNode
   constructor()
   property device: Ref<SensorSourceResource>
@@ -6334,6 +6342,25 @@ node SqlQueryNode
   output insertId: number
   output rowCount: number
   output rows: json
+node StateMachineNode
+  input cancel: exec
+  input start: exec
+  output cancelled: exec
+  output done: exec
+  output error: string
+  output failed: exec
+  output result: any
+  output running: bool
+  output state: string
+node StateNode
+  input cancel: exec
+  input start: exec
+  output cancelled: exec
+  output done: exec
+  output error: string
+  output failed: exec
+  output result: any
+  output running: bool
 node StillCaptureNode
   input autofocus: exec
   input capture: exec

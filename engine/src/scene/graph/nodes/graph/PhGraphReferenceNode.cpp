@@ -57,36 +57,12 @@ struct PhGraphReferenceNode::Impl {
   std::string error;
   // Pins the graph no longer has, kept for their wires.
   std::vector<std::string> absent;
-
-  // --- A Task's ---
-  PhGraphExecutor executor;
-  PhGraphTask task;
+  // Its contents run as a Task.
   bool apart = false;
-  // Its nodes have been through a start.
-  bool used = false;
-  // Time its nodes have yet to step.
-  double due = 0.0;
-  double time = 0.0;
-  uint64_t steps = 0;
-  // To be started again once over.
-  bool again = false;
-  std::string failure;
-  // The pulses seen, by pin: its own, and its Graph Outputs'.
-  using Pulses = std::unordered_map<std::string, uint64_t>;
-  Pulses taken;
-  Pulses given;
-
-  explicit Impl(PhGraphReferenceNode &node)
-      : executor(node.container(), &node), task(node.container(), executor) {}
-
-  static bool isNew(const PhGraphPort &port, Pulses &pulses) {
-    uint64_t &seen = pulses[port.getId()];
-    return std::exchange(seen, port.revision()) != port.revision();
-  }
 };
 
 PhGraphReferenceNode::PhGraphReferenceNode()
-    : PhGroupNode(kDefaultName), _impl(std::make_unique<Impl>(*this)) {
+    : PhGraphTaskNode(kDefaultName), _impl(std::make_unique<Impl>()) {
   clearContents();
 }
 
@@ -175,28 +151,9 @@ bool PhGraphReferenceNode::isInsideItself(const std::string &assetId) const {
 }
 
 void PhGraphReferenceNode::syncPins(PhAbsentPin absent) {
-  const PhGraphDefinition &definition = *_impl->definition;
-  const auto inputs = phRunInputs(definition.execution);
-  for (const auto name : inputs)
-    if (!findInput(std::string(name)))
-      addExecInput(std::string(name));
-  const auto results = phRunOutputs(definition.execution);
-  for (const auto name : results)
-    if (findOutput(std::string(name)))
-      continue;
-    else if (name == "error")
-      addOutput("error", "string");
-    else if (name == "running")
-      addOutput("running", "bool");
-    else
-      addExecOutput(std::string(name));
+  const PhGraphExecution execution = _impl->definition->execution;
   _impl->absent =
-      phSyncParameterPorts(*this, PhGraphPortDirection::Input,
-                           definition.signature.inputs, inputs, absent);
-  const auto outputs =
-      phSyncParameterPorts(*this, PhGraphPortDirection::Output,
-                           definition.signature.outputs, results, absent);
-  _impl->absent.insert(_impl->absent.end(), outputs.begin(), outputs.end());
+      syncTaskPins(phRunInputs(execution), phRunOutputs(execution), absent);
 }
 
 void PhGraphReferenceNode::dropAbsentPins() {
@@ -260,7 +217,7 @@ void PhGraphReferenceNode::build() {
                                   : PhGraphExecutionPolicy::OnInputChanged);
   syncPins(PhAbsentPin::Keep);
   makeContents();
-  _impl->used = false;
+  contentsAreNew();
   notifyPropertyChanged("status");
 }
 
@@ -306,74 +263,35 @@ void PhGraphReferenceNode::makeContents() {
     PhArchive archive = definition.archive;
     PhSceneIdRemap::freshen(archive);
     PhGraphArchive::fillGroup(*this, archive);
-    const PhGraphNode *input = nullptr;
-    std::vector<const PhGraphNode *> outputs;
-    for (const auto *node : std::as_const(*this).container().getNodes()) {
-      if (!input && dynamic_cast<const PhGraphInputNode *>(node))
-        input = node;
-      if (dynamic_cast<const PhGraphOutputNode *>(node))
-        outputs.push_back(node);
-      // What is wrong in a part of it is wrong with it.
+    // What is wrong in a part of it is wrong with it.
+    for (const auto *node : std::as_const(*this).container().getNodes())
       if (const auto *part = dynamic_cast<const PhGraphReferenceNode *>(node);
           part && _impl->error.empty() && !part->_impl->error.empty())
         _impl->error = part->getName() + ": " + part->_impl->error;
-    }
-    if (input)
-      for (const auto &parameter : signature.inputs)
-        addFace(findInput(parameter.name), input->findOutput(parameter.name));
-    for (const auto &parameter : signature.outputs)
-      for (const auto *node : outputs)
-        if (auto *inside = node->findInput(parameter.name)) {
-          addFace(findOutput(parameter.name), inside);
-          break;
-        }
+    bindFaces();
   }
 }
 
 // ------------------------------------------------------------------ Tasks
-
-PhGraphReferenceNode *
-PhGraphReferenceNode::taskAround(const PhGraphNode &node) {
-  return dynamic_cast<PhGraphReferenceNode *>(apartAround(node));
-}
 
 bool PhGraphReferenceNode::runsApart() const {
   // Asked while it is being made, by what it is made of.
   return _impl && _impl->apart;
 }
 
-bool PhGraphReferenceNode::isGoing() const { return _impl->task.isGoing(); }
-
-std::shared_ptr<PhGraphRun> PhGraphReferenceNode::taskRun() const {
-  return _impl->task.run();
-}
-
-PhGraphExecutor &PhGraphReferenceNode::executor() { return _impl->executor; }
-
-std::string PhGraphReferenceNode::failureMessage() const {
-  return _impl->failure;
-}
-
-PhGraphInputNode *PhGraphReferenceNode::inputNode() const {
-  for (auto *node : container().getNodes())
-    if (auto *input = dynamic_cast<PhGraphInputNode *>(node))
-      return input;
-  return nullptr;
-}
-
-bool PhGraphReferenceNode::takePulse(const std::string &input) {
-  const auto *port = findInput(input);
-  return port && port->isExec() && Impl::isNew(*port, _impl->taken);
+const PhGraphSignature &PhGraphReferenceNode::signature() const {
+  static const PhGraphSignature kNone;
+  return _impl->definition ? _impl->definition->signature : kNone;
 }
 
 void PhGraphReferenceNode::pulse(const std::string &input) {
   auto *port = findInput(input);
-  if (!port || !port->isExec() || !isStarted())
-    return;
   if (runsApart()) {
-    port->receivePulse();
+    PhGraphTaskNode::pulse(input);
     return;
   }
+  if (!port || !port->isExec() || !isStarted())
+    return;
   // Nothing of what it is listens to its own pins: a wire is led through them.
   if (auto *graph = inputNode()) {
     graph->trigger(input);
@@ -401,157 +319,24 @@ uint64_t PhGraphReferenceNode::pulses(const std::string &output) const {
   return port && port->isExec() ? port->revision() : 0;
 }
 
-void PhGraphReferenceNode::onStart() {
-  PhGroupNode::onStart();
-  // What came in before is over.
-  for (const auto *port : getInputs())
-    Impl::isNew(*port, _impl->taken);
-}
-
-void PhGraphReferenceNode::onUpdate(double deltaTime) {
-  PhGroupNode::onUpdate(deltaTime);
-  _impl->due += deltaTime;
-}
-
-// Run every step, and again in the same one for a pulse that comes later in it.
 void PhGraphReferenceNode::process() {
-  if (!runsApart())
-    return;
-  double due = std::exchange(_impl->due, 0.0);
-  const bool starts = takePulse("start");
-  const bool cancels = takePulse("cancel");
-  if (starts && !isGoing()) {
-    startTask();
-    due = 0.0;
-  } else if (starts &&
-             inputNode()->whenRunning() == PhGraphWhenRunning::Restart) {
-    _impl->again = true;
-    _impl->task.stop(PhGraphRunState::Stopped);
-  }
-  // Of a start and a cancel at once, the cancel is the safe one to go by.
-  if (cancels)
-    cancel();
-  // Taken whether it listens or not: one left waiting would reach the next
-  // start.
-  const bool listens = isGoing() && !_impl->task.isStopping();
-  for (const auto &parameter : _impl->definition->signature.inputs)
-    if (parameter.isExec() && takePulse(parameter.name) && listens)
-      inputNode()->trigger(parameter.name);
-  if (!isGoing())
-    return;
-  if (due > 0.0 || cancels)
-    stepTask(due);
+  if (runsApart())
+    processTask();
 }
 
-void PhGraphReferenceNode::cancel() {
-  _impl->again = false;
-  _impl->task.stop(PhGraphRunState::Stopped);
+void PhGraphReferenceNode::renew() {
+  clearSlots();
+  auto former = takeContents();
+  makeContents();
+  letGo(std::move(former));
 }
 
-void PhGraphReferenceNode::startTask() {
-  _impl->again = false;
-  _impl->failure.clear();
-  if (_impl->used) {
-    clearSlots();
-    auto former = takeContents();
-    makeContents();
-    letGo(std::move(former));
-  }
-  _impl->used = true;
-
-  auto values = std::make_shared<std::map<std::string, PhVariant>>();
-  for (const auto &parameter : _impl->definition->signature.inputs)
-    if (const auto *port = findInput(parameter.name);
-        port && port->isData() && port->value().isValid())
-      (*values)[parameter.name] = port->value();
-  auto *input = inputNode();
-  if (_impl->task.begin(input, PhVariant(values), getName(), run()).empty()) {
-    _impl->executor.reset();
-    _impl->given.clear();
-    _impl->time = 0.0;
-    _impl->steps = 0;
-    for (auto *node : container().getNodes())
-      node->sceneStart();
-    // Once before it starts, so nodes that work out a value have one.
-    _impl->executor.update({});
-    input->startRun(PhVariant(values));
-    stepTask(0.0);
-    return;
-  }
-  showOutputs();
-  _impl->failure = _impl->task.info().error;
-  findOutput("error")->setValue(PhVariant(_impl->failure));
-  trigger("failed");
-}
-
-void PhGraphReferenceNode::stepTask(double deltaTime) {
-  for (auto *node : container().getNodes())
-    node->sceneUpdate(deltaTime);
-  _impl->time += deltaTime;
-  _impl->executor.update({deltaTime, _impl->time, _impl->steps++});
-  const bool over = _impl->task.settle(deltaTime);
-  showOutputs();
-  for (auto *node : container().getNodes())
-    if (dynamic_cast<PhGraphOutputNode *>(node))
-      for (const auto *port : node->getInputs())
-        if (port->isExec() && port->getName() != "finish" &&
-            Impl::isNew(*port, _impl->given))
-          trigger(port->getName());
-  if (!over)
-    return;
-
-  for (auto *node : container().getNodes())
-    node->sceneStop();
-  if (_impl->again) {
-    startTask();
-    return;
-  }
-  const PhGraphRunInfo &info = _impl->task.info();
-  if (info.state == PhGraphRunState::Failed)
-    _impl->failure =
-        info.nodeName.empty() ? info.error : info.nodeName + ": " + info.error;
-  findOutput("error")->setValue(PhVariant(_impl->failure));
-  trigger(info.state == PhGraphRunState::Succeeded ? "done"
-          : info.state == PhGraphRunState::Failed  ? "failed"
-                                                   : "cancelled");
-  // What was saved or chosen meanwhile.
+// What was saved or chosen meanwhile.
+void PhGraphReferenceNode::ended() {
   if (auto *graphs = library();
       graphs && getGraph() &&
       (!_impl->built || graphs->stampOf(_impl->asset) != _impl->stamp))
     getGraph()->refreshParts();
-}
-
-// What its Graph Outputs have now; once it has given its result, that.
-void PhGraphReferenceNode::showOutputs() {
-  findOutput("running")->setValue(PhVariant(isGoing()));
-  findOutput("error")->setValue(PhVariant(_impl->failure));
-  const auto outputs =
-      _impl->task.outputs().getAs<std::map<std::string, PhVariant>>();
-  for (const auto &parameter : _impl->definition->signature.outputs)
-    if (auto *port = findOutput(parameter.name); port && port->isData()) {
-      const auto value = outputs->find(parameter.name);
-      port->setValue(value != outputs->end() ? value->second : PhVariant());
-    }
-}
-
-// Its graph lets its Tasks clean up before it stops (PhGraphScene); this is for
-// a node taken out of one that goes on.
-void PhGraphReferenceNode::onStop() {
-  if (isGoing()) {
-    cancel();
-    auto last = std::chrono::steady_clock::now();
-    for (stepTask(0.0); isGoing();) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(5));
-      const auto now = std::chrono::steady_clock::now();
-      stepTask(std::chrono::duration<double>(now - last).count());
-      last = now;
-    }
-  }
-  for (auto *node : container().getNodes())
-    node->sceneStop();
-  if (auto *running = findOutput("running"))
-    running->setValue(PhVariant(false));
-  PhGroupNode::onStop();
 }
 
 const PhGraphParameter *
@@ -559,17 +344,11 @@ PhGraphReferenceNode::input(const std::string &name) const {
   return _impl->definition ? _impl->definition->signature.input(name) : nullptr;
 }
 
-PhVariant
-PhGraphReferenceNode::slotFallback(const PhGraphInterfaceSlot &slot) const {
-  const auto *parameter = input(slot.name);
-  return parameter ? parameter->fallback : PhVariant();
-}
-
 PH_REGISTRATION {
   PhType<PhGraphReferenceNode>("GraphReferenceNode")
       .module("SceneGraph")
       .constructor<>()
-      .base_class<PhGroupNode>()
+      .base_class<PhGraphTaskNode>()
       .type_meta(PhMeta::Category, "Graph")
       .type_meta("label", std::string("Graph"))
       .type_meta(PhMeta::Description,
@@ -584,9 +363,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The graph this node is. A Continuous one steps with this graph; a "
             "Task, and one that runs per event, is run by `start`.")
-      .method("cancel", &PhGraphReferenceNode::cancel)
-      .meta(PhMeta::Description,
-            "End a Task that is going on, once it has cleaned up.")
       .readonly_property("status", &PhGraphReferenceNode::status)
       .meta(PhMeta::Description, "Whether the graph is there, and whole.");
 }

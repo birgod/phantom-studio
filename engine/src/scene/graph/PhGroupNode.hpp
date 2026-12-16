@@ -77,6 +77,8 @@ public:
   virtual PhVariant slotFallback(const PhGraphInterfaceSlot & /*slot*/) const {
     return {};
   }
+  // A Graph Input or Output in it changed what it declares.
+  virtual void contentsDeclared() {}
   // Whether the sub-graph is this node's own, saved and edited with it.
   virtual bool ownsContents() const { return true; }
   // Whether the sub-graph steps on its own when this node is run, rather than

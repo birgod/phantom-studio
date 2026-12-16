@@ -3,6 +3,7 @@
 #include "reflection/PhReflection.hpp"
 #include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphRun.hpp"
+#include "scene/graph/PhGroupNode.hpp"
 #include "scene/graph/run/PhGraphParameterPorts.hpp"
 
 #include <map>
@@ -31,6 +32,8 @@ void PhGraphOutputNode::setOutputs(const std::vector<std::string> &outputs) {
   _impl->outputs = outputs;
   phSyncParameterPorts(*this, PhGraphPortDirection::Input,
                        phGraphParameters(outputs), {"finish"});
+  if (auto *group = getParent())
+    group->contentsDeclared();
   notifyPropertyChanged("outputs");
 }
 

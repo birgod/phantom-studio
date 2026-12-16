@@ -2866,6 +2866,36 @@ TEST(PhGraphDataflowTest, DelayNodeEmitsAfterElapsedTime) {
   scene.stop();
 }
 
+// Played again, the nodes count their pulses from 0 again: those counts must
+// still fire, and the last play's must not fire again.
+TEST(PhGraphDataflowTest, PlayedAgainADelayWaitsAgain) {
+  PhGraphScene scene;
+  auto *timer = static_cast<PhTimerNode *>(
+      scene.addNode(std::make_shared<PhTimerNode>()));
+  auto *delay = static_cast<PhDelayNode *>(
+      scene.addNode(std::make_shared<PhDelayNode>()));
+  auto *counter = static_cast<ExecCountingGraphNode *>(
+      scene.addNode(std::make_shared<ExecCountingGraphNode>()));
+  timer->setIntervalSeconds(0.0);
+  timer->setRepeat(false);
+  delay->setDelaySeconds(0.5);
+  counter->setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  ASSERT_NE(scene.connect(timer->getOutputs()[0], delay->getInputs()[0]),
+            nullptr);
+  ASSERT_NE(scene.connect(delay->getOutputs()[0], counter->getInputs()[0]),
+            nullptr);
+
+  for (int play = 1; play <= 2; ++play) {
+    scene.start();
+    scene.update(0.1);
+    scene.update(0.3);
+    EXPECT_EQ(counter->processCount, play - 1) << "play " << play;
+    scene.update(0.2);
+    EXPECT_EQ(counter->processCount, play) << "play " << play;
+    scene.stop();
+  }
+}
+
 TEST(PhGraphDataflowTest, PauseStepResume) {
   PhGraphScene scene;
   auto a = std::make_shared<PhValueNode>();

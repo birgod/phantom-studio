@@ -30,7 +30,8 @@ PH_API std::shared_ptr<PhForEachNode> phForEachOf(const PhGroupNode &group,
                                                   PhForEachPins &pins);
 
 // The group as a graph of its own: its contents, with a Graph Input and Output
-// in place of its pins.
+// in place of its pins. A State's are a Task graph's as they are; a State
+// Machine is put in one.
 PH_API PhArchive phExtractGraph(const PhGroupNode &group);
 
 // Why no graph asset can be made there; empty when one can.

@@ -10,6 +10,8 @@
 #include "scene/graph/PhGraphScene.hpp"
 #include "scene/graph/PhGroupNode.hpp"
 #include "scene/graph/nodes/flow/PhForEachNode.hpp"
+#include "scene/graph/nodes/flow/PhStateMachineNode.hpp"
+#include "scene/graph/nodes/flow/PhStateNode.hpp"
 #include "scene/graph/nodes/graph/PhGraphInputNode.hpp"
 #include "scene/graph/nodes/graph/PhGraphOutputNode.hpp"
 #include "scene/graph/nodes/graph/PhGraphReferenceNode.hpp"
@@ -205,6 +207,61 @@ std::shared_ptr<PhForEachNode> phForEachOf(const PhGroupNode &group,
   return each;
 }
 
+namespace {
+
+// A State is a Task graph already: what is in it, as it is.
+PhArchive extractState(PhStateNode &state, PhGraphScene &scene) {
+  scene.setExecution(PhGraphExecution::Task);
+  std::vector<std::pair<PhGraphPort *, PhGraphPort *>> wires;
+  for (const auto *wire : state.container().getConnections())
+    wires.emplace_back(wire->fromPort(), wire->toPort());
+  for (auto *node : state.container().getNodes())
+    if (!dynamic_cast<PhGraphInterfaceNode *>(node))
+      scene.addNode(state.detachNode(node));
+  for (const auto &[from, to] : wires)
+    if (from && to)
+      scene.connect(from, to);
+  return scene.saveArchive();
+}
+
+// A State Machine is not, as its states would all go at once: a Task graph
+// that has it, taking and giving what it does.
+PhArchive extractMachine(std::shared_ptr<PhStateMachineNode> machine,
+                         PhGraphScene &scene) {
+  scene.setExecution(PhGraphExecution::Task);
+  std::vector<std::string> inputLines, outputLines;
+  for (auto *node : machine->container().getNodes()) {
+    if (const auto *inner = dynamic_cast<PhGraphInputNode *>(node);
+        inner && inputLines.empty())
+      inputLines = inner->inputs();
+    if (const auto *inner = dynamic_cast<PhGraphOutputNode *>(node))
+      for (const auto &line : inner->outputs())
+        if (std::ranges::find(outputLines, line) == outputLines.end())
+          outputLines.push_back(line);
+  }
+  auto input = std::make_shared<PhGraphInputNode>();
+  input->setInputs(inputLines);
+  input->setPosition(
+      {machine->position().x() - 320.0f, machine->position().y()});
+  auto output = std::make_shared<PhGraphOutputNode>();
+  output->setOutputs(outputLines);
+  output->setPosition(
+      {machine->position().x() + 320.0f, machine->position().y()});
+  auto *in = scene.addNode(input);
+  auto *it = scene.addNode(machine);
+  auto *out = scene.addNode(output);
+  scene.connectByPortNames(in, "started", it, "start");
+  // A failure it does not take up is the graph's.
+  scene.connectByPortNames(it, "done", out, "finish");
+  for (const auto &parameter : machine->signature().inputs)
+    scene.connectByPortNames(in, parameter.name, it, parameter.name);
+  for (const auto &parameter : machine->signature().outputs)
+    scene.connectByPortNames(it, parameter.name, out, parameter.name);
+  return scene.saveArchive();
+}
+
+} // namespace
+
 PhArchive phExtractGraph(const PhGroupNode &group) {
   const auto copy = std::dynamic_pointer_cast<PhGroupNode>(
       PhGraphArchive::instantiateNode(PhGraphArchive::saveNode(group)));
@@ -213,6 +270,10 @@ PhArchive phExtractGraph(const PhGroupNode &group) {
   scene.setAutoStart(false);
   if (!copy)
     return scene.saveArchive();
+  if (auto machine = std::dynamic_pointer_cast<PhStateMachineNode>(copy))
+    return extractMachine(std::move(machine), scene);
+  if (auto *state = dynamic_cast<PhStateNode *>(copy.get()))
+    return extractState(*state, scene);
 
   // The pins' names as the two nodes declare them, by slot.
   std::map<std::string, std::string> inputs, outputs;

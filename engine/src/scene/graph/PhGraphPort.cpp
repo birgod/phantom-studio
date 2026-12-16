@@ -117,6 +117,7 @@ void PhGraphPort::receivePulse() {
   _impl->value = PhVariant(++_impl->pulses);
   ++_impl->revision;
 }
+void PhGraphPort::forgetPulses() { _impl->value = PhVariant(); }
 uint64_t PhGraphPort::revision() const { return _impl->revision; }
 
 const std::string &PhGraphPort::drivesProperty() const {
