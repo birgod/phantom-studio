@@ -289,7 +289,7 @@ PhAiResponse PhLlamaProvider::complete(const PhAiRequest &request,
   for (size_t i = 0; i < params.prompt.parts.size(); ++i) {
     const auto &part = params.prompt.parts[i];
     if (!appendTokens(vocab, part.text, /*addSpecial=*/i == 0,
-                      /*parseSpecial=*/!part.is_input, tokens)) {
+                      /*parseSpecial=*/!part.is_input(), tokens)) {
       response.errorMessage = "Tokenization failed";
       return response;
     }

@@ -1,9 +1,9 @@
 sources:
-  "1.1.1":
-    url: "https://github.com/ggml-org/llama.cpp/archive/refs/tags/v1.1.1.tar.gz"
-    sha256: "fc070bab744397dba8bff7caf1b14346ff6305418da6a456ac5b74e293e4ed7b"
+  "1.2.0":
+    url: "https://github.com/ggml-org/llama.cpp/archive/refs/tags/v1.2.0.tar.gz"
+    sha256: "37b7738ab4410424bc0534720c39b9cfd0157f2ee99f971b2428f512c386f895"
 patches:
-  "1.1.1":
-    - patch_file: "patches/1.1.1-0001-manage-cppstd.patch"
+  "1.2.0":
+    - patch_file: "patches/1.2.0-0001-manage-cppstd.patch"
       patch_description: "Let Conan manage the C++ standard"
       patch_type: "conan"

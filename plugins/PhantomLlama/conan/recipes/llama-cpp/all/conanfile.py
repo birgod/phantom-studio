@@ -76,13 +76,10 @@ class LlamaCppConan(ConanFile):
         cmake_layout(self, src_folder="src")
 
     def requirements(self):
+        # The Vulkan backend builds its own Shaderc, glslang and SPIRV-Tools
+        # (FetchContent at build time) and compiles its shaders at runtime.
         if self.options.get_safe("with_vulkan"):
             self.requires("vulkan-loader/[>=1.3 <1.5]")
-            self.requires("spirv-headers/1.4.357.0")
-
-    def build_requirements(self):
-        if self.options.get_safe("with_vulkan"):
-            self.tool_requires("shaderc/[>=2025.3]")
 
     def source(self):
         get(self, **self.conan_data["sources"][self.version], strip_root=True)
@@ -115,8 +112,6 @@ class LlamaCppConan(ConanFile):
 
         if self.options.get_safe("with_vulkan"):
             tc.variables["GGML_VULKAN"] = True
-            shaderc_bin_path = os.path.join(self.dependencies.build["shaderc"].cpp_info.bindir, "glslc").replace("\\", "/")
-            tc.variables["Vulkan_GLSLC_EXECUTABLE"] = shaderc_bin_path
         tc.cache_variables["LLAMA_BUILD_IS_DEV"] = False
         # Its u8"" literals are cast to char only where __cplusplus says C++20,
         # which MSVC reports as 199711L unless told otherwise.
@@ -227,7 +222,10 @@ class LlamaCppConan(ConanFile):
             self.cpp_info.components["ggml-all"].requires.append(f"ggml-{backend}")
 
             if backend == "vulkan":
-                self.cpp_info.components["ggml-vulkan"].requires = ["vulkan-loader::vulkan-loader", "spirv-headers::spirv-headers"]
+                self.cpp_info.components["ggml-vulkan"].requires = ["vulkan-loader::vulkan-loader"]
+                if not self.options.shared:
+                    # installed next to a static ggml-vulkan, see ggml-config.cmake.in
+                    self.cpp_info.components["ggml-vulkan"].libs.append("ggml-vulkan-shaderc-combined")
 
         if self.settings.os in ("Linux", "FreeBSD"):
             self.cpp_info.components["ggml-cpu"].system_libs.append("gomp")
