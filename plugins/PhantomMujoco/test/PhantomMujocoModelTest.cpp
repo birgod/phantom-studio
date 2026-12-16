@@ -191,14 +191,6 @@ const char *knownDeviation(const std::string &model) {
       // what it compiles from the model's own.
       {"surfacevel/carousel.xml",
        "a mesh hull rebuilt from its vertices yields other contact points"},
-#if defined(__APPLE__)
-      // A foot lands edge-on on one of a letter's convex pieces, and whether
-      // MuJoCo makes a second contact there turns on the rebuilt vertices'
-      // rounding (5e-8 m): on macOS it makes one fewer. Linux tracks it.
-      {"welcome/welcome.xml",
-       "a capsule edge-on on a mesh hull rebuilt from its vertices makes one "
-       "contact fewer"},
-#endif
   };
 
   for (const auto &entry : known)
@@ -228,6 +220,65 @@ size_t pluginInstances(const PhPhysicsSceneSnapshot &snapshot) {
 PhVector3f toPhantom(const mjtNum *v) {
   return {static_cast<float>(v[0]), static_cast<float>(v[2]),
           static_cast<float>(v[1])};
+}
+
+using NativeModel = std::unique_ptr<mjModel, decltype(&mj_deleteModel)>;
+
+// The model as MuJoCo compiles it from the vertices of its own compiled meshes,
+// each moved by up to `size`. The faces of a hull come out of the last digits
+// of its vertices, and they decide which contacts are made on it. Null for a
+// model without meshes.
+NativeModel recompiled(const std::string &path, double size,
+                       std::mt19937 &random) {
+  NativeModel result(nullptr, &mj_deleteModel);
+  const std::unique_ptr<mjSpec, decltype(&mj_deleteSpec)> spec(
+      mj_parseXML(path.c_str(), nullptr, nullptr, 0), &mj_deleteSpec);
+  if (!spec)
+    return result;
+  const NativeModel first(mj_compile(spec.get(), nullptr), &mj_deleteModel);
+  if (!first || first->nmesh == 0)
+    return result;
+  for (mjsElement *element = mjs_firstElement(spec.get(), mjOBJ_MESH); element;
+       element = mjs_nextElement(spec.get(), element)) {
+    mjsMesh *mesh = mjs_asMesh(element);
+    const int id = mjs_getId(element);
+    if (!mesh || mesh->plugin.active || id < 0 || id >= first->nmesh)
+      continue;
+    // Compiled vertices are in the mesh's inertial frame; back to its own.
+    std::vector<float> vertices;
+    for (int i = 0; i < first->mesh_vertnum[id]; ++i) {
+      const float *vertex =
+          first->mesh_vert + 3 * (first->mesh_vertadr[id] + i);
+      const mjtNum local[3] = {vertex[0], vertex[1], vertex[2]};
+      mjtNum point[3];
+      mju_rotVecQuat(point, local, first->mesh_quat + 4 * id);
+      mju_addTo3(point, first->mesh_pos + 3 * id);
+      for (const mjtNum coordinate : point)
+        vertices.push_back(static_cast<float>(
+            coordinate +
+            size * (random() / (0.5 * std::mt19937::max()) - 1.0)));
+    }
+    mjs_setString(mesh->file, "");
+    mjs_setFloat(mesh->uservert, vertices.data(),
+                 static_cast<int>(vertices.size()));
+    mjs_setInt(mesh->userface, first->mesh_face + 3 * first->mesh_faceadr[id],
+               3 * first->mesh_facenum[id]);
+    mjs_setFloat(mesh->usernormal, nullptr, 0);
+    mjs_setFloat(mesh->usertexcoord, nullptr, 0);
+    mjs_setInt(mesh->userfacenormal, nullptr, 0);
+    mjs_setInt(mesh->userfacetexcoord, nullptr, 0);
+    for (int axis = 0; axis < 3; ++axis) {
+      mesh->scale[axis] = 1.0;
+      mesh->refpos[axis] = 0.0;
+      mesh->refquat[axis + 1] = 0.0;
+    }
+    mesh->refquat[0] = 1.0;
+  }
+  result.reset(mj_compile(spec.get(), nullptr));
+  if (result && (result->nq != first->nq || result->nbody != first->nbody ||
+                 result->nflexvert != first->nflexvert))
+    result.reset();
+  return result;
 }
 
 std::string caseName(const std::string &model) {
@@ -363,14 +414,14 @@ void TracksNative::TestBody() {
   const std::unique_ptr<mjData, decltype(&mj_deleteData)> nudged(
       mj_makeData(native.get()), &mj_deleteData);
   ASSERT_NE(nudged, nullptr);
-  const auto start = [&](mjData *state) {
-    if (native->nkey > 0 && authorsKeyframe(path))
-      mj_resetDataKeyframe(native.get(), state, 0);
+  const auto start = [&](const mjModel *model, mjData *state) {
+    if (model->nkey > 0 && authorsKeyframe(path))
+      mj_resetDataKeyframe(model, state, 0);
     else
-      mj_resetData(native.get(), state);
+      mj_resetData(model, state);
   };
-  start(data.get());
-  start(nudged.get());
+  start(native.get(), data.get());
+  start(native.get(), nudged.get());
   for (int i = 0; i < native->nq; ++i)
     nudged->qpos[i] += i % 2 ? 1.0e-7 : -1.0e-7;
 
@@ -432,29 +483,35 @@ void TracksNative::TestBody() {
   }
 
   double drift = 0.0;
-  const auto measureDrift = [&] {
+  const auto measureDrift = [&](const mjData &other) {
     for (int i = 0; i < 3 * native->nbody; ++i)
-      drift = std::max(drift, std::abs(data->xpos[i] - nudged->xpos[i]));
+      drift = std::max(drift, std::abs(data->xpos[i] - other.xpos[i]));
     for (int i = 0; i < 3 * native->nflexvert; ++i)
       drift = std::max(
-          drift, std::abs(data->flexvert_xpos[i] - nudged->flexvert_xpos[i]));
+          drift, std::abs(data->flexvert_xpos[i] - other.flexvert_xpos[i]));
   };
   const auto tracksNative = [&] {
     return worst < std::max(1.0e-3f, 2.0f * static_cast<float>(drift));
   };
-  measureDrift();
+  measureDrift(*nudged);
   const char *reason = knownDeviation(_model);
   // A model whose contacts flip on a rounding error flips on some nudges and
-  // not on others, so one that looks off is measured with more of them.
+  // not on others, so one that looks off is measured with more of them, its
+  // meshes rounded as well.
   std::mt19937 random(1);
   for (int run = 0; run < 8 && !reason && !tracksNative(); ++run) {
     const double size = run % 2 ? 1.0e-8 : 1.0e-7;
-    start(nudged.get());
-    for (int i = 0; i < native->nq; ++i)
-      nudged->qpos[i] += size * (random() / (0.5 * std::mt19937::max()) - 1.0);
+    const NativeModel rounded = recompiled(path, size, random);
+    const mjModel *model = rounded ? rounded.get() : native.get();
+    const std::unique_ptr<mjData, decltype(&mj_deleteData)> other(
+        mj_makeData(model), &mj_deleteData);
+    ASSERT_NE(other, nullptr);
+    start(model, other.get());
+    for (int i = 0; i < model->nq; ++i)
+      other->qpos[i] += size * (random() / (0.5 * std::mt19937::max()) - 1.0);
     for (int i = 0; i < steps; ++i)
-      mj_step(native.get(), nudged.get());
-    measureDrift();
+      mj_step(model, other.get());
+    measureDrift(*other);
   }
 
   const bool tracks = tracksNative();
