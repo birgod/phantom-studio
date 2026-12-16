@@ -180,3 +180,28 @@ set_target_properties(PhTextToSpeechTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhTextToSpeechTest)
+
+add_executable(PhMcpClientTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMcpClientTest.cpp)
+
+target_link_libraries(PhMcpClientTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+ph_test_use_python(PhMcpClientTest)
+
+set_target_properties(PhMcpClientTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhMcpClientTest)
+
+add_executable(PhStructuredOutputTest ${CMAKE_CURRENT_SOURCE_DIR}/PhStructuredOutputTest.cpp)
+
+target_link_libraries(PhStructuredOutputTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhStructuredOutputTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhStructuredOutputTest)

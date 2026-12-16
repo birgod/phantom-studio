@@ -66,6 +66,10 @@ struct PhAiRequest {
   std::vector<PhAiToolSpec> tools;
   float temperature = 1.0f;
   int maxTokens = 0; // 0 = provider default
+  // The shape the reply must have, a JSON Schema; null for free text. Sent
+  // only to a provider that supportsSchema(); phCompleteShaped tells the
+  // others in words and checks every reply either way.
+  PhArchive schema;
   // Asked when the turn is cancelled: the provider ends what is in flight
   // (phAiHttpDefaults) rather than waiting minutes for a reply no one reads.
   std::stop_token stop;

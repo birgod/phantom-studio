@@ -384,6 +384,38 @@ TEST(PhantomSQLite, AVectorIndexKeepsItsRecordsInATable) {
   fs::remove_all(folder);
 }
 
+// A conversation is rows of a table, read back in the order they were said.
+TEST(PhantomSQLite, AConversationKeepsItsMessagesInATable) {
+  PhTestProviders providers;
+  providers.add(std::make_shared<PhSqliteProvider>());
+  const fs::path folder = scratchFolder("conversations");
+  auto db = std::make_shared<PhDatabaseResource>();
+  db->setDriver("SQLite");
+  db->setFile((folder / "memory.sqlite").string());
+  {
+    PhDatabaseConversationStore store(db, "chat");
+    EXPECT_TRUE(store.load("a", 10).empty()); // not made yet
+    for (int i = 0; i < 3; ++i)
+      store.append("a", {{PhAiRole::User, "q" + std::to_string(i)},
+                         {PhAiRole::Assistant, "r" + std::to_string(i)}});
+    store.append("b", {{PhAiRole::User, "other"}});
+    const auto last = store.load("a", 3);
+    ASSERT_EQ(last.size(), 3u);
+    EXPECT_EQ(last[0].content, "r1");
+    EXPECT_EQ(last[0].role, PhAiRole::Assistant);
+    EXPECT_EQ(last[2].content, "r2");
+    EXPECT_THROW(PhDatabaseConversationStore(db, "chat; drop"),
+                 std::runtime_error);
+  }
+  PhDatabaseConversationStore again(db, "chat");
+  EXPECT_EQ(again.load("a", 100).size(), 6u);
+  again.clear("a");
+  EXPECT_TRUE(again.load("a", 100).empty());
+  EXPECT_EQ(again.load("b", 100).size(), 1u);
+  db.reset();
+  fs::remove_all(folder);
+}
+
 // Every sample of a device, a row each, its values as JSON.
 TEST(PhantomSQLite, ASensorLoggerWritesEverySample) {
   PhTestProviders providers;

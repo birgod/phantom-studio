@@ -26,6 +26,7 @@ public:
   std::string displayName() const override { return "Llama (local)"; }
   bool supportsTools() const override { return true; }
   bool supportsStreaming() const override { return true; }
+  bool supportsSchema() const override { return true; }
   bool supportsEmbedding() const override { return true; }
   std::string defaultModel() const override;
   bool modelsAreLocal() const override { return true; }

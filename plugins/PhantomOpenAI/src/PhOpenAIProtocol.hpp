@@ -13,6 +13,13 @@ PhArchive buildRequest(const PhAiRequest &request,
                        const std::string &defaultModel);
 PhAiResponse readResponse(const PhArchive &response);
 
+// Chat Completions (/v1/chat/completions): what a server "compatible with
+// OpenAI" speaks -- LM Studio, vLLM, llama.cpp's server -- where many have no
+// Responses API.
+PhArchive buildChatCompletion(const PhAiRequest &request,
+                              const std::string &defaultModel);
+PhAiResponse readChatCompletion(const PhArchive &response);
+
 // Speech to text (/v1/audio/transcriptions). `language` (ISO-639-1, empty =
 // let the model tell) and `prompt` (words to expect) are hints.
 struct Transcription {

@@ -17,6 +17,7 @@ public:
   bool supportsVision() const override { return true; }
   bool supportsDocuments() const override { return true; } // PDF
   bool supportsStreaming() const override { return false; }
+  bool supportsSchema() const override { return true; }
   std::string defaultModel() const override;
   std::vector<std::string> modelNames() const override;
 

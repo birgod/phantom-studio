@@ -11,6 +11,7 @@
 #include "core/PhBase64.hpp"
 #include "core/PhImage.hpp"
 #include "reflection/PhVariant.hpp"
+#include "resource/ai/PhMcpConnectionResource.hpp"
 #include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphScene.hpp"
 #include "scene/graph/nodes/ai/PhAgentActionNode.hpp"
@@ -18,6 +19,8 @@
 #include "scene/graph/nodes/ai/PhAgentObservationNode.hpp"
 #include "scene/graph/nodes/ai/PhAgentToolNode.hpp"
 #include "scene/graph/nodes/ai/PhChatModelNode.hpp"
+#include "scene/graph/nodes/ai/PhConversationMemoryNode.hpp"
+#include "scene/graph/nodes/ai/PhMcpToolsNode.hpp"
 #include "scene/graph/nodes/ai/PhSpeechToTextNode.hpp"
 #include "scene/graph/nodes/ai/PhTranscriberNode.hpp"
 #include "scene/graph/nodes/audio/PhEnergyDetectorNode.hpp"
@@ -367,6 +370,98 @@ std::string systemText(const PhAiRequest &request) {
 } // namespace
 
 // Who it is comes first; how it is run follows, and asks for no report.
+// Another program's tools, by MCP: the agent is offered what the asset and
+// the node allow, and the call goes to the server.
+TEST_F(AgentGraph, UsesTheToolsOfAnMcpServer) {
+  PhMcpServer remote;
+  remote.initialize();
+  remote.catalog().add(
+      {"add", "Adds a and b.", Json::object({{"type", "object"}}),
+       [](const Json &args) {
+         return Json::object(
+             {{"sum", args["a"].asDouble() + args["b"].asDouble()}});
+       }});
+  remote.catalog().add({"multiply", "Multiplies a and b.",
+                        Json::object({{"type", "object"}}),
+                        [](const Json &) { return Json::object(); }});
+  ASSERT_TRUE(remote.serveHttp(0));
+  auto connection = std::make_shared<PhMcpConnectionResource>();
+  connection->setName("calculator");
+  connection->setTransport(PhMcpTransport::Http);
+  connection->setUrl("http://127.0.0.1:" + std::to_string(remote.httpPort()) +
+                     "/mcp");
+  connection->setAllowedTools({"add", "multiply"});
+  auto *tools = add<PhMcpToolsNode>();
+  tools->setServer(PhRef<PhMcpConnectionResource>(connection));
+  tools->setTools({"add"});
+  wire(agent, "agent", tools, "agent");
+
+  provider->replies = {[](const PhAiRequest &) {
+                         return callTool("add",
+                                         Json::object({{"a", 2}, {"b", 40}}));
+                       },
+                       [](const PhAiRequest &request) {
+                         const auto *answer = lastToolResult(request);
+                         return say(answer ? answer->content : "no answer");
+                       }};
+  agent->setToolAccess(PhAgentToolAccess::None);
+  startGraph();
+  fire();
+  ASSERT_TRUE(runUntil(
+      [&] { return pulses(agent, "done") + pulses(agent, "failed") == 1; }));
+  EXPECT_TRUE(output(agent, "error").toString().empty())
+      << output(agent, "error").toString();
+  EXPECT_NE(output(agent, "response").toString().find("42"), std::string::npos)
+      << output(agent, "response").toString();
+  const auto first = provider->asked().front();
+  EXPECT_TRUE(offers(first, "add"));
+  EXPECT_FALSE(offers(first, "multiply")); // the node narrows it
+  scene.stop();
+  remote.stop();
+}
+
+// A conversation under a key goes on from run to run: what was said before
+// is in the next run.
+TEST_F(AgentGraph, RemembersTheConversationUnderItsKey) {
+  auto *memory = add<PhConversationMemoryNode>();
+  memory->setKey(
+      "agent-test-" +
+      std::to_string(
+          std::chrono::steady_clock::now().time_since_epoch().count()));
+  wire(memory, "conversation", agent, "conversation");
+  provider->replies = {
+      [](const PhAiRequest &) { return say("Hi, Mimi."); },
+      [](const PhAiRequest &) { return say("You are Mimi."); }};
+  startGraph();
+  agent->findInput("prompt")->setValue(PhVariant(std::string("I am Mimi.")));
+  fire();
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 1; }));
+  agent->findInput("prompt")->setValue(PhVariant(std::string("Who am I?")));
+  fire();
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 2; }));
+  const std::string seen = lastUserText(provider->asked().back());
+  EXPECT_NE(seen.find("User: I am Mimi."), std::string::npos) << seen;
+  EXPECT_NE(seen.find("You: Hi, Mimi."), std::string::npos) << seen;
+  EXPECT_NE(seen.find("Who am I?"), std::string::npos) << seen;
+  memory->clear();
+}
+
+// A final answer of a shape: it is on `data`, and one out of shape is asked
+// to be put right.
+TEST_F(AgentGraph, AnAnswerOfTheSchemasShapeIsOnData) {
+  agent->setSchema(R"({"type": "object", "properties": {"n": {"type":
+      "integer"}}, "required": ["n"]})");
+  provider->replies = {[](const PhAiRequest &) { return say("It is seven."); },
+                       [](const PhAiRequest &) { return say(R"({"n": 7})"); }};
+  startGraph();
+  fire();
+  ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 1; }));
+  const auto asked = provider->asked();
+  ASSERT_EQ(asked.size(), 2u);
+  EXPECT_NE(systemText(asked[0]).find("JSON Schema"), std::string::npos);
+  EXPECT_EQ(Json::fromVariant(output(agent, "data"))["n"].asInt(), 7);
+}
+
 TEST_F(AgentGraph, ItIsWhoItsInstructionsSay) {
   provider->replies = {[](const PhAiRequest &) { return say("にゃ"); }};
   agent->setInstructions("あなたは猫のミミです。");

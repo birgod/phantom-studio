@@ -17,6 +17,7 @@
 #include "PhOpenAISpeechNodes.hpp"
 #include "PhTestProviders.hpp"
 
+#include <cstdlib>
 #include <memory>
 
 #include <gtest/gtest.h>
@@ -463,4 +464,170 @@ TEST(PhOpenAIModelNodes, GiveTheProviderAsTheyAreSet) {
   EXPECT_FALSE(codex.chatModel(error));
   EXPECT_NE(error.find("codex"), std::string::npos) << error;
   PhTestProviders::server().remove(PhAiProvider::kKind, "openai");
+}
+
+// Chat Completions, what a server "compatible with OpenAI" speaks: a tool's
+// call goes back with its arguments as text, and its pictures after it.
+TEST(PhOpenAIProtocol, AConversationIsChatCompletionsMessages) {
+  PhAiRequest request;
+  request.messages = {{PhAiRole::System, "Be brief."},
+                      {PhAiRole::User, "Look."}};
+  request.messages[1].images.push_back({"image/png", "AAAA"});
+  PhAiMessage calls{PhAiRole::Assistant, ""};
+  calls.toolCalls =
+      Json::array({Json::object({{"id", "c1"},
+                                 {"name", "zoom"},
+                                 {"arguments", Json::object({{"x", 2}})}})});
+  request.messages.push_back(calls);
+  PhAiMessage answer{PhAiRole::Tool, "closer"};
+  answer.toolCallId = "c1";
+  answer.images.push_back({"image/jpeg", "BBBB"});
+  request.messages.push_back(answer);
+  request.schema = Json::object({{"type", "object"}});
+  request.tools.push_back({"zoom", "Zooms in.", Json()});
+  request.maxTokens = 100;
+
+  const Json body = PhOpenAIProtocol::buildChatCompletion(request, "local");
+  EXPECT_EQ(body["model"], "local");
+  const Json &messages = body["messages"];
+  ASSERT_EQ(messages.size(), 5u);
+  EXPECT_EQ(messages[0]["content"], "Be brief.");
+  EXPECT_EQ(messages[1]["content"][0]["image_url"]["url"],
+            "data:image/png;base64,AAAA");
+  EXPECT_EQ(messages[2]["tool_calls"][0]["function"]["arguments"], "{\"x\":2}");
+  EXPECT_EQ(messages[3]["role"], "tool");
+  EXPECT_EQ(messages[3]["tool_call_id"], "c1");
+  EXPECT_EQ(messages[4]["role"], "user"); // the tool's picture
+  EXPECT_EQ(body["response_format"]["json_schema"]["schema"]["type"], "object");
+  EXPECT_EQ(body["tools"][0]["function"]["parameters"]["type"], "object");
+  EXPECT_EQ(body["max_tokens"], 100);
+  EXPECT_FALSE(body.has("temperature"));
+
+  const auto reply = PhOpenAIProtocol::readChatCompletion(Json::fromJson(R"({
+    "choices": [{"message": {"role": "assistant", "content": null,
+      "tool_calls": [{"id": "c2", "type": "function",
+        "function": {"name": "zoom", "arguments": "{\"x\": 3}"}}]},
+      "finish_reason": "tool_calls"}],
+    "usage": {"prompt_tokens": 9, "completion_tokens": 2}})"));
+  ASSERT_TRUE(reply.ok) << reply.errorMessage;
+  EXPECT_EQ(reply.message.toolCalls[0]["arguments"]["x"], 3);
+  EXPECT_EQ(reply.promptTokens, 9);
+  EXPECT_FALSE(PhOpenAIProtocol::readChatCompletion(Json::fromJson(R"({
+    "choices": [{"message": {"role": "assistant", "tool_calls": [{"id": "c",
+      "function": {"name": "zoom", "arguments": "{x"}}]}}]})"))
+                   .ok);
+}
+
+// At another address the provider asks by Chat Completions, of the server's
+// own first model, and sends nothing only OpenAI knows.
+TEST(PhOpenAIProvider, AnotherServerIsAskedByChatCompletions) {
+  PhHttpServer server;
+  Json asked;
+  std::string path;
+  server.get("/v1/models",
+             [](const PhHttpServer::Request &, PhHttpServer::Reply &reply) {
+               reply.set(200, R"({"data": [{"id": "qwen3"}, {"id": "llama"}]})",
+                         "application/json");
+             });
+  const auto answer = [&](const PhHttpServer::Request &request,
+                          PhHttpServer::Reply &reply) {
+    asked = Json::fromJson(request.body);
+    path = request.path;
+    if (path == "/v1/chat/completions")
+      reply.set(200, R"({"choices": [{"message": {"role": "assistant",
+        "content": "hi"}, "finish_reason": "stop"}]})",
+                "application/json");
+    else
+      reply.set(200, R"({"status": "completed", "output": [{"type": "message",
+        "content": [{"type": "output_text", "text": "hi"}]}]})",
+                "application/json");
+  };
+  server.post("/v1/chat/completions", answer);
+  server.post("/v1/responses", answer);
+  ASSERT_TRUE(server.start(PhEndpoint(PhIpAddress::loopback(), 0)));
+
+  PhSettingsServer settings;
+  settings.initialize();
+  settings.discoverSections();
+  auto *openai = PhSettingsServer::section<PhOpenAISettings>();
+  ASSERT_NE(openai, nullptr);
+  openai->apiKey.clear();
+  openai->model.clear();
+  openai->baseUrl = "http://127.0.0.1:" + std::to_string(server.port());
+
+  PhOpenAIProvider provider;
+  PhAiRequest request;
+  request.messages = {{PhAiRole::User, "hello"}};
+  auto reply = provider.complete(request);
+  ASSERT_TRUE(reply.ok) << reply.errorMessage;
+  EXPECT_EQ(path, "/v1/chat/completions");
+  EXPECT_EQ(asked["model"], "llama"); // the first, sorted
+  EXPECT_EQ(reply.message.content, "hi");
+  EXPECT_FALSE(asked.has("reasoning_effort"));
+
+  // A thinking model told not to think, in each API's own words.
+  openai->reasoningEffort = "none";
+  reply = provider.complete(request);
+  ASSERT_TRUE(reply.ok) << reply.errorMessage;
+  EXPECT_EQ(asked["reasoning_effort"], "none");
+
+  // Responses when asked for, still without OpenAI's encrypted reasoning.
+  openai->api = PhOpenAIApiKind::Responses;
+  reply = provider.complete(request);
+  ASSERT_TRUE(reply.ok) << reply.errorMessage;
+  EXPECT_EQ(path, "/v1/responses");
+  EXPECT_FALSE(asked.has("include"));
+  EXPECT_EQ(asked["reasoning"]["effort"], "none");
+  openai->api = PhOpenAIApiKind::Auto;
+  openai->reasoningEffort.clear();
+  openai->baseUrl = "https://api.openai.com";
+  server.stop();
+}
+
+// Against a real server of the same API (Ollama's /v1, LM Studio, vLLM):
+// PH_OPENAI_COMPATIBLE_URL names it and PH_OPENAI_COMPATIBLE_MODEL a model
+// it has; skipped without them.
+TEST(PhOpenAIProvider, ACompatibleServerAnswersInShapeAndCallsTools) {
+  const char *url = std::getenv("PH_OPENAI_COMPATIBLE_URL");
+  const char *model = std::getenv("PH_OPENAI_COMPATIBLE_MODEL");
+  if (!url || !model)
+    GTEST_SKIP() << "set PH_OPENAI_COMPATIBLE_URL and _MODEL";
+  PhSettingsServer settings;
+  settings.initialize();
+  settings.discoverSections();
+  auto *openai = PhSettingsServer::section<PhOpenAISettings>();
+  ASSERT_NE(openai, nullptr);
+  openai->apiKey.clear();
+  openai->baseUrl = url;
+  openai->model = model;
+  // A local thinking model otherwise thinks for most of a minute.
+  openai->reasoningEffort = "none";
+
+  PhOpenAIProvider provider;
+  PhAiRequest request;
+  request.temperature = 0.0f;
+  request.messages = {{PhAiRole::User,
+                       "Sort this message: the server is down and nobody can "
+                       "log in. Is it urgent?"}};
+  request.schema = Json::fromJson(R"({"type": "object", "properties": {
+      "urgent": {"type": "boolean"}}, "required": ["urgent"]})");
+  auto reply = provider.complete(request);
+  ASSERT_TRUE(reply.ok) << reply.errorMessage;
+  const Json shaped = Json::fromJson(reply.message.content);
+  EXPECT_TRUE(shaped["urgent"].isBool()) << reply.message.content;
+
+  request.schema = Json();
+  request.messages = {
+      {PhAiRole::User, "How many red chairs are in the warehouse?"}};
+  request.tools.push_back(
+      {"stock_count", "How many of an item are in the warehouse.",
+       Json::fromJson(R"({"type": "object", "properties": {"item":
+           {"type": "string"}}, "required": ["item"]})")});
+  reply = provider.complete(request);
+  ASSERT_TRUE(reply.ok) << reply.errorMessage;
+  ASSERT_FALSE(reply.message.toolCalls.empty()) << reply.message.content;
+  EXPECT_EQ(reply.message.toolCalls[0]["name"], "stock_count");
+  openai->baseUrl = "https://api.openai.com";
+  openai->model.clear();
+  openai->reasoningEffort.clear();
 }

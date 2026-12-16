@@ -1645,6 +1645,24 @@ type Resource.MattingResource : ProcessorResource
   property sensor: string
   property source: Ref<Resource>
   property values: MattingValues
+type Resource.McpConnectionResource : Resource
+  constructor()
+  method callTool(tool: string, arguments: string) -> string
+  method getToolChoicesStr() -> string [reads]
+  method test() -> string
+  property allowedTools: List<string>
+  property arguments: List<string>
+  property command: string
+  property credential: string
+  property environment: Map<string, string>
+  property headers: Map<string, string>
+  property oauth: Ref<OAuth2Resource>
+  property secretEnvironment: Map<string, string>
+  property status: Diagnostic [readonly] [transient]
+  property timeout: double
+  property transport: McpTransport
+  property url: string
+  property workingDirectory: string
 type Resource.MediaResource : Resource [abstract]
 type Resource.MediaTextureResource : TextureResource
   constructor()
@@ -3998,6 +4016,8 @@ type SceneGraph.AgentNode : AsyncGraphNode
   property memory: AgentMemory
   property mode: AgentRunMode
   property onFailure: AgentFailureAction
+  property schema: string
+  property status: Diagnostic [readonly] [transient]
   property timeout: double
   property toolAccess: AgentToolAccess
 type SceneGraph.AgentObservationNode : GraphNode
@@ -4082,6 +4102,15 @@ type SceneGraph.CompareNode : GraphNode
   constructor()
   property epsilon: double
   property operation: CompareOperation
+type SceneGraph.ConversationMemoryNode : GraphNode
+  constructor()
+  method clear() -> void
+  property database: Ref<DatabaseResource>
+  property keep: int
+  property key: string
+  property status: Diagnostic [readonly] [transient]
+  property store: ConversationStoreKind
+  property table: string
 type SceneGraph.CountCrossingsNode : GraphNode
   constructor()
   property anchor: float
@@ -4519,6 +4548,8 @@ type SceneGraph.LineCrossingsNode : GraphNode
 type SceneGraph.LlmNode : RequestGraphNode
   constructor()
   property prompt: string
+  property schema: string
+  property status: Diagnostic [readonly] [transient]
   property system: string
 type SceneGraph.LogNode : GraphNode
   constructor()
@@ -4555,6 +4586,19 @@ type SceneGraph.MattingNode : AsyncGraphNode
   property model: Ref<ModelResource>
   property resolution: int
   property values: MattingValues
+type SceneGraph.McpCallNode : RequestGraphNode
+  constructor()
+  method toolChoices() -> string [reads]
+  property arguments: string
+  property server: Ref<McpConnectionResource>
+  property status: Diagnostic [readonly] [transient]
+  property tool: string
+type SceneGraph.McpToolsNode : GraphNode
+  constructor()
+  method toolChoices() -> string [reads]
+  property server: Ref<McpConnectionResource>
+  property status: Diagnostic [readonly] [transient]
+  property tools: List<string>
 type SceneGraph.MediaAudioNode : GraphNode
   constructor()
   property playOnStart: bool
@@ -5295,6 +5339,7 @@ enum ColorMode: Attribute=0 Constant=1 Intensity=2 Height=3
 enum CompareOperation: Greater=0 Less=1 GreaterEqual=2 LessEqual=3 Equal=4 NotEqual=5 ApproximatelyEqual=6 ApproximatelyNotEqual=7
 enum ComponentFlag [flags]: EditorOnly=1
 enum ContainerType: Sequential=0 Associative=1 Set=2
+enum ConversationStoreKind: Memory=0 File=1 Database=2
 enum DatabaseLocation: Project=0 UserData=1
 enum DetectionMerge: NMS=0 SoftNMS=1 WBF=2
 enum DetectionTrackerMethod: ByteTrack=0 OCSORT=1 BoTSORT=2
@@ -5347,6 +5392,7 @@ enum MailTake: Unseen=0 New=1
 enum MailboxPreset: Custom=0 Gmail=1 Outlook=2 iCloud=3 Yahoo=4
 enum MathOperation: Add=0 Subtract=1 Multiply=2 Divide=3 Modulo=4 Power=5 Min=6 Max=7
 enum MattingValues: Auto=0 Unit=1 Centered=2 ImageNet=3
+enum McpTransport: Stdio=0 Http=1
 enum MeshProjectionShading: Shaded=0 Depth=1 Normal=2
 enum MeshTopology: Triangles=0 Lines=1
 enum MlDevice: Auto=0 Cpu=1 Cuda=2 Metal=3 DirectML=4
@@ -5497,12 +5543,14 @@ node AgentActionNode
 node AgentGraphToolNode
   input agent: agent
 node AgentNode
+  input conversation: chatMemory
   input model: chatModel
   input prompt: string
   input stop: exec
   input trigger: exec
   output agent: agent
   output busy: bool
+  output data: json
   output done: exec
   output error: string
   output failed: exec
@@ -5591,6 +5639,8 @@ node CompareNode
   input a: any
   input b: any
   output out: bool
+node ConversationMemoryNode
+  output conversation: chatMemory
 node CountCrossingsNode
   input image: image
   input names: string
@@ -5910,10 +5960,12 @@ node LineCrossingsNode
   output id: number
   output label: string
 node LlmNode
+  input conversation: chatMemory
   input model: chatModel
   input prompt: string
   input system: string
   input trigger: exec
+  output data: json
   output done: exec
   output error: string
   output failed: exec
@@ -5961,6 +6013,16 @@ node MattingNode
   output error: string
   output image: image
   output matte: image
+node McpCallNode
+  input arguments: json
+  input trigger: exec
+  output done: exec
+  output error: string
+  output failed: exec
+  output result: json
+  output text: string
+node McpToolsNode
+  input agent: agent
 node MediaAudioNode
   input cue: exec
   input from: number

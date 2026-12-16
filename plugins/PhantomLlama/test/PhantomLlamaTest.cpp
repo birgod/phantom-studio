@@ -5,9 +5,11 @@
 #include <ai/PhEmbedder.hpp>
 #include <ai/PhKnowledgeBase.hpp>
 #include <ai/PhMemoryVectorIndex.hpp>
+#include <ai/PhStructuredOutput.hpp>
 #include <os/PhEnvironment.hpp>
 #include <reflection/PhReflection.hpp>
 #include <resource/PhResourceServer.hpp>
+#include <serialization/PhJsonSchema.hpp>
 #include "PhLlamaModelNodes.hpp"
 #include "PhLlamaModelResource.hpp"
 #include "PhLlamaProvider.hpp"
@@ -62,6 +64,36 @@ TEST(PhLlamaProviderTest, RealGeneration) {
   EXPECT_FALSE(res.message.content.empty());
   EXPECT_EQ(res.message.role, PhAiRole::Assistant);
   EXPECT_GT(res.completionTokens, 0);
+}
+
+// A reply held to a JSON Schema by a grammar: it fits the shape from the
+// first try, which a small model asked only in words does not always do.
+TEST(PhLlamaProviderTest, AReplyIsHeldToTheSchema) {
+  const char *model = std::getenv("PHANTOM_LLAMA_MODEL");
+  if (!model || *model == '\0')
+    GTEST_SKIP() << "PHANTOM_LLAMA_MODEL not set";
+
+  PhLlamaProvider provider;
+  ASSERT_TRUE(provider.supportsSchema());
+  PhAiRequest req;
+  req.temperature = 0.0f;
+  req.maxTokens = 128;
+  req.schema = PhArchive::fromJson(R"({"type": "object", "properties": {
+      "category": {"type": "string", "enum": ["incident", "question"]},
+      "urgent": {"type": "boolean"}, "summary": {"type": "string"}},
+      "required": ["category", "urgent", "summary"],
+      "additionalProperties": false})");
+  req.messages.push_back(
+      {PhAiRole::User,
+       "Sort this message: the server is down and nobody can log in.",
+       {},
+       {}});
+  const PhAiResponse res = provider.complete(req);
+  ASSERT_TRUE(res.ok) << res.errorMessage;
+  const auto value = phJsonInReply(res.message.content);
+  ASSERT_TRUE(value.has_value()) << res.message.content;
+  EXPECT_TRUE(phJsonSchemaIssues(*value, req.schema).empty())
+      << res.message.content;
 }
 
 // Streaming: tokens arrive incrementally and concatenate to the full reply.

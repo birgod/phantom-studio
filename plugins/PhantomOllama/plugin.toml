@@ -1,0 +1,13 @@
+[plugin]
+id = "Ollama"
+name = "Ollama"
+version = "0.1.0"
+module = "Ollama"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "Models Ollama runs, on this machine or another, for the AI server."
+category = "AI"
+default_enabled = false
+
+[build]
+ci = "pr"

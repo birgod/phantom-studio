@@ -8,8 +8,8 @@
 
 // OpenAI API provider: the Responses API and embeddings, over HTTPS (no SDK).
 // Settings take precedence over OPENAI_API_KEY; the address is a setting too,
-// so a server with the same API can stand in. Speech is the OpenAI Voice and
-// OpenAI Transcriber nodes' (PhOpenAISpeechNodes).
+// so a server with the same API can stand in, asked by Chat Completions. Speech
+// is the OpenAI Voice and OpenAI Transcriber nodes' (PhOpenAISpeechNodes).
 class PhOpenAIProvider : public PhAiProvider {
 public:
   std::string name() const override { return "openai"; }
@@ -18,6 +18,7 @@ public:
   bool supportsVision() const override { return true; }
   bool supportsDocuments() const override { return true; }
   bool supportsStreaming() const override { return false; }
+  bool supportsSchema() const override { return true; }
   bool supportsEmbedding() const override { return true; }
   std::string defaultModel() const override;
   std::vector<std::string> modelNames() const override;

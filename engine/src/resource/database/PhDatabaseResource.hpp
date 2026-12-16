@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ai/PhConversationMemory.hpp"
 #include "ai/PhVectorIndex.hpp"
 #include "core/PhInboxes.hpp"
 #include "db/PhSql.hpp"
@@ -196,4 +197,27 @@ private:
   std::string _table;
   // The length the table was made for this run, 0 before.
   size_t _made = 0;
+};
+
+// A table of a Database asset, one row per message, made when missing:
+// (conversation, created, seq, role, content). Rows are only added, so runs
+// on one key at once do not overwrite each other, and the conversation can be
+// read with SQL.
+class PH_API PhDatabaseConversationStore : public PhConversationStore {
+private:
+  std::shared_ptr<PhDatabaseResource> _database;
+  std::string _table;
+  std::stop_token _stop;
+
+public:
+  PhDatabaseConversationStore(std::shared_ptr<PhDatabaseResource> database,
+                              std::string table, std::stop_token stop = {});
+
+  std::vector<PhAiMessage> load(const std::string &key, size_t count) override;
+  void append(const std::string &key,
+              const std::vector<PhAiMessage> &messages) override;
+  void clear(const std::string &key) override;
+
+private:
+  void ensureTable();
 };

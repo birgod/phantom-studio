@@ -38,6 +38,7 @@ public:
   bool supportsStreaming() const override {
     return _provider->supportsStreaming();
   }
+  bool supportsSchema() const override { return _provider->supportsSchema(); }
 
   PhAiResponse complete(const PhAiRequest &request,
                         const PhAiProvider::TokenCallback &onToken) override {

@@ -28,8 +28,17 @@ std::string PhOpenAIApi::base() {
   return kOpenAiUrl;
 }
 
+bool PhOpenAIApi::isOpenAI() { return base() == kOpenAiUrl; }
+
+bool PhOpenAIApi::chatCompletions() {
+  const auto *settings = PhSettingsServer::section<PhOpenAISettings>();
+  const PhOpenAIApiKind api = settings ? settings->api : PhOpenAIApiKind::Auto;
+  return api == PhOpenAIApiKind::ChatCompletions ||
+         (api == PhOpenAIApiKind::Auto && !isOpenAI());
+}
+
 bool PhOpenAIApi::missingKey(const std::string &key) {
-  return key.empty() && base() == kOpenAiUrl;
+  return key.empty() && isOpenAI();
 }
 
 PhHttpClient PhOpenAIApi::client(const std::string &key, int connectSeconds,

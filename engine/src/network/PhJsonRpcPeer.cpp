@@ -26,7 +26,7 @@ Json makeError(const Json &id, int code, const std::string &message,
 struct PhJsonRpcPeer::Impl {
   struct Pending {
     std::mutex mutex;
-    std::condition_variable cv;
+    std::condition_variable_any cv;
     bool done = false;
     CallResult result;
   };
@@ -229,7 +229,8 @@ void PhJsonRpcPeer::wait() {
 
 PhJsonRpcPeer::CallResult PhJsonRpcPeer::call(const std::string &method,
                                               const Json &params,
-                                              int timeoutMs) {
+                                              int timeoutMs,
+                                              std::stop_token stop) {
   if (!_impl->transport) {
     return {false, Json(), kTransportError, "no transport", Json()};
   }
@@ -253,11 +254,13 @@ PhJsonRpcPeer::CallResult PhJsonRpcPeer::call(const std::string &method,
   }
 
   std::unique_lock<std::mutex> lock(pending->mutex);
-  if (!pending->cv.wait_for(lock, std::chrono::milliseconds(timeoutMs),
+  if (!pending->cv.wait_for(lock, stop, std::chrono::milliseconds(timeoutMs),
                             [&] { return pending->done; })) {
     lock.unlock();
     std::lock_guard<std::mutex> plock(_impl->pendingMutex);
     _impl->pending.erase(id);
+    if (stop.stop_requested())
+      return {false, Json(), kStopped, "stopped", Json()};
     return {false, Json(), kTimeout, "call timed out", Json()};
   }
   return pending->result;

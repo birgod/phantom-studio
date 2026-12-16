@@ -74,6 +74,8 @@
 !PhantomMujoco/**
 !PhantomNDI/
 !PhantomNDI/**
+!PhantomOllama/
+!PhantomOllama/**
 !PhantomONNXRuntime/
 !PhantomONNXRuntime/**
 !PhantomOpen3D/

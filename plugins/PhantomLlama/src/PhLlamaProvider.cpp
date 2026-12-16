@@ -217,6 +217,12 @@ struct PhLlamaProvider::Impl {
       inputs.tools = toChatTools(request.tools);
       inputs.use_jinja = true;
       inputs.add_generation_prompt = true;
+      // A reply of a schema's shape is held to it by a grammar from the first
+      // token, which leaves no room to think first.
+      if (request.schema.isObject() && request.tools.empty()) {
+        inputs.json_schema = request.schema.toJson();
+        inputs.enable_thinking = false;
+      }
       try {
         return common_chat_templates_apply(tmpls.get(), inputs);
       } catch (const std::exception &e) {
@@ -308,6 +314,17 @@ PhAiResponse PhLlamaProvider::complete(const PhAiRequest &request,
   // Sampler chain: greedy for temperature<=0, else temperature + distribution.
   llama_sampler *smpl =
       llama_sampler_chain_init(llama_sampler_chain_default_params());
+  if (request.schema.isObject() && !params.grammar.empty() &&
+      !params.grammar_lazy) {
+    llama_sampler *grammar =
+        llama_sampler_init_grammar(vocab, params.grammar.c_str(), "root");
+    if (!grammar) {
+      llama_sampler_free(smpl);
+      response.errorMessage = "the schema could not be made a grammar";
+      return response;
+    }
+    llama_sampler_chain_add(smpl, grammar);
+  }
   if (request.temperature <= 0.0f) {
     llama_sampler_chain_add(smpl, llama_sampler_init_greedy());
   } else {

@@ -34,6 +34,8 @@ public:
   // Reads attached files (a PDF) as documents, not as pictures of pages.
   virtual bool supportsDocuments() const { return false; }
   virtual bool supportsStreaming() const { return false; }
+  // Holds its reply to PhAiRequest::schema itself (structured output).
+  virtual bool supportsSchema() const { return false; }
 
   // `onToken`, when given, hears the reply as it is written; the response
   // still holds all of it.

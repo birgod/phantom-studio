@@ -211,6 +211,10 @@ PhAiResponse PhClaudeProvider::complete(const PhAiRequest &request) {
   body["messages"] = buildMessages(request, system);
   if (!system.empty())
     body["system"] = system;
+  if (request.schema.isObject())
+    body["output_config"] = Json::object(
+        {{"format", Json::object({{"type", "json_schema"},
+                                  {"schema", request.schema}})}});
 
   if (!request.tools.empty()) {
     Json tools = Json::array();

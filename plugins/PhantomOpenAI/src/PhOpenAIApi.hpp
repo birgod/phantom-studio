@@ -14,6 +14,11 @@ namespace PhOpenAIApi {
 std::string key();
 // The settings' address; OpenAI's own unless another is named.
 std::string base();
+// Whether the address is OpenAI's own, which alone has everything (its
+// default model, encrypted reasoning).
+bool isOpenAI();
+// Whether a conversation goes by Chat Completions rather than Responses.
+bool chatCompletions();
 // OpenAI wants a key; a server of the same API on this machine may not.
 bool missingKey(const std::string &key);
 inline constexpr const char *kNoKey =

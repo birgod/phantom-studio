@@ -2,6 +2,7 @@
 
 #include "ai/PhAgentAttachment.hpp"
 #include "ai/PhAgentSession.hpp"
+#include "ai/PhStructuredOutput.hpp"
 #include "core/PhDateTime.hpp"
 #include "core/PhImage.hpp"
 #include "network/PhReflectionRpc.hpp"
@@ -16,6 +17,9 @@
 #include "scene/graph/nodes/ai/PhAgentObservationNode.hpp"
 #include "scene/graph/nodes/ai/PhAgentToolNode.hpp"
 #include "scene/graph/nodes/ai/PhChatModelNode.hpp"
+#include "scene/graph/nodes/ai/PhMcpToolsNode.hpp"
+#include "scene/graph/nodes/ai/PhConversationMemoryNode.hpp"
+#include "serialization/PhJsonSchema.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -154,6 +158,7 @@ struct PhAgentNode::Impl {
   int keptImages = 4;
   double timeout = 120;
   PhAgentFailureAction onFailure = PhAgentFailureAction::Hold;
+  std::string schema;
 
   // What the wires give it, collected for each run on the graph thread.
   struct Links {
@@ -163,7 +168,8 @@ struct PhAgentNode::Impl {
     std::vector<std::shared_ptr<PhAgentActionState>> actions;
     std::vector<std::shared_ptr<PhAgentToolState>> tools;
     std::vector<PhToolCatalog::Tool> graphs;
-    std::stop_source stop; // of what the graphs run
+    std::vector<PhMcpToolSource> mcp; // listed on the worker
+    std::stop_source stop; // of what the graphs and servers run
   };
 
   // The run's snapshot (graph thread -> worker). The observations are put in
@@ -179,14 +185,21 @@ struct PhAgentNode::Impl {
   int jobKeptImages = 4;
   bool jobFresh = false; // starts a new conversation
   PhAgentToolAccess jobAccess = PhAgentToolAccess::ReadOnly;
+  PhArchive jobSchema; // null: an answer in words
+  // The conversation it goes on with, kept outside (a Conversation Memory),
+  // and what was said to it this run, which is added to it.
+  std::shared_ptr<PhConversationMemory> jobMemory;
+  std::string jobSaid;
   Links jobLinks;
 
   // The worker's result.
   std::string resultText;
+  PhArchive resultData;
   std::string resultError;
 
   // Published outputs.
   std::string response;
+  PhVariant data;
   std::string error;
   uint64_t donePulse = 0;
   uint64_t failedPulse = 0;
@@ -255,8 +268,10 @@ PhAgentNode::PhAgentNode() : _impl(std::make_unique<Impl>()) {
   addExecInput("stop");
   addInput("prompt", "string");
   addInput("model", "chatModel");
+  addInput("conversation", PhConversationMemoryNode::kLinkType);
   addOutput("agent", kPhAgentLinkType);
   addOutput("response", "string");
+  addOutput("data", "json");
   addOutput("error", "string");
   addOutput("busy", "bool");
   addExecOutput("done");
@@ -343,6 +358,21 @@ void PhAgentNode::setOnFailure(PhAgentFailureAction action) {
   notifyPropertyChanged("onFailure");
 }
 
+const std::string &PhAgentNode::schema() const { return _impl->schema; }
+void PhAgentNode::setSchema(const std::string &schema) {
+  if (_impl->schema == schema)
+    return;
+  _impl->schema = schema;
+  notifyPropertyChanged("schema");
+}
+
+PhDiagnostic PhAgentNode::status() const {
+  if (_impl->schema.find_first_not_of(" \t\r\n") != std::string::npos)
+    if (std::string error = phJsonSchemaError(_impl->schema); !error.empty())
+      return PhDiagnostic::error(error);
+  return PhDiagnostic::ok({});
+}
+
 bool PhAgentNode::needsGraphTick() const {
   // Interval and OnChange decide for themselves when to run, so they are
   // asked every step.
@@ -351,6 +381,7 @@ bool PhAgentNode::needsGraphTick() const {
 }
 
 void PhAgentNode::onAsyncReset() {
+  _impl->data = PhVariant();
   _impl->response.clear();
   _impl->error.clear();
   _impl->lastStart = -1;
@@ -392,6 +423,9 @@ bool PhAgentNode::prepareJob() {
       } else if (auto *graph = dynamic_cast<PhAgentGraphToolNode *>(node)) {
         if (auto callable = graph->tool(links.stop.get_token()))
           links.graphs.push_back(std::move(*callable));
+      } else if (auto *mcp = dynamic_cast<PhMcpToolsNode *>(node)) {
+        if (PhMcpToolSource source = mcp->source(); source.server)
+          links.mcp.push_back(std::move(source));
       }
     }
 
@@ -436,7 +470,8 @@ bool PhAgentNode::prepareJob() {
   const bool keeps = _impl->keepsConversation();
   const std::string system = systemPromptFor(
       _impl->instructions, !links.observations.empty(), !links.actions.empty(),
-      !links.tools.empty() || !links.graphs.empty(), _impl->toolAccess);
+      !links.tools.empty() || !links.graphs.empty() || !links.mcp.empty(),
+      _impl->toolAccess);
   std::string context = "Now: " + localTime();
   if (since >= 0)
     context += " (" + ago(since) + " since your last run)";
@@ -610,6 +645,26 @@ bool PhAgentNode::prepareJob() {
   _impl->jobKeptImages = _impl->keptImages;
   _impl->jobFresh = !_impl->keepsConversation();
   _impl->jobAccess = _impl->toolAccess;
+  std::string memoryError;
+  _impl->jobMemory =
+      phTakeConversation(*this, memoryError, links.stop.get_token());
+  if (!memoryError.empty()) {
+    _impl->jobError = memoryError;
+    _impl->jobModel.reset();
+  }
+  // The conversation is the memory's: each run starts afresh from it.
+  if (_impl->jobMemory)
+    _impl->jobFresh = true;
+  _impl->jobSaid = said;
+  _impl->jobSchema = PhArchive();
+  if (_impl->schema.find_first_not_of(" \t\r\n") != std::string::npos) {
+    if (std::string error = phJsonSchemaError(_impl->schema); !error.empty()) {
+      _impl->jobError = error;
+      _impl->jobModel.reset();
+    } else {
+      _impl->jobSchema = PhArchive::fromJson(_impl->schema);
+    }
+  }
   _impl->jobLinks = std::move(links);
   _impl->stopRequested.store(false);
   _impl->timedOut.store(false);
@@ -618,6 +673,7 @@ bool PhAgentNode::prepareJob() {
 
 void PhAgentNode::runJob() {
   _impl->resultText.clear();
+  _impl->resultData = PhArchive();
   _impl->resultError.clear();
 
   std::shared_ptr<PhChatModel> model = std::move(_impl->jobModel);
@@ -633,12 +689,29 @@ void PhAgentNode::runJob() {
       _impl->session = std::make_shared<PhAgentSession>();
     session = _impl->session;
   }
-  session->setChatModel(std::move(model));
-  session->setSystemPrompt(_impl->jobSystem);
+  session->setChatModel(model);
+  std::string system = _impl->jobSystem;
+  if (_impl->jobSchema.isObject())
+    system += "\n\nYour final answer is read by the graph: " +
+              phSchemaInstruction(_impl->jobSchema);
+  session->setSystemPrompt(system);
   // It is whoever the instructions say, not a CLI's coding assistant.
   session->setReplacesBuiltInAgent(true);
   session->setMaxIterations(_impl->jobMaxIterations);
   session->setKeptImages(_impl->jobKeptImages);
+  // A server's tools are listed here, off the graph: one that starts takes
+  // seconds.
+  for (const auto &source : _impl->jobLinks.mcp) {
+    std::string error;
+    auto tools =
+        phMcpAgentTools(source, error, _impl->jobLinks.stop.get_token());
+    if (!error.empty()) {
+      _impl->resultError = error;
+      return;
+    }
+    for (auto &tool : tools)
+      _impl->jobTools.own.push_back(std::move(tool));
+  }
   session->setTools(_impl->jobTools);
   // There is no one to ask: what the access allows runs, the rest is refused.
   if (_impl->jobAccess == PhAgentToolAccess::Full)
@@ -650,6 +723,21 @@ void PhAgentNode::runJob() {
 
   // What it sees now, by name.
   std::string text = std::move(_impl->jobText);
+  // What was said before, told rather than given as its own history: a CLI
+  // agent keeps a history of its own that cannot be handed one.
+  if (const auto &memory = _impl->jobMemory) {
+    try {
+      if (const std::string earlier = phConversationText(memory->load());
+          !earlier.empty())
+        text = "<conversation>\nWhat was said before in this conversation, "
+               "oldest first:\n" +
+               earlier + "</conversation>\n\n" + text;
+    } catch (const std::exception &e) {
+      _impl->resultError =
+          std::string("could not read the conversation: ") + e.what();
+      return;
+    }
+  }
   std::vector<PhAgentAttachment> attachments;
   if (!_impl->jobObservations.empty()) {
     const double t = now();
@@ -692,6 +780,40 @@ void PhAgentNode::runJob() {
                   else if (entry.kind == PhAgentEntry::Kind::Error)
                     _impl->resultError = entry.text;
                 });
+  if (_impl->jobSchema.isObject() && _impl->resultError.empty() &&
+      !_impl->stopRequested.load())
+    shapeAnswer(*model);
+  if (_impl->jobMemory && _impl->resultError.empty() &&
+      !_impl->stopRequested.load())
+    try {
+      _impl->jobMemory->add(
+          _impl->jobSaid.empty() ? std::string("(no message)") : _impl->jobSaid,
+          _impl->resultText);
+    } catch (const std::exception &e) {
+      _impl->resultError =
+          std::string("could not keep the conversation: ") + e.what();
+    }
+}
+
+void PhAgentNode::shapeAnswer(PhChatModel &model) {
+  if (auto value = phJsonInReply(_impl->resultText);
+      value && phJsonSchemaIssues(*value, _impl->jobSchema).empty()) {
+    _impl->resultData = std::move(*value);
+    return;
+  }
+  // Its answer stands; only the shape is mended, by the same model and with
+  // no tools, so nothing is done twice.
+  PhAiRequest request;
+  request.messages.push_back(
+      {PhAiRole::System, "Put the answer you are given into the shape asked "
+                         "for, keeping what it says."});
+  request.messages.push_back({PhAiRole::User, _impl->resultText});
+  PhShapedReply reply =
+      phCompleteShaped(model, std::move(request), _impl->jobSchema);
+  if (reply.ok)
+    _impl->resultData = std::move(reply.value);
+  else
+    _impl->resultError = reply.error;
 }
 
 void PhAgentNode::publishResult() {
@@ -700,6 +822,7 @@ void PhAgentNode::publishResult() {
   else if (_impl->stopRequested.load() && _impl->resultError.empty())
     _impl->resultError = "stopped";
   _impl->response = _impl->resultText;
+  _impl->data = _impl->resultData.toVariant();
   _impl->error = _impl->resultError;
   if (_impl->error.empty() && !_impl->response.empty()) {
     _impl->recentReplies.emplace_back(localTime(),
@@ -738,6 +861,8 @@ void PhAgentNode::onProcessTick() {
     agent->setValue(PhVariant(getId()));
   if (auto *response = findOutput("response"))
     response->setValue(PhVariant(_impl->response));
+  if (auto *data = findOutput("data"))
+    data->setValue(_impl->data);
   if (auto *error = findOutput("error"))
     error->setValue(PhVariant(_impl->error));
   if (auto *busy = findOutput("busy"))
@@ -854,5 +979,16 @@ PH_REGISTRATION {
       .meta(PhMeta::Enum, "AgentFailureAction")
       .meta(PhMeta::Description,
             "When a run fails or is stopped: Hold keeps the actions as they "
-            "are, Reset puts them back to their defaults.");
+            "are, Reset puts them back to their defaults.")
+      .property(
+          "schema", [](const PhAgentNode &n) { return n.schema(); },
+          [](PhAgentNode &n, const std::string &v) { n.setSchema(v); })
+      .meta(PhMeta::Widget, "multiline")
+      .meta(PhMeta::Description,
+            "The shape of its final answer, a JSON Schema: checked, mended "
+            "by the model when it does not fit, and on `data`. Empty: an "
+            "answer in words.")
+      .readonly_property("status", [](const PhAgentNode &n) { return n.status(); })
+      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Description, "Whether the schema can be used.");
 }

@@ -16,13 +16,21 @@
 namespace {
 constexpr const char *kDefaultModel = "gpt-5.5";
 
+// The setting, else gpt-5.5 at OpenAI; empty elsewhere, where the server's
+// own models are not OpenAI's.
 std::string configuredModel() {
   if (const auto *settings = PhSettingsServer::section<PhOpenAISettings>();
       settings && !settings->model.empty())
     return settings->model;
-  return kDefaultModel;
+  return PhOpenAIApi::isOpenAI() ? kDefaultModel : "";
 }
-constexpr const char *kEmbeddingModel = "text-embedding-3-small";
+
+std::string embeddingModel() {
+  if (const auto *settings = PhSettingsServer::section<PhOpenAISettings>();
+      settings && !settings->embeddingModel.empty())
+    return settings->embeddingModel;
+  return "text-embedding-3-small";
+}
 
 using Json = PhArchive;
 
@@ -96,15 +104,19 @@ std::vector<std::string> PhOpenAIProvider::modelNames() const {
   if (PhOpenAIApi::missingKey(key))
     return {configuredModel()};
 
+  const std::string configured = configuredModel();
+  const std::vector<std::string> onlyConfigured =
+      configured.empty() ? std::vector<std::string>{}
+                         : std::vector<std::string>{configured};
   PhHttpClient client = PhOpenAIApi::client(key, 5, 20);
   const PhHttpClient::Response resp = client.get("/v1/models");
   if (!resp.ok())
-    return {configuredModel()};
+    return onlyConfigured;
 
   bool ok = false;
   const Json j = Json::fromJson(resp.body, &ok);
   if (!ok)
-    return {configuredModel()};
+    return onlyConfigured;
 
   std::vector<std::string> models;
   for (const auto &item : j["data"].elements()) {
@@ -112,7 +124,7 @@ std::vector<std::string> PhOpenAIProvider::modelNames() const {
     if (!id.empty())
       models.push_back(id);
   }
-  return uniqueSortedModels(std::move(models), configuredModel());
+  return uniqueSortedModels(std::move(models), configured);
 }
 
 PhAiResponse PhOpenAIProvider::complete(const PhAiRequest &request) {
@@ -124,20 +136,51 @@ PhAiResponse PhOpenAIProvider::complete(const PhAiRequest &request) {
     return out;
   }
 
-  const Json body = PhOpenAIProtocol::buildRequest(request, configuredModel());
+  std::string model = request.model.empty() ? configuredModel() : request.model;
+  // Another server's models are its own: the first it has.
+  if (model.empty())
+    if (const auto models = modelNames(); !models.empty())
+      model = models.front();
+  if (model.empty()) {
+    out.errorMessage = "The server at " + PhOpenAIApi::base() +
+                       " names no model: set one in Settings > AI > OpenAI";
+    return out;
+  }
+
+  const bool chat = PhOpenAIApi::chatCompletions();
+  Json body = chat ? PhOpenAIProtocol::buildChatCompletion(request, model)
+                   : PhOpenAIProtocol::buildRequest(request, model);
+  // Encrypted reasoning is OpenAI's: another server may refuse the field.
+  if (!chat && !PhOpenAIApi::isOpenAI())
+    body.remove("include");
+  if (const auto *settings = PhSettingsServer::section<PhOpenAISettings>();
+      settings && !settings->reasoningEffort.empty()) {
+    if (chat)
+      body["reasoning_effort"] = settings->reasoningEffort;
+    else
+      body["reasoning"] = Json::object({{"effort", settings->reasoningEffort}});
+  }
 
   PhHttpClient client = PhOpenAIApi::client(key, 10, 600);
   client.setStopToken(request.stop);
   const PhHttpClient::Response resp =
-      client.post("/v1/responses", body.toJson(), "application/json");
+      client.post(chat ? "/v1/chat/completions" : "/v1/responses",
+                  body.toJson(), "application/json");
 
   if (!resp.ok()) {
-    out.errorMessage = "HTTP " + std::to_string(resp.status) +
-                       (resp.body.empty() ? "" : ": " + resp.body);
+    out.errorMessage =
+        resp.status == 0
+            ? "No answer from " + PhOpenAIApi::base()
+            : "HTTP " + std::to_string(resp.status) +
+                  (resp.body.empty()
+                       ? ""
+                       : ": " + PhOpenAIProtocol::readError(resp.body));
     return out;
   }
 
-  return PhOpenAIProtocol::readResponse(Json::fromJson(resp.body));
+  const Json reply = Json::fromJson(resp.body);
+  return chat ? PhOpenAIProtocol::readChatCompletion(reply)
+              : PhOpenAIProtocol::readResponse(reply);
 }
 
 std::vector<float> PhOpenAIProvider::embed(const std::string &text) {
@@ -146,7 +189,7 @@ std::vector<float> PhOpenAIProvider::embed(const std::string &text) {
     return {};
 
   Json body;
-  body["model"] = kEmbeddingModel;
+  body["model"] = embeddingModel();
   body["input"] = text;
 
   PhHttpClient client = PhOpenAIApi::client(key, 10, 120);

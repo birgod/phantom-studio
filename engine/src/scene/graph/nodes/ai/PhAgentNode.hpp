@@ -1,9 +1,12 @@
 #pragma once
 
+#include "core/PhDiagnostic.hpp"
 #include "reflection/PhApi.hpp"
 #include "scene/graph/PhAsyncGraphNode.hpp"
 
 #include <memory>
+
+class PhChatModel;
 #include <string>
 
 // When an Agent runs.
@@ -76,6 +79,11 @@ public:
   void setTimeout(double seconds);
   PhAgentFailureAction onFailure() const;
   void setOnFailure(PhAgentFailureAction action);
+  // A JSON Schema as text: the shape of its final answer, on `data`. Empty
+  // for an answer in words.
+  const std::string &schema() const;
+  void setSchema(const std::string &schema);
+  PhDiagnostic status() const;
 
   bool needsGraphTick() const override;
 
@@ -86,4 +94,7 @@ protected:
   void onProcessTick() override;
   void onAsyncReset() override;
   void onStop() override;
+
+private:
+  void shapeAnswer(PhChatModel &model);
 };

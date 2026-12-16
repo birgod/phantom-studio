@@ -6,6 +6,7 @@
 
 #include <functional>
 #include <memory>
+#include <stop_token>
 #include <string>
 
 // A bidirectional JSON-RPC 2.0 endpoint over a transport. Acts as both client
@@ -42,6 +43,7 @@ public:
   static constexpr int kInternalError = -32603;
   static constexpr int kTransportError = -32000;
   static constexpr int kTimeout = -32001;
+  static constexpr int kStopped = -32002;
 
   // Dispatch-only peer with no transport: register handlers and drive it
   // synchronously via handleMessage() (e.g. one HTTP POST = one message).
@@ -70,8 +72,9 @@ public:
   // until the client disconnects. Not safe to call concurrently with stop().
   void wait();
 
+  // A stop ends the wait (kStopped); the answer, if it comes, is dropped.
   CallResult call(const std::string &method, const Json &params = Json(),
-                  int timeoutMs = 5000);
+                  int timeoutMs = 5000, std::stop_token stop = {});
   void notify(const std::string &method, const Json &params = Json());
 
 private:
