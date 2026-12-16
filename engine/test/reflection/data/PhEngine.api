@@ -4765,6 +4765,10 @@ type SceneGraph.RfidNdefWriteNode : RfidAccessNode
   property language: string
 type SceneGraph.RfidReadNode : SensorNode
   constructor()
+type SceneGraph.ScheduleNode : GraphNode
+  constructor()
+  property cron: string
+  property interval: double
 type SceneGraph.SegmentNode : AsyncGraphNode
   constructor()
   property classes: string
@@ -5980,9 +5984,9 @@ node LookupNode
   output notFound: exec
   output value: string
 node MailReceiveNode
-  output attachments: string
+  output attachments: json
   output authenticated: bool
-  output data: string
+  output data: json
   output error: string
   output from: string
   output image: image
@@ -6238,6 +6242,12 @@ node RfidReadNode
   output present: bool
   output removed: exec
   output uid: string
+node ScheduleNode
+  output error: string
+  output fired: exec
+  output next: datetime
+  output time: datetime
+  output unix: number
 node SegmentNode
   input image: image
   output count: number

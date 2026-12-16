@@ -1,5 +1,6 @@
-#include "ai/PhConversationMemory.hpp"
 #include "ai/PhStructuredOutput.hpp"
+
+#include "ai/PhConversationMemory.hpp"
 #include "serialization/PhJsonSchema.hpp"
 
 #include <algorithm>
@@ -84,8 +85,8 @@ TEST(PhJsonSchema, CombinationsAndReferences) {
   EXPECT_TRUE(
       phJsonSchemaIssues(Json(int64_t(2)), schemaOf(R"({"type": "number"})"))
           .empty());
-  EXPECT_TRUE(
-      phJsonSchemaIssues(Json(2.0), schemaOf(R"({"type": "integer"})")).empty());
+  EXPECT_TRUE(phJsonSchemaIssues(Json(2.0), schemaOf(R"({"type": "integer"})"))
+                  .empty());
 }
 
 TEST(PhJsonSchema, ASchemaThatIsNotJsonIsSaid) {
@@ -100,14 +101,13 @@ TEST(PhStructuredOutput, TheJsonIsFoundWhereverTheModelPutIt) {
       (*phJsonInReply("Here it is:\n```json\n{\"a\": 2}\n```\nDone."))["a"]
           .asInt(),
       2);
-  EXPECT_EQ((*phJsonInReply("Sure! {\"a\": \"}{\", \"b\": 3} hope it helps"))
-                ["b"]
-                    .asInt(),
-            3);
   EXPECT_EQ(
-      (*phJsonInReply("<think>maybe {\"a\": 0}</think>\n{\"a\": 4}"))["a"]
+      (*phJsonInReply("Sure! {\"a\": \"}{\", \"b\": 3} hope it helps"))["b"]
           .asInt(),
-      4);
+      3);
+  EXPECT_EQ((*phJsonInReply("<think>maybe {\"a\": 0}</think>\n{\"a\": 4}"))["a"]
+                .asInt(),
+            4);
   EXPECT_EQ((*phJsonInReply("[1, 2]")).size(), 2u);
   EXPECT_FALSE(phJsonInReply("no json here").has_value());
   EXPECT_FALSE(phJsonInReply("{broken").has_value());
@@ -139,8 +139,8 @@ TEST(PhConversationMemory, AStoreOfFilesOutlivesItsObject) {
            std::chrono::steady_clock::now().time_since_epoch().count()));
   {
     PhFileConversationStore store(folder);
-    store.append("user/42: talk", {{PhAiRole::User, "hello"},
-                                   {PhAiRole::Assistant, "hi"}});
+    store.append("user/42: talk",
+                 {{PhAiRole::User, "hello"}, {PhAiRole::Assistant, "hi"}});
     // A key is a file name only after it is made one.
     EXPECT_EQ(store.fileOf("user/42: talk").parent_path(), folder);
     EXPECT_NE(store.fileOf("a/b"), store.fileOf("a_b"));

@@ -17,8 +17,8 @@
 #include "scene/graph/nodes/ai/PhAgentObservationNode.hpp"
 #include "scene/graph/nodes/ai/PhAgentToolNode.hpp"
 #include "scene/graph/nodes/ai/PhChatModelNode.hpp"
-#include "scene/graph/nodes/ai/PhMcpToolsNode.hpp"
 #include "scene/graph/nodes/ai/PhConversationMemoryNode.hpp"
+#include "scene/graph/nodes/ai/PhMcpToolsNode.hpp"
 #include "serialization/PhJsonSchema.hpp"
 
 #include <algorithm>
@@ -169,7 +169,7 @@ struct PhAgentNode::Impl {
     std::vector<std::shared_ptr<PhAgentToolState>> tools;
     std::vector<PhToolCatalog::Tool> graphs;
     std::vector<PhMcpToolSource> mcp; // listed on the worker
-    std::stop_source stop; // of what the graphs and servers run
+    std::stop_source stop;            // of what the graphs and servers run
   };
 
   // The run's snapshot (graph thread -> worker). The observations are put in
@@ -786,9 +786,9 @@ void PhAgentNode::runJob() {
   if (_impl->jobMemory && _impl->resultError.empty() &&
       !_impl->stopRequested.load())
     try {
-      _impl->jobMemory->add(
-          _impl->jobSaid.empty() ? std::string("(no message)") : _impl->jobSaid,
-          _impl->resultText);
+      _impl->jobMemory->add(_impl->jobSaid.empty() ? std::string("(no message)")
+                                                   : _impl->jobSaid,
+                            _impl->resultText);
     } catch (const std::exception &e) {
       _impl->resultError =
           std::string("could not keep the conversation: ") + e.what();
@@ -988,7 +988,8 @@ PH_REGISTRATION {
             "The shape of its final answer, a JSON Schema: checked, mended "
             "by the model when it does not fit, and on `data`. Empty: an "
             "answer in words.")
-      .readonly_property("status", [](const PhAgentNode &n) { return n.status(); })
+      .readonly_property("status",
+                         [](const PhAgentNode &n) { return n.status(); })
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "Whether the schema can be used.");
 }

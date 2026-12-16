@@ -12,6 +12,7 @@
 #include <string>
 
 class PhGraphNode;
+class PhGraphRunHandoff;
 class PhGraphRunRecord;
 
 // One run of a graph, from its start to its end (PhGraphExecution::PerEvent and
@@ -29,6 +30,8 @@ public:
   std::stop_token stop;
   // What its nodes did; null when nobody is to look.
   std::shared_ptr<PhGraphRunRecord> record;
+  // From the trigger that started it, for that trigger's node in here.
+  std::shared_ptr<PhGraphRunHandoff> handoff;
 
   // What the run gives back: a Graph Output's values by name. A later one
   // replaces an earlier one's of the same name. Graph thread, like all but

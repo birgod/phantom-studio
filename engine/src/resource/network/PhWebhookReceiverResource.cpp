@@ -29,8 +29,10 @@ constexpr size_t kRecentBody = 4096;
 // Ids remembered to know a resend by.
 constexpr size_t kSeen = 1000;
 // FromGraph deliveries waiting at once; past it, 503. Each holds one of the
-// server's threads, which every route on the port shares.
-constexpr int kMostWaiting = 4;
+// server's threads, which every route on the port shares: cpp-httplib grows
+// its pool to at least 32, so this leaves some to the others. A workflow
+// answers its calls at once, each in a run of its own.
+constexpr int kMostWaiting = 24;
 
 PhHttpServer::Reply json(int status, std::string body) {
   PhHttpServer::Reply reply;

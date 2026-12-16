@@ -49,7 +49,8 @@ public:
   // An event of `trigger` in the open `graph`, unsaved edits and all. On the
   // graph's thread.
   std::string startGraph(const PhGraphScene &graph, const PhGraphNode &trigger,
-                         const PhVariant &event = {});
+                         const PhVariant &event = {},
+                         std::shared_ptr<PhGraphRunHandoff> handoff = {});
   // Asks the run to end; false when it has, or was never there.
   bool stop(const std::string &runId);
 

@@ -64,9 +64,7 @@ void PhMcpCallNode::setTool(const std::string &tool) {
   notifyPropertyChanged("tool");
 }
 
-const std::string &PhMcpCallNode::arguments() const {
-  return _impl->arguments;
-}
+const std::string &PhMcpCallNode::arguments() const { return _impl->arguments; }
 void PhMcpCallNode::setArguments(const std::string &arguments) {
   if (_impl->arguments == arguments)
     return;
@@ -112,7 +110,8 @@ bool PhMcpCallNode::prepareJob() {
   } else {
     const std::string text = filled(_impl->arguments, PhTextEncoding::Json);
     bool ok = text.find_first_not_of(" \t\r\n") == std::string::npos;
-    _impl->jobArguments = ok ? PhArchive::object() : PhArchive::fromJson(text, &ok);
+    _impl->jobArguments =
+        ok ? PhArchive::object() : PhArchive::fromJson(text, &ok);
     if (!ok || !_impl->jobArguments.isObject())
       _impl->jobError = "the arguments are not a JSON object: " + text;
   }
@@ -156,9 +155,8 @@ PhRequestOutcome PhMcpCallNode::runRequest() {
   _impl->resultValue = phMcpResultValue(result);
   // The tool ran and said it failed: asking again does the same.
   if (result.value("isError", false)) {
-    _impl->resultError = _impl->resultText.empty()
-                             ? _impl->jobTool + " failed"
-                             : _impl->resultText;
+    _impl->resultError = _impl->resultText.empty() ? _impl->jobTool + " failed"
+                                                   : _impl->resultText;
     return PhRequestOutcome::Failed;
   }
   return PhRequestOutcome::Done;

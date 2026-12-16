@@ -30,8 +30,8 @@ bool isType(const Json &value, const std::string &type) {
   if (type == "number")
     return value.isNumber();
   if (type == "integer")
-    return value.isInt() ||
-           (value.isDouble() && std::trunc(value.asDouble()) == value.asDouble());
+    return value.isInt() || (value.isDouble() &&
+                             std::trunc(value.asDouble()) == value.asDouble());
   return true; // a type this does not know refuses nothing
 }
 
@@ -43,7 +43,9 @@ std::string article(const std::string &type) {
   return "a " + type;
 }
 
-std::string at(const std::string &path) { return path.empty() ? "" : path + ": "; }
+std::string at(const std::string &path) {
+  return path.empty() ? "" : path + ": ";
+}
 
 class Checker {
 private:
@@ -100,8 +102,8 @@ public:
       std::vector<std::string> types;
       if (type->isString())
         types.push_back(type->asString());
-      for (const auto &t : type->isArray() ? type->elements()
-                                           : std::vector<Json>{})
+      for (const auto &t :
+           type->isArray() ? type->elements() : std::vector<Json>{})
         if (t.isString())
           types.push_back(t.asString());
       bool fits = types.empty();
@@ -117,7 +119,8 @@ public:
         return; // the rest would only say the same again
       }
     }
-    if (const Json *options = schema.find("enum"); options && options->isArray()) {
+    if (const Json *options = schema.find("enum");
+        options && options->isArray()) {
       bool found = false;
       for (const auto &option : options->elements())
         found = found || option == value ||
@@ -131,7 +134,8 @@ public:
                          value.toJson());
       }
     }
-    if (const Json *constant = schema.find("const"); constant && !(*constant == value))
+    if (const Json *constant = schema.find("const");
+        constant && !(*constant == value))
       issues.push_back(at(path) + "should be " + constant->toJson());
 
     if (value.isObject())
@@ -174,16 +178,18 @@ public:
   void checkObject(const Json &value, const Json &schema,
                    const std::string &path, std::vector<std::string> &issues) {
     const Json *properties = schema.find("properties");
-    if (const Json *required = schema.find("required"); required && required->isArray())
+    if (const Json *required = schema.find("required");
+        required && required->isArray())
       for (const auto &name : required->elements())
         if (name.isString() && !value.has(name.asString()))
-          issues.push_back((path.empty() ? name.asString()
-                                         : path + "." + name.asString()) +
-                           ": is missing");
+          issues.push_back(
+              (path.empty() ? name.asString() : path + "." + name.asString()) +
+              ": is missing");
     const Json *additional = schema.find("additionalProperties");
     for (const auto &[name, member] : value.members()) {
       const std::string where = path.empty() ? name : path + "." + name;
-      if (const Json *property = properties ? properties->find(name) : nullptr) {
+      if (const Json *property =
+              properties ? properties->find(name) : nullptr) {
         check(member, *property, where, issues);
         continue;
       }
@@ -209,7 +215,8 @@ public:
                   const std::string &path, std::vector<std::string> &issues) {
     const auto &elements = value.elements();
     size_t first = 0;
-    if (const Json *prefix = schema.find("prefixItems"); prefix && prefix->isArray())
+    if (const Json *prefix = schema.find("prefixItems");
+        prefix && prefix->isArray())
       for (; first < prefix->size() && first < elements.size(); ++first)
         check(elements[first], (*prefix)[first],
               path + std::format("[{}]", first), issues);
@@ -217,12 +224,14 @@ public:
       for (size_t i = first; i < elements.size(); ++i)
         check(elements[i], *items, path + std::format("[{}]", i), issues);
     if (const Json *min = schema.find("minItems");
-        min && min->isNumber() && elements.size() < static_cast<size_t>(min->asInt()))
+        min && min->isNumber() &&
+        elements.size() < static_cast<size_t>(min->asInt()))
       issues.push_back(at(path) + std::format("should have at least {} items, "
                                               "not {}",
                                               min->asInt(), elements.size()));
     if (const Json *max = schema.find("maxItems");
-        max && max->isNumber() && elements.size() > static_cast<size_t>(max->asInt()))
+        max && max->isNumber() &&
+        elements.size() > static_cast<size_t>(max->asInt()))
       issues.push_back(at(path) + std::format("should have at most {} items, "
                                               "not {}",
                                               max->asInt(), elements.size()));
@@ -250,10 +259,11 @@ public:
       issues.push_back(at(path) + std::format("should be at most {} "
                                               "characters long",
                                               max->asInt()));
-    if (const Json *pattern = schema.find("pattern"); pattern && pattern->isString()) {
+    if (const Json *pattern = schema.find("pattern");
+        pattern && pattern->isString()) {
       try {
-        if (!std::regex_search(text, std::regex(pattern->asString(),
-                                                std::regex::ECMAScript)))
+        if (!std::regex_search(
+                text, std::regex(pattern->asString(), std::regex::ECMAScript)))
           issues.push_back(at(path) + "should match " + pattern->asString());
       } catch (const std::regex_error &) {
         // A pattern std::regex cannot read refuses nothing.
@@ -271,15 +281,18 @@ public:
     };
     bound("minimum", [](double n, double l) { return n < l; }, "at least");
     bound("maximum", [](double n, double l) { return n > l; }, "at most");
-    bound("exclusiveMinimum", [](double n, double l) { return n <= l; },
-          "more than");
-    bound("exclusiveMaximum", [](double n, double l) { return n >= l; },
-          "less than");
+    bound(
+        "exclusiveMinimum", [](double n, double l) { return n <= l; },
+        "more than");
+    bound(
+        "exclusiveMaximum", [](double n, double l) { return n >= l; },
+        "less than");
     if (const Json *step = schema.find("multipleOf");
         step && step->isNumber() && step->asDouble() > 0) {
       const double times = number / step->asDouble();
       if (std::abs(times - std::round(times)) > 1e-9)
-        issues.push_back(at(path) + "should be a multiple of " + step->toJson());
+        issues.push_back(at(path) + "should be a multiple of " +
+                         step->toJson());
     }
   }
 };

@@ -99,8 +99,11 @@ std::vector<std::string_view> phRunInputs(PhGraphExecution execution);
 std::vector<std::string_view> phRunOutputs(PhGraphExecution execution);
 
 // Why a run could not have these nodes, parts and all; empty when it can. What
-// runs for as long as its graph does never ends one.
-PH_API std::string phWhyNotRun(const PhGraphContainer &contents);
+// runs for as long as its graph does never ends one, but for a trigger
+// (PhMeta::StartsRuns) where the run starts. `apart`: the contents of a For
+// Each or a State, where none does.
+PH_API std::string phWhyNotRun(const PhGraphContainer &contents,
+                               bool apart = false);
 
 // One run, as it is told about.
 struct PH_API PhGraphRunInfo {
@@ -124,4 +127,16 @@ struct PH_API PhGraphRunInfo {
     return state != PhGraphRunState::Queued &&
            state != PhGraphRunState::Running;
   }
+};
+
+// What a trigger in the open graph hands the run it starts besides the
+// event's values, which are what the run's record shows: a caller waiting for
+// its answer, a message with its attachments. The trigger in the run's
+// instance reads it from PhGraphRun::handoff.
+class PH_API PhGraphRunHandoff {
+public:
+  virtual ~PhGraphRunHandoff();
+  // As the run is over, also one that never began (refused, the graph
+  // unreadable, the server stopping): what nobody in it did is done here.
+  virtual void ended(const PhGraphRunInfo & /*info*/) {}
 };

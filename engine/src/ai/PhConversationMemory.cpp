@@ -17,8 +17,8 @@ using Json = PhArchive;
 
 // Only what was said: who said it and the words.
 Json said(const PhAiMessage &message) {
-  return Json::object({{"role", phAiRoleName(message.role)},
-                       {"content", message.content}});
+  return Json::object(
+      {{"role", phAiRoleName(message.role)}, {"content", message.content}});
 }
 
 PhAiMessage saidFrom(const std::string &role, const std::string &content) {
@@ -43,8 +43,8 @@ std::vector<PhAiMessage> readFile(const std::filesystem::path &file) {
   std::vector<PhAiMessage> messages;
   const Json kept = Json::fromJson(text.str());
   for (const auto &message : kept["messages"].elements())
-    messages.push_back(saidFrom(message.value("role", "user"),
-                                message.value("content", "")));
+    messages.push_back(
+        saidFrom(message.value("role", "user"), message.value("content", "")));
   return messages;
 }
 
@@ -59,8 +59,8 @@ PhMemoryConversationStore::PhMemoryConversationStore()
     : _impl(std::make_unique<Impl>()) {}
 PhMemoryConversationStore::~PhMemoryConversationStore() = default;
 
-std::vector<PhAiMessage>
-PhMemoryConversationStore::load(const std::string &key, size_t count) {
+std::vector<PhAiMessage> PhMemoryConversationStore::load(const std::string &key,
+                                                         size_t count) {
   std::lock_guard lock(_impl->mutex);
   const auto found = _impl->conversations.find(key);
   if (found == _impl->conversations.end())
@@ -100,8 +100,8 @@ PhFileConversationStore::fileOf(const std::string &key) const {
   uint64_t hash = 1469598103934665603ull;
   for (const char c : key)
     hash = (hash ^ static_cast<unsigned char>(c)) * 1099511628211ull;
-  return _folder / std::format("{}{}{:016x}.json", name,
-                               name.empty() ? "" : "-", hash);
+  return _folder /
+         std::format("{}{}{:016x}.json", name, name.empty() ? "" : "-", hash);
 }
 
 std::vector<PhAiMessage> PhFileConversationStore::load(const std::string &key,

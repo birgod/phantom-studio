@@ -155,6 +155,12 @@ inline constexpr std::string_view TextTemplate = "textTemplate";
 // none (PhGraphExecution::PerEvent).
 inline constexpr std::string_view LiveOnly = "liveOnly";
 
+// Type-level, on a node kind whose events start runs of a PerEvent graph (a
+// webhook, a schedule): it listens in the open graph and, in a run's instance,
+// gives the event that run is for. LiveOnly does not keep it out of one, but
+// out of a For Each.
+inline constexpr std::string_view StartsRuns = "startsRuns";
+
 // --- Component composition --------------------------------------------------
 // At most one component of this exact type per node.
 inline constexpr std::string_view Unique = "unique";

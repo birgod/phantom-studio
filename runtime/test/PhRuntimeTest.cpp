@@ -2,15 +2,23 @@
 #include <asset/PhAssetServer.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhProvided.hpp>
+#include <network/PhEndpoint.hpp>
 #include <network/PhHttpClient.hpp>
+#include <network/PhIpAddress.hpp>
+#include <network/PhTcpListener.hpp>
 #include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
 #include <os/PhProcess.hpp>
+#include <resource/network/PhWebhookReceiverResource.hpp>
 #include <scene/2d/PhNode2d.hpp>
 #include <scene/2d/PhScene2d.hpp>
 #include <scene/PhLaunchSettings.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
+#include <scene/graph/PhGraphScene.hpp>
+#include <scene/graph/nodes/network/PhWebhookReceiveNode.hpp>
+#include <scene/graph/nodes/text/PhFormatTextNode.hpp>
+#include <scene/graph/nodes/time/PhDelayNode.hpp>
 #include <serialization/PhArchive.hpp>
 #include <serialization/PhArchiveFile.hpp>
 #include <settings/PhSettingsServer.hpp>
@@ -19,7 +27,9 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <fstream>
+#include <future>
 #include <random>
 #include <string>
 #include <thread>
@@ -415,4 +425,103 @@ TEST_F(PhRuntimeTest, AnExportDoesNotWriteOverAFolderOfSomethingElse) {
   waitForLine(process, "not an earlier export", 300s, seen);
   EXPECT_EQ(exitCode(process), 1) << seen;
   EXPECT_TRUE(fs::exists(out / "keep.txt"));
+}
+
+// A workflow exported with its webhook serves on its own: each call a run,
+// all at once, each caller answered by its own.
+TEST_F(PhRuntimeTest, AnExportedWorkflowAnswersCallsAtOnce) {
+  makeProject(true);
+  auto &engine = PhEngine::getInstance();
+  auto *assets = engine.findSubsystem<PhAssetServer>();
+  auto *scenes = engine.findSubsystem<PhSceneServer>();
+
+  uint16_t port = 0;
+  {
+    PhTcpListener listener;
+    listener.listen(PhEndpoint(PhIpAddress::loopback(), 0));
+    port = listener.localEndpoint().port();
+  }
+  const std::string hookPath =
+      PhFilePath::toUtf8(root / "project" / "assets" / "Orders.asset");
+  ASSERT_TRUE(assets->createAsset("WebhookReceiverResource", hookPath));
+  auto hook = std::dynamic_pointer_cast<PhWebhookReceiverResource>(
+      assets->openAsset(hookPath));
+  ASSERT_NE(hook, nullptr);
+  hook->setAddress("127.0.0.1");
+  hook->setPort(port);
+  hook->setPath("/orders");
+  hook->setScheme(PhWebhookScheme::None);
+  hook->setReply(PhWebhookReply::FromGraph);
+  ASSERT_TRUE(assets->saveInstanceAsset(hookPath));
+
+  const std::string show =
+      PhFilePath::toUtf8(root / "project" / "assets" / "Show.asset");
+  auto runtime = scenes->getRuntimeForSceneId(scenes->openSceneAsset(show));
+  ASSERT_NE(runtime, nullptr);
+  runtime->runTaskSync([&](PhScene &scene) {
+    auto &graph = static_cast<PhGraphScene &>(scene);
+    graph.setExecution(PhGraphExecution::PerEvent);
+    auto *receive = static_cast<PhWebhookReceiveNode *>(
+        graph.addNode(std::make_shared<PhWebhookReceiveNode>()));
+    receive->setWebhook(hook);
+    auto *wait = static_cast<PhDelayNode *>(
+        graph.addNode(std::make_shared<PhDelayNode>()));
+    wait->setDelaySeconds(0.5);
+    auto *format = static_cast<PhFormatTextNode *>(
+        graph.addNode(std::make_shared<PhFormatTextNode>()));
+    format->setFormat("got {{body}}");
+    graph.connectByPortNames(receive, "received", wait, "in");
+    graph.connectByPortNames(wait, "out", receive, "reply");
+    graph.connectByPortNames(receive, "body", format, "body");
+    graph.connectByPortNames(format, "text", receive, "response");
+  });
+  runtime->start();
+  ASSERT_TRUE(scenes->saveSceneAsset(show));
+  scenes->unregisterScene(show);
+  hook.reset();
+
+  const fs::path out = root / "export";
+  {
+    PhProcess process;
+    ASSERT_TRUE(start(process, {PhFilePath::toUtf8(root / "project"),
+                                "--export", PhFilePath::toUtf8(out)}));
+    std::string seen;
+    waitForLine(process, "Exported to", 300s, seen);
+    ASSERT_EQ(exitCode(process), 0) << seen;
+  }
+  fs::rename(root / "project", root / "project-gone");
+
+  PhProcess process;
+  ASSERT_TRUE(process.start(
+      PhFilePath::toUtf8(
+          out / PhFilePath::fromUtf8(executable("PhantomRuntime")).filename()),
+      {"--user-dir", PhFilePath::toUtf8(root / "user")},
+      {{"SDL_VIDEO_DRIVER", "offscreen"}, {"SDL_AUDIO_DRIVER", "dummy"}}));
+  std::string seen;
+  ASSERT_TRUE(waitForLine(process, "PhantomRuntime: running", 120s, seen))
+      << seen;
+  const auto post = [port](const std::string &body) {
+    PhHttpClient client("http://127.0.0.1:" + std::to_string(port));
+    client.setReadTimeout(20);
+    return client.post("/orders", body, "application/json");
+  };
+  const auto until = std::chrono::steady_clock::now() + 30s;
+  while (post("{}").status == 0 && std::chrono::steady_clock::now() < until)
+    std::this_thread::sleep_for(100ms);
+
+  const auto began = std::chrono::steady_clock::now();
+  std::vector<std::future<PhHttpClient::Response>> calls;
+  for (int i = 0; i < 20; ++i)
+    calls.push_back(std::async(std::launch::async, [&post, i] {
+      return post(std::format(R"({{"n":{}}})", i));
+    }));
+  for (int i = 0; i < 20; ++i) {
+    const auto answer = calls[i].get();
+    EXPECT_EQ(answer.status, 200) << answer.body;
+    EXPECT_EQ(answer.body, std::format(R"(got {{"n":{}}})", i));
+  }
+  // Twenty half-second runs one after another would be ten seconds.
+  EXPECT_LT(std::chrono::steady_clock::now() - began, 5s);
+  EXPECT_TRUE(process.interrupt());
+  EXPECT_EQ(exitCode(process), 0) << seen;
 }

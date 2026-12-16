@@ -74,7 +74,7 @@ PhDiagnostic PhStateNode::status() const {
   if (!inputNode())
     return PhDiagnostic::error(
         "It has no Graph Input to start from: put one in it.");
-  if (const std::string why = phWhyNotRun(container()); !why.empty())
+  if (const std::string why = phWhyNotRun(container(), true); !why.empty())
     return PhDiagnostic::error(why);
   if (!_impl->absent.empty()) {
     std::string names;

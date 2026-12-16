@@ -8,9 +8,9 @@
 #include <algorithm>
 #include <stdexcept>
 
-std::vector<PhToolCatalog::Tool>
-phMcpAgentTools(const PhMcpToolSource &source, std::string &error,
-                std::stop_token stop) {
+std::vector<PhToolCatalog::Tool> phMcpAgentTools(const PhMcpToolSource &source,
+                                                 std::string &error,
+                                                 std::stop_token stop) {
   error.clear();
   if (!source.server)
     return {};
@@ -45,10 +45,9 @@ phMcpAgentTools(const PhMcpToolSource &source, std::string &error,
       if (result["content"].isArray())
         return result;
       return PhArchive::object(
-          {{"content",
-            PhArchive::array({PhArchive::object(
-                {{"type", "text"},
-                 {"text", phMcpResultValue(result).toJson()}})})}});
+          {{"content", PhArchive::array({PhArchive::object(
+                           {{"type", "text"},
+                            {"text", phMcpResultValue(result).toJson()}})})}});
     };
     tools.push_back(std::move(tool));
   }

@@ -81,6 +81,8 @@ struct PhGraphRunServer::Impl {
     Definition definition;
     std::string trigger;
     std::shared_ptr<PhGraphRun> outer;
+    // Told as it is over, then let go of.
+    std::shared_ptr<PhGraphRunHandoff> handoff;
     // What its nodes do; null when it is too old to be looked into.
     std::shared_ptr<PhGraphRunRecord> record;
   };
@@ -234,9 +236,12 @@ struct PhGraphRunServer::Impl {
       run->info.error =
           "too many runs are waiting (" + std::to_string(queue.size()) + ")";
       const PhGraphRunInfo info = run->info;
+      auto handoff = std::move(run->handoff);
       remember(std::move(run));
       lock.unlock();
       tell(info);
+      if (handoff)
+        handoff->ended(info);
       return id;
     }
     queue.push_back(run);
@@ -261,7 +266,10 @@ struct PhGraphRunServer::Impl {
       const std::shared_ptr<Run> run = std::move(queue.front());
       queue.pop_front();
       lock.unlock();
-      tell(carryOut(*run));
+      const PhGraphRunInfo info = carryOut(*run);
+      tell(info);
+      if (const auto handoff = std::move(run->handoff))
+        handoff->ended(info);
       lock.lock();
     }
   }
@@ -299,6 +307,7 @@ struct PhGraphRunServer::Impl {
     request.stop = run.stop.get_token();
     request.id = run.info.id;
     request.outer = run.outer;
+    request.handoff = run.handoff;
     request.progress = [this, &run](const PhGraphRunInfo &info) {
       std::lock_guard lock(mutex);
       run.info.output = info.output;
@@ -425,13 +434,22 @@ void PhGraphRunServer::clear() {
   decltype(_impl->runs) runs;
   decltype(_impl->former) former;
   decltype(_impl->entries) entries;
+  decltype(_impl->queue) queued;
   {
     std::lock_guard lock(_impl->mutex);
-    _impl->queue.clear();
+    queued.swap(_impl->queue);
     runs.swap(_impl->runs);
     former.swap(_impl->former);
     entries.swap(_impl->entries);
   }
+  for (const auto &run : queued)
+    if (const auto handoff = std::move(run->handoff)) {
+      PhGraphRunInfo info = run->info;
+      info.state = PhGraphRunState::Stopped;
+      info.error = "stopped";
+      handoff->ended(info);
+    }
+  queued.clear();
   runs.clear();
   former.clear();
   entries.clear();
@@ -449,9 +467,10 @@ std::string PhGraphRunServer::start(const std::string &graph,
   return _impl->enqueue(std::move(run));
 }
 
-std::string PhGraphRunServer::startGraph(const PhGraphScene &graph,
-                                         const PhGraphNode &trigger,
-                                         const PhVariant &event) {
+std::string
+PhGraphRunServer::startGraph(const PhGraphScene &graph,
+                             const PhGraphNode &trigger, const PhVariant &event,
+                             std::shared_ptr<PhGraphRunHandoff> handoff) {
   auto run = std::make_shared<Impl::Run>();
   auto definition = std::make_shared<PhGraphDefinition>(
       phReadGraph(graph.saveArchive(), graph.getName()));
@@ -459,6 +478,7 @@ std::string PhGraphRunServer::startGraph(const PhGraphScene &graph,
     definition->error = phWhyNotRun(graph.rootContainer());
   run->definition = std::move(definition);
   run->trigger = trigger.getId();
+  run->handoff = std::move(handoff);
   run->info.graph = graph.getName();
   run->info.input = event;
   return _impl->enqueue(std::move(run));

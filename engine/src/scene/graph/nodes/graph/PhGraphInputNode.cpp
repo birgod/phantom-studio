@@ -143,6 +143,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Graph")
+      .type_meta(PhMeta::StartsRuns, true)
       .type_meta("label", std::string("Graph Input"))
       .type_meta(PhMeta::Description,
                  "What the graph takes from whoever uses it: the graph it is "

@@ -25,6 +25,7 @@ struct PhGraphRunRequest {
   std::shared_ptr<PhGraphRun> outer;
   // Takes down what the nodes do, of one that runs per event.
   std::shared_ptr<PhGraphRunRecord> record;
+  std::shared_ptr<PhGraphRunHandoff> handoff;
   // A Task, as it goes: a few times a second, on this thread.
   std::function<void(const PhGraphRunInfo &)> progress;
 };

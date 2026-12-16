@@ -285,3 +285,15 @@ set_target_properties(PhOAuth2Test PROPERTIES
 )
 
 ph_gtest_discover_tests(PhOAuth2Test)
+
+add_executable(PhWorkflowTriggerTest ${CMAKE_CURRENT_SOURCE_DIR}/PhWorkflowTriggerTest.cpp)
+
+target_link_libraries(PhWorkflowTriggerTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhWorkflowTriggerTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhWorkflowTriggerTest)

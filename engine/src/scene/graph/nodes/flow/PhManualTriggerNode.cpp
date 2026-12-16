@@ -39,6 +39,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Flow")
+      .type_meta(PhMeta::StartsRuns, true)
       .type_meta(PhMeta::Description,
                  "Fires when its button is pressed. In a workflow each press "
                  "starts a run.")

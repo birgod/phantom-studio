@@ -17,7 +17,8 @@ class PhWebhookReceiverResource;
 //
 // When the asset replies FromGraph, the caller waits for "reply" (with
 // "status" and "response"), and the next call comes out once it is answered
-// or the caller gave up.
+// or the caller gave up. In a workflow (PerEvent) each call starts a run
+// instead, and the run's instance of the node answers its own caller.
 class PH_API PhWebhookReceiveNode : public PhGraphNode {
 private:
   struct Impl;
@@ -35,8 +36,13 @@ public:
 
   void process() override;
   bool needsGraphTick() const override;
+  void startRun(const PhVariant &event) override;
 
 protected:
   void onStart() override;
   void onStop() override;
+
+private:
+  // An event's values (eventOf) on the outputs, firing nothing.
+  void give(const PhVariant &event);
 };

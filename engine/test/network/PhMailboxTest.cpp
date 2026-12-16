@@ -11,6 +11,7 @@
 #include "resource/network/PhWebhookReceiverResource.hpp"
 #include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphScene.hpp"
+#include "scene/graph/PhGraphValue.hpp"
 #include "scene/graph/nodes/network/PhMailReceiveNode.hpp"
 #include "scene/graph/nodes/network/PhReadMailNode.hpp"
 #include "scene/graph/nodes/network/PhSendMailNode.hpp"
@@ -607,7 +608,7 @@ TEST_F(MailboxFixture, TheNodeGivesOneAFrameWithItsImage) {
   ASSERT_TRUE(image);
   EXPECT_EQ(image->width(), 4);
   const auto attachments =
-      PhArchive::fromJson(node.findOutput("attachments")->value().toString());
+      PhArchive::fromJson(phValueText(node.findOutput("attachments")->value()));
   ASSERT_EQ(attachments.size(), 1u);
   EXPECT_EQ(attachments[0]["name"], "photo.png");
   ASSERT_TRUE(eventually([&] {

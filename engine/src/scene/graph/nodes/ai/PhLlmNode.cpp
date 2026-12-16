@@ -149,8 +149,8 @@ PhRequestOutcome PhLlmNode::runRequest() {
 
   PhRequestOutcome outcome = PhRequestOutcome::Done;
   if (_impl->jobSchema.isObject()) {
-    PhShapedReply reply = phCompleteShaped(*_impl->jobModel,
-                                           std::move(request), _impl->jobSchema);
+    PhShapedReply reply = phCompleteShaped(*_impl->jobModel, std::move(request),
+                                           _impl->jobSchema);
     _impl->resultText = reply.text;
     if (reply.ok) {
       _impl->resultData = std::move(reply.value);

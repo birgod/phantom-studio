@@ -153,10 +153,12 @@ public:
         std::string why =
             response.status == 0
                 ? "no answer from " + _endpoint.url +
-                      (response.error.empty() ? "" : " (" + response.error + ")")
+                      (response.error.empty() ? ""
+                                              : " (" + response.error + ")")
                 : "HTTP " + std::to_string(response.status) +
-                      (response.body.empty() ? ""
-                                             : ": " + response.body.substr(0, 300));
+                      (response.body.empty()
+                           ? ""
+                           : ": " + response.body.substr(0, 300));
         deliver(Json::object({{"jsonrpc", "2.0"},
                               {"id", sent["id"]},
                               {"error", Json::object({{"code", -32000},
@@ -279,11 +281,10 @@ bool PhMcpClient::connect(std::string &error) {
   peer->start();
   const auto hello = peer->call(
       "initialize",
-      Json::object(
-          {{"protocolVersion", kProtocolVersion},
-           {"capabilities", Json::object()},
-           {"clientInfo", Json::object({{"name", "Phantom Studio"},
-                                        {"version", "1"}})}}),
+      Json::object({{"protocolVersion", kProtocolVersion},
+                    {"capabilities", Json::object()},
+                    {"clientInfo", Json::object({{"name", "Phantom Studio"},
+                                                 {"version", "1"}})}}),
       _impl->timeoutMs());
   if (!hello.ok) {
     error = "the server did not say hello: " + hello.errorMessage;
@@ -335,8 +336,8 @@ std::vector<PhMcpTool> PhMcpClient::tools(std::string &error, bool refresh) {
     }
     for (const auto &tool : listed.result["tools"].elements())
       tools.push_back(toolFrom(tool));
-    cursor = listed.result.has("nextCursor") ? listed.result["nextCursor"]
-                                             : Json();
+    cursor =
+        listed.result.has("nextCursor") ? listed.result["nextCursor"] : Json();
   } while (cursor.isString() && !cursor.asString().empty());
   _impl->tools = tools;
   _impl->toolsStale->store(false);
@@ -355,9 +356,9 @@ PhArchive PhMcpClient::call(const std::string &tool, const PhArchive &arguments,
   tCallStop = stop;
   const auto answer = peer->call(
       "tools/call",
-      Json::object({{"name", tool},
-                    {"arguments",
-                     arguments.isObject() ? arguments : Json::object()}}),
+      Json::object(
+          {{"name", tool},
+           {"arguments", arguments.isObject() ? arguments : Json::object()}}),
       _impl->timeoutMs(), stop);
   tCallStop = {};
   if (!answer.ok) {

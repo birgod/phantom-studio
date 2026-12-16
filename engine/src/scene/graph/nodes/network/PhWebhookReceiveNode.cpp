@@ -4,7 +4,9 @@
 #include "reflection/PhReflection.hpp"
 #include "resource/network/PhWebhookReceiverResource.hpp"
 #include "scene/graph/PhGraphPort.hpp"
+#include "scene/graph/PhGraphRun.hpp"
 #include "scene/graph/PhGraphValue.hpp"
+#include "scene/graph/run/PhGraphDefinition.hpp"
 
 #include <deque>
 
@@ -19,6 +21,45 @@ PhVariant objectOf(const std::map<std::string, std::string> &fields) {
   return PhVariant(std::move(object));
 }
 
+// What a call brought, by output name: a run's event, shown in its record.
+PhVariant eventOf(const PhWebhookDelivery &d) {
+  auto event = std::make_shared<std::map<std::string, PhVariant>>();
+  (*event)["event"] = PhVariant(d.event);
+  (*event)["data"] =
+      phValueFromJson(phWebhookData(d)).value_or(PhVariant(d.body));
+  (*event)["body"] = PhVariant(d.body);
+  (*event)["query"] = objectOf(d.query);
+  (*event)["headers"] = objectOf(d.headers);
+  (*event)["id"] = PhVariant(d.id);
+  return PhVariant(std::move(event));
+}
+
+// The caller of a run's call, waiting for its answer: what the run did not
+// answer is answered as it ends.
+class ReplyHandoff : public PhGraphRunHandoff {
+public:
+  explicit ReplyHandoff(std::shared_ptr<PhWebhookPendingReply> reply)
+      : reply(std::move(reply)) {}
+
+  void ended(const PhGraphRunInfo &info) override {
+    if (!reply || !reply->isOpen())
+      return;
+    switch (info.state) {
+    case PhGraphRunState::Failed:
+      reply->answer(500, nlohmann::json({{"error", info.error}}).dump(),
+                    "application/json");
+      break;
+    case PhGraphRunState::Stopped:
+      reply->answer(503, R"({"error":"stopped"})", "application/json");
+      break;
+    default:
+      reply->answer(200, R"({"ok":true})", "application/json");
+    }
+  }
+
+  std::shared_ptr<PhWebhookPendingReply> reply;
+};
+
 } // namespace
 
 struct PhWebhookReceiveNode::Impl {
@@ -30,6 +71,8 @@ struct PhWebhookReceiveNode::Impl {
   PhWebhookListener::Taken current;
   std::string error;
   uint64_t replySeen = 0;
+  // In a run's instance: the caller is answered by the run's handoff.
+  bool givesEvent = false;
 
   void listen() {
     listener.reset();
@@ -43,7 +86,7 @@ struct PhWebhookReceiveNode::Impl {
 
   // A call nothing answered gets the plain answer as the next comes out.
   void letGo() {
-    if (current.reply && current.reply->isOpen())
+    if (!givesEvent && current.reply && current.reply->isOpen())
       current.reply->answer(200, R"({"ok":true})", "application/json");
   }
 };
@@ -96,7 +139,9 @@ void PhWebhookReceiveNode::onStart() {
   PhGraphNode::onStart();
   _impl->replySeen = findInput("reply")->revision();
   _impl->current = {};
-  _impl->listen();
+  _impl->givesEvent = triggerRole() == TriggerRole::GivesEvent;
+  if (!_impl->givesEvent)
+    _impl->listen();
 }
 
 void PhWebhookReceiveNode::onStop() {
@@ -111,6 +156,25 @@ void PhWebhookReceiveNode::onStop() {
 
 bool PhWebhookReceiveNode::needsGraphTick() const {
   return _impl->listener != nullptr;
+}
+
+void PhWebhookReceiveNode::give(const PhVariant &event) {
+  using Values = std::map<std::string, PhVariant>;
+  const auto values = event.getAs<Values>();
+  for (const char *name : {"event", "data", "body", "query", "headers", "id"}) {
+    const auto value = values ? values->find(name) : Values::const_iterator();
+    findOutput(name)->setValue(values && value != values->end() ? value->second
+                                                                : PhVariant());
+  }
+}
+
+void PhWebhookReceiveNode::startRun(const PhVariant &event) {
+  if (const auto graphRun = run())
+    if (const auto handoff =
+            std::dynamic_pointer_cast<ReplyHandoff>(graphRun->handoff))
+      _impl->current.reply = handoff->reply;
+  give(event);
+  trigger("received");
 }
 
 void PhWebhookReceiveNode::process() {
@@ -141,20 +205,28 @@ void PhWebhookReceiveNode::process() {
     }
   }
 
+  // Each call its own run, all at once; the last one's values stay on the
+  // outputs, for the editor to offer as {{ }}.
+  if (triggerRole() == TriggerRole::StartsRuns) {
+    for (auto &taken : _impl->arrived) {
+      const PhVariant event = eventOf(taken.delivery);
+      give(event);
+      if (startRunFor(event, std::make_shared<ReplyHandoff>(taken.reply))
+              .empty() &&
+          taken.reply)
+        taken.reply->answer(503, R"({"error":"no workflows here"})",
+                            "application/json");
+    }
+    _impl->arrived.clear();
+  }
+
   // One a frame; a call waiting for the graph's answer holds the next back.
   const bool answered =
       !_impl->current.reply || !_impl->current.reply->isOpen();
   if (answered && !_impl->arrived.empty()) {
     _impl->current = std::move(_impl->arrived.front());
     _impl->arrived.pop_front();
-    const PhWebhookDelivery &d = _impl->current.delivery;
-    findOutput("event")->setValue(PhVariant(d.event));
-    findOutput("data")->setValue(
-        phValueFromJson(phWebhookData(d)).value_or(PhVariant(d.body)));
-    findOutput("body")->setValue(PhVariant(d.body));
-    findOutput("query")->setValue(objectOf(d.query));
-    findOutput("headers")->setValue(objectOf(d.headers));
-    findOutput("id")->setValue(PhVariant(d.id));
+    give(eventOf(_impl->current.delivery));
     findOutput("waiting")->setValue(
         PhVariant(static_cast<int64_t>(_impl->arrived.size())));
     findOutput("error")->setValue(PhVariant(_impl->error));
@@ -173,12 +245,15 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
       .type_meta(PhMeta::LiveOnly, true)
+      .type_meta(PhMeta::StartsRuns, true)
       .type_meta("label", std::string("Webhook Receive"))
       .type_meta(PhMeta::Description,
                  "Fires for each call a Webhook Receiver takes -- a GitHub "
                  "push, a payment, an n8n workflow's end -- with its event "
-                 "and what it carried as data. With the "
-                 "asset's reply FromGraph, the caller waits for reply.")
+                 "and what it carried as data. With the asset's reply "
+                 "FromGraph, the caller waits for reply. In a workflow each "
+                 "call is a run of its own, all at once, and one that ends "
+                 "without a reply answers 200, or 500 when it failed.")
       .property("webhook", &PhWebhookReceiveNode::webhook,
                 &PhWebhookReceiveNode::setWebhook)
       .meta(PhMeta::Description, "The Webhook Receiver asset to take from.")

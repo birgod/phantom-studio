@@ -53,8 +53,9 @@ std::string neverEnds(const std::string &node) {
          "end: put it in a Continuous graph that calls this one.";
 }
 
+// `apart`: in a For Each, where nothing starts the run.
 void readNodes(const PhArchive &container, PhGraphDefinition &definition,
-               bool topLevel) {
+               bool topLevel, bool apart) {
   const PhArchive *nodes = container.find("nodes");
   if (!nodes || !nodes->isArray())
     return;
@@ -79,9 +80,10 @@ void readNodes(const PhArchive &container, PhGraphDefinition &definition,
     }
     if (definition.error.empty() &&
         definition.execution == PhGraphExecution::PerEvent &&
-        PhTypeChain::metadataBool(type, PhMeta::LiveOnly, false))
+        PhTypeChain::metadataBool(type, PhMeta::LiveOnly, false) &&
+        (apart || !PhTypeChain::metadataBool(type, PhMeta::StartsRuns, false)))
       definition.error = neverEnds(node.value("name", type));
-    readNodes(node, definition, false);
+    readNodes(node, definition, false, apart || type == "ForEachNode");
   }
 }
 
@@ -232,7 +234,7 @@ PhGraphDefinition phReadGraph(PhArchive archive, std::string name) {
   definition.execution = execution == "PerEvent" ? PhGraphExecution::PerEvent
                          : execution == "Task"   ? PhGraphExecution::Task
                                                  : PhGraphExecution::Continuous;
-  readNodes(definition.archive, definition, true);
+  readNodes(definition.archive, definition, true, false);
   if (definition.error.empty()) {
     const bool called = definition.execution == PhGraphExecution::PerEvent;
     const auto refuse = [&](const auto &parameters, const auto &taken) {
@@ -278,12 +280,16 @@ std::vector<std::string_view> phRunOutputs(PhGraphExecution execution) {
   return {};
 }
 
-std::string phWhyNotRun(const PhGraphContainer &contents) {
+PhGraphRunHandoff::~PhGraphRunHandoff() = default;
+
+std::string phWhyNotRun(const PhGraphContainer &contents, bool apart) {
   for (const auto *node : phNodesSteppedWith(contents)) {
-    if (PhTypeChain::metadataBool(node->getTypeInfo(), PhMeta::LiveOnly, false))
+    if (PhTypeChain::metadataBool(node->getTypeInfo(), PhMeta::LiveOnly,
+                                  false) &&
+        (apart || !node->startsRun()))
       return neverEnds(node->getName());
     if (const auto *each = dynamic_cast<const PhForEachNode *>(node))
-      if (std::string why = phWhyNotRun(each->container()); !why.empty())
+      if (std::string why = phWhyNotRun(each->container(), true); !why.empty())
         return why;
   }
   return {};

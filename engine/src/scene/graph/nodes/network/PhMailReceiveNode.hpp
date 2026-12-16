@@ -8,13 +8,14 @@
 #include <string>
 #include <vector>
 
+class PhImage;
 class PhMailboxResource;
 
 // Fires for each message a Mailbox takes, one a frame so none is lost.
 // Out: "from" (its address), "subject", "text", "data" (the whole as JSON),
 // "attachments" (JSON: name, contentType, size, path when saved), "image"
 // (the first image attached), "authenticated", "waiting", "error" and
-// "received" (exec).
+// "received" (exec). In a workflow (PerEvent) each message starts a run.
 class PH_API PhMailReceiveNode : public PhGraphNode {
 private:
   struct Impl;
@@ -35,8 +36,12 @@ public:
 
   void process() override;
   bool needsGraphTick() const override;
+  void startRun(const PhVariant &event) override;
 
 protected:
   void onStart() override;
   void onStop() override;
+
+private:
+  void give(const PhVariant &event, std::shared_ptr<PhImage> image);
 };

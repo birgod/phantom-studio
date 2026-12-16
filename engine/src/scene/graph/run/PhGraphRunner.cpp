@@ -140,6 +140,7 @@ PhGraphRunInfo phRunGraph(const PhGraphRunRequest &request) {
   run->stop = request.stop;
   if (!isTask)
     run->record = request.record;
+  run->handoff = request.handoff;
   PhGraphInstance instance(definition.archive, definition.name, run);
   PhGraphScene &scene = instance.scene();
   PhGraphNode *starter = instance.node(trigger);

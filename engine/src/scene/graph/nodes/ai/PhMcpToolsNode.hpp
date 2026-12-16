@@ -2,8 +2,8 @@
 
 #include "ai/PhToolCatalog.hpp"
 #include "core/PhDiagnostic.hpp"
-#include "reflection/PhApi.hpp"
 #include "core/PhRef.hpp"
+#include "reflection/PhApi.hpp"
 #include "scene/graph/PhGraphNode.hpp"
 
 #include <memory>

@@ -1,5 +1,7 @@
 #include "scene/graph/PhGraphValue.hpp"
 
+#include "core/PhDateTime.hpp"
+
 #include <charconv>
 #include <cmath>
 #include <format>
@@ -89,6 +91,8 @@ std::string phValueText(const PhVariant &value) {
       return std::to_string(static_cast<long long>(d));
     return std::format("{}", d);
   }
+  if (const auto when = value.getAs<PhDateTime>())
+    return when->toIso8601();
   return phIsStructured(value) ? phValueToArchive(value).toJson()
                                : value.toString();
 }

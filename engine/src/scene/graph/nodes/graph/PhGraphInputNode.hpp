@@ -46,7 +46,6 @@ public:
   void setSample(const std::string &json);
 
   // Pressed in the open graph, it runs it with `sample`.
-  bool startsRun() const override { return true; }
   void startRun(const PhVariant &event) override;
 
 protected:

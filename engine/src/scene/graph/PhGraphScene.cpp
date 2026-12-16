@@ -531,8 +531,16 @@ bool PhGraphScene::isIdle() const {
 bool PhGraphScene::hasPulses() const { return _impl->executor.hasPulses(); }
 
 void PhGraphScene::process() {
-  if (_impl->execution != PhGraphExecution::PerEvent || _impl->run)
+  if (_impl->execution != PhGraphExecution::PerEvent || _impl->run) {
     _impl->executor.processAll();
+    return;
+  }
+  // Open, it only listens: a trigger that takes events starts a run for each
+  // (PhGraphNode::startRunFor) and fires nothing here.
+  for (auto *node : _impl->container.getNodes())
+    if (node->isStarted() && node->startsRun() &&
+        node->executionPolicy() == PhGraphExecutionPolicy::EveryFrame)
+      node->process();
 }
 
 void PhGraphScene::refreshParts() {
@@ -765,8 +773,10 @@ void PhGraphScene::onSceneUpdate(double deltaTime) {
   for (auto *n : _impl->container.getNodes())
     n->sceneUpdate(deltaTime);
   _impl->sceneTime += deltaTime;
-  if (_impl->execution == PhGraphExecution::PerEvent && !_impl->run)
+  if (_impl->execution == PhGraphExecution::PerEvent && !_impl->run) {
+    process();
     return;
+  }
   _impl->executor.update(
       PhGraphFrameContext{deltaTime, _impl->sceneTime, _impl->frameIndex++});
   if (_impl->task.settle(deltaTime) &&

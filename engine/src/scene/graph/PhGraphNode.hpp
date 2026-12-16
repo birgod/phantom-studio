@@ -13,6 +13,7 @@
 
 class PhGraphContainer;
 class PhGraphRun;
+class PhGraphRunHandoff;
 class PhGraphScene;
 class PhGroupNode;
 
@@ -131,8 +132,19 @@ public:
   virtual bool needsGraphTick() const;
 
   // Whether an event of this node starts a run of a PerEvent graph: what such
-  // a graph keeps listening while it plays.
-  virtual bool startsRun() const { return false; }
+  // a graph keeps listening while it plays (PhMeta::StartsRuns).
+  bool startsRun() const;
+  // What a node that startsRun() is to do with its events.
+  enum class TriggerRole {
+    Plays,      // the graph is not PerEvent: fire as they come
+    StartsRuns, // the open PerEvent graph: a run for each (startRunFor)
+    GivesEvent  // a run's instance: only the one startRun gives, no listening
+  };
+  TriggerRole triggerRole() const;
+  // StartsRuns: a run of this graph for `event`. Its id; empty without the
+  // server.
+  std::string startRunFor(const PhVariant &event,
+                          std::shared_ptr<PhGraphRunHandoff> handoff = {});
   // In a run's instance of the graph, the event that started it: puts what it
   // brought on the outputs and fires. `event` is what the node in the open
   // graph, or whoever asked for the run, gave.

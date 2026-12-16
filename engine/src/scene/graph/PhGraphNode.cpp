@@ -1,8 +1,10 @@
 #include "scene/graph/PhGraphNode.hpp"
 
+#include "PhEngine.hpp"
 #include "command/property/PhPropertyEditSession.hpp"
 #include "math/PhMath.hpp"
 #include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeChain.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "scene/graph/PhGraphConnection.hpp"
 #include "scene/graph/PhGraphContainer.hpp"
@@ -10,6 +12,7 @@
 #include "scene/graph/PhGraphTaskNode.hpp"
 #include "scene/graph/PhGraphValue.hpp"
 #include "scene/graph/PhGroupNode.hpp"
+#include "scene/graph/run/PhGraphRunServer.hpp"
 #include "scripting/PhScriptClass.hpp"
 #include "scripting/PhScriptHook.hpp"
 #include "scripting/PhScriptHost.hpp"
@@ -593,6 +596,29 @@ void PhGraphNode::applyPropertyPins() {
 }
 
 bool PhGraphNode::needsGraphTick() const { return false; }
+
+bool PhGraphNode::startsRun() const {
+  return PhTypeChain::metadataBool(getTypeInfo(), PhMeta::StartsRuns, false);
+}
+
+PhGraphNode::TriggerRole PhGraphNode::triggerRole() const {
+  const PhGraphScene *graph = getGraph();
+  if (!graph || graph->execution() != PhGraphExecution::PerEvent)
+    return TriggerRole::Plays;
+  // A keeper (PhGraphRunServer) has a run too: it must not take events
+  // either, or each would be taken twice.
+  return graph->run() ? TriggerRole::GivesEvent : TriggerRole::StartsRuns;
+}
+
+std::string
+PhGraphNode::startRunFor(const PhVariant &event,
+                         std::shared_ptr<PhGraphRunHandoff> handoff) {
+  auto *runs = PhEngine::getInstance().findSubsystem<PhGraphRunServer>();
+  const PhGraphScene *graph = getGraph();
+  if (!runs || !graph)
+    return {};
+  return runs->startGraph(*graph, *this, event, std::move(handoff));
+}
 
 std::string PhGraphNode::failureMessage() const {
   const PhGraphPort *error = findOutput("error");

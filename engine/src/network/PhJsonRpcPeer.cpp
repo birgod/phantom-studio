@@ -228,8 +228,7 @@ void PhJsonRpcPeer::wait() {
 }
 
 PhJsonRpcPeer::CallResult PhJsonRpcPeer::call(const std::string &method,
-                                              const Json &params,
-                                              int timeoutMs,
+                                              const Json &params, int timeoutMs,
                                               std::stop_token stop) {
   if (!_impl->transport) {
     return {false, Json(), kTransportError, "no transport", Json()};
