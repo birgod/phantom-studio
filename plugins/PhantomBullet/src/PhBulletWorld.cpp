@@ -364,8 +364,8 @@ uint64_t topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
            << deformable.contactDimensions << ':'
            << deformable.friction.transpose() << ':' << deformable.contactMargin
            << ':' << deformable.contactGap << ':'
-           << deformable.internalCollision << ':' << deformable.passiveContact
-           << ':' << static_cast<int>(deformable.selfCollision) << ':'
+           << deformable.internalCollision << ':'
+           << static_cast<int>(deformable.selfCollision) << ':'
            << static_cast<int>(deformable.equality) << ':'
            << deformable.edgeStiffness << ':' << deformable.edgeDamping << ':'
            << deformable.young << ':' << deformable.poisson << ':'
@@ -545,7 +545,6 @@ struct PhBulletWorld::Impl {
     btScalar shapeMatching = 0;
     btScalar shapeRecovery = 0;
     btScalar contactFriction = 0;
-    bool passiveContact = false;
     short collisionGroup = 1;
     short collisionMask = -1;
     std::vector<btVector3> previousPositions;
@@ -1097,10 +1096,8 @@ struct PhBulletWorld::Impl {
       }
 
       body->m_cfg.kDP = btScalar(0);
-      body->m_cfg.kDF = deformable.passiveContact
-                            ? btScalar(0)
-                            : std::clamp(btScalar(deformable.friction.x()),
-                                         btScalar(0), btScalar(1));
+      body->m_cfg.kDF = std::clamp(btScalar(deformable.friction.x()),
+                                   btScalar(0), btScalar(1));
       body->m_cfg.kCHR = btScalar(1);
       body->m_cfg.kKHR = btScalar(1);
       body->m_cfg.kSHR = btScalar(1);
@@ -1245,12 +1242,8 @@ struct PhBulletWorld::Impl {
                       (interpolatedVolume ? btScalar(8) : btScalar(0.5)) *
                           stretch,
                       btScalar(0.25), btScalar(0.75));
-      record.contactFriction =
-          deformable.passiveContact
-              ? btScalar(0)
-              : std::clamp(btScalar(deformable.friction.x()), btScalar(0),
-                           btScalar(1));
-      record.passiveContact = deformable.passiveContact;
+      record.contactFriction = std::clamp(btScalar(deformable.friction.x()),
+                                          btScalar(0), btScalar(1));
       record.collisionGroup = collisionGroup;
       record.collisionMask = collisionMask;
       record.volumeConstraints = std::move(volumeConstraints);

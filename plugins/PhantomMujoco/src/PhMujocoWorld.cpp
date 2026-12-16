@@ -27,20 +27,55 @@
 
 namespace {
 
+// Moved by interpolation nodes rather than by its own vertices.
+bool isInterpolated(const PhPhysicsDeformableDesc &deformable) {
+  return deformable.dof == PhPhysicsDeformableDof::Trilinear ||
+         deformable.dof == PhPhysicsDeformableDof::Quadratic;
+}
+
+// An interpolated surface: its nodes are a cage wrapped around it, with none
+// inside.
+bool isInterpolatedShell(const PhPhysicsDeformableDesc &deformable) {
+  return isInterpolated(deformable) &&
+         deformable.elastic2d != PhPhysicsDeformableElastic2d::None;
+}
+
+// Whether the flex contacts through MuJoCo's IPC mode. MuJoCo refuses to
+// compile one of a kind the mode does not handle.
+bool contactsThroughIpc(const PhPhysicsDeformableDesc &deformable) {
+  if (!deformable.intersectionFreeContact)
+    return false;
+  switch (deformable.dimension) {
+  case 1:
+    return deformable.radius > 0.0f && !isInterpolated(deformable) &&
+           deformable.section == PhPhysicsDeformableSection::Circle;
+  case 2:
+    return true;
+  default:
+    return isInterpolated(deformable);
+  }
+}
+
+bool usesIpc(const PhPhysicsSceneSnapshot &snapshot) {
+  if (snapshot.deformables.empty())
+    return false;
+  const auto *settings = dynamic_cast<const PhMujocoSettingsResource *>(
+      snapshot.world.settings.get());
+  return (settings && (settings->getEnableFlags() & mjENBL_IPC)) ||
+         std::ranges::any_of(snapshot.deformables, contactsThroughIpc);
+}
+
 // Whether MuJoCo refuses this scene under implicit / implicitfast. It
-// integrates an elastic flex, and one that contacts passively, through the
-// effective metric, which only the discrete integrator has. A flex held
-// together by edge or strain equalities alone carries no such stiffness. A
-// rod bends through the metric too: since MuJoCo 4 an elastic 1D flex is
-// refused under those two as well.
+// integrates an elastic flex through the effective metric, which only the
+// discrete integrator has. A flex held together by edge or strain equalities
+// alone carries no such stiffness. A rod bends through the metric too: since
+// MuJoCo 4 an elastic 1D flex is refused under those two as well.
 bool flexesNeedDiscrete(const PhPhysicsSceneSnapshot &snapshot) {
   return std::ranges::any_of(snapshot.deformables, [](const auto &deformable) {
-    if (deformable.dimension == 1)
-      return deformable.young > 0.0f;
-    return deformable.dimension >= 2 &&
-           (deformable.passiveContact ||
-            (deformable.young > 0.0f &&
-             deformable.equality != PhPhysicsDeformableEquality::Strain));
+    if (deformable.young <= 0.0f)
+      return false;
+    return deformable.dimension == 1 || isInterpolatedShell(deformable) ||
+           deformable.equality != PhPhysicsDeformableEquality::Strain;
   });
 }
 
@@ -51,8 +86,11 @@ bool flexesNeedDiscrete(const PhPhysicsSceneSnapshot &snapshot) {
 // Where the flexes need discrete, implicit and implicitfast give way to it:
 // MuJoCo refuses the model at compile time or raises a fatal error from
 // mj_step, which takes the whole process down, and discrete is what those two
-// became for flexes.
+// became for flexes. IPC contact is a mode of discrete, so there every other
+// integrator does.
 int resolveIntegrator(const PhPhysicsSceneSnapshot &snapshot) {
+  if (usesIpc(snapshot))
+    return mjINT_DISCRETE;
   const auto &desc = snapshot.world;
   const auto *settings =
       dynamic_cast<const PhMujocoSettingsResource *>(desc.settings.get());
@@ -67,6 +105,13 @@ int resolveIntegrator(const PhPhysicsSceneSnapshot &snapshot) {
   return integrator;
 }
 
+// IPC contact has no dual solver: PGS gives way to the default.
+int resolveSolver(const PhMujocoSettingsResource &settings,
+                  const PhPhysicsSceneSnapshot &snapshot) {
+  const int solver = settings.getSolver();
+  return solver == mjSOL_PGS && usesIpc(snapshot) ? mjSOL_NEWTON : solver;
+}
+
 // Solver tuning the world was given, if it is ours. Settings from another
 // backend (or none) leave MuJoCo's own defaults in place.
 void applySettings(mjModel &model, const PhPhysicsSceneSnapshot &snapshot) {
@@ -76,7 +121,7 @@ void applySettings(mjModel &model, const PhPhysicsSceneSnapshot &snapshot) {
       dynamic_cast<const PhMujocoSettingsResource *>(desc.settings.get());
   if (!settings)
     return;
-  model.opt.solver = settings->getSolver();
+  model.opt.solver = resolveSolver(*settings, snapshot);
   model.opt.cone = settings->getCone();
   model.opt.fricmix = settings->getFrictionMix();
   model.opt.solmix = settings->getSolverMix();
@@ -86,9 +131,15 @@ void applySettings(mjModel &model, const PhPhysicsSceneSnapshot &snapshot) {
   model.opt.timestep = settings->getTimestep();
   model.opt.noslip_iterations = settings->getNoslipIterations();
   model.opt.sdf_iterations = settings->getSdfIterations();
-  model.opt.sdf_initpoints = settings->getSdfInitialPoints();
   model.opt.disableflags = settings->getDisableFlags();
   model.opt.enableflags = settings->getEnableFlags();
+  // What IPC contact cannot run beside is a fatal error from mj_step, like the
+  // integrator above.
+  if (usesIpc(snapshot)) {
+    model.opt.enableflags &= ~(mjENBL_FWDINV | mjENBL_SLEEP);
+    if (!(model.opt.enableflags & mjENBL_PRIMALNOSLIP))
+      model.opt.noslip_iterations = 0;
+  }
 }
 
 // solref / solimp of a constraint that carries our own settings, under the
@@ -114,10 +165,92 @@ std::string limitSolver(const PhPhysicsSettingsResource *resource) {
   return constraintSolver(resource, "limit");
 }
 
-// Moved by interpolation nodes rather than by its own vertices.
-bool isInterpolated(const PhPhysicsDeformableDesc &deformable) {
-  return deformable.dof == PhPhysicsDeformableDof::Trilinear ||
-         deformable.dof == PhPhysicsDeformableDof::Quadratic;
+std::string frictionSolver(const PhPhysicsSettingsResource *resource) {
+  return constraintSolver(resource, "friction");
+}
+
+// Whether the deformable rests in another shape than it starts in. The nodes
+// of an interpolated one are not its vertices, so it has no such shape here.
+bool startsDeformed(const PhPhysicsDeformableDesc &deformable) {
+  return !deformable.restVertices.empty() &&
+         deformable.restVertices.size() == deformable.vertices.size() &&
+         deformable.dof == PhPhysicsDeformableDof::Vertex && !deformable.planar;
+}
+
+// What MuJoCo no longer compiles, said the way it does: a world it refuses has
+// nothing in it.
+void fitDeformable(PhPhysicsDeformableDesc &deformable) {
+  if (isInterpolatedShell(deformable)) {
+    // A cage is piecewise linear. Twice the cells give a trilinear flex the
+    // nodes of the quadratic one, so its control pins name the same ones.
+    if (deformable.dof == PhPhysicsDeformableDof::Quadratic) {
+      deformable.dof = PhPhysicsDeformableDof::Trilinear;
+      deformable.cellCount *= 2;
+    }
+    // The strain equality of a shell became its stretching elasticity.
+    if (deformable.equality == PhPhysicsDeformableEquality::Strain) {
+      deformable.equality = PhPhysicsDeformableEquality::None;
+      deformable.elastic2d = PhPhysicsDeformableElastic2d::Both;
+    }
+  }
+  if (deformable.intersectionFreeContact && !contactsThroughIpc(deformable)) {
+    PH_LOG_WARN("MuJoCo world: deformable '{}' falls back to ordinary contact: "
+                "intersection-free contact takes a round rod, a surface or an "
+                "interpolated volume",
+                deformable.nodeId);
+    deformable.intersectionFreeContact = false;
+  }
+  // The axes a membrane shears along are the grid of an interpolated flex, but
+  // the texture coordinates of any other, which the description lacks.
+  const bool stretches =
+      deformable.elastic2d == PhPhysicsDeformableElastic2d::Stretch ||
+      deformable.elastic2d == PhPhysicsDeformableElastic2d::Both;
+  if (deformable.shear > 0.0f && deformable.dimension >= 2 && stretches &&
+      (!isInterpolated(deformable) || deformable.yieldStrain.x() > 0.0f)) {
+    PH_LOG_WARN("MuJoCo world: deformable '{}' drops its shear modulus, which "
+                "a surface takes only when interpolated and without a "
+                "stretching yield",
+                deformable.nodeId);
+    deformable.shear = 0.0f;
+  }
+}
+
+// Capstan friction MuJoCo would refuse, and the world with it, is left out:
+// the tendon then slides freely.
+void fitTendon(PhPhysicsTendonDesc &tendon,
+               const std::vector<PhPhysicsActuatorDesc> &actuators) {
+  auto &attachments = tendon.attachments;
+  const auto rubs = [](const auto &attachment) {
+    return attachment.capstanFriction > 0.0f;
+  };
+  if (std::ranges::none_of(attachments, rubs))
+    return;
+  const char *problem = nullptr;
+  if (tendon.stiffness <= 0.0f &&
+      std::ranges::none_of(actuators, [&](const auto &actuator) {
+        return actuator.target == PhPhysicsActuatorTarget::Tendon &&
+               actuator.targetId == tendon.tendonId;
+      }))
+    problem = "it needs stiffness or an actuator to set its tension";
+  else if (std::ranges::any_of(attachments, [](const auto &attachment) {
+             return attachment.pulleyDivisor > 0.0f;
+           }))
+    problem = "its path has a pulley";
+  else if (rubs(attachments.front()) || rubs(attachments.back()))
+    problem = "an end of its path has no bend";
+  else if (std::ranges::any_of(attachments, [&](const auto &attachment) {
+             return rubs(attachment) &&
+                    attachment.type == PhPhysicsTendonAttachmentType::Spool;
+           }))
+    problem = "a spool holds the tendon already";
+  else if (std::ranges::count_if(attachments, rubs) > mjMAXCAPBEND)
+    problem = "it has too many bends with friction";
+  if (!problem)
+    return;
+  PH_LOG_WARN("MuJoCo world: tendon '{}' drops its capstan friction: {}",
+              tendon.tendonId, problem);
+  for (auto &attachment : attachments)
+    attachment.capstanFriction = 0.0f;
 }
 
 bool isSoftPin(const PhPhysicsDeformableDesc &deformable, uint32_t vertex) {
@@ -268,6 +401,26 @@ std::string tendonSpring(const PhPhysicsTendonDesc &tendon) {
   if (tendon.springYield > 0.0f)
     xml << " springyield=\"" << tendon.springYield << "\"";
   xml << limitSolver(tendon.settings.get());
+  return xml.str();
+}
+
+const char *tensionReferenceName(PhPhysicsTendonTensionReference reference) {
+  switch (reference) {
+  case PhPhysicsTendonTensionReference::First:
+    return "first";
+  case PhPhysicsTendonTensionReference::Last:
+    return "last";
+  default:
+    return "mean";
+  }
+}
+
+std::string capstanFriction(const PhPhysicsTendonAttachment &attachment) {
+  if (attachment.capstanFriction <= 0.0f)
+    return {};
+  std::ostringstream xml;
+  xml << std::setprecision(9) << " capstan=\"" << attachment.capstanFriction
+      << "\"";
   return xml.str();
 }
 
@@ -442,7 +595,9 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, tendon.springMinLength);
     appendTopologyValue(out, tendon.springMaxLength);
     appendTopologyValue(out, tendon.springYield);
+    appendTopologyValue(out, tendon.tensionReference);
     appendTopologyString(out, limitSolver(tendon.settings.get()));
+    appendTopologyString(out, frictionSolver(tendon.frictionSettings.get()));
     appendTopologyValue(out, tendon.attachments.size());
     for (const auto &attachment : tendon.attachments) {
       appendTopologyValue(out, attachment.type);
@@ -454,6 +609,7 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
       appendTopologyVector(out, attachment.sideLocalAnchor);
       appendTopologyValue(out, attachment.wrappingActive);
       appendTopologyValue(out, attachment.turns);
+      appendTopologyValue(out, attachment.capstanFriction);
       appendTopologyValue(out, attachment.pulleyDivisor);
     }
     appendTopologyValue(out, tendon.jointTerms.size());
@@ -535,7 +691,9 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, deformable.contactMargin);
     appendTopologyValue(out, deformable.contactGap);
     appendTopologyValue(out, deformable.contactPriority);
-    appendTopologyValue(out, deformable.passiveContact);
+    appendTopologyValue(out, deformable.intersectionFreeContact);
+    appendTopologyValue(out, deformable.adhesion);
+    appendTopologyValue(out, deformable.adhesionSide);
     appendTopologyValue(out, deformable.selfCollision);
     appendTopologyValue(out, deformable.equality);
     appendTopologyValue(out, deformable.edgeStiffness);
@@ -564,6 +722,9 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
       appendTopologyValue(out, value);
     appendTopologyValue(out, deformable.vertices.size());
     for (const auto &vertex : deformable.vertices)
+      appendTopologyVector(out, vertex);
+    appendTopologyValue(out, deformable.restVertices.size());
+    for (const auto &vertex : deformable.restVertices)
       appendTopologyVector(out, vertex);
     appendTopologyValue(out, deformable.elements.size());
     for (uint32_t element : deformable.elements)
@@ -633,7 +794,6 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
     appendTopologyValue(out, settings->getTimestep());
     appendTopologyValue(out, settings->getNoslipIterations());
     appendTopologyValue(out, settings->getSdfIterations());
-    appendTopologyValue(out, settings->getSdfInitialPoints());
     appendTopologyValue(out, settings->getDisableFlags());
     appendTopologyValue(out, settings->getEnableFlags());
     appendTopologyValue(out, settings->getMemoryMegabytes());
@@ -745,6 +905,17 @@ const char *selfCollisionName(PhPhysicsDeformableSelfCollision mode) {
     return "sap";
   default:
     return "auto";
+  }
+}
+
+const char *adhesionSideName(PhPhysicsDeformableSide side) {
+  switch (side) {
+  case PhPhysicsDeformableSide::Front:
+    return "pos";
+  case PhPhysicsDeformableSide::Back:
+    return "neg";
+  default:
+    return "both";
   }
 }
 
@@ -1373,7 +1544,8 @@ struct PhMujocoWorld::Impl {
         << vec3(toMujoco(snapshot.world.gravity)) << "\" integrator=\""
         << integratorNames[resolveIntegrator(snapshot)] << "\"";
     if (settings)
-      xml << " solver=\"" << solverNames[settings->getSolver()] << "\"";
+      xml << " solver=\"" << solverNames[resolveSolver(*settings, snapshot)]
+          << "\"";
     // Density and viscosity are independent: a model may set viscosity alone
     // (active_adhesion damps the hanging sphere with viscosity="1" and no
     // density). Emit each when present.
@@ -1620,10 +1792,14 @@ struct PhMujocoWorld::Impl {
         xml << (i ? " " : "") << deformable.contactSolimp[i];
       xml << "\" margin=\"" << deformable.contactMargin << "\" gap=\""
           << deformable.contactGap << "\" priority=\""
-          << deformable.contactPriority << "\" passive=\""
-          << (deformable.passiveContact ? "true" : "false")
-          << "\" selfcollide=\"" << selfCollisionName(deformable.selfCollision)
-          << "\"/>\n";
+          << deformable.contactPriority << "\" selfcollide=\""
+          << selfCollisionName(deformable.selfCollision) << "\"";
+      if (deformable.intersectionFreeContact)
+        xml << " ipc=\"true\"";
+      if (deformable.adhesion > 0.0f)
+        xml << " adhesion=\"" << deformable.adhesion << "\" adhesionside=\""
+            << adhesionSideName(deformable.adhesionSide) << "\"";
+      xml << "/>\n";
     };
     const auto emitFlexElasticity =
         [&](const PhPhysicsDeformableDesc &deformable,
@@ -2209,7 +2385,10 @@ struct PhMujocoWorld::Impl {
         if (te.desc->minLength != te.desc->maxLength)
           xml << " range=\"" << std::setprecision(9) << te.desc->minLength
               << ' ' << te.desc->maxLength << "\" limited=\"true\"";
-        xml << tendonSpring(*te.desc) << ">\n";
+        xml << tendonSpring(*te.desc)
+            << frictionSolver(te.desc->frictionSettings.get())
+            << " tensionref=\""
+            << tensionReferenceName(te.desc->tensionReference) << "\">\n";
         // A pulley divisor begins a new branch. Geometry wraps retain the
         // original collider and optional side site.
         for (size_t i = 0; i < te.path.size(); ++i) {
@@ -2228,9 +2407,10 @@ struct PhMujocoWorld::Impl {
                   << "\"";
             else if (!entry.sideSite.empty())
               xml << " sidesite=\"" << xmlEscape(entry.sideSite) << "\"";
-            xml << "/>\n";
+            xml << capstanFriction(attachment) << "/>\n";
           } else {
-            xml << "      <site site=\"" << xmlEscape(entry.site) << "\"/>\n";
+            xml << "      <site site=\"" << xmlEscape(entry.site) << "\""
+                << capstanFriction(attachment) << "/>\n";
           }
         }
         xml << "    </spatial>\n";
@@ -2530,7 +2710,7 @@ struct PhMujocoWorld::Impl {
     }
   }
 
-  void rebuildFromSnapshot(const PhPhysicsSceneSnapshot &snapshot) {
+  void rebuildFromSnapshot(const PhPhysicsSceneSnapshot &authored) {
     // Every rebuild recompiles the MuJoCo model and resets the simulation (warm
     // start, contacts, everything). That is expected once at startup or on a
     // real topology edit; happening every frame silently turns a running sim
@@ -2545,10 +2725,20 @@ struct PhMujocoWorld::Impl {
                    "recompiled, sim reset)\n",
                    ++rebuilds);
     }
+    topology = topologyOf(authored);
+    PhPhysicsSceneSnapshot snapshot = authored;
+    for (auto &deformable : snapshot.deformables) {
+      fitDeformable(deformable);
+      // MuJoCo rests a flex as it is compiled; startDeformables moves it from
+      // there to where it starts.
+      if (startsDeformed(deformable))
+        deformable.vertices = deformable.restVertices;
+    }
+    for (auto &tendon : snapshot.tendons)
+      fitTendon(tendon, snapshot.actuators);
     desc = snapshot.world;
     clearModel();
     buildMaps(snapshot);
-    topology = topologyOf(snapshot);
     bodyNamesById.clear();
     jointNamesById.clear();
     tendonNamesById.clear();
@@ -2676,6 +2866,7 @@ struct PhMujocoWorld::Impl {
     }
     if (posed)
       mj_forward(model, data);
+    startDeformables(authored);
     for (const auto &body : snapshot.bodies) {
       auto recordIt = bodiesById.find(body.bodyId);
       if (recordIt == bodiesById.end())
@@ -2696,6 +2887,37 @@ struct PhMujocoWorld::Impl {
     }
     applyControls(snapshot);
     mj_forward(model, data);
+  }
+
+  // Moves the free vertices of the deformables that start out deformed from
+  // where they were compiled, at rest, along the slides of their own bodies.
+  void startDeformables(const PhPhysicsSceneSnapshot &authored) {
+    for (const auto &deformable : authored.deformables) {
+      const auto record = deformablesById.find(deformable.deformableId);
+      if (!startsDeformed(deformable) || record == deformablesById.end())
+        continue;
+      const PhMatrix4f toWorld = deformable.worldTransform.toMatrix();
+      const int address = model->flex_vertadr[record->second.flexIndex];
+      for (size_t i = 0; i < deformable.vertices.size(); ++i) {
+        const int vertex = address + static_cast<int>(i);
+        const int body = model->flex_vertbodyid[vertex];
+        if (model->body_jntnum[body] != 3)
+          continue;
+        const auto &local = deformable.vertices[i];
+        const PhVector4f world(
+            toWorld * PhVector4f(local.x(), local.y(), local.z(), 1.0f));
+        const PhVector3f start = toMujoco({world.x(), world.y(), world.z()});
+        const mjtNum target[3] = {start.x(), start.y(), start.z()};
+        mjtNum offset[3];
+        mju_sub3(offset, target, data->flexvert_xpos + 3 * vertex);
+        for (int axis = 0; axis < 3; ++axis) {
+          const int joint = model->body_jntadr[body] + axis;
+          if (model->jnt_type[joint] == mjJNT_SLIDE)
+            data->qpos[model->jnt_qposadr[joint]] +=
+                mju_dot3(offset, data->xaxis + 3 * joint);
+        }
+      }
+    }
   }
 
   // Whether the world was last built from this topology -- even if MuJoCo

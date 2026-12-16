@@ -213,15 +213,29 @@ void importMujocoLogHandler(const mjLogMessage *message) {
     handler(message);
 }
 
-mjModel *loadMujocoXml(const std::string &path) {
+// Runs `read` with the importer's log handler in place, one file at a time.
+template <class Read> auto readingMujocoXml(const Read &read) {
   std::lock_guard lock(mujocoXmlLoadMutex);
-  loadMujocoPluginsFor(path);
   const mjfLogHandler previous = mju_setLogHandler(importMujocoLogHandler);
   previousMujocoLogHandler.store(previous, std::memory_order_release);
-  char error[1024] = {};
-  mjModel *model = mj_loadXML(path.c_str(), nullptr, error, sizeof(error));
+  auto *result = read();
   mju_setLogHandler(previous);
   previousMujocoLogHandler.store(nullptr, std::memory_order_release);
+  return result;
+}
+
+// Of a file loadMujocoXml has loaded, so what is wrong with it has been said.
+mjSpec *parseMujocoXml(const std::string &path) {
+  return readingMujocoXml(
+      [&] { return mj_parseXML(path.c_str(), nullptr, nullptr, 0); });
+}
+
+mjModel *loadMujocoXml(const std::string &path) {
+  char error[1024] = {};
+  mjModel *model = readingMujocoXml([&] {
+    loadMujocoPluginsFor(path);
+    return mj_loadXML(path.c_str(), nullptr, error, sizeof(error));
+  });
   // Every caller only sees a model that did not arrive. What MuJoCo objected to
   // -- a plugin that is not installed, a mesh that is missing -- is said here.
   if (!model)
@@ -334,20 +348,46 @@ aggregateMassProperties(const mjModel *model, const mjData *data, int owner,
   return result;
 }
 
-PhPhysicsDeformableElastic2d elastic2dFromName(const std::string &name) {
-  if (name == "bend")
+PhPhysicsDeformableElastic2d elastic2dFromMujoco(int mode) {
+  switch (mode) {
+  case 1:
     return PhPhysicsDeformableElastic2d::Bend;
-  if (name == "stretch")
+  case 2:
     return PhPhysicsDeformableElastic2d::Stretch;
-  if (name == "both")
+  case 3:
     return PhPhysicsDeformableElastic2d::Both;
-  return PhPhysicsDeformableElastic2d::None;
+  default:
+    return PhPhysicsDeformableElastic2d::None;
+  }
+}
+
+PhPhysicsDeformableSide sideFromMujoco(int side) {
+  switch (side) {
+  case 1:
+    return PhPhysicsDeformableSide::Front;
+  case 2:
+    return PhPhysicsDeformableSide::Back;
+  default:
+    return PhPhysicsDeformableSide::Both;
+  }
+}
+
+PhPhysicsTendonTensionReference tensionReferenceFromMujoco(int reference) {
+  switch (reference) {
+  case mjTENREF_FIRST:
+    return PhPhysicsTendonTensionReference::First;
+  case mjTENREF_LAST:
+    return PhPhysicsTendonTensionReference::Last;
+  default:
+    return PhPhysicsTendonTensionReference::Mean;
+  }
 }
 
 PhPhysicsDeformableDof deformableDofFromMujoco(int interpolation) {
-  if (interpolation == 1)
+  // Negative for a shell.
+  if (std::abs(interpolation) == 1)
     return PhPhysicsDeformableDof::Trilinear;
-  if (interpolation == 2)
+  if (std::abs(interpolation) == 2)
     return PhPhysicsDeformableDof::Quadratic;
   return PhPhysicsDeformableDof::Vertex;
 }
@@ -364,15 +404,22 @@ PhPhysicsDeformableDof deformableDofFromName(const std::string &name) {
 
 // The nodes of an interpolated flex, laid out as MuJoCo does (mju_cellLookup):
 // a grid of cells, (cells * order + 1) nodes per axis, x outermost. A negative
-// flex_interp is a shell: its interior nodes are rebuilt from the boundary and
-// belong to no body (their body id reads as the world's).
+// flex_interp is a shell: its nodes are only those on the outside of the grid,
+// in the same order, drawn in onto the surface as a cage each vertex is bound
+// to four nodes of.
+//
+// A control point is a place in the grid, which is what <flexcomp><pin> counts
+// by; a node is a place in the model's arrays. They differ for a shell.
 struct FlexNodeGrid {
+  const mjModel *model = nullptr;
+  int flex = 0;
   int order = 0;
   bool shell = false;
   std::array<int, 3> cells{};
   std::array<int, 3> nodes{};
+  std::vector<int> cageControlPoints;
 
-  FlexNodeGrid(const mjModel *model, int flex) {
+  FlexNodeGrid(const mjModel *model, int flex) : model(model), flex(flex) {
     const int interp = model->flex_interp[flex];
     order = std::abs(interp);
     shell = interp < 0;
@@ -380,6 +427,14 @@ struct FlexNodeGrid {
       cells[axis] = std::max(model->flex_cellnum[3 * flex + axis], 1);
       nodes[axis] = cells[axis] * order + 1;
     }
+    if (shell)
+      for (int point = 0; point < nodes[0] * nodes[1] * nodes[2]; ++point)
+        if (!isInterior(point))
+          cageControlPoints.push_back(point);
+  }
+
+  int controlPoint(int node) const {
+    return shell ? cageControlPoints.at(static_cast<size_t>(node)) : node;
   }
 
   std::array<int, 3> nodeCoordinate(int node) const {
@@ -401,6 +456,48 @@ struct FlexNodeGrid {
     return {static_cast<float>(n[0]) / (nodes[0] - 1),
             static_cast<float>(n[1]) / (nodes[1] - 1),
             static_cast<float>(n[2]) / (nodes[2] - 1)};
+  }
+
+  // Whether the node has a part in where a vertex is.
+  bool moves(int vertex, int node) const {
+    constexpr double negligible = 1.0e-6;
+    if (shell) {
+      const int binding = 4 * (model->flex_cagevertadr[flex] + vertex);
+      for (int i = binding; i < binding + 4; ++i)
+        if (model->flex_vertnode[i] == node &&
+            std::abs(model->flex_vertweight[i]) > negligible)
+          return true;
+      return false;
+    }
+    return std::abs(basis(vertexCoordinate(vertex), node)) > negligible;
+  }
+
+  // How far apart a vertex and a node are at rest, squared: in the flex's
+  // parameter space for a volume, in the model's for a cage, which fills no
+  // such space.
+  float distanceSquared(const mjData *data, int vertex, int node) const {
+    if (!shell) {
+      const auto *coordinate = vertexCoordinate(vertex);
+      return (PhVector3f(static_cast<float>(coordinate[0]),
+                         static_cast<float>(coordinate[1]),
+                         static_cast<float>(coordinate[2])) -
+              parameter(node))
+          .squaredNorm();
+    }
+    const int address = model->flex_nodeadr[flex] + node;
+    const int body = model->flex_nodebodyid[address];
+    mjtNum point[3];
+    mju_mulMatVec3(point, data->xmat + 9 * body,
+                   model->flex_node + 3 * address);
+    mju_addTo3(point, data->xpos + 3 * body);
+    const mjtNum distance = mju_dist3(
+        point, data->flexvert_xpos + 3 * (model->flex_vertadr[flex] + vertex));
+    return static_cast<float>(distance * distance);
+  }
+
+private:
+  const mjtNum *vertexCoordinate(int vertex) const {
+    return model->flex_vert0 + 3 * (model->flex_vertadr[flex] + vertex);
   }
 
   // The node's weight at a vertex: zero unless the node belongs to the cell
@@ -464,35 +561,18 @@ void collectAuthoredFlexSettings(
   pugi::xml_document document;
   if (!document.load_file(path.string().c_str()))
     return;
-  // A flex written out in <deformable> carries its elasticity as a flexcomp
-  // does.
   for (const auto &entry :
        document.select_nodes("//flexcomp | //deformable/flex")) {
     const pugi::xml_node node = entry.node();
     const std::string name = node.attribute("name").as_string();
     if (name.empty())
       continue;
-    auto &settings = result[name];
     if (const auto dof = node.attribute("dof")) {
+      auto &settings = result[name];
       settings.dof = deformableDofFromName(dof.as_string());
       settings.hasDof = true;
       settings.planar = std::string_view(dof.as_string()) == "2d";
     }
-    const pugi::xml_node elasticity = node.child("elasticity");
-    if (!elasticity)
-      continue;
-    settings.young = elasticity.attribute("young").as_float();
-    settings.poisson = elasticity.attribute("poisson").as_float();
-    settings.thickness = elasticity.attribute("thickness").as_float();
-    settings.damping = elasticity.attribute("damping").as_float();
-    settings.shear = elasticity.attribute("shear").as_float();
-    settings.elastic2d =
-        elastic2dFromName(elasticity.attribute("elastic2d").as_string());
-    if (std::string_view(elasticity.attribute("section").as_string()) == "box")
-      settings.section = PhPhysicsDeformableSection::Box;
-    std::istringstream sectionSize(
-        elasticity.attribute("sectionsize").as_string());
-    sectionSize >> settings.sectionSize.x() >> settings.sectionSize.y();
   }
   for (const auto &entry : document.select_nodes("//include")) {
     const std::string file = entry.node().attribute("file").as_string();
@@ -501,11 +581,36 @@ void collectAuthoredFlexSettings(
   }
 }
 
+// What the compiled model no longer says of its flexes. The elasticity is read
+// as MuJoCo parses it, since a flex may inherit it from a <default>; the kind
+// of freedom a flexcomp gives its vertices only the file says.
 std::unordered_map<std::string, AuthoredFlexSettings>
 authoredFlexSettings(const std::string &path) {
   std::unordered_map<std::string, AuthoredFlexSettings> result;
   std::unordered_set<std::string> visited;
   collectAuthoredFlexSettings(path, result, visited);
+  mjSpec *spec = parseMujocoXml(path);
+  if (!spec)
+    return result;
+  for (mjsElement *element = mjs_firstElement(spec, mjOBJ_FLEX); element;
+       element = mjs_nextElement(spec, element)) {
+    const mjsFlex *flex = mjs_asFlex(element);
+    const mjString *name = mjs_getName(element);
+    if (!flex || !name || name->empty())
+      continue;
+    auto &settings = result[*name];
+    settings.young = static_cast<float>(flex->young);
+    settings.poisson = static_cast<float>(flex->poisson);
+    settings.thickness = std::max(0.0f, static_cast<float>(flex->thickness));
+    settings.damping = static_cast<float>(flex->damping);
+    settings.shear = static_cast<float>(flex->shear);
+    settings.elastic2d = elastic2dFromMujoco(flex->elastic2d);
+    if (flex->section == mjFLEXSECTION_BOX)
+      settings.section = PhPhysicsDeformableSection::Box;
+    settings.sectionSize = {static_cast<float>(flex->sectionsize[0]),
+                            static_cast<float>(flex->sectionsize[1])};
+  }
+  mj_deleteSpec(spec);
   return result;
 }
 
@@ -653,9 +758,50 @@ std::string geomPhysicsMaterialKey(const mjModel *model, int geomIndex) {
   return key;
 }
 
-// How MuJoCo enforces a joint or tendon limit, when the model says anything
-// other than the default. Limits that say the same thing share one resource: a
-// model with a thousand joints states a handful of distinct limits.
+// Whether the pose `data` is in moves a flex's vertices on the joints of their
+// own bodies, as a keyframe may. Where the bodies they are welded to carry them
+// is not a deformation the model starts with, but the pose of those bodies.
+bool startsDeformed(const mjModel *model, const mjData *data, int flex) {
+  if (model->flex_interp[flex] != 0)
+    return false;
+  for (int vertex = 0; vertex < model->flex_vertnum[flex]; ++vertex) {
+    const int body = model->flex_vertbodyid[model->flex_vertadr[flex] + vertex];
+    if (model->body_jntnum[body] != 3)
+      continue;
+    for (int i = 0; i < 3; ++i) {
+      const int joint = model->body_jntadr[body] + i;
+      const int qpos = model->jnt_qposadr[joint];
+      if (model->jnt_type[joint] == mjJNT_SLIDE &&
+          data->qpos[qpos] != model->qpos0[qpos])
+        return true;
+    }
+  }
+  return false;
+}
+
+// Where a flex's vertices are in the pose the model was compiled in, which is
+// the one its edges, elements and bends are at rest in.
+std::vector<PhVector3f> flexRestVertices(const mjModel *model, int flex) {
+  std::vector<PhVector3f> vertices;
+  mjData *rest = mj_makeData(model);
+  if (!rest)
+    return vertices;
+  mj_kinematics(model, rest);
+  mj_comPos(model, rest);
+  mj_flex(model, rest);
+  const int count = model->flex_vertnum[flex];
+  vertices.reserve(static_cast<size_t>(count));
+  for (int i = 0; i < count; ++i)
+    vertices.push_back(
+        toPhantom(rest->flexvert_xpos + 3 * (model->flex_vertadr[flex] + i)));
+  mj_deleteData(rest);
+  return vertices;
+}
+
+// How MuJoCo enforces a joint or tendon limit, or a tendon's friction, when the
+// model says anything other than the default. Those that say the same thing
+// share one resource: a model with a thousand joints states a handful of
+// distinct limits.
 class LimitSettings {
 public:
   PhRef<PhPhysicsSettingsResource> get(const mjtNum *solref,
@@ -1847,7 +1993,10 @@ importMujocoScene(const std::string &path,
   if (model->nkey > 0 && hasAuthoredKeyframe(path))
     mj_resetDataKeyframe(model, data, 0);
   mj_forward(model, data);
-  const auto sourceFlexSettings = authoredFlexSettings(path);
+  const auto sourceFlexSettings =
+      model->nflex > 0
+          ? authoredFlexSettings(path)
+          : std::unordered_map<std::string, AuthoredFlexSettings>{};
 
   // flexcomp expands each free vertex into an implementation-detail body with
   // three slide joints. Importing those as ordinary rigid bodies and then also
@@ -1946,7 +2095,6 @@ importMujocoScene(const std::string &path,
   worldSettings->setTimestep(model->opt.timestep);
   worldSettings->setNoslipIterations(model->opt.noslip_iterations);
   worldSettings->setSdfIterations(model->opt.sdf_iterations);
-  worldSettings->setSdfInitialPoints(model->opt.sdf_initpoints);
   worldSettings->setDisableFlags(model->opt.disableflags);
   worldSettings->setEnableFlags(model->opt.enableflags);
   constexpr size_t bytesPerMegabyte = 1024 * 1024;
@@ -2443,6 +2591,8 @@ importMujocoScene(const std::string &path,
           attachment.wrappingActive = true;
           dynamicPoint += 2;
         }
+        attachment.capstanFriction =
+            static_cast<float>(model->wrap_capstan[wrapBase + w]);
         // A spool's prm is its winding angle in qpos0, as refined by
         // mj_setConst; any other wrap's is its side site.
         if (wrapType == mjWRAP_SPOOL) {
@@ -2482,6 +2632,8 @@ importMujocoScene(const std::string &path,
       PhPhysicsTendonAttachment attachment;
       attachment.bodyId = body->getId();
       attachment.localAnchor = localPoint(siteBody, data->site_xpos + 3 * site);
+      attachment.capstanFriction =
+          static_cast<float>(model->wrap_capstan[wrapBase + w]);
       attachment.pulleyDivisor = pendingDivisor;
       pendingDivisor = 0.0f;
       attachments.push_back(std::move(attachment));
@@ -2494,6 +2646,14 @@ importMujocoScene(const std::string &path,
     auto tendon = std::make_shared<PhTendonComponent3d>();
     tendon->setAttachments(std::move(attachments));
     importTendonSpring(model, t, *tendon, limitSettings);
+    // Friction exists only where a bend has some.
+    if (model->tendon_capnum[t] > 0) {
+      tendon->setTensionReference(
+          tensionReferenceFromMujoco(model->tendon_tensionref[t]));
+      tendon->setFrictionSettings(
+          limitSettings.get(model->tendon_solref_fri + mjNREF * t,
+                            model->tendon_solimp_fri + mjNIMP * t));
+    }
     if (model->tendon_limited[t]) {
       tendon->setMinLength(static_cast<float>(model->tendon_range[2 * t]));
       tendon->setMaxLength(static_cast<float>(model->tendon_range[2 * t + 1]));
@@ -2837,6 +2997,8 @@ importMujocoScene(const std::string &path,
       vertices.push_back(
           toPhantom(data->flexvert_xpos + 3 * (vertexAddress + i)));
     deformable->setVertices(std::move(vertices));
+    if (startsDeformed(model, data, f))
+      deformable->setRestVertices(flexRestVertices(model, f));
 
     const int elementSize = model->flex_dim[f] + 1;
     const int elementCount = model->flex_elemnum[f] * elementSize;
@@ -2894,19 +3056,18 @@ importMujocoScene(const std::string &path,
       // MuJoCo holds the nodes of empty cells (no mesh inside) on the parent
       // only to keep them still.
       std::vector<bool> drivesSurface(static_cast<size_t>(nodeCount), false);
-      for (int vertex = 0; vertex < vertexCount; ++vertex) {
-        const auto *coordinate =
-            model->flex_vert0 + 3 * (vertexAddress + vertex);
-        for (int i = 0; i < nodeCount; ++i)
-          if (std::abs(grid.basis(coordinate, i)) > 1.0e-6)
-            drivesSurface[static_cast<size_t>(i)] = true;
-      }
+      // Every node of a shell's cage carries some of its elasticity.
+      for (int i = 0; i < nodeCount; ++i)
+        for (int vertex = 0;
+             vertex < vertexCount && !drivesSurface[static_cast<size_t>(i)];
+             ++vertex)
+          drivesSurface[static_cast<size_t>(i)] =
+              grid.shell || grid.moves(vertex, i);
       std::vector<int> controlTargets(static_cast<size_t>(nodeCount), -1);
       for (int i = 0; i < nodeCount; ++i) {
         const int bodyId = model->flex_nodebodyid[nodeAddress + i];
         if (bodyId < 0 || bodyId >= model->nbody ||
             !drivesSurface[static_cast<size_t>(i)] ||
-            (grid.shell && grid.isInterior(i)) ||
             (bodyId > 0 &&
              generatedFlexOwner[static_cast<size_t>(bodyId)] == f))
           continue;
@@ -2917,7 +3078,8 @@ importMujocoScene(const std::string &path,
           if (targetBody)
             targetId = targetBody->getId();
         }
-        controlPins.push_back({static_cast<uint32_t>(i), std::move(targetId)});
+        controlPins.push_back(
+            {static_cast<uint32_t>(grid.controlPoint(i)), std::move(targetId)});
       }
 
       // Jolt and Bullet operate on the rendered mesh rather than MuJoCo's
@@ -2928,13 +3090,10 @@ importMujocoScene(const std::string &path,
       for (int vertex = 0; vertex < vertexCount; ++vertex) {
         int targetBodyId = -1;
         bool fullyPinned = true;
-        const auto *coordinate =
-            model->flex_vert0 + 3 * (vertexAddress + vertex);
-        for (int controlPoint = 0; controlPoint < nodeCount; ++controlPoint) {
-          if (std::abs(grid.basis(coordinate, controlPoint)) <= 1.0e-6)
+        for (int node = 0; node < nodeCount; ++node) {
+          if (!grid.moves(vertex, node))
             continue;
-          const int candidate =
-              controlTargets[static_cast<size_t>(controlPoint)];
+          const int candidate = controlTargets[static_cast<size_t>(node)];
           if (candidate < 0 ||
               (targetBodyId >= 0 && candidate != targetBodyId)) {
             fullyPinned = false;
@@ -2956,25 +3115,18 @@ importMujocoScene(const std::string &path,
       for (int target : controlTargets)
         if (target >= 0)
           ++requiredCounts[target];
-      for (int controlPoint = 0; controlPoint < nodeCount; ++controlPoint) {
-        const int targetBodyId =
-            controlTargets[static_cast<size_t>(controlPoint)];
+      for (int node = 0; node < nodeCount; ++node) {
+        const int targetBodyId = controlTargets[static_cast<size_t>(node)];
         if (targetBodyId < 0 ||
             constraintCounts[targetBodyId] >= requiredCounts[targetBodyId])
           continue;
-        const PhVector3f control = grid.parameter(controlPoint);
         uint32_t nearest = static_cast<uint32_t>(vertexCount);
         float nearestDistance = std::numeric_limits<float>::max();
         for (int vertex = 0; vertex < vertexCount; ++vertex) {
           const uint32_t index = static_cast<uint32_t>(vertex);
           if (constrainedVertices.count(index))
             continue;
-          const auto *coordinate =
-              model->flex_vert0 + 3 * (vertexAddress + vertex);
-          const PhVector3f point(static_cast<float>(coordinate[0]),
-                                 static_cast<float>(coordinate[1]),
-                                 static_cast<float>(coordinate[2]));
-          const float distance = (point - control).squaredNorm();
+          const float distance = grid.distanceSquared(data, vertex, node);
           if (distance < nearestDistance) {
             nearest = index;
             nearestDistance = distance;
@@ -3024,12 +3176,13 @@ importMujocoScene(const std::string &path,
                                ? bodyRigid[static_cast<size_t>(otherBody)]
                                : nullptr)
           targetId = target->getId();
-        controlPins.push_back({static_cast<uint32_t>(index), targetId});
-        softControlPins.push_back(static_cast<uint32_t>(index));
+        const FlexNodeGrid grid(model, f);
+        const auto controlPoint =
+            static_cast<uint32_t>(grid.controlPoint(index));
+        controlPins.push_back({controlPoint, targetId});
+        softControlPins.push_back(controlPoint);
         // Jolt and Bullet hold the rendered mesh, so the vertex nearest the
         // node stands in for it.
-        const FlexNodeGrid grid(model, f);
-        const PhVector3f control = grid.parameter(index);
         uint32_t nearest = static_cast<uint32_t>(vertexCount);
         float nearestDistance = std::numeric_limits<float>::max();
         for (int vertex = 0; vertex < vertexCount; ++vertex) {
@@ -3038,12 +3191,7 @@ importMujocoScene(const std::string &path,
                 return pin.vertex == candidate;
               }))
             continue;
-          const auto *coordinate =
-              model->flex_vert0 + 3 * (vertexAddress + vertex);
-          const PhVector3f point(static_cast<float>(coordinate[0]),
-                                 static_cast<float>(coordinate[1]),
-                                 static_cast<float>(coordinate[2]));
-          const float distance = (point - control).squaredNorm();
+          const float distance = grid.distanceSquared(data, vertex, index);
           if (distance < nearestDistance) {
             nearest = candidate;
             nearestDistance = distance;
@@ -3170,7 +3318,9 @@ importMujocoScene(const std::string &path,
     deformable->setContactMargin(static_cast<float>(model->flex_margin[f]));
     deformable->setContactGap(static_cast<float>(model->flex_gap[f]));
     deformable->setContactPriority(model->flex_priority[f]);
-    deformable->setPassiveContact(model->flex_passive[f] != 0);
+    deformable->setIntersectionFreeContact(model->flex_ipc[f] != 0);
+    deformable->setAdhesion(static_cast<float>(model->flex_adhesion[f]));
+    deformable->setAdhesionSide(sideFromMujoco(model->flex_adhesionside[f]));
     deformable->setSelfCollision(
         selfCollisionFromMujoco(model->flex_selfcollide[f]));
     deformable->setEquality(equalityFromMujoco(model->flex_edgeequality[f]));

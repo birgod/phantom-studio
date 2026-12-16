@@ -36,6 +36,10 @@ public:
   void setPlanar(bool planar);
   const std::vector<PhVector3f> &getVertices() const;
   void setVertices(std::vector<PhVector3f> vertices);
+  // Where the same vertices are at rest, for a deformable that starts out
+  // deformed. Empty has it start at rest.
+  const std::vector<PhVector3f> &getRestVertices() const;
+  void setRestVertices(std::vector<PhVector3f> vertices);
   const std::vector<uint32_t> &getElements() const;
   void setElements(std::vector<uint32_t> elements);
   const std::vector<uint32_t> &getFixedVertices() const;
@@ -80,8 +84,15 @@ public:
   void setContactPriority(int priority);
   bool getInternalCollision() const;
   void setInternalCollision(bool enabled);
-  bool getPassiveContact() const;
-  void setPassiveContact(bool enabled);
+  // Solve contact so that surfaces never pass through each other.
+  bool getIntersectionFreeContact() const;
+  void setIntersectionFreeContact(bool enabled);
+  // The peak stress (N/m^2) with which the surface holds on to what it touches,
+  // and the side of a 2D deformable that does. Needs intersectionFreeContact.
+  float getAdhesion() const;
+  void setAdhesion(float adhesion);
+  PhPhysicsDeformableSide getAdhesionSide() const;
+  void setAdhesionSide(PhPhysicsDeformableSide side);
   PhPhysicsDeformableSelfCollision getSelfCollision() const;
   void setSelfCollision(PhPhysicsDeformableSelfCollision mode);
 
@@ -116,8 +127,8 @@ public:
   void setSection(PhPhysicsDeformableSection section);
   PhVector2f getSectionSize() const;
   void setSectionSize(const PhVector2f &size);
-  // The shear modulus a 1D deformable twists with; zero derives it from young
-  // and poisson.
+  // The shear modulus a 1D deformable twists with, or a 2D one shears in its
+  // plane with; zero derives it from young and poisson.
   float getShear() const;
   void setShear(float shear);
   // The strain past which stretching (x) and bending (y) stay; zero keeps the

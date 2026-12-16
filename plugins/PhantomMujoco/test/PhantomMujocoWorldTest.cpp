@@ -8,6 +8,8 @@
 #endif
 #include <physics/PhPhysicsWorld.hpp>
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -16,11 +18,13 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <memory>
 #include <numbers>
 #include <set>
 #include <sstream>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -784,4 +788,230 @@ TEST(PhantomMujocoWorldTest, AServoTurnsNoFasterThanItsNoLoadSpeed) {
   run(*world, snapshot, 2.0);
   EXPECT_NEAR(std::abs(armHeight(*world) - 2.0f), 0.5f * std::sin(1.2f), 0.05f)
       << "it gets there, slower";
+}
+
+namespace {
+
+// Two weights on one cord, which bends a quarter turn at each of two fixed
+// points above them. The right one is half as heavy again as the left.
+PhPhysicsSceneSnapshot makeCordSnapshot(float capstanFriction) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.substeps = 8;
+  const auto weight = snapshot.bodies[0];
+  const auto collider = snapshot.colliders[0];
+  snapshot.bodies.clear();
+  snapshot.colliders.clear();
+  for (const auto &[id, x, mass] :
+       {std::tuple{"left", -1.0f, 1.0f}, std::tuple{"right", 1.0f, 1.5f}}) {
+    auto body = weight;
+    body.bodyId = id;
+    body.nodeId = id;
+    body.worldTransform.setPosition({x, 0.0f, 0.0f});
+    body.mass = mass;
+    snapshot.bodies.push_back(body);
+    auto shape = collider;
+    shape.colliderId = std::string(id) + "-collider";
+    shape.nodeId = id;
+    shape.bodyId = id;
+    snapshot.colliders.push_back(shape);
+  }
+  PhPhysicsBodyDesc beam;
+  beam.bodyId = "beam";
+  beam.nodeId = "beam";
+  beam.motion = PhPhysicsBodyMotion::Static;
+  snapshot.bodies.push_back(beam);
+
+  PhPhysicsTendonDesc cord;
+  cord.tendonId = "cord";
+  cord.attachments.resize(4);
+  cord.attachments[0].bodyId = "left";
+  cord.attachments[1].bodyId = "beam";
+  cord.attachments[1].localAnchor = {-1.0f, 2.0f, 0.0f};
+  cord.attachments[1].capstanFriction = capstanFriction;
+  cord.attachments[2].bodyId = "beam";
+  cord.attachments[2].localAnchor = {1.0f, 2.0f, 0.0f};
+  cord.attachments[2].capstanFriction = capstanFriction;
+  cord.attachments[3].bodyId = "right";
+  cord.stiffness = 1.0e4f;
+  cord.damping = 1.0e2f;
+  cord.springMinLength = 6.0f;
+  cord.springMaxLength = 6.0f;
+  snapshot.tendons.push_back(cord);
+  return snapshot;
+}
+
+// How far `bodyId` has come down after half a second; NaN where the world
+// would not compile.
+float dropOf(const PhPhysicsSceneSnapshot &snapshot,
+             const std::string &bodyId) {
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 30; ++i)
+    world->step(1.0 / 60.0);
+  PhPhysicsWriteBack out;
+  world->writeBack(out);
+  const auto *body = findBody(out, bodyId);
+  return body ? -body->worldTransform.position().y()
+              : std::numeric_limits<float>::quiet_NaN();
+}
+
+// A square of cloth over the box of makeFallingBoxSnapshot, held still.
+PhPhysicsSceneSnapshot makeClothSnapshot() {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.bodies[0].motion = PhPhysicsBodyMotion::Static;
+  snapshot.bodies[0].worldTransform.setPosition({0.0f, 0.0f, 0.0f});
+  PhPhysicsDeformableDesc cloth;
+  cloth.deformableId = "cloth";
+  cloth.nodeId = "cloth";
+  cloth.worldTransform.setPosition({0.0f, 0.55f, 0.0f});
+  constexpr uint32_t side = 5;
+  for (uint32_t z = 0; z < side; ++z)
+    for (uint32_t x = 0; x < side; ++x)
+      cloth.vertices.push_back({0.1f * static_cast<float>(x) - 0.2f, 0.0f,
+                                0.1f * static_cast<float>(z) - 0.2f});
+  for (uint32_t z = 0; z + 1 < side; ++z)
+    for (uint32_t x = 0; x + 1 < side; ++x) {
+      const uint32_t a = z * side + x;
+      for (uint32_t vertex :
+           {a, a + side, a + 1, a + 1, a + side, a + side + 1})
+        cloth.elements.push_back(vertex);
+    }
+  cloth.mass = 0.1f;
+  cloth.radius = 0.005f;
+  cloth.contactGap = 0.01f;
+  cloth.young = 1.0e4f;
+  cloth.thickness = 0.01f;
+  cloth.elasticDamping = 0.01f;
+  cloth.elastic2d = PhPhysicsDeformableElastic2d::Both;
+  snapshot.deformables.push_back(cloth);
+  return snapshot;
+}
+
+// The surface of a box, moved by a cage of nodes rather than by its vertices.
+PhPhysicsSceneSnapshot makeShellSnapshot() {
+  auto snapshot = makeClothSnapshot();
+  auto &shell = snapshot.deformables[0];
+  shell.worldTransform.setPosition({0.0f, 0.8f, 0.0f});
+  shell.vertices.clear();
+  shell.elements.clear();
+  constexpr int cuts = 4;
+  std::map<std::array<int, 3>, uint32_t> seen;
+  const auto vertexAt = [&](const std::array<int, 3> &place) {
+    const auto [entry, added] =
+        seen.emplace(place, static_cast<uint32_t>(shell.vertices.size()));
+    if (added)
+      shell.vertices.push_back({0.1f * static_cast<float>(place[0]) - 0.2f,
+                                0.1f * static_cast<float>(place[1]) - 0.2f,
+                                0.1f * static_cast<float>(place[2]) - 0.2f});
+    return entry->second;
+  };
+  for (int axis = 0; axis < 3; ++axis)
+    for (const int face : {0, cuts})
+      for (int u = 0; u < cuts; ++u)
+        for (int v = 0; v < cuts; ++v) {
+          const auto corner = [&](int du, int dv) {
+            std::array<int, 3> place{};
+            place[axis] = face;
+            place[(axis + 1) % 3] = u + du;
+            place[(axis + 2) % 3] = v + dv;
+            return vertexAt(place);
+          };
+          // Wound to face outwards on either side.
+          const std::array quad{corner(0, 0), corner(1, 0), corner(1, 1),
+                                corner(0, 1)};
+          for (const int i : face ? std::array{0, 1, 2, 0, 2, 3}
+                                  : std::array{0, 2, 1, 0, 3, 2})
+            shell.elements.push_back(quad[static_cast<size_t>(i)]);
+        }
+  shell.dof = PhPhysicsDeformableDof::Trilinear;
+  return snapshot;
+}
+// The lowest vertex after half a second; NaN where the world would not compile
+// or lost the deformable.
+float lowestVertex(const PhPhysicsSceneSnapshot &snapshot) {
+  PhMujocoProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  world->syncFromScene(snapshot);
+  for (int i = 0; i < 30; ++i)
+    world->step(1.0 / 60.0);
+  PhPhysicsWriteBack out;
+  world->writeBack(out);
+  if (out.deformables.size() != 1 || out.deformables[0].worldVertices.empty())
+    return std::numeric_limits<float>::quiet_NaN();
+  float lowest = std::numeric_limits<float>::infinity();
+  for (const auto &vertex : out.deformables[0].worldVertices)
+    lowest = std::min(lowest, vertex.y());
+  return lowest;
+}
+
+} // namespace
+
+TEST(PhantomMujocoWorldTest, CapstanFrictionHoldsTheHeavierWeight) {
+  // (1.5 - 1) / (1.5 + 1) g for half a second.
+  EXPECT_NEAR(dropOf(makeCordSnapshot(0.0f), "right"), 0.245f, 0.03f);
+  EXPECT_NEAR(dropOf(makeCordSnapshot(0.5f), "right"), 0.0f, 0.03f);
+}
+
+// MuJoCo refuses a world for where its capstan friction is, so it goes and the
+// world stays.
+TEST(PhantomMujocoWorldTest, CapstanFrictionMujocoRefusesIsLeftOut) {
+  auto atTheEnd = makeCordSnapshot(0.5f);
+  atTheEnd.tendons[0].attachments.front().capstanFriction = 0.5f;
+  EXPECT_NEAR(dropOf(atTheEnd, "right"), 0.245f, 0.03f);
+
+  auto pastAPulley = makeCordSnapshot(0.5f);
+  pastAPulley.tendons[0].attachments[2].pulleyDivisor = 1.0f;
+  EXPECT_TRUE(std::isfinite(dropOf(pastAPulley, "right")));
+
+  auto slack = makeCordSnapshot(0.5f);
+  slack.tendons[0].stiffness = 0.0f;
+  EXPECT_TRUE(std::isfinite(dropOf(slack, "right")));
+}
+
+// IPC contact beside a solver, an integrator or a flag it does not run with is
+// a fatal error in MuJoCo, which ends the process.
+TEST(PhantomMujocoWorldTest, IntersectionFreeContactOutranksTheSettings) {
+  auto snapshot = makeClothSnapshot();
+  snapshot.deformables[0].intersectionFreeContact = true;
+  snapshot.deformables[0].adhesion = 10.0f;
+  snapshot.deformables[0].adhesionSide = PhPhysicsDeformableSide::Back;
+  for (int integrator = 0; integrator <= mjINT_DISCRETE; ++integrator) {
+    SCOPED_TRACE(integrator);
+    auto settings = std::make_shared<PhMujocoSettingsResource>();
+    settings->setIntegrator(integrator);
+    settings->setSolver(mjSOL_PGS);
+    settings->setNoslipIterations(4);
+    settings->setEnableFlags(mjENBL_FWDINV | mjENBL_SLEEP);
+    snapshot.world.settings = settings;
+    EXPECT_NEAR(lowestVertex(snapshot), 0.505f, 0.02f);
+  }
+}
+
+TEST(PhantomMujocoWorldTest, DeformablesMujocoNoLongerCompilesAreFitted) {
+  auto quadratic = makeShellSnapshot();
+  quadratic.deformables[0].dof = PhPhysicsDeformableDof::Quadratic;
+  EXPECT_TRUE(std::isfinite(lowestVertex(quadratic)));
+
+  auto strain = makeShellSnapshot();
+  strain.deformables[0].equality = PhPhysicsDeformableEquality::Strain;
+  EXPECT_TRUE(std::isfinite(lowestVertex(strain)));
+
+  auto sheared = makeClothSnapshot();
+  sheared.deformables[0].shear = 1.0e3f;
+  EXPECT_TRUE(std::isfinite(lowestVertex(sheared)));
+
+  // A volume of free vertices has no intersection-free contact.
+  auto volume = makeClothSnapshot();
+  auto &tetrahedron = volume.deformables[0];
+  tetrahedron.dimension = 3;
+  tetrahedron.elastic2d = PhPhysicsDeformableElastic2d::None;
+  tetrahedron.vertices = {{0.0f, 0.0f, 0.0f},
+                          {0.2f, 0.0f, 0.0f},
+                          {0.0f, 0.2f, 0.0f},
+                          {0.0f, 0.0f, 0.2f}};
+  tetrahedron.elements = {0, 1, 2, 3};
+  tetrahedron.intersectionFreeContact = true;
+  EXPECT_TRUE(std::isfinite(lowestVertex(volume)));
 }

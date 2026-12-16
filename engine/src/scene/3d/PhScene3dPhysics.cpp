@@ -356,7 +356,9 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
             desc.springMinLength = tendon->getSpringMinLength();
             desc.springMaxLength = tendon->getSpringMaxLength();
             desc.springYield = tendon->getSpringYield();
+            desc.tensionReference = tendon->getTensionReference();
             desc.settings = tendon->getSettings().shared();
+            desc.frictionSettings = tendon->getFrictionSettings().shared();
           };
           // A fixed tendon couples joints instead of measuring a path.
           if (!tendon->getJointTerms().empty()) {

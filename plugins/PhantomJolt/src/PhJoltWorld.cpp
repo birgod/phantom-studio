@@ -305,8 +305,8 @@ uint64_t topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
            << deformable.contactDimensions << ':'
            << deformable.friction.transpose() << ':' << deformable.contactMargin
            << ':' << deformable.contactGap << ':'
-           << deformable.internalCollision << ':' << deformable.passiveContact
-           << ':' << static_cast<int>(deformable.selfCollision) << ':'
+           << deformable.internalCollision << ':'
+           << static_cast<int>(deformable.selfCollision) << ':'
            << static_cast<int>(deformable.equality) << ':'
            << deformable.edgeStiffness << ':' << deformable.edgeDamping << ':'
            << deformable.young << ':' << deformable.poisson << ':'
@@ -418,7 +418,6 @@ struct PhJoltWorld::Impl {
     float collisionRadius = 0.0f;
     float restLength = 0.0f;
     float contactFriction = 0.0f;
-    bool passiveContact = false;
     float fluidDampingRate = 0.0f;
     std::vector<uint32_t> elements;
     std::vector<uint32_t> closedLoop;
@@ -1196,10 +1195,9 @@ struct PhJoltWorld::Impl {
       // Jolt's triangular proxy for a 1D cable has no physical face area.
       // Tangential impulses on those faces inject torque instead of modelling
       // line friction; the explicit edge-cylinder path below handles contact.
-      settings.mFriction =
-          deformable.dimension == 1 || deformable.passiveContact
-              ? 0.0f
-              : std::max(0.0f, deformable.friction.x());
+      settings.mFriction = deformable.dimension == 1
+                               ? 0.0f
+                               : std::max(0.0f, deformable.friction.x());
       settings.mRestitution = 0.0f;
       // Shape recovery removes most, but not all, of the velocity loss from a
       // highly connected equality volume. Keep free fall at source scale
@@ -1295,9 +1293,7 @@ struct PhJoltWorld::Impl {
               !deformable.fixedVertices.empty(),
           collisionRadius,
           restLength,
-          deformable.passiveContact ? 0.0f
-                                    : std::max(0.0f, deformable.friction.x()),
-          deformable.passiveContact,
+          std::max(0.0f, deformable.friction.x()),
           fluidDampingRate,
           deformable.dimension == 1 ? deformable.elements : surfaceElements,
           std::move(closedLoop),
@@ -1523,10 +1519,7 @@ struct PhJoltWorld::Impl {
         continue;
       centerVelocity /= totalMass;
       const float currentDownhill = centerVelocity.Dot(downhill);
-      const float frictionRate =
-          record.passiveContact
-              ? 0.0f
-              : 4.0f * std::max(record.contactFriction, 0.25f);
+      const float frictionRate = 4.0f * std::max(record.contactFriction, 0.25f);
       const float retainedSpeed = std::exp(-frictionRate * timestep);
       const float maximumDownhill =
           std::sqrt(2.0f * gravity.Length() *
@@ -1648,8 +1641,9 @@ struct PhJoltWorld::Impl {
       centerVelocity /= totalMass;
 
       // Direct shape matching can turn a wall impulse into persistent spin.
-      // Apply this only during the short obstacle-contact window; steady
-      // passive surface contact remains frictionless.
+      // Apply this only during the short obstacle-contact window; what rests
+      // on a surface has its friction from
+      // stabilizeDirectShapeMatchedVolumesOnContact.
       const float retained =
           std::exp(-obstacleFrictionRate *
                    std::max(record.contactFriction, 0.25f) * timestep);

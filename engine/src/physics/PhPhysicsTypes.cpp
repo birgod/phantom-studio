@@ -441,6 +441,12 @@ PH_REGISTRATION {
       .value("GeometryWrap", PhPhysicsTendonAttachmentType::GeometryWrap)
       .value("Spool", PhPhysicsTendonAttachmentType::Spool);
 
+  PhEnum<PhPhysicsTendonTensionReference>("PhysicsTendonTensionReference")
+      .module("Physics")
+      .value("Mean", PhPhysicsTendonTensionReference::Mean)
+      .value("First", PhPhysicsTendonTensionReference::First)
+      .value("Last", PhPhysicsTendonTensionReference::Last);
+
   PhType<PhPhysicsTendonAttachment>("PhysicsTendonAttachment")
       .module("Physics")
       .constructor<>()
@@ -487,6 +493,10 @@ PH_REGISTRATION {
       .property(
           "turns", [](const PhPhysicsTendonAttachment &a) { return a.turns; },
           [](PhPhysicsTendonAttachment &a, float v) { a.turns = v; })
+      .property(
+          "capstanFriction",
+          [](const PhPhysicsTendonAttachment &a) { return a.capstanFriction; },
+          [](PhPhysicsTendonAttachment &a, float v) { a.capstanFriction = v; })
       .property(
           "pulleyDivisor",
           [](const PhPhysicsTendonAttachment &a) { return a.pulleyDivisor; },

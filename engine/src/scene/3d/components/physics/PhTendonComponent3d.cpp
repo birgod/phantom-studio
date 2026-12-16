@@ -19,7 +19,10 @@ struct PhTendonComponent3d::Impl {
   float springMinLength = 0.0f;
   float springMaxLength = 0.0f;
   float springYield = 0.0f;
+  PhPhysicsTendonTensionReference tensionReference =
+      PhPhysicsTendonTensionReference::Mean;
   PhRef<PhPhysicsSettingsResource> settings;
+  PhRef<PhPhysicsSettingsResource> frictionSettings;
 };
 
 PhTendonComponent3d::PhTendonComponent3d() : _impl(std::make_unique<Impl>()) {}
@@ -104,6 +107,18 @@ void PhTendonComponent3d::setSpringYield(float yield) {
   notifyPropertyChanged("springYield");
 }
 
+PhPhysicsTendonTensionReference
+PhTendonComponent3d::getTensionReference() const {
+  return _impl->tensionReference;
+}
+void PhTendonComponent3d::setTensionReference(
+    PhPhysicsTendonTensionReference reference) {
+  if (_impl->tensionReference == reference)
+    return;
+  _impl->tensionReference = reference;
+  notifyPropertyChanged("tensionReference");
+}
+
 PhRef<PhPhysicsSettingsResource> PhTendonComponent3d::getSettings() const {
   return _impl->settings;
 }
@@ -113,6 +128,18 @@ void PhTendonComponent3d::setSettings(
     return;
   _impl->settings = std::move(settings);
   notifyPropertyChanged("settings");
+}
+
+PhRef<PhPhysicsSettingsResource>
+PhTendonComponent3d::getFrictionSettings() const {
+  return _impl->frictionSettings;
+}
+void PhTendonComponent3d::setFrictionSettings(
+    PhRef<PhPhysicsSettingsResource> settings) {
+  if (_impl->frictionSettings.get() == settings.get())
+    return;
+  _impl->frictionSettings = std::move(settings);
+  notifyPropertyChanged("frictionSettings");
 }
 
 namespace {
@@ -186,7 +213,12 @@ PH_REGISTRATION {
                 &PhTendonComponent3d::setSpringMaxLength)
       .property("springYield", &PhTendonComponent3d::getSpringYield,
                 &PhTendonComponent3d::setSpringYield)
+      .property("tensionReference", &PhTendonComponent3d::getTensionReference,
+                &PhTendonComponent3d::setTensionReference)
       .property("settings", &PhTendonComponent3d::getSettings,
                 &PhTendonComponent3d::setSettings)
+      .meta(PhMeta::NoClaim, true)
+      .property("frictionSettings", &PhTendonComponent3d::getFrictionSettings,
+                &PhTendonComponent3d::setFrictionSettings)
       .meta(PhMeta::NoClaim, true);
 }

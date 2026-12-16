@@ -446,6 +446,19 @@ struct PH_API PhPhysicsTendonAttachment {
   // localAnchor / localExitAnchor are the entry and exit tangent points.
   bool wrappingActive = false;
   float turns = 0.0f;
+  // The friction coefficient of the bend the tendon makes here, at a Point
+  // between two others or on a GeometryWrap. The tension may then differ across
+  // the bend by up to exp(coefficient * angle), as over a capstan. Zero lets
+  // the tendon slide freely.
+  float capstanFriction = 0.0f;
+};
+
+// Which tension a tendon with capstan friction takes its own force to be.
+enum class PhPhysicsTendonTensionReference {
+  // The mean over its free segments, weighted by their length.
+  Mean,
+  First,
+  Last,
 };
 
 // A term of a fixed tendon: a joint's coordinate scaled by a coefficient.
@@ -474,8 +487,12 @@ struct PH_API PhPhysicsTendonDesc {
   // How far the length may leave the rest band before the band itself moves
   // with it, a permanent set. Zero keeps the spring elastic.
   float springYield = 0.0f;
+  PhPhysicsTendonTensionReference tensionReference =
+      PhPhysicsTendonTensionReference::Mean;
   // Backend-specific tuning of how the length limits are enforced.
   std::shared_ptr<PhPhysicsSettingsResource> settings;
+  // The same for the capstan friction of its attachments.
+  std::shared_ptr<PhPhysicsSettingsResource> frictionSettings;
 };
 
 // A bilateral equality tying one joint's coordinate to a polynomial of
@@ -513,6 +530,13 @@ enum class PhPhysicsDeformableElastic2d {
 enum class PhPhysicsDeformableSection {
   Circle,
   Box,
+};
+
+// The side of a 2D deformable, by the way its triangles face.
+enum class PhPhysicsDeformableSide {
+  Both,
+  Front,
+  Back,
 };
 
 enum class PhPhysicsDeformableDof {
@@ -562,6 +586,10 @@ struct PH_API PhPhysicsDeformableDesc {
   // The vertices keep to the plane the deformable is authored in.
   bool planar = false;
   std::vector<PhVector3f> vertices;
+  // Where the same vertices are at rest, for a deformable that starts out
+  // deformed. Empty has it start at rest; a backend without the distinction
+  // rests it as it starts.
+  std::vector<PhVector3f> restVertices;
   std::vector<uint32_t> elements;
   // Vertices constrained to their authored world positions. Importers use
   // this for cloth pins such as a flex-generated body connected to the world.
@@ -594,7 +622,15 @@ struct PH_API PhPhysicsDeformableDesc {
   // contact's friction and softness; at equal priority the backend mixes them.
   int contactPriority = 0;
   bool internalCollision = false;
-  bool passiveContact = false;
+  // Solve contact so that surfaces never pass through each other (incremental
+  // potential contact), rather than push them apart once they have. Costlier;
+  // a backend without it uses its ordinary contact.
+  bool intersectionFreeContact = false;
+  // The peak stress (N/m^2) with which the surface holds on to what it touches,
+  // letting go over contactGap, and the side of a 2D deformable that does.
+  // Needs intersectionFreeContact.
+  float adhesion = 0.0f;
+  PhPhysicsDeformableSide adhesionSide = PhPhysicsDeformableSide::Both;
   PhPhysicsDeformableSelfCollision selfCollision =
       PhPhysicsDeformableSelfCollision::Automatic;
 
@@ -613,8 +649,8 @@ struct PH_API PhPhysicsDeformableDesc {
   PhPhysicsDeformableElastic2d elastic2d = PhPhysicsDeformableElastic2d::None;
   PhPhysicsDeformableSection section = PhPhysicsDeformableSection::Circle;
   PhVector2f sectionSize = PhVector2f::Zero();
-  // The shear modulus a 1D deformable twists with. Zero derives it from young
-  // and poisson.
+  // The shear modulus a 1D deformable twists with, or a 2D one shears in its
+  // plane with. Zero derives it from young and poisson.
   float shear = 0.0f;
   // The strain past which the material yields and keeps the deformation, for
   // stretching (x) and bending (y). Zero keeps it elastic.

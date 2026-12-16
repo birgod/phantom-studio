@@ -109,7 +109,10 @@ PH_DEFORMABLE_VALUE_ACCESSORS(float, ContactMargin, contactMargin)
 PH_DEFORMABLE_VALUE_ACCESSORS(float, ContactGap, contactGap)
 PH_DEFORMABLE_VALUE_ACCESSORS(int, ContactPriority, contactPriority)
 PH_DEFORMABLE_VALUE_ACCESSORS(bool, InternalCollision, internalCollision)
-PH_DEFORMABLE_VALUE_ACCESSORS(bool, PassiveContact, passiveContact)
+PH_DEFORMABLE_VALUE_ACCESSORS(bool, IntersectionFreeContact,
+                              intersectionFreeContact)
+PH_DEFORMABLE_VALUE_ACCESSORS(PhPhysicsDeformableSide, AdhesionSide,
+                              adhesionSide)
 PH_DEFORMABLE_VALUE_ACCESSORS(PhPhysicsDeformableSelfCollision, SelfCollision,
                               selfCollision)
 PH_DEFORMABLE_VALUE_ACCESSORS(PhPhysicsDeformableEquality, Equality, equality)
@@ -128,6 +131,18 @@ PH_DEFORMABLE_VALUE_ACCESSORS(PhPhysicsDeformableDof, Dof, dof)
 PH_DEFORMABLE_VALUE_ACCESSORS(bool, Planar, planar)
 
 #undef PH_DEFORMABLE_VALUE_ACCESSORS
+
+float PhDeformableComponent3d::getAdhesion() const {
+  return _impl->desc.adhesion;
+}
+
+void PhDeformableComponent3d::setAdhesion(float adhesion) {
+  adhesion = std::max(0.0f, adhesion);
+  if (_impl->desc.adhesion == adhesion)
+    return;
+  _impl->desc.adhesion = adhesion;
+  notifyPropertyChanged("adhesion");
+}
 
 PhVector2f PhDeformableComponent3d::getSectionSize() const {
   return _impl->desc.sectionSize;
@@ -197,6 +212,17 @@ void PhDeformableComponent3d::setVertices(std::vector<PhVector3f> vertices) {
   _impl->displayVertices = _impl->desc.vertices;
   notifyPropertyChanged("vertices");
   refreshRenderMesh();
+}
+
+const std::vector<PhVector3f> &
+PhDeformableComponent3d::getRestVertices() const {
+  return _impl->desc.restVertices;
+}
+
+void PhDeformableComponent3d::setRestVertices(
+    std::vector<PhVector3f> vertices) {
+  _impl->desc.restVertices = std::move(vertices);
+  notifyPropertyChanged("restVertices");
 }
 
 const std::vector<uint32_t> &PhDeformableComponent3d::getElements() const {
@@ -625,6 +651,11 @@ PH_REGISTRATION {
       .module("Scene3d")
       .value("Circle", PhPhysicsDeformableSection::Circle)
       .value("Box", PhPhysicsDeformableSection::Box);
+  PhEnum<PhPhysicsDeformableSide>("PhysicsDeformableSide")
+      .module("Scene3d")
+      .value("Both", PhPhysicsDeformableSide::Both)
+      .value("Front", PhPhysicsDeformableSide::Front)
+      .value("Back", PhPhysicsDeformableSide::Back);
   PhEnum<PhPhysicsDeformableDof>("PhysicsDeformableDof")
       .module("Scene3d")
       .value("Vertex", PhPhysicsDeformableDof::Vertex)
@@ -654,6 +685,8 @@ PH_REGISTRATION {
                 &PhDeformableComponent3d::setPlanar)
       .property("vertices", &PhDeformableComponent3d::getVertices,
                 &PhDeformableComponent3d::setVertices)
+      .property("restVertices", &PhDeformableComponent3d::getRestVertices,
+                &PhDeformableComponent3d::setRestVertices)
       .property("elements", &PhDeformableComponent3d::getElements,
                 &PhDeformableComponent3d::setElements)
       .property("fixedVertices", &PhDeformableComponent3d::getFixedVertices,
@@ -742,8 +775,13 @@ PH_REGISTRATION {
       .property("internalCollision",
                 &PhDeformableComponent3d::getInternalCollision,
                 &PhDeformableComponent3d::setInternalCollision)
-      .property("passiveContact", &PhDeformableComponent3d::getPassiveContact,
-                &PhDeformableComponent3d::setPassiveContact)
+      .property("intersectionFreeContact",
+                &PhDeformableComponent3d::getIntersectionFreeContact,
+                &PhDeformableComponent3d::setIntersectionFreeContact)
+      .property("adhesion", &PhDeformableComponent3d::getAdhesion,
+                &PhDeformableComponent3d::setAdhesion)
+      .property("adhesionSide", &PhDeformableComponent3d::getAdhesionSide,
+                &PhDeformableComponent3d::setAdhesionSide)
       .property("selfCollision", &PhDeformableComponent3d::getSelfCollision,
                 &PhDeformableComponent3d::setSelfCollision)
       .property("equality", &PhDeformableComponent3d::getEquality,

@@ -953,6 +953,7 @@ type Physics.PhysicsSliderCrankDesc
 type Physics.PhysicsTendonAttachment
   constructor()
   property bodyId: string
+  property capstanFriction: float
   property colliderId: string
   property localAnchor: Vector3f
   property localExitAnchor: Vector3f
@@ -3148,6 +3149,8 @@ type Scene3d.Component3d : NodeComponent [scriptable]
   property node: Node3d [readonly]
 type Scene3d.DeformableComponent3d : Component3d
   constructor()
+  property adhesion: float
+  property adhesionSide: PhysicsDeformableSide
   property cellCount: Vector3i
   property contactDimensions: int
   property contactGap: float
@@ -3170,14 +3173,15 @@ type Scene3d.DeformableComponent3d : Component3d
   property fixedVertices: List<unsigned int>
   property friction: Vector3f
   property internalCollision: bool
+  property intersectionFreeContact: bool
   property layer: unsigned int
   property mask: unsigned int
   property mass: float
-  property passiveContact: bool
   property pins: List<PhysicsDeformablePin>
   property planar: bool
   property poisson: float
   property radius: float
+  property restVertices: List<Vector3f>
   property section: PhysicsDeformableSection
   property sectionSize: Vector2f
   property selfCollision: PhysicsDeformableSelfCollision
@@ -3698,6 +3702,7 @@ type Scene3d.TendonComponent3d : Component3d
   constructor()
   property attachments: List<PhysicsTendonAttachment>
   property damping: float
+  property frictionSettings: Ref<PhysicsSettingsResource>
   property jointTerms: List<PhysicsTendonJointTerm>
   property maxLength: float
   property minLength: float
@@ -3706,6 +3711,7 @@ type Scene3d.TendonComponent3d : Component3d
   property springMinLength: float
   property springYield: float
   property stiffness: float
+  property tensionReference: PhysicsTendonTensionReference
 type Scene3d.TimelineComponent3d : Component3d
   constructor()
   method cue(time: double) -> void
@@ -5472,10 +5478,12 @@ enum PhysicsDeformableElastic2d: None=0 Bend=1 Stretch=2 Both=3
 enum PhysicsDeformableEquality: None=0 Edge=1 Vertex=2 Strain=3
 enum PhysicsDeformableSection: Circle=0 Box=1
 enum PhysicsDeformableSelfCollision: None=0 Narrow=1 Bvh=2 Sap=3 Automatic=4
+enum PhysicsDeformableSide: Both=0 Front=1 Back=2
 enum PhysicsFluidModel: Disabled=0 Drag=1 Aerodynamic=2
 enum PhysicsJointType: Fixed=0 Hinge=1 Slider=2 Ball=3 Generic6Dof=4
 enum PhysicsLockFlag: None=0 PositionX=1 PositionY=2 PositionZ=4 RotationX=8 RotationY=16 RotationZ=32
 enum PhysicsTendonAttachmentType: Point=0 GeometryWrap=1 Spool=2
+enum PhysicsTendonTensionReference: Mean=0 First=1 Last=2
 enum PinDirection: Input=0 Output=1
 enum PinDrive: PushPull=0 OpenDrain=1 OpenSource=2
 enum PinEdge: None=0 Rising=1 Falling=2 Both=3

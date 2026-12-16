@@ -57,9 +57,17 @@ public:
   float getSpringYield() const;
   void setSpringYield(float yield);
 
+  // Which tension the tendon's own force sets, where capstan friction at its
+  // attachments makes it differ along the path.
+  PhPhysicsTendonTensionReference getTensionReference() const;
+  void setTensionReference(PhPhysicsTendonTensionReference reference);
+
   // Backend-specific tuning of how the length limits are enforced.
   PhRef<PhPhysicsSettingsResource> getSettings() const;
   void setSettings(PhRef<PhPhysicsSettingsResource> settings);
+  // The same for the capstan friction.
+  PhRef<PhPhysicsSettingsResource> getFrictionSettings() const;
+  void setFrictionSettings(PhRef<PhPhysicsSettingsResource> settings);
 
   // Draw the cable as a polyline through its world anchors, with a marker at
   // each attachment point.

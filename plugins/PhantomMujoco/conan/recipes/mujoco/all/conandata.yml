@@ -1,14 +1,14 @@
 sources:
-  "4.1.0":
-    url: "https://github.com/google-deepmind/mujoco/archive/refs/tags/4.1.0.tar.gz"
-    sha256: "9d99e3066fa5901b6cdaf98efd768779b1f6fff18d2f4765ee30f8e2f374b59e"
+  "4.2.0":
+    url: "https://github.com/google-deepmind/mujoco/archive/refs/tags/4.2.0.tar.gz"
+    sha256: "b0cb9ba06c00a66ae0b58b86d1ac5558b2b0973f6e84dacba130266da8dbd695"
 patches:
-  "4.1.0":
-    - patch_file: "patches/4.1.0-0001-external-dependencies.patch"
+  "4.2.0":
+    - patch_file: "patches/4.2.0-0001-external-dependencies.patch"
       patch_description: "Use Conan's packages instead of FetchContent. Carried by conan-center-index's recipe."
       patch_type: "conan"
       patch_source: "https://github.com/google-deepmind/mujoco/issues/1137"
-    - patch_file: "patches/4.1.0-0002-build-options.patch"
+    - patch_file: "patches/4.2.0-0002-build-options.patch"
       patch_description: "Leave the C/C++ standard and fPIC to Conan, /utf-8 on MSVC, no -Werror. Carried by conan-center-index's recipe."
       patch_type: "conan"
       patch_source: "https://github.com/google-deepmind/mujoco/pull/2693"

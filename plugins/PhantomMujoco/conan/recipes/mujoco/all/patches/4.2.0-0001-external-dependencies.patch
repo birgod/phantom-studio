@@ -6,7 +6,7 @@ the Python bindings, and are not looked for. libccd is linked as Conan builds
 it, so CCD_STATIC_DEFINE (which removes its dllimport) is not defined.
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 1680cd5..b2ea58a 100644
+index 9aed832..d0823f1 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -109,7 +109,13 @@ endif()
@@ -33,7 +33,7 @@ index 1680cd5..b2ea58a 100644
  if(MUJOCO_ENABLE_AVX_INTRINSICS)
    target_compile_definitions(mujoco PUBLIC mjUSEPLATFORMSIMD)
  endif()
-@@ -214,10 +220,12 @@ target_link_options(
+@@ -215,10 +221,12 @@ target_link_options(
  target_link_libraries(
    mujoco
    PRIVATE ccd
