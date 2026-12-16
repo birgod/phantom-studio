@@ -1,6 +1,6 @@
 #pragma once
 
-#include <codec/document/PhDocumentCodec.hpp>
+#include "codec/document/PhDocumentCodec.hpp"
 
 // PDF through PDFium: the text of each page, pages apart by an empty line,
 // and the document's Title. A scanned page has no text to give (it is a

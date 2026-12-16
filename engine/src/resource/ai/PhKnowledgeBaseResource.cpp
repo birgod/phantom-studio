@@ -560,7 +560,7 @@ PH_REGISTRATION {
                 &PhKnowledgeBaseResource::setSources)
       .meta(PhMeta::Description,
             "Files and folders to read: text, Markdown, HTML, and PDF with "
-            "the PDFium plugin. Folders are read with what is inside them.")
+            "the PDF plugin. Folders are read with what is inside them.")
       .property("chunkSize", &PhKnowledgeBaseResource::chunkSize,
                 &PhKnowledgeBaseResource::setChunkSize)
       .meta(PhMeta::Min, 20)

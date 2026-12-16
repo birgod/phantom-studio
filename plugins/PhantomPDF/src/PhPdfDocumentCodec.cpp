@@ -1,6 +1,6 @@
 #include "PhPdfDocumentCodec.hpp"
 
-#include <reflection/PhReflection.hpp>
+#include "reflection/PhReflection.hpp"
 
 #include <cstring>
 #include <format>
@@ -166,7 +166,7 @@ bool PhPdfDocumentCodec::decode(const uint8_t *data, size_t size,
 
 PH_REGISTRATION {
   PhType<PhPdfDocumentCodec>("PdfDocumentCodec")
-      .module("Pdfium")
+      .module("PDF")
       .constructor<>()
       .base_class<PhDocumentCodecInterface>();
 }

@@ -1,8 +1,8 @@
 [plugin]
-id = "Pdfium"
-name = "PDFium"
+id = "PDF"
+name = "PDF"
 version = "0.1.0"
-module = "Pdfium"
+module = "PDF"
 api = "1"
 author = "birgod.com and Phantom Studio contributors"
 description = "Reads PDF documents as text, for knowledge bases and workflows."

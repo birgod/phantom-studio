@@ -2,7 +2,7 @@ from conan import ConanFile
 from conan.tools.cmake import CMakeDeps
 
 
-class PhantomPdfiumConan(ConanFile):
+class PhantomPDFConan(ConanFile):
     settings = "os", "compiler", "build_type", "arch"
 
     def requirements(self):
