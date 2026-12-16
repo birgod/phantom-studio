@@ -7,10 +7,10 @@
 PhAssetTreeModel::PhAssetTreeModel(PhAssetBrowserModel *source, QObject *parent)
     : QAbstractItemModel(parent), _source(source) {
   if (_source) {
-    connect(_source, &PhAssetBrowserModel::treeRebuilt, this, [this] {
-      beginResetModel();
-      endResetModel();
-    });
+    connect(_source, &PhAssetBrowserModel::treeAboutToRebuild, this,
+            [this] { beginResetModel(); });
+    connect(_source, &PhAssetBrowserModel::treeRebuilt, this,
+            [this] { endResetModel(); });
     connect(_source, &PhAssetBrowserModel::thumbnailReady, this,
             [this](const QString &path) {
               const QModelIndex idx = indexForPath(path);

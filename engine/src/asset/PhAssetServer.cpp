@@ -795,10 +795,14 @@ void PhAssetServer::preloadAll() {
     if (rs->isCreated(id))
       continue;
     const std::string source = resolveSource(*asset);
-    trackResource(*asset,
-                  rs->createInternal(
-                      id, [ti, source]() { return makeResource(ti, source); },
-                      PhResourceLoad::IfRoom));
+    trackResource(*asset, rs->createInternal(
+                              id,
+                              [this, ti, source, made = *asset]() {
+                                auto resource = makeResource(ti, source);
+                                adoptResource(made, resource);
+                                return resource;
+                              },
+                              PhResourceLoad::IfRoom));
   }
 }
 
@@ -849,8 +853,12 @@ PhAssetServer::openAsset(const std::string &assetPath) {
     return nullptr; // not source-backed (e.g. a scene) -- nothing to open
 
   const std::string source = resolveSource(*asset);
-  auto resource = rs->createInternal(
-      asset->id, [ti, source]() { return makeResource(ti, source); });
+  auto resource =
+      rs->createInternal(asset->id, [this, ti, source, made = *asset]() {
+        auto resource = makeResource(ti, source);
+        adoptResource(made, resource);
+        return resource;
+      });
 
   // Containers expose their subresources as first-class, stably-id'd resources
   // so they resolve/serialize like any other (e.g. imported model meshes).
@@ -860,47 +868,59 @@ PhAssetServer::openAsset(const std::string &assetPath) {
   return resource;
 }
 
+void PhAssetServer::adoptResource(const PhAsset &asset,
+                                  const std::shared_ptr<PhResource> &resource) {
+  if (!resource)
+    return;
+  SourceBaseline baseline;
+  baseline.resource = resource;
+  baseline.state = std::make_shared<const PhArchive>(editableState(*resource));
+  // A .res holds the whole resource and has no overrides: what it says is
+  // what was just read from it.
+  baseline.instanceData = isInstanceData(resolveSource(asset));
+  if (!baseline.instanceData)
+    applyArchive(*resource, asset.overrides);
+  std::lock_guard lock(_baselineMutex);
+  _baselines[asset.id] = std::move(baseline);
+}
+
 // After publishing, so a subresource's references to its siblings are written
 // by the global ids they will have when the overrides are read back.
 void PhAssetServer::trackResource(const PhAsset &asset,
                                   const std::shared_ptr<PhResource> &resource) {
   if (!resource)
     return;
+  bool adopted = false;
   {
     std::lock_guard lock(_baselineMutex);
     const auto it = _baselines.find(asset.id);
-    if (it != _baselines.end() && it->second.resource.lock() == resource)
+    adopted = it != _baselines.end() && it->second.resource.lock() == resource;
+    if (adopted && (it->second.instanceData || it->second.subresourcesTracked))
       return;
   }
+  if (!adopted)
+    adoptResource(asset, resource);
   _modifiedCheckOwed = true;
 
-  SourceBaseline baseline;
-  baseline.resource = resource;
-  baseline.state = std::make_shared<const PhArchive>(editableState(*resource));
-  // A .res holds the whole resource and has no overrides: what it says is
-  // what was just read from it.
-  if (isInstanceData(resolveSource(asset))) {
-    baseline.instanceData = true;
-    std::lock_guard lock(_baselineMutex);
-    _baselines[asset.id] = std::move(baseline);
-    return;
-  }
   auto *container = dynamic_cast<PhResourceContainer *>(resource.get());
-  if (container)
+  std::unordered_map<std::string, std::shared_ptr<const PhArchive>>
+      subresources;
+  if (container) {
     for (const auto &entry : container->getResourceEntries())
       if (entry.resource)
-        baseline.subresources[entry.id] =
+        subresources[entry.id] =
             std::make_shared<const PhArchive>(editableState(*entry.resource));
-
-  applyArchive(*resource, asset.overrides);
-  if (container && asset.subresourceOverrides.isObject())
-    for (const auto &[localId, overrides] :
-         asset.subresourceOverrides.members())
-      if (auto sub = container->getResource(localId))
-        applyArchive(*sub, overrides);
+    if (asset.subresourceOverrides.isObject())
+      for (const auto &[localId, overrides] :
+           asset.subresourceOverrides.members())
+        if (auto sub = container->getResource(localId))
+          applyArchive(*sub, overrides);
+  }
 
   std::lock_guard lock(_baselineMutex);
-  _baselines[asset.id] = std::move(baseline);
+  SourceBaseline &baseline = _baselines[asset.id];
+  baseline.subresources = std::move(subresources);
+  baseline.subresourcesTracked = true;
 }
 
 std::shared_ptr<PhResource>

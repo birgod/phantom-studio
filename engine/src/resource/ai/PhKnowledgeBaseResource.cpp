@@ -545,6 +545,11 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhResource>()
       .type_meta(PhMeta::Extensions, "phkb")
+      // New writes a .phkb as its source, for the pieces, and keeps the
+      // settings as overrides: a .res of settings has no file of its own for
+      // them, so every open embedded everything again, and with nothing to
+      // embed with it answered from nothing.
+      .type_meta(PhMeta::CreatesSourceFile, true)
       .readonly_property("status", &PhKnowledgeBaseResource::getStatus)
       .meta(PhMeta::Description,
             "How far it is in reading its sources, and what it could not "

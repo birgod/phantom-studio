@@ -9,9 +9,9 @@
 // Read-only tree view over the asset hierarchy owned by PhAssetBrowserModel.
 // It does not scan the disk or build any data of its own: it walks the same
 // AssetNode tree the list model already constructs, so directory scanning,
-// thumbnails and scene-container expansion are shared. It resets whenever the
-// source rebuilds (treeRebuilt) because the AssetNode pointers it references
-// are invalidated on every refresh().
+// thumbnails and scene-container expansion are shared. It is in a reset for as
+// long as the source rebuilds (treeAboutToRebuild to treeRebuilt), because the
+// AssetNode pointers it references are freed by every refresh().
 class PhAssetTreeModel : public QAbstractItemModel {
   Q_OBJECT
 

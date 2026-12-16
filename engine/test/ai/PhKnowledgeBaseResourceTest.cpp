@@ -4,7 +4,9 @@
 #include "ai/PhAiProvider.hpp"
 #include "ai/PhAiServer.hpp"
 #include "ai/PhAiTypes.hpp"
+#include "asset/PhAssetServer.hpp"
 #include "os/PhFilePath.hpp"
+#include "resource/PhResourceServer.hpp"
 #include "PhTestDirectories.hpp"
 #include "PhTestProviders.hpp"
 
@@ -214,5 +216,64 @@ TEST(PhKnowledgeBaseResource, AddTextCutsAndReplaces) {
   kb.removeSource("mail:1");
   EXPECT_EQ(kb.documentCount(), 0u);
   kb.unload();
+  PhEngine::getInstance().finalize();
+}
+
+// A knowledge base made with New keeps what it read: its pieces in a .phkb of
+// its own, its settings in the asset. Opened again it answers from them without
+// embedding anything again.
+TEST(PhKnowledgeBaseResource, ANewOneKeepsWhatItReadAcrossOpens) {
+  freshAiServerWithEmbedder(true);
+  const auto root = phTestFile("kb-asset");
+  std::filesystem::remove_all(root);
+  write(root / "assets" / "docs" / "pets.md", "# Pets\n\nthe cat sat");
+  PhFilePath::setProjectRoot(root);
+  const std::string asset =
+      PhFilePath::toUtf8(root / "assets" / "Library.asset");
+  const std::string docs = PhFilePath::toUtf8(root / "assets" / "docs");
+
+  int embedded = 0;
+  {
+    PhResourceServer resources;
+    resources.initialize();
+    PhAssetServer assets;
+    assets.setResourceServer(&resources);
+    assets.initialize();
+    ASSERT_TRUE(assets.createAsset("KnowledgeBaseResource", asset));
+    EXPECT_TRUE(std::filesystem::exists(root / "assets" / "Library.phkb"));
+
+    auto kb = std::dynamic_pointer_cast<PhKnowledgeBaseResource>(
+        assets.openAsset(asset));
+    ASSERT_NE(kb, nullptr);
+    kb->load();
+    kb->setProvider("mockembed");
+    kb->setSources({docs});
+    ASSERT_TRUE(updated(*kb));
+    ASSERT_GT(kb->documentCount(), 0u);
+    assets.saveAssets();
+    embedded = MockEmbedProvider::calls;
+    resources.finalize();
+  }
+
+  PhResourceServer resources;
+  resources.initialize();
+  PhAssetServer assets;
+  assets.setResourceServer(&resources);
+  assets.initialize();
+  ASSERT_TRUE(assets.loadAsset(asset));
+  auto kb = std::dynamic_pointer_cast<PhKnowledgeBaseResource>(
+      assets.openAsset(asset));
+  ASSERT_NE(kb, nullptr);
+  kb->load();
+  ASSERT_TRUE(updated(*kb));
+  EXPECT_EQ(MockEmbedProvider::calls, embedded)
+      << "read again: " << kb->getStatus().message;
+  EXPECT_EQ(kb->provider(), "mockembed");
+  EXPECT_EQ(kb->sources(), std::vector<std::string>{docs});
+  EXPECT_TRUE(hasPieceOf(*kb, "cat", "pets.md"));
+  EXPECT_EQ(MockEmbedProvider::calls, embedded + 1) << "only the question";
+
+  resources.finalize();
+  std::filesystem::remove_all(root);
   PhEngine::getInstance().finalize();
 }

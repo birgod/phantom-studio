@@ -287,9 +287,17 @@ private:
   void notifyChanged(const std::vector<std::string> &paths);
   void notifyMoved(const std::string &from, const std::string &to);
   bool registerAsset(PhAsset asset, const std::string &canonicalPath);
-  // Remember what a freshly read resource looks like -- what saving it is
-  // compared against -- then put the asset's overrides on it. Once per
-  // resource instance.
+  // Remember what a resource just made from its source looks like -- what
+  // saving it is compared against -- then put the asset's own overrides on it.
+  // From the factory, before it loads: it loads once, as the asset says, not
+  // as the file says and then again as each override lands (a knowledge base
+  // read its sources with half its settings, dropped what it had and embedded
+  // everything again).
+  void adoptResource(const PhAsset &asset,
+                     const std::shared_ptr<PhResource> &resource);
+  // After it is made and its subresources published: adopt it if the factory
+  // did not, and put the subresources' overrides on them. Once per resource
+  // instance.
   void trackResource(const PhAsset &asset,
                      const std::shared_ptr<PhResource> &resource);
   // Whether saving the asset at this canonical path would write anything, and
@@ -340,6 +348,7 @@ private:
     std::shared_ptr<const PhArchive> state;
     std::unordered_map<std::string, std::shared_ptr<const PhArchive>>
         subresources; // by local id
+    bool subresourcesTracked = false;
   };
   std::mutex _baselineMutex;
   std::unordered_map<std::string, SourceBaseline> _baselines;

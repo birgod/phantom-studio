@@ -197,6 +197,7 @@ void PhAssetBrowserModel::sortChildren(AssetNode *node) {
 void PhAssetBrowserModel::resort() {
   if (!_rootNode)
     return;
+  emit treeAboutToRebuild();
   beginResetModel();
   std::function<void(AssetNode *)> rec = [&](AssetNode *n) {
     // Only re-sort levels populated from the filesystem; a scene container's
@@ -207,8 +208,8 @@ void PhAssetBrowserModel::resort() {
       rec(c.get());
   };
   rec(_rootNode.get());
-  endResetModel();
   emit treeRebuilt();
+  endResetModel();
   pruneSelection();
 }
 
@@ -607,6 +608,7 @@ void PhAssetBrowserModel::refresh() {
   if (_as)
     _as->scanDirectory(_rootPath.toStdString());
 
+  emit treeAboutToRebuild();
   beginResetModel();
   _currentNode = nullptr;
 
@@ -657,8 +659,11 @@ void PhAssetBrowserModel::refresh() {
   if (!_currentNode)
     _currentNode = projectRoot;
 
-  endResetModel();
+  // The tree is whole again before the list's reset runs QML, which may read
+  // the tree (a rename field losing focus): reset after, it would still hold
+  // indexes into the nodes just freed.
   emit treeRebuilt();
+  endResetModel();
   emit currentPathChanged();
   pruneSelection();
 

@@ -147,6 +147,50 @@ TEST_F(PhAssetLabelsTest, WrongSameStemAssetDoesNotHideImportableSource) {
   assets->unloadAsset(assetPath.string());
 }
 
+// Creating an asset rebuilds the tree, and the list's reset runs QML that reads
+// the tree view (a rename field losing focus). The tree model was reset only
+// after that, so the view walked indexes into the nodes just freed and the
+// editor crashed creating a scene with the browser showing the tree. The tree
+// is whole before the list's reset ends, and in a reset from before the old
+// nodes go.
+TEST_F(PhAssetLabelsTest, TheTreeIsWholeWhenTheListResets) {
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  std::filesystem::create_directories(dir.filePath("models").toStdString());
+  std::ofstream(dir.filePath("models/notes.txt").toStdString()) << "x";
+
+  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  ASSERT_NE(assets, nullptr);
+  model.setAssetServer(assets);
+  model.setRootPath(dir.path());
+  PhAssetTreeModel tree(&model);
+
+  std::vector<std::string> order;
+  QObject::connect(&tree, &QAbstractItemModel::modelAboutToBeReset,
+                   [&] { order.push_back("tree begins"); });
+  QObject::connect(&tree, &QAbstractItemModel::modelReset,
+                   [&] { order.push_back("tree ends"); });
+  QObject::connect(&model, &QAbstractItemModel::modelAboutToBeReset,
+                   [&] { order.push_back("list begins"); });
+  QObject::connect(&model, &QAbstractItemModel::modelReset, [&] {
+    order.push_back("list ends");
+    const QModelIndex project = tree.index(0, 0);
+    const QModelIndex models = tree.index(0, 0, project);
+    EXPECT_EQ(tree.parent(models), project);
+    EXPECT_EQ(tree.data(models, PhAssetBrowserModel::NameRole).toString(),
+              "models");
+  });
+
+  const std::vector<std::string> expected{"tree begins", "list begins",
+                                          "tree ends", "list ends"};
+  model.refresh();
+  EXPECT_EQ(order, expected);
+
+  order.clear();
+  model.setSortAscending(!model.sortAscending());
+  EXPECT_EQ(order, expected);
+}
+
 // The rule the scene labels broke, over every type the menu offers: a label
 // that another type in the same submenu already uses picks nothing.
 TEST_F(PhAssetLabelsTest, NoTwoEntriesInASubmenuReadTheSame) {

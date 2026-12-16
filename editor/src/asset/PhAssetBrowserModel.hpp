@@ -125,8 +125,9 @@ public:
   Q_INVOKABLE bool isPathModified(const QString &path) const;
 
   // Read-only access to the full asset tree for the companion tree model. The
-  // pointer is owned here and is invalidated on every refresh() — the tree
-  // model must reset on treeRebuilt() and never cache child pointers across it.
+  // pointer is owned here and is invalidated on every refresh(): the tree model
+  // resets from treeAboutToRebuild() to treeRebuilt() and never caches child
+  // pointers across it.
   const AssetNode *rootNode() const { return _rootNode.get(); }
 
   int rowCount(const QModelIndex &parent = QModelIndex()) const override;
@@ -268,8 +269,11 @@ signals:
   void sortChanged();
   void cutPathsChanged();
   void modifiedPathsChanged();
-  // The asset tree was rebuilt (refresh()); the companion tree model must
-  // reset, as every AssetNode pointer it holds is now dangling.
+  // The asset tree is about to be rebuilt or reordered (refresh(), resort()):
+  // every AssetNode pointer the companion tree model holds goes stale from
+  // here, so it begins its reset now, before any is freed.
+  void treeAboutToRebuild();
+  // The new tree is in place; the tree model ends its reset.
   void treeRebuilt();
   void assetSelected(const QString &path);
   // Something outside the browser asked for this asset to be shown. Selecting
