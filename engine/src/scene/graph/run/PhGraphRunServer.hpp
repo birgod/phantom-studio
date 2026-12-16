@@ -51,6 +51,14 @@ public:
   std::string startGraph(const PhGraphScene &graph, const PhGraphNode &trigger,
                          const PhVariant &event = {},
                          std::shared_ptr<PhGraphRunHandoff> handoff = {});
+  // An earlier run of `graph` again, from the node the file calls `nodeId`:
+  // the other nodes give what they gave in that run (PhGraphRunRequest::from).
+  // Of the last few runs of each graph; one that cannot is a run that failed
+  // saying why. On the graph's thread.
+  std::string rerunGraph(const PhGraphScene &graph, const std::string &runId,
+                         const std::string &nodeId);
+  // The same, by the graph as its file is. Any thread.
+  std::string rerun(const std::string &runId, const std::string &nodeId);
   // Asks the run to end; false when it has, or was never there.
   bool stop(const std::string &runId);
 

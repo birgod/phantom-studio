@@ -1,0 +1,13 @@
+[plugin]
+id = "Pdfium"
+name = "PDFium"
+version = "0.1.0"
+module = "Pdfium"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "Reads PDF documents as text, for knowledge bases and workflows."
+category = "AI"
+default_enabled = false
+
+[build]
+ci = "changed"

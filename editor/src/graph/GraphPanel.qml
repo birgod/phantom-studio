@@ -2164,6 +2164,16 @@ Rectangle {
         view: graphModel ? graphModel.runView : null
     }
 
+    GraphChat {
+        anchors.right: parent.right
+        anchors.bottom: zoomText.top
+        anchors.margins: 6
+        z: 5
+        model: graphModel
+        chats: root.nodeData.filter(n => n.type === "ChatTriggerNode")
+                                .map(n => ({ id: n.id, name: n.name }))
+    }
+
     // Looking inside another graph: whose it is, and the way to change it.
     Rectangle {
         anchors.left: breadcrumbBar.right

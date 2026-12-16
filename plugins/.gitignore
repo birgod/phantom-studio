@@ -96,6 +96,8 @@
 !PhantomPanasonicPTZ/**
 !PhantomPcap/
 !PhantomPcap/**
+!PhantomPdfium/
+!PhantomPdfium/**
 !PhantomPCL/
 !PhantomPCL/**
 !PhantomPinocchio/

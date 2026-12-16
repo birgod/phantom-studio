@@ -292,9 +292,12 @@ type Calibration.ZoomStopView
 type Codec.AudioCodecInterface [abstract]
 type Codec.BvhCodec : Ph3dCodecInterface
   constructor()
+type Codec.DocumentCodecInterface [abstract]
 type Codec.FbxCodec : Ph3dCodecInterface
   constructor()
 type Codec.GltfCodec : Ph3dCodecInterface
+  constructor()
+type Codec.HtmlDocumentCodec : DocumentCodecInterface
   constructor()
 type Codec.ImageCodecInterface [abstract]
 type Codec.JpegCodec : ImageCodecInterface
@@ -311,6 +314,8 @@ type Codec.SplatCodecInterface [abstract]
 type Codec.SplatFileCodec : SplatCodecInterface
   constructor()
 type Codec.SplatPlyCodec : SplatCodecInterface
+  constructor()
+type Codec.TextDocumentCodec : DocumentCodecInterface
   constructor()
 type Codec.VideoCodecInterface [abstract]
 type Codec.WavCodec : AudioCodecInterface
@@ -1483,8 +1488,18 @@ type Resource.ImageTextureResource : TextureResource
   property sourcePath: string
 type Resource.KnowledgeBaseResource : Resource
   constructor()
+  method addFile(path: string) -> int
+  method addText(source: string, text: string) -> int
+  method rebuild() -> void
+  method removeSource(source: string) -> void
+  method update() -> void
+  property chunkOverlap: int [characters]
+  property chunkSize: int [characters]
   property database: Ref<DatabaseResource>
+  property documentCount: unsigned long [readonly]
   property provider: string
+  property sources: List<string>
+  property status: Diagnostic [readonly]
   property table: string
 type Resource.LensCalibratorResource : ProcedureResource
   constructor()
@@ -2485,6 +2500,20 @@ type Resource.WebCameraResource : DeviceResource
   property k3: float
   property p1: float
   property p2: float
+type Resource.WebPageResource : DeviceResource
+  constructor()
+  property address: string
+  property credential: string
+  property maxBodySize: int [bytes]
+  property path: string
+  property port: int
+  property publicUrl: string
+  property replyTimeout: double [s]
+  property tlsCertificate: string
+  property tlsKey: string
+  property trustProxy: bool
+  property url: string [readonly]
+  property user: string
 type Resource.WebhookReceiverResource : DeviceResource
   constructor()
   method recent() -> string [reads]
@@ -3996,6 +4025,9 @@ type SceneGraph.ActuatorNode : GraphNode
   method getActuatorListStr() -> string
   property actuator: string
   property device: Ref<SensorSourceResource>
+type SceneGraph.AddKnowledgeNode : RequestGraphNode
+  constructor()
+  property knowledgeBase: Ref<KnowledgeBaseResource>
 type SceneGraph.AgentActionNode : GraphNode
   constructor()
   property defaultValue: string
@@ -4094,6 +4126,13 @@ type SceneGraph.CameraFromPointsNode : GraphNode
 type SceneGraph.CameraSensorNode : SensorNode
   constructor()
 type SceneGraph.ChatModelNode : GraphNode [abstract]
+type SceneGraph.ChatTriggerNode : GraphNode
+  constructor()
+  method answerOf(id: string) -> Variant [reads]
+  method ask(message: string, session: string) -> string
+  property greeting: string
+  property page: Ref<WebPageResource>
+  property title: string
 type SceneGraph.ClampNode : GraphNode
   constructor()
   property max: double
@@ -4247,6 +4286,14 @@ type SceneGraph.ForEachNode : GroupNode
   property parallel: int
   property status: Diagnostic [readonly]
   property total: long [readonly]
+type SceneGraph.FormTriggerNode : GraphNode
+  constructor()
+  property description: string
+  property doneMessage: string
+  property fields: List<string>
+  property page: Ref<WebPageResource>
+  property submitLabel: string
+  property title: string
 type SceneGraph.FormatTextNode : GraphNode
   constructor()
   property encode: TextEncoding
@@ -4375,6 +4422,7 @@ type SceneGraph.GraphRunServer : Subsystem
   method getRun(runId: string) -> GraphRunInfo [reads]
   method getRuns(graph: string = default) -> List<GraphRunInfo> [reads]
   method getSteps(runId: string) -> List<GraphRunStep> [reads]
+  method rerun(runId: string, nodeId: string) -> string
   method start(graph: string, input: Variant = default) -> string
   method stop(runId: string) -> bool
   signal finished(GraphRunInfo)
@@ -4749,6 +4797,7 @@ type SceneGraph.RetrieveNode : RequestGraphNode
   constructor()
   property documents: string
   property knowledgeBase: Ref<KnowledgeBaseResource>
+  property minScore: double
   property topK: int
 type SceneGraph.RfidAccessNode : AsyncGraphNode
   property device: Ref<SensorSourceResource>
@@ -5540,6 +5589,15 @@ node ActuatorNode
   output feedback: number
   output hasFeedback: bool
   output target: number
+node AddKnowledgeNode
+  input file: string
+  input source: string
+  input text: string
+  input trigger: exec
+  output count: number
+  output done: exec
+  output error: string
+  output failed: exec
 node AgentActionNode
   input agent: agent
   output changed: exec
@@ -5636,6 +5694,13 @@ node CameraSensorNode
   output image: image
   output received: exec
   output timestamp: number
+node ChatTriggerNode
+  input answer: string
+  input reply: exec
+  output error: string
+  output message: string
+  output received: exec
+  output session: string
 node ClampNode
   input x: number
   output out: number
@@ -5792,6 +5857,13 @@ node ForEachNode
   output failed: exec
   output failedCount: number
   output results: json
+node FormTriggerNode
+  input reply: exec
+  input response: string
+  output data: json
+  output error: string
+  output files: json
+  output submitted: exec
 node FormatTextNode
   output text: string
 node ForwardKinematicsNode
@@ -6210,6 +6282,7 @@ node RetrieveNode
   output done: exec
   output error: string
   output failed: exec
+  output matches: json
 node RfidBlockReadNode
   input block: number
   input count: number

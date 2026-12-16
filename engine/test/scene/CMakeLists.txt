@@ -415,3 +415,15 @@ set_target_properties(PhStateMachineTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhStateMachineTest)
+
+add_executable(PhRunFromNodeTest ${CMAKE_CURRENT_SOURCE_DIR}/PhRunFromNodeTest.cpp)
+
+target_link_libraries(PhRunFromNodeTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhRunFromNodeTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhRunFromNodeTest)

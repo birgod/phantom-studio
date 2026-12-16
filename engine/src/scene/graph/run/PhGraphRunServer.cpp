@@ -83,8 +83,13 @@ struct PhGraphRunServer::Impl {
     std::shared_ptr<PhGraphRun> outer;
     // Told as it is over, then let go of.
     std::shared_ptr<PhGraphRunHandoff> handoff;
-    // What its nodes do; null when it is too old to be looked into.
+    // What its nodes do, and gave as it ended; null when it is too old to
+    // be looked into, or run from again.
     std::shared_ptr<PhGraphRunRecord> record;
+    std::shared_ptr<PhGraphRunValues> values;
+    // Of one run again from a node: that node, and what the others give.
+    std::string from;
+    std::shared_ptr<const PhGraphRunValues> resume;
   };
 
   mutable std::mutex mutex;
@@ -206,8 +211,10 @@ struct PhGraphRunServer::Impl {
       const bool isCalled = !run->info.caller.empty();
       started += isCalled ? 0 : 1;
       if (run->info.isOver()) {
-        if (!isRecent)
+        if (!isRecent) {
           run->record.reset();
+          run->values.reset();
+        }
         if (isCalled ? !isRecent : started > kRemembered)
           continue;
       }
@@ -222,7 +229,22 @@ struct PhGraphRunServer::Impl {
     ++revision;
   }
 
-  std::string enqueue(std::shared_ptr<Run> run) {
+  // Kept as one that failed without starting. Locked on entry, not on return.
+  std::string refuse(std::shared_ptr<Run> run, std::string error,
+                     std::unique_lock<std::mutex> &lock) {
+    run->info.state = PhGraphRunState::Failed;
+    run->info.error = std::move(error);
+    const PhGraphRunInfo info = run->info;
+    auto handoff = std::move(run->handoff);
+    remember(std::move(run));
+    lock.unlock();
+    tell(info);
+    if (handoff)
+      handoff->ended(info);
+    return info.id;
+  }
+
+  std::string enqueue(std::shared_ptr<Run> run, std::string error = {}) {
     const auto *settings = PhSettingsServer::section<PhGraphRunSettings>();
     const size_t most = static_cast<size_t>(
         std::max(1, settings ? settings->concurrentRuns : 16));
@@ -231,19 +253,11 @@ struct PhGraphRunServer::Impl {
     std::unique_lock lock(mutex);
     run->info.id = PhRandom::randId();
     const std::string id = run->info.id;
-    if (stopping.stop_requested() || queue.size() >= limit) {
-      run->info.state = PhGraphRunState::Failed;
-      run->info.error =
+    if (error.empty() && (stopping.stop_requested() || queue.size() >= limit))
+      error =
           "too many runs are waiting (" + std::to_string(queue.size()) + ")";
-      const PhGraphRunInfo info = run->info;
-      auto handoff = std::move(run->handoff);
-      remember(std::move(run));
-      lock.unlock();
-      tell(info);
-      if (handoff)
-        handoff->ended(info);
-      return id;
-    }
+    if (!error.empty())
+      return refuse(std::move(run), std::move(error), lock);
     queue.push_back(run);
     remember(std::move(run));
     if (idle < queue.size() && workers.size() < most)
@@ -308,6 +322,8 @@ struct PhGraphRunServer::Impl {
     request.id = run.info.id;
     request.outer = run.outer;
     request.handoff = run.handoff;
+    request.from = run.from;
+    request.resume = std::move(run.resume);
     request.progress = [this, &run](const PhGraphRunInfo &info) {
       std::lock_guard lock(mutex);
       run.info.output = info.output;
@@ -318,13 +334,16 @@ struct PhGraphRunServer::Impl {
       request.definition = acquire(run.graph, request.stop);
     if (request.definition) {
       if (history() > 0 &&
-          request.definition->execution == PhGraphExecution::PerEvent)
+          request.definition->execution == PhGraphExecution::PerEvent) {
         request.record = std::make_shared<PhGraphRunRecord>();
+        request.values = std::make_shared<PhGraphRunValues>();
+      }
       std::lock_guard lock(mutex);
       run.info.graphId = request.definition->archive.value("id", "");
       if (!request.definition->assetPath.empty())
         run.info.graph = request.definition->assetPath;
       run.record = request.record;
+      run.values = request.values;
       forgetOld();
     }
     return runOf(request);
@@ -354,6 +373,40 @@ struct PhGraphRunServer::Impl {
                   info.nodeName.empty() ? "" : " (" + info.nodeName + ")",
                   info.error);
     finished.notify(info);
+  }
+
+  // `runId` again from `nodeId`, by `definition`, or by the graph's file when
+  // null.
+  std::string rerun(const std::string &runId, const std::string &nodeId,
+                    Definition definition) {
+    auto again = std::make_shared<Run>();
+    std::string error;
+    {
+      std::lock_guard lock(mutex);
+      const auto earlier = std::ranges::find_if(
+          runs, [&](const auto &run) { return run->info.id == runId; });
+      if (earlier == runs.end())
+        error = "no such run: it may have been forgotten";
+      else if (!(*earlier)->info.isOver())
+        error = "the run is still going";
+      else if (!(*earlier)->values)
+        error = "what the run's nodes gave is no longer kept: only that of "
+                "the last few runs of each graph is";
+      else if (definition &&
+               definition->archive.value("id", "") != (*earlier)->info.graphId)
+        error = "the run is of another graph";
+      if (earlier != runs.end()) {
+        const Run &run = **earlier;
+        again->graph = run.info.graph;
+        again->trigger = run.trigger;
+        again->info.graph = run.info.graph;
+        again->info.input = run.info.input;
+        again->resume = run.values;
+      }
+    }
+    again->definition = std::move(definition);
+    again->from = nodeId;
+    return enqueue(std::move(again), std::move(error));
   }
 
   // --- Letting go (the engine's thread) -------------------------------------
@@ -482,6 +535,21 @@ PhGraphRunServer::startGraph(const PhGraphScene &graph,
   run->info.graph = graph.getName();
   run->info.input = event;
   return _impl->enqueue(std::move(run));
+}
+
+std::string PhGraphRunServer::rerunGraph(const PhGraphScene &graph,
+                                         const std::string &runId,
+                                         const std::string &nodeId) {
+  auto definition = std::make_shared<PhGraphDefinition>(
+      phReadGraph(graph.saveArchive(), graph.getName()));
+  if (definition->error.empty())
+    definition->error = phWhyNotRun(graph.rootContainer());
+  return _impl->rerun(runId, nodeId, std::move(definition));
+}
+
+std::string PhGraphRunServer::rerun(const std::string &runId,
+                                    const std::string &nodeId) {
+  return _impl->rerun(runId, nodeId, nullptr);
 }
 
 bool PhGraphRunServer::stop(const std::string &runId) {
@@ -700,6 +768,15 @@ PH_REGISTRATION {
             "object of its Graph Input's values by name. Returns the run's "
             "id at once: getRun tells how it goes, the finished signal when "
             "it is over.")
+      .method("rerun", &PhGraphRunServer::rerun)
+      .params({"runId", "nodeId"})
+      .meta(PhMeta::Description,
+            "Run a graph that runs per event again from one of its nodes, as "
+            "its file is now: the node runs as a pulse to it would run it, "
+            "the others give what they gave in the run runId, whose event it "
+            "has too. nodeId: as the graph's file names it (getSteps), or "
+            "empty for the whole run again. Of the last few runs of each "
+            "graph. Returns the new run's id.")
       .method("stop", &PhGraphRunServer::stop)
       .params({"runId"})
       .meta(PhMeta::Description,

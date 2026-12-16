@@ -1,5 +1,6 @@
 #include "scene/graph/PhTextTemplate.hpp"
 
+#include "core/PhHtml.hpp"
 #include "network/PhUrl.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/graph/PhGraphValue.hpp"
@@ -122,40 +123,6 @@ std::optional<PhVariant> PhTextTemplate::value(std::string_view text,
   if (!hole || hole->begin != 0 || hole->end != text.size())
     return std::nullopt;
   return phValueAt(values(hole->name), hole->path);
-}
-
-std::string phHtmlEscape(const std::string &text) {
-  std::string out;
-  out.reserve(text.size() + text.size() / 8);
-  for (size_t i = 0; i < text.size(); ++i) {
-    switch (const char c = text[i]) {
-    case '&':
-      out += "&amp;";
-      break;
-    case '<':
-      out += "&lt;";
-      break;
-    case '>':
-      out += "&gt;";
-      break;
-    case '"':
-      out += "&quot;";
-      break;
-    case '\'':
-      out += "&#39;";
-      break;
-    case '\r':
-      if (i + 1 < text.size() && text[i + 1] == '\n')
-        ++i;
-      [[fallthrough]];
-    case '\n':
-      out += "<br>\n";
-      break;
-    default:
-      out += c;
-    }
-  }
-  return out;
 }
 
 PH_REGISTRATION {

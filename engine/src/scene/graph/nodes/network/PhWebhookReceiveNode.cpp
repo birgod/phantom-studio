@@ -1,5 +1,6 @@
 #include "scene/graph/nodes/network/PhWebhookReceiveNode.hpp"
 
+#include "network/PhHttpPendingReply.hpp"
 #include "network/PhWebhook.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/network/PhWebhookReceiverResource.hpp"
@@ -38,7 +39,7 @@ PhVariant eventOf(const PhWebhookDelivery &d) {
 // answer is answered as it ends.
 class ReplyHandoff : public PhGraphRunHandoff {
 public:
-  explicit ReplyHandoff(std::shared_ptr<PhWebhookPendingReply> reply)
+  explicit ReplyHandoff(std::shared_ptr<PhHttpPendingReply> reply)
       : reply(std::move(reply)) {}
 
   void ended(const PhGraphRunInfo &info) override {
@@ -57,7 +58,7 @@ public:
     }
   }
 
-  std::shared_ptr<PhWebhookPendingReply> reply;
+  std::shared_ptr<PhHttpPendingReply> reply;
 };
 
 } // namespace

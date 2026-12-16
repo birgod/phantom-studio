@@ -126,6 +126,33 @@ PhDatabaseVectorIndex::search(const std::vector<float> &query, size_t k) const {
   return matches;
 }
 
+void PhDatabaseVectorIndex::removePrefix(std::string_view prefix) {
+  // substr rather than LIKE: an id's % and _ would be patterns.
+  if (const auto sql = sqlFor(*_database, _table))
+    warn(
+        _database->run(
+            std::format("DELETE FROM {} WHERE substr(id, 1, :length) = :prefix",
+                        sql->table),
+            {{"length", static_cast<int64_t>(prefix.size())},
+             {"prefix", std::string(prefix)}},
+            PhSqlAccess::Write),
+        "removing records");
+}
+
+std::vector<std::string> PhDatabaseVectorIndex::ids() const {
+  std::vector<std::string> ids;
+  const auto sql = sqlFor(*_database, _table);
+  if (!sql)
+    return ids;
+  // A table not made yet has none.
+  const auto found =
+      _database->run("SELECT id FROM " + sql->table, {}, PhSqlAccess::Read);
+  for (const auto &row : found.result.rows)
+    if (const auto *id = std::get_if<std::string>(&row[0]))
+      ids.push_back(*id);
+  return ids;
+}
+
 void PhDatabaseVectorIndex::clear() {
   if (const auto sql = sqlFor(*_database, _table))
     warn(_database->run("DELETE FROM " + sql->table, {}, PhSqlAccess::Write),

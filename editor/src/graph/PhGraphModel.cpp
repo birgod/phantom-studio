@@ -53,6 +53,7 @@
 #include <scene/graph/PhGraphPort.hpp>
 #include <scene/graph/PhGraphScene.hpp>
 #include <scene/graph/PhGroupNode.hpp>
+#include <scene/graph/nodes/ai/PhChatTriggerNode.hpp>
 #include <scene/graph/nodes/flow/PhForEachNode.hpp>
 #include <scene/graph/nodes/flow/PhStateMachineNode.hpp>
 #include <scene/graph/nodes/flow/PhStateNode.hpp>
@@ -1014,6 +1015,18 @@ void PhGraphModel::showNodeMenu(const QString &id) {
   menu.addSeparator();
 
   menu.addAction(tr("Execute Node"), this, [this, id] { executeNode(id); });
+  // A workflow's node again, the others giving what they gave in the run
+  // shown: to try an edit to it without the event coming again.
+  if (_runView->available()) {
+    const QVariantMap shown = _runView->shown();
+    const QString runId = shown.value("id").toString();
+    const QString state = shown.value("state").toString();
+    QAction *again =
+        menu.addAction(tr("Run From Here"), this,
+                       [this, id, runId] { runFromNode(id, runId); });
+    again->setEnabled(!runId.isEmpty() && state != u"running" &&
+                      state != u"queued");
+  }
   menu.addAction(locked ? tr("Unlock") : tr("Lock"), this, [this, id, locked] {
     const std::string nodeId = id.toStdString();
     applyGraphPropertyEdit(
@@ -2218,6 +2231,55 @@ void PhGraphModel::executeNode(const QString &id) {
   });
   if (synchronized)
     refresh();
+}
+
+void PhGraphModel::runFromNode(const QString &id, const QString &runId) {
+  if (!hasCurrentGraphScene())
+    return;
+  runSceneTask([nodeId = id.toStdString(),
+                runId = runId.toStdString()](PhGraphScene &scene) {
+    if (auto *workflows = PhEditor::engine().findSubsystem<PhGraphRunServer>())
+      workflows->rerunGraph(scene, runId, nodeId);
+  });
+  _runView->followLatest();
+}
+
+QString PhGraphModel::askChat(const QString &nodeId, const QString &message,
+                              const QString &session) {
+  QString id;
+  if (auto runtime = runtimeForScene())
+    runtime->runTaskSync([&](PhScene &scene) {
+      if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
+        return;
+      if (auto *chat = dynamic_cast<PhChatTriggerNode *>(
+              static_cast<PhGraphScene &>(scene).findNodeRecursive(
+                  nodeId.toStdString())))
+        id = QString::fromStdString(
+            chat->ask(message.toStdString(), session.toStdString()));
+    });
+  return id;
+}
+
+QVariantMap PhGraphModel::chatAnswer(const QString &nodeId, const QString &id) {
+  QVariantMap answer{{"state", QStringLiteral("failed")},
+                     {"error", tr("The Chat Trigger is gone.")}};
+  if (auto runtime = runtimeForScene())
+    runtime->runTaskSync([&](PhScene &scene) {
+      if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
+        return;
+      auto *chat = dynamic_cast<PhChatTriggerNode *>(
+          static_cast<PhGraphScene &>(scene).findNodeRecursive(
+              nodeId.toStdString()));
+      if (!chat)
+        return;
+      answer.clear();
+      if (const auto values = chat->answerOf(id.toStdString())
+                                  .getAs<std::map<std::string, PhVariant>>())
+        for (const auto &[key, value] : *values)
+          answer[QString::fromStdString(key)] =
+              QString::fromStdString(value.toString());
+    });
+  return answer;
 }
 
 void PhGraphModel::cancelTask(const QString &id) {

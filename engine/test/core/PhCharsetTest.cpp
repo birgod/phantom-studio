@@ -94,3 +94,17 @@ TEST(PhCharset, Utf8IsChecked) {
   EXPECT_FALSE(phIsValidUtf8("\xE3\x81"));         // cut short
   EXPECT_EQ(phValidUtf8("a\xE3\x81"), "a\xEF\xBF\xBD\xEF\xBF\xBD");
 }
+
+// Read here, the same on every system: by its mark, else big-endian.
+TEST(PhCharset, Utf16ByItsMarkOrItsLabel) {
+  const std::string little("\xFF\xFE"
+                           "h\0\x3D\xD8\x00\xDE",
+                           8);
+  EXPECT_EQ(phToUtf8(little, "UTF-16"), "h\xF0\x9F\x98\x80");
+  EXPECT_EQ(phToUtf8(std::string("\0h\0i", 4), "utf-16"), "hi");
+  EXPECT_EQ(phToUtf8(std::string("h\0i\0", 4), "UTF-16LE"), "hi");
+  EXPECT_EQ(phToUtf8(std::string("\x65\xE5\x67\x2C", 4), "UTF-16BE"), "日本");
+  // A lone surrogate, and a byte left over.
+  EXPECT_EQ(phToUtf8(std::string("\x00\xD8h\0x", 5), "UTF-16LE"),
+            "\xEF\xBF\xBDh\xEF\xBF\xBD");
+}

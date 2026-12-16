@@ -3,6 +3,7 @@
 #include "codec/3d/Ph3dCodec.hpp"
 #include "codec/PhCodecRegistry.hpp"
 #include "codec/audio/PhAudioCodec.hpp"
+#include "codec/document/PhDocumentCodec.hpp"
 #include "codec/image/PhImageCodec.hpp"
 #include "codec/pointcloud/PhPointCloudCodec.hpp"
 #include "codec/splat/PhSplatCodec.hpp"
@@ -22,6 +23,7 @@ PH_API PhCodecRegistry<PhPointCloudCodecInterface> &PhPointCloudCodecs();
 PH_API PhCodecRegistry<PhSplatCodecInterface> &PhSplatCodecs();
 PH_API PhCodecRegistry<PhVideoCodecInterface> &PhVideoCodecs();
 PH_API PhCodecRegistry<PhAudioCodecInterface> &PhAudioCodecs();
+PH_API PhCodecRegistry<PhDocumentCodecInterface> &PhDocumentCodecs();
 
 // The 3D codec that opens this extension (with or without the dot, any case),
 // or null.
@@ -52,6 +54,16 @@ PH_API bool PhReadPointCloud(const std::string &path, PhPointCloud &out,
 PH_API bool PhWritePointCloud(const std::string &path,
                               const PhPointCloud &cloud,
                               std::string *error = nullptr);
+
+// Reads a document as text with the codec its first bytes or its extension
+// (with or without the dot, any case) pick. False with the reason in `error`.
+PH_API bool PhDecodeDocument(const uint8_t *data, size_t size,
+                             PhDocumentText &out,
+                             std::string_view extension = {},
+                             std::string *error = nullptr);
+// The same from a file; project:// paths work.
+PH_API bool PhReadDocument(const std::string &path, PhDocumentText &out,
+                           std::string *error = nullptr);
 
 // Every extension some codec of a domain opens, sorted and unique. The domain
 // is named by its interface's reflected name ("Ph3dCodecInterface"), which is

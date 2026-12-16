@@ -1,3 +1,4 @@
+#include "core/PhHtml.hpp"
 #include "network/PhHttpClient.hpp"
 #include "network/PhMimeMessage.hpp"
 #include "network/PhSmtpClient.hpp"

@@ -70,9 +70,6 @@ PH_API bool phIsMailAddress(std::string_view address);
 PH_API std::string phDecodeMailHeader(std::string_view value);
 // A header value as encoded words where it needs them (anything not ASCII).
 PH_API std::string phEncodeMailHeader(std::string_view value);
-// The text an HTML body says, for a reader that wants words: tags dropped,
-// blocks and breaks as new lines, entities read.
-PH_API std::string phHtmlToText(std::string_view html);
 // A new Message-ID (without brackets) in the domain of `fromAddress`.
 PH_API std::string phMakeMessageId(std::string_view fromAddress);
 // The media type a file's name says: "photo.JPG" -> "image/jpeg";

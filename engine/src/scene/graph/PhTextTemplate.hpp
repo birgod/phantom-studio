@@ -53,6 +53,3 @@ struct PhTextTemplate {
   static PH_API std::optional<PhVariant> value(std::string_view text,
                                                const Values &values);
 };
-
-// Text for HTML: & < > " ' as entities, each line break as <br>.
-PH_API std::string phHtmlEscape(const std::string &text);

@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhRecentLog.hpp"
+#include "network/PhHttpPendingReply.hpp"
 #include "network/PhHttpRouter.hpp"
 #include "network/PhIpAddress.hpp"
 #include "os/PhFilePath.hpp"
@@ -80,46 +81,6 @@ std::string urlOf(const Settings &s) {
 
 } // namespace
 
-struct PhWebhookPendingReply::State {
-  std::mutex mutex;
-  std::condition_variable answered;
-  std::optional<PhHttpServer::Reply> reply;
-  bool closed = false;
-
-  bool answer(PhHttpServer::Reply r) {
-    {
-      std::lock_guard lock(mutex);
-      if (closed || reply)
-        return false;
-      reply = std::move(r);
-    }
-    answered.notify_all();
-    return true;
-  }
-  void close() {
-    {
-      std::lock_guard lock(mutex);
-      closed = true;
-    }
-    answered.notify_all();
-  }
-};
-
-PhWebhookPendingReply::PhWebhookPendingReply(std::shared_ptr<State> state)
-    : _state(std::move(state)) {}
-
-bool PhWebhookPendingReply::answer(int status, std::string body,
-                                   std::string contentType) {
-  PhHttpServer::Reply reply;
-  reply.set(status, std::move(body), std::move(contentType));
-  return _state->answer(std::move(reply));
-}
-
-bool PhWebhookPendingReply::isOpen() const {
-  std::lock_guard lock(_state->mutex);
-  return !_state->closed && !_state->reply;
-}
-
 struct PhWebhookReceiverResource::Impl {
   mutable std::mutex settingsMutex;
   Settings settings;
@@ -136,7 +97,7 @@ struct PhWebhookReceiverResource::Impl {
   mutable std::mutex mutex; // all below
   std::deque<std::string> seenOrder;
   std::unordered_set<std::string> seen;
-  std::vector<std::shared_ptr<PhWebhookPendingReply::State>> pending;
+  std::vector<std::shared_ptr<PhHttpPendingReply>> pending;
   int refused = 0;
   std::string url;
 
@@ -173,7 +134,7 @@ struct PhWebhookReceiverResource::Impl {
 
   // Ends what waits for an answer, with 503.
   void closeAll() {
-    std::vector<std::shared_ptr<PhWebhookPendingReply::State>> open;
+    std::vector<std::shared_ptr<PhHttpPendingReply>> open;
     {
       std::lock_guard lock(mutex);
       open.swap(pending);
@@ -216,17 +177,15 @@ void PhWebhookReceiverResource::Impl::serve(
   }
 
   const bool fromGraph = s.reply == PhWebhookReply::FromGraph;
-  std::shared_ptr<PhWebhookPendingReply::State> state;
+  std::shared_ptr<PhHttpPendingReply> answer;
   if (fromGraph) {
     if (++waiting > kMostWaiting) {
       --waiting;
       reply = json(503, R"({"error":"busy"})");
       return;
     }
-    state = std::make_shared<PhWebhookPendingReply::State>();
+    answer = std::make_shared<PhHttpPendingReply>();
   }
-  const auto answer = state ? std::make_shared<PhWebhookPendingReply>(state)
-                            : std::shared_ptr<PhWebhookPendingReply>();
 
   size_t taken = 0;
   std::vector<PhWebhookTaken> overflowed;
@@ -246,8 +205,8 @@ void PhWebhookReceiverResource::Impl::serve(
                  std::ranges::find(events, item.delivery.event) != events.end();
         },
         &overflowed);
-    if (state && taken > 0)
-      pending.push_back(state);
+    if (answer && taken > 0)
+      pending.push_back(answer);
   }
   for (const auto &late : overflowed)
     if (late.reply)
@@ -270,21 +229,16 @@ void PhWebhookReceiverResource::Impl::serve(
     return;
   }
 
-  std::unique_lock lock(state->mutex);
-  state->answered.wait_for(
-      lock, std::chrono::duration<double>(s.replyTimeout),
-      [&] { return state->reply.has_value() || state->closed; });
-  if (state->reply) {
-    reply = std::move(*state->reply);
-  } else {
-    reply = state->closed ? json(503, R"({"error":"not in use"})")
-                          : json(504, R"({"error":"no reply in time"})");
-    state->closed = true;
-  }
-  lock.unlock();
+  bool timedOut = false;
+  if (auto answered =
+          answer->wait(std::chrono::duration<double>(s.replyTimeout), timedOut))
+    reply = std::move(*answered);
+  else
+    reply = timedOut ? json(504, R"({"error":"no reply in time"})")
+                     : json(503, R"({"error":"not in use"})");
   --waiting;
   std::lock_guard pendingLock(mutex);
-  std::erase(pending, state);
+  std::erase(pending, answer);
 }
 
 namespace {

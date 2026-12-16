@@ -3,6 +3,7 @@
 #include "reflection/PhApi.hpp"
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 // One retrieval hit: the stored record plus its cosine similarity to the query.
@@ -22,8 +23,13 @@ class PH_API PhVectorIndex {
 public:
   virtual ~PhVectorIndex() = default;
 
+  // Replaces the record of that id, when there is one.
   virtual void add(std::string id, std::string text,
                    std::vector<float> vector) = 0;
+  // Every record whose id starts with `prefix`: the pieces of one document.
+  virtual void removePrefix(std::string_view prefix) = 0;
+  // Of every record, in no order.
+  virtual std::vector<std::string> ids() const = 0;
 
   // Top-k by cosine similarity, highest first. Records whose dimension differs
   // from the query are skipped.

@@ -4,7 +4,9 @@
 #include "reflection/PhApi.hpp"
 
 #include <memory>
+#include <mutex>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class PhEmbedder;
@@ -16,10 +18,12 @@ class PhEmbedder;
 // the prompt). The embedder is independent of the chat model, so
 // retrieval can use a local embedding model while generation uses another. The
 // index defaults to the in-memory builtin; inject another (e.g. a database
-// backend) with setIndex(). Persist / restore via save() / load(). Not
-// thread-safe.
+// backend) with setIndex(). Persist / restore via save() / load(). Any
+// thread: embedding happens outside the lock, so a long document being read
+// does not hold up a search.
 class PH_API PhKnowledgeBase {
 private:
+  mutable std::mutex _mutex;
   std::shared_ptr<PhEmbedder> _embedder;
   std::unique_ptr<PhVectorIndex> _index;
 
@@ -31,7 +35,7 @@ public:
   PhKnowledgeBase &operator=(const PhKnowledgeBase &) = delete;
 
   void setEmbedder(std::shared_ptr<PhEmbedder> embedder);
-  const std::shared_ptr<PhEmbedder> &embedder() const { return _embedder; }
+  std::shared_ptr<PhEmbedder> embedder() const;
   bool hasEmbedder() const;
 
   // Replace the backing index (e.g. with a database-backed one). Never null:
@@ -41,6 +45,10 @@ public:
   // Embed text and store it under id. Returns false when there is no embedder
   // or the embedding comes back empty.
   bool addText(const std::string &id, const std::string &text);
+  // An embedding made already (by embedder()).
+  void add(std::string id, std::string text, std::vector<float> vector);
+  void removePrefix(std::string_view prefix);
+  std::vector<std::string> ids() const;
 
   void clear();
   size_t size() const;
@@ -53,3 +61,8 @@ public:
   bool save(const std::string &path) const;
   bool load(const std::string &path);
 };
+
+// The document a record of a knowledge base is a piece of, by its id:
+// "docs/a.md@<fingerprint>#3" and "subject#0" are pieces of "docs/a.md" and
+// "subject". An id of neither shape is its own.
+PH_API std::string phKnowledgeSource(std::string_view id);

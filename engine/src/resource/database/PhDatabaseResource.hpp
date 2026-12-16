@@ -185,6 +185,8 @@ public:
            std::vector<float> vector) override;
   std::vector<PhVectorMatch> search(const std::vector<float> &query,
                                     size_t k) const override;
+  void removePrefix(std::string_view prefix) override;
+  std::vector<std::string> ids() const override;
   // Empties the table.
   void clear() override;
   size_t size() const override;

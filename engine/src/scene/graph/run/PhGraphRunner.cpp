@@ -1,10 +1,18 @@
 #include "scene/graph/run/PhGraphRunner.hpp"
 
+#include "core/PhByteArray.hpp"
+#include "core/PhDateTime.hpp"
+#include "core/PhImage.hpp"
 #include "scene/graph/PhGraphNode.hpp"
+#include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphRun.hpp"
 #include "scene/graph/PhGraphScene.hpp"
+#include "scene/graph/PhGraphTaskNode.hpp"
+#include "scene/graph/PhGraphValue.hpp"
+#include "scene/graph/PhGroupNode.hpp"
 #include "scene/graph/nodes/flow/PhWaitAllNode.hpp"
 #include "scene/graph/run/PhGraphInstance.hpp"
+#include "scene/graph/run/PhGraphRunRecord.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -30,6 +38,67 @@ std::string waitingIn(const PhGraphScene &scene) {
         wait && wait->isWaiting())
       waiting += (waiting.empty() ? "" : "; ") + wait->waitsFor();
   return waiting;
+}
+
+// Data that means the same in another run. Not a link between nodes (an
+// agent's to its tools), nor what points into the instance it was made in.
+bool isKept(const PhVariant &value) {
+  return value.isNull() || value.isBool() || value.isNumeric() ||
+         value.isString() || phIsStructured(value) ||
+         value.holdsType<PhImage>() || value.holdsType<PhByteArray>() ||
+         value.holdsType<PhDateTime>();
+}
+
+PhGraphRunValues valuesOf(PhGraphInstance &instance) {
+  std::unordered_map<std::string, std::string> files;
+  for (const auto &[file, own] : instance.ids())
+    files.emplace(own, file);
+  PhGraphRunValues values;
+  for (const auto *node : instance.scene().getAllNodesRecursive()) {
+    const auto file = files.find(node->getId());
+    if (file == files.end())
+      continue;
+    for (const auto *output : node->getOutputs())
+      if (output->isData() && output->value().isValid() &&
+          isKept(output->value()))
+        values[file->second][output->getName()] = output->value();
+  }
+  return values;
+}
+
+// The node runs as its first exec input pulsed would have it, the others
+// holding what they gave in the earlier run. Why not, when it cannot.
+std::string resumeFrom(PhGraphInstance &instance,
+                       const PhGraphRunRequest &request) {
+  PhGraphNode *from = instance.node(request.from);
+  if (!from)
+    return "the graph has no such node";
+  if (PhGraphTaskNode::taskAround(*from) || PhGroupNode::apartAround(*from))
+    return "\"" + from->getName() +
+           "\" runs inside a Task or a For Each: run from that";
+  const auto inputs = from->getInputs();
+  const auto pulse = std::ranges::find_if(inputs, &PhGraphPort::isExec);
+  if (pulse == inputs.end())
+    return "\"" + from->getName() +
+           "\" has no exec input: it runs as what it is given changes";
+  // Not instance.begin: the node's run is recorded as it runs.
+  PhGraphRunRecord *record = instance.run().record.get();
+  if (record)
+    record->begin();
+  if (request.resume)
+    for (const auto &[file, outputs] : *request.resume) {
+      PhGraphNode *node = file == request.from ? nullptr : instance.node(file);
+      if (!node)
+        continue;
+      for (const auto &[name, value] : outputs)
+        if (auto *output = node->findOutput(name); output && output->isData())
+          output->setValue(value);
+      if (record)
+        record->kept(*node);
+    }
+  (*pulse)->receivePulse();
+  instance.scene().processNode(from);
+  return {};
 }
 
 // Steps the instance until nothing is left to do, and says how that ended.
@@ -162,8 +231,13 @@ PhGraphRunInfo phRunGraph(const PhGraphRunRequest &request) {
     failedNode = task.nodeId;
   } else {
     instance.open();
-    instance.begin(*starter, [&] { starter->startRun(request.input); });
+    if (request.from.empty() || request.from == trigger)
+      instance.begin(*starter, [&] { starter->startRun(request.input); });
+    else if (info.error = resumeFrom(instance, request); !info.error.empty())
+      return info;
     info.state = runToEnd(instance, request, start, info.error);
+    if (request.values)
+      *request.values = valuesOf(instance);
     info.output = PhVariant(
         std::make_shared<std::map<std::string, PhVariant>>(run->output()));
     info.nodeName = run->failedNodeName();

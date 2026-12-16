@@ -1,9 +1,12 @@
 #include "ai/PhMemoryVectorIndex.hpp"
 
+#include "os/PhAtomicFile.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
+#include <sstream>
 
 namespace {
 
@@ -49,12 +52,42 @@ constexpr char kMagic[4] = {'P', 'V', 'I', '1'};
 
 } // namespace
 
+void PhMemoryVectorIndex::reindex() {
+  _byId.clear();
+  for (size_t i = 0; i < _records.size(); ++i)
+    _byId[_records[i].id] = i;
+}
+
 void PhMemoryVectorIndex::add(std::string id, std::string text,
                               std::vector<float> vector) {
+  if (const auto found = _byId.find(id); found != _byId.end()) {
+    _records[found->second] = {std::move(id), std::move(text),
+                               std::move(vector)};
+    return;
+  }
+  _byId[id] = _records.size();
   _records.push_back({std::move(id), std::move(text), std::move(vector)});
 }
 
-void PhMemoryVectorIndex::clear() { _records.clear(); }
+void PhMemoryVectorIndex::removePrefix(std::string_view prefix) {
+  if (std::erase_if(_records, [&](const Record &r) {
+        return r.id.starts_with(prefix);
+      }) > 0)
+    reindex();
+}
+
+std::vector<std::string> PhMemoryVectorIndex::ids() const {
+  std::vector<std::string> ids;
+  ids.reserve(_records.size());
+  for (const auto &r : _records)
+    ids.push_back(r.id);
+  return ids;
+}
+
+void PhMemoryVectorIndex::clear() {
+  _records.clear();
+  _byId.clear();
+}
 
 std::vector<PhVectorMatch>
 PhMemoryVectorIndex::search(const std::vector<float> &query, size_t k) const {
@@ -77,9 +110,7 @@ PhMemoryVectorIndex::search(const std::vector<float> &query, size_t k) const {
 }
 
 bool PhMemoryVectorIndex::save(const std::string &path) const {
-  std::ofstream os(path, std::ios::binary | std::ios::trunc);
-  if (!os)
-    return false;
+  std::ostringstream os(std::ios::binary);
   os.write(kMagic, sizeof(kMagic));
   writePod<uint32_t>(os, static_cast<uint32_t>(_records.size()));
   for (const auto &r : _records) {
@@ -90,7 +121,7 @@ bool PhMemoryVectorIndex::save(const std::string &path) const {
       os.write(reinterpret_cast<const char *>(r.vector.data()),
                static_cast<std::streamsize>(r.vector.size() * sizeof(float)));
   }
-  return static_cast<bool>(os);
+  return phWriteFileAtomically(path, os.str());
 }
 
 bool PhMemoryVectorIndex::load(const std::string &path) {
@@ -124,5 +155,6 @@ bool PhMemoryVectorIndex::load(const std::string &path) {
     loaded.push_back(std::move(r));
   }
   _records = std::move(loaded);
+  reindex();
   return true;
 }

@@ -56,6 +56,9 @@ public:
   void begin();
   void ran(const PhGraphNode &node, Clock::time_point began,
            Clock::time_point ended);
+  // A node that does not run again, giving what it gave in the run this one
+  // is run from: written down with no runs.
+  void kept(const PhGraphNode &node);
   // The run ends at `node`, whose failure nothing takes up.
   void failed(const PhGraphNode &node, const std::string &error);
   // Takes in what the run of one item did, whose file is this one's instance.

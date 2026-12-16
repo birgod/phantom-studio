@@ -32,6 +32,10 @@ public:
 
   PhGraphScene &scene() { return _scene; }
   PhGraphRun &run() { return *_run; }
+  // What it calls each node of the file, by what the file calls it.
+  const std::unordered_map<std::string, std::string> &ids() const {
+    return _ids;
+  }
   // The node the file calls `id`; null when there is none.
   PhGraphNode *node(const std::string &id) const;
   // What it calls what the file calls `id`.

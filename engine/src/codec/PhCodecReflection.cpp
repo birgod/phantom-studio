@@ -1,5 +1,6 @@
 #include "codec/3d/Ph3dCodec.hpp"
 #include "codec/audio/PhAudioCodec.hpp"
+#include "codec/document/PhDocumentCodec.hpp"
 #include "codec/image/PhImageCodec.hpp"
 #include "codec/pointcloud/PhPointCloudCodec.hpp"
 #include "codec/splat/PhSplatCodec.hpp"
@@ -28,4 +29,7 @@ PH_REGISTRATION {
   PhType<PhAudioCodecInterface>("AudioCodecInterface")
       .module("Codec")
       .type_meta(PhMeta::Description, "Audio file decode/encode codec");
+  PhType<PhDocumentCodecInterface>("DocumentCodecInterface")
+      .module("Codec")
+      .type_meta(PhMeta::Description, "Document as text codec");
 }

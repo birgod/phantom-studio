@@ -70,8 +70,7 @@ PhVariant recorded(const PhVariant &value) {
                ? PhVariant(cut(phValueJson(value), kLongestText))
                : value;
   }
-  if (!value.isValid() || value.isNull() || value.isBool() ||
-      value.isNumeric())
+  if (!value.isValid() || value.isNull() || value.isBool() || value.isNumeric())
     return value;
   if (const auto image = value.getAs<PhImage>())
     return PhVariant(
@@ -155,6 +154,14 @@ void PhGraphRunRecord::ran(const PhGraphNode &node, Clock::time_point began,
   if (!entry)
     return;
   PhGraphRunStep &step = entry->step;
+  uint64_t revisions = 1;
+  for (const auto *port : node.getAllPorts())
+    revisions += port->revision();
+  // A node run every frame (a trigger listening) that did nothing new is not
+  // a run of it.
+  if (revisions == entry->revisions && !entry->busySince &&
+      !node.needsGraphTick())
+    return;
   if (step.runs == 0)
     entry->began = began;
   // One at work (a request) is run every step until it is done.
@@ -171,9 +178,6 @@ void PhGraphRunRecord::ran(const PhGraphNode &node, Clock::time_point began,
     step.error.clear();
   }
 
-  uint64_t revisions = 1;
-  for (const auto *port : node.getAllPorts())
-    revisions += port->revision();
   if (std::exchange(entry->revisions, revisions) == revisions)
     return;
   for (const auto *output : node.getOutputs()) {
@@ -193,6 +197,15 @@ void PhGraphRunRecord::ran(const PhGraphNode &node, Clock::time_point began,
     step.attempts = request->attempts();
   step.inputs = valuesOf(node.getInputs());
   step.outputs = valuesOf(node.getOutputs());
+}
+
+void PhGraphRunRecord::kept(const PhGraphNode &node) {
+  std::lock_guard lock(_impl->mutex);
+  if (Impl::Entry *entry = _impl->entryFor(node, _impl->start)) {
+    entry->step.state = PhGraphRunState::Succeeded;
+    entry->step.inputs = valuesOf(node.getInputs());
+    entry->step.outputs = valuesOf(node.getOutputs());
+  }
 }
 
 void PhGraphRunRecord::failed(const PhGraphNode &node,

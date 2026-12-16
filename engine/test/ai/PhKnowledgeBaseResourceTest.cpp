@@ -8,9 +8,15 @@
 #include "PhTestDirectories.hpp"
 #include "PhTestProviders.hpp"
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
+#include <thread>
 
 #include <gtest/gtest.h>
 
@@ -21,7 +27,9 @@ public:
   std::string name() const override { return "mockembed"; }
   bool supportsEmbedding() const override { return true; }
   PhAiResponse complete(const PhAiRequest &) override { return {}; }
+  static inline std::atomic<int> calls = 0;
   std::vector<float> embed(const std::string &text) override {
+    ++calls;
     static const char *kw[] = {"cat", "dog", "car"};
     std::vector<float> v(3, 0.0f);
     for (size_t i = 0; i < 3; ++i)
@@ -81,5 +89,130 @@ TEST(PhKnowledgeBaseResource, InertWithoutEmbeddingProvider) {
   EXPECT_EQ(kb.documentCount(), 0u);
   EXPECT_TRUE(kb.retrieve("cat", 3).empty());
 
+  PhEngine::getInstance().finalize();
+}
+
+namespace {
+
+void write(const std::filesystem::path &path, const std::string &text) {
+  std::filesystem::create_directories(path.parent_path());
+  std::ofstream(path, std::ios::binary) << text;
+}
+
+bool updated(const PhKnowledgeBaseResource &kb) {
+  const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+  while (kb.isUpdating()) {
+    if (std::chrono::steady_clock::now() > end)
+      return false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  return true;
+}
+
+bool hasPieceOf(PhKnowledgeBaseResource &kb, const std::string &query,
+                const std::string &file) {
+  const auto hits = kb.retrieve(query, 1);
+  return !hits.empty() && hits[0].id.find(file) != std::string::npos;
+}
+
+} // namespace
+
+// Its sources read as it loads; then only what changed, and what went from a
+// folder taken out.
+TEST(PhKnowledgeBaseResource, KeepsUpWithItsSources) {
+  freshAiServerWithEmbedder(true);
+  const auto docs = phTestFile("kb-sources");
+  std::filesystem::remove_all(docs);
+  write(docs / "cats.md", "# Cats\n\nthe cat sat on the mat");
+  write(docs / "dogs.txt", "the dog ran");
+  write(docs / "more" / "cars.html",
+        "<html><head><title>Cars</title><style>p{}</style></head>"
+        "<body><p>the car drove</p></body></html>");
+  write(docs / ".hidden.txt", "the cat hid");
+  write(docs / "picture.bin", "cat");
+
+  PhKnowledgeBaseResource kb;
+  kb.setSources({PhFilePath::toUtf8(docs)});
+  kb.load();
+  ASSERT_TRUE(updated(kb));
+  EXPECT_EQ(kb.documentCount(), 3u) << kb.getStatus().message;
+  EXPECT_EQ(kb.getStatus().message, "3 pieces from 3 files");
+  EXPECT_TRUE(hasPieceOf(kb, "car", "cars.html"));
+  const auto car = kb.retrieve("car", 1);
+  ASSERT_FALSE(car.empty());
+  EXPECT_EQ(car[0].text, "the car drove");
+
+  // Nothing changed: nothing embedded.
+  const int before = MockEmbedProvider::calls;
+  kb.update();
+  ASSERT_TRUE(updated(kb));
+  EXPECT_EQ(MockEmbedProvider::calls, before);
+
+  write(docs / "dogs.txt", "the dog sat with the cat");
+  std::filesystem::remove(docs / "cats.md");
+  kb.update();
+  ASSERT_TRUE(updated(kb));
+  EXPECT_EQ(kb.documentCount(), 2u);
+  EXPECT_EQ(MockEmbedProvider::calls, before + 1);
+  EXPECT_TRUE(hasPieceOf(kb, "cat", "dogs.txt"));
+
+  // Everything again.
+  const int beforeRebuild = MockEmbedProvider::calls;
+  kb.rebuild();
+  ASSERT_TRUE(updated(kb));
+  EXPECT_EQ(kb.documentCount(), 2u);
+  EXPECT_EQ(MockEmbedProvider::calls, beforeRebuild + 2);
+
+  kb.unload();
+  std::filesystem::remove_all(docs);
+  PhEngine::getInstance().finalize();
+}
+
+// A runtime shipped without the documents still answers from them.
+TEST(PhKnowledgeBaseResource, AMissingSourceKeepsWhatItGave) {
+  freshAiServerWithEmbedder(true);
+  const auto docs = phTestFile("kb-missing");
+  std::filesystem::remove_all(docs);
+  write(docs / "dogs.txt", "the dog ran");
+
+  PhKnowledgeBaseResource kb;
+  kb.setSources({PhFilePath::toUtf8(docs / "dogs.txt")});
+  kb.load();
+  ASSERT_TRUE(updated(kb));
+  EXPECT_EQ(kb.documentCount(), 1u);
+
+  std::filesystem::remove_all(docs);
+  kb.update();
+  ASSERT_TRUE(updated(kb));
+  EXPECT_EQ(kb.documentCount(), 1u);
+  EXPECT_NE(kb.getStatus().message.find("not there"), std::string::npos)
+      << kb.getStatus().message;
+  kb.unload();
+  PhEngine::getInstance().finalize();
+}
+
+// What a workflow adds is cut as the sources are, and replaces what the
+// source had.
+TEST(PhKnowledgeBaseResource, AddTextCutsAndReplaces) {
+  freshAiServerWithEmbedder(true);
+  PhKnowledgeBaseResource kb;
+  kb.setChunkSize(30);
+  kb.setChunkOverlap(0);
+  kb.load();
+  std::string error;
+  const int pieces = kb.addText(
+      "mail:1",
+      "The cat sat on the mat. The dog ran in the park. The car drove off.",
+      error);
+  EXPECT_EQ(pieces, 3) << error;
+  EXPECT_EQ(kb.documentCount(), 3u);
+  EXPECT_EQ(kb.addText("mail:1", "Only the dog now.", error), 1);
+  EXPECT_EQ(kb.documentCount(), 1u);
+  EXPECT_TRUE(hasPieceOf(kb, "dog", "mail:1#"));
+  EXPECT_EQ(kb.addText("", "no source", error), 0);
+  EXPECT_FALSE(error.empty());
+  kb.removeSource("mail:1");
+  EXPECT_EQ(kb.documentCount(), 0u);
+  kb.unload();
   PhEngine::getInstance().finalize();
 }

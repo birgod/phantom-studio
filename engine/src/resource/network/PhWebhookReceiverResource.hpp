@@ -19,6 +19,7 @@ enum class PhWebhookReply {
   FromGraph,
 };
 
+class PhHttpPendingReply;
 class PhWebhookListener;
 
 // An HTTP endpoint other services call when something happens (a GitHub push,
@@ -106,24 +107,10 @@ protected:
   std::chrono::milliseconds retryInterval() const override;
 };
 
-// The answer a FromGraph delivery waits for. The first answer is the one sent.
-class PH_API PhWebhookPendingReply {
-public:
-  struct State;
-  explicit PhWebhookPendingReply(std::shared_ptr<State> state);
-
-  // False when it was answered already, or gave up waiting.
-  bool answer(int status, std::string body, std::string contentType);
-  bool isOpen() const;
-
-private:
-  std::shared_ptr<State> _state;
-};
-
 struct PhWebhookTaken {
   PhWebhookDelivery delivery;
   // Null unless the asset replies FromGraph.
-  std::shared_ptr<PhWebhookPendingReply> reply;
+  std::shared_ptr<PhHttpPendingReply> reply;
 };
 
 // By the events each listener wants (all when empty).

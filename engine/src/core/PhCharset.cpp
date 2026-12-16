@@ -62,7 +62,7 @@ bool isAscii(std::string_view s) {
   return true;
 }
 
-enum class Kind { Utf8, Ascii, Iso2022Jp, Converter };
+enum class Kind { Utf8, Utf16, Utf16Le, Utf16Be, Ascii, Iso2022Jp, Converter };
 
 struct Charset {
   Kind kind = Kind::Converter;
@@ -86,6 +86,9 @@ constexpr Alias kAliases[] = {
     {"utf-8", Kind::Utf8, nullptr, nullptr, 0},
     {"utf8", Kind::Utf8, nullptr, nullptr, 0},
     {"unicode-1-1-utf-8", Kind::Utf8, nullptr, nullptr, 0},
+    {"utf-16", Kind::Utf16, nullptr, nullptr, 0},
+    {"utf-16le", Kind::Utf16Le, nullptr, nullptr, 0},
+    {"utf-16be", Kind::Utf16Be, nullptr, nullptr, 0},
     {"us-ascii", Kind::Ascii, nullptr, nullptr, 0},
     {"ascii", Kind::Ascii, nullptr, nullptr, 0},
     {"ansi_x3.4-1968", Kind::Ascii, nullptr, nullptr, 0},
@@ -386,6 +389,52 @@ std::string fromIso2022Jp(std::string_view bytes) {
   return out;
 }
 
+// Read here, not by the OS: iconv's "UTF-16" and Windows' code pages
+// disagree on the byte order without a mark. Without one it is big-endian
+// (RFC 2781).
+std::string fromUtf16(std::string_view bytes, bool bigEndian) {
+  if (bytes.starts_with("\xFE\xFF") || bytes.starts_with("\xFF\xFE")) {
+    bigEndian = bytes[0] == '\xFE';
+    bytes.remove_prefix(2);
+  }
+  const auto unit = [&](size_t at) {
+    const auto a = static_cast<uint8_t>(bytes[at]);
+    const auto b = static_cast<uint8_t>(bytes[at + 1]);
+    return static_cast<uint32_t>(bigEndian ? (a << 8) | b : (b << 8) | a);
+  };
+  std::string out;
+  out.reserve(bytes.size() * 3 / 2);
+  for (size_t at = 0; at + 1 < bytes.size(); at += 2) {
+    uint32_t code = unit(at);
+    if (code >= 0xD800 && code <= 0xDBFF && at + 3 < bytes.size() &&
+        unit(at + 2) >= 0xDC00 && unit(at + 2) <= 0xDFFF) {
+      code = 0x10000 + ((code - 0xD800) << 10) + (unit(at + 2) - 0xDC00);
+      at += 2;
+    } else if (code >= 0xD800 && code <= 0xDFFF) {
+      out += kReplacement;
+      continue;
+    }
+    if (code < 0x80) {
+      out.push_back(static_cast<char>(code));
+    } else if (code < 0x800) {
+      out.push_back(static_cast<char>(0xC0 | (code >> 6)));
+      out.push_back(static_cast<char>(0x80 | (code & 0x3F)));
+    } else if (code < 0x10000) {
+      out.push_back(static_cast<char>(0xE0 | (code >> 12)));
+      out.push_back(static_cast<char>(0x80 | ((code >> 6) & 0x3F)));
+      out.push_back(static_cast<char>(0x80 | (code & 0x3F)));
+    } else {
+      out.push_back(static_cast<char>(0xF0 | (code >> 18)));
+      out.push_back(static_cast<char>(0x80 | ((code >> 12) & 0x3F)));
+      out.push_back(static_cast<char>(0x80 | ((code >> 6) & 0x3F)));
+      out.push_back(static_cast<char>(0x80 | (code & 0x3F)));
+    }
+  }
+  if (bytes.size() % 2)
+    out += kReplacement;
+  return out;
+}
+
 } // namespace
 
 bool phIsValidUtf8(std::string_view bytes) {
@@ -422,6 +471,11 @@ std::optional<std::string> phToUtf8(std::string_view bytes,
   switch (found->kind) {
   case Kind::Utf8:
     return phValidUtf8(bytes);
+  case Kind::Utf16:
+  case Kind::Utf16Be:
+    return fromUtf16(bytes, true);
+  case Kind::Utf16Le:
+    return fromUtf16(bytes, false);
   case Kind::Ascii:
     // Mislabelled 8-bit text: UTF-8 if it reads as UTF-8, else what Windows
     // would have written.

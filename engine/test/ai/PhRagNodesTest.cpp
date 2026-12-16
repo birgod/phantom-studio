@@ -4,15 +4,21 @@
 #include "ai/PhAiTypes.hpp"
 #include "ai/PhEmbedder.hpp"
 #include "core/PhTensor.hpp"
+#include "os/PhFilePath.hpp"
 #include "reflection/PhVariant.hpp"
 #include "resource/ai/PhKnowledgeBaseResource.hpp"
 #include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphScene.hpp"
+#include "scene/graph/PhGraphValue.hpp"
+#include "scene/graph/nodes/ai/PhAddKnowledgeNode.hpp"
 #include "scene/graph/nodes/ai/PhEmbedNode.hpp"
 #include "scene/graph/nodes/ai/PhEmbedderNode.hpp"
 #include "scene/graph/nodes/ai/PhRetrieveNode.hpp"
+#include "PhTestDirectories.hpp"
 #include "PhTestProviders.hpp"
 
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <thread>
@@ -137,12 +143,12 @@ TEST(PhRetrieveNode, RetrievesNearestDocument) {
 
     std::string context;
     ASSERT_TRUE(driveUntil(node, [&] {
-      context = node.getOutputs()[0]->value().toString();
+      context = node.findOutput("context")->value().toString();
       return !context.empty();
     }));
 
     EXPECT_EQ(context, "The cat sat"); // top-1 nearest by keyword
-    EXPECT_EQ(node.getOutputs()[1]->value().toInteger(), 1); // count
+    EXPECT_EQ(node.findOutput("count")->value().toInteger(), 1);
   }
 
   PhEngine::getInstance().finalize();
@@ -159,12 +165,12 @@ TEST(PhRetrieveNode, JoinsTopKDocuments) {
 
     int count = 0;
     ASSERT_TRUE(driveUntil(node, [&] {
-      count = static_cast<int>(node.getOutputs()[1]->value().toInteger());
-      return !node.getOutputs()[0]->value().toString().empty();
+      count = static_cast<int>(node.findOutput("count")->value().toInteger());
+      return !node.findOutput("context")->value().toString().empty();
     }));
 
     EXPECT_EQ(count, 2); // two documents joined
-    const std::string context = node.getOutputs()[0]->value().toString();
+    const std::string context = node.findOutput("context")->value().toString();
     EXPECT_NE(context.find('\n'), std::string::npos); // newline-joined
     EXPECT_NE(context.find("cat"), std::string::npos);
   }
@@ -190,13 +196,53 @@ TEST(PhRetrieveNode, RetrievesFromKnowledgeBaseResource) {
 
     std::string context;
     ASSERT_TRUE(driveUntil(node, [&] {
-      context = node.getOutputs()[0]->value().toString();
+      context = node.findOutput("context")->value().toString();
       return !context.empty();
     }));
 
     EXPECT_EQ(context, "The cat sat"); // from the referenced resource
-    EXPECT_EQ(node.getOutputs()[1]->value().toInteger(), 1);
+    EXPECT_EQ(node.findOutput("count")->value().toInteger(), 1);
+    // Each with where it came from, for a citation.
+    const PhVariant matches = node.findOutput("matches")->value();
+    EXPECT_EQ(phValueText(phValueAt(matches, "[0].source").value()), "c");
+    EXPECT_EQ(phValueText(phValueAt(matches, "[0].text").value()),
+              "The cat sat");
+    EXPECT_GT(phValueAt(matches, "[0].score")->toReal(), 0.5);
   }
 
+  PhEngine::getInstance().finalize();
+}
+
+// A workflow adds what it is given, a file read as a document under its path.
+TEST(PhAddKnowledgeNode, AddsTextAndFiles) {
+  ensureAiServer();
+  PhTestProviders::server().add(std::make_shared<MockEmbedProvider>());
+  auto kb = std::make_shared<PhKnowledgeBaseResource>();
+  const auto file = phTestFile("add-knowledge.html");
+  std::ofstream(file) << "<html><body><h1>Cars</h1><p>the car drove</p>"
+                         "</body></html>";
+  {
+    PhAddKnowledgeNode node;
+    node.setKnowledgeBase(kb);
+    node.findInput("text")->setValue(PhVariant(std::string("the dog ran")));
+    node.findInput("source")->setValue(PhVariant(std::string("note:1")));
+    node.findInput("trigger")->setValue(PhVariant(std::string("go")));
+    ASSERT_TRUE(driveUntil(node, [&] {
+      return node.findOutput("count")->value().toInteger() == 1;
+    })) << node.findOutput("error")->value().toString();
+
+    node.findInput("text")->setValue(PhVariant());
+    node.findInput("source")->setValue(PhVariant());
+    node.findInput("file")->setValue(PhVariant(PhFilePath::toUtf8(file)));
+    node.findInput("trigger")->setValue(PhVariant(std::string("again")));
+    ASSERT_TRUE(driveUntil(node, [&] { return kb->documentCount() == 2; }))
+        << node.findOutput("error")->value().toString();
+  }
+  const auto car = kb->retrieve("car", 1);
+  ASSERT_EQ(car.size(), 1u);
+  EXPECT_NE(car[0].id.find("add-knowledge.html#"), std::string::npos)
+      << car[0].id;
+  EXPECT_NE(car[0].text.find("the car drove"), std::string::npos);
+  std::filesystem::remove(file);
   PhEngine::getInstance().finalize();
 }

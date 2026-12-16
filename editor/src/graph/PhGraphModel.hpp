@@ -188,6 +188,15 @@ public:
   // model only repaints live values while the scene is running on the loop.
   Q_INVOKABLE void process();
   Q_INVOKABLE void executeNode(const QString &id);
+  // `runId` of the workflow shown again from the node `id`
+  // (PhGraphRunServer::rerunGraph), and shows that run.
+  Q_INVOKABLE void runFromNode(const QString &id, const QString &runId);
+  // Says `message` to the Chat Trigger `nodeId` as its page would: the id to
+  // ask chatAnswer with, empty when there is no such node.
+  Q_INVOKABLE QString askChat(const QString &nodeId, const QString &message,
+                              const QString &session);
+  // {state: waiting / answered / failed, answer, error}.
+  Q_INVOKABLE QVariantMap chatAnswer(const QString &nodeId, const QString &id);
   // End a node that is a Task or a For Each, once it has put things in order.
   Q_INVOKABLE void cancelTask(const QString &id);
 

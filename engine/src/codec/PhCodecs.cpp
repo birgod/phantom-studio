@@ -6,6 +6,7 @@
 #include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <mutex>
 #include <vector>
 
@@ -82,6 +83,12 @@ PhCodecRegistry<PhVideoCodecInterface> &PhVideoCodecs() {
 
 PhCodecRegistry<PhAudioCodecInterface> &PhAudioCodecs() {
   static PhCodecRegistry<PhAudioCodecInterface> registry("AudioCodecInterface");
+  return registry;
+}
+
+PhCodecRegistry<PhDocumentCodecInterface> &PhDocumentCodecs() {
+  static PhCodecRegistry<PhDocumentCodecInterface> registry(
+      "DocumentCodecInterface");
   return registry;
 }
 
@@ -189,6 +196,37 @@ bool PhWritePointCloud(const std::string &path, const PhPointCloud &cloud,
   return true;
 }
 
+bool PhDecodeDocument(const uint8_t *data, size_t size, PhDocumentText &out,
+                      std::string_view extension, std::string *error) {
+  const std::string ext = extensionKey(extension);
+  auto *codec =
+      PhDocumentCodecs().findIf([&](const PhDocumentCodecInterface &c) {
+        return c.canDecode(data, std::min<size_t>(size, 16),
+                           ext.empty() ? nullptr : ext.c_str());
+      });
+  if (!codec) {
+    if (error)
+      *error = ext.empty() ? "not a kind of document read here"
+                           : "no document codec reads '" + ext + "'";
+    return false;
+  }
+  return codec->decode(data, size, out, error);
+}
+
+bool PhReadDocument(const std::string &path, PhDocumentText &out,
+                    std::string *error) {
+  std::ifstream file(PhFilePath::resolve(path), std::ios::binary);
+  if (!file) {
+    if (error)
+      *error = "could not open " + path;
+    return false;
+  }
+  const std::string bytes((std::istreambuf_iterator<char>(file)),
+                          std::istreambuf_iterator<char>());
+  return PhDecodeDocument(reinterpret_cast<const uint8_t *>(bytes.data()),
+                          bytes.size(), out, pathExtension(path), error);
+}
+
 std::vector<std::string> PhCodecExtensions(std::string_view interfaceName) {
   std::vector<std::string> extensions;
   if (interfaceName == "Ph3dCodecInterface")
@@ -197,6 +235,10 @@ std::vector<std::string> PhCodecExtensions(std::string_view interfaceName) {
                         codec->extensions().end());
   else if (interfaceName == "AudioCodecInterface")
     for (const auto &codec : PhAudioCodecs().all())
+      extensions.insert(extensions.end(), codec->extensions().begin(),
+                        codec->extensions().end());
+  else if (interfaceName == "DocumentCodecInterface")
+    for (const auto &codec : PhDocumentCodecs().all())
       extensions.insert(extensions.end(), codec->extensions().begin(),
                         codec->extensions().end());
   std::ranges::sort(extensions);
