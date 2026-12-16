@@ -26,17 +26,25 @@
 #include <functional>
 #include <future>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
-#include <nlohmann/json.hpp>
 
 namespace {
 
 using namespace std::chrono_literals;
+
+// What `path` in the JSON `text` says; "<none>" when nothing is there.
+std::string jsonAt(std::string_view text, std::string_view path) {
+  const auto value = phValueFromJson(text);
+  const auto found = value ? phValueAt(*value, path) : std::nullopt;
+  return found ? phValueText(*found) : "<none>";
+}
 
 uint16_t freeTcpPort() {
   PhTcpListener listener;
@@ -164,7 +172,7 @@ TEST_F(PhWebPageTest, TenConversationsAtOnceAreAnsweredEach) {
   for (int i = 0; i < 10; ++i) {
     const auto answer = calls[i].get();
     ASSERT_EQ(answer.status, 200) << answer.body;
-    EXPECT_EQ(nlohmann::json::parse(answer.body)["answer"],
+    EXPECT_EQ(jsonAt(answer.body, "answer"),
               std::format("s{}: you said hi {}", i, i));
   }
 
@@ -314,11 +322,9 @@ TEST_F(PhWebPageTest, AFileSentIsKept) {
   std::string files = sent.body.substr(start, sent.body.find("}]") + 2 - start);
   for (size_t at; (at = files.find("&quot;")) != std::string::npos;)
     files.replace(at, 6, "\"");
-  const auto described = nlohmann::json::parse(files, nullptr, false);
-  ASSERT_TRUE(described.is_array()) << files;
-  EXPECT_EQ(described[0]["name"], "../me.png");
-  EXPECT_EQ(described[0]["size"], 9);
-  const std::string path = described[0]["path"];
+  EXPECT_EQ(jsonAt(files, "[0].name"), "../me.png");
+  EXPECT_EQ(jsonAt(files, "[0].size"), "9");
+  const std::string path = jsonAt(files, "[0].path");
   EXPECT_TRUE(path.ends_with("/me.png")) << path;
   std::ifstream kept(PhFilePath::resolve(path), std::ios::binary);
   std::stringstream content;

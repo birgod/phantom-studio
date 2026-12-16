@@ -1,11 +1,11 @@
 // A run of a workflow again from one of its nodes, the others giving what
 // they gave in the run it is from.
 
-#include <reflection/PhReflection.hpp>
-#include <scene/graph/PhGraphValue.hpp>
-#include <scene/graph/nodes/graph/PhGraphInputNode.hpp>
-#include <scene/graph/nodes/graph/PhGraphOutputNode.hpp>
-#include <scene/graph/nodes/text/PhFormatTextNode.hpp>
+#include "reflection/PhReflection.hpp"
+#include "scene/graph/PhGraphValue.hpp"
+#include "scene/graph/nodes/graph/PhGraphInputNode.hpp"
+#include "scene/graph/nodes/graph/PhGraphOutputNode.hpp"
+#include "scene/graph/nodes/text/PhFormatTextNode.hpp"
 #include "PhGraphAssetsTest.hpp"
 
 #include <algorithm>
