@@ -1,7 +1,7 @@
 #include "PhEngine.hpp"
 #include "ai/PhToolCatalog.hpp"
 #include "command/PhCommandServer.hpp"
-#include "graph/PhGroupNode.hpp"
+#include "graph/PhContainerNode.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
@@ -58,9 +58,9 @@ struct CommandToolFixture {
     return graph.get();
   }
 
-  PhGroupNode *firstGroup() const {
+  PhContainerNode *firstGroup() const {
     for (auto *node : graph->graph().getNodes())
-      if (auto *group = dynamic_cast<PhGroupNode *>(node))
+      if (auto *group = dynamic_cast<PhContainerNode *>(node))
         return group;
     return nullptr;
   }
@@ -143,7 +143,7 @@ TEST(PhCommandTool, CarriesEnumsListsAndDefaultsIntoGraphCommands) {
                           {"groupId", ""},
                           {"nodeIds", Json::array({firstId, secondId})}})}}));
 
-  PhGroupNode *group = f.firstGroup();
+  PhContainerNode *group = f.firstGroup();
   ASSERT_NE(group, nullptr);
   // Both named nodes moved in, rather than the none a lost list argument
   // would have grouped. (The group also holds its two interior anchors.)

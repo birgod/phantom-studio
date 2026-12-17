@@ -1,4 +1,4 @@
-// A run of a workflow again from one of its nodes, the others giving what
+// A run of a graph again from one of its nodes, the others giving what
 // they gave in the run it is from.
 
 #include "graph/PhGraphValue.hpp"
@@ -128,8 +128,8 @@ TEST_F(PhRunFromNodeTest, TheOthersGiveWhatTheyGave) {
   const Graph graph = makeGraph(scene);
   PhCostlyNode::times = 0;
   const auto first = waitFor(
-      workflows(),
-      workflows().startGraph(scene.graph(), *graph.input,
+      runServer(),
+      runServer().startGraph(scene.graph(), *graph.input,
                              phValueFromJson(R"({"name":"Ada"})").value()));
   ASSERT_EQ(first.state, PhGraphRunState::Succeeded) << first.error;
   EXPECT_EQ(outputOf(first, "result"), "Ada!-x");
@@ -138,7 +138,7 @@ TEST_F(PhRunFromNodeTest, TheOthersGiveWhatTheyGave) {
   // An edit to the node, tried without the costly one running again.
   graph.suffix->setSuffix("-y");
   const auto again =
-      waitFor(workflows(), workflows().rerunGraph(scene.graph(), first.id,
+      waitFor(runServer(), runServer().rerunGraph(scene.graph(), first.id,
                                                   graph.suffix->getId()));
   ASSERT_EQ(again.state, PhGraphRunState::Succeeded) << again.error;
   EXPECT_EQ(outputOf(again, "result"), "Ada!-y");
@@ -148,7 +148,7 @@ TEST_F(PhRunFromNodeTest, TheOthersGiveWhatTheyGave) {
   EXPECT_EQ(phValueText(*phValueAt(again.input, "name")), "Ada");
 
   // The record shows the costly node with what it gave, and no runs.
-  const auto steps = workflows().getSteps(again.id);
+  const auto steps = runServer().getSteps(again.id);
   const auto *costly = stepOf(steps, graph.costly);
   ASSERT_NE(costly, nullptr);
   EXPECT_EQ(costly->runs, 0);
@@ -159,12 +159,12 @@ TEST_F(PhRunFromNodeTest, TheOthersGiveWhatTheyGave) {
 
   // From a run that was itself run from a node, and from the start.
   const auto fromCostly =
-      waitFor(workflows(), workflows().rerunGraph(scene.graph(), again.id,
+      waitFor(runServer(), runServer().rerunGraph(scene.graph(), again.id,
                                                   graph.costly->getId()));
   EXPECT_EQ(outputOf(fromCostly, "result"), "Ada!-y") << fromCostly.error;
   EXPECT_EQ(PhCostlyNode::times, 2);
   const auto whole =
-      waitFor(workflows(), workflows().rerunGraph(scene.graph(), first.id, ""));
+      waitFor(runServer(), runServer().rerunGraph(scene.graph(), first.id, ""));
   EXPECT_EQ(outputOf(whole, "result"), "Ada!-y") << whole.error;
   EXPECT_EQ(PhCostlyNode::times, 3);
 }
@@ -177,11 +177,11 @@ TEST_F(PhRunFromNodeTest, LongValuesAreKeptWhole) {
   auto event = std::make_shared<std::map<std::string, PhVariant>>();
   (*event)["name"] = PhVariant(name);
   const auto first =
-      waitFor(workflows(), workflows().startGraph(scene.graph(), *graph.input,
+      waitFor(runServer(), runServer().startGraph(scene.graph(), *graph.input,
                                                   PhVariant(std::move(event))));
   ASSERT_EQ(first.state, PhGraphRunState::Succeeded) << first.error;
   const auto again =
-      waitFor(workflows(), workflows().rerunGraph(scene.graph(), first.id,
+      waitFor(runServer(), runServer().rerunGraph(scene.graph(), first.id,
                                                   graph.suffix->getId()));
   EXPECT_EQ(outputOf(again, "result"), name + "!-x") << again.error;
 }
@@ -190,15 +190,15 @@ TEST_F(PhRunFromNodeTest, SaysWhyNot) {
   PhGraphScene scene;
   const Graph graph = makeGraph(scene);
   const auto first = waitFor(
-      workflows(),
-      workflows().startGraph(scene.graph(), *graph.input,
+      runServer(),
+      runServer().startGraph(scene.graph(), *graph.input,
                              phValueFromJson(R"({"name":"Ada"})").value()));
   ASSERT_EQ(first.state, PhGraphRunState::Succeeded) << first.error;
 
   const auto why = [&](const PhGraphScene &of, const std::string &runId,
                        const std::string &nodeId) {
     const auto run =
-        waitFor(workflows(), workflows().rerunGraph(of.graph(), runId, nodeId));
+        waitFor(runServer(), runServer().rerunGraph(of.graph(), runId, nodeId));
     EXPECT_EQ(run.state, PhGraphRunState::Failed);
     return run.error;
   };
@@ -222,16 +222,16 @@ TEST_F(PhRunFromNodeTest, ByTheGraphsFile) {
   const std::string path = save("costly", scene);
   PhCostlyNode::times = 0;
   const std::string id =
-      workflows().start(path, phValueFromJson(R"({"name":"Bo"})").value());
-  ASSERT_TRUE(eventually([&] { return workflows().getRun(id).isOver(); }));
-  ASSERT_EQ(workflows().getRun(id).state, PhGraphRunState::Succeeded)
-      << workflows().getRun(id).error;
+      runServer().start(path, phValueFromJson(R"({"name":"Bo"})").value());
+  ASSERT_TRUE(eventually([&] { return runServer().getRun(id).isOver(); }));
+  ASSERT_EQ(runServer().getRun(id).state, PhGraphRunState::Succeeded)
+      << runServer().getRun(id).error;
 
   graph.suffix->setSuffix("-z");
   save("costly", scene);
-  const std::string again = workflows().rerun(id, graph.suffix->getId());
-  ASSERT_TRUE(eventually([&] { return workflows().getRun(again).isOver(); }));
-  const auto run = workflows().getRun(again);
+  const std::string again = runServer().rerun(id, graph.suffix->getId());
+  ASSERT_TRUE(eventually([&] { return runServer().getRun(again).isOver(); }));
+  const auto run = runServer().getRun(again);
   EXPECT_EQ(outputOf(run, "result"), "Bo!-z") << run.error;
   EXPECT_EQ(PhCostlyNode::times, 1);
 }

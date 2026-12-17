@@ -65,7 +65,7 @@ inline PhGraphPartNode *addPart(PhGraphScene &scene, const std::string &path) {
 inline PhGraphPartNode *addAlwaysPart(PhGraphScene &scene,
                                       const std::string &path) {
   auto *part = add<PhGraphPartNode>(scene);
-  part->setMode(PhGraphPartMode::Always);
+  part->setMode(PhGraphMode::Always);
   part->setAsset(path);
   return part;
 }
@@ -89,12 +89,12 @@ protected:
     PhFilePath::setAssetsRoot(root / "assets");
   }
   void TearDown() override {
-    workflows().clear();
+    runServer().clear();
     PhFilePath::setAssetsRoot(oldAssetsRoot);
     std::filesystem::remove_all(root);
   }
 
-  static PhGraphRunServer &workflows() {
+  static PhGraphRunServer &runServer() {
     return PhEngine::getInstance().getSubsystem<PhGraphRunServer>();
   }
 

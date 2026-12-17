@@ -20,7 +20,7 @@
 
 namespace {
 
-using PhGraphTaskTest = PhGraphAssetsTest;
+using PhStartedGraphTest = PhGraphAssetsTest;
 
 // The nodes of a Graph that takes time, and what to wire more to.
 struct Work {
@@ -30,7 +30,7 @@ struct Work {
 };
 
 // Works for `seconds`, then finishes; "motor" is what it was given times ten.
-Work makeTask(PhGraphScene &scene, double seconds) {
+Work makeWork(PhGraphScene &scene, double seconds) {
   Work made{add<PhGraphInputNode>(scene), add<PhDelayNode>(scene),
             add<PhGraphOutputNode>(scene)};
   made.input->setInputs({"speed (number) = 2"});
@@ -48,12 +48,12 @@ Work makeTask(PhGraphScene &scene, double seconds) {
 
 // Ended early, it takes `seconds` to put things in order, and then passes the
 // node returned.
-void addCleanUp(PhGraphScene &scene, const Work &task, double seconds) {
+void addCleanUp(PhGraphScene &scene, const Work &made, double seconds) {
   auto *tidy = add<PhDelayNode>(scene);
   tidy->setDelaySeconds(seconds);
   auto *tidied = add<PhOnceNode>(scene);
   tidied->setName("Tidied");
-  wire(scene, task.input, "stopping", tidy, "in");
+  wire(scene, made.input, "stopping", tidy, "in");
   wire(scene, tidy, "out", tidied, "in");
 }
 
@@ -80,7 +80,7 @@ uint64_t tidiedTimes(PhGraphPartNode *part) {
   return pulses(inside(part, "Tidied"), "out");
 }
 
-// Steps of 10 ms until the Task is over; how long that took.
+// Steps of 10 ms until it is over; how long that took.
 double stepUntilOver(PhGraphScene &scene, PhGraphPartNode *part,
                      double most = 5.0) {
   double time = 0.0;
@@ -98,9 +98,9 @@ void play(PhGraphScene &scene) {
 
 } // namespace
 
-TEST_F(PhGraphTaskTest, StartedItGoesOnToItsFinish) {
+TEST_F(PhStartedGraphTest, StartedItGoesOnToItsFinish) {
   PhGraphScene inner;
-  makeTask(inner, 0.1).input->setTimeout(0.0); // no limit
+  makeWork(inner, 0.1).input->setTimeout(0.0); // no limit
   PhGraphScene scene;
   auto *part = addPart(scene, save("Work", inner));
   play(scene);
@@ -137,10 +137,10 @@ TEST_F(PhGraphTaskTest, StartedItGoesOnToItsFinish) {
   scene.stop();
 }
 
-TEST_F(PhGraphTaskTest, CancelledItPutsThingsInOrderFirst) {
+TEST_F(PhStartedGraphTest, CancelledItPutsThingsInOrderFirst) {
   PhGraphScene inner;
-  const Work task = makeTask(inner, 0.05);
-  addCleanUp(inner, task, 0.1);
+  const Work made = makeWork(inner, 0.05);
+  addCleanUp(inner, made, 0.1);
   PhGraphScene scene;
   auto *part = addPart(scene, save("Work", inner));
   play(scene);
@@ -159,9 +159,9 @@ TEST_F(PhGraphTaskTest, CancelledItPutsThingsInOrderFirst) {
   scene.stop();
 }
 
-TEST_F(PhGraphTaskTest, WithNothingToPutInOrderACancelIsAtOnce) {
+TEST_F(PhStartedGraphTest, WithNothingToPutInOrderACancelIsAtOnce) {
   PhGraphScene inner;
-  makeTask(inner, 10.0);
+  makeWork(inner, 10.0);
   PhGraphScene scene;
   auto *part = addPart(scene, save("Work", inner));
   play(scene);
@@ -174,11 +174,11 @@ TEST_F(PhGraphTaskTest, WithNothingToPutInOrderACancelIsAtOnce) {
   scene.stop();
 }
 
-TEST_F(PhGraphTaskTest, PuttingThingsInOrderHasAnEndToo) {
+TEST_F(PhStartedGraphTest, PuttingThingsInOrderHasAnEndToo) {
   PhGraphScene inner;
-  const Work task = makeTask(inner, 10.0);
-  task.input->setStopTimeout(0.2);
-  addCleanUp(inner, task, 100.0);
+  const Work made = makeWork(inner, 10.0);
+  made.input->setStopTimeout(0.2);
+  addCleanUp(inner, made, 100.0);
   PhGraphScene scene;
   auto *part = addPart(scene, save("Work", inner));
   play(scene);
@@ -190,21 +190,21 @@ TEST_F(PhGraphTaskTest, PuttingThingsInOrderHasAnEndToo) {
   scene.stop();
 }
 
-TEST_F(PhGraphTaskTest, AFailureAndALimitPutThingsInOrderToo) {
+TEST_F(PhStartedGraphTest, AFailureAndALimitPutThingsInOrderToo) {
   // A node of it fails, and nothing in it takes that up.
   PhGraphScene inner;
-  Work task = makeTask(inner, 10.0);
-  addCleanUp(inner, task, 0.05);
+  Work made = makeWork(inner, 10.0);
+  addCleanUp(inner, made, 0.05);
   auto *wait = add<PhWaitUntilNode>(inner);
   wait->setTimeout(0.05);
-  wire(inner, task.input, "started", wait, "start");
+  wire(inner, made.input, "started", wait, "start");
   PhGraphScene scene;
   auto *failing = addPart(scene, save("Fails", inner));
   // It takes longer than it may.
   PhGraphScene slow;
-  task = makeTask(slow, 10.0);
-  addCleanUp(slow, task, 0.05);
-  task.input->setTimeout(0.1);
+  made = makeWork(slow, 10.0);
+  addCleanUp(slow, made, 0.05);
+  made.input->setTimeout(0.1);
   auto *late = addPart(scene, save("Late", slow));
   play(scene);
   for (auto *part : {failing, late}) {
@@ -220,7 +220,7 @@ TEST_F(PhGraphTaskTest, AFailureAndALimitPutThingsInOrderToo) {
   scene.stop();
 }
 
-TEST_F(PhGraphTaskTest, WaitUntilGoesOnWhenItsConditionHolds) {
+TEST_F(PhStartedGraphTest, WaitUntilGoesOnWhenItsConditionHolds) {
   PhGraphScene scene;
   auto *wait = add<PhWaitUntilNode>(scene);
   play(scene);
@@ -239,10 +239,10 @@ TEST_F(PhGraphTaskTest, WaitUntilGoesOnWhenItsConditionHolds) {
   scene.stop();
 }
 
-TEST_F(PhGraphTaskTest, TheGraphStoppingLetsItPutThingsInOrder) {
+TEST_F(PhStartedGraphTest, TheGraphStoppingLetsItPutThingsInOrder) {
   PhGraphScene inner;
-  const Work task = makeTask(inner, 10.0);
-  addCleanUp(inner, task, 0.05);
+  const Work made = makeWork(inner, 10.0);
+  addCleanUp(inner, made, 0.05);
   PhGraphScene scene;
   auto *part = addPart(scene, save("Work", inner));
   auto *removed = addPart(scene, part->asset());
@@ -267,11 +267,11 @@ TEST_F(PhGraphTaskTest, TheGraphStoppingLetsItPutThingsInOrder) {
   EXPECT_EQ(next->pulseCount(), 0u);
 }
 
-TEST_F(PhGraphTaskTest, StartedAgainItMayStartOver) {
+TEST_F(PhStartedGraphTest, StartedAgainItMayStartOver) {
   PhGraphScene inner;
-  const Work task = makeTask(inner, 0.1);
-  task.input->setWhenRunning(PhGraphWhenRunning::Restart);
-  addCleanUp(inner, task, 0.05);
+  const Work made = makeWork(inner, 0.1);
+  made.input->setWhenRunning(PhGraphWhenRunning::Restart);
+  addCleanUp(inner, made, 0.05);
   PhGraphScene scene;
   auto *part = addPart(scene, save("Work", inner));
   play(scene);
@@ -286,11 +286,11 @@ TEST_F(PhGraphTaskTest, StartedAgainItMayStartOver) {
   scene.stop();
 }
 
-TEST_F(PhGraphTaskTest, WhatOneHasToItselfAnotherDoesNotGet) {
+TEST_F(PhStartedGraphTest, WhatOneHasToItselfAnotherDoesNotGet) {
   PhGraphScene inner;
-  const Work task = makeTask(inner, 0.1);
-  task.input->setInputs({"speed (number) = 2", "arm (asset) = Left Arm"});
-  task.input->setExclusive({"arm"});
+  const Work made = makeWork(inner, 0.1);
+  made.input->setInputs({"speed (number) = 2", "arm (asset) = Left Arm"});
+  made.input->setExclusive({"arm"});
   const std::string path = save("Grasp", inner);
 
   PhGraphScene scene;
@@ -319,7 +319,7 @@ TEST_F(PhGraphTaskTest, WhatOneHasToItselfAnotherDoesNotGet) {
   scene.stop();
 
   // An asset of the project is one thing, however it is written.
-  auto &claims = workflows().claims();
+  auto &claims = runServer().claims();
   const std::string id = PhEngine::getInstance()
                              .getSubsystem<PhAssetServer>()
                              .assetByPath(path)
@@ -353,18 +353,18 @@ TEST_F(PhGraphTaskTest, WhatOneHasToItselfAnotherDoesNotGet) {
   outer.stop();
 }
 
-TEST_F(PhGraphTaskTest, WhatGoesOnInItEndsBeforeItDoes) {
+TEST_F(PhStartedGraphTest, WhatGoesOnInItEndsBeforeItDoes) {
   PhGraphScene inner;
-  Work task = makeTask(inner, 10.0);
-  addCleanUp(inner, task, 0.1);
+  Work made = makeWork(inner, 10.0);
+  addCleanUp(inner, made, 0.1);
   const std::string path = save("Grasp", inner);
 
   PhGraphScene middle;
-  task = makeTask(middle, 0.05);
-  addCleanUp(middle, task, 0.1);
+  made = makeWork(middle, 0.05);
+  addCleanUp(middle, made, 0.1);
   auto *grasp = addPart(middle, path);
   grasp->setName("Grasp");
-  wire(middle, task.input, "started", grasp, "start");
+  wire(middle, made.input, "started", grasp, "start");
 
   PhGraphScene scene;
   auto *part = addPart(scene, save("Pick", middle));
@@ -393,14 +393,14 @@ TEST_F(PhGraphTaskTest, WhatGoesOnInItEndsBeforeItDoes) {
   scene.stop();
 }
 
-TEST_F(PhGraphTaskTest, PulsesGoInAndComeOut) {
+TEST_F(PhStartedGraphTest, PulsesGoInAndComeOut) {
   PhGraphScene inner;
-  const Work task = makeTask(inner, 10.0);
-  task.input->setInputs({"go (pulse)"});
-  task.output->setOutputs({"went (pulse)"});
+  const Work made = makeWork(inner, 10.0);
+  made.input->setInputs({"go (pulse)"});
+  made.output->setOutputs({"went (pulse)"});
   auto *once = add<PhOnceNode>(inner);
-  wire(inner, task.input, "go", once, "in");
-  wire(inner, once, "out", task.output, "went");
+  wire(inner, made.input, "go", once, "in");
+  wire(inner, once, "out", made.output, "went");
   PhGraphScene scene;
   auto *part = addPart(scene, save("Work", inner));
   play(scene);
@@ -419,9 +419,9 @@ TEST_F(PhGraphTaskTest, PulsesGoInAndComeOut) {
   scene.stop();
 }
 
-TEST_F(PhGraphTaskTest, SavedWhileItGoesOnItIsTheNewOneNextTime) {
+TEST_F(PhStartedGraphTest, SavedWhileItGoesOnItIsTheNewOneNextTime) {
   PhGraphScene inner;
-  makeTask(inner, 0.2);
+  makeWork(inner, 0.2);
   const std::string path = save("Work", inner);
   PhGraphScene scene;
   auto *part = addPart(scene, path);
@@ -431,11 +431,11 @@ TEST_F(PhGraphTaskTest, SavedWhileItGoesOnItIsTheNewOneNextTime) {
   const std::string id = inside(part, "Delay")->getId();
 
   PhGraphScene changed;
-  makeTask(changed, 0.2).output->setOutputs({"motor (number)", "more"});
+  makeWork(changed, 0.2).output->setOutputs({"motor (number)", "more"});
   // The time stamp of a file is what tells.
   std::this_thread::sleep_for(std::chrono::milliseconds(20));
   save("Work", changed);
-  ASSERT_TRUE(workflows().library().refresh(false));
+  ASSERT_TRUE(runServer().library().refresh(false));
   scene.graph().refreshParts();
   scene.update(0.01);
   ASSERT_TRUE(part->isGoing());
@@ -448,7 +448,7 @@ TEST_F(PhGraphTaskTest, SavedWhileItGoesOnItIsTheNewOneNextTime) {
 
   // Another graph chosen meanwhile waits its turn as well.
   PhGraphScene other;
-  makeTask(other, 0.1).output->setOutputs({"other"});
+  makeWork(other, 0.1).output->setOutputs({"other"});
   const std::string otherPath = save("Other", other);
   pulse(part, "start");
   scene.update(0.01);
@@ -463,9 +463,9 @@ TEST_F(PhGraphTaskTest, SavedWhileItGoesOnItIsTheNewOneNextTime) {
   scene.stop();
 }
 
-TEST_F(PhGraphTaskTest, ARunOfAGraphSceneStartsThemToo) {
+TEST_F(PhStartedGraphTest, ARunOfAGraphSceneStartsThemToo) {
   PhGraphScene inner;
-  makeTask(inner, 0.05);
+  makeWork(inner, 0.05);
   const std::string path = save("Work", inner);
   PhGraphScene scene;
   scene.setExecution(PhGraphExecution::OneShot);
@@ -486,23 +486,23 @@ TEST_F(PhGraphTaskTest, ARunOfAGraphSceneStartsThemToo) {
 
 // The model does not run itself: its button asks for a run of it, with the
 // sample it is given.
-TEST_F(PhGraphTaskTest, AModelsButtonTriesIt) {
+TEST_F(PhStartedGraphTest, AModelsButtonTriesIt) {
   PhGraphScene scene;
-  const Work task = makeTask(scene, 0.05);
-  task.input->setSample(R"({"speed": 4})");
+  const Work made = makeWork(scene, 0.05);
+  made.input->setSample(R"({"speed": 4})");
   std::vector<std::string> tried;
   scene.graph().setTrial(
       [&](const PhVariant &input) { tried.push_back(phValueText(input)); });
   EXPECT_TRUE(scene.graph().isModel());
-  scene.graph().processNode(task.input);
+  scene.graph().processNode(made.input);
   ASSERT_EQ(tried.size(), 1u);
   EXPECT_NE(tried[0].find("4"), std::string::npos) << tried[0];
   EXPECT_EQ(scene.graph().run(), nullptr);
 }
 
-TEST_F(PhGraphTaskTest, ANewOneIsReadyToStart) {
+TEST_F(PhStartedGraphTest, ANewOneIsReadyToStart) {
   auto &assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
-  const std::string path = "assets://New Task.asset";
+  const std::string path = "assets://New Graph.asset";
   ASSERT_TRUE(assets.createAsset("GraphResource", path));
   PhGraphScene scene;
   auto *part = addPart(scene, path);
@@ -520,10 +520,10 @@ TEST_F(PhGraphTaskTest, ANewOneIsReadyToStart) {
   scene.stop();
 }
 
-TEST_F(PhGraphTaskTest, WhatItCannotBeItSays) {
+TEST_F(PhStartedGraphTest, WhatItCannotBeItSays) {
   PhGraphScene inner;
-  const Work task = makeTask(inner, 0.1);
-  task.output->setOutputs({"cancelled"});
+  const Work made = makeWork(inner, 0.1);
+  made.output->setOutputs({"cancelled"});
   PhGraphScene scene;
   EXPECT_NE(addPart(scene, save("Taken", inner))
                 ->status()
@@ -541,22 +541,22 @@ TEST_F(PhGraphTaskTest, WhatItCannotBeItSays) {
   EXPECT_EQ(textOf(part, "error"), "it has no Graph Input to start from");
   scene.stop();
 
-  const std::string id = workflows().start(part->asset(), {});
-  EXPECT_TRUE(eventually([&] { return workflows().getRun(id).isOver(); }));
-  EXPECT_EQ(workflows().getRun(id).state, PhGraphRunState::Failed);
-  EXPECT_FALSE(workflows().getRun(id).error.empty());
+  const std::string id = runServer().start(part->asset(), {});
+  EXPECT_TRUE(eventually([&] { return runServer().getRun(id).isOver(); }));
+  EXPECT_EQ(runServer().getRun(id).state, PhGraphRunState::Failed);
+  EXPECT_FALSE(runServer().getRun(id).error.empty());
 }
 
-TEST_F(PhGraphTaskTest, TheServerRunsOneForWhoeverIsNotAGraph) {
+TEST_F(PhStartedGraphTest, TheServerRunsOneForWhoeverIsNotAGraph) {
   PhGraphScene inner;
-  Work task = makeTask(inner, 0.1);
-  task.input->setDescription("Picks the ball up.");
+  Work made = makeWork(inner, 0.1);
+  made.input->setDescription("Picks the ball up.");
   const std::string path = save("Pick", inner);
   auto given = std::make_shared<std::map<std::string, PhVariant>>();
   (*given)["speed"] = PhVariant(4.0);
-  std::string id = workflows().start(path, PhVariant(given));
-  ASSERT_TRUE(eventually([&] { return workflows().getRun(id).isOver(); }));
-  PhGraphRunInfo run = workflows().getRun(id);
+  std::string id = runServer().start(path, PhVariant(given));
+  ASSERT_TRUE(eventually([&] { return runServer().getRun(id).isOver(); }));
+  PhGraphRunInfo run = runServer().getRun(id);
   EXPECT_EQ(run.state, PhGraphRunState::Succeeded) << run.error;
   EXPECT_EQ(phValueText(phValueAt(run.output, "motor").value_or(PhVariant())),
             "40");
@@ -565,42 +565,42 @@ TEST_F(PhGraphTaskTest, TheServerRunsOneForWhoeverIsNotAGraph) {
   // Meanwhile it tells where it is; stopped, it puts things in order first,
   // and nobody else gets what it has to itself.
   PhGraphScene slow;
-  task = makeTask(slow, 60.0);
-  task.input->setInputs({"speed (number) = 2", "arm (asset) = Left Arm"});
-  task.input->setExclusive({"arm"});
-  task.output->setOutputs({"motor (number)", "parked"});
+  made = makeWork(slow, 60.0);
+  made.input->setInputs({"speed (number) = 2", "arm (asset) = Left Arm"});
+  made.input->setExclusive({"arm"});
+  made.output->setOutputs({"motor (number)", "parked"});
   auto *tidy = add<PhDelayNode>(slow);
   tidy->setDelaySeconds(0.1);
   auto *parked = add<PhPulseCountNode>(slow);
-  wire(slow, task.input, "stopping", tidy, "in");
+  wire(slow, made.input, "stopping", tidy, "in");
   wire(slow, tidy, "out", parked, "in");
-  wire(slow, parked, "count", task.output, "parked");
+  wire(slow, parked, "count", made.output, "parked");
   const std::string slowPath = save("Slow", slow);
-  id = workflows().start(slowPath, {});
+  id = runServer().start(slowPath, {});
   const auto at = [&](const char *name) {
-    return phValueAt(workflows().getRun(id).output, name).value_or(PhVariant());
+    return phValueAt(runServer().getRun(id).output, name).value_or(PhVariant());
   };
   ASSERT_TRUE(eventually([&] { return at("motor").isValid(); }));
-  EXPECT_EQ(workflows().getRun(id).state, PhGraphRunState::Running);
-  const std::string second = workflows().start(slowPath, {});
-  ASSERT_TRUE(eventually([&] { return workflows().getRun(second).isOver(); }));
-  EXPECT_EQ(workflows().getRun(second).state, PhGraphRunState::Failed);
-  EXPECT_NE(workflows().getRun(second).error.find("in use by"),
+  EXPECT_EQ(runServer().getRun(id).state, PhGraphRunState::Running);
+  const std::string second = runServer().start(slowPath, {});
+  ASSERT_TRUE(eventually([&] { return runServer().getRun(second).isOver(); }));
+  EXPECT_EQ(runServer().getRun(second).state, PhGraphRunState::Failed);
+  EXPECT_NE(runServer().getRun(second).error.find("in use by"),
             std::string::npos);
-  EXPECT_TRUE(workflows().stop(id));
-  ASSERT_TRUE(eventually([&] { return workflows().getRun(id).isOver(); }));
-  EXPECT_EQ(workflows().getRun(id).state, PhGraphRunState::Stopped);
+  EXPECT_TRUE(runServer().stop(id));
+  ASSERT_TRUE(eventually([&] { return runServer().getRun(id).isOver(); }));
+  EXPECT_EQ(runServer().getRun(id).state, PhGraphRunState::Stopped);
   EXPECT_TRUE(at("parked").isValid());
 
   // With nothing to wait for and no Graph Output, it is over at once.
   PhGraphScene empty;
   add<PhGraphInputNode>(empty);
-  id = workflows().start(save("Nothing", empty), {});
-  ASSERT_TRUE(eventually([&] { return workflows().getRun(id).isOver(); }));
-  EXPECT_EQ(workflows().getRun(id).state, PhGraphRunState::Succeeded);
+  id = runServer().start(save("Nothing", empty), {});
+  ASSERT_TRUE(eventually([&] { return runServer().getRun(id).isOver(); }));
+  EXPECT_EQ(runServer().getRun(id).state, PhGraphRunState::Succeeded);
 
   std::string listed;
-  for (const auto &graph : workflows().getGraphs())
+  for (const auto &graph : runServer().getGraphs())
     listed += phValueText(graph) + "\n";
   EXPECT_NE(listed.find("Picks the ball up."), std::string::npos) << listed;
   EXPECT_NE(listed.find("\"speed\""), std::string::npos) << listed;

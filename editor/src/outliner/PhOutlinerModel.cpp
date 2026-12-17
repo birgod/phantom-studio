@@ -13,8 +13,8 @@
 #include <command/node/PhMoveNodeCommand.hpp>
 #include <command/property/PhSetPropertyCommand.hpp>
 #include <core/PhRef.hpp>
+#include <graph/PhContainerNode.hpp>
 #include <graph/PhGraphNode.hpp>
-#include <graph/PhGroupNode.hpp>
 #include <os/PhDisplay.hpp>
 #include <output/PhOutputServer.hpp>
 #include <reflection/PhTypeInfo.hpp>

@@ -1275,7 +1275,7 @@ Rectangle {
                 // What is wrong with a node that is another graph.
                 readonly property string problem: modelData.problem || ""
                 readonly property bool broken: scriptMissing || problem !== ""
-                // A node that is a Task or a For Each: whether it goes on now.
+                // A node that is started, or a For Each: whether it goes on now.
                 readonly property bool going: root.portVals[nodeId] !== undefined
                 // What it did in the run looked at.
                 readonly property var step: root.runSteps[nodeId]
@@ -1452,7 +1452,7 @@ Rectangle {
                         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
                         height: parent.radius; color: parent.color
                     }
-                    // A Task at work, and how far it is when it says.
+                    // One started and at work, and how far it is when it says.
                     Rectangle {
                         visible: nodeRect.going
                         anchors { left: parent.left; bottom: parent.bottom }
@@ -1486,7 +1486,7 @@ Rectangle {
                             icon: nodeRect.going ? "player-stop" : "player-play"
                             checked: nodeRect.going
                             toolTip: nodeRect.going ? qsTr("Cancel") : qsTr("Start")
-                            onToggled: nodeRect.going ? graphModel.cancelTask(nodeRect.nodeId)
+                            onToggled: nodeRect.going ? graphModel.endSession(nodeRect.nodeId)
                                                       : graphModel.executeNode(nodeRect.nodeId)
                         }
                         // Opens / closes the live preview. Only on a node

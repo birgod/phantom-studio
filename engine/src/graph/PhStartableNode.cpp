@@ -5,7 +5,7 @@
 #include "graph/nodes/graph/PhGraphInputNode.hpp"
 #include "graph/nodes/graph/PhGraphOutputNode.hpp"
 #include "graph/run/PhGraphDefinition.hpp"
-#include "graph/run/PhGraphTask.hpp"
+#include "graph/run/PhGraphSession.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
@@ -17,7 +17,7 @@
 
 struct PhStartableNode::Impl {
   PhGraphExecutor executor;
-  PhGraphTask task;
+  PhGraphSession session;
   // Its nodes have been through a start.
   bool used = false;
   // Time its nodes have yet to step.
@@ -38,7 +38,8 @@ struct PhStartableNode::Impl {
   std::vector<std::string> absent;
 
   explicit Impl(PhStartableNode &node)
-      : executor(node.container(), &node), task(node.container(), executor) {}
+      : executor(node.container(), &node), session(node.container(), executor) {
+  }
 
   static bool isNew(const PhGraphPort &port, Pulses &pulses) {
     uint64_t &seen = pulses[port.getId()];
@@ -47,7 +48,7 @@ struct PhStartableNode::Impl {
 };
 
 PhStartableNode::PhStartableNode(const std::string &name)
-    : PhGroupNode(name), _impl(std::make_unique<Impl>(*this)) {}
+    : PhContainerNode(name), _impl(std::make_unique<Impl>(*this)) {}
 
 PhStartableNode::~PhStartableNode() = default;
 
@@ -55,17 +56,21 @@ PhStartableNode *PhStartableNode::startableAround(const PhGraphNode &node) {
   return dynamic_cast<PhStartableNode *>(apartAround(node));
 }
 
-bool PhStartableNode::isGoing() const { return _impl->task.isGoing(); }
-bool PhStartableNode::isStopping() const { return _impl->task.isStopping(); }
+bool PhStartableNode::isGoing() const { return _impl->session.isGoing(); }
+bool PhStartableNode::isStopping() const { return _impl->session.isStopping(); }
 
-std::shared_ptr<PhGraphRun> PhStartableNode::taskRun() const {
-  return _impl->task.run();
+std::shared_ptr<PhGraphRun> PhStartableNode::sessionRun() const {
+  return _impl->session.run();
 }
 
 PhGraphExecutor &PhStartableNode::executor() { return _impl->executor; }
 
+std::vector<std::string_view> PhStartableNode::runInputs() const {
+  return phRunInputs(PhGraphMode::Started);
+}
+
 std::vector<std::string_view> PhStartableNode::runOutputs() const {
-  return phRunOutputs(PhGraphPartMode::Started);
+  return phRunOutputs(PhGraphMode::Started);
 }
 
 void PhStartableNode::makeOwnContents() {
@@ -93,8 +98,7 @@ void PhStartableNode::declareOwnContents(PhAbsentPin absent) {
               return known.name == parameter.name;
             }))
           signature.outputs.push_back(std::move(parameter));
-  _impl->absent =
-      syncTaskPins(phRunInputs(PhGraphPartMode::Started), runOutputs(), absent);
+  _impl->absent = syncStartPins(runInputs(), runOutputs(), absent);
   bindFaces();
 }
 
@@ -102,11 +106,12 @@ const PhGraphSignature &PhStartableNode::ownSignature() const {
   return _impl->declared;
 }
 
-PhDiagnostic PhStartableNode::ownContentsStatus() const {
-  if (!inputNode())
+PhDiagnostic PhStartableNode::ownContentsStatus(bool apart) const {
+  if (apart && !inputNode())
     return PhDiagnostic::error(
         "It has no Graph Input to start from: put one in it.");
-  if (const std::string why = phWhyNotRun(container(), true); !why.empty())
+  if (const std::string why = apart ? phWhyNotRun(container(), true) : "";
+      !why.empty())
     return PhDiagnostic::error(why);
   if (!_impl->absent.empty()) {
     std::string names;
@@ -138,9 +143,9 @@ PhGraphInputNode *PhStartableNode::inputNode() const {
 }
 
 std::vector<std::string>
-PhStartableNode::syncTaskPins(const std::vector<std::string_view> &inputs,
-                              const std::vector<std::string_view> &outputs,
-                              PhAbsentPin absent) {
+PhStartableNode::syncStartPins(const std::vector<std::string_view> &inputs,
+                               const std::vector<std::string_view> &outputs,
+                               PhAbsentPin absent) {
   for (const auto name : inputs)
     if (!findInput(std::string(name)))
       addExecInput(std::string(name));
@@ -194,18 +199,18 @@ bool PhStartableNode::takePulse(const std::string &input) {
 }
 
 void PhStartableNode::onStart() {
-  PhGroupNode::onStart();
+  PhContainerNode::onStart();
   // What came in before is over.
   for (const auto *port : getInputs())
     Impl::isNew(*port, _impl->taken);
 }
 
 void PhStartableNode::onUpdate(double deltaTime) {
-  PhGroupNode::onUpdate(deltaTime);
+  PhContainerNode::onUpdate(deltaTime);
   _impl->due += deltaTime;
 }
 
-void PhStartableNode::processTask() {
+void PhStartableNode::processSession() {
   double due = std::exchange(_impl->due, 0.0);
   bool starts = takePulse("start");
   const bool cancels = takePulse("cancel");
@@ -214,39 +219,46 @@ void PhStartableNode::processTask() {
       starts && around && !around->admits(*this))
     starts = false;
   if (starts && !isGoing()) {
-    startTask();
+    beginSession();
     due = 0.0;
   } else if (starts && inputNode() &&
              inputNode()->whenRunning() == PhGraphWhenRunning::Restart) {
     _impl->again = true;
-    _impl->task.stop(PhGraphRunState::Stopped);
+    _impl->session.stop(PhGraphRunState::Stopped);
   }
   // Of a start and a cancel at once, the cancel is the safe one to go by.
   if (cancels)
     cancel();
   // Taken whether it listens or not: one left waiting would reach the next
   // start.
-  const bool listens = isGoing() && !_impl->task.isStopping();
+  const bool listens = isGoing() && !_impl->session.isStopping();
   for (const auto &parameter : signature().inputs)
     if (parameter.isExec() && takePulse(parameter.name) && listens)
       inputNode()->trigger(parameter.name);
   if (!isGoing())
     return;
   if (due > 0.0 || cancels)
-    stepTask(due);
+    stepSession(due);
 }
 
 void PhStartableNode::cancel() {
   _impl->again = false;
-  _impl->task.stop(PhGraphRunState::Stopped);
+  _impl->session.stop(PhGraphRunState::Stopped);
 }
 
 void PhStartableNode::pulse(const std::string &input) {
-  if (auto *port = findInput(input); port && port->isExec() && isStarted())
-    port->receivePulse();
+  auto *port = findInput(input);
+  if (!port || !port->isExec() || !isStarted())
+    return;
+  if (!runsApart()) {
+    if (auto *graph = inputNode())
+      graph->trigger(input);
+    return;
+  }
+  port->receivePulse();
 }
 
-void PhStartableNode::startTask() {
+void PhStartableNode::beginSession() {
   _impl->again = false;
   _impl->failure = whyNotStart();
   if (!_impl->failure.empty()) {
@@ -264,7 +276,8 @@ void PhStartableNode::startTask() {
         port && port->isData() && port->value().isValid())
       (*values)[parameter.name] = port->value();
   auto *input = inputNode();
-  if (_impl->task.begin(input, PhVariant(values), getName(), run()).empty()) {
+  if (_impl->session.begin(input, PhVariant(values), getName(), run())
+          .empty()) {
     _impl->executor.startOver();
     _impl->given.clear();
     _impl->time = 0.0;
@@ -274,23 +287,23 @@ void PhStartableNode::startTask() {
     // Once before it starts, so nodes that work out a value have one.
     _impl->executor.update({});
     input->startRun(PhVariant(values));
-    stepTask(0.0);
+    stepSession(0.0);
     return;
   }
   showOutputs();
-  _impl->failure = _impl->task.info().error;
+  _impl->failure = _impl->session.info().error;
   findOutput("error")->setValue(PhVariant(_impl->failure));
   trigger("failed");
 }
 
-void PhStartableNode::stepTask(double deltaTime) {
+void PhStartableNode::stepSession(double deltaTime) {
   for (auto *node : container().getNodes())
     node->updateNode(deltaTime);
   _impl->time += deltaTime;
   _impl->executor.update({deltaTime, _impl->time, _impl->frame++});
   ++_impl->steps;
   stepped();
-  const bool over = _impl->task.settle(deltaTime);
+  const bool over = _impl->session.settle(deltaTime);
   showOutputs();
   for (auto *node : container().getNodes())
     if (dynamic_cast<PhGraphOutputNode *>(node))
@@ -304,10 +317,10 @@ void PhStartableNode::stepTask(double deltaTime) {
   for (auto *node : container().getNodes())
     node->stopNode();
   if (_impl->again) {
-    startTask();
+    beginSession();
     return;
   }
-  const PhGraphRunInfo &info = _impl->task.info();
+  const PhGraphRunInfo &info = _impl->session.info();
   if (info.state == PhGraphRunState::Failed)
     _impl->failure =
         info.nodeName.empty() ? info.error : info.nodeName + ": " + info.error;
@@ -323,7 +336,7 @@ void PhStartableNode::showOutputs() {
   findOutput("running")->setValue(PhVariant(isGoing()));
   findOutput("error")->setValue(PhVariant(_impl->failure));
   const auto outputs =
-      _impl->task.outputs().getAs<std::map<std::string, PhVariant>>();
+      _impl->session.outputs().getAs<std::map<std::string, PhVariant>>();
   for (const auto &parameter : signature().outputs)
     if (auto *port = findOutput(parameter.name); port && port->isData()) {
       const auto value = outputs->find(parameter.name);
@@ -331,16 +344,17 @@ void PhStartableNode::showOutputs() {
     }
 }
 
-// Its graph lets its Tasks clean up before it stops (PhGraph); this is for
+// Its graph lets what is started in it clean up before it stops (PhGraph);
+// this is for
 // a node taken out of one that goes on.
 void PhStartableNode::onStop() {
   if (isGoing()) {
     cancel();
     auto last = std::chrono::steady_clock::now();
-    for (stepTask(0.0); isGoing();) {
+    for (stepSession(0.0); isGoing();) {
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
       const auto now = std::chrono::steady_clock::now();
-      stepTask(std::chrono::duration<double>(now - last).count());
+      stepSession(std::chrono::duration<double>(now - last).count());
       last = now;
     }
   }
@@ -348,16 +362,16 @@ void PhStartableNode::onStop() {
     node->stopNode();
   if (auto *running = findOutput("running"))
     running->setValue(PhVariant(false));
-  PhGroupNode::onStop();
+  PhContainerNode::onStop();
 }
 
 PH_REGISTRATION {
   PhType<PhStartableNode>("StartableNode")
       .module("Graph")
-      .base_class<PhGroupNode>()
+      .base_class<PhContainerNode>()
       .method("cancel", &PhStartableNode::cancel)
       .meta(PhMeta::Description,
-            "End a Task that is going on, once it has cleaned up.")
+            "End it while it goes on, once it has cleaned up.")
       .method("pulse", &PhStartableNode::pulse)
       .params({"input"})
       .meta(PhMeta::Description,

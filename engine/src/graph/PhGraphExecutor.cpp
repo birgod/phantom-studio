@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "audio/device/PhAudioServer.hpp"
 #include "core/PhLog.hpp"
+#include "graph/PhContainerNode.hpp"
 #include "graph/PhGraphConnection.hpp"
 #include "graph/PhGraphContainer.hpp"
 #include "graph/PhGraphInterfaceNode.hpp"
@@ -10,7 +11,6 @@
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphRun.hpp"
 #include "graph/PhGraphValue.hpp"
-#include "graph/PhGroupNode.hpp"
 #include "graph/PhSignalChainBuilder.hpp"
 #include "graph/run/PhGraphRunRecord.hpp"
 #include "reflection/PhVariant.hpp"
@@ -42,8 +42,8 @@ struct PhGraphExecEvent {
 };
 
 // The group whose contents step with the graph it is in.
-PhGroupNode *splicedGroup(PhGraphNode *node) {
-  auto *group = dynamic_cast<PhGroupNode *>(node);
+PhContainerNode *splicedGroup(PhGraphNode *node) {
+  auto *group = dynamic_cast<PhContainerNode *>(node);
   return group && !group->runsApart() ? group : nullptr;
 }
 
@@ -61,7 +61,7 @@ void collect(const PhGraphContainer &contents,
 }
 
 PhGraphPlan buildPlan(const PhGraphContainer &contents,
-                      const PhGroupNode *face) {
+                      const PhContainerNode *face) {
   PhGraphPlan plan;
 
   std::vector<PhGraphNode *> allNodes;
@@ -83,7 +83,7 @@ PhGraphPlan buildPlan(const PhGraphContainer &contents,
   std::unordered_map<PhGraphPort *, PhGraphPort *> dataBridge;
   std::unordered_map<PhGraphPort *, PhGraphPort *> execForward;
   std::unordered_map<PhGraphPort *, PhVariant> fallbacks;
-  const auto bridge = [&](const PhGroupNode &group) {
+  const auto bridge = [&](const PhContainerNode &group) {
     for (const auto &slot : group.interfaceSlots()) {
       PhGraphPort *ext = group.findPort(slot.externalPortId);
       PhGraphPort *proxy = group.proxyPort(slot);
@@ -240,9 +240,9 @@ PhGraphPlan buildPlan(const PhGraphContainer &contents,
 
 struct PhGraphExecutor::Impl {
   PhGraphContainer &contents;
-  PhGroupNode *face;
+  PhContainerNode *face;
 
-  Impl(PhGraphContainer &of, PhGroupNode *in) : contents(of), face(in) {}
+  Impl(PhGraphContainer &of, PhContainerNode *in) : contents(of), face(in) {}
 
   PhGraphPlan plan() const { return buildPlan(contents, face); }
 
@@ -515,7 +515,8 @@ phNodesSteppedWith(const PhGraphContainer &contents) {
   return nodes;
 }
 
-PhGraphExecutor::PhGraphExecutor(PhGraphContainer &contents, PhGroupNode *face)
+PhGraphExecutor::PhGraphExecutor(PhGraphContainer &contents,
+                                 PhContainerNode *face)
     : _impl(std::make_unique<Impl>(contents, face)) {}
 PhGraphExecutor::~PhGraphExecutor() = default;
 

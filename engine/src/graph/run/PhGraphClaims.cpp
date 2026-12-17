@@ -44,7 +44,7 @@ void PhGraphClaims::readAssets() {
 
 std::string PhGraphClaims::take(const std::vector<std::string> &assets,
                                 const std::shared_ptr<PhGraphRun> &run,
-                                const std::string &task) {
+                                const std::string &holder) {
   std::lock_guard lock(_mutex);
   std::vector<std::pair<std::string, std::string>> wanted;
   for (const auto &written : assets)
@@ -57,10 +57,10 @@ std::string PhGraphClaims::take(const std::vector<std::string> &assets,
     std::erase_if(claims, [](const Claim &c) { return c.run.expired(); });
     if (!claims.empty() && !isInside(run, claims.back().run.lock()))
       return std::format("\"{}\" is in use by \"{}\"", name,
-                         claims.back().task);
+                         claims.back().holder);
   }
   for (const auto &[id, name] : wanted)
-    _claims[id].push_back({run, task});
+    _claims[id].push_back({run, holder});
   return {};
 }
 

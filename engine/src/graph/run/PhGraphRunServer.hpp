@@ -19,7 +19,7 @@ class PhGraphNode;
 class PhGraphPartNode;
 class PhGraphRun;
 class PhGraph;
-class PhGroupNode;
+class PhContainerNode;
 
 // The graphs' files were read again: a graph that has one of them as a part
 // brings that part up to date (PhGraph::refreshParts).
@@ -114,7 +114,8 @@ public:
   // Makes a graph asset of a group at `assetPath` (.asset), and a node that is
   // that graph of the group; its message is the asset's path, or why not.
   // Undo puts the group back; the asset stays. The engine's thread.
-  PhDiagnostic extractGraph(PhGroupNode *group, const std::string &assetPath);
+  PhDiagnostic extractGraph(PhContainerNode *group,
+                            const std::string &assetPath);
   // Makes a copy of the graph a node is, for a version of its own, and the
   // node that copy.
   PhDiagnostic duplicateGraph(PhGraphPartNode *node,
@@ -122,7 +123,7 @@ public:
 
   // The graphs the project has, as their files have them.
   PhGraphLibrary &library();
-  // What the Tasks going on have to themselves.
+  // What the started graphs going on have to themselves.
   PhGraphClaims &claims();
 
   // Every run stopped and every graph let go of: before what they are made

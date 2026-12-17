@@ -79,7 +79,7 @@ public:
   // Live dataflow values: {portId: formatted value}, what they were in the run
   // looked at where there is one. Refreshed each update via portValuesChanged
   // while the scene runs (no canvas rebuild). A node's own id has how far it
-  // is, 0 to 1, while it is a Task or a For Each that goes on.
+  // is, 0 to 1, while it is started, or a For Each, and goes on.
   Q_INVOKABLE QVariantMap portValues() const;
   // Live node previews, {nodeId: {kind, port, info, ...}} by what the pin
   // carries: "image" {source: image://phlive URL}, "audio" {peaks: [min, max,
@@ -189,7 +189,7 @@ public:
   // model only repaints live values while the scene is running on the loop.
   Q_INVOKABLE void process();
   Q_INVOKABLE void executeNode(const QString &id);
-  // `runId` of the workflow shown again from the node `id`
+  // `runId` of the graph shown again from the node `id`
   // (PhGraphRunServer::rerunGraph), and shows that run.
   Q_INVOKABLE void runFromNode(const QString &id, const QString &runId);
   // Says `message` to the Chat Trigger `nodeId` as its page would: the id to
@@ -198,8 +198,8 @@ public:
                               const QString &session);
   // {state: waiting / answered / failed, answer, error}.
   Q_INVOKABLE QVariantMap chatAnswer(const QString &nodeId, const QString &id);
-  // End a node that is a Task or a For Each, once it has put things in order.
-  Q_INVOKABLE void cancelTask(const QString &id);
+  // End a node that is started, or a For Each, once it has put things in order.
+  Q_INVOKABLE void endSession(const QString &id);
 
   Q_INVOKABLE void refresh();
 

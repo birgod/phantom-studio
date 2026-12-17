@@ -97,7 +97,7 @@ void PhStateMachineNode::stepped() {
     } else if (auto *next = dynamic_cast<PhStartableNode *>(
                    container().findNode(_impl->pending))) {
       _impl->pending.clear();
-      next->startTask();
+      next->beginSession();
     } else {
       _impl->pending.clear();
     }

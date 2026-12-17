@@ -1,9 +1,9 @@
 #pragma once
 
 #include "command/graph/PhGraphEditCommand.hpp"
+#include "graph/PhContainerNode.hpp"
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphNode.hpp"
-#include "graph/PhGroupNode.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhVariant.hpp"
@@ -46,7 +46,7 @@ public:
       // A base node arrives without ports; give it a pair to connect. A
       // group's are its interface.
       if (_node->getAllPorts().empty() &&
-          !dynamic_cast<PhGroupNode *>(_node.get())) {
+          !dynamic_cast<PhContainerNode *>(_node.get())) {
         _node->addInput("in");
         _node->addOutput("out");
       }

@@ -83,7 +83,7 @@ TYPED_TEST_SUITE(PhGraphComponentTest, Kinds);
 
 // Works for `seconds`; "motor" is ten times the speed, "at" the node it is
 // given. Ended early, it says "parked" once it has put things in order.
-void makeTask(PhGraphScene &scene, double seconds) {
+void makeWork(PhGraphScene &scene, double seconds) {
   auto *input = add<PhGraphInputNode>(scene);
   input->setInputs({"speed (number) = 2: how fast", "robot (node)"});
   auto *work = add<PhDelayNode>(scene);
@@ -112,25 +112,25 @@ bool parked(const PhGraphRunInfo &run) {
 
 } // namespace
 
-TYPED_TEST(PhGraphComponentTest, ATaskRunsToItsEndEachTimeItIsStarted) {
+TYPED_TEST(PhGraphComponentTest, AGraphRunsToItsEndEachTimeItIsStarted) {
   PhGraphScene graph;
-  makeTask(graph, 0.1);
-  auto *task = this->put(this->save("Grasp", graph));
-  EXPECT_EQ(task->status().severity, PhSeverity::Ok) << task->status().message;
-  task->start(); // nothing plays yet
-  EXPECT_FALSE(task->running());
+  makeWork(graph, 0.1);
+  auto *host = this->put(this->save("Grasp", graph));
+  EXPECT_EQ(host->status().severity, PhSeverity::Ok) << host->status().message;
+  host->start(); // nothing plays yet
+  EXPECT_FALSE(host->running());
   this->play();
-  EXPECT_TRUE(task->running());
-  EXPECT_EQ(this->text(task->output("motor")), "20");
+  EXPECT_TRUE(host->running());
+  EXPECT_EQ(this->text(host->output("motor")), "20");
   // The node it is on, when no other is given.
-  EXPECT_EQ(this->text(task->output("at")), task->ownerNode()->getId());
+  EXPECT_EQ(this->text(host->output("at")), host->ownerNode()->getId());
   // What it is given reaches it as it goes.
-  task->setInput("speed", PhVariant(3.0));
+  host->setInput("speed", PhVariant(3.0));
   this->step(0.02);
-  EXPECT_EQ(this->text(task->output("motor")), "30");
+  EXPECT_EQ(this->text(host->output("motor")), "30");
   EXPECT_TRUE(this->ends.empty());
   this->step(0.15);
-  EXPECT_FALSE(task->running());
+  EXPECT_FALSE(host->running());
   ASSERT_EQ(this->ends.size(), 1u);
   EXPECT_EQ(this->ends[0].state, PhGraphRunState::Succeeded);
   EXPECT_EQ(this->ends[0].graph, "Grasp");
@@ -140,13 +140,13 @@ TYPED_TEST(PhGraphComponentTest, ATaskRunsToItsEndEachTimeItIsStarted) {
             "30");
 
   // Without a value an input is the graph's own default again.
-  task->setInput("speed", PhVariant());
-  task->setInput("robot", PhVariant(std::string("other")));
-  task->start();
+  host->setInput("speed", PhVariant());
+  host->setInput("robot", PhVariant(std::string("other")));
+  host->start();
   this->step(0.02);
-  EXPECT_TRUE(task->running());
-  EXPECT_EQ(this->text(task->output("motor")), "20");
-  EXPECT_EQ(this->text(task->output("at")), "other");
+  EXPECT_TRUE(host->running());
+  EXPECT_EQ(this->text(host->output("motor")), "20");
+  EXPECT_EQ(this->text(host->output("at")), "other");
   this->step(0.15);
   EXPECT_EQ(this->ends.size(), 2u);
   this->scene.stop();
@@ -155,38 +155,38 @@ TYPED_TEST(PhGraphComponentTest, ATaskRunsToItsEndEachTimeItIsStarted) {
 
 TYPED_TEST(PhGraphComponentTest, EndedEarlyItCleansUp) {
   PhGraphScene graph;
-  makeTask(graph, 10.0);
-  auto *task = this->put(this->save("Grasp", graph));
-  task->setStartsWithScene(false);
+  makeWork(graph, 10.0);
+  auto *host = this->put(this->save("Grasp", graph));
+  host->setStartsWithScene(false);
   this->play();
-  EXPECT_FALSE(task->running());
-  task->start();
+  EXPECT_FALSE(host->running());
+  host->start();
   this->step(0.02);
-  task->cancel();
+  host->cancel();
   this->step(0.02);
-  EXPECT_TRUE(task->running());
+  EXPECT_TRUE(host->running());
   EXPECT_TRUE(this->ends.empty());
   this->step(0.1);
-  EXPECT_FALSE(task->running());
+  EXPECT_FALSE(host->running());
 
   // Switched off, and with the scene, it has cleaned up before it returns.
-  task->start();
+  host->start();
   this->step(0.02);
-  task->ownerNode()->setActive(false);
+  host->ownerNode()->setActive(false);
   this->step(0.02);
-  EXPECT_FALSE(task->running());
+  EXPECT_FALSE(host->running());
   EXPECT_EQ(this->ends.size(), 2u);
-  task->start();
+  host->start();
   this->step(0.02);
-  EXPECT_FALSE(task->running());
-  task->ownerNode()->setActive(true);
+  EXPECT_FALSE(host->running());
+  host->ownerNode()->setActive(true);
   this->step(0.02);
-  EXPECT_FALSE(task->running());
-  task->start();
+  EXPECT_FALSE(host->running());
+  host->start();
   this->step(0.02);
-  EXPECT_TRUE(task->running());
+  EXPECT_TRUE(host->running());
   this->scene.stop();
-  EXPECT_FALSE(task->running());
+  EXPECT_FALSE(host->running());
   ASSERT_EQ(this->ends.size(), 3u);
   for (const auto &end : this->ends) {
     EXPECT_EQ(end.state, PhGraphRunState::Stopped);
@@ -205,7 +205,7 @@ TYPED_TEST(PhGraphComponentTest, AContinuousOneIsOnOrOff) {
   wire(graph, input, "a", sum, "a");
   wire(graph, sum, "out", output, "sum");
   auto *on = this->put(this->save("Sum", graph));
-  on->setMode(PhGraphPartMode::Always);
+  on->setMode(PhGraphMode::Always);
   this->play();
   EXPECT_TRUE(on->running());
   EXPECT_EQ(this->text(on->output("sum")), "2");
@@ -247,11 +247,11 @@ TYPED_TEST(PhGraphComponentTest, AGraphThatFinishesAtOnceEndsToo) {
 
 TYPED_TEST(PhGraphComponentTest, WhatItIsGivenIsSavedWithTheScene) {
   PhGraphScene graph;
-  makeTask(graph, 0.1);
-  auto *task = this->put(this->save("Grasp", graph));
-  task->setStartsWithScene(false);
-  task->setInput("speed", PhVariant(4.5));
-  const std::string graphId = task->graph();
+  makeWork(graph, 0.1);
+  auto *host = this->put(this->save("Grasp", graph));
+  host->setStartsWithScene(false);
+  host->setInput("speed", PhVariant(4.5));
+  const std::string graphId = host->graph();
   const std::string file = (this->root / "scene.yaml").string();
   ASSERT_TRUE(this->scene.saveToFile(file));
 
@@ -272,62 +272,62 @@ TYPED_TEST(PhGraphComponentTest, WhatItIsGivenIsSavedWithTheScene) {
 
 TYPED_TEST(PhGraphComponentTest, AChangedFileIsTakenUp) {
   PhGraphScene graph;
-  makeTask(graph, 10.0);
+  makeWork(graph, 10.0);
   const std::string path = this->save("Grasp", graph);
-  auto *task = this->put(path);
+  auto *host = this->put(path);
   this->play();
-  ASSERT_TRUE(task->running());
+  ASSERT_TRUE(host->running());
 
   PhGraphScene other;
-  makeTask(other, 0.05);
+  makeWork(other, 0.05);
   for (auto *node : other.graph().getNodes())
     if (auto *input = dynamic_cast<PhGraphInputNode *>(node))
       input->setInputs({"speed (number) = 7", "robot (node)", "more"});
   // The time stamp of a file is what tells.
   std::this_thread::sleep_for(std::chrono::milliseconds(20));
   this->save("Grasp", other);
-  ASSERT_TRUE(this->workflows().library().refresh(false));
-  task->onUpdateContent();
+  ASSERT_TRUE(this->runServer().library().refresh(false));
+  host->onUpdateContent();
   this->step(0.02);
   // What goes on goes on as it was.
-  EXPECT_TRUE(task->running());
-  EXPECT_EQ(this->text(task->output("motor")), "20");
-  task->cancel();
+  EXPECT_TRUE(host->running());
+  EXPECT_EQ(this->text(host->output("motor")), "20");
+  host->cancel();
   this->step(0.1);
   EXPECT_EQ(this->ends.size(), 1u);
-  task->start();
+  host->start();
   this->step(0.02);
-  EXPECT_EQ(this->text(task->output("motor")), "70");
+  EXPECT_EQ(this->text(host->output("motor")), "70");
   this->step(0.1);
   ASSERT_EQ(this->ends.size(), 2u);
   EXPECT_EQ(this->ends[1].state, PhGraphRunState::Succeeded);
-  EXPECT_NE(phValueText(task->parameters()).find("\"more\""),
+  EXPECT_NE(phValueText(host->parameters()).find("\"more\""),
             std::string::npos);
 
   // None at all.
-  task->setGraph("");
+  host->setGraph("");
   this->step(0.02);
-  EXPECT_FALSE(task->running());
-  EXPECT_EQ(task->status().severity, PhSeverity::Info);
+  EXPECT_FALSE(host->running());
+  EXPECT_EQ(host->status().severity, PhSeverity::Info);
   this->scene.stop();
 }
 
 TYPED_TEST(PhGraphComponentTest, AFailureSaysWhyUntilTheNextStart) {
   PhGraphScene graph;
-  makeTask(graph, 10.0);
+  makeWork(graph, 10.0);
   for (auto *node : graph.graph().getNodes())
     if (auto *input = dynamic_cast<PhGraphInputNode *>(node))
       input->setTimeout(0.1);
-  auto *task = this->put(this->save("Late", graph));
+  auto *host = this->put(this->save("Late", graph));
   this->play();
   this->step(0.3);
-  EXPECT_FALSE(task->running());
+  EXPECT_FALSE(host->running());
   ASSERT_EQ(this->ends.size(), 1u);
   EXPECT_EQ(this->ends[0].state, PhGraphRunState::Failed);
   EXPECT_EQ(this->ends[0].error, "took longer than 0.1 s");
-  EXPECT_EQ(task->error(), "took longer than 0.1 s");
-  task->start();
+  EXPECT_EQ(host->error(), "took longer than 0.1 s");
+  host->start();
   this->step(0.02);
-  EXPECT_EQ(task->error(), "");
+  EXPECT_EQ(host->error(), "");
   this->scene.stop();
 }

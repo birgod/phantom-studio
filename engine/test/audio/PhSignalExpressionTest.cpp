@@ -5,9 +5,9 @@
 // sample; both are ordinary once the whole group is one instruction list.
 
 #include <audio/dsp/PhAudioExpression.hpp>
+#include <graph/PhContainerNode.hpp>
 #include <graph/PhGraphContainer.hpp>
 #include <graph/PhGraphPort.hpp>
-#include <graph/PhGroupNode.hpp>
 #include <graph/PhSignalChainBuilder.hpp>
 #include <graph/PhSignalExpressionCompiler.hpp>
 #include <graph/nodes/signal/PhSignalGainNode.hpp>
@@ -247,8 +247,8 @@ TEST(PhSignalExpressionTest, AGroupWithNoOutputIsRefused) {
 TEST(PhSignalExpressionTest, AGroupIsOneStepOfTheChain) {
   PhGraphContainer root;
   auto *mix = add<PhSignalMixInputNode>(root);
-  auto group = std::make_shared<PhGroupNode>("Fold");
-  PhGroupNode *fold = group.get();
+  auto group = std::make_shared<PhContainerNode>("Fold");
+  PhContainerNode *fold = group.get();
   root.addNode(std::move(group));
   auto *out = add<PhSignalOutputNode>(root);
 
@@ -297,8 +297,8 @@ TEST(PhSignalExpressionTest, AGroupIsOneStepOfTheChain) {
 
 TEST(PhSignalExpressionTest, EditingInsideAGroupIsANewChain) {
   PhGraphContainer root;
-  auto group = std::make_shared<PhGroupNode>("Fold");
-  PhGroupNode *fold = group.get();
+  auto group = std::make_shared<PhContainerNode>("Fold");
+  PhContainerNode *fold = group.get();
   root.addNode(std::move(group));
   fold->addSlot(PhGraphPortDirection::Output, "out", "signal");
 

@@ -8,7 +8,7 @@
 
 class PhGraph;
 class PhGraphNode;
-class PhGroupNode;
+class PhContainerNode;
 class PhAssetServer;
 
 // Reflection-driven (de)serialization of node graphs. Mirrors
@@ -23,7 +23,7 @@ public:
   static std::shared_ptr<PhGraphNode> instantiateNode(const PhArchive &node);
   // Puts the nodes and the wires of a graph's archive in the group, under the
   // ids the archive has.
-  static void fillGroup(PhGroupNode &group, const PhArchive &graph);
+  static void fillGroup(PhContainerNode &group, const PhArchive &graph);
 
   // A graph's own values, its nodes and its wires; loading puts them in
   // place of what it had.

@@ -3,7 +3,7 @@ import QtQuick.Controls
 import PhantomEditor
 
 // A chat with the graph shown, through one of its Chat Triggers: what someone
-// at its Web Page would say and be answered, without a browser. The workflow
+// at its Web Page would say and be answered, without a browser. The graph
 // has to be playing, as for the page.
 Column {
     id: root
@@ -225,7 +225,7 @@ Column {
         PhToolTip {
             hovered: chipArea.containsMouse
             when: !root.open
-            text: qsTr("Talk to this workflow as its Chat Trigger's page would. Play it first.")
+            text: qsTr("Talk to this graph as its Chat Trigger's page would. Play it first.")
         }
         MouseArea {
             id: chipArea

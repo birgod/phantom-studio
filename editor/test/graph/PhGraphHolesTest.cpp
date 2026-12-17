@@ -37,9 +37,9 @@ protected:
   }
 
   std::string run(const char *given = kOrder) {
-    const std::string id = workflows().startGraph(
+    const std::string id = runServer().startGraph(
         scene.graph(), *input, phValueFromJson(given).value_or(PhVariant()));
-    EXPECT_TRUE(eventually([&] { return workflows().getRun(id).isOver(); }));
+    EXPECT_TRUE(eventually([&] { return runServer().getRun(id).isOver(); }));
     return id;
   }
 

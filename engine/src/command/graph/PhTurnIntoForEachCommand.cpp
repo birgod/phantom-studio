@@ -8,10 +8,11 @@
 std::string
 PhTurnIntoForEachCommand::whyNotSwap(const PhGraphNode &node) const {
   const auto *group = dynamic_cast<const PhGroupNode *>(&node);
-  if (!group || !group->ownsContents())
-    return "\"" + node.getName() + "\" is not a group";
-  return group->runsApart() ? "\"" + node.getName() + "\" is a For Each already"
-                            : std::string();
+  if (!group)
+    return "\"" + node.getName() + "\" is not a Group";
+  return group->runsApart()
+             ? "\"" + node.getName() + "\" is started: make it Always first"
+             : std::string();
 }
 
 std::shared_ptr<PhGraphNode>

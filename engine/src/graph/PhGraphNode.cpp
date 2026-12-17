@@ -2,11 +2,11 @@
 
 #include "PhEngine.hpp"
 #include "command/property/PhPropertyEditSession.hpp"
+#include "graph/PhContainerNode.hpp"
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphConnection.hpp"
 #include "graph/PhGraphContainer.hpp"
 #include "graph/PhGraphValue.hpp"
-#include "graph/PhGroupNode.hpp"
 #include "graph/PhStartableNode.hpp"
 #include "graph/run/PhGraphRunServer.hpp"
 #include "math/PhMath.hpp"
@@ -63,7 +63,7 @@ const PhScriptClass *scriptClassOf(const PhObject &object) {
 
 struct PhGraphNode::Impl {
   PhGraph *graph = nullptr;
-  PhGroupNode *parent = nullptr;
+  PhContainerNode *parent = nullptr;
   PhVector2f position{0.0f, 0.0f};
   float width = 0.0f;
   bool collapsed = false;
@@ -308,8 +308,8 @@ PhGraphPort *PhGraphNode::findOutput(const std::string &name) const {
 PhGraph *PhGraphNode::getGraph() const { return _impl->graph; }
 
 std::shared_ptr<PhGraphRun> PhGraphNode::run() const {
-  if (const auto *task = PhStartableNode::startableAround(*this))
-    return task->taskRun();
+  if (const auto *around = PhStartableNode::startableAround(*this))
+    return around->sessionRun();
   return _impl->graph ? _impl->graph->run() : nullptr;
 }
 
@@ -326,13 +326,13 @@ void PhGraphNode::setGraph(PhGraph *graph) {
   }
 }
 
-PhGroupNode *PhGraphNode::getParent() const { return _impl->parent; }
-void PhGraphNode::setParent(PhGroupNode *parent) { _impl->parent = parent; }
+PhContainerNode *PhGraphNode::getParent() const { return _impl->parent; }
+void PhGraphNode::setParent(PhContainerNode *parent) { _impl->parent = parent; }
 
 bool PhGraphNode::isLockedInHierarchy() const {
   if (isLocked())
     return true;
-  for (const PhGroupNode *group = getParent(); group;
+  for (const PhContainerNode *group = getParent(); group;
        group = group->getParent())
     if (!group->ownsContents())
       return true;

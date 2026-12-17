@@ -18,7 +18,7 @@ class PH_API PhGraphClaims {
 private:
   struct Claim {
     std::weak_ptr<PhGraphRun> run;
-    std::string task;
+    std::string holder;
   };
   std::mutex _mutex;
   // By asset id, the innermost run last: a run may use what the one it is in
@@ -32,9 +32,9 @@ public:
   // scene's, where the asset server is not to be asked.
   void readAssets();
   // All of `assets` (ids, paths or names) for `run`, or none of them: returns
-  // why not. `task` is what people call it.
+  // why not. `holder` is what people call the one taking them.
   std::string take(const std::vector<std::string> &assets,
                    const std::shared_ptr<PhGraphRun> &run,
-                   const std::string &task);
+                   const std::string &holder);
   void release(const std::shared_ptr<PhGraphRun> &run);
 };

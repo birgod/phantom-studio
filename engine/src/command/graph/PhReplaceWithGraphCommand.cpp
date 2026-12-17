@@ -22,11 +22,10 @@ PhReplaceWithGraphCommand::replacementFor(PhGraphNode &node) {
   // It plays as what it takes the place of: a group is spliced in, what runs
   // apart is started.
   if (const auto *former = dynamic_cast<const PhGraphPartNode *>(&node))
-    part->setMode(former->isEmbedded() ? PhGraphPartMode::Started
-                                       : former->mode());
-  else if (const auto *group = dynamic_cast<const PhGroupNode *>(&node))
-    part->setMode(group->runsApart() ? PhGraphPartMode::Started
-                                     : PhGraphPartMode::Always);
+    part->setMode(former->mode());
+  else if (const auto *group = dynamic_cast<const PhContainerNode *>(&node))
+    part->setMode(group->runsApart() ? PhGraphMode::Started
+                                     : PhGraphMode::Always);
   part->setAsset(_graph);
   part->readPins();
   return part;

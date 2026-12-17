@@ -75,7 +75,7 @@ protected:
   }
 
   // Ten times `speed`, after `seconds`.
-  std::string saveTask(double seconds) {
+  std::string saveWork(double seconds) {
     PhGraphScene graph;
     auto *input = add<PhGraphInputNode>(graph);
     input->setDescription("Drives to the dock.");
@@ -116,9 +116,9 @@ protected:
 
 } // namespace
 
-TEST_F(PhAgentGraphToolTest, AnAgentRunsATaskAndIsAnsweredWithItsOutputs) {
+TEST_F(PhAgentGraphToolTest, AnAgentRunsAGraphAndIsAnsweredWithItsOutputs) {
   EXPECT_EQ(tool->status().severity, PhSeverity::Info);
-  tool->setAsset(saveTask(0.05));
+  tool->setAsset(saveWork(0.05));
   EXPECT_EQ(tool->status().severity, PhSeverity::Ok) << tool->status().message;
   EXPECT_EQ(tool->getName(), "Go To Dock");
   const auto described = tool->tool({});
@@ -144,7 +144,7 @@ TEST_F(PhAgentGraphToolTest, AnAgentRunsATaskAndIsAnsweredWithItsOutputs) {
 }
 
 TEST_F(PhAgentGraphToolTest, StoppingTheAgentEndsWhatItRuns) {
-  tool->setAsset(saveTask(60.0));
+  tool->setAsset(saveWork(60.0));
   provider->tool = tool->tool({})->name;
   provider->args = PhArchive::object({{"speed", 3.0}});
   ask();

@@ -29,8 +29,8 @@ public:
   const std::string &graph() const;
   void setGraph(const std::string &graph);
   // As a Graph node plays it (PhGraphPartNode::mode).
-  PhGraphPartMode mode() const;
-  void setMode(PhGraphPartMode mode);
+  PhGraphMode mode() const;
+  void setMode(PhGraphMode mode);
 
   // What it is given: an object by its inputs' names. One left out has the
   // graph's own default.

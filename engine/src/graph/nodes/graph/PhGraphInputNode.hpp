@@ -18,7 +18,7 @@ enum class PhGraphWhenRunning {
 // and each comes out on a pin of that name; "input" is all of it as one value.
 // In a Graph, or a OneShot Graph Scene, it is where a run starts: "started"
 // fires once. "stopping" fires when a run is ended before it finished: what is
-// wired there puts things in order (PhGraphTask).
+// wired there puts things in order (PhGraphSession).
 class PH_API PhGraphInputNode : public PhGraphNode {
 private:
   struct Impl;

@@ -96,10 +96,10 @@ struct PhGraphDefinition {
 // The graph `archive` is. Any thread; leaves `keeper` out.
 PH_API PhGraphDefinition phReadGraph(PhArchive archive, std::string name);
 
-// How a node plays the Graph it is: whoever plays a Graph decides.
-enum class PhGraphPartMode {
+// How a Graph node or a Group plays what is in it: whoever plays it decides.
+enum class PhGraphMode {
   // "start" runs it until its Graph Output finishes, stepped every frame
-  // meanwhile, and "cancel" ends it (PhGraphTask).
+  // meanwhile, and "cancel" ends it (PhGraphSession).
   Started,
   // Spliced into the graph it is in, stepped with it every frame: no delay
   // at its edges.
@@ -108,13 +108,13 @@ enum class PhGraphPartMode {
 
 // The pins a node that plays a graph so has for running it, beside what the
 // graph declares.
-std::vector<std::string_view> phRunInputs(PhGraphPartMode mode);
-std::vector<std::string_view> phRunOutputs(PhGraphPartMode mode);
+std::vector<std::string_view> phRunInputs(PhGraphMode mode);
+std::vector<std::string_view> phRunOutputs(PhGraphMode mode);
 
 // Why a run could not have these nodes, parts and all; empty when it can. What
 // runs for as long as its graph does never ends one, but for a trigger
 // (PhMeta::StartsRuns) where the run starts. `apart`: the contents of a For
-// Each or a State, where none does.
+// Each or an embedded Graph, where none does.
 PH_API std::string phWhyNotRun(const PhGraphContainer &contents,
                                bool apart = false);
 

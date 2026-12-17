@@ -6,14 +6,21 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 class PhForEachNode;
 class PhGraphPartNode;
+class PhContainerNode;
 class PhGroupNode;
 
-// The contents of a graph that is a node, as a group that has them for its own:
-// same pins, the same nodes under ids of their own. Null when there are none
-// to have, for the reason phWhyNotUnpack gives.
+// `name` as a line of a Graph Input or Output can declare it, numbered past
+// those `taken`: a declaration ends its name at "(", "=" or ":".
+PH_API std::string phDeclaredName(std::string name,
+                                  const std::vector<std::string> &taken);
+
+// The contents of a graph that is a node, as a Group that has them for its own
+// and plays them as the node did: same pins, the same nodes under ids of their
+// own. Null when there are none to have, for the reason phWhyNotUnpack gives.
 PH_API std::string phWhyNotUnpack(const PhGraphPartNode &part);
 PH_API std::shared_ptr<PhGroupNode> phUnpackGraph(const PhGraphPartNode &part);
 
@@ -28,10 +35,9 @@ struct PhForEachPins {
 PH_API std::shared_ptr<PhForEachNode> phForEachOf(const PhGroupNode &group,
                                                   PhForEachPins &pins);
 
-// The group as a graph of its own: its contents, with a Graph Input and Output
-// in place of its pins. A State's are a Task graph's as they are; a State
-// Machine is put in one.
-PH_API PhArchive phExtractGraph(const PhGroupNode &group);
+// The Group or State Machine as a Graph of its own: a Group's contents as they
+// are, a State Machine put in one. Empty for anything else.
+PH_API PhArchive phExtractGraph(const PhContainerNode &group);
 
 // Why no graph asset can be made there; empty when one can.
 PH_API std::string phWhyNotCreateGraphAsset(const std::string &assetPath);

@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "audio/PhAudioBuffer.hpp"
 #include "core/PhLog.hpp"
+#include "graph/PhContainerNode.hpp"
 #include "graph/PhGraphArchive.hpp"
 #include "graph/PhGraphAudioPreview.hpp"
 #include "graph/PhGraphConnection.hpp"
@@ -12,14 +13,13 @@
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphRun.hpp"
 #include "graph/PhGraphValue.hpp"
-#include "graph/PhGroupNode.hpp"
 #include "graph/nodes/flow/PhForEachNode.hpp"
 #include "graph/nodes/flow/PhStateMachineNode.hpp"
 #include "graph/nodes/graph/PhGraphInputNode.hpp"
 #include "graph/nodes/graph/PhGraphPartNode.hpp"
 #include "graph/run/PhGraphLibrary.hpp"
 #include "graph/run/PhGraphRunServer.hpp"
-#include "graph/run/PhGraphTask.hpp"
+#include "graph/run/PhGraphSession.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeChain.hpp"
 #include "reflection/PhTypeInfo.hpp"
@@ -43,7 +43,7 @@ void forEachContainer(PhGraphContainer &container,
                       const std::function<void(PhGraphContainer &)> &fn) {
   fn(container);
   for (auto *node : container.getNodes())
-    if (auto *group = dynamic_cast<PhGroupNode *>(node))
+    if (auto *group = dynamic_cast<PhContainerNode *>(node))
       forEachContainer(group->container(), fn);
 }
 
@@ -127,8 +127,8 @@ portDescriptors(const std::vector<PhGraphPort *> &ports) {
 struct PhGraph::Impl {
   PhGraphContainer container;
   PhGraphExecutor executor{container};
-  // The run it is when it is a Graph's instance a run steps (startTask).
-  PhGraphTask task{container, executor};
+  // The run it is when it is a Graph's instance a run steps (beginSession).
+  PhGraphSession session{container, executor};
   bool ending = false;
   double time = 0.0;
   uint64_t frameIndex = 0;
@@ -171,7 +171,7 @@ const PhGraphContainer &PhGraph::rootContainer() const {
 PhGraphContainer *PhGraph::containerForGroup(const std::string &groupId) {
   if (groupId.empty())
     return &_impl->container;
-  if (auto *group = dynamic_cast<PhGroupNode *>(findNodeRecursive(groupId)))
+  if (auto *group = dynamic_cast<PhContainerNode *>(findNodeRecursive(groupId)))
     return &group->container();
   return nullptr;
 }
@@ -180,7 +180,7 @@ PhGraphNode *PhGraph::addNodeToGroup(const std::string &groupId,
                                      std::shared_ptr<PhGraphNode> node) {
   if (groupId.empty())
     return addNode(std::move(node));
-  if (auto *group = dynamic_cast<PhGroupNode *>(findNodeRecursive(groupId)))
+  if (auto *group = dynamic_cast<PhContainerNode *>(findNodeRecursive(groupId)))
     return group->addNode(std::move(node));
   return nullptr;
 }
@@ -189,7 +189,7 @@ std::shared_ptr<PhGraphNode>
 PhGraph::detachNodeFromGroup(const std::string &groupId, PhGraphNode *node) {
   if (groupId.empty())
     return detachNode(node);
-  if (auto *group = dynamic_cast<PhGroupNode *>(findNodeRecursive(groupId)))
+  if (auto *group = dynamic_cast<PhContainerNode *>(findNodeRecursive(groupId)))
     return group->detachNode(node);
   return nullptr;
 }
@@ -200,7 +200,7 @@ void PhGraph::removeNodeFromGroup(const std::string &groupId,
     removeNode(node);
     return;
   }
-  if (auto *group = dynamic_cast<PhGroupNode *>(findNodeRecursive(groupId)))
+  if (auto *group = dynamic_cast<PhContainerNode *>(findNodeRecursive(groupId)))
     group->removeNode(node);
 }
 
@@ -484,7 +484,7 @@ PhVariant PhGraph::getOutputValueByNodeId(const std::string &nodeId,
 void PhGraph::rebindConnections() {
   forEachContainer(_impl->container, [&](PhGraphContainer &c) {
     for (auto *node : c.getNodes())
-      if (auto *group = dynamic_cast<PhGroupNode *>(node))
+      if (auto *group = dynamic_cast<PhContainerNode *>(node))
         group->rebindInterface();
     for (auto *conn : c.getConnections()) {
       conn->setFromPort(findPort(conn->fromPortId()));
@@ -524,10 +524,12 @@ void PhGraph::beginRun(std::shared_ptr<PhGraphRun> run) {
 }
 
 const std::shared_ptr<PhGraphRun> &PhGraph::run() const {
-  return _impl->run ? _impl->run : _impl->task.run();
+  return _impl->run ? _impl->run : _impl->session.run();
 }
 
-const PhGraphRunInfo &PhGraph::taskInfo() const { return _impl->task.info(); }
+const PhGraphRunInfo &PhGraph::sessionInfo() const {
+  return _impl->session.info();
+}
 
 bool PhGraph::isIdle() const {
   return !hasPulses() &&
@@ -564,7 +566,7 @@ void PhGraph::refreshParts() {
       if (auto *part = dynamic_cast<PhGraphPartNode *>(node);
           part && part->refresh())
         continue;
-      if (auto *group = dynamic_cast<PhGroupNode *>(node))
+      if (auto *group = dynamic_cast<PhContainerNode *>(node))
         self(self, group->container());
     }
   };
@@ -572,10 +574,10 @@ void PhGraph::refreshParts() {
 }
 
 void PhGraph::forgetPulses(const PhGraphPort *port) {
-  if (auto *task = port->getNode()
-                       ? PhStartableNode::startableAround(*port->getNode())
-                       : nullptr)
-    task->executor().forgetPulses(port);
+  if (auto *around = port->getNode()
+                         ? PhStartableNode::startableAround(*port->getNode())
+                         : nullptr)
+    around->executor().forgetPulses(port);
   else
     _impl->executor.forgetPulses(port);
 }
@@ -587,9 +589,9 @@ bool PhGraph::isStepping() const {
 void PhGraph::routePulses(PhGraphNode &node) {
   // Those of a part that runs apart go on in its next step: it may be anywhere
   // in this one.
-  if (auto *task = PhStartableNode::startableAround(node)) {
-    if (task->isGoing())
-      task->executor().notePulses(node);
+  if (auto *around = PhStartableNode::startableAround(node)) {
+    if (around->isGoing())
+      around->executor().notePulses(node);
     return;
   }
   _impl->executor.routePulses(node);
@@ -601,23 +603,23 @@ void PhGraph::readInputs(PhGraphNode &node) {
 
 double PhGraph::startMoment() { return _impl->executor.startMoment(); }
 
-std::string PhGraph::startTask(const PhVariant &input,
-                               std::shared_ptr<PhGraphRun> run) {
+std::string PhGraph::beginSession(const PhVariant &input,
+                                  std::shared_ptr<PhGraphRun> run) {
   PhGraphInputNode *start = nullptr;
   for (auto *node : _impl->container.getNodes())
     if (!start)
       start = dynamic_cast<PhGraphInputNode *>(node);
   const std::string why =
-      _impl->task.begin(start, input, getName(), nullptr, std::move(run));
+      _impl->session.begin(start, input, getName(), nullptr, std::move(run));
   if (why.empty())
     start->startRun(input);
   return why;
 }
 
-PhVariant PhGraph::taskOutputs() const { return _impl->task.outputs(); }
+PhVariant PhGraph::sessionOutputs() const { return _impl->session.outputs(); }
 
-void PhGraph::cancelTask(PhGraphRunState state, const std::string &why) {
-  _impl->task.stop(state, why);
+void PhGraph::endSession(PhGraphRunState state, const std::string &why) {
+  _impl->session.stop(state, why);
 }
 
 void PhGraph::processNode(PhGraphNode *node) {
@@ -634,13 +636,13 @@ void PhGraph::processNode(PhGraphNode *node) {
   }
   if (!node)
     return;
-  if (auto *task = PhStartableNode::startableAround(*node)) {
-    if (task->isGoing())
-      task->executor().processNode(node);
+  if (auto *around = PhStartableNode::startableAround(*node)) {
+    if (around->isGoing())
+      around->executor().processNode(node);
     return;
   }
   // What is in a For Each has its turn with an item, and none without.
-  if (PhGroupNode::apartAround(*node))
+  if (PhContainerNode::apartAround(*node))
     return;
   if (auto *input = dynamic_cast<PhGraphInputNode *>(node);
       input && !_impl->run && input->getParent() == nullptr) {
@@ -721,27 +723,27 @@ void PhGraph::onStart() {
 }
 
 bool PhGraph::isAnyGoing() const {
-  return _impl->task.isGoing() ||
+  return _impl->session.isGoing() ||
          std::ranges::any_of(
              phNodesSteppedWith(_impl->container), [](const auto *node) {
-               const auto *part = dynamic_cast<const PhGroupNode *>(node);
+               const auto *part = dynamic_cast<const PhContainerNode *>(node);
                return part && part->isGoing();
              });
 }
 
 void PhGraph::endGoing() {
-  if (_impl->task.isGoing()) {
-    _impl->task.stop(PhGraphRunState::Stopped);
+  if (_impl->session.isGoing()) {
+    _impl->session.stop(PhGraphRunState::Stopped);
     return;
   }
   // What they fire as they end starts nothing new.
   _impl->executor.holdPulses();
   for (auto *node : phNodesSteppedWith(_impl->container))
-    if (auto *part = dynamic_cast<PhGroupNode *>(node))
+    if (auto *part = dynamic_cast<PhContainerNode *>(node))
       part->cancel();
 }
 
-void PhGraph::endTasks() {
+void PhGraph::endGoingAndWait() {
   if (!isAnyGoing())
     return;
   _impl->ending = true;
@@ -761,7 +763,7 @@ void PhGraph::endTasks() {
 }
 
 void PhGraph::onStop() {
-  endTasks();
+  endGoingAndWait();
   for (auto *n : _impl->container.getNodes())
     n->stopNode();
   _impl->executor.reset();
@@ -784,13 +786,13 @@ void PhGraph::onUpdate(double deltaTime) {
   }
   _impl->executor.update(
       PhGraphFrameContext{deltaTime, _impl->time, _impl->frameIndex++});
-  if (_impl->task.settle(deltaTime) &&
-      _impl->task.info().state != PhGraphRunState::Failed)
+  if (_impl->session.settle(deltaTime) &&
+      _impl->session.info().state != PhGraphRunState::Failed)
     PH_LOG_INFO("{} {} after {:.1f} s", getName(),
-                _impl->task.info().state == PhGraphRunState::Succeeded
+                _impl->session.info().state == PhGraphRunState::Succeeded
                     ? "finished"
                     : "was stopped",
-                _impl->task.info().duration);
+                _impl->session.info().duration);
   recordAudioPreviews(deltaTime);
 }
 

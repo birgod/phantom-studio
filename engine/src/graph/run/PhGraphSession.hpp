@@ -11,23 +11,23 @@ class PhGraphExecutor;
 class PhGraphInputNode;
 class PhGraphRun;
 
-// A graph whose execution is Task, from its start to its end. Whoever has the
-// nodes starts, steps and stops them; this one says when it is over.
+// One start of a graph, until its end. Whoever has the nodes starts, steps
+// and stops them; this one says when it is over.
 //
 // It is over at a Graph Output's "finish". One ended before that -- cancelled,
 // out of time, a failure nothing takes up, the graph it is in stopping -- is
-// left to clean up: the Tasks in it end first, then the Graph Input fires
-// "stopping", and what that leads to runs to its finish or until it is quiet,
-// for the Graph Input's stopTimeout at most. What was under way goes no
+// left to clean up: what is started in it ends first, then the Graph Input
+// fires "stopping", and what that leads to runs to its finish or until it is
+// quiet, for the Graph Input's stopTimeout at most. What was under way goes no
 // further meanwhile.
-class PH_API PhGraphTask {
+class PH_API PhGraphSession {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
 public:
-  PhGraphTask(PhGraphContainer &contents, PhGraphExecutor &executor);
-  ~PhGraphTask();
+  PhGraphSession(PhGraphContainer &contents, PhGraphExecutor &executor);
+  ~PhGraphSession();
 
   bool isGoing() const;
   bool isStopping() const;

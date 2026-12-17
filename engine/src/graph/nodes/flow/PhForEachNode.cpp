@@ -153,7 +153,7 @@ struct PhForEachNode::Impl {
           if (port->isData())
             if (const auto *had = did->findPort(of.ownId(port->getId())))
               port->setValue(had->value());
-      if (auto *group = dynamic_cast<PhGroupNode *>(node);
+      if (auto *group = dynamic_cast<PhContainerNode *>(node);
           group && group->ownsContents())
         show(group->container(), of);
     }
@@ -178,7 +178,7 @@ struct PhForEachNode::Impl {
 };
 
 PhForEachNode::PhForEachNode()
-    : PhGroupNode("For Each"), _impl(std::make_unique<Impl>()) {
+    : PhContainerNode("For Each"), _impl(std::make_unique<Impl>()) {
   setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
   addExecInput("start");
   addInput("items", "json");
@@ -213,7 +213,7 @@ void PhForEachNode::ensurePins() {
 }
 
 void PhForEachNode::rebindInterface() {
-  PhGroupNode::rebindInterface();
+  PhContainerNode::rebindInterface();
   ensurePins();
 }
 
@@ -404,7 +404,7 @@ void PhForEachNode::finish() {
 }
 
 void PhForEachNode::onStart() {
-  PhGroupNode::onStart();
+  PhContainerNode::onStart();
   _impl->seen = findInput("start")->revision();
   _impl->isDueAgain = false;
 }
@@ -415,7 +415,7 @@ void PhForEachNode::onStop() {
   _impl->stop.request_stop();
   for (cancel(); isGoing(); advance())
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  PhGroupNode::onStop();
+  PhContainerNode::onStop();
 }
 
 PH_REGISTRATION {
@@ -428,7 +428,7 @@ PH_REGISTRATION {
   PhType<PhForEachNode>("ForEachNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGroupNode>()
+      .base_class<PhContainerNode>()
       .type_meta(PhMeta::Category, "Flow")
       .type_meta("label", std::string("For Each"))
       .type_meta(PhMeta::Description,

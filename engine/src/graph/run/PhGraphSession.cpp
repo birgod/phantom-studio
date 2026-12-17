@@ -1,14 +1,14 @@
-#include "graph/run/PhGraphTask.hpp"
+#include "graph/run/PhGraphSession.hpp"
 
 #include "PhEngine.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhRef.hpp"
+#include "graph/PhContainerNode.hpp"
 #include "graph/PhGraphContainer.hpp"
 #include "graph/PhGraphExecutor.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphRun.hpp"
 #include "graph/PhGraphValue.hpp"
-#include "graph/PhGroupNode.hpp"
 #include "graph/nodes/graph/PhGraphInputNode.hpp"
 #include "graph/nodes/graph/PhGraphOutputNode.hpp"
 #include "graph/run/PhGraphClaims.hpp"
@@ -20,18 +20,18 @@
 #include <format>
 #include <map>
 
-struct PhGraphTask::Impl {
+struct PhGraphSession::Impl {
   enum class Phase {
     Over,
     Running,
-    // What goes on in it, its own Tasks, is ending.
+    // What is started in it is ending.
     EndingParts,
     CleaningUp,
   };
 
   PhGraphContainer &contents;
   PhGraphExecutor &executor;
-  // It may be removed while the Task of an open graph goes on.
+  // It may be removed while a start of an open graph goes on.
   PhRef<PhGraphInputNode> input;
   double timeout = 0.0;
   double stopTimeout = 0.0;
@@ -40,10 +40,10 @@ struct PhGraphTask::Impl {
   double stoppingFor = 0.0;
   PhGraphRunInfo info;
 
-  std::vector<PhGroupNode *> parts() const {
-    std::vector<PhGroupNode *> going;
+  std::vector<PhContainerNode *> parts() const {
+    std::vector<PhContainerNode *> going;
     for (auto *node : phNodesSteppedWith(contents))
-      if (auto *part = dynamic_cast<PhGroupNode *>(node);
+      if (auto *part = dynamic_cast<PhContainerNode *>(node);
           part && part->isGoing())
         going.push_back(part);
     return going;
@@ -76,31 +76,34 @@ struct PhGraphTask::Impl {
     executor.setRun(nullptr);
     run.reset();
     if (info.state == PhGraphRunState::Failed)
-      PH_LOG_WARN("Task {} did not finish{}: {}", info.graph,
+      PH_LOG_WARN("Graph {} did not finish{}: {}", info.graph,
                   info.nodeName.empty() ? "" : " (" + info.nodeName + ")",
                   info.error);
     return true;
   }
 };
 
-PhGraphTask::PhGraphTask(PhGraphContainer &contents, PhGraphExecutor &executor)
+PhGraphSession::PhGraphSession(PhGraphContainer &contents,
+                               PhGraphExecutor &executor)
     : _impl(new Impl{contents, executor}) {}
 
-PhGraphTask::~PhGraphTask() {
+PhGraphSession::~PhGraphSession() {
   if (isGoing())
     _impl->over();
 }
 
-bool PhGraphTask::isGoing() const { return _impl->phase != Impl::Phase::Over; }
-bool PhGraphTask::isStopping() const {
+bool PhGraphSession::isGoing() const {
+  return _impl->phase != Impl::Phase::Over;
+}
+bool PhGraphSession::isStopping() const {
   return isGoing() && _impl->phase != Impl::Phase::Running;
 }
-const std::shared_ptr<PhGraphRun> &PhGraphTask::run() const {
+const std::shared_ptr<PhGraphRun> &PhGraphSession::run() const {
   return _impl->run;
 }
-const PhGraphRunInfo &PhGraphTask::info() const { return _impl->info; }
+const PhGraphRunInfo &PhGraphSession::info() const { return _impl->info; }
 
-PhVariant PhGraphTask::outputs() const {
+PhVariant PhGraphSession::outputs() const {
   auto values = std::make_shared<std::map<std::string, PhVariant>>();
   if (const auto given =
           _impl->info.output.getAs<std::map<std::string, PhVariant>>())
@@ -114,10 +117,11 @@ PhVariant PhGraphTask::outputs() const {
   return PhVariant(std::move(values));
 }
 
-std::string PhGraphTask::begin(PhGraphInputNode *input, const PhVariant &values,
-                               const std::string &name,
-                               std::shared_ptr<PhGraphRun> outer,
-                               std::shared_ptr<PhGraphRun> given) {
+std::string PhGraphSession::begin(PhGraphInputNode *input,
+                                  const PhVariant &values,
+                                  const std::string &name,
+                                  std::shared_ptr<PhGraphRun> outer,
+                                  std::shared_ptr<PhGraphRun> given) {
   if (isGoing())
     return "it is going on";
   _impl->info = {};
@@ -173,7 +177,7 @@ std::string PhGraphTask::begin(PhGraphInputNode *input, const PhVariant &values,
   return {};
 }
 
-void PhGraphTask::stop(PhGraphRunState state, const std::string &why) {
+void PhGraphSession::stop(PhGraphRunState state, const std::string &why) {
   if (_impl->phase != Impl::Phase::Running)
     return;
   _impl->info.state = state;
@@ -184,7 +188,7 @@ void PhGraphTask::stop(PhGraphRunState state, const std::string &why) {
     _impl->cleanUp();
 }
 
-bool PhGraphTask::settle(double deltaTime) {
+bool PhGraphSession::settle(double deltaTime) {
   if (!isGoing())
     return false;
   PhGraphRun &run = *_impl->run;
@@ -211,7 +215,7 @@ bool PhGraphTask::settle(double deltaTime) {
   // A failure here changes nothing about how it ends, and must not hold up the
   // rest of the clean-up.
   if (run.failed()) {
-    PH_LOG_WARN("Task {}: cleaning up, {} failed: {}", _impl->info.graph,
+    PH_LOG_WARN("Graph {}: cleaning up, {} failed: {}", _impl->info.graph,
                 run.failedNodeName(), run.failure());
     run.clearFailure();
   }
@@ -227,7 +231,7 @@ bool PhGraphTask::settle(double deltaTime) {
   if (!run.hasOutput() && !_impl->executor.isQuiet()) {
     if (_impl->stoppingFor < _impl->stopTimeout)
       return false;
-    PH_LOG_WARN("Task {} was still cleaning up after {} s", _impl->info.graph,
+    PH_LOG_WARN("Graph {} was still cleaning up after {} s", _impl->info.graph,
                 _impl->stopTimeout);
   }
   // What the clean-up said last.

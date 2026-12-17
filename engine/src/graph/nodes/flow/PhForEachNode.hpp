@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/PhDiagnostic.hpp"
-#include "graph/PhGroupNode.hpp"
+#include "graph/PhContainerNode.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <memory>
@@ -26,7 +26,7 @@ enum class PhForEachOnError {
 // the output side takes its result. Wired, "keep" leaves out of the results the
 // items that do not reach it. The inputs a person adds are the same for every
 // item, as they were at the start; an output added is a list, like the results.
-class PH_API PhForEachNode : public PhGroupNode {
+class PH_API PhForEachNode : public PhContainerNode {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

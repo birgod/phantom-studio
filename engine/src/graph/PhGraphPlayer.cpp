@@ -30,7 +30,7 @@ struct PhGraphPlayer::Impl {
   PhSignal<PhGraphRunInfo> finished;
 
   // It has no end to come to.
-  bool isContinuous() const { return node->mode() == PhGraphPartMode::Always; }
+  bool isContinuous() const { return node->mode() == PhGraphMode::Always; }
   bool isGraph() const {
     return definition && !definition->assetId.empty() &&
            definition->error.empty();
@@ -208,9 +208,9 @@ void PhGraphPlayer::cancel() {
   pulse("cancel");
 }
 
-PhGraphPartMode PhGraphPlayer::mode() const { return _impl->node->mode(); }
+PhGraphMode PhGraphPlayer::mode() const { return _impl->node->mode(); }
 
-void PhGraphPlayer::setMode(PhGraphPartMode mode) {
+void PhGraphPlayer::setMode(PhGraphMode mode) {
   if (mode == this->mode())
     return;
   // What goes on is of the other way.

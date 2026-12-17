@@ -11,7 +11,7 @@ class PhGraphContainer;
 class PhGraphNode;
 class PhGraphPort;
 class PhGraphRun;
-class PhGroupNode;
+class PhContainerNode;
 
 struct PhGraphFrameContext {
   double deltaTime = 0.0;
@@ -24,7 +24,7 @@ struct PhGraphExecutionLimits {
 };
 
 // The nodes that step together with those of `contents`: theirs and their
-// groups', down to what runs apart (PhGroupNode::runsApart).
+// groups', down to what runs apart (PhContainerNode::runsApart).
 PH_API std::vector<PhGraphNode *>
 phNodesSteppedWith(const PhGraphContainer &contents);
 
@@ -38,7 +38,7 @@ public:
   // `face` is the node the contents are in, when they run apart from the graph
   // around it: what it was given is read through its inputs.
   explicit PhGraphExecutor(PhGraphContainer &contents,
-                           PhGroupNode *face = nullptr);
+                           PhContainerNode *face = nullptr);
   ~PhGraphExecutor();
 
   PhGraphExecutor(const PhGraphExecutor &) = delete;

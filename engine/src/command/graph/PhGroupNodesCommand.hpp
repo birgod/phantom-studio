@@ -8,6 +8,9 @@
 #include "graph/PhGraphNode.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGroupNode.hpp"
+#include "graph/nodes/graph/PhGraphInputNode.hpp"
+#include "graph/nodes/graph/PhGraphOutputNode.hpp"
+#include "graph/run/PhGraphConversion.hpp"
 #include "math/PhVector.hpp"
 
 #include <algorithm>
@@ -17,12 +20,12 @@
 #include <unordered_set>
 #include <vector>
 
-// Wraps a set of sibling nodes into a new PhGroupNode. Connections fully inside
-// the selection move into the group; connections crossing the selection border
-// are re-routed through auto-created interface slots (inputs for incoming
-// edges, outputs for outgoing edges). Undo/redo toggle where the nodes live and
-// which edges are attached, keeping the created group (and its ports) intact so
-// endpoint ids stay stable.
+// Wraps a set of sibling nodes into a new Group. Connections fully inside the
+// selection move into the group; connections crossing the selection border
+// are re-routed through what its Graph Input and Output declare (an input for
+// each outside producer, an output for each inside source). Undo/redo toggle
+// where the nodes live and which edges are attached, keeping the created group
+// (and its ports) intact so endpoint ids stay stable.
 class PhGroupNodesCommand : public PhGraphEditCommand {
   std::vector<std::string> _nodeIds;
   std::string _groupName;
@@ -107,7 +110,10 @@ private:
         std::remove_if(_nodeIds.begin(), _nodeIds.end(),
                        [&](const std::string &id) {
                          auto *n = container.findNode(id);
-                         return !n || dynamic_cast<PhGraphInterfaceNode *>(n);
+                         // Nor the ends of the graph they are in.
+                         return !n || dynamic_cast<PhGraphInterfaceNode *>(n) ||
+                                dynamic_cast<PhGraphInputNode *>(n) ||
+                                dynamic_cast<PhGraphOutputNode *>(n);
                        }),
         _nodeIds.end());
     selected.insert(_nodeIds.begin(), _nodeIds.end());
@@ -133,18 +139,32 @@ private:
 
     _group = std::make_shared<PhGroupNode>(_groupName);
 
-    // Position at the selection centroid.
+    // Position at the selection centroid, its ends either side of it.
     PhVector2f centroid{0.0f, 0.0f};
+    float left = 0.0f, right = 0.0f;
     int count = 0;
     for (const auto &id : _nodeIds)
       if (auto *n = container.findNode(id)) {
-        centroid = PhVector2f{centroid.x() + n->position().x(),
-                              centroid.y() + n->position().y()};
+        const float x = n->position().x();
+        left = count ? std::min(left, x) : x;
+        right = count ? std::max(right, x) : x;
+        centroid =
+            PhVector2f{centroid.x() + x, centroid.y() + n->position().y()};
         ++count;
       }
     if (count > 0)
-      _group->setPosition(
-          PhVector2f{centroid.x() / count, centroid.y() / count});
+      centroid = PhVector2f{centroid.x() / count, centroid.y() / count};
+    _group->setPosition(centroid);
+    PhGraphInputNode *input = nullptr;
+    PhGraphOutputNode *output = nullptr;
+    for (auto *node : _group->container().getNodes()) {
+      if (auto *in = dynamic_cast<PhGraphInputNode *>(node))
+        input = in;
+      if (auto *out = dynamic_cast<PhGraphOutputNode *>(node))
+        output = out;
+    }
+    input->setPosition(PhVector2f{left - 280.0f, centroid.y()});
+    output->setPosition(PhVector2f{right + 280.0f, centroid.y()});
 
     scene.addNodeToGroup(_groupId, _group);
 
@@ -163,60 +183,69 @@ private:
         _movedInternal.push_back(std::move(owned));
       }
 
-    // Inbound edges -> one input slot per distinct external producer.
-    std::unordered_map<std::string, PhGraphPort *> proxyForProducer;
+    // What it declares: one input per outside producer, one output per inside
+    // source, by their pins' names.
+    const auto line = [](const std::string &name, const PhGraphPort &port) {
+      return name + " (" + (port.isExec() ? "pulse" : port.dataType()) + ")";
+    };
+    std::vector<std::string> inputNames, outputNames, inputLines, outputLines;
+    std::unordered_map<std::string, std::string> nameOfProducer, nameOfSource;
+    for (auto *c : inbound)
+      if (auto *producer = c->fromPort();
+          producer && c->toPort() &&
+          !nameOfProducer.contains(producer->getId())) {
+        const auto name = phDeclaredName(producer->getName(), inputNames);
+        inputNames.push_back(name);
+        inputLines.push_back(line(name, *producer));
+        nameOfProducer[producer->getId()] = name;
+      }
+    for (auto *c : outbound)
+      if (auto *source = c->fromPort();
+          source && c->toPort() && !nameOfSource.contains(source->getId())) {
+        const auto name = phDeclaredName(source->getName(), outputNames);
+        outputNames.push_back(name);
+        outputLines.push_back(line(name, *source));
+        nameOfSource[source->getId()] = name;
+      }
+    input->setInputs(inputLines);
+    output->setOutputs(outputLines);
+
+    std::unordered_set<std::string> fed;
     for (auto *c : inbound) {
       auto *producer = c->fromPort();
       auto *sink = c->toPort();
       if (!producer || !sink)
         continue;
-      PhGraphPort *proxyOut = nullptr;
-      auto it = proxyForProducer.find(producer->getId());
-      if (it == proxyForProducer.end()) {
-        const std::string slotId =
-            _group->addSlot(PhGraphPortDirection::Input, producer->getName(),
-                            producer->dataType(), producer->kind());
-        const auto *slot = _group->findSlot(slotId);
-        auto *ext = _group->findPort(slot->externalPortId);
-        proxyOut = _group->inputAnchor()->findPort(slot->proxyPortId);
-        auto pc = std::make_shared<PhGraphConnection>(producer, ext);
+      const std::string &name = nameOfProducer[producer->getId()];
+      if (fed.insert(name).second) {
+        auto pc = std::make_shared<PhGraphConnection>(producer,
+                                                      _group->findInput(name));
         container.addConnection(pc);
         _createdInParent.push_back(std::move(pc));
-        proxyForProducer[producer->getId()] = proxyOut;
-      } else {
-        proxyOut = it->second;
       }
-      auto gc = std::make_shared<PhGraphConnection>(proxyOut, sink);
+      auto gc =
+          std::make_shared<PhGraphConnection>(input->findOutput(name), sink);
       _group->container().addConnection(gc);
       _createdInGroup.push_back(std::move(gc));
       if (auto owned = container.detachConnection(c))
         _boundaryOriginals.push_back(std::move(owned));
     }
 
-    // Outbound edges -> one output slot per distinct internal source.
-    std::unordered_map<std::string, PhGraphPort *> extForSource;
+    std::unordered_set<std::string> given;
     for (auto *c : outbound) {
       auto *source = c->fromPort();
       auto *consumer = c->toPort();
       if (!source || !consumer)
         continue;
-      PhGraphPort *ext = nullptr;
-      auto it = extForSource.find(source->getId());
-      if (it == extForSource.end()) {
-        const std::string slotId =
-            _group->addSlot(PhGraphPortDirection::Output, source->getName(),
-                            source->dataType(), source->kind());
-        const auto *slot = _group->findSlot(slotId);
-        ext = _group->findPort(slot->externalPortId);
-        auto *proxyIn = _group->outputAnchor()->findPort(slot->proxyPortId);
-        auto gc = std::make_shared<PhGraphConnection>(source, proxyIn);
+      const std::string &name = nameOfSource[source->getId()];
+      if (given.insert(name).second) {
+        auto gc = std::make_shared<PhGraphConnection>(source,
+                                                      output->findInput(name));
         _group->container().addConnection(gc);
         _createdInGroup.push_back(std::move(gc));
-        extForSource[source->getId()] = ext;
-      } else {
-        ext = it->second;
       }
-      auto pc = std::make_shared<PhGraphConnection>(ext, consumer);
+      auto pc = std::make_shared<PhGraphConnection>(_group->findOutput(name),
+                                                    consumer);
       container.addConnection(pc);
       _createdInParent.push_back(std::move(pc));
       if (auto owned = container.detachConnection(c))

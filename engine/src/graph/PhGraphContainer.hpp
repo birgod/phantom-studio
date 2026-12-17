@@ -11,8 +11,8 @@ class PhGraphPort;
 class PhGraphConnection;
 
 // Owns a flat set of nodes linked by directed connections. Both PhGraph
-// (the graph root) and PhGroupNode (a nested sub-graph) hold one of these, so
-// the structural node/connection logic lives in a single place. Lifecycle
+// (the graph root) and PhContainerNode (a nested sub-graph) hold one of these,
+// so the structural node/connection logic lives in a single place. Lifecycle
 // (load/start) and graph/parent wiring are the owner's responsibility; the
 // container only stores and links.
 class PH_API PhGraphContainer {

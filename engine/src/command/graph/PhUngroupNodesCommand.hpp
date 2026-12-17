@@ -4,19 +4,21 @@
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphConnection.hpp"
 #include "graph/PhGraphContainer.hpp"
-#include "graph/PhGraphInterfaceNode.hpp"
 #include "graph/PhGraphNode.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGroupNode.hpp"
+#include "graph/nodes/graph/PhGraphInputNode.hpp"
+#include "graph/nodes/graph/PhGraphOutputNode.hpp"
 
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
-// Dissolves a group: its children move out to the enclosing container and every
-// edge that crossed the boundary via an interface slot is reconnected
-// directly (outside producer -> inside consumer, and vice versa). Undo
+// Dissolves a Group: its children move out to the enclosing container and every
+// edge that crossed the boundary through its Graph Input and Output is
+// reconnected directly (outside producer -> inside consumer, and vice versa);
+// what only those have -- "started", "finish" -- goes with them. Undo
 // re-groups by moving the children back into the (kept-alive) group and
 // restoring the original boundary edges. Mirrors PhGroupNodesCommand in
 // reverse.
@@ -39,9 +41,11 @@ public:
   std::string whyNot() const override {
     if (const std::string why = PhGraphEditCommand::whyNot(); !why.empty())
       return why;
-    const auto *group =
-        dynamic_cast<PhGroupNode *>(_scene.get()->findNodeRecursive(_targetId));
-    if (group && group->ownsContents() && group->runsApart())
+    auto *node = _scene.get()->findNodeRecursive(_targetId);
+    const auto *group = dynamic_cast<PhGroupNode *>(node);
+    if (node && !group)
+      return "\"" + node->getName() + "\" is not a Group";
+    if (group && group->runsApart())
       return "\"" + group->getName() +
              "\" runs what is in it on its own: copy its nodes out instead";
     return phWhyNotEditGroup(group);
@@ -111,11 +115,7 @@ private:
     // still intact).
     for (const auto &slot : group->interfaceSlots()) {
       PhGraphPort *ext = group->findPort(slot.externalPortId);
-      PhGraphInterfaceNode *anchor =
-          slot.direction == PhGraphPortDirection::Input ? group->inputAnchor()
-                                                        : group->outputAnchor();
-      PhGraphPort *proxy =
-          anchor ? anchor->findPort(slot.proxyPortId) : nullptr;
+      PhGraphPort *proxy = group->proxyPort(slot);
       if (!ext || !proxy)
         continue;
 
@@ -131,23 +131,25 @@ private:
             _newConns.push_back(
                 std::make_shared<PhGraphConnection>(producer, c->toPort()));
       } else {
-        PhGraphPort *source = nullptr;
-        for (auto *c : group->container().getConnections())
-          if (c->toPort() == proxy)
-            source = c->fromPort();
-        if (!source)
-          continue;
-        for (auto *c : container.getConnections())
-          if (c->fromPort() == ext && c->toPort())
-            _newConns.push_back(
-                std::make_shared<PhGraphConnection>(source, c->toPort()));
+        // Every Graph Output that has it gives it.
+        for (auto *c : group->container().getConnections()) {
+          auto *to = c->toPort();
+          if (!to || !c->fromPort() || to->getName() != proxy->getName() ||
+              !dynamic_cast<PhGraphOutputNode *>(to->getNode()))
+            continue;
+          for (auto *out : container.getConnections())
+            if (out->fromPort() == ext && out->toPort())
+              _newConns.push_back(std::make_shared<PhGraphConnection>(
+                  c->fromPort(), out->toPort()));
+        }
       }
     }
 
-    // Children (everything but the two anchors) and the connections purely
-    // among them (edges touching an anchor are boundary edges, dropped).
+    // Children (everything but its ends) and the connections purely among
+    // them (edges touching an end are boundary edges, dropped).
     auto isAnchor = [](PhGraphNode *n) {
-      return dynamic_cast<PhGraphInterfaceNode *>(n) != nullptr;
+      return dynamic_cast<PhGraphInputNode *>(n) ||
+             dynamic_cast<PhGraphOutputNode *>(n);
     };
     std::vector<PhGraphNode *> children;
     for (auto *n : group->container().getNodes())

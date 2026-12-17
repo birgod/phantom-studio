@@ -11,7 +11,7 @@
 #include "graph/run/PhGraphLibrary.hpp"
 #include "graph/run/PhGraphParameterPorts.hpp"
 #include "graph/run/PhGraphRunServer.hpp"
-#include "graph/run/PhGraphTask.hpp"
+#include "graph/run/PhGraphSession.hpp"
 #include "reflection/PhReflection.hpp"
 #include "serialization/PhIdRemap.hpp"
 
@@ -58,54 +58,14 @@ struct PhGraphPartNode::Impl {
   std::vector<std::string> absent;
   // Its contents run apart: started, they go on until they end.
   bool apart = false;
-  PhGraphPartMode mode = PhGraphPartMode::Started;
-  PhGraphSource source = PhGraphSource::Embedded;
+  PhGraphMode mode = PhGraphMode::Started;
   // What the model calls each node of its contents, by the node's own id.
   std::unordered_map<std::string, std::string> modelIds;
 };
 
 PhGraphPartNode::PhGraphPartNode()
     : PhStartableNode(kDefaultName), _impl(std::make_unique<Impl>()) {
-  becomeEmbedded();
-}
-
-void PhGraphPartNode::becomeEmbedded() {
-  _impl->source = PhGraphSource::Embedded;
-  _impl->apart = true;
-  _impl->built = true;
-  _impl->error.clear();
-  _impl->absent.clear();
-  _impl->definition.reset();
-  _impl->modelIds.clear();
-  setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
-  // What it starts with; a file's take their place as it is read.
-  if (!inputNode())
-    makeOwnContents();
-  declareOwnContents(PhAbsentPin::KeepWired);
-}
-
-PhGraphSource PhGraphPartNode::source() const { return _impl->source; }
-
-void PhGraphPartNode::setSource(PhGraphSource source) {
-  if (_impl->source == source || isGoing())
-    return;
-  if (source == PhGraphSource::Embedded) {
-    if (auto *runs = PhEngine::getInstance().findSubsystem<PhGraphRunServer>())
-      runs->setInstance(*this, {}, {}, {});
-    // Its Graph's nodes become its own, under the ids they have here.
-    _impl->asset.clear();
-    becomeEmbedded();
-    notifyPropertyChanged("graph");
-  } else {
-    _impl->source = source;
-    _impl->built = false;
-    clearSlots();
-    clearContents();
-    if (getGraph())
-      build();
-  }
-  notifyPropertyChanged("source");
-  notifyPropertyChanged("status");
+  clearContents();
 }
 
 PhGraphPartNode::~PhGraphPartNode() {
@@ -127,15 +87,6 @@ void PhGraphPartNode::setAsset(const std::string &graph) {
   const std::string &id = known.empty() ? graph : known;
   if (_impl->asset == id)
     return;
-  if (isEmbedded()) {
-    // Read from a file, what it has comes from the Graph.
-    if (id.empty())
-      return;
-    _impl->source = PhGraphSource::Asset;
-    clearSlots();
-    clearContents();
-    notifyPropertyChanged("source");
-  }
   const std::string former = std::exchange(_impl->asset, id);
   _impl->built = false;
   // Out of a graph it is being read from a file, which says its name.
@@ -146,9 +97,9 @@ void PhGraphPartNode::setAsset(const std::string &graph) {
   notifyPropertyChanged("graph");
 }
 
-PhGraphPartMode PhGraphPartNode::mode() const { return _impl->mode; }
+PhGraphMode PhGraphPartNode::mode() const { return _impl->mode; }
 
-void PhGraphPartNode::setMode(PhGraphPartMode mode) {
+void PhGraphPartNode::setMode(PhGraphMode mode) {
   if (_impl->mode == mode)
     return;
   _impl->mode = mode;
@@ -168,8 +119,6 @@ std::string PhGraphPartNode::graphChoices() const {
 }
 
 PhDiagnostic PhGraphPartNode::status() const {
-  if (isEmbedded())
-    return ownContentsStatus();
   if (_impl->asset.empty())
     return PhDiagnostic::info("Choose a graph.");
   if (!_impl->error.empty())
@@ -182,10 +131,10 @@ PhDiagnostic PhGraphPartNode::status() const {
 }
 
 void PhGraphPartNode::setGraph(PhGraph *graph) {
-  PhGroupNode::setGraph(graph);
+  PhContainerNode::setGraph(graph);
   // Out of a graph it was not brought up to date.
   auto *graphs = library();
-  if (graph && !isEmbedded() &&
+  if (graph &&
       (!_impl->built || (graphs && !_impl->asset.empty() &&
                          graphs->stampOf(_impl->asset) != _impl->stamp)))
     build();
@@ -193,7 +142,7 @@ void PhGraphPartNode::setGraph(PhGraph *graph) {
 
 void PhGraphPartNode::readPins() {
   auto *graphs = library();
-  if (!graphs || isEmbedded() || _impl->asset.empty())
+  if (!graphs || _impl->asset.empty())
     return;
   _impl->definition = graphs->latest(_impl->asset);
   if (_impl->definition->error.empty())
@@ -203,7 +152,7 @@ void PhGraphPartNode::readPins() {
 bool PhGraphPartNode::refresh() {
   auto *graphs = library();
   // One going on goes by what it started with.
-  if (!getGraph() || !graphs || isGoing() || isEmbedded())
+  if (!getGraph() || !graphs || isGoing())
     return false;
   if (_impl->built &&
       (_impl->asset.empty() || graphs->stampOf(_impl->asset) == _impl->stamp))
@@ -214,7 +163,7 @@ bool PhGraphPartNode::refresh() {
 }
 
 bool PhGraphPartNode::isInsideItself(const std::string &assetId) const {
-  for (const PhGroupNode *group = getParent(); group;
+  for (const PhContainerNode *group = getParent(); group;
        group = group->getParent())
     if (const auto *part = dynamic_cast<const PhGraphPartNode *>(group);
         part && part->_impl->definition &&
@@ -224,14 +173,14 @@ bool PhGraphPartNode::isInsideItself(const std::string &assetId) const {
 }
 
 void PhGraphPartNode::syncPins(PhAbsentPin absent) {
-  const PhGraphPartMode mode = _impl->mode;
-  _impl->absent = syncTaskPins(phRunInputs(mode), phRunOutputs(mode), absent);
+  const PhGraphMode mode = _impl->mode;
+  _impl->absent = syncStartPins(phRunInputs(mode), phRunOutputs(mode), absent);
 }
 
 void PhGraphPartNode::dropAbsentPins() {
   // Without its graph it keeps what it had.
-  if (!isEmbedded() && _impl->definition &&
-      !_impl->definition->assetId.empty() && _impl->definition->error.empty())
+  if (_impl->definition && !_impl->definition->assetId.empty() &&
+      _impl->definition->error.empty())
     syncPins(PhAbsentPin::KeepWired);
 }
 
@@ -243,7 +192,7 @@ void PhGraphPartNode::build() {
   if (auto *runs = PhEngine::getInstance().findSubsystem<PhGraphRunServer>())
     runs->setInstance(*this, {}, {}, {});
   // A start of one that cannot be made still fails, so it is not missed.
-  _impl->apart = _impl->mode == PhGraphPartMode::Started;
+  _impl->apart = _impl->mode == PhGraphMode::Started;
   setExecutionPolicy(_impl->apart ? PhGraphExecutionPolicy::EveryFrame
                                   : PhGraphExecutionPolicy::OnInputChanged);
   auto *graphs = library();
@@ -304,36 +253,7 @@ bool PhGraphPartNode::runsApart() const {
 
 const PhGraphSignature &PhGraphPartNode::signature() const {
   static const PhGraphSignature kNone;
-  if (isEmbedded())
-    return ownSignature();
   return _impl->definition ? _impl->definition->signature : kNone;
-}
-
-// Read back, its pins are the file's: the declarations only tie them inside.
-void PhGraphPartNode::rebindInterface() {
-  if (isEmbedded())
-    declareOwnContents(PhAbsentPin::Keep);
-  else
-    PhStartableNode::rebindInterface();
-}
-
-// Out of what it is being read from, a Graph Input says nothing yet.
-void PhGraphPartNode::contentsDeclared() {
-  if (isEmbedded() && !isGoing())
-    declareOwnContents(PhAbsentPin::KeepWired);
-}
-
-void PhGraphPartNode::pulse(const std::string &input) {
-  auto *port = findInput(input);
-  if (runsApart()) {
-    PhStartableNode::pulse(input);
-    return;
-  }
-  if (!port || !port->isExec() || !isStarted())
-    return;
-  // Nothing of what it is listens to its own pins: a wire is led through them.
-  if (auto *graph = inputNode())
-    graph->trigger(input);
 }
 
 uint64_t PhGraphPartNode::pulses(const std::string &output) const {
@@ -351,20 +271,16 @@ uint64_t PhGraphPartNode::pulses(const std::string &output) const {
 
 void PhGraphPartNode::process() {
   if (runsApart())
-    processTask();
+    processSession();
 }
 
 std::string PhGraphPartNode::whyNotStart() const {
-  if (isEmbedded())
-    return {};
   if (_impl->asset.empty())
     return "it has no graph to run";
   return _impl->error;
 }
 
 void PhGraphPartNode::renew() {
-  if (isEmbedded())
-    return;
   clearSlots();
   auto former = takeContents();
   makeContents();
@@ -374,7 +290,7 @@ void PhGraphPartNode::renew() {
 // What was saved or chosen meanwhile.
 void PhGraphPartNode::ended() {
   if (auto *graphs = library();
-      graphs && getGraph() && !isEmbedded() &&
+      graphs && getGraph() &&
       (!_impl->built || graphs->stampOf(_impl->asset) != _impl->stamp))
     getGraph()->refreshParts();
 }
@@ -384,15 +300,10 @@ const PhGraphParameter *PhGraphPartNode::input(const std::string &name) const {
 }
 
 PH_REGISTRATION {
-  PhEnum<PhGraphPartMode>("GraphPartMode")
+  PhEnum<PhGraphMode>("GraphMode")
       .module("Graph")
-      .value("Started", PhGraphPartMode::Started)
-      .value("Always", PhGraphPartMode::Always);
-
-  PhEnum<PhGraphSource>("GraphSource")
-      .module("Graph")
-      .value("Asset", PhGraphSource::Asset)
-      .value("Embedded", PhGraphSource::Embedded);
+      .value("Started", PhGraphMode::Started)
+      .value("Always", PhGraphMode::Always);
 
   PhType<PhGraphPartNode>("GraphPartNode")
       .module("Graph")
@@ -401,27 +312,15 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Graph")
       .type_meta("label", std::string("Graph"))
       .type_meta(PhMeta::Description,
-                 "A Graph as one node: what its Graph Input and Outputs "
-                 "declare are the pins. Embedded, it is written in place: open "
-                 "it to wire what it does from its Graph Input's `started` to "
-                 "its Graph Output's `finish`. Asset, it is a Graph of the "
-                 "project, and every node that is that Graph follows it as it "
-                 "is saved.")
+                 "A Graph of the project as one node: what its Graph Input and "
+                 "Outputs declare are the pins. Every node that is that Graph "
+                 "follows it as it is saved.")
       .method("graphChoices", &PhGraphPartNode::graphChoices)
       .meta(PhMeta::ReadOnly, true)
-      // Before "graph": read back, the one says what the other means.
-      .property("source", &PhGraphPartNode::source, &PhGraphPartNode::setSource)
-      .meta(PhMeta::Description,
-            "Embedded: the Graph is written in this node and saved with it. "
-            "Asset: it is a Graph of the project.")
       .property("graph", &PhGraphPartNode::asset, &PhGraphPartNode::setAsset)
       .meta("options_method", "graphChoices")
-      .meta(PhMeta::EditorVisibleWhen, "source")
-      .meta(PhMeta::EditorVisibleEquals, "Asset")
       .meta(PhMeta::Description, "The Graph this node is.")
       .property("mode", &PhGraphPartNode::mode, &PhGraphPartNode::setMode)
-      .meta(PhMeta::EditorVisibleWhen, "source")
-      .meta(PhMeta::EditorVisibleEquals, "Asset")
       .meta(PhMeta::Description,
             "Started: `start` runs the Graph until its Graph Output "
             "finishes, stepped every frame meanwhile, and `cancel` ends it. "

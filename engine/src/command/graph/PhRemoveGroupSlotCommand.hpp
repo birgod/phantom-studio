@@ -1,13 +1,13 @@
 #pragma once
 
 #include "command/graph/PhGraphEditCommand.hpp"
+#include "graph/PhContainerNode.hpp"
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphConnection.hpp"
 #include "graph/PhGraphContainer.hpp"
 #include "graph/PhGraphInterfaceNode.hpp"
 #include "graph/PhGraphNode.hpp"
 #include "graph/PhGraphPort.hpp"
-#include "graph/PhGroupNode.hpp"
 
 #include <memory>
 #include <string>
@@ -85,19 +85,19 @@ public:
   std::string getName() const override { return "Remove Group Slot"; }
 
 private:
-  PhGroupNode *resolveGroup() {
+  PhContainerNode *resolveGroup() {
     auto *scene = _scene.get();
-    return scene
-               ? dynamic_cast<PhGroupNode *>(scene->findNodeRecursive(_groupId))
-               : nullptr;
+    return scene ? dynamic_cast<PhContainerNode *>(
+                       scene->findNodeRecursive(_groupId))
+                 : nullptr;
   }
-  PhGraphInterfaceNode *anchorOf(PhGroupNode &group) const {
+  PhGraphInterfaceNode *anchorOf(PhContainerNode &group) const {
     return _slot.direction == PhGraphPortDirection::Input
                ? group.inputAnchor()
                : group.outputAnchor();
   }
   static PhGraphContainer *enclosingContainer(PhGraph &scene,
-                                              PhGroupNode &group) {
+                                              PhContainerNode &group) {
     return group.getParent() ? &group.getParent()->container()
                              : &scene.rootContainer();
   }

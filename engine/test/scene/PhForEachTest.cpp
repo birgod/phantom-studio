@@ -122,7 +122,7 @@ const char *kNormal =
 const char *kBad =
     R"({"items":[{"name":"A","price":100,"qty":3},{"name":"B","price":null,"qty":2},{"name":"C","price":500,"qty":1}]})";
 
-void wireIn(PhGroupNode *group, PhGraphNode *from, const char *output,
+void wireIn(PhContainerNode *group, PhGraphNode *from, const char *output,
             PhGraphNode *to, const char *input) {
   ASSERT_NE(group->container().connect(from->findOutput(output),
                                        to->findInput(input)),
@@ -130,7 +130,7 @@ void wireIn(PhGroupNode *group, PhGraphNode *from, const char *output,
       << output << " -> " << input;
 }
 
-template <typename T> T *addIn(PhGroupNode *group) {
+template <typename T> T *addIn(PhContainerNode *group) {
   return static_cast<T *>(group->addNode(std::make_shared<T>()));
 }
 
@@ -208,7 +208,7 @@ TEST_F(PhForEachTest, EveryItemIsDoneAndTheResultsAreInOrder) {
   const Lists lists = makeLists(scene, false);
   for (const int parallel : {1, 2, 8}) {
     lists.each->setParallel(parallel);
-    const auto run = runOnce(workflows(), scene, lists.input, kNormal);
+    const auto run = runOnce(runServer(), scene, lists.input, kNormal);
     EXPECT_EQ(run.state, PhGraphRunState::Succeeded) << run.error;
     EXPECT_EQ(outputOf(run, "kept"),
               R"([{"name":"A","total":300},{"name":"B","total":40},)"
@@ -220,7 +220,7 @@ TEST_F(PhForEachTest, EveryItemIsDoneAndTheResultsAreInOrder) {
 TEST_F(PhForEachTest, OnlyWhatReachesKeepIsKept) {
   PhGraphScene scene;
   const Lists lists = makeLists(scene, true);
-  const auto run = runOnce(workflows(), scene, lists.input, kNormal);
+  const auto run = runOnce(runServer(), scene, lists.input, kNormal);
   EXPECT_EQ(outputOf(run, "kept"),
             R"([{"name":"A","total":300},{"name":"C","total":500}])")
       << run.error;
@@ -231,7 +231,7 @@ TEST_F(PhForEachTest, OnlyWhatReachesKeepIsKept) {
 TEST_F(PhForEachTest, AnEmptyListIsDoneToo) {
   PhGraphScene scene;
   const Lists lists = makeLists(scene, true);
-  const auto run = runOnce(workflows(), scene, lists.input, R"({"items":[]})");
+  const auto run = runOnce(runServer(), scene, lists.input, R"({"items":[]})");
   EXPECT_EQ(run.state, PhGraphRunState::Succeeded) << run.error;
   EXPECT_EQ(outputOf(run, "kept"), "[]");
   EXPECT_EQ(outputOf(run, "count"), "0");
@@ -240,13 +240,13 @@ TEST_F(PhForEachTest, AnEmptyListIsDoneToo) {
 TEST_F(PhForEachTest, AnItemThatFailsStopsOrIsMarkedOrIsDropped) {
   PhGraphScene scene;
   const Lists lists = makeLists(scene, false);
-  auto run = runOnce(workflows(), scene, lists.input, kBad);
+  auto run = runOnce(runServer(), scene, lists.input, kBad);
   EXPECT_EQ(run.state, PhGraphRunState::Failed);
   EXPECT_EQ(run.nodeId, lists.each->getId());
   EXPECT_EQ(run.error, "item 2: Total: no price for B");
 
   lists.each->setOnError(PhForEachOnError::KeepError);
-  run = runOnce(workflows(), scene, lists.input, kBad);
+  run = runOnce(runServer(), scene, lists.input, kBad);
   EXPECT_EQ(run.state, PhGraphRunState::Succeeded) << run.error;
   EXPECT_EQ(outputOf(run, "kept"),
             R"([{"name":"A","total":300},{"error":"Total: no price for B"},)"
@@ -254,7 +254,7 @@ TEST_F(PhForEachTest, AnItemThatFailsStopsOrIsMarkedOrIsDropped) {
   EXPECT_EQ(outputOf(run, "failedCount"), "1");
 
   lists.each->setOnError(PhForEachOnError::Drop);
-  run = runOnce(workflows(), scene, lists.input, kBad);
+  run = runOnce(runServer(), scene, lists.input, kBad);
   EXPECT_EQ(outputOf(run, "kept"),
             R"([{"name":"A","total":300},{"name":"C","total":500}])");
   EXPECT_EQ(outputOf(run, "count"), "2");
@@ -266,12 +266,12 @@ TEST_F(PhForEachTest, WhatIsNotAListFailsOutLoud) {
   const Lists lists = makeLists(scene, false);
   for (const char *input : {R"({"items":7})", R"({"items":{"a":1}})",
                             R"({"items":"words"})", "{}"}) {
-    const auto run = runOnce(workflows(), scene, lists.input, input);
+    const auto run = runOnce(runServer(), scene, lists.input, input);
     EXPECT_EQ(run.state, PhGraphRunState::Failed) << input;
     EXPECT_NE(run.error.find("items"), std::string::npos) << run.error;
   }
   // Text that is a list is one.
-  const auto run = runOnce(workflows(), scene, lists.input,
+  const auto run = runOnce(runServer(), scene, lists.input,
                            R"({"items":"[{\"name\":\"A\",\"price\":1,)"
                            R"(\"qty\":2}]"})");
   EXPECT_EQ(outputOf(run, "kept"), R"([{"name":"A","total":2}])") << run.error;
@@ -286,7 +286,7 @@ TEST_F(PhForEachTest, NoMoreThanItIsToldGoOnAtOnce) {
   for (const int parallel : {1, 3}) {
     lists.each->setParallel(parallel);
     PhTotalNode::most = 0;
-    const auto run = runOnce(workflows(), scene, lists.input, kNormal);
+    const auto run = runOnce(runServer(), scene, lists.input, kNormal);
     EXPECT_EQ(outputOf(run, "count"), "3") << run.error;
     EXPECT_EQ(PhTotalNode::most, parallel);
     EXPECT_EQ(PhTotalNode::atWork, 0);
@@ -302,12 +302,12 @@ TEST_F(PhForEachTest, AThousandItemsDoNotWaitForEachOther) {
     items += (i ? "," : "") + std::string(R"({"name":"x","price":1,"qty":)") +
              std::to_string(i) + "}";
   const auto run =
-      runOnce(workflows(), scene, lists.input, R"({"items":[)" + items + "]}");
+      runOnce(runServer(), scene, lists.input, R"({"items":[)" + items + "]}");
   EXPECT_EQ(outputOf(run, "count"), "1000") << run.error;
   EXPECT_EQ(phValueAt(run.output, "kept[999].total")->toReal(), 999.0);
   RecordProperty("milliseconds", static_cast<int>(run.duration * 1000));
   // Of so many, the first ones are kept to be looked into.
-  EXPECT_LT(workflows().getSteps(run.id).size(), 200u);
+  EXPECT_LT(runServer().getSteps(run.id).size(), 200u);
 }
 
 TEST_F(PhForEachTest, OneInAnotherAndInputsTheSameForAll) {
@@ -346,12 +346,12 @@ TEST_F(PhForEachTest, OneInAnotherAndInputsTheSameForAll) {
   PhGraphScene loaded;
   ASSERT_TRUE(loaded.graph().loadArchiveText(scene.graph().dumpArchive()));
   const auto run =
-      runOnce(workflows(), loaded, loaded.graph().findNode(input->getId()),
+      runOnce(runServer(), loaded, loaded.graph().findNode(input->getId()),
               R"({"rows":[["a","b"],[],["c"]],"unit":"m"})");
   EXPECT_EQ(outputOf(run, "result"), R"([["0.0=am","0.1=bm"],[],["2.0=cm"]])")
       << run.error;
 
-  const auto steps = workflows().getSteps(run.id);
+  const auto steps = runServer().getSteps(run.id);
   const auto *step = stepOf(steps, format, "2/0");
   ASSERT_NE(step, nullptr);
   EXPECT_EQ(phValueText(phValueAt(step->outputs, "text").value()), "2.0=cm");
@@ -415,13 +415,13 @@ TEST_F(PhForEachTest, StoppingTheGraphEndsIt) {
   scene.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(scene);
   wire(scene, input, "started", each, "start");
-  const std::string id = workflows().startGraph(scene.graph(), *input);
+  const std::string id = runServer().startGraph(scene.graph(), *input);
   ASSERT_TRUE(eventually([&] {
-    return workflows().getRun(id).state == PhGraphRunState::Running;
+    return runServer().getRun(id).state == PhGraphRunState::Running;
   }));
-  EXPECT_TRUE(workflows().stop(id));
-  ASSERT_TRUE(eventually([&] { return workflows().getRun(id).isOver(); }));
-  EXPECT_EQ(workflows().getRun(id).state, PhGraphRunState::Stopped);
+  EXPECT_TRUE(runServer().stop(id));
+  ASSERT_TRUE(eventually([&] { return runServer().getRun(id).isOver(); }));
+  EXPECT_EQ(runServer().getRun(id).state, PhGraphRunState::Stopped);
 }
 
 // A Graph an item has going puts things in order before the For Each is over.
@@ -463,7 +463,7 @@ TEST_F(PhForEachTest, WhatNeverEndsHasNoPlaceInIt) {
   EXPECT_EQ(lists.each->status().severity, PhSeverity::Ok);
   addIn<PhTickNode>(lists.each);
   EXPECT_EQ(lists.each->status().severity, PhSeverity::Error);
-  const auto run = runOnce(workflows(), scene, lists.input, kNormal);
+  const auto run = runOnce(runServer(), scene, lists.input, kNormal);
   EXPECT_EQ(run.state, PhGraphRunState::Failed);
   EXPECT_NE(run.error.find("Tick"), std::string::npos) << run.error;
 }
@@ -482,7 +482,7 @@ TEST_F(PhForEachTest, AGroupThatWasTriedOnOneIsTurnedIntoIt) {
 
   PhGroupNodesCommand group(&scene.graph(), "", {total->getId()});
   group.execute();
-  auto *made = dynamic_cast<PhGroupNode *>(total->getParent());
+  auto *made = dynamic_cast<PhContainerNode *>(total->getParent());
   ASSERT_NE(made, nullptr);
   const std::string before = scene.graph().dumpArchive();
 
@@ -491,7 +491,7 @@ TEST_F(PhForEachTest, AGroupThatWasTriedOnOneIsTurnedIntoIt) {
   turn.execute();
   auto *each = dynamic_cast<PhForEachNode *>(turn.replacement());
   ASSERT_NE(each, nullptr);
-  auto run = runOnce(workflows(), scene, input, kNormal);
+  auto run = runOnce(runServer(), scene, input, kNormal);
   EXPECT_EQ(outputOf(run, "result"),
             R"([{"name":"A","total":300},{"name":"B","total":40},)"
             R"({"name":"C","total":500}])")
@@ -503,7 +503,7 @@ TEST_F(PhForEachTest, AGroupThatWasTriedOnOneIsTurnedIntoIt) {
   turn.undo();
   EXPECT_EQ(scene.graph().dumpArchive(), before);
   turn.execute();
-  run = runOnce(workflows(), scene, input, kNormal);
+  run = runOnce(runServer(), scene, input, kNormal);
   EXPECT_EQ(run.state, PhGraphRunState::Succeeded) << run.error;
 }
 
@@ -542,9 +542,9 @@ TEST_F(PhForEachTest, WaitAllGoesOnOnceAllCame) {
   wire(scene, isBoth, "true", wait, "in3");
   wire(scene, wait, "done", output, "finish");
 
-  auto run = runOnce(workflows(), scene, input, R"({"isBoth":true})");
+  auto run = runOnce(runServer(), scene, input, R"({"isBoth":true})");
   EXPECT_EQ(run.state, PhGraphRunState::Succeeded) << run.error;
-  run = runOnce(workflows(), scene, input, R"({"isBoth":false})");
+  run = runOnce(runServer(), scene, input, R"({"isBoth":false})");
   EXPECT_EQ(run.state, PhGraphRunState::NoOutput);
   EXPECT_EQ(run.error, "\"Wait All\" waits for in3 (If: true)");
 
@@ -565,7 +565,7 @@ TEST_F(PhForEachTest, FailSaysWhy) {
   fail->setMessage("{{name}} is not here");
   wire(scene, input, "started", fail, "in");
   wire(scene, input, "name", fail, "name");
-  const auto run = runOnce(workflows(), scene, input, R"({"name":"Ada"})");
+  const auto run = runOnce(runServer(), scene, input, R"({"name":"Ada"})");
   EXPECT_EQ(run.state, PhGraphRunState::Failed);
   EXPECT_EQ(run.error, "Ada is not here");
   EXPECT_EQ(run.nodeId, fail->getId());
@@ -577,11 +577,11 @@ TEST_F(PhForEachTest, ARunIsThereToBeLookedInto) {
   PhGraphScene scene;
   const Lists lists = makeLists(scene, false);
   lists.each->setOnError(PhForEachOnError::Drop);
-  const uint64_t before = workflows().revision();
-  const auto run = runOnce(workflows(), scene, lists.input, kBad);
-  EXPECT_GT(workflows().revision(), before);
+  const uint64_t before = runServer().revision();
+  const auto run = runOnce(runServer(), scene, lists.input, kBad);
+  EXPECT_GT(runServer().revision(), before);
   EXPECT_EQ(run.graphId, scene.graph().getId());
-  const auto steps = workflows().getSteps(run.id);
+  const auto steps = runServer().getSteps(run.id);
 
   const auto *each = stepOf(steps, lists.each);
   ASSERT_NE(each, nullptr);
@@ -610,17 +610,17 @@ TEST_F(PhForEachTest, AStoppedRunSaysWhatWasAtWork) {
   const Lists lists = makeLists(scene, false);
   lists.total->findInput("ms")->setValue(PhVariant(60000.0));
   const std::string id =
-      workflows().startGraph(scene.graph(), *lists.input, json(kNormal));
+      runServer().startGraph(scene.graph(), *lists.input, json(kNormal));
   ASSERT_TRUE(eventually(
-      [&] { return stepOf(workflows().getSteps(id), lists.each) != nullptr; }));
-  const auto going = workflows().getRun(id);
+      [&] { return stepOf(runServer().getSteps(id), lists.each) != nullptr; }));
+  const auto going = runServer().getRun(id);
   EXPECT_EQ(going.state, PhGraphRunState::Running);
   EXPECT_GT(going.startedAt, 0.0);
-  EXPECT_EQ(stepOf(workflows().getSteps(id), lists.each)->state,
+  EXPECT_EQ(stepOf(runServer().getSteps(id), lists.each)->state,
             PhGraphRunState::Running);
-  workflows().stop(id);
-  ASSERT_TRUE(eventually([&] { return workflows().getRun(id).isOver(); }));
-  EXPECT_EQ(stepOf(workflows().getSteps(id), lists.each)->state,
+  runServer().stop(id);
+  ASSERT_TRUE(eventually([&] { return runServer().getRun(id).isOver(); }));
+  EXPECT_EQ(stepOf(runServer().getSteps(id), lists.each)->state,
             PhGraphRunState::Stopped);
 }
 
@@ -654,14 +654,14 @@ TEST_F(PhForEachTest, APartInARunIsOfThatRun) {
   wire(outer, call, "count", output, "result");
   wire(outer, call, "done", output, "finish");
   const std::string id =
-      workflows().startGraph(outer.graph(), *input, json(kNormal));
-  ASSERT_TRUE(eventually([&] { return workflows().getRun(id).isOver(); }));
-  EXPECT_EQ(outputOf(workflows().getRun(id), "result"), "3")
-      << workflows().getRun(id).error;
+      runServer().startGraph(outer.graph(), *input, json(kNormal));
+  ASSERT_TRUE(eventually([&] { return runServer().getRun(id).isOver(); }));
+  EXPECT_EQ(outputOf(runServer().getRun(id), "result"), "3")
+      << runServer().getRun(id).error;
 
   (void)lists;
-  EXPECT_TRUE(workflows().getRuns(path).empty());
-  EXPECT_EQ(workflows().getRuns(outer.graph().getId()).size(), 1u);
+  EXPECT_TRUE(runServer().getRuns(path).empty());
+  EXPECT_EQ(runServer().getRuns(outer.graph().getId()).size(), 1u);
 }
 
 TEST_F(PhForEachTest, OnlyTheLastFewAreKeptAndLargeValuesAreCut) {
@@ -672,9 +672,9 @@ TEST_F(PhForEachTest, OnlyTheLastFewAreKeptAndLargeValuesAreCut) {
   auto *output = add<PhGraphOutputNode>(scene);
   wire(scene, input, "started", output, "finish");
   wire(scene, input, "text", output, "result");
-  const auto first = runOnce(workflows(), scene, input,
+  const auto first = runOnce(runServer(), scene, input,
                              R"({"text":")" + std::string(100000, 'x') + "\"}");
-  const auto steps = workflows().getSteps(first.id);
+  const auto steps = runServer().getSteps(first.id);
   const auto *step = stepOf(steps, output);
   ASSERT_NE(step, nullptr);
   const std::string kept = phValueAt(step->inputs, "result")->toString();
@@ -683,8 +683,8 @@ TEST_F(PhForEachTest, OnlyTheLastFewAreKeptAndLargeValuesAreCut) {
   EXPECT_EQ(outputOf(first, "result").size(), 100000u);
 
   for (int i = 0; i < 50; ++i)
-    runOnce(workflows(), scene, input, R"({"text":"a"})");
-  EXPECT_TRUE(workflows().getSteps(first.id).empty());
+    runOnce(runServer(), scene, input, R"({"text":"a"})");
+  EXPECT_TRUE(runServer().getSteps(first.id).empty());
   // Whoever started it can still ask how it went.
-  EXPECT_EQ(workflows().getRun(first.id).state, PhGraphRunState::Succeeded);
+  EXPECT_EQ(runServer().getRun(first.id).state, PhGraphRunState::Succeeded);
 }

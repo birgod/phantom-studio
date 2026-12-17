@@ -1,10 +1,10 @@
 #include "command/graph/PhGraphEditCommand.hpp"
 
-#include "graph/PhGroupNode.hpp"
+#include "graph/PhContainerNode.hpp"
 
 #include <utility>
 
-std::string phWhyNotEditGroup(const PhGroupNode *group) {
+std::string phWhyNotEditGroup(const PhContainerNode *group) {
   for (; group; group = group->getParent())
     if (!group->ownsContents())
       return "\"" + group->getName() +
@@ -23,6 +23,6 @@ std::string PhGraphEditCommand::whyNot() const {
   if (_groupId.empty())
     return {};
   const auto *group =
-      dynamic_cast<const PhGroupNode *>(scene->findNodeRecursive(_groupId));
+      dynamic_cast<const PhContainerNode *>(scene->findNodeRecursive(_groupId));
   return group ? phWhyNotEditGroup(group) : "no such group";
 }

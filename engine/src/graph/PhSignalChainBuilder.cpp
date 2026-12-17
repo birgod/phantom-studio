@@ -1,9 +1,9 @@
 #include "graph/PhSignalChainBuilder.hpp"
 
+#include "graph/PhContainerNode.hpp"
 #include "graph/PhGraphConnection.hpp"
 #include "graph/PhGraphContainer.hpp"
 #include "graph/PhGraphPort.hpp"
-#include "graph/PhGroupNode.hpp"
 #include "graph/PhSignalExpressionCompiler.hpp"
 #include "graph/PhSignalGraphNode.hpp"
 
@@ -47,8 +47,8 @@ struct Link {
 // per-sample program rather than compiled into steps of this chain. That is
 // the whole point of a group here -- two signals meeting at one operator, and
 // a value reaching back a sample, neither of which a chain can express.
-PhGroupNode *asSignalGroup(PhGraphNode *node) {
-  auto *group = dynamic_cast<PhGroupNode *>(node);
+PhContainerNode *asSignalGroup(PhGraphNode *node) {
+  auto *group = dynamic_cast<PhContainerNode *>(node);
   if (!group)
     return nullptr;
   for (PhGraphPort *port : group->getAllPorts())
@@ -68,7 +68,7 @@ PhSignalRole roleOf(PhGraphNode *node) {
 }
 
 // How many channels a folded group writes: one per output node inside it.
-int groupOutputChannels(PhGroupNode *group) {
+int groupOutputChannels(PhContainerNode *group) {
   int outputs = 0;
   for (PhGraphNode *node : group->container().getNodes())
     if (roleOf(node) == PhSignalRole::DeviceOutput)

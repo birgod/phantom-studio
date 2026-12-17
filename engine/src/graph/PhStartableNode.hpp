@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/PhDiagnostic.hpp"
-#include "graph/PhGroupNode.hpp"
+#include "graph/PhContainerNode.hpp"
 #include "graph/run/PhGraphParameterPorts.hpp"
 #include "reflection/PhApi.hpp"
 
@@ -20,8 +20,8 @@ struct PhGraphSignature;
 // say what it takes and gives, "start" begins them with what its pins have,
 // and they step with this graph in nodes of their own until a Graph Output's
 // "finish", a failure nothing takes up, or "cancel" -- which lets them clean up
-// first (PhGraphTask).
-class PH_API PhStartableNode : public PhGroupNode {
+// first (PhGraphSession).
+class PH_API PhStartableNode : public PhContainerNode {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -44,9 +44,10 @@ public:
   // Ends it once it has cleaned up; "cancelled" says when.
   void cancel() override;
   // Fires an input that is a pulse from outside any graph, as a wire would:
-  // "start", "cancel" or one it declares.
+  // "start", "cancel" or one it declares. Spliced in, nothing in it listens to
+  // its own pins, so the Graph Input fires it.
   virtual void pulse(const std::string &input);
-  std::shared_ptr<PhGraphRun> taskRun() const;
+  std::shared_ptr<PhGraphRun> sessionRun() const;
   PhGraphExecutor &executor();
 
   PhVariant slotFallback(const PhGraphInterfaceSlot &slot) const override;
@@ -58,15 +59,15 @@ public:
 protected:
   // Run every step, and again in the same one for a pulse that comes later in
   // it, while its contents run apart.
-  void processTask();
+  void processSession();
   // The Graph Input its contents start from; null when they have none.
   PhGraphInputNode *inputNode() const;
   // The pins it has to be started beside what it declares, and what it
   // declares; returns the names of the absent ones kept.
   std::vector<std::string>
-  syncTaskPins(const std::vector<std::string_view> &inputs,
-               const std::vector<std::string_view> &outputs,
-               PhAbsentPin absent);
+  syncStartPins(const std::vector<std::string_view> &inputs,
+                const std::vector<std::string_view> &outputs,
+                PhAbsentPin absent);
   // Ties its declared pins to the Graph Input's and Outputs' inside.
   void bindFaces();
   // How many times its contents have stepped.
@@ -79,9 +80,11 @@ protected:
   void makeOwnContents();
   void declareOwnContents(PhAbsentPin absent);
   const PhGraphSignature &ownSignature() const;
-  // Whether its own contents could run as they are.
-  PhDiagnostic ownContentsStatus() const;
+  // Whether its own contents could run as they are: `apart`, on their own
+  // from a start; else spliced into the graph around it.
+  PhDiagnostic ownContentsStatus(bool apart = true) const;
   // The pins it has to be started, beside those it declares.
+  virtual std::vector<std::string_view> runInputs() const;
   virtual std::vector<std::string_view> runOutputs() const;
 
   // Makes its contents anew before a start, when they have run before.
@@ -101,7 +104,7 @@ protected:
 
 private:
   bool takePulse(const std::string &input);
-  void startTask();
-  void stepTask(double deltaTime);
+  void beginSession();
+  void stepSession(double deltaTime);
   void showOutputs();
 };

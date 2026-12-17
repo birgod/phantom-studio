@@ -1,8 +1,11 @@
-// States written in place, and State Machines that run them one at a time.
+// Groups that are started, and State Machines that run them one at a time.
 
+#include <command/PhCommandServer.hpp>
+#include <command/graph/PhUnpackGraphCommand.hpp>
 #include <graph/PhGraphContainer.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <graph/PhGraphValue.hpp>
+#include <graph/PhGroupNode.hpp>
 #include <graph/nodes/flow/PhOnceNode.hpp>
 #include <graph/nodes/flow/PhStateMachineNode.hpp>
 #include <graph/nodes/flow/PhWaitUntilNode.hpp>
@@ -14,17 +17,18 @@
 
 #include <functional>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace {
 
 using PhStateMachineTest = PhGraphAssetsTest;
 
-template <typename T> T *addIn(PhGroupNode *group) {
+template <typename T> T *addIn(PhContainerNode *group) {
   return static_cast<T *>(group->addNode(std::make_shared<T>()));
 }
 
-void wireIn(PhGroupNode *group, PhGraphNode *from, const char *output,
+void wireIn(PhContainerNode *group, PhGraphNode *from, const char *output,
             PhGraphNode *to, const char *input) {
   ASSERT_NE(from->findOutput(output), nullptr) << output;
   ASSERT_NE(to->findInput(input), nullptr) << input;
@@ -40,7 +44,7 @@ struct Faces {
   PhGraphOutputNode *output = nullptr;
 };
 
-Faces facesOf(PhGroupNode *group) {
+Faces facesOf(PhContainerNode *group) {
   Faces faces;
   for (auto *node : group->container().getNodes()) {
     if (auto *input = dynamic_cast<PhGraphInputNode *>(node))
@@ -51,7 +55,7 @@ Faces facesOf(PhGroupNode *group) {
   return faces;
 }
 
-PhGraphNode *named(PhGroupNode *group, const std::string &name) {
+PhGraphNode *named(PhContainerNode *group, const std::string &name) {
   for (auto *node : group->container().getNodes())
     if (node->getName() == name)
       return node;
@@ -59,7 +63,7 @@ PhGraphNode *named(PhGroupNode *group, const std::string &name) {
 }
 
 // How many pulses the counter called `name` in it has had.
-int countOf(PhGroupNode *group, const std::string &name) {
+int countOf(PhContainerNode *group, const std::string &name) {
   const auto *counter = named(group, name);
   if (!counter)
     return -1;
@@ -81,10 +85,12 @@ std::string textOf(const PhGraphNode *node, const char *output) {
 
 // Once started it works for `seconds`, then finishes; ended early, it takes
 // `tidy` s to put things in order. "Started" and "Tidied" count both.
-template <typename State = PhGraphPartNode>
-State *makeState(PhGroupNode *in, const std::string &name, double seconds,
+template <typename State = PhGroupNode>
+State *makeState(PhContainerNode *in, const std::string &name, double seconds,
                  double tidy = -1.0) {
   auto *state = addIn<State>(in);
+  if constexpr (std::is_same_v<State, PhGroupNode>)
+    state->setMode(PhGraphMode::Started);
   state->setName(name);
   const Faces faces = facesOf(state);
   auto *work = addIn<PhDelayNode>(state);
@@ -105,6 +111,13 @@ State *makeState(PhGroupNode *in, const std::string &name, double seconds,
   return state;
 }
 
+// A Group that is started, in the graph of `scene`.
+PhGroupNode *startedIn(PhGraphScene &scene) {
+  auto *group = add<PhGroupNode>(scene);
+  group->setMode(PhGraphMode::Started);
+  return group;
+}
+
 void play(PhGraphScene &scene) {
   scene.load();
   scene.start();
@@ -121,7 +134,7 @@ double stepWhile(PhGraphScene &scene, const std::function<bool()> &going,
   return time;
 }
 
-int goingStates(const PhGroupNode *machine) {
+int goingStates(const PhContainerNode *machine) {
   int going = 0;
   for (const auto *node : machine->container().getNodes())
     if (const auto *state = dynamic_cast<const PhStartableNode *>(node))
@@ -164,7 +177,7 @@ using Names = std::vector<std::string>;
 // from any of them.
 struct Arm {
   PhStateMachineNode *machine;
-  PhGraphPartNode *waiting, *search, *grasp, *carry;
+  PhGroupNode *waiting, *search, *grasp, *carry;
 };
 
 Arm makeArm(PhGraphScene &scene, double grasping = 0.05) {
@@ -190,7 +203,7 @@ Arm makeArm(PhGraphScene &scene, double grasping = 0.05) {
 
 TEST_F(PhStateMachineTest, AStateRunsWhatIsInIt) {
   PhGraphScene scene;
-  auto *state = add<PhGraphPartNode>(scene);
+  auto *state = startedIn(scene);
   const Faces faces = facesOf(state);
   ASSERT_NE(faces.input, nullptr);
   ASSERT_NE(faces.output, nullptr);
@@ -241,7 +254,7 @@ TEST_F(PhStateMachineTest, AStateRunsWhatIsInIt) {
 
 TEST_F(PhStateMachineTest, CancelledAStatePutsThingsInOrderFirst) {
   PhGraphScene top;
-  auto *work = add<PhGraphPartNode>(top);
+  auto *work = startedIn(top);
   const Faces faces = facesOf(work);
   auto *delay = addIn<PhDelayNode>(work);
   delay->setDelaySeconds(10.0);
@@ -270,7 +283,7 @@ TEST_F(PhStateMachineTest, CancelledAStatePutsThingsInOrderFirst) {
 
 TEST_F(PhStateMachineTest, ItsPinsAreWhatItDeclaresAndAreReadBack) {
   PhGraphScene scene;
-  auto *state = add<PhGraphPartNode>(scene);
+  auto *state = startedIn(scene);
   state->setName("Work");
   const Faces faces = facesOf(state);
   faces.input->setInputs({"speed (number) = 2", "go (pulse)"});
@@ -293,9 +306,9 @@ TEST_F(PhStateMachineTest, ItsPinsAreWhatItDeclaresAndAreReadBack) {
   ASSERT_TRUE(scene.saveToFile(file));
   PhGraphScene read;
   ASSERT_TRUE(read.loadFromFile(file));
-  PhGraphPartNode *back = nullptr;
+  PhGroupNode *back = nullptr;
   for (auto *node : read.graph().getNodes())
-    if (auto *found = dynamic_cast<PhGraphPartNode *>(node))
+    if (auto *found = dynamic_cast<PhGroupNode *>(node))
       back = found;
   ASSERT_NE(back, nullptr);
   EXPECT_EQ(back->getName(), "Work");
@@ -324,7 +337,7 @@ TEST_F(PhStateMachineTest, AMachineGoesFromStateToState) {
   const Arm arm = makeArm(scene);
   EXPECT_NE(arm.machine->findOutput("state"), nullptr);
   EXPECT_NE(arm.machine->findInput("stop"), nullptr);
-  // What runs a robot has no time limit; a State, as a Task, has.
+  // What runs a robot has no time limit; an embedded Graph, as any Graph, has.
   EXPECT_EQ(facesOf(arm.machine).input->timeout(), 0.0);
   EXPECT_GT(facesOf(arm.grasp).input->timeout(), 0.0);
   play(scene);
@@ -552,8 +565,8 @@ TEST_F(PhStateMachineTest, ReadBackAMachineRunsAsItDid) {
 
 TEST_F(PhStateMachineTest, AStateOrAMachineBecomesAGraphOfItsOwn) {
   PhGraphScene scene;
-  auto &runs = workflows();
-  auto *state = add<PhGraphPartNode>(scene);
+  auto &runs = runServer();
+  auto *state = startedIn(scene);
   state->setName("Work");
   {
     const Faces faces = facesOf(state);
@@ -603,7 +616,7 @@ TEST_F(PhStateMachineTest, AStateOrAMachineBecomesAGraphOfItsOwn) {
   scene.stop();
 }
 
-TEST_F(PhStateMachineTest, AGraphNodeMakesWhatItsGraphHasItsOwn) {
+TEST_F(PhStateMachineTest, AnUnpackedGraphIsAGroupThatPlaysAsItDid) {
   PhGraphScene work;
   {
     auto *input = add<PhGraphInputNode>(work);
@@ -618,31 +631,35 @@ TEST_F(PhStateMachineTest, AGraphNodeMakesWhatItsGraphHasItsOwn) {
 
   PhGraphScene scene;
   auto *part = addPart(scene, path);
-  ASSERT_FALSE(part->isEmbedded());
   ASSERT_NE(part->findInput("speed"), nullptr);
   auto *speed = add<PhMathNode>(scene);
   wire(scene, speed, "out", part, "speed");
 
-  part->setSource(PhGraphSource::Embedded);
-  EXPECT_TRUE(part->asset().empty());
-  EXPECT_EQ(part->definition(), nullptr);
-  EXPECT_TRUE(part->ownsContents());
-  EXPECT_EQ(part->status().severity, PhSeverity::Ok) << part->status().message;
-  ASSERT_NE(named(part, "Delay"), nullptr);
-  ASSERT_NE(part->findInput("speed"), nullptr);
+  PhCommandServer commands;
+  commands.execute(std::make_unique<PhUnpackGraphCommand>(part));
+  PhGroupNode *group = nullptr;
+  for (auto *node : scene.graph().getNodes())
+    if (auto *found = dynamic_cast<PhGroupNode *>(node))
+      group = found;
+  ASSERT_NE(group, nullptr);
+  EXPECT_EQ(group->mode(), PhGraphMode::Started);
+  EXPECT_EQ(group->status().severity, PhSeverity::Ok)
+      << group->status().message;
+  ASSERT_NE(named(group, "Delay"), nullptr);
+  ASSERT_NE(group->findInput("speed"), nullptr);
 
   // Its own now: saved with the graph it is in, and the Graph may go.
-  const std::string file = (root / "embedded.graph").string();
+  const std::string file = (root / "unpacked.graph").string();
   ASSERT_TRUE(scene.saveToFile(file));
   std::filesystem::remove_all(root / "assets");
   PhGraphScene read;
   ASSERT_TRUE(read.loadFromFile(file));
-  PhGraphPartNode *back = nullptr;
+  PhGroupNode *back = nullptr;
   for (auto *node : read.graph().getNodes())
-    if (auto *found = dynamic_cast<PhGraphPartNode *>(node))
+    if (auto *found = dynamic_cast<PhGroupNode *>(node))
       back = found;
   ASSERT_NE(back, nullptr);
-  EXPECT_TRUE(back->isEmbedded());
+  EXPECT_EQ(back->mode(), PhGraphMode::Started);
   ASSERT_NE(named(back, "Delay"), nullptr);
   bool wired = false;
   for (const auto *connection : read.graph().getConnections())
@@ -655,25 +672,28 @@ TEST_F(PhStateMachineTest, AGraphNodeMakesWhatItsGraphHasItsOwn) {
   EXPECT_NEAR(stepWhile(read, [&] { return back->isGoing(); }), 0.09, 0.025);
   EXPECT_EQ(pulses(back, "done"), 1u);
   read.stop();
-
-  // Back to Asset, it lets go of them until it has a Graph.
-  back->setSource(PhGraphSource::Asset);
-  EXPECT_FALSE(back->ownsContents());
-  EXPECT_EQ(named(back, "Delay"), nullptr);
-  EXPECT_EQ(back->status().severity, PhSeverity::Info);
 }
 
-TEST_F(PhStateMachineTest, ANewGraphNodeIsWrittenInPlace) {
+TEST_F(PhStateMachineTest, AGroupIsStartedOrSplicedIn) {
   PhGraphScene scene;
-  auto *part = add<PhGraphPartNode>(scene);
-  EXPECT_TRUE(part->isEmbedded());
-  const Faces faces = facesOf(part);
-  EXPECT_NE(faces.input, nullptr);
-  EXPECT_NE(faces.output, nullptr);
-  EXPECT_NE(part->findInput("start"), nullptr);
-  EXPECT_NE(part->findOutput("done"), nullptr);
-  // Choosing a Graph makes it that Graph.
-  part->setAsset("assets://Missing.asset");
-  EXPECT_FALSE(part->isEmbedded());
-  EXPECT_EQ(facesOf(part).input, nullptr);
+  auto *group = add<PhGroupNode>(scene);
+  EXPECT_EQ(group->mode(), PhGraphMode::Always);
+  EXPECT_FALSE(group->runsApart());
+  const Faces faces = facesOf(group);
+  ASSERT_NE(faces.input, nullptr);
+  ASSERT_NE(faces.output, nullptr);
+  EXPECT_EQ(group->findInput("start"), nullptr);
+
+  group->setMode(PhGraphMode::Started);
+  EXPECT_TRUE(group->runsApart());
+  ASSERT_NE(group->findInput("start"), nullptr);
+  EXPECT_NE(group->findOutput("done"), nullptr);
+  auto *count = add<PhPulseCountNode>(scene);
+  wire(scene, group, "done", count, "in");
+
+  // Back to Always, a pin it has no more stays while it is wired.
+  group->setMode(PhGraphMode::Always);
+  EXPECT_EQ(group->findInput("start"), nullptr);
+  EXPECT_NE(group->findOutput("done"), nullptr);
+  EXPECT_EQ(group->status().severity, PhSeverity::Warning);
 }

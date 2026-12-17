@@ -768,6 +768,7 @@ type Graph.CompareNode : GraphNode
   constructor()
   property epsilon: double
   property operation: CompareOperation
+type Graph.ContainerNode : GraphNode
 type Graph.ConversationMemoryNode : GraphNode
   constructor()
   method clear() -> void
@@ -906,7 +907,7 @@ type Graph.FlowStatsNode : GraphNode
   property rows: int
   property threshold: float
   property trigger: float
-type Graph.ForEachNode : GroupNode
+type Graph.ForEachNode : ContainerNode
   constructor()
   property finished: long [readonly]
   property onError: ForEachOnError
@@ -1045,8 +1046,7 @@ type Graph.GraphPartNode : StartableNode
   constructor()
   method graphChoices() -> string [reads]
   property graph: string
-  property mode: GraphPartMode
-  property source: GraphSource
+  property mode: GraphMode
   property status: Diagnostic [readonly]
 type Graph.GraphPort : Object
   constructor()
@@ -1078,7 +1078,7 @@ type Graph.GraphRunInfo
   property state: GraphRunState
 type Graph.GraphRunServer : Subsystem
   method duplicateGraph(node: GraphPartNode, assetPath: string) -> Diagnostic
-  method extractGraph(group: GroupNode, assetPath: string) -> Diagnostic
+  method extractGraph(group: ContainerNode, assetPath: string) -> Diagnostic
   method getGraphs() -> List<Variant> [reads]
   method getInstanceValues(instance: string) -> Variant [reads]
   method getInstances(graph: string) -> List<Variant> [reads]
@@ -1112,9 +1112,10 @@ type Graph.GraphRunStep
 type Graph.GraphsChangedEvent
   constructor()
   property revision: unsigned long
-type Graph.GroupNode : GraphNode
+type Graph.GroupNode : StartableNode
   constructor()
-  constructor(arg0: string)
+  property mode: GraphMode
+  property status: Diagnostic [readonly]
 type Graph.HttpRequestNode : RequestGraphNode
   constructor()
   property body: string
@@ -1552,7 +1553,7 @@ type Graph.SqlQueryNode : RequestGraphNode
   property access: SqlAccess
   property database: Ref<DatabaseResource>
   property sql: string
-type Graph.StartableNode : GroupNode [abstract]
+type Graph.StartableNode : ContainerNode [abstract]
   method cancel() -> void
   method pulse(input: string) -> void
 type Graph.StateMachineNode : StartableNode
@@ -3979,7 +3980,7 @@ type Scene2d.GraphComponent2d : Component2d
   property error: string [readonly] [transient]
   property graph: string
   property inputs: Variant
-  property mode: GraphPartMode
+  property mode: GraphMode
   property outputs: Variant [readonly] [transient]
   property parameters: Variant [readonly] [transient]
   property running: bool [readonly] [transient]
@@ -4401,7 +4402,7 @@ type Scene3d.GraphComponent3d : Component3d
   property error: string [readonly] [transient]
   property graph: string
   property inputs: Variant
-  property mode: GraphPartMode
+  property mode: GraphMode
   property outputs: Variant [readonly] [transient]
   property parameters: Variant [readonly] [transient]
   property running: bool [readonly] [transient]
@@ -4944,7 +4945,7 @@ type SceneComposite.GraphLayerComponent : LayerComponent
   property error: string [readonly] [transient]
   property graph: string
   property inputs: Variant
-  property mode: GraphPartMode
+  property mode: GraphMode
   property outputs: Variant [readonly] [transient]
   property parameters: Variant [readonly] [transient]
   property running: bool [readonly] [transient]
@@ -5443,11 +5444,10 @@ enum GpuTextureFormat: Unknown=0 R8=1 RG8=2 RGBA8=3 BGRA8=4 R16F=8 RG16F=9 RGBA1
 enum GpuTextureType: Texture2D=0 Texture2DArray=1 Texture3D=2 Cube=3 CubeArray=4
 enum GpuTextureUsage: None=0 Sampler=1 ColorTarget=2 DepthStencilTarget=4 GraphicsStorage=8 ComputeStorageRead=16 ComputeStorageWrite=32
 enum GraphExecution: Continuous=0 OneShot=1
-enum GraphPartMode: Started=0 Always=1
+enum GraphMode: Started=0 Always=1
 enum GraphPortDirection: Input=0 Output=1
 enum GraphPortKind: Data=0 Exec=1
 enum GraphRunState: Queued=0 Running=1 Succeeded=2 Failed=3 Stopped=4 NoOutput=5
-enum GraphSource: Asset=0 Embedded=1
 enum GraphWhenRunning: Ignore=0 Restart=1
 enum HdrMasteringDisplay: BT2020=0 P3D65=1
 enum HmacAlgorithm: Sha256=0 Sha1=1 Sha512=2
@@ -5942,15 +5942,8 @@ node GraphOutputNode
   input finish: exec
   input result: any
 node GraphPartNode
-  input cancel: exec
-  input start: exec
-  output cancelled: exec
-  output done: exec
-  output error: string
-  output failed: exec
-  output result: any
-  output running: bool
 node GroupNode
+  output result: any
 node HttpRequestNode
   input body: string
   input headers: json

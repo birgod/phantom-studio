@@ -3,13 +3,13 @@
 #include "PhEngine.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "core/PhObject.hpp"
+#include "graph/PhContainerNode.hpp"
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphConnection.hpp"
 #include "graph/PhGraphContainer.hpp"
 #include "graph/PhGraphInterfaceNode.hpp"
 #include "graph/PhGraphNode.hpp"
 #include "graph/PhGraphPort.hpp"
-#include "graph/PhGroupNode.hpp"
 #include "graph/nodes/graph/PhGraphPartNode.hpp"
 #include "os/PhFile.hpp"
 #include "reflection/PhTypeInfo.hpp"
@@ -76,7 +76,7 @@ PhArchive saveNodeImpl(const PhGraphNode &node,
 
   // A group carries its whole sub-graph: child nodes, internal connections and
   // the interface slot records that pair external ports with anchor faces.
-  if (const auto *group = dynamic_cast<const PhGroupNode *>(&node);
+  if (const auto *group = dynamic_cast<const PhContainerNode *>(&node);
       group && group->ownsContents()) {
     PhArchive nodes = PhArchive::array();
     for (auto *child : group->container().getNodes())
@@ -119,7 +119,7 @@ bool isPulseCount(const PhArchive &port) {
 std::shared_ptr<PhGraphNode> createNodeImpl(const PhArchive &node,
                                             const PhArchiveRefResolver &refs);
 
-void fillContents(PhGroupNode &group, const PhArchive &archive,
+void fillContents(PhContainerNode &group, const PhArchive &archive,
                   const PhArchiveRefResolver &refs) {
   if (const PhArchive *nodes = archive.find("nodes"); nodes && nodes->isArray())
     for (const auto &elem : nodes->elements())
@@ -143,7 +143,7 @@ void bindWires(PhGraphContainer &container) {
     conn->setToPort(container.findPortLocal(conn->toPortId()));
   }
   for (auto *node : container.getNodes())
-    if (auto *group = dynamic_cast<PhGroupNode *>(node);
+    if (auto *group = dynamic_cast<PhContainerNode *>(node);
         group && group->ownsContents())
       bindWires(group->container());
 }
@@ -208,7 +208,7 @@ std::shared_ptr<PhGraphNode> createNodeImpl(const PhArchive &node,
 
   // Rebuild a group's sub-graph. Constructor-created anchors are discarded and
   // replaced by the serialized ones so ids match the connections/slots.
-  if (auto *group = dynamic_cast<PhGroupNode *>(graphNode.get());
+  if (auto *group = dynamic_cast<PhContainerNode *>(graphNode.get());
       group && group->ownsContents()) {
     group->clearContents();
     fillContents(*group, node, refs);
@@ -248,7 +248,7 @@ PhArchive PhGraphArchive::saveNode(const PhGraphNode &node) {
 
 std::shared_ptr<PhGraphNode> PhGraphArchive::createNode(const PhArchive &node) {
   auto made = createNodeImpl(node, makeResolver(nullptr));
-  if (auto *group = dynamic_cast<PhGroupNode *>(made.get());
+  if (auto *group = dynamic_cast<PhContainerNode *>(made.get());
       group && group->ownsContents())
     bindWires(group->container());
   return made;
@@ -261,7 +261,7 @@ PhGraphArchive::instantiateNode(const PhArchive &node) {
   return createNode(fresh);
 }
 
-void PhGraphArchive::fillGroup(PhGroupNode &group, const PhArchive &graph) {
+void PhGraphArchive::fillGroup(PhContainerNode &group, const PhArchive &graph) {
   fillContents(group, graph, makeResolver(nullptr));
   bindWires(group.container());
   for (auto *node : group.container().getNodes())

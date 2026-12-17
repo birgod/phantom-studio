@@ -29,6 +29,7 @@
 #include <core/PhRef.hpp>
 #include <core/PhTensor.hpp>
 #include <graph/PhAsyncGraphNode.hpp>
+#include <graph/PhContainerNode.hpp>
 #include <graph/PhGraphAudioPreview.hpp>
 #include <graph/PhGraphConnection.hpp>
 #include <graph/PhGraphContainer.hpp>
@@ -100,7 +101,7 @@ PhGraphContainer *containerForPath(PhGraph &scene,
                                    const std::vector<std::string> &path) {
   PhGraphContainer *container = &scene.rootContainer();
   for (const auto &groupId : path) {
-    auto *group = dynamic_cast<PhGroupNode *>(container->findNode(groupId));
+    auto *group = dynamic_cast<PhContainerNode *>(container->findNode(groupId));
     if (!group)
       return nullptr;
     container = &group->container();
@@ -935,13 +936,11 @@ void PhGraphModel::showNodeMenu(const QString &id) {
   if (isGroup) {
     const bool isPart = nodeMap.value("isPart").toBool();
     const bool isEach = nodeMap.value("isEach").toBool();
-    const bool isEmbedded = nodeMap.value("isEmbedded").toBool();
     const bool isMachine = nodeMap.value("isMachine").toBool();
-    menu.addAction(isPart       ? tr("Look Inside")
-                   : isEach     ? tr("Open For Each")
-                   : isEmbedded ? tr("Open Graph")
-                   : isMachine  ? tr("Open State Machine")
-                                : tr("Enter Group"),
+    menu.addAction(isPart      ? tr("Look Inside")
+                   : isEach    ? tr("Open For Each")
+                   : isMachine ? tr("Open State Machine")
+                               : tr("Enter Group"),
                    this, [this, id] { enterGroup(id); });
     if (isPart) {
       const QString path = nodeMap.value("partPath").toString();
@@ -952,17 +951,21 @@ void PhGraphModel::showNodeMenu(const QString &id) {
                                        [this, id] { unpackGraph(id); });
       QAction *duplicate = menu.addAction(tr("Duplicate as New Graph"), this,
                                           [this, id] { duplicateGraph(id); });
-      for (QAction *action : {open, duplicate})
+      for (QAction *action : {open, unpack, duplicate})
         action->setEnabled(!path.isEmpty());
-      unpack->setEnabled(!path.isEmpty() && !nodeMap.value("isTask").toBool());
-    } else if (isEmbedded || isMachine) {
+    } else if (isMachine) {
       // Its Graph Input and Output would be loose in this graph: no Ungroup.
       menu.addAction(tr("Extract as Graph"), this,
                      [this, id] { extractGraph(id); });
     } else if (!isEach) {
-      menu.addAction(tr("Ungroup"), this, [this, id] { ungroupNode(id); });
-      menu.addAction(tr("Turn Into For Each"), this,
-                     [this, id] { turnIntoForEach(id); });
+      // Started, what it is starts and ends: its nodes do not go on loose.
+      const bool started = nodeMap.value("isStartable").toBool();
+      QAction *ungroup =
+          menu.addAction(tr("Ungroup"), this, [this, id] { ungroupNode(id); });
+      QAction *each = menu.addAction(tr("Turn Into For Each"), this,
+                                     [this, id] { turnIntoForEach(id); });
+      for (QAction *action : {ungroup, each})
+        action->setEnabled(!started);
       menu.addAction(tr("Extract as Graph"), this,
                      [this, id] { extractGraph(id); });
     }
@@ -1031,7 +1034,7 @@ void PhGraphModel::showNodeMenu(const QString &id) {
   menu.addSeparator();
 
   menu.addAction(tr("Execute Node"), this, [this, id] { executeNode(id); });
-  // A workflow's node again, the others giving what they gave in the run
+  // A graph's node again, the others giving what they gave in the run
   // shown: to try an edit to it without the event coming again.
   if (_runView->available() &&
       !_runView->shown().value("isInstance").toBool()) {
@@ -1496,21 +1499,22 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container) {
     }
     // Group / interface-anchor flags let the canvas render a descend
     // affordance and pin the anchors to the view edges.
-    m["isGroup"] = dynamic_cast<PhGroupNode *>(n) != nullptr;
+    m["isGroup"] = dynamic_cast<PhContainerNode *>(n) != nullptr;
     const auto *part = dynamic_cast<PhGraphPartNode *>(n);
-    // A Graph of the project; one written in place is its own.
-    m["isPart"] = part && !part->isEmbedded();
-    m["isEmbedded"] = part && part->isEmbedded();
+    m["isPart"] = part != nullptr;
     m["partPath"] = part ? partPathOf(*part) : QString();
     const auto *machine = dynamic_cast<PhStateMachineNode *>(n);
     m["isMachine"] = machine != nullptr;
     // What is started has no life of its own as a group: it starts and ends.
-    m["isTask"] = (part && part->runsApart()) || machine;
+    const auto *started = dynamic_cast<PhStartableNode *>(n);
+    m["isStartable"] = started && started->runsApart();
     const auto *each = dynamic_cast<PhForEachNode *>(n);
     m["isEach"] = each != nullptr;
+    const auto *group = dynamic_cast<PhGroupNode *>(n);
     const PhDiagnostic status = part      ? part->status()
                                 : each    ? each->status()
                                 : machine ? machine->status()
+                                : group   ? group->status()
                                           : PhDiagnostic();
     m["problem"] = status.severity == PhSeverity::Error ||
                            status.severity == PhSeverity::Warning
@@ -1551,7 +1555,7 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container) {
     m["inputs"] = portList(n->getInputs());
     m["outputs"] = portList(n->getOutputs());
     // One with an end runs when it is started, not as its wires change.
-    const bool startable = each || machine || (part && part->runsApart());
+    const bool startable = each || m["isStartable"].toBool();
     m["startable"] = startable;
     m["executionPolicy"] = executionPolicyName(
         startable ? PhGraphExecutionPolicy::OnExecute : n->executionPolicy());
@@ -1588,8 +1592,8 @@ uint64_t paramSignature(PhGraphContainer &container) {
   return signature;
 }
 
-// How far what goes on in it is, 0 to 1; 1 for a Task that does not say.
-double progressOf(const PhGroupNode &group) {
+// How far what goes on in it is, 0 to 1; 1 for one that does not say.
+double progressOf(const PhContainerNode &group) {
   if (const auto *each = dynamic_cast<const PhForEachNode *>(&group))
     return each->total() > 0 ? static_cast<double>(each->finished()) /
                                    static_cast<double>(each->total())
@@ -1608,7 +1612,7 @@ QVariantMap buildPortValuesSnapshot(PhGraphContainer &container) {
       if (!v.isEmpty())
         out[QString::fromStdString(p->getId())] = v;
     }
-    if (const auto *group = dynamic_cast<PhGroupNode *>(n);
+    if (const auto *group = dynamic_cast<PhContainerNode *>(n);
         group && group->isGoing())
       out[QString::fromStdString(n->getId())] = progressOf(*group);
   }
@@ -1681,7 +1685,7 @@ void PhGraphModel::enterGroup(const QString &id) {
   runSceneTask(
       [guard, groupId, currentId](PhGraph &scene) {
         auto *container = scene.containerForGroup(currentId);
-        const bool isGroup = container && dynamic_cast<PhGroupNode *>(
+        const bool isGroup = container && dynamic_cast<PhContainerNode *>(
                                               container->findNode(groupId));
         if (!isGroup || !guard)
           return;
@@ -1733,7 +1737,7 @@ void PhGraphModel::ungroupNode(const QString &id) {
       runSceneTask([cs = _cs, containerId, targetId](PhGraph &scene) {
         auto *container = scene.containerForGroup(containerId);
         if (!container ||
-            !dynamic_cast<PhGroupNode *>(container->findNode(targetId)))
+            !dynamic_cast<PhContainerNode *>(container->findNode(targetId)))
           return;
         cs->execute(std::make_unique<PhUngroupNodesCommand>(&scene, containerId,
                                                             targetId));
@@ -1775,17 +1779,18 @@ void PhGraphModel::editGroupSlot(const QString &portId, const QString &name,
   const std::string newType = dataType.toStdString();
   const PhGraphPortKind kind =
       exec ? PhGraphPortKind::Exec : PhGraphPortKind::Data;
-  const bool synchronized = runSceneTask([cs = _cs, groupId, pid, newName,
-                                          newType, kind](PhGraph &scene) {
-    auto *group = dynamic_cast<PhGroupNode *>(scene.findNodeRecursive(groupId));
-    if (!group)
-      return;
-    const auto *slot = group->slotForPort(pid);
-    if (!slot)
-      return;
-    cs->execute(std::make_unique<PhEditGroupSlotCommand>(
-        &scene, groupId, slot->id, newName, newType, kind));
-  });
+  const bool synchronized = runSceneTask(
+      [cs = _cs, groupId, pid, newName, newType, kind](PhGraph &scene) {
+        auto *group =
+            dynamic_cast<PhContainerNode *>(scene.findNodeRecursive(groupId));
+        if (!group)
+          return;
+        const auto *slot = group->slotForPort(pid);
+        if (!slot)
+          return;
+        cs->execute(std::make_unique<PhEditGroupSlotCommand>(
+            &scene, groupId, slot->id, newName, newType, kind));
+      });
   if (synchronized)
     refresh();
 }
@@ -1800,7 +1805,7 @@ void PhGraphModel::removeGroupSlotForPort(const QString &portId) {
   const bool synchronized =
       runSceneTask([cs = _cs, groupId, pid](PhGraph &scene) {
         auto *group =
-            dynamic_cast<PhGroupNode *>(scene.findNodeRecursive(groupId));
+            dynamic_cast<PhContainerNode *>(scene.findNodeRecursive(groupId));
         if (!group)
           return;
         const auto *slot = group->slotForPort(pid);
@@ -1944,7 +1949,7 @@ void PhGraphModel::turnIntoForEach(const QString &id) {
 void PhGraphModel::extractGraph(const QString &id) {
   makeGraphOf(
       id, [](PhGraphRunServer &runs, PhObject *node, const std::string &path) {
-        return runs.extractGraph(dynamic_cast<PhGroupNode *>(node), path);
+        return runs.extractGraph(dynamic_cast<PhContainerNode *>(node), path);
       });
 }
 
@@ -2031,7 +2036,8 @@ QString PhGraphModel::addNode(const QString &typeName, qreal x, qreal y) {
 
   // Base nodes ship without ports; give them a connectable default pair. Groups
   // are the exception: their ports are the interface slots the user adds.
-  if (node->getAllPorts().empty() && !dynamic_cast<PhGroupNode *>(node.get())) {
+  if (node->getAllPorts().empty() &&
+      !dynamic_cast<PhContainerNode *>(node.get())) {
     node->addInput("in");
     node->addOutput("out");
   }
@@ -2247,11 +2253,11 @@ void PhGraphModel::executeNode(const QString &id) {
 void PhGraphModel::runFromNode(const QString &id, const QString &runId) {
   if (!hasCurrentGraphScene())
     return;
-  runSceneTask([nodeId = id.toStdString(),
-                runId = runId.toStdString()](PhGraph &scene) {
-    if (auto *workflows = PhEditor::engine().findSubsystem<PhGraphRunServer>())
-      workflows->rerunGraph(scene, runId, nodeId);
-  });
+  runSceneTask(
+      [nodeId = id.toStdString(), runId = runId.toStdString()](PhGraph &scene) {
+        if (auto *runs = PhEditor::engine().findSubsystem<PhGraphRunServer>())
+          runs->rerunGraph(scene, runId, nodeId);
+      });
   _runView->followLatest();
 }
 
@@ -2293,12 +2299,12 @@ QVariantMap PhGraphModel::chatAnswer(const QString &nodeId, const QString &id) {
   return answer;
 }
 
-void PhGraphModel::cancelTask(const QString &id) {
+void PhGraphModel::endSession(const QString &id) {
   if (!hasCurrentGraphScene())
     return;
   runSceneTask([nodeId = id.toStdString()](PhGraph &scene) {
     if (auto *going =
-            dynamic_cast<PhGroupNode *>(scene.findNodeRecursive(nodeId)))
+            dynamic_cast<PhContainerNode *>(scene.findNodeRecursive(nodeId)))
       going->cancel();
   });
 }

@@ -1,10 +1,10 @@
 #include "command/graph/PhSwapGraphNodeCommand.hpp"
 
 #include "command/graph/PhGraphEditCommand.hpp"
+#include "graph/PhContainerNode.hpp"
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphContainer.hpp"
 #include "graph/PhGraphPort.hpp"
-#include "graph/PhGroupNode.hpp"
 
 #include <algorithm>
 

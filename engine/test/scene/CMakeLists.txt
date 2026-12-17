@@ -368,17 +368,17 @@ set_target_properties(PhGraphRunTest PROPERTIES
 
 ph_gtest_discover_tests(PhGraphRunTest)
 
-add_executable(PhGraphTaskTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGraphTaskTest.cpp)
+add_executable(PhStartedGraphTest ${CMAKE_CURRENT_SOURCE_DIR}/PhStartedGraphTest.cpp)
 
-target_link_libraries(PhGraphTaskTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+target_link_libraries(PhStartedGraphTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 
-set_target_properties(PhGraphTaskTest PROPERTIES
+set_target_properties(PhStartedGraphTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-ph_gtest_discover_tests(PhGraphTaskTest)
+ph_gtest_discover_tests(PhStartedGraphTest)
 
 add_executable(PhForEachTest ${CMAKE_CURRENT_SOURCE_DIR}/PhForEachTest.cpp)
 

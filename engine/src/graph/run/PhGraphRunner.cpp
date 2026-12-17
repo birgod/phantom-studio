@@ -3,12 +3,12 @@
 #include "core/PhByteArray.hpp"
 #include "core/PhDateTime.hpp"
 #include "core/PhImage.hpp"
+#include "graph/PhContainerNode.hpp"
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphNode.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphRun.hpp"
 #include "graph/PhGraphValue.hpp"
-#include "graph/PhGroupNode.hpp"
 #include "graph/PhStartableNode.hpp"
 #include "graph/nodes/flow/PhWaitAllNode.hpp"
 #include "graph/run/PhGraphInstance.hpp"
@@ -74,7 +74,7 @@ std::string resumeFrom(PhGraphInstance &instance,
   if (!from)
     return "the graph has no such node";
   if (PhStartableNode::startableAround(*from) ||
-      PhGroupNode::apartAround(*from))
+      PhContainerNode::apartAround(*from))
     return "\"" + from->getName() +
            "\" runs inside a Graph node or a For Each: run from that";
   const auto inputs = from->getInputs();
@@ -145,13 +145,14 @@ PhGraphRunState runToEnd(PhGraphInstance &instance,
 
 // Steps the instance at the pace of a scene until it is over: its Graph Output
 // finished, it was ended, or nothing is left going on in it.
-PhGraphRunInfo runTask(PhGraph &scene, const PhGraphRunRequest &request,
-                       PhGraphRunInfo told, std::shared_ptr<PhGraphRun> run) {
+PhGraphRunInfo runSession(PhGraph &scene, const PhGraphRunRequest &request,
+                          PhGraphRunInfo told,
+                          std::shared_ptr<PhGraphRun> run) {
   constexpr auto kFrame = std::chrono::microseconds(16667);
   constexpr auto kTells = std::chrono::milliseconds(200);
   if (run->record)
     run->record->begin();
-  scene.startTask(request.input, std::move(run));
+  scene.beginSession(request.input, std::move(run));
   auto last = Clock::now();
   auto tells = last;
   bool asked = false;
@@ -159,7 +160,7 @@ PhGraphRunInfo runTask(PhGraph &scene, const PhGraphRunRequest &request,
   while (const auto run = scene.run()) {
     if (!asked && request.stop.stop_requested()) {
       asked = true;
-      scene.cancelTask(PhGraphRunState::Stopped);
+      scene.endSession(PhGraphRunState::Stopped);
     }
     // Until the next frame, or a node's work is done.
     run->waitForWork(std::chrono::ceil<std::chrono::milliseconds>(
@@ -169,24 +170,24 @@ PhGraphRunInfo runTask(PhGraph &scene, const PhGraphRunRequest &request,
     last = now;
     // At rest without finishing: nothing would ever finish it.
     if (!asked && scene.isIdle() &&
-        scene.taskInfo().state == PhGraphRunState::Running) {
+        scene.sessionInfo().state == PhGraphRunState::Running) {
       asked = true;
       std::string why = waitingIn(scene);
       if (why.empty() && request.definition->hasOutput)
         why = "it came to rest without reaching its Graph Output";
-      scene.cancelTask(why.empty() ? PhGraphRunState::Succeeded
+      scene.endSession(why.empty() ? PhGraphRunState::Succeeded
                                    : PhGraphRunState::NoOutput,
                        why);
     }
     if (request.progress && now >= tells) {
       tells = now + kTells;
       told.state = PhGraphRunState::Running;
-      told.output = scene.taskOutputs();
-      told.duration = scene.taskInfo().duration;
+      told.output = scene.sessionOutputs();
+      told.duration = scene.sessionInfo().duration;
       request.progress(told);
     }
   }
-  return scene.taskInfo();
+  return scene.sessionInfo();
 }
 
 } // namespace
@@ -219,7 +220,7 @@ PhGraphRunInfo phRunGraph(const PhGraphRunRequest &request) {
 
   // A Graph runs as a part that is started does; running again from a node
   // of it, or a Graph Scene for an event, goes by events.
-  const bool isTask = definition.isGraph && request.from.empty();
+  const bool isStartable = definition.isGraph && request.from.empty();
   const auto start = Clock::now();
   auto run = std::make_shared<PhGraphRun>();
   run->outer = request.outer;
@@ -236,20 +237,20 @@ PhGraphRunInfo phRunGraph(const PhGraphRunRequest &request) {
   }
 
   std::string failedNode;
-  if (isTask) {
+  if (isStartable) {
     // It has a run of its own, from its start. Stepped whole, whatever its
     // file says: a Graph has no execution of its own.
     scene.setExecution(PhGraphExecution::Continuous);
     scene.beginRun(nullptr);
     instance.open();
-    const PhGraphRunInfo task = runTask(scene, request, info, run);
-    info.state = task.state;
-    info.error = task.error;
+    const PhGraphRunInfo ended = runSession(scene, request, info, run);
+    info.state = ended.state;
+    info.error = ended.error;
     if (request.values)
       *request.values = valuesOf(instance);
-    info.output = scene.taskOutputs();
-    info.nodeName = task.nodeName;
-    failedNode = task.nodeId;
+    info.output = scene.sessionOutputs();
+    info.nodeName = ended.nodeName;
+    failedNode = ended.nodeId;
   } else {
     instance.open();
     if (request.from.empty() || request.from == trigger)

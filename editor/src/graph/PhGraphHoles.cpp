@@ -7,13 +7,13 @@
 #include <command/PhCommandServer.hpp>
 #include <command/graph/PhConnectGraphCommand.hpp>
 #include <command/property/PhSetPropertyCommand.hpp>
+#include <graph/PhContainerNode.hpp>
 #include <graph/PhGraph.hpp>
 #include <graph/PhGraphConnection.hpp>
 #include <graph/PhGraphContainer.hpp>
 #include <graph/PhGraphInterfaceNode.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <graph/PhGraphValue.hpp>
-#include <graph/PhGroupNode.hpp>
 #include <graph/PhTextTemplate.hpp>
 #include <graph/run/PhGraphRunServer.hpp>
 
@@ -76,7 +76,7 @@ public:
       if (const auto *group = node->getParent(); group && !group->runsApart())
         if (const auto *slot = group->slotForPort(port.getId()))
           return wiredTo(*group, slot->externalPortId);
-    } else if (const auto *group = dynamic_cast<const PhGroupNode *>(node);
+    } else if (const auto *group = dynamic_cast<const PhContainerNode *>(node);
                group && !group->runsApart()) {
       if (const auto *slot = group->slotForPort(port.getId());
           slot && group->outputAnchor())

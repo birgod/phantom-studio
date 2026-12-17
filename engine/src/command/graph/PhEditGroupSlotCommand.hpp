@@ -1,11 +1,11 @@
 #pragma once
 
 #include "command/graph/PhGraphEditCommand.hpp"
+#include "graph/PhContainerNode.hpp"
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphConnection.hpp"
 #include "graph/PhGraphContainer.hpp"
 #include "graph/PhGraphPort.hpp"
-#include "graph/PhGroupNode.hpp"
 
 #include <string>
 #include <utility>
@@ -70,27 +70,27 @@ public:
   std::string getName() const override { return "Edit Group Slot"; }
 
 private:
-  PhGroupNode *resolveGroup() {
+  PhContainerNode *resolveGroup() {
     auto *scene = _scene.get();
-    return scene
-               ? dynamic_cast<PhGroupNode *>(scene->findNodeRecursive(_groupId))
-               : nullptr;
+    return scene ? dynamic_cast<PhContainerNode *>(
+                       scene->findNodeRecursive(_groupId))
+                 : nullptr;
   }
 
   static PhGraphContainer *enclosingContainer(PhGraph &scene,
-                                              PhGroupNode &group) {
+                                              PhContainerNode &group) {
     return group.getParent() ? &group.getParent()->container()
                              : &scene.rootContainer();
   }
 
-  void apply(PhGraph &, PhGroupNode &group, const std::string &name,
+  void apply(PhGraph &, PhContainerNode &group, const std::string &name,
              const std::string &type, PhGraphPortKind kind) {
     group.renameSlot(_slotId, name);
     group.retypeSlot(_slotId, type);
     group.setSlotKind(_slotId, kind);
   }
 
-  void dropIncident(PhGraph &scene, PhGroupNode &group) {
+  void dropIncident(PhGraph &scene, PhContainerNode &group) {
     _extConns.clear();
     _proxyConns.clear();
     const auto *slot = group.findSlot(_slotId);
@@ -107,7 +107,7 @@ private:
         _proxyConns.push_back(group.container().detachConnection(c));
   }
 
-  void restoreIncident(PhGraph &scene, PhGroupNode &group) {
+  void restoreIncident(PhGraph &scene, PhContainerNode &group) {
     if (auto *enclosing = enclosingContainer(scene, group))
       for (auto &c : _extConns)
         enclosing->addConnection(c);

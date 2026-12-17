@@ -8,6 +8,7 @@
 #include <command/graph/PhUngroupNodesCommand.hpp>
 #include <command/graph/PhUnpackGraphCommand.hpp>
 #include <core/PhObjectRegistry.hpp>
+#include <graph/PhContainerNode.hpp>
 #include <graph/PhGraphArchive.hpp>
 #include <graph/PhGraphConnection.hpp>
 #include <graph/PhGraphInterfaceNode.hpp>
@@ -233,8 +234,8 @@ namespace {
 class PhGraphRunTest : public PhGraphAssetsTest {
 protected:
   static PhGraphRunInfo finish(const std::string &id) {
-    EXPECT_TRUE(eventually([&] { return workflows().getRun(id).isOver(); }));
-    return workflows().getRun(id);
+    EXPECT_TRUE(eventually([&] { return runServer().getRun(id).isOver(); }));
+    return runServer().getRun(id);
   }
 };
 
@@ -281,7 +282,7 @@ TEST_F(PhGraphRunTest, AnOpenGraphListensAndRunsNothingItself) {
   ASSERT_NE(input, nullptr);
   input->setSample(R"({"name": "a sample"})");
   scene.graph().processNode(input);
-  const auto runs = workflows().getRuns();
+  const auto runs = runServer().getRuns();
   ASSERT_EQ(runs.size(), 1u);
   EXPECT_EQ(resultOf(finish(runs[0].id)), "Hello a sample");
   scene.stop();
@@ -318,7 +319,7 @@ TEST_F(PhGraphRunTest, ItSaysHowItEnded) {
   EXPECT_EQ(run.state, PhGraphRunState::Succeeded) << run.error;
   EXPECT_EQ(resultOf(run), "0");
 
-  // A continuous graph is not a workflow, nor is one with a node that never
+  // A Continuous Graph Scene has no runs, nor has one with a node that never
   // ends.
   scene.setExecution(PhGraphExecution::Continuous);
   EXPECT_EQ(runOnce(scene, {}).state, PhGraphRunState::Failed);
@@ -390,7 +391,7 @@ TEST_F(PhGraphRunTest, AHundredCallsAtOnceKeepTheirValuesApart) {
   std::vector<std::string> ids;
   for (int i = 0; i < 100; ++i)
     ids.push_back(
-        workflows().start(path, json(R"({"n": )" + std::to_string(i) + "}")));
+        runServer().start(path, json(R"({"n": )" + std::to_string(i) + "}")));
   for (int i = 0; i < 100; ++i) {
     const PhGraphRunInfo run = finish(ids[static_cast<size_t>(i)]);
     EXPECT_EQ(run.state, PhGraphRunState::Succeeded) << run.error;
@@ -456,7 +457,7 @@ TEST_F(PhGraphRunTest, CallingItselfWithoutEndFails) {
   wire(scene, input, "started", call, "start");
   wire(scene, call, "done", output, "finish");
   save("Loop", scene);
-  const PhGraphRunInfo run = finish(workflows().start(path, {}));
+  const PhGraphRunInfo run = finish(runServer().start(path, {}));
   EXPECT_EQ(run.state, PhGraphRunState::Failed);
   EXPECT_NE(run.error.find("itself"), std::string::npos) << run.error;
 }
@@ -481,15 +482,15 @@ TEST_F(PhGraphRunTest, ARunStopsWhenAskedAndWhenItTakesTooLong) {
   wire(scene, input, "started", request, "trigger");
   const std::string path = save("Slow", scene);
 
-  const std::string id = workflows().start(path, {});
+  const std::string id = runServer().start(path, {});
   ASSERT_TRUE(eventually([&] {
-    return workflows().getRun(id).state == PhGraphRunState::Running;
+    return runServer().getRun(id).state == PhGraphRunState::Running;
   }));
   std::this_thread::sleep_for(50ms);
-  EXPECT_TRUE(workflows().stop(id));
+  EXPECT_TRUE(runServer().stop(id));
   const PhGraphRunInfo stopped = finish(id);
   EXPECT_EQ(stopped.state, PhGraphRunState::Stopped);
-  EXPECT_FALSE(workflows().stop(id));
+  EXPECT_FALSE(runServer().stop(id));
 
   input->setTimeout(0.2);
   const PhGraphRunInfo late = runOnce(scene, {});
@@ -597,7 +598,7 @@ TEST_F(PhGraphRunTest, RunByHandAPartIsCalled) {
 
 TEST_F(PhGraphRunTest, AWorkflowThatIsNotThereFailsByName) {
   const PhGraphRunInfo run =
-      finish(workflows().start("assets://Nowhere.asset", {}));
+      finish(runServer().start("assets://Nowhere.asset", {}));
   EXPECT_EQ(run.state, PhGraphRunState::Failed);
   EXPECT_NE(run.error.find("Nowhere"), std::string::npos) << run.error;
 }
@@ -798,7 +799,7 @@ TEST_F(PhGraphRunTest, ARunHasPartsToo) {
   wire(scene, input, "started", part, "go");
   wire(scene, part, "went", output, "finish");
   const std::string caller = save("Caller", scene);
-  EXPECT_EQ(resultOf(finish(workflows().start(caller, json(R"({"n": 4})")))),
+  EXPECT_EQ(resultOf(finish(runServer().start(caller, json(R"({"n": 4})")))),
             "40");
 
   // A failure inside is the part's, as the file knows it.
@@ -808,7 +809,7 @@ TEST_F(PhGraphRunTest, ARunHasPartsToo) {
   add<PhGraphOutputNode>(calling);
   wire(calling, go, "started", bad, "go");
   const PhGraphRunInfo run =
-      finish(workflows().start(save("Calling", calling), {}));
+      finish(runServer().start(save("Calling", calling), {}));
   EXPECT_EQ(run.state, PhGraphRunState::Failed);
   EXPECT_EQ(run.nodeId, bad->getId());
   EXPECT_EQ(run.nodeName, "HTTP Request");
@@ -857,7 +858,7 @@ TEST_F(PhGraphRunTest, AGroupBecomesAGraphAndAGraphAGroup) {
       &scene.graph(), "", std::vector<std::string>{inner->getId()}, "Add Five");
   auto *grouper = grouping.get();
   commands.execute(std::move(grouping));
-  PhGroupNode *group = grouper->group();
+  PhContainerNode *group = grouper->group();
   ASSERT_NE(group, nullptr);
   const std::string groupId = group->getId();
 
@@ -895,16 +896,21 @@ TEST_F(PhGraphRunTest, AGroupBecomesAGraphAndAGraphAGroup) {
   scene.update(0.01);
   EXPECT_EQ(numberOf(last, "out"), expected);
 
-  // And back to a group that is edited here.
+  // And back to a group that is edited here, written as the Graph is.
   commands.execute(std::make_unique<PhUnpackGraphCommand>(partOf()));
   EXPECT_EQ(partOf(), nullptr);
   scene.update(0.01);
   EXPECT_EQ(numberOf(last, "out"), expected);
+  int ends = 0;
   for (auto *node : scene.graph().getAllNodesRecursive()) {
     EXPECT_FALSE(node->isLockedInHierarchy());
-    EXPECT_EQ(dynamic_cast<PhGraphInputNode *>(node), nullptr);
-    EXPECT_EQ(dynamic_cast<PhGraphOutputNode *>(node), nullptr);
+    if (dynamic_cast<PhGraphInputNode *>(node) ||
+        dynamic_cast<PhGraphOutputNode *>(node)) {
+      EXPECT_NE(dynamic_cast<PhGroupNode *>(node->getParent()), nullptr);
+      ++ends;
+    }
   }
+  EXPECT_EQ(ends, 2);
   commands.undo();
   ASSERT_NE(partOf(), nullptr);
   scene.update(0.01);
@@ -934,7 +940,10 @@ TEST_F(PhGraphRunTest, UnpackedItKeepsWhatItsPinsHad) {
   for (auto *node : scene.graph().getNodes()) {
     const auto *group = dynamic_cast<PhGroupNode *>(node);
     ASSERT_NE(group, nullptr);
-    EXPECT_EQ(group->outputAnchor()->position().x(), 700.0f);
+    EXPECT_EQ(group->mode(), PhGraphMode::Always);
+    for (const auto *end : group->container().getNodes())
+      if (dynamic_cast<const PhGraphOutputNode *>(end))
+        EXPECT_EQ(end->position().x(), 700.0f);
     results.push_back(numberOf(node, "out"));
   }
   EXPECT_EQ(results, (std::vector<double>{20.0, 40.0}));

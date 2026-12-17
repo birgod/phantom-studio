@@ -36,7 +36,7 @@ public:
 
   const PhGraphSignature &signature() const override { return ownSignature(); }
   bool runsApart() const override { return true; }
-  void process() override { processTask(); }
+  void process() override { processSession(); }
   // Read back, its pins are the file's: the declarations only tie them inside.
   void rebindInterface() override { declareOwnContents(PhAbsentPin::Keep); }
   // Out of what it is being read from, a Graph Input says nothing yet.

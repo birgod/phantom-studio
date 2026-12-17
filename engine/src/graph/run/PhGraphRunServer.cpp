@@ -7,6 +7,7 @@
 #include "command/graph/PhReplaceWithGraphCommand.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhObjectAffinity.hpp"
+#include "graph/PhContainerNode.hpp"
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphArchive.hpp"
 #include "graph/PhGraphContainer.hpp"
@@ -728,7 +729,7 @@ std::shared_ptr<void> PhGraphRunServer::hold(const std::string &graph) {
   return entry;
 }
 
-PhDiagnostic PhGraphRunServer::extractGraph(PhGroupNode *group,
+PhDiagnostic PhGraphRunServer::extractGraph(PhContainerNode *group,
                                             const std::string &assetPath) {
   if (!group)
     return PhDiagnostic::error("no such group");
@@ -736,12 +737,11 @@ PhDiagnostic PhGraphRunServer::extractGraph(PhGroupNode *group,
   PhArchive graph;
   phRunWhereOwned(group, [&] {
     why = phWhyNotEditGroup(group);
-    const auto *part = dynamic_cast<PhGraphPartNode *>(group);
-    if (why.empty() && group->runsApart() && !(part && part->isEmbedded()) &&
+    if (why.empty() && !dynamic_cast<PhGroupNode *>(group) &&
         !dynamic_cast<PhStateMachineNode *>(group))
       why = "\"" + group->getName() +
-            "\" runs what is in it on its own: group it, to make a graph of "
-            "that group";
+            "\" is neither a Group nor a State Machine: group it, to make a "
+            "graph of that group";
     if (why.empty())
       graph = phExtractGraph(*group);
   });

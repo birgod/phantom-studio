@@ -13,8 +13,8 @@ public:
   using Base::Base;
 
   const std::string &graph() const { return _player.graph(); }
-  PhGraphPartMode mode() const { return _player.mode(); }
-  void setMode(PhGraphPartMode mode) {
+  PhGraphMode mode() const { return _player.mode(); }
+  void setMode(PhGraphMode mode) {
     _player.setMode(mode);
     this->notifyPropertyChanged("mode");
   }
@@ -126,8 +126,8 @@ template <typename T> void phRegisterGraphHost(PhType<T> &type) {
       .meta(PhMeta::Description, "The Graph this component is.")
       .property(
           "mode", [](const T &c) { return static_cast<int>(c.mode()); },
-          [](T &c, int v) { c.setMode(static_cast<PhGraphPartMode>(v)); })
-      .meta(PhMeta::Enum, "GraphPartMode")
+          [](T &c, int v) { c.setMode(static_cast<PhGraphMode>(v)); })
+      .meta(PhMeta::Enum, "GraphMode")
       .meta(PhMeta::Description,
             "Started: `start` runs the Graph until its Graph Output "
             "finishes, and `cancel` ends it. Always: it runs from `start` "

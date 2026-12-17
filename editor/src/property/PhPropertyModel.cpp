@@ -37,13 +37,13 @@
 #include <core/PhObject.hpp>
 #include <core/PhObjectRegistry.hpp>
 #include <core/PhTensor.hpp>
+#include <graph/PhContainerNode.hpp>
 #include <graph/PhGraphConnection.hpp>
 #include <graph/PhGraphContainer.hpp>
 #include <graph/PhGraphInterfaceNode.hpp>
 #include <graph/PhGraphNode.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <graph/PhGraphValue.hpp>
-#include <graph/PhGroupNode.hpp>
 #include <graph/nodes/graph/PhGraphPartNode.hpp>
 #include <graph/run/PhGraphDefinition.hpp>
 #include <graph/run/PhGraphRunServer.hpp>
@@ -4541,7 +4541,7 @@ constexpr std::string_view kPinRow = "pin:";
 // The inputs of a group, and of a node that is another graph, are its
 // settings: one nothing is wired to is set here, and shows the graph's own
 // default until then.
-void appendPinRows(const PhGroupNode &node, QVariantList &rows) {
+void appendPinRows(const PhContainerNode &node, QVariantList &rows) {
   const auto *part = dynamic_cast<const PhGraphPartNode *>(&node);
   std::unordered_set<const PhGraphPort *> wired;
   if (const auto *container = node.owningContainer())
@@ -4571,7 +4571,7 @@ QVariantList phGraphNodeProperties(PhGraphNode *node) {
     return rows;
   appendGraphNodeRows(node->getTypeInfo(), node,
                       PhTypeRegistry::getType<PhGraphNode>(), rows, seen);
-  if (const auto *group = dynamic_cast<const PhGroupNode *>(node))
+  if (const auto *group = dynamic_cast<const PhContainerNode *>(node))
     appendPinRows(*group, rows);
   return rows;
 }

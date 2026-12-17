@@ -244,21 +244,20 @@ PhGraphDefinition phReadGraph(PhArchive archive, std::string name) {
               "\" is a pin a node that runs it has anyway: give it another "
               "name.";
     };
-    refuse(definition.signature.inputs, phRunInputs(PhGraphPartMode::Started));
-    refuse(definition.signature.outputs,
-           phRunOutputs(PhGraphPartMode::Started));
+    refuse(definition.signature.inputs, phRunInputs(PhGraphMode::Started));
+    refuse(definition.signature.outputs, phRunOutputs(PhGraphMode::Started));
   }
   return definition;
 }
 
-std::vector<std::string_view> phRunInputs(PhGraphPartMode mode) {
-  if (mode == PhGraphPartMode::Started)
+std::vector<std::string_view> phRunInputs(PhGraphMode mode) {
+  if (mode == PhGraphMode::Started)
     return {"start", "cancel"};
   return {};
 }
 
-std::vector<std::string_view> phRunOutputs(PhGraphPartMode mode) {
-  if (mode == PhGraphPartMode::Started)
+std::vector<std::string_view> phRunOutputs(PhGraphMode mode) {
+  if (mode == PhGraphMode::Started)
     return {"running", "error", "done", "failed", "cancelled"};
   return {};
 }

@@ -15,7 +15,7 @@ class PhGraphContainer;
 class PhGraphRun;
 class PhGraphRunHandoff;
 class PhGraph;
-class PhGroupNode;
+class PhContainerNode;
 
 enum class PhGraphExecutionPolicy {
   EveryFrame,
@@ -109,8 +109,8 @@ public:
 
   // Owning group (null when the node lives directly in the graph root). Set by
   // the owning container; used for hierarchy navigation and breadcrumbs.
-  PhGroupNode *getParent() const;
-  void setParent(PhGroupNode *parent);
+  PhContainerNode *getParent() const;
+  void setParent(PhContainerNode *parent);
   // Also when it is in a node that is another graph: that graph's file is
   // where it is changed.
   bool isLockedInHierarchy() const override;

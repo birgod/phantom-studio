@@ -7,11 +7,13 @@
 #include <PhEngine.hpp>
 #include <command/PhCommandServer.hpp>
 #include <core/PhRef.hpp>
+#include <graph/PhContainerNode.hpp>
 #include <graph/PhGraphNode.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <graph/PhGraphValue.hpp>
 #include <graph/PhGroupNode.hpp>
 #include <graph/nodes/device/PhRfidBlockNode.hpp>
+#include <graph/nodes/graph/PhGraphInputNode.hpp>
 #include <graph/nodes/text/PhLookupNode.hpp>
 #include <reflection/PhContainerInfo.hpp>
 #include <reflection/PhPropertyInfo.hpp>
@@ -877,9 +879,9 @@ TEST_F(PhPropertyEditsTest, EveryRowNamesTheTypeItEdits) {
 // values typed there: without a row they would act with nothing showing them.
 TEST_F(PhPropertyEditsTest, AGroupsInputsAreSetWhereItIsPlaced) {
   PhGroupNode group;
-  group.addSlot(PhGraphPortDirection::Input, "speed", "number");
-  group.addSlot(PhGraphPortDirection::Input, "note", "json");
-  group.addSlot(PhGraphPortDirection::Input, "camera", "texture");
+  for (auto *node : group.container().getNodes())
+    if (auto *input = dynamic_cast<PhGraphInputNode *>(node))
+      input->setInputs({"speed (number)", "note (json)", "camera (texture)"});
   const QVariantList before = phGraphNodeProperties(&group);
   EXPECT_EQ(rowNamed(before, "pin:speed").value("typeName"), "double");
   // Nothing to type for a picture.

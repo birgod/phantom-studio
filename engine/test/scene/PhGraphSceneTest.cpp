@@ -13,6 +13,7 @@
 #include <command/graph/PhUngroupNodesCommand.hpp>
 #include <command/property/PhPropertyEditSession.hpp>
 #include <core/PhObjectRegistry.hpp>
+#include <graph/PhContainerNode.hpp>
 #include <graph/PhGraphArchive.hpp>
 #include <graph/PhGraphAudioPreview.hpp>
 #include <graph/PhGraphConnection.hpp>
@@ -37,6 +38,8 @@
 #include <graph/nodes/flow/PhSequenceNode.hpp>
 #include <graph/nodes/flow/PhSwitchNode.hpp>
 #include <graph/nodes/flow/PhThrottleNode.hpp>
+#include <graph/nodes/graph/PhGraphInputNode.hpp>
+#include <graph/nodes/graph/PhGraphOutputNode.hpp>
 #include <graph/nodes/image/PhImageBlendNode.hpp>
 #include <graph/nodes/image/PhImageConvertNode.hpp>
 #include <graph/nodes/image/PhImageCropNode.hpp>
@@ -673,35 +676,48 @@ TEST(PhGraphArchiveTest, LoadSceneStopsAndUnloadsExistingNodes) {
 // ============================================================================
 
 namespace {
+// A Group in `container`, its Graph Input declaring `inputs` and its Graph
+// Output `outputs`.
+struct GroupEnds {
+  PhGroupNode *group = nullptr;
+  PhGraphInputNode *in = nullptr;
+  PhGraphOutputNode *out = nullptr;
+};
+GroupEnds addGroup(PhGraphNode *added, const std::vector<std::string> &inputs,
+                   const std::vector<std::string> &outputs) {
+  GroupEnds ends;
+  ends.group = static_cast<PhGroupNode *>(added);
+  for (auto *node : ends.group->container().getNodes()) {
+    if (auto *in = dynamic_cast<PhGraphInputNode *>(node))
+      ends.in = in;
+    if (auto *out = dynamic_cast<PhGraphOutputNode *>(node))
+      ends.out = out;
+  }
+  ends.in->setInputs(inputs);
+  ends.out->setOutputs(outputs);
+  return ends;
+}
+
 // Builds a group with inputs "x","y" and output "sum" wrapping an internal
 // PhMathNode add. Returns the group; out-params receive the external port ids.
 PhGroupNode *buildAdderGroup(PhGraphScene &scene, std::string &xExt,
                              std::string &yExt, std::string &sumExt) {
-  auto *group = static_cast<PhGroupNode *>(
-      scene.graph().addNode(std::make_shared<PhGroupNode>("Adder")));
-  const std::string sx = group->addSlot(PhGraphPortDirection::Input, "x");
-  const std::string sy = group->addSlot(PhGraphPortDirection::Input, "y");
-  const std::string ss = group->addSlot(PhGraphPortDirection::Output, "sum");
-  const auto *slotX = group->findSlot(sx);
-  const auto *slotY = group->findSlot(sy);
-  const auto *slotSum = group->findSlot(ss);
+  const GroupEnds ends =
+      addGroup(scene.graph().addNode(std::make_shared<PhGroupNode>("Adder")),
+               {"x", "y"}, {"sum"});
+  auto *group = ends.group;
 
   auto math = std::make_shared<PhMathNode>();
   math->setOperation(PhMathNode::Operation::Add);
   auto *mp = group->addNode(math);
 
-  auto *in = group->inputAnchor();
-  auto *out = group->outputAnchor();
-  group->container().connect(in->findPort(slotX->proxyPortId),
-                             mp->getInputs()[0]);
-  group->container().connect(in->findPort(slotY->proxyPortId),
-                             mp->getInputs()[1]);
-  group->container().connect(mp->getOutputs()[0],
-                             out->findPort(slotSum->proxyPortId));
+  group->container().connect(ends.in->findOutput("x"), mp->getInputs()[0]);
+  group->container().connect(ends.in->findOutput("y"), mp->getInputs()[1]);
+  group->container().connect(mp->getOutputs()[0], ends.out->findInput("sum"));
 
-  xExt = slotX->externalPortId;
-  yExt = slotY->externalPortId;
-  sumExt = slotSum->externalPortId;
+  xExt = group->findInput("x")->getId();
+  yExt = group->findInput("y")->getId();
+  sumExt = group->findOutput("sum")->getId();
   return group;
 }
 } // namespace
@@ -732,10 +748,10 @@ TEST(PhGraphGroupTest, GroupNodesAreCollectedRecursively) {
   PhGraphScene scene;
   std::string xExt, yExt, sumExt;
   auto *group = buildAdderGroup(scene, xExt, yExt, sumExt);
-  // Root sees only the group; recursive walk sees anchors + internal math.
+  // Root sees only the group; recursive walk sees its ends + internal math.
   EXPECT_EQ(scene.graph().getNodeCount(), 1u);
   EXPECT_GE(scene.graph().getAllNodesRecursive().size(),
-            4u); // group + 2 anchors + math
+            4u); // group + Graph Input + Graph Output + math
   EXPECT_EQ(scene.graph().findNodeRecursive(group->getId()), group);
 }
 
@@ -763,8 +779,9 @@ TEST(PhGraphGroupTest, SerializationRoundTrip) {
       dynamic_cast<PhGroupNode *>(loaded.graph().findNode(group->getId()));
   ASSERT_NE(loadedGroup, nullptr);
   EXPECT_EQ(loadedGroup->interfaceSlots().size(), 3u);
-  ASSERT_NE(loadedGroup->inputAnchor(), nullptr);
-  ASSERT_NE(loadedGroup->outputAnchor(), nullptr);
+  EXPECT_EQ(loadedGroup->mode(), PhGraphMode::Always);
+  EXPECT_NE(loadedGroup->findInput("x"), nullptr);
+  EXPECT_NE(loadedGroup->findOutput("sum"), nullptr);
 
   auto *loadedLog =
       dynamic_cast<PhLogNode *>(loaded.graph().findNode(log->getId()));
@@ -786,7 +803,7 @@ TEST(PhGraphGroupTest, InstantiateAssignsFreshIds) {
 
   auto ids = [](PhGraphNode *n) {
     std::vector<std::string> out;
-    auto *g = dynamic_cast<PhGroupNode *>(n);
+    auto *g = dynamic_cast<PhContainerNode *>(n);
     out.push_back(n->getId());
     for (auto *p : n->getAllPorts())
       out.push_back(p->getId());
@@ -813,21 +830,18 @@ TEST(PhGraphGroupTest, InstantiateAssignsFreshIds) {
 
 TEST(PhGraphGroupTest, ExecFlowsThroughGroupBoundary) {
   PhGraphScene scene;
-  auto *group = static_cast<PhGroupNode *>(
-      scene.graph().addNode(std::make_shared<PhGroupNode>("ExecGroup")));
-  const std::string st = group->addSlot(PhGraphPortDirection::Input, "trigger",
-                                        "exec", PhGraphPortKind::Exec);
-  const auto *slot = group->findSlot(st);
+  const GroupEnds ends = addGroup(
+      scene.graph().addNode(std::make_shared<PhGroupNode>("ExecGroup")),
+      {"trigger (pulse)"}, {});
 
   auto counter = std::make_shared<ExecCountingGraphNode>();
-  auto *cp = group->addNode(counter);
-  group->container().connect(group->inputAnchor()->findPort(slot->proxyPortId),
-                             cp->getInputs()[0]);
+  auto *cp = ends.group->addNode(counter);
+  ends.group->container().connect(ends.in->findOutput("trigger"),
+                                  cp->getInputs()[0]);
 
   auto tick = std::make_shared<PhTickNode>();
   auto *tp = scene.graph().addNode(tick);
-  scene.graph().connect(tp->getOutputs()[0],
-                        group->findPort(slot->externalPortId));
+  scene.graph().connect(tp->getOutputs()[0], ends.group->findInput("trigger"));
 
   scene.start();
   scene.update(0.016);
@@ -843,39 +857,29 @@ TEST(PhGraphGroupTest, NestedGroupsFlattenTransparently) {
   auto *vp = scene.graph().addNode(value);
   auto *lp = scene.graph().addNode(log);
 
-  // Outer group with a single pass-through slot pair wrapping an inner group
-  // that also passes through.
-  auto *outer = static_cast<PhGroupNode *>(
-      scene.graph().addNode(std::make_shared<PhGroupNode>("Outer")));
-  const std::string oin = outer->addSlot(PhGraphPortDirection::Input, "in");
-  const std::string oout = outer->addSlot(PhGraphPortDirection::Output, "out");
+  // Outer group with a single pass-through pair wrapping an inner group that
+  // also passes through.
+  const GroupEnds outer =
+      addGroup(scene.graph().addNode(std::make_shared<PhGroupNode>("Outer")),
+               {"in"}, {"out"});
+  const GroupEnds inner =
+      addGroup(outer.group->addNode(std::make_shared<PhGroupNode>("Inner")),
+               {"in"}, {"out"});
+  inner.group->container().connect(inner.in->findOutput("in"),
+                                   inner.out->findInput("out"));
+  outer.group->container().connect(outer.in->findOutput("in"),
+                                   inner.group->findInput("in"));
+  outer.group->container().connect(inner.group->findOutput("out"),
+                                   outer.out->findInput("out"));
 
-  auto *inner = static_cast<PhGroupNode *>(
-      outer->addNode(std::make_shared<PhGroupNode>("Inner")));
-  const std::string iin = inner->addSlot(PhGraphPortDirection::Input, "in");
-  const std::string iout = inner->addSlot(PhGraphPortDirection::Output, "out");
-  // Inner: input anchor -> output anchor (straight wire).
-  inner->container().connect(
-      inner->inputAnchor()->findPort(inner->findSlot(iin)->proxyPortId),
-      inner->outputAnchor()->findPort(inner->findSlot(iout)->proxyPortId));
-
-  // Outer: outer input -> inner.in ; inner.out -> outer output.
-  outer->container().connect(
-      outer->inputAnchor()->findPort(outer->findSlot(oin)->proxyPortId),
-      inner->findPort(inner->findSlot(iin)->externalPortId));
-  outer->container().connect(
-      inner->findPort(inner->findSlot(iout)->externalPortId),
-      outer->outputAnchor()->findPort(outer->findSlot(oout)->proxyPortId));
-
-  scene.graph().connect(vp->getOutputs()[0],
-                        outer->findPort(outer->findSlot(oin)->externalPortId));
-  scene.graph().connect(outer->findPort(outer->findSlot(oout)->externalPortId),
-                        lp->getInputs()[0]);
+  scene.graph().connect(vp->getOutputs()[0], outer.group->findInput("in"));
+  scene.graph().connect(outer.group->findOutput("out"), lp->getInputs()[0]);
 
   scene.graph().process();
   EXPECT_DOUBLE_EQ(log->lastValue().toReal(), 7.0);
 }
 
+// The slots of what has anchors for its ends, as a For Each has.
 TEST(PhGraphGroupTest, AddAndRemoveInterfaceSlotCommands) {
   PhCommandServer commands;
   PhGraphScene scene;
@@ -884,8 +888,8 @@ TEST(PhGraphGroupTest, AddAndRemoveInterfaceSlotCommands) {
   value->setValue(11.0);
   auto *vp = scene.graph().addNode(value);
   auto *lp = scene.graph().addNode(log);
-  auto *group = static_cast<PhGroupNode *>(
-      scene.graph().addNode(std::make_shared<PhGroupNode>("G")));
+  auto *group = static_cast<PhContainerNode *>(
+      scene.graph().addNode(std::make_shared<PhContainerNode>("G")));
 
   // Manually add an input and an output slot via the commands.
   commands.execute(std::make_unique<PhAddGroupSlotCommand>(
@@ -935,8 +939,8 @@ TEST(PhGraphGroupTest, AddAndRemoveInterfaceSlotCommands) {
 TEST(PhGraphGroupTest, EditInterfaceSlotRenameAndRetype) {
   PhCommandServer commands;
   PhGraphScene scene;
-  auto *group = static_cast<PhGroupNode *>(
-      scene.graph().addNode(std::make_shared<PhGroupNode>("G")));
+  auto *group = static_cast<PhContainerNode *>(
+      scene.graph().addNode(std::make_shared<PhContainerNode>("G")));
   const std::string slotId =
       group->addSlot(PhGraphPortDirection::Input, "x", "any");
   const auto slot = *group->findSlot(slotId);
@@ -967,8 +971,8 @@ TEST(PhGraphGroupTest, FlipInterfaceSlotToExecTrigger) {
   PhGraphScene scene;
   auto value = std::make_shared<PhValueNode>();
   auto *vp = scene.graph().addNode(value);
-  auto *group = static_cast<PhGroupNode *>(
-      scene.graph().addNode(std::make_shared<PhGroupNode>("G")));
+  auto *group = static_cast<PhContainerNode *>(
+      scene.graph().addNode(std::make_shared<PhContainerNode>("G")));
   const std::string slotId =
       group->addSlot(PhGraphPortDirection::Input, "x", "any");
   const auto slot = *group->findSlot(slotId);
@@ -1128,8 +1132,8 @@ TEST(PhGraphCommandTest, RemoveNestedNodeUndo) {
   PhCommandServer commands;
   PhGraphScene scene;
 
-  auto *group = static_cast<PhGroupNode *>(
-      scene.graph().addNode(std::make_shared<PhGroupNode>("Group")));
+  auto *group = static_cast<PhContainerNode *>(
+      scene.graph().addNode(std::make_shared<PhContainerNode>("Group")));
   auto nested = std::make_shared<PhGraphNode>("Nested");
   auto sibling = std::make_shared<PhGraphNode>("Sibling");
   auto *nestedRaw = group->addNode(nested);

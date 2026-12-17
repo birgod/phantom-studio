@@ -50,7 +50,7 @@ public:
   PhGraph &operator=(PhGraph &&) = delete;
 
   // Root container (nodes/connections that live directly in the graph, not in
-  // any group). Sub-graphs live inside PhGroupNode containers.
+  // any group). Sub-graphs live inside PhContainerNode containers.
   PhGraphContainer &rootContainer();
   const PhGraphContainer &rootContainer() const;
 
@@ -142,7 +142,7 @@ public:
   // Makes this graph the instance of one run: it steps whole whatever
   // execution() says. Before it loads and starts.
   void beginRun(std::shared_ptr<PhGraphRun> run);
-  // That run, or the one it is (startTask); null otherwise.
+  // That run, or the one it is (beginSession); null otherwise.
   const std::shared_ptr<PhGraphRun> &run() const;
   // Whether nothing is left to do: no pulse waiting, no node at work.
   bool isIdle() const;
@@ -157,15 +157,15 @@ public:
   bool isStepping() const;
   // Starts this graph from its Graph Input, as a part that is started, and
   // gives it `input`, an object of the Graph Input's values: `run` is its
-  // run, or one of its own. Why not, when it cannot; taskInfo() has it too.
-  std::string startTask(const PhVariant &input,
-                        std::shared_ptr<PhGraphRun> run = {});
+  // run, or one of its own. Why not, when it cannot; sessionInfo() has it too.
+  std::string beginSession(const PhVariant &input,
+                           std::shared_ptr<PhGraphRun> run = {});
   // Ends it as `state` once it has cleaned up.
-  void cancelTask(PhGraphRunState state, const std::string &why = {});
+  void endSession(PhGraphRunState state, const std::string &why = {});
   // How the run it is goes, or went.
-  const PhGraphRunInfo &taskInfo() const;
-  // What it gives now: PhGraphTask::outputs.
-  PhVariant taskOutputs() const;
+  const PhGraphRunInfo &sessionInfo() const;
+  // What it gives now: PhGraphSession::outputs.
+  PhVariant sessionOutputs() const;
 
   // Evaluate nodes in dependency (topological) order.
   void process();
@@ -212,7 +212,7 @@ protected:
 private:
   // Ends what goes on and steps until it has cleaned up, at the pace of a
   // frame.
-  void endTasks();
+  void endGoingAndWait();
   // Queue this tick's audio for the open previews' waveforms, draw the next
   // `deltaTime` of each, and drop the waveforms of previews that have closed.
   void recordAudioPreviews(double deltaTime);
