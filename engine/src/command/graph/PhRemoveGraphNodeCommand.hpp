@@ -1,10 +1,10 @@
 #pragma once
 
 #include "command/graph/PhGraphEditCommand.hpp"
-#include "scene/graph/PhGraphConnection.hpp"
-#include "scene/graph/PhGraphContainer.hpp"
-#include "scene/graph/PhGraphNode.hpp"
-#include "scene/graph/PhGraphScene.hpp"
+#include "graph/PhGraph.hpp"
+#include "graph/PhGraphConnection.hpp"
+#include "graph/PhGraphContainer.hpp"
+#include "graph/PhGraphNode.hpp"
 
 #include <memory>
 #include <string>
@@ -17,7 +17,7 @@ class PhRemoveGraphNodeCommand : public PhGraphEditCommand {
   std::vector<std::shared_ptr<PhGraphConnection>> _removedConns;
 
 public:
-  PhRemoveGraphNodeCommand(PhGraphScene *scene, PhGraphNode *node,
+  PhRemoveGraphNodeCommand(PhGraph *scene, PhGraphNode *node,
                            std::string groupId = {})
       : PhGraphEditCommand(scene, std::move(groupId)), _target(node) {}
 

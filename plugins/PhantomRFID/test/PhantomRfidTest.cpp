@@ -1,10 +1,10 @@
 #include <device/rfid/PhRfidAccess.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/nodes/device/PhRfidReadNode.hpp>
 #include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
-#include <scene/graph/PhGraphPort.hpp>
 #include <scene/graph/PhGraphScene.hpp>
-#include <scene/graph/nodes/device/PhRfidReadNode.hpp>
 #include "PhPort100Reader.hpp"
 #include "PhRfidChipDevices.hpp"
 #include "PhRfidChipProvider.hpp"
@@ -232,7 +232,8 @@ TEST(PhantomRFIDTest, DISABLED_TapACardIntoAGraph) {
   auto access = device->findService<PhRfidAccess>();
 
   PhGraphScene scene;
-  auto *node = static_cast<PhRfidReadNode *>(scene.createNode("RfidReadNode"));
+  auto *node =
+      static_cast<PhRfidReadNode *>(scene.graph().createNode("RfidReadNode"));
   ASSERT_NE(node, nullptr) << "the node type is not registered";
   node->setDevice(std::shared_ptr<PhSensorSourceResource>(device));
 

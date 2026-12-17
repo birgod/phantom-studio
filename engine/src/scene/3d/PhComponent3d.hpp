@@ -9,7 +9,7 @@
 #include "reflection/PhApi.hpp"
 #include "render/PhLighting3d.hpp"
 #include "render/PhShadingMode.hpp"
-#include "scene/PhNodeComponent.hpp"
+#include "scene/PhComponent.hpp"
 
 #include <memory>
 #include <span>
@@ -189,7 +189,7 @@ struct PH_API PhRectPickContext {
   bool mayOverlap(const PhAABB &box) const;
 };
 
-class PH_API PhComponent3d : public PhNodeComponent {
+class PH_API PhComponent3d : public PhComponent {
 protected:
   void onOwnerChanged() override;
 

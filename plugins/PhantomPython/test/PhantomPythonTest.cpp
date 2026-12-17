@@ -1647,7 +1647,7 @@ constructed = PhantomEngine.create_object_with_properties(
 assert constructed.name == "Constructed Node", constructed.name
 assert constructed.width == 128.0, constructed.width
 
-added = scene.create_node("GraphNode")
+added = scene.graph.create_node("GraphNode")
 assert added is not None
 
 try:
@@ -1677,7 +1677,7 @@ TEST_F(PhantomPythonTest, BulkPropertyAccessFromPython) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhantomEngine
 
-node = PhantomEngine.SceneGraph.PhGraphNode()
+node = PhantomEngine.Graph.PhGraphNode()
 PhantomEngine.set_properties(node, {
     "name": "Bulk Node",
     "width": 320.0,
@@ -2704,32 +2704,32 @@ TEST_F(PhantomPythonTest, GraphSceneCreatesAndConnectsNodesFromPython) {
 import PhantomEngine
 
 scene = PhantomEngine.SceneGraph.PhGraphScene()
-tick = scene.create_node("TickNode")
-script = scene.create_node("OnceNode")
+tick = scene.graph.create_node("TickNode")
+script = scene.graph.create_node("OnceNode")
 assert tick is not None
 assert script is not None
 assert tick.type_name == "TickNode", tick.type_name
 assert script.type_name == "OnceNode", script.type_name
-assert scene.node_count == 2
-assert len(scene.nodes) == 2
-assert len(scene.all_nodes) == 2
-assert scene.find_node(tick.id).id == tick.id
-assert scene.find_node_recursive(script.id).id == script.id
-assert scene.create_node("__missing_node_type__") is None
+assert scene.graph.node_count == 2
+assert len(scene.graph.nodes) == 2
+assert len(scene.graph.all_nodes) == 2
+assert scene.graph.find_node(tick.id).id == tick.id
+assert scene.graph.find_node_recursive(script.id).id == script.id
+assert scene.graph.create_node("__missing_node_type__") is None
 
-connection = scene.connect_by_port_names(tick, "tick", script, "in")
+connection = scene.graph.connect_by_port_names(tick, "tick", script, "in")
 assert connection is not None
 assert connection.valid
-assert scene.connection_count == 1
-assert len(scene.connections) == 1
-assert len(scene.all_connections) == 1
-assert scene.find_connection(connection.id).id == connection.id
+assert scene.graph.connection_count == 1
+assert len(scene.graph.connections) == 1
+assert len(scene.graph.all_connections) == 1
+assert scene.graph.find_connection(connection.id).id == connection.id
 assert connection.from_port.name == "tick"
 assert connection.to_port.name == "in"
 assert connection.from_port.node.id == tick.id
 assert connection.to_port.node.id == script.id
-assert scene.find_port(connection.from_port_id).id == connection.from_port.id
-assert len(scene.connections_for_node(script)) == 1
+assert scene.graph.find_port(connection.from_port_id).id == connection.from_port.id
+assert len(scene.graph.connections_for_node(script)) == 1
 )PY",
                                                      "python");
 
@@ -2751,7 +2751,7 @@ assert state_type["enum"] is True
 assert state_type["enumValues"]["Stopped"] == PhantomEngine.Scene.PhSceneState.Stopped
 
 scene = PhantomEngine.SceneGraph.PhGraphScene()
-script = scene.create_node("OnceNode")
+script = scene.graph.create_node("OnceNode")
 assert script is not None
 assert scene.scene_type == PhantomEngine.Scene.PhSceneType.SceneGraph
 assert scene.scene_state == PhantomEngine.Scene.PhSceneState.Stopped
@@ -2761,15 +2761,15 @@ assert scene_state_property["enumValues"]["Running"] == PhantomEngine.Scene.PhSc
 scene_type_property = PhantomEngine.describe_property(scene, "scene_type")
 assert scene_type_property["enumName"] == "SceneType"
 assert scene_type_property["enumValues"]["SceneGraph"] == PhantomEngine.Scene.PhSceneType.SceneGraph
-math = scene.create_node("MathNode")
+math = scene.graph.create_node("MathNode")
 assert math is not None
 operation_property = PhantomEngine.describe_property(math, "operation")
 assert operation_property["enumName"] == "MathOperation"
-assert operation_property["enumValues"]["Multiply"] == PhantomEngine.SceneGraph.PhMathOperation.Multiply
+assert operation_property["enumValues"]["Multiply"] == PhantomEngine.Graph.PhMathOperation.Multiply
 math.operation = "Multiply"
-assert math.operation == PhantomEngine.SceneGraph.PhMathOperation.Multiply
+assert math.operation == PhantomEngine.Graph.PhMathOperation.Multiply
 math.set_property("operation", "Divide")
-assert math.operation == PhantomEngine.SceneGraph.PhMathOperation.Divide
+assert math.operation == PhantomEngine.Graph.PhMathOperation.Divide
 assert scene.loaded is False
 assert not scene.is_running()
 assert scene.find_object_by_id(script.id).id == script.id
@@ -2802,7 +2802,7 @@ assert scene.loaded is False
 
 assert "start" in scene.method_names
 assert "running" not in scene.property_names
-assert "process_node" in scene.method_names
+assert "process_node" in scene.graph.method_names
 )PY",
                                                      "python");
 
@@ -2936,13 +2936,13 @@ TEST_F(PhantomPythonTest, GraphSceneListsNodeTypesFromPython) {
 import PhantomEngine
 
 scene = PhantomEngine.SceneGraph.PhGraphScene()
-names = scene.node_type_names
+names = scene.graph.node_type_names
 assert "GraphNode" in names
 assert "MathNode" in names
 assert "TickNode" in names
 assert names == sorted(names), names
 
-math = scene.describe_node_type("MathNode")
+math = scene.graph.describe_node_type("MathNode")
 assert math["typeName"] == "MathNode"
 assert math["category"] == "Math"
 assert math["inputCount"] >= 2
@@ -2951,9 +2951,9 @@ assert any(
     port["name"] == "out" and port["dataType"] == "number"
     for port in math["outputs"]
 ), math["outputs"]
-assert scene.describe_node_type("__missing_node_type__") == {}
+assert scene.graph.describe_node_type("__missing_node_type__") == {}
 
-catalog = scene.node_type_catalog
+catalog = scene.graph.node_type_catalog
 assert len(catalog) >= len(names)
 by_name = {item["typeName"]: item for item in catalog}
 assert by_name["MathNode"]["category"] == "Math"
@@ -2969,8 +2969,8 @@ TEST_F(PhantomPythonTest, GraphNodePortsAreEditableFromPython) {
 import PhantomEngine
 
 scene = PhantomEngine.SceneGraph.PhGraphScene()
-source = scene.create_node("GraphNode")
-target = scene.create_node("GraphNode")
+source = scene.graph.create_node("GraphNode")
+target = scene.graph.create_node("GraphNode")
 source.name = "Source"
 target.name = "Target"
 
@@ -2993,10 +2993,10 @@ assert target.port_count == 2
 assert source.find_output("payload").id == out_port.id
 assert target.find_input("payload").id == default_in.id
 
-connection = scene.connect_by_port_names(source, "payload", target, "payload")
+connection = scene.graph.connect_by_port_names(source, "payload", target, "payload")
 assert connection is not None
 assert connection.valid
-assert scene.connection_count == 1
+assert scene.graph.connection_count == 1
 
 assert target.remove_port_by_name("trigger")
 assert not target.remove_port_by_name("trigger")
@@ -3014,28 +3014,28 @@ TEST_F(PhantomPythonTest, GraphScenePortValuesAreScriptableFromPython) {
 import PhantomEngine
 
 scene = PhantomEngine.SceneGraph.PhGraphScene()
-source = scene.create_node("GraphNode")
-target = scene.create_node("GraphNode")
+source = scene.graph.create_node("GraphNode")
+target = scene.graph.create_node("GraphNode")
 source.add_data_output("payload", "string")
 target.add_data_input("payload", "string")
-assert scene.connect_by_port_names(source, "payload", target, "payload") is not None
+assert scene.graph.connect_by_port_names(source, "payload", target, "payload") is not None
 
-assert scene.set_output_value(source, "payload", "hello graph")
-assert scene.get_output_value(source, "payload") == "hello graph"
-assert scene.set_output_value_by_node_id(source.id, "payload", "hello by id")
-assert scene.get_output_value_by_node_id(source.id, "payload") == "hello by id"
+assert scene.graph.set_output_value(source, "payload", "hello graph")
+assert scene.graph.get_output_value(source, "payload") == "hello graph"
+assert scene.graph.set_output_value_by_node_id(source.id, "payload", "hello by id")
+assert scene.graph.get_output_value_by_node_id(source.id, "payload") == "hello by id"
 
 output_port = source.find_output("payload")
-assert scene.set_port_value_by_id(output_port.id, "hello by port")
-assert scene.get_port_value_by_id(output_port.id) == "hello by port"
+assert scene.graph.set_port_value_by_id(output_port.id, "hello by port")
+assert scene.graph.get_port_value_by_id(output_port.id) == "hello by port"
 
-scene.process()
-assert scene.get_input_value(target, "payload") == "hello by port"
-assert scene.get_input_value_by_node_id(target.id, "payload") == "hello by port"
+scene.graph.process()
+assert scene.graph.get_input_value(target, "payload") == "hello by port"
+assert scene.graph.get_input_value_by_node_id(target.id, "payload") == "hello by port"
 
-assert not scene.set_output_value(source, "missing", "value")
-assert not scene.set_input_value_by_node_id("__missing_node__", "payload", "value")
-assert scene.get_output_value(source, "missing") is None
+assert not scene.graph.set_output_value(source, "missing", "value")
+assert not scene.graph.set_input_value_by_node_id("__missing_node__", "payload", "value")
+assert scene.graph.get_output_value(source, "missing") is None
 )PY",
                                                      "python");
 
@@ -3075,7 +3075,7 @@ import threading
 import time
 
 from PhantomEngine import input_port, output_port
-from PhantomEngine.SceneGraph import PhAsyncGraphNode
+from PhantomEngine.Graph import PhAsyncGraphNode
 
 class Slow(PhAsyncGraphNode):
     text: str = input_port("")
@@ -3107,22 +3107,22 @@ import threading
 import PhantomEngine
 
 scene = PhantomEngine.SceneGraph.PhGraphScene()
-node = scene.create_node("Slow")
+node = scene.graph.create_node("Slow")
 assert node is not None, "an async class is not a node kind"
 
 scene.load()
 scene.start()
-assert scene.set_input_value(node, "text", "go")
+assert scene.graph.set_input_value(node, "text", "go")
 
 # The graph keeps ticking while the job runs -- process_until_idle is what
 # waits for it, rather than the node blocking the frame it started on.
-ticks = scene.process_until_idle(600, 5)
+ticks = scene.graph.process_until_idle(600, 5)
 assert ticks >= 1, ticks
-assert scene.get_output_value(node, "out") == "go-slow", \
-    scene.get_output_value(node, "out")
+assert scene.graph.get_output_value(node, "out") == "go-slow", \
+    scene.graph.get_output_value(node, "out")
 
 # And the work really happened somewhere else.
-ran_on = scene.get_output_value(node, "thread_name")
+ran_on = scene.graph.get_output_value(node, "thread_name")
 assert ran_on != threading.current_thread().name, ran_on
 scene.stop()
 scene.unload()
@@ -3162,7 +3162,7 @@ TEST_F(PhantomPythonTest, AScriptNodeWaitsForAPulseAndSendsOneOn) {
   script->setSourcePath(PhFilePath::toUtf8(assets / "Relay.py"));
   script->setText(R"PY(
 from PhantomEngine import input_port, output_port
-from PhantomEngine.SceneGraph import PhGraphNode, PhExec
+from PhantomEngine.Graph import PhGraphNode, PhExec
 
 class Relay(PhGraphNode):
     go: PhExec = input_port()
@@ -3188,28 +3188,28 @@ class Relay(PhGraphNode):
 import PhantomEngine
 
 scene = PhantomEngine.SceneGraph.PhGraphScene()
-tick = scene.create_node("TickNode")
-relay = scene.create_node("Relay")
-sink = scene.create_node("Relay")
+tick = scene.graph.create_node("TickNode")
+relay = scene.graph.create_node("Relay")
+sink = scene.graph.create_node("Relay")
 assert relay is not None and sink is not None
 
 # An exec input means "run when pulsed", which the node worked out for itself.
 assert str(relay.execution_policy) != "0", relay.execution_policy
 
-assert scene.connect_by_port_names(tick, "tick", relay, "go") is not None
-assert scene.connect_by_port_names(relay, "done", sink, "go") is not None
-assert scene.connect_by_port_names(relay, "out", sink, "text") is not None
+assert scene.graph.connect_by_port_names(tick, "tick", relay, "go") is not None
+assert scene.graph.connect_by_port_names(relay, "done", sink, "go") is not None
+assert scene.graph.connect_by_port_names(relay, "out", sink, "text") is not None
 
 scene.load()
 scene.start()
-assert scene.set_input_value(relay, "text", "go")
-scene.process_until_idle(64, 1)
+assert scene.graph.set_input_value(relay, "text", "go")
+scene.graph.process_until_idle(64, 1)
 
 # The first ran because the tick pulsed it; the second because the first did.
-assert scene.get_output_value(relay, "out") == "go-relayed", \
-    scene.get_output_value(relay, "out")
-assert scene.get_output_value(sink, "out") == "go-relayed-relayed", \
-    scene.get_output_value(sink, "out")
+assert scene.graph.get_output_value(relay, "out") == "go-relayed", \
+    scene.graph.get_output_value(relay, "out")
+assert scene.graph.get_output_value(sink, "out") == "go-relayed-relayed", \
+    scene.graph.get_output_value(sink, "out")
 scene.stop()
 scene.unload()
 )PY",
@@ -3245,7 +3245,7 @@ TEST_F(PhantomPythonTest, AScriptClassIsANodeKindTheGraphRuns) {
   script->setSourcePath(PhFilePath::toUtf8(assets / "Suffix.py"));
   script->setText(R"PY(
 from PhantomEngine import input_port, output_port
-from PhantomEngine.SceneGraph import PhGraphNode
+from PhantomEngine.Graph import PhGraphNode
 
 class Suffix(PhGraphNode):
     text: str = input_port("")
@@ -3274,7 +3274,7 @@ class Suffix(PhGraphNode):
 import PhantomEngine
 
 scene = PhantomEngine.SceneGraph.PhGraphScene()
-node = scene.create_node("Suffix")
+node = scene.graph.create_node("Suffix")
 assert node is not None, "the class is not a node kind"
 assert node.type_name == "Suffix", node.type_name
 
@@ -3285,10 +3285,10 @@ assert node.find_output("out").data_type == "string"
 
 scene.load()
 scene.start()
-assert scene.set_input_value(node, "text", "go")
-scene.process_until_idle(64, 1)
-assert scene.get_output_value(node, "out") == "go-done", \
-    scene.get_output_value(node, "out")
+assert scene.graph.set_input_value(node, "text", "go")
+scene.graph.process_until_idle(64, 1)
+assert scene.graph.get_output_value(node, "out") == "go-done", \
+    scene.graph.get_output_value(node, "out")
 scene.stop()
 scene.unload()
 )PY",
@@ -3307,24 +3307,24 @@ import os
 import PhantomEngine
 
 scene = PhantomEngine.SceneGraph.PhGraphScene()
-source = scene.create_node("GraphNode")
-target = scene.create_node("GraphNode")
+source = scene.graph.create_node("GraphNode")
+target = scene.graph.create_node("GraphNode")
 source.name = "Source"
 target.name = "Target"
 source.add_data_output("payload", "string")
 target.add_data_input("payload", "string")
-connection = scene.connect_by_port_names(source, "payload", target, "payload")
+connection = scene.graph.connect_by_port_names(source, "payload", target, "payload")
 assert connection is not None
 
-text = scene.dump_archive("json")
+text = scene.graph.dump_archive("json")
 assert "GraphNode" in text
 assert "payload" in text
 
 loaded = PhantomEngine.SceneGraph.PhGraphScene()
-assert loaded.load_archive_text(text, "json")
-assert loaded.node_count == 2
-assert loaded.connection_count == 1
-loaded_source = loaded.find_node(source.id)
+assert loaded.graph.load_archive_text(text, "json")
+assert loaded.graph.node_count == 2
+assert loaded.graph.connection_count == 1
+loaded_source = loaded.graph.find_node(source.id)
 assert loaded_source is not None
 assert loaded_source.find_output("payload").data_type == "string"
 
@@ -3333,8 +3333,8 @@ try:
     assert scene.save_to_file(path)
     file_loaded = PhantomEngine.SceneGraph.PhGraphScene()
     assert file_loaded.load_from_file(path)
-    assert file_loaded.node_count == 2
-    assert file_loaded.connection_count == 1
+    assert file_loaded.graph.node_count == 2
+    assert file_loaded.graph.connection_count == 1
 finally:
     try:
         os.remove(path)
@@ -3561,14 +3561,14 @@ class Ticker(PhLayerComponent):
   ASSERT_TRUE(component.reloadScript())
       << component.ensureScriptHost().scriptDiagnostic();
 
-  component.sceneStart();
-  component.sceneUpdate(0.25);
-  component.sceneUpdate(0.25);
+  component.startNode();
+  component.updateNode(0.25);
+  component.updateNode(0.25);
 
   EXPECT_EQ(component.getProperty("started").toInteger(), 1);
   EXPECT_DOUBLE_EQ(component.getProperty("elapsed").toDouble(), 0.5);
 
-  component.sceneStop();
+  component.stopNode();
 }
 
 TEST_F(PhantomPythonTest, ScriptClassSurvivesAReloadWithItsState) {
@@ -3601,9 +3601,9 @@ TEST_F(PhantomPythonTest, ABrokenScriptLeavesTheComponentUsable) {
   EXPECT_FALSE(component.ensureScriptHost().scriptDiagnostic().empty());
   // Still a component, still in the scene, just unscripted.
   EXPECT_EQ(component.getTypeName(), "LayerComponent");
-  component.sceneStart();
-  component.sceneUpdate(0.1);
-  component.sceneStop();
+  component.startNode();
+  component.updateNode(0.1);
+  component.stopNode();
 }
 
 TEST_F(PhantomPythonTest, ScriptClassCanTraverseTheNodeHierarchy) {
@@ -3645,7 +3645,7 @@ class Walker(PhLayerComponent):
         check("property_names" in node_dir, "node dir property_names")
         check("method_names" in node_dir, "node dir method_names")
         check(node.is_a("Layer"), "node.is_a PhLayer")
-        check(node.is_a("SceneObject"), "node.is_a PhSceneObject")
+        check(node.is_a("Node"), "node.is_a PhNode")
         check(node.is_a("Object"), "node.is_a Object")
         check(not node.is_a("LayerComponent"), "node.is_a not LayerComponent")
         check(not node.is_a("MissingType"), "node.is_a not MissingType")
@@ -3745,7 +3745,7 @@ class Walker(PhLayerComponent):
         assert script_component.type_name == "Walker"
         assert script_component.is_a("Walker")
         assert script_component.is_a("LayerComponent")
-        assert script_component.is_a("SceneObject")
+        assert script_component.is_a("Node")
         assert script_component.is_a("Object")
         assert not script_component.is_a("Layer")
         assert script_component.has_property("script")

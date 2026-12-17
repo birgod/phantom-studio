@@ -1,25 +1,29 @@
 #pragma once
 
-#include <scene/graph/run/PhGraphRunRecord.hpp>
+#include <graph/run/PhGraphRunRecord.hpp>
 
 #include <QElapsedTimer>
 #include <QObject>
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
+#include <future>
 #include <string>
 #include <vector>
 
 class PhGraphRunServer;
 
 // The runs of the graph a canvas shows, and what its nodes did in one of them:
-// the last, until someone picks another. A graph that runs per event does
-// nothing itself while it is open, so this is where its values are seen.
+// the last, until someone picks another. A OneShot Graph Scene does nothing
+// itself while it is open, so this is where its values are seen. A
+// Graph's model is never played: its runs, and the Graph nodes that are it
+// now, have its values.
 class PhGraphRunView : public QObject {
   Q_OBJECT
   // Whether the graph shown has runs of its own to look into.
   Q_PROPERTY(bool available READ available NOTIFY changed)
-  // {id, state, time, duration, error, nodeName, isCalled}, the latest first.
+  // {id, state, time, duration, error, nodeName, isCalled}, the latest first;
+  // of a model, first the Graph nodes that are it, {id, name, isInstance}.
   Q_PROPERTY(QVariantList runs READ runs NOTIFY runsChanged)
   // The one shown; empty when there is none.
   Q_PROPERTY(QVariantMap shown READ shown NOTIFY changed)
@@ -45,9 +49,10 @@ public:
 
   explicit PhGraphRunView(QObject *parent = nullptr);
 
-  // What the canvas shows: the graph, whether it runs per event, and the For
-  // Each nodes it is looking into, the outermost first.
-  void setView(const std::string &graphId, bool isPerEvent,
+  // What the canvas shows: the graph, whether it is OneShot, whether it is a
+  // Graph's model, and the For Each nodes it is looking into, the
+  // outermost first.
+  void setView(const std::string &graphId, bool isOneShot, bool isModel,
                std::vector<std::string> inside);
   // Reads what is new; called as often as the canvas reads its values.
   void poll();
@@ -56,10 +61,11 @@ public:
   QVariantMap valuesOver(QVariantMap values, const QVariantList &nodes,
                          const QVariantList &wires) const;
 
-  bool available() const { return _isPerEvent; }
+  bool available() const { return _isOneShot || _isModel; }
   QVariantList runs() const { return _runs; }
   QVariantMap shown() const { return _shown; }
   bool followsLatest() const { return _chosen.empty(); }
+  ~PhGraphRunView() override;
   QVariantMap steps() const { return _steps; }
   QVariantList items() const { return _items; }
   int itemShown() const { return _itemShown; }
@@ -79,9 +85,20 @@ private:
   void read();
   void pickSteps();
   void tell(const std::string &item) const;
+  // Of the Graph node shown: takes what the last ask brought, and asks again
+  // when it is time, or `now`.
+  void readInstance(bool now = false);
 
   std::string _graphId;
-  bool _isPerEvent = false;
+  bool _isOneShot = false;
+  bool _isModel = false;
+  // The Graph node shown, rather than a run.
+  bool _showsInstance = false;
+  // An ask for its values, on a thread of its own: the node's thread may be
+  // busy.
+  std::future<PhVariant> _asked;
+  std::string _askedFor;
+  QElapsedTimer _sinceAsked;
   std::vector<std::string> _inside;
   // The item shown of each of those, -1 to choose: the first that failed, or
   // the first.

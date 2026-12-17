@@ -500,11 +500,11 @@ PhScene2d::feedCameras(const PhSceneObjectDirectory &directory) const {
 
 void PhScene2d::updateContent() {
   if (_impl->root)
-    _impl->root->sceneUpdateContent();
+    _impl->root->updateNodeContent();
 }
 
 bool PhScene2d::hasLiveContent() const {
-  return _impl->root && _impl->root->sceneHasLiveContent();
+  return _impl->root && _impl->root->nodeHasLiveContent();
 }
 
 bool PhScene2d::saveToFile(const std::string &path) const {
@@ -565,8 +565,8 @@ std::vector<PhObject *> PhScene2d::collectObjects() const {
   return out;
 }
 
-void PhScene2d::onSceneLoad() { _impl->root->sceneLoad(); }
-void PhScene2d::onSceneUnload() { _impl->root->sceneUnload(); }
+void PhScene2d::onSceneLoad() { _impl->root->loadNode(); }
+void PhScene2d::onSceneUnload() { _impl->root->unloadNode(); }
 namespace {
 
 using PointerHook = void (PhComponent2d::*)(const PhPointerEvent2d &);
@@ -638,18 +638,18 @@ void PhScene2d::pointer(const PhScenePointer &event) {
 }
 
 void PhScene2d::onSceneStart() {
-  _impl->root->sceneStart();
+  _impl->root->startNode();
   _impl->physics->start();
 }
 void PhScene2d::onSceneStop() {
   _impl->pointers.clear();
   _impl->physics->stop();
-  _impl->root->sceneStop();
+  _impl->root->stopNode();
 }
 // Scripts first (they push the bodies), then the physics, which moves the
 // nodes for what is drawn next.
 void PhScene2d::onSceneUpdate(double deltaTime) {
-  _impl->root->sceneUpdate(deltaTime);
+  _impl->root->updateNode(deltaTime);
   _impl->physics->update(deltaTime);
 }
 

@@ -186,7 +186,7 @@ Rectangle {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: editorState.requestNewScene(card.sceneType.type, card.sceneType.starter)
+            onClicked: editorState.requestNewScene(card.sceneType.type)
         }
     }
 

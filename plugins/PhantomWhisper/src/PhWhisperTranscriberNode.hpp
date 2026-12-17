@@ -1,7 +1,7 @@
 #pragma once
 
 #include <core/PhRef.hpp>
-#include <scene/graph/nodes/ai/PhTranscriberNode.hpp>
+#include <graph/nodes/ai/PhTranscriberNode.hpp>
 #include "PhWhisperModelResource.hpp"
 #include "PhWhisperRuntime.hpp"
 

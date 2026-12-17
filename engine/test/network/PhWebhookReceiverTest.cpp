@@ -1,13 +1,13 @@
 #include "PhEngine.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/PhGraphValue.hpp"
+#include "graph/nodes/network/PhWebhookReceiveNode.hpp"
 #include "network/PhEndpoint.hpp"
 #include "network/PhHttpClient.hpp"
 #include "network/PhIpAddress.hpp"
 #include "network/PhTcpListener.hpp"
 #include "network/PhWebhook.hpp"
 #include "resource/network/PhWebhookReceiverResource.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/PhGraphValue.hpp"
-#include "scene/graph/nodes/network/PhWebhookReceiveNode.hpp"
 #include "settings/PhCredentialSettings.hpp"
 #include "settings/PhSettingsServer.hpp"
 #include "PhEngineConfig.hpp"
@@ -214,7 +214,7 @@ TEST_F(ReceiverFixture, TheNodeFiresOncePerCallAFrame) {
   serve();
   PhWebhookReceiveNode node;
   node.setWebhook(hook);
-  node.sceneStart();
+  node.startNode();
   for (const char *zone : {"A", "B", "C"})
     post(std::string(R"({"zone":")") + zone + R"("})");
   std::vector<std::string> data;
@@ -229,14 +229,14 @@ TEST_F(ReceiverFixture, TheNodeFiresOncePerCallAFrame) {
   EXPECT_EQ(data,
             (std::vector<std::string>{R"({"zone":"A"})", R"({"zone":"B"})",
                                       R"({"zone":"C"})"}));
-  node.sceneStop();
+  node.stopNode();
 }
 
 TEST_F(ReceiverFixture, AFormComesOutAsJson) {
   serve();
   PhWebhookReceiveNode node;
   node.setWebhook(hook);
-  node.sceneStart();
+  node.startNode();
   client().post("/hooks/test", "command=%2Fshow&text=hello+world&n=3",
                 "application/x-www-form-urlencoded",
                 {{"Authorization", "Bearer s3cret"}});
@@ -246,7 +246,7 @@ TEST_F(ReceiverFixture, AFormComesOutAsJson) {
   }));
   EXPECT_EQ(phValueText(node.findOutput("data")->value()),
             R"({"command":"/show","n":"3","text":"hello world"})");
-  node.sceneStop();
+  node.stopNode();
 }
 
 TEST_F(ReceiverFixture, FromGraphTheCallerGetsTheGraphsReply) {
@@ -254,7 +254,7 @@ TEST_F(ReceiverFixture, FromGraphTheCallerGetsTheGraphsReply) {
   serve();
   PhWebhookReceiveNode node;
   node.setWebhook(hook);
-  node.sceneStart();
+  node.startNode();
   auto call = std::async(std::launch::async, [&] { return post("{}"); });
   const uint64_t before = node.findOutput("received")->revision();
   ASSERT_TRUE(eventually([&] {
@@ -268,7 +268,7 @@ TEST_F(ReceiverFixture, FromGraphTheCallerGetsTheGraphsReply) {
   const auto answer = call.get();
   EXPECT_EQ(answer.status, 201);
   EXPECT_EQ(answer.body, R"({"x":1})");
-  node.sceneStop();
+  node.stopNode();
 }
 
 TEST_F(ReceiverFixture, FromGraphACallerNotAnsweredInTimeGets504) {
@@ -277,10 +277,10 @@ TEST_F(ReceiverFixture, FromGraphACallerNotAnsweredInTimeGets504) {
   serve();
   PhWebhookReceiveNode node;
   node.setWebhook(hook);
-  node.sceneStart();
+  node.startNode();
   const auto answer = post("{}");
   EXPECT_EQ(answer.status, 504);
-  node.sceneStop();
+  node.stopNode();
 }
 
 TEST_F(ReceiverFixture, FromGraphNobodyListeningIsAnsweredAtOnce) {

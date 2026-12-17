@@ -1,7 +1,7 @@
 #pragma once
 
 #include <core/PhRef.hpp>
-#include <scene/graph/nodes/ai/PhVoiceNode.hpp>
+#include <graph/nodes/ai/PhVoiceNode.hpp>
 #include "PhVoicevoxModelResource.hpp"
 #include "PhVoicevoxQuery.hpp"
 

@@ -8,35 +8,36 @@
 #include <command/graph/PhUngroupNodesCommand.hpp>
 #include <command/graph/PhUnpackGraphCommand.hpp>
 #include <core/PhObjectRegistry.hpp>
+#include <graph/PhGraphArchive.hpp>
+#include <graph/PhGraphConnection.hpp>
+#include <graph/PhGraphInterfaceNode.hpp>
+#include <graph/PhGraphNode.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/PhGraphValue.hpp>
+#include <graph/PhGroupNode.hpp>
+#include <graph/PhSignalChainBuilder.hpp>
+#include <graph/PhTextTemplate.hpp>
+#include <graph/nodes/audio/PhAudioGainNode.hpp>
+#include <graph/nodes/flow/PhFlipFlopNode.hpp>
+#include <graph/nodes/flow/PhManualTriggerNode.hpp>
+#include <graph/nodes/graph/PhGraphInputNode.hpp>
+#include <graph/nodes/graph/PhGraphOutputNode.hpp>
+#include <graph/nodes/graph/PhGraphReferenceNode.hpp>
+#include <graph/nodes/math/PhMathNode.hpp>
+#include <graph/nodes/network/PhHttpRequestNode.hpp>
+#include <graph/nodes/signal/PhSignalMixInputNode.hpp>
+#include <graph/nodes/signal/PhSignalOperatorNodes.hpp>
+#include <graph/nodes/signal/PhSignalOutputNode.hpp>
+#include <graph/nodes/text/PhFormatTextNode.hpp>
+#include <graph/nodes/text/PhJsonGetNode.hpp>
+#include <graph/nodes/time/PhTickNode.hpp>
+#include <graph/run/PhGraphLibrary.hpp>
+#include <graph/run/PhGraphRunServer.hpp>
+#include <graph/run/PhGraphRunner.hpp>
 #include <network/PhHttpServer.hpp>
 #include <os/PhFilePath.hpp>
 #include <scene/PhDropServer.hpp>
-#include <scene/graph/PhGraphArchive.hpp>
-#include <scene/graph/PhGraphConnection.hpp>
-#include <scene/graph/PhGraphInterfaceNode.hpp>
-#include <scene/graph/PhGraphNode.hpp>
-#include <scene/graph/PhGraphPort.hpp>
 #include <scene/graph/PhGraphScene.hpp>
-#include <scene/graph/PhGraphValue.hpp>
-#include <scene/graph/PhGroupNode.hpp>
-#include <scene/graph/PhSignalChainBuilder.hpp>
-#include <scene/graph/PhTextTemplate.hpp>
-#include <scene/graph/nodes/audio/PhAudioGainNode.hpp>
-#include <scene/graph/nodes/flow/PhFlipFlopNode.hpp>
-#include <scene/graph/nodes/flow/PhManualTriggerNode.hpp>
-#include <scene/graph/nodes/graph/PhGraphInputNode.hpp>
-#include <scene/graph/nodes/graph/PhGraphOutputNode.hpp>
-#include <scene/graph/nodes/graph/PhGraphReferenceNode.hpp>
-#include <scene/graph/nodes/math/PhMathNode.hpp>
-#include <scene/graph/nodes/network/PhHttpRequestNode.hpp>
-#include <scene/graph/nodes/signal/PhSignalMixInputNode.hpp>
-#include <scene/graph/nodes/signal/PhSignalOperatorNodes.hpp>
-#include <scene/graph/nodes/signal/PhSignalOutputNode.hpp>
-#include <scene/graph/nodes/text/PhFormatTextNode.hpp>
-#include <scene/graph/nodes/text/PhJsonGetNode.hpp>
-#include <scene/graph/nodes/time/PhTickNode.hpp>
-#include <scene/graph/run/PhGraphRunServer.hpp>
-#include <scene/graph/run/PhGraphRunner.hpp>
 #include "PhGraphAssetsTest.hpp"
 
 #include <atomic>
@@ -45,6 +46,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -188,8 +190,8 @@ TEST(PhTextTemplate, AHoleIsAPinThatKeepsItsWire) {
 
   // And it comes back from the file.
   PhGraphScene loaded;
-  ASSERT_TRUE(loaded.loadArchiveText(scene.dumpArchive()));
-  auto *again = loaded.findNode(node->getId());
+  ASSERT_TRUE(loaded.graph().loadArchiveText(scene.graph().dumpArchive()));
+  auto *again = loaded.graph().findNode(node->getId());
   ASSERT_NE(again, nullptr);
   EXPECT_EQ(again->getInputs().size(), 1u);
   ASSERT_NE(again->wiredInto("a"), nullptr);
@@ -238,7 +240,7 @@ protected:
 
 // Input(name) -> "Hello {{name}}" -> Output(result)
 void makeGreeting(PhGraphScene &scene, const char *format = "Hello {{name}}") {
-  scene.setExecution(PhGraphExecution::PerEvent);
+  scene.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(scene);
   input->setInputs({"name (text): who to greet"});
   auto *format_ = add<PhFormatTextNode>(scene);
@@ -262,7 +264,7 @@ TEST_F(PhGraphRunTest, ACallRunsTheGraphToItsOutput) {
   EXPECT_EQ(run.state, PhGraphRunState::Succeeded) << run.error;
   EXPECT_EQ(resultOf(run), "Hello Ada");
   // The graph it was made from is untouched, and still the one its ids find.
-  for (const auto *node : scene.getNodes())
+  for (const auto *node : scene.graph().getNodes())
     EXPECT_EQ(PhObjectRegistry::resolve(node->getId()), node);
 }
 
@@ -271,13 +273,14 @@ TEST_F(PhGraphRunTest, AnOpenGraphListensAndRunsNothingItself) {
   makeGreeting(scene);
   scene.load();
   scene.start();
-  for (const auto *node : scene.getNodes())
+  for (const auto *node : scene.graph().getNodes())
     EXPECT_EQ(node->isStarted(), node->startsRun()) << node->getName();
 
-  auto *input = dynamic_cast<PhGraphInputNode *>(scene.getNodes().front());
+  auto *input =
+      dynamic_cast<PhGraphInputNode *>(scene.graph().getNodes().front());
   ASSERT_NE(input, nullptr);
   input->setSample(R"({"name": "a sample"})");
-  scene.processNode(input);
+  scene.graph().processNode(input);
   const auto runs = workflows().getRuns();
   ASSERT_EQ(runs.size(), 1u);
   EXPECT_EQ(resultOf(finish(runs[0].id)), "Hello a sample");
@@ -288,14 +291,14 @@ TEST_F(PhGraphRunTest, ItSaysHowItEnded) {
   // A branch that leads nowhere is not a success.
   {
     PhGraphScene scene;
-    scene.setExecution(PhGraphExecution::PerEvent);
+    scene.setExecution(PhGraphExecution::OneShot);
     add<PhGraphInputNode>(scene);
     add<PhGraphOutputNode>(scene);
     EXPECT_EQ(runOnce(scene, {}).state, PhGraphRunState::NoOutput);
   }
   // A failure nothing takes up ends the run and names the node.
   PhGraphScene scene;
-  scene.setExecution(PhGraphExecution::PerEvent);
+  scene.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(scene);
   auto *request = add<PhHttpRequestNode>(scene);
   request->setUrl("http://127.0.0.1:1/");
@@ -319,7 +322,7 @@ TEST_F(PhGraphRunTest, ItSaysHowItEnded) {
   // ends.
   scene.setExecution(PhGraphExecution::Continuous);
   EXPECT_EQ(runOnce(scene, {}).state, PhGraphRunState::Failed);
-  scene.setExecution(PhGraphExecution::PerEvent);
+  scene.setExecution(PhGraphExecution::OneShot);
   add<PhTickNode>(scene);
   run = runOnce(scene, {});
   EXPECT_EQ(run.state, PhGraphRunState::Failed);
@@ -330,7 +333,7 @@ TEST_F(PhGraphRunTest, ItSaysHowItEnded) {
 // has to run in between, or the second reads what was there before.
 TEST_F(PhGraphRunTest, ANodeReadsWhatTheOneBeforeItJustWrote) {
   PhGraphScene scene;
-  scene.setExecution(PhGraphExecution::PerEvent);
+  scene.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(scene);
   input->setInputs({"order"});
   auto *get = add<PhJsonGetNode>(scene);
@@ -364,7 +367,7 @@ TEST_F(PhGraphRunTest, AHundredCallsAtOnceKeepTheirValuesApart) {
   ASSERT_TRUE(server.start(PhEndpoint(PhIpAddress::loopback(), 0)));
 
   PhGraphScene scene;
-  scene.setExecution(PhGraphExecution::PerEvent);
+  scene.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(scene);
   input->setInputs({"n (number)"});
   auto *request = add<PhHttpRequestNode>(scene);
@@ -420,7 +423,7 @@ TEST_F(PhGraphRunTest, AGraphCallsAnother) {
   const auto result = [&] {
     return phValueText(call->findOutput("result")->value());
   };
-  caller.processNode(trigger);
+  caller.graph().processNode(trigger);
   EXPECT_TRUE(eventually([&] {
     caller.update(0.01);
     return result() == "Hello from a graph";
@@ -428,14 +431,13 @@ TEST_F(PhGraphRunTest, AGraphCallsAnother) {
   EXPECT_EQ(phValueText(call->findOutput("error")->value()), "");
   EXPECT_GT(done->aCount(), 0u);
 
-  // The file changed: the next call runs the change, one that is going on as
-  // the change is noticed too.
+  // The file changed: a start once the change is noticed runs it.
   PhGraphScene other;
   makeGreeting(other, "Bye {{name}}");
   std::this_thread::sleep_for(20ms);
   save("Greeting", other);
-  caller.processNode(trigger);
   EXPECT_TRUE(eventually([&] {
+    caller.graph().processNode(trigger);
     caller.update(0.01);
     return result() == "Bye from a graph";
   }));
@@ -445,7 +447,7 @@ TEST_F(PhGraphRunTest, AGraphCallsAnother) {
 
 TEST_F(PhGraphRunTest, CallingItselfWithoutEndFails) {
   PhGraphScene scene;
-  scene.setExecution(PhGraphExecution::PerEvent);
+  scene.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(scene);
   auto *call = add<PhGraphReferenceNode>(scene);
   auto *output = add<PhGraphOutputNode>(scene);
@@ -456,7 +458,7 @@ TEST_F(PhGraphRunTest, CallingItselfWithoutEndFails) {
   save("Loop", scene);
   const PhGraphRunInfo run = finish(workflows().start(path, {}));
   EXPECT_EQ(run.state, PhGraphRunState::Failed);
-  EXPECT_NE(run.error.find("deep"), std::string::npos) << run.error;
+  EXPECT_NE(run.error.find("itself"), std::string::npos) << run.error;
 }
 
 TEST_F(PhGraphRunTest, ARunStopsWhenAskedAndWhenItTakesTooLong) {
@@ -471,7 +473,7 @@ TEST_F(PhGraphRunTest, ARunStopsWhenAskedAndWhenItTakesTooLong) {
              });
   ASSERT_TRUE(server.start(PhEndpoint(PhIpAddress::loopback(), 0)));
   PhGraphScene scene;
-  scene.setExecution(PhGraphExecution::PerEvent);
+  scene.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(scene);
   auto *request = add<PhHttpRequestNode>(scene);
   request->setUrl("http://127.0.0.1:" + std::to_string(server.port()) +
@@ -516,7 +518,7 @@ TEST_F(PhGraphRunTest, ARequestIsAskedAgainOnlyWhenThatMayHelp) {
              });
   ASSERT_TRUE(server.start(PhEndpoint(PhIpAddress::loopback(), 0)));
   PhGraphScene scene;
-  scene.setExecution(PhGraphExecution::PerEvent);
+  scene.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(scene);
   auto *request = add<PhHttpRequestNode>(scene);
   request->setRetries(5);
@@ -558,13 +560,13 @@ TEST_F(PhGraphRunTest, APartIsNamedAfterItsGraphUntilSomeoneNamesIt) {
   // One called what its kind is stays so: opening a file changes nothing.
   part->setName("Graph");
   PhGraphScene read;
-  ASSERT_TRUE(PhGraphArchive::loadScene(read, scene.saveArchive()));
-  EXPECT_EQ(read.getNodes()[0]->getName(), "Graph");
+  ASSERT_TRUE(read.loadArchive(scene.saveArchive()));
+  EXPECT_EQ(read.graph().getNodes()[0]->getName(), "Graph");
 }
 
 TEST_F(PhGraphRunTest, RunByHandAPartIsCalled) {
   PhGraphScene echo;
-  echo.setExecution(PhGraphExecution::PerEvent);
+  echo.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(echo);
   input->setInputs({"text"});
   auto *output = add<PhGraphOutputNode>(echo);
@@ -577,13 +579,13 @@ TEST_F(PhGraphRunTest, RunByHandAPartIsCalled) {
   auto typed = phValueFromJson(R"(["a", {"b": 2}])");
   part->findInput("text")->setValue(*typed);
   PhGraphScene read;
-  ASSERT_TRUE(PhGraphArchive::loadScene(read, scene.saveArchive()));
-  EXPECT_EQ(phValueText(read.getNodes()[0]->findInput("text")->value()),
+  ASSERT_TRUE(read.loadArchive(scene.saveArchive()));
+  EXPECT_EQ(phValueText(read.graph().getNodes()[0]->findInput("text")->value()),
             R"(["a",{"b":2}])");
 
   scene.load();
   scene.start();
-  scene.processNode(part);
+  scene.graph().processNode(part);
   EXPECT_TRUE(eventually([&] {
     scene.update(0.01);
     return part->pulses("done") > 0;
@@ -634,8 +636,8 @@ TEST_F(PhGraphRunTest, AGraphIsANodeOfAnother) {
   const std::string path = save("Part", inner);
 
   PhGraphScene scene;
-  auto *first = addPart(scene, path);
-  auto *second = addPart(scene, path);
+  auto *first = addAlwaysPart(scene, path);
+  auto *second = addAlwaysPart(scene, path);
   EXPECT_EQ(first->status().severity, PhSeverity::Ok)
       << first->status().message;
   wire(scene, first, "out", second, "a");
@@ -664,12 +666,12 @@ TEST_F(PhGraphRunTest, AGraphIsANodeOfAnother) {
   const PhArchive archive = scene.saveArchive();
   EXPECT_EQ(archive.find("nodes")->elements().front().find("nodes"), nullptr);
   PhGraphScene loaded;
-  ASSERT_TRUE(loaded.loadArchiveText(scene.dumpArchive()));
+  ASSERT_TRUE(loaded.graph().loadArchiveText(scene.graph().dumpArchive()));
   loaded.load();
   loaded.start();
   loaded.update(0.01);
-  EXPECT_EQ(numberOf(loaded.findNode(second->getId()), "out"), 12.0);
-  EXPECT_EQ(loaded.dumpArchive(), scene.dumpArchive());
+  EXPECT_EQ(numberOf(loaded.graph().findNode(second->getId()), "out"), 12.0);
+  EXPECT_EQ(loaded.graph().dumpArchive(), scene.graph().dumpArchive());
   loaded.stop();
   scene.stop();
 }
@@ -682,8 +684,8 @@ TEST_F(PhGraphRunTest, EveryPartHasAStateOfItsOwn) {
   PhGraphScene scene;
   auto *trigger = add<PhManualTriggerNode>(scene);
   auto *other = add<PhManualTriggerNode>(scene);
-  auto *first = addPart(scene, path);
-  auto *second = addPart(scene, path);
+  auto *first = addAlwaysPart(scene, path);
+  auto *second = addAlwaysPart(scene, path);
   auto *went = add<PhFlipFlopNode>(scene);
   auto *otherWent = add<PhFlipFlopNode>(scene);
   wire(scene, trigger, "fired", first, "go");
@@ -696,14 +698,14 @@ TEST_F(PhGraphRunTest, EveryPartHasAStateOfItsOwn) {
   const auto counted = [](const PhFlipFlopNode *node) {
     return node->aCount() + node->bCount();
   };
-  scene.processNode(trigger);
+  scene.graph().processNode(trigger);
   EXPECT_EQ(counted(went), 1u);
-  scene.processNode(trigger);
+  scene.graph().processNode(trigger);
   EXPECT_EQ(counted(went), 1u);
   EXPECT_EQ(counted(otherWent), 0u);
-  scene.processNode(other);
+  scene.graph().processNode(other);
   EXPECT_EQ(counted(otherWent), 1u);
-  scene.processNode(trigger);
+  scene.graph().processNode(trigger);
   EXPECT_EQ(counted(went), 2u);
   scene.stop();
 }
@@ -730,7 +732,7 @@ TEST_F(PhGraphRunTest, APinTheGraphNoLongerHasStaysForItsWire) {
   std::this_thread::sleep_for(20ms);
   save("Part", other);
   EXPECT_TRUE(eventually([&] {
-    scene.refreshParts();
+    scene.graph().refreshParts();
     return part->findInput("b") != nullptr;
   }));
   EXPECT_NE(part->findInput("a"), nullptr);
@@ -745,13 +747,13 @@ TEST_F(PhGraphRunTest, APinTheGraphNoLongerHasStaysForItsWire) {
   fs::remove_all(root / "assets");
   fs::create_directories(root / "assets");
   PhGraphScene again;
-  ASSERT_TRUE(again.loadArchiveText(scene.dumpArchive()));
-  auto *lost =
-      dynamic_cast<PhGraphReferenceNode *>(again.findNode(part->getId()));
+  ASSERT_TRUE(again.graph().loadArchiveText(scene.graph().dumpArchive()));
+  auto *lost = dynamic_cast<PhGraphReferenceNode *>(
+      again.graph().findNode(part->getId()));
   ASSERT_NE(lost, nullptr);
   EXPECT_NE(lost->findOutput("out"), nullptr);
-  ASSERT_NE(again.findNode(sink->getId()), nullptr);
-  EXPECT_EQ(again.findNode(sink->getId())->wiredInto("a"), lost);
+  ASSERT_NE(again.graph().findNode(sink->getId()), nullptr);
+  EXPECT_EQ(again.graph().findNode(sink->getId())->wiredInto("a"), lost);
 }
 
 TEST_F(PhGraphRunTest, AGraphInsideItselfIsRefused) {
@@ -764,7 +766,7 @@ TEST_F(PhGraphRunTest, AGraphInsideItselfIsRefused) {
   auto *part = addPart(outer, path);
   // Read before it changed, perhaps.
   EXPECT_TRUE(eventually([&] {
-    outer.refreshParts();
+    outer.graph().refreshParts();
     return part->status().severity == PhSeverity::Error;
   }));
   EXPECT_NE(part->status().message.find("itself"), std::string::npos)
@@ -786,10 +788,10 @@ TEST_F(PhGraphRunTest, ARunHasPartsToo) {
   const std::string failingPath = save("Failing", failing);
 
   PhGraphScene scene;
-  scene.setExecution(PhGraphExecution::PerEvent);
+  scene.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(scene);
   input->setInputs({"n (number)"});
-  auto *part = addPart(scene, path);
+  auto *part = addAlwaysPart(scene, path);
   auto *output = add<PhGraphOutputNode>(scene);
   wire(scene, input, "n", part, "a");
   wire(scene, part, "out", output, "result");
@@ -800,20 +802,16 @@ TEST_F(PhGraphRunTest, ARunHasPartsToo) {
             "40");
 
   // A failure inside is the part's, as the file knows it.
-  auto *bad = addPart(scene, failingPath);
-  wire(scene, input, "started", bad, "go");
-  save("Caller", scene);
-  const PhGraphRunInfo run = finish(workflows().start(caller, {}));
+  PhGraphScene calling;
+  auto *go = add<PhGraphInputNode>(calling);
+  auto *bad = addAlwaysPart(calling, failingPath);
+  add<PhGraphOutputNode>(calling);
+  wire(calling, go, "started", bad, "go");
+  const PhGraphRunInfo run =
+      finish(workflows().start(save("Calling", calling), {}));
   EXPECT_EQ(run.state, PhGraphRunState::Failed);
   EXPECT_EQ(run.nodeId, bad->getId());
   EXPECT_EQ(run.nodeName, "HTTP Request");
-
-  // Nor may a part run for as long as its graph does.
-  add<PhTickNode>(inner);
-  std::this_thread::sleep_for(20ms);
-  save("Part", inner);
-  EXPECT_NE(finish(workflows().start(caller, {})).error.find("Tick"),
-            std::string::npos);
 }
 
 // A pulse put off to the next step is for a node that may be gone by then.
@@ -827,10 +825,10 @@ TEST_F(PhGraphRunTest, APulseForANodeThatLeftIsDropped) {
   wire(scene, first, "a", second, "in");
   scene.load();
   scene.start();
-  scene.processNode(trigger);
-  EXPECT_TRUE(scene.hasPulses());
-  scene.removeNode(first);
-  EXPECT_FALSE(scene.hasPulses());
+  scene.graph().processNode(trigger);
+  EXPECT_TRUE(scene.graph().hasPulses());
+  scene.graph().removeNode(first);
+  EXPECT_FALSE(scene.graph().hasPulses());
   scene.update(0.01);
   scene.stop();
 }
@@ -856,7 +854,7 @@ TEST_F(PhGraphRunTest, AGroupBecomesAGraphAndAGraphAGroup) {
   EXPECT_EQ(numberOf(inner, "out"), 8.0);
 
   auto grouping = std::make_unique<PhGroupNodesCommand>(
-      &scene, "", std::vector<std::string>{inner->getId()}, "Add Five");
+      &scene.graph(), "", std::vector<std::string>{inner->getId()}, "Add Five");
   auto *grouper = grouping.get();
   commands.execute(std::move(grouping));
   PhGroupNode *group = grouper->group();
@@ -867,13 +865,13 @@ TEST_F(PhGraphRunTest, AGroupBecomesAGraphAndAGraphAGroup) {
   const PhDiagnostic made = runs.extractGraph(group, path);
   ASSERT_EQ(made.severity, PhSeverity::Ok) << made.message;
   const auto partOf = [&]() -> PhGraphReferenceNode * {
-    for (auto *node : scene.getNodes())
+    for (auto *node : scene.graph().getNodes())
       if (auto *part = dynamic_cast<PhGraphReferenceNode *>(node))
         return part;
     return nullptr;
   };
   ASSERT_NE(partOf(), nullptr);
-  EXPECT_EQ(scene.findNode(groupId), nullptr);
+  EXPECT_EQ(scene.graph().findNode(groupId), nullptr);
   EXPECT_EQ(partOf()->getName(), "Add Five");
   scene.update(0.01);
   EXPECT_EQ(numberOf(last, "out"), expected);
@@ -882,7 +880,7 @@ TEST_F(PhGraphRunTest, AGroupBecomesAGraphAndAGraphAGroup) {
 
   commands.undo();
   EXPECT_EQ(partOf(), nullptr);
-  ASSERT_NE(scene.findNode(groupId), nullptr);
+  ASSERT_NE(scene.graph().findNode(groupId), nullptr);
   scene.update(0.01);
   EXPECT_EQ(numberOf(last, "out"), expected);
   commands.redo();
@@ -902,7 +900,7 @@ TEST_F(PhGraphRunTest, AGroupBecomesAGraphAndAGraphAGroup) {
   EXPECT_EQ(partOf(), nullptr);
   scene.update(0.01);
   EXPECT_EQ(numberOf(last, "out"), expected);
-  for (auto *node : scene.getAllNodesRecursive()) {
+  for (auto *node : scene.graph().getAllNodesRecursive()) {
     EXPECT_FALSE(node->isLockedInHierarchy());
     EXPECT_EQ(dynamic_cast<PhGraphInputNode *>(node), nullptr);
     EXPECT_EQ(dynamic_cast<PhGraphOutputNode *>(node), nullptr);
@@ -918,14 +916,14 @@ TEST_F(PhGraphRunTest, AGroupBecomesAGraphAndAGraphAGroup) {
 TEST_F(PhGraphRunTest, UnpackedItKeepsWhatItsPinsHad) {
   PhGraphScene inner;
   makePart(inner);
-  for (auto *node : inner.getNodes())
+  for (auto *node : inner.graph().getNodes())
     if (dynamic_cast<PhGraphOutputNode *>(node))
       node->setPosition({700.0f, 40.0f});
   const std::string path = save("Part", inner);
   PhGraphScene scene;
   auto &commands = PhEngine::getInstance().getSubsystem<PhCommandServer>();
-  auto *plain = addPart(scene, path);
-  auto *set = addPart(scene, path);
+  auto *plain = addAlwaysPart(scene, path);
+  auto *set = addAlwaysPart(scene, path);
   set->findInput("a")->setValue(PhVariant(4.0));
   for (auto *part : {plain, set})
     commands.execute(std::make_unique<PhUnpackGraphCommand>(part));
@@ -933,7 +931,7 @@ TEST_F(PhGraphRunTest, UnpackedItKeepsWhatItsPinsHad) {
   scene.start();
   scene.update(0.01);
   std::vector<double> results;
-  for (auto *node : scene.getNodes()) {
+  for (auto *node : scene.graph().getNodes()) {
     const auto *group = dynamic_cast<PhGroupNode *>(node);
     ASSERT_NE(group, nullptr);
     EXPECT_EQ(group->outputAnchor()->position().x(), 700.0f);
@@ -960,7 +958,7 @@ TEST_F(PhGraphRunTest, ABlockOfSoundGoesThroughAPart) {
   auto *source = add<PhAudioGainNode>(scene);
   source->findInput("audio")->setValue(PhVariant(
       std::make_shared<PhAudioBuffer>(std::vector<float>(64, 0.8f), 1, 48000)));
-  auto *part = addPart(scene, path);
+  auto *part = addAlwaysPart(scene, path);
   auto *after = add<PhAudioGainNode>(scene);
   wire(scene, source, "audio", part, "sound");
   wire(scene, part, "sound", after, "audio");
@@ -991,7 +989,7 @@ TEST_F(PhGraphRunTest, APartOfSignalNodesIsOneStepOfTheChain) {
 
   PhGraphScene scene;
   auto *mix = add<PhSignalMixInputNode>(scene);
-  auto *part = addPart(scene, path);
+  auto *part = addAlwaysPart(scene, path);
   auto *out = add<PhSignalOutputNode>(scene);
   wire(scene, mix, "out", part, "in");
   wire(scene, part, "out", out, "in");
@@ -1000,7 +998,7 @@ TEST_F(PhGraphRunTest, APartOfSignalNodesIsOneStepOfTheChain) {
   setup.outputChannels = 1;
   setup.blockSize = 64;
   const PhSignalChainBuild build =
-      phBuildSignalChain(scene.rootContainer(), setup);
+      phBuildSignalChain(scene.graph().rootContainer(), setup);
   ASSERT_TRUE(build.error.empty()) << build.error;
   ASSERT_NE(build.chain, nullptr);
   std::vector<float> io(4, 1.0f);
@@ -1022,40 +1020,136 @@ TEST_F(PhGraphRunTest, WhatIsInAPartIsChangedInItsOwnGraph) {
   EXPECT_TRUE(inside->isLockedInHierarchy());
   EXPECT_TRUE(inside->isPropertyLocked("name"));
 
-  EXPECT_NE(PhCreateGraphNodeCommand(&scene, "MathNode", 0, 0, part->getId())
-                .whyNot(),
-            "");
-  commands.execute(std::make_unique<PhRemoveGraphNodeCommand>(&scene, inside,
-                                                              part->getId()));
-  commands.execute(
-      std::make_unique<PhUngroupNodesCommand>(&scene, "", part->getId()));
+  EXPECT_NE(
+      PhCreateGraphNodeCommand(&scene.graph(), "MathNode", 0, 0, part->getId())
+          .whyNot(),
+      "");
+  commands.execute(std::make_unique<PhRemoveGraphNodeCommand>(
+      &scene.graph(), inside, part->getId()));
+  commands.execute(std::make_unique<PhUngroupNodesCommand>(&scene.graph(), "",
+                                                           part->getId()));
   EXPECT_EQ(part->container().getNodeCount(), count);
-  EXPECT_EQ(scene.getNodeCount(), 1u);
+  EXPECT_EQ(scene.graph().getNodeCount(), 1u);
   EXPECT_FALSE(commands.canUndo());
 }
 
-TEST_F(PhGraphRunTest, AWorkflowIsMadeReadyToRun) {
+TEST_F(PhGraphRunTest, AGraphSceneIsNoPart) {
   auto &assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
-  const std::string path = std::string("assets://New Workflow.asset");
-  EXPECT_FALSE(assets.createAsset("GraphScene", path, "", "Nonsense"));
-  ASSERT_TRUE(assets.createAsset("GraphScene", path, "", "Workflow"));
+  const std::string path = std::string("assets://Main.asset");
+  ASSERT_TRUE(assets.createAsset("GraphScene", path));
   auto &runs = PhEngine::getInstance().getSubsystem<PhGraphRunServer>();
-  const std::string id = runs.start(path, json(R"({"text": "hi"})"));
-  const PhGraphRunInfo run = finish(id);
-  EXPECT_EQ(run.state, PhGraphRunState::Succeeded) << run.error;
-  EXPECT_EQ(resultOf(run), "hi");
+  // A Graph Scene is a main: no graph has it as a part.
+  auto &drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
+  EXPECT_FALSE(drops.canAccept(PhDropTarget::SceneGraph,
+                               PhDropPayload{.kind = PhDropPayload::Kind::Asset,
+                                             .typeName = "GraphScene",
+                                             .path = path}));
+  EXPECT_NE(runs.library().find(path)->error, "");
+}
+
+TEST_F(PhGraphRunTest, ANewGraphIsMadeReadyToStart) {
+  auto &assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  const std::string path = std::string("assets://New Graph.asset");
+  ASSERT_TRUE(assets.createAsset("GraphResource", path));
 
   // Dropped on a graph, it is a node of it.
   auto &drops = PhEngine::getInstance().getSubsystem<PhDropServer>();
   const PhDropPayload payload{.kind = PhDropPayload::Kind::Asset,
-                              .typeName = "GraphScene",
+                              .typeName = "GraphResource",
                               .path = path};
   EXPECT_TRUE(drops.canAccept(PhDropTarget::SceneGraph, payload));
   auto outcome = drops.resolve(PhDropTarget::SceneGraph, payload);
   ASSERT_NE(outcome.graphNode, nullptr);
-  EXPECT_EQ(outcome.graphNode->getName(), "New Workflow");
+  EXPECT_EQ(outcome.graphNode->getName(), "New Graph");
   PhGraphScene scene;
-  auto *node = scene.addNode(std::move(outcome.graphNode));
+  auto *node = scene.graph().addNode(std::move(outcome.graphNode));
   EXPECT_NE(node->findInput("start"), nullptr);
-  EXPECT_NE(node->findInput("text"), nullptr);
+  EXPECT_NE(node->findOutput("progress"), nullptr);
+}
+
+TEST_F(PhGraphRunTest, WhatPlaysAGraphFollowsItsUnsavedEdits) {
+  auto &engine = PhEngine::getInstance();
+  auto &assets = engine.getSubsystem<PhAssetServer>();
+  auto &runs = engine.getSubsystem<PhGraphRunServer>();
+  const std::string path = std::string("assets://Edited.asset");
+  ASSERT_TRUE(assets.createAsset("GraphResource", path));
+  const std::string file =
+      PhAssetServer::resolveSource(*assets.getByPath(path));
+  const auto outputsOf = [&] {
+    std::vector<std::string> names;
+    for (const auto &output : runs.library().latest(path)->signature.outputs)
+      names.push_back(output.name);
+    return names;
+  };
+  ASSERT_EQ(outputsOf(), std::vector<std::string>{"progress"});
+
+  // Open where someone edits it, as the editor opens a Graph.
+  PhGraphScene editor;
+  ASSERT_TRUE(editor.editResource(assets.openAsset(path)));
+  ASSERT_TRUE(editor.editsGraph());
+  editor.load();
+  editor.start();
+  EXPECT_FALSE(editor.isRunning())
+      << "the model is never played: what plays it has an instance";
+  PhGraphOutputNode *output = nullptr;
+  for (auto *node : editor.graph().getNodes())
+    if (auto *found = dynamic_cast<PhGraphOutputNode *>(node))
+      output = found;
+  ASSERT_NE(output, nullptr);
+  const auto written = std::filesystem::last_write_time(file);
+
+  output->setOutputs({"progress (number)", "count (number)"});
+  editor.formChanged(editor.saveArchive());
+  EXPECT_EQ(outputsOf(), (std::vector<std::string>{"progress", "count"}))
+      << "an edit reaches what plays the Graph before it is saved";
+  EXPECT_EQ(std::filesystem::last_write_time(file), written);
+
+  ASSERT_TRUE(editor.saveToFile(file));
+  const uint64_t stamp = runs.library().stampOf(path);
+  runs.library().latest(path);
+  EXPECT_EQ(runs.library().stampOf(path), stamp)
+      << "saving what was followed already builds nothing anew";
+
+  output->setOutputs({"progress (number)"});
+  editor.formChanged(editor.saveArchive());
+  ASSERT_EQ(outputsOf(), std::vector<std::string>{"progress"});
+  editor.unload();
+  EXPECT_EQ(outputsOf(), (std::vector<std::string>{"progress", "count"}))
+      << "closed without saving, it is what its file says again";
+}
+
+TEST_F(PhGraphRunTest, AGraphNodeShowsWhatItsNodesHoldByTheModelsIds) {
+  auto &engine = PhEngine::getInstance();
+  auto &assets = engine.getSubsystem<PhAssetServer>();
+  auto &runs = engine.getSubsystem<PhGraphRunServer>();
+  const std::string path = std::string("assets://Shown.asset");
+  ASSERT_TRUE(assets.createAsset("GraphResource", path));
+  const auto definition = runs.library().latest(path);
+  std::set<std::string> modelIds;
+  for (const auto &node : definition->archive.find("nodes")->elements())
+    modelIds.insert(node.find("id")->asString());
+  ASSERT_EQ(modelIds.size(), 3u);
+
+  PhGraphScene scene;
+  scene.setName("Main");
+  auto part = std::make_shared<PhGraphReferenceNode>();
+  part->setAsset(path);
+  auto *node = scene.graph().addNode(std::move(part));
+  const auto instances = runs.getInstances(path);
+  ASSERT_EQ(instances.size(), 1u);
+  const auto fields = instances[0].getAs<std::map<std::string, PhVariant>>();
+  EXPECT_EQ(fields->at("id").toString(), node->getId());
+  EXPECT_EQ(
+      runs.getInstances(definition->archive.find("id")->asString()).size(), 1u)
+      << "found by the graph's id too, as its model's canvas knows it";
+
+  const auto values = runs.getInstanceValues(node->getId())
+                          .getAs<std::map<std::string, PhVariant>>();
+  ASSERT_TRUE(values);
+  EXPECT_EQ(values->size(), 3u);
+  for (const auto &[id, pins] : *values)
+    EXPECT_TRUE(modelIds.contains(id)) << id << " is not the model's";
+
+  scene.graph().removeNode(node);
+  EXPECT_TRUE(runs.getInstances(path).empty());
 }

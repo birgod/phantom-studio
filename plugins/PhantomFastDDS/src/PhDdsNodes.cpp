@@ -1,8 +1,8 @@
 #include "PhDdsNodes.hpp"
 
 #include <core/PhFrameStamp.hpp>
+#include <graph/PhGraphPort.hpp>
 #include <reflection/PhReflection.hpp>
-#include <scene/graph/PhGraphPort.hpp>
 #include "PhDdsJson.hpp"
 
 #include <algorithm>

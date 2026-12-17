@@ -650,40 +650,40 @@ TEST(RobotComponent, DrivesTheServosAndReportsWhereTheJointsAre) {
   const PhVector3f axis = upper->getComponent<PhJointComponent3d>()->getAxis();
   const PhQuaternionf zero = upper->transform().rotation();
 
-  robot->sceneStart();
+  robot->startNode();
   device->findActuator("shoulder")->command(0.5f);
-  robot->sceneUpdate(0.1);
+  robot->updateNode(0.1);
   EXPECT_FLOAT_EQ(servo->getControl(), 0.5f);
 
   // The simulation turned the joint 0.3 rad.
   upper->transform().setRotation(zero * PhQuaternionf(axis, 0.3f));
-  robot->sceneUpdate(0.1);
+  robot->updateNode(0.1);
   ASSERT_TRUE(device->findActuator("shoulder")->hasFeedback());
   EXPECT_NEAR(device->findActuator("shoulder")->feedback(), 0.3f, 1e-4f);
 
   // Past pi a continuous joint keeps counting.
   upper->transform().setRotation(zero * PhQuaternionf(axis, 3.0f));
-  robot->sceneUpdate(0.1);
+  robot->updateNode(0.1);
   upper->transform().setRotation(zero * PhQuaternionf(axis, 3.4f));
-  robot->sceneUpdate(0.1);
+  robot->updateNode(0.1);
   EXPECT_NEAR(device->findActuator("shoulder")->feedback(), 3.4f, 1e-3f);
-  robot->sceneStop();
+  robot->stopNode();
 
   // Told to hold a speed, the servo becomes a velocity servo with its damping
   // for a gain, and gets its own back afterwards.
   device->setVelocityJoints("shoulder");
   upper->transform().setRotation(zero);
-  robot->sceneStart();
+  robot->startNode();
   device->findActuator("shoulder")->command(1.0f);
-  robot->sceneUpdate(0.1);
+  robot->updateNode(0.1);
   EXPECT_EQ(servo->getActuatorType(), PhPhysicsActuatorType::Velocity);
   EXPECT_FLOAT_EQ(servo->getGain(), 2.0f);
   EXPECT_FLOAT_EQ(servo->getControl(), 1.0f);
   upper->transform().setRotation(zero * PhQuaternionf(axis, 0.2f));
-  robot->sceneUpdate(0.1);
+  robot->updateNode(0.1);
   EXPECT_NEAR(device->findActuator("shoulder")->feedback(), 2.0f, 1e-3f)
       << "a wheel reports its speed";
-  robot->sceneStop();
+  robot->stopNode();
   EXPECT_EQ(servo->getActuatorType(), PhPhysicsActuatorType::Position);
   EXPECT_FLOAT_EQ(servo->getGain(), 50.0f);
 }
@@ -707,19 +707,19 @@ TEST(RobotComponent, AJointIsWhereItStartsUntilTheSimulationMovesIt) {
   const PhVector3f axis = joint->getAxis();
   const PhQuaternionf zero = upper->transform().rotation();
 
-  robot->sceneStart();
-  robot->sceneUpdate(0.1);
+  robot->startNode();
+  robot->updateNode(0.1);
   const auto shoulder = device->findActuator("shoulder");
   ASSERT_TRUE(shoulder->hasFeedback());
   EXPECT_FLOAT_EQ(shoulder->feedback(), 0.4f) << "not yet stepped";
 
   upper->transform().setRotation(zero * PhQuaternionf(axis, 0.3f));
-  robot->sceneUpdate(0.1);
+  robot->updateNode(0.1);
   EXPECT_NEAR(shoulder->feedback(), 0.3f, 1e-4f);
   upper->transform().setRotation(zero);
-  robot->sceneUpdate(0.1);
+  robot->updateNode(0.1);
   EXPECT_NEAR(shoulder->feedback(), 0.0f, 1e-4f) << "moved back to its zero";
-  robot->sceneStop();
+  robot->stopNode();
 }
 
 // Let go by its device (a supervisor damping the robot), the simulated servo
@@ -737,18 +737,18 @@ TEST(RobotComponent, AReleasedServoGoesLimpInTheSimulationToo) {
   auto *servo = findDescendant(root.get(), "upper")
                     ->getComponent<PhActuatorComponent3d>();
 
-  robot->sceneStart();
+  robot->startNode();
   device->findActuator("shoulder")->command(0.5f);
-  robot->sceneUpdate(0.1);
+  robot->updateNode(0.1);
   EXPECT_FLOAT_EQ(servo->getGain(), 50.0f);
   device->releaseActuator("shoulder");
-  robot->sceneUpdate(0.1);
+  robot->updateNode(0.1);
   EXPECT_FLOAT_EQ(servo->getGain(), 0.0f);
   device->findActuator("shoulder")->command(0.25f);
-  robot->sceneUpdate(0.1);
+  robot->updateNode(0.1);
   EXPECT_FLOAT_EQ(servo->getGain(), 50.0f);
   EXPECT_FLOAT_EQ(servo->getControl(), 0.25f);
-  robot->sceneStop();
+  robot->stopNode();
 }
 
 // Watching a real robot: its servos' readings pose the model, whose bodies
@@ -772,17 +772,17 @@ TEST(RobotComponent, FollowsWhereTheDeviceMeasuredTheJoints) {
   const PhQuaternionf zero = upper->transform().rotation();
   const PhVector3f fingerZero = finger->transform().position();
 
-  robot->sceneStart();
+  robot->startNode();
   EXPECT_EQ(body->getEffectiveMotionType(), PhPhysicsBodyMotion::Kinematic);
   device->findActuator("shoulder")->setFeedback(0.7f);
   device->findActuator("finger_l_joint")->setFeedback(0.02f);
-  robot->sceneUpdate(0.1);
+  robot->updateNode(0.1);
   EXPECT_TRUE(upper->transform().rotation().toRotationMatrix().isApprox(
       (zero * PhQuaternionf(axis, 0.7f)).toRotationMatrix(), 1e-5f));
   EXPECT_TRUE(finger->transform().position().isApprox(
       fingerZero + PhVector3f(0, 0, 0.02f), 1e-5f))
       << "the finger slides along ROS's x, the scene's +z";
-  robot->sceneStop();
+  robot->stopNode();
   EXPECT_EQ(body->getEffectiveMotionType(), PhPhysicsBodyMotion::Dynamic);
 }
 
@@ -802,9 +802,9 @@ TEST(RobotComponent, FollowingLeavesNothingToSave) {
   robot->setMode(PhRobotMode::Follow);
   const PhArchive before = PhScene3dArchive::saveNode(*root);
 
-  robot->sceneStart();
+  robot->startNode();
   device->findActuator("shoulder")->setFeedback(0.7f);
-  robot->sceneUpdate(0.1);
+  robot->updateNode(0.1);
   PhNode3d *upper = findDescendant(root.get(), "upper");
   const PhQuaternionf posed = upper->transform().rotation();
   EXPECT_TRUE(PhScene3dArchive::saveNode(*root) == before);
@@ -813,7 +813,7 @@ TEST(RobotComponent, FollowingLeavesNothingToSave) {
       << "saving does not move it";
   EXPECT_EQ(upper->getComponent<PhRigidBodyComponent3d>()->getMotionType(),
             PhPhysicsBodyMotion::Dynamic);
-  robot->sceneStop();
+  robot->stopNode();
   EXPECT_EQ(upper->savedPose(), nullptr);
 }
 
@@ -834,12 +834,12 @@ TEST(RobotComponent, ChangesModeWhileRunning) {
   const PhVector3f axis = upper->getComponent<PhJointComponent3d>()->getAxis();
   const PhQuaternionf zero = upper->transform().rotation();
 
-  robot->sceneStart();
+  robot->startNode();
   EXPECT_EQ(body->getMotionType(), PhPhysicsBodyMotion::Dynamic);
   robot->setMode(PhRobotMode::Follow);
   EXPECT_EQ(body->getEffectiveMotionType(), PhPhysicsBodyMotion::Kinematic);
   device->findActuator("shoulder")->setFeedback(0.7f);
-  robot->sceneUpdate(0.1);
+  robot->updateNode(0.1);
 
   // Back to driving: falling again, and measuring from the same zero.
   robot->setMode(PhRobotMode::Drive);
@@ -847,9 +847,9 @@ TEST(RobotComponent, ChangesModeWhileRunning) {
   EXPECT_TRUE(upper->transform().rotation().toRotationMatrix().isApprox(
       zero.toRotationMatrix(), 1e-5f));
   upper->transform().setRotation(zero * PhQuaternionf(axis, 0.3f));
-  robot->sceneUpdate(0.1);
+  robot->updateNode(0.1);
   EXPECT_NEAR(device->findActuator("shoulder")->feedback(), 0.3f, 1e-4f);
-  robot->sceneStop();
+  robot->stopNode();
 }
 
 // A real wheel reports a coarse speed and where it is: followed by how far it
@@ -876,25 +876,25 @@ TEST(RobotComponent, FollowsAWheelByWhereItIsNotHowFast) {
         (zero * PhQuaternionf(axis, angle)).toRotationMatrix(), 1e-4f);
   };
 
-  robot->sceneStart();
+  robot->startNode();
   wheel->setFeedback(9.0f); // a speed that, integrated, would be far off
   wheel->setPosition(40.0f);
-  robot->sceneUpdate(0.1);
+  robot->updateNode(0.1);
   EXPECT_TRUE(turnedBy(0.0f)) << "the device's count is not the joint's zero";
   wheel->setPosition(40.5f);
-  robot->sceneUpdate(0.1);
+  robot->updateNode(0.1);
   EXPECT_TRUE(turnedBy(0.5f));
 
   // The device started over: its new count is a new reference, not a jump.
   wheel->reset();
-  robot->sceneUpdate(0.1);
+  robot->updateNode(0.1);
   wheel->setFeedback(0.0f);
   wheel->setPosition(0.0f);
-  robot->sceneUpdate(0.1);
+  robot->updateNode(0.1);
   wheel->setPosition(0.25f);
-  robot->sceneUpdate(0.1);
+  robot->updateNode(0.1);
   EXPECT_TRUE(turnedBy(0.75f));
-  robot->sceneStop();
+  robot->stopNode();
 }
 
 TEST(UrdfImportCommand, BringsAWorldTheSceneLacksAndTakesItBack) {

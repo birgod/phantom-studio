@@ -7,6 +7,8 @@
 #include "core/PhLog.hpp"
 #include "core/PhObjectRegistry.hpp"
 #include "core/PhTransport.hpp"
+#include "graph/PhGraph.hpp"
+#include "graph/PhGraphPort.hpp"
 #include "network/PhArtNet.hpp"
 #include "network/PhIpAddress.hpp"
 #include "network/PhUdpSocket.hpp"
@@ -16,8 +18,6 @@
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "scene/PhSceneTransport.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/PhGraphScene.hpp"
 
 #include <atomic>
 #include <chrono>

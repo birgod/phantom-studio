@@ -1,13 +1,13 @@
 #pragma once
 
 #include "command/graph/PhGraphEditCommand.hpp"
-#include "scene/graph/PhGraphConnection.hpp"
-#include "scene/graph/PhGraphContainer.hpp"
-#include "scene/graph/PhGraphInterfaceNode.hpp"
-#include "scene/graph/PhGraphNode.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/PhGraphScene.hpp"
-#include "scene/graph/PhGroupNode.hpp"
+#include "graph/PhGraph.hpp"
+#include "graph/PhGraphConnection.hpp"
+#include "graph/PhGraphContainer.hpp"
+#include "graph/PhGraphInterfaceNode.hpp"
+#include "graph/PhGraphNode.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/PhGroupNode.hpp"
 
 #include <memory>
 #include <string>
@@ -31,7 +31,7 @@ class PhUngroupNodesCommand : public PhGraphEditCommand {
   std::vector<std::shared_ptr<PhGraphConnection>> _newConns;
 
 public:
-  PhUngroupNodesCommand(PhGraphScene *scene, std::string containerId,
+  PhUngroupNodesCommand(PhGraph *scene, std::string containerId,
                         std::string targetId)
       : PhGraphEditCommand(scene, std::move(containerId)),
         _targetId(std::move(targetId)) {}
@@ -85,7 +85,7 @@ public:
 
 private:
   // Re-run the dissolve using the objects captured on the first execute.
-  void dissolve(PhGraphScene &scene, PhGraphContainer &container) {
+  void dissolve(PhGraph &scene, PhGraphContainer &container) {
     for (auto &child : _movedChildren) {
       _group->detachNode(child.get());
       scene.addNodeToGroup(_groupId, child);
@@ -102,7 +102,7 @@ private:
     scene.rebindConnections();
   }
 
-  void build(PhGraphScene &scene, PhGraphContainer &container) {
+  void build(PhGraph &scene, PhGraphContainer &container) {
     auto *group = dynamic_cast<PhGroupNode *>(container.findNode(_targetId));
     if (!group)
       return;

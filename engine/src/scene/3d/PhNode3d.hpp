@@ -18,13 +18,13 @@ private:
   std::unique_ptr<Impl> _impl;
 
 public:
-  bool acceptsComponent(const PhNodeComponent &component) const override;
+  bool acceptsComponent(const PhComponent &component) const override;
   bool acceptsChild(const PhSceneNode &child) const override;
   std::unique_ptr<PhSceneNode> makeNode(const std::string &name) const override;
   void moveKeepingPlace(PhSceneNode &parent, size_t index) override;
 
 protected:
-  std::shared_ptr<PhNodeComponent>
+  std::shared_ptr<PhComponent>
   makeComponent(const std::string &typeName) const override;
   bool coversTransformProperty(std::string_view name) const override {
     return isTransformProperty(name);

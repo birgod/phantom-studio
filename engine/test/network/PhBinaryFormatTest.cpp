@@ -4,9 +4,9 @@
 #include "core/PhTensor.hpp"
 #include "device/sensor/PhSensorRecording.hpp"
 #include "device/sensor/PhTrackedObjects.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/nodes/network/PhEncodePointCloudNode.hpp"
-#include "scene/graph/nodes/network/PhPackBinaryNode.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/nodes/network/PhEncodePointCloudNode.hpp"
+#include "graph/nodes/network/PhPackBinaryNode.hpp"
 
 #include <cstring>
 #include <string>

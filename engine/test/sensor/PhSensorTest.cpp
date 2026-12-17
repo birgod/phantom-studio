@@ -4,6 +4,11 @@
 #include <device/depthcamera/PhDepthCamera.hpp>
 #include <device/range/PhRange.hpp>
 #include <device/sensor/PhSensors.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/nodes/cv/PhDepthColorizeNode.hpp>
+#include <graph/nodes/cv/PhDepthToPointCloudNode.hpp>
+#include <graph/nodes/device/PhSensorNodes.hpp>
+#include <graph/nodes/image/PhVideoFrameNode.hpp>
 #include <media/PhMediaPlayback.hpp>
 #include <media/PhMediaService.hpp>
 #include <media/PhMediaSource.hpp>
@@ -17,12 +22,7 @@
 #include <resource/device/PhSensorSourceResource.hpp>
 #include <resource/device/PhWebCameraResource.hpp>
 #include <scene/3d/components/PhSensorComponent3d.hpp>
-#include <scene/graph/PhGraphPort.hpp>
 #include <scene/graph/PhGraphScene.hpp>
-#include <scene/graph/nodes/cv/PhDepthColorizeNode.hpp>
-#include <scene/graph/nodes/cv/PhDepthToPointCloudNode.hpp>
-#include <scene/graph/nodes/device/PhSensorNodes.hpp>
-#include <scene/graph/nodes/image/PhVideoFrameNode.hpp>
 #include <video/PhVideoFrame.hpp>
 
 #include <chrono>
@@ -412,9 +412,9 @@ TEST(PhSensorNode, KeepsItsDeviceStreamingWhileLoaded) {
   auto device = std::make_shared<TestDevice>();
   PhCameraSensorNode node;
   node.setDevice(asDevice(device));
-  node.sceneLoad();
+  node.loadNode();
   EXPECT_TRUE(device->isStreaming());
-  node.sceneUnload();
+  node.unloadNode();
   EXPECT_FALSE(device->isStreaming());
 }
 
@@ -681,7 +681,7 @@ TEST(PhVideoFrameNode, PutsADevicesPictureIntoTheGraph) {
   auto input = std::make_shared<TestInput>();
   PhGraphScene scene;
   auto *video = static_cast<PhVideoFrameNode *>(
-      scene.addNode(std::make_shared<PhVideoFrameNode>()));
+      scene.graph().addNode(std::make_shared<PhVideoFrameNode>()));
   const auto shown = [&] {
     auto image = video->getOutputs()[0]->value().getAs<PhImage>();
     return image ? image->width() : 0;
@@ -692,14 +692,14 @@ TEST(PhVideoFrameNode, PutsADevicesPictureIntoTheGraph) {
   EXPECT_TRUE(video->hasDeviceSource());
   scene.load();
   device->publishColor();
-  scene.process();
+  scene.graph().process();
   EXPECT_EQ(shown(), 4);
 
   video->setSource(
       PhRef<PhResource>(std::static_pointer_cast<PhResource>(input)));
   EXPECT_FALSE(video->hasDeviceSource());
   input->feed->push();
-  scene.process();
+  scene.graph().process();
   EXPECT_EQ(shown(), 2);
   // Live: nothing for the transport ports to drive.
   EXPECT_EQ(video->transport(), nullptr);
@@ -816,7 +816,7 @@ TEST(PhSensorComponent3d, TurnsEachSensorIntoPoints) {
   PhSensorComponent3d component;
   component.setDevice(asDevice(device));
   component.setStride(1);
-  component.sceneLoad();
+  component.loadNode();
   EXPECT_TRUE(device->isStreaming());
   EXPECT_TRUE(component.hasLiveContent());
 
@@ -829,12 +829,12 @@ TEST(PhSensorComponent3d, TurnsEachSensorIntoPoints) {
   scan.ranges = {1.0f, 2.0f};
   device->lidar->publish(scan);
 
-  component.sceneUpdateContent();
+  component.updateNodeContent();
   EXPECT_EQ(component.getPointCount(), 7u + 1u + 2u);
 
   // Only the one sensor when one is named.
   component.setSensor("Beam");
-  component.sceneUpdateContent();
+  component.updateNodeContent();
   EXPECT_EQ(component.getPointCount(), 1u);
   EXPECT_EQ(component.getSensorListStr(),
             "Color\nInfrared 1\nDepth\nIMU\nBeam\nScanner");
@@ -842,10 +842,10 @@ TEST(PhSensorComponent3d, TurnsEachSensorIntoPoints) {
   // A device that changes its sensors is followed.
   component.setSensor("");
   device->dropLidar();
-  component.sceneUpdateContent();
+  component.updateNodeContent();
   EXPECT_EQ(component.getPointCount(), 7u + 1u);
 
-  component.sceneUnload();
+  component.unloadNode();
   EXPECT_FALSE(device->isStreaming());
 }
 
@@ -926,11 +926,11 @@ TEST(PhSensorKinds, APluginKindIsShownWithoutTheEngineKnowingIt) {
 
   PhSensorComponent3d component;
   component.setDevice(std::static_pointer_cast<PhSensorSourceResource>(device));
-  component.sceneLoad();
+  component.loadNode();
   TestSonarFrame ping;
   ping.echoes = {1.0f, 2.5f};
   sonar->publish(ping);
-  component.sceneUpdateContent();
+  component.updateNodeContent();
   EXPECT_EQ(component.getPointCount(), 2u);
-  component.sceneUnload();
+  component.unloadNode();
 }

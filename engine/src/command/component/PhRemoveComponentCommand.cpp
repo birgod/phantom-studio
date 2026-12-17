@@ -1,7 +1,7 @@
 #include "command/component/PhRemoveComponentCommand.hpp"
 
 #include "reflection/PhReflection.hpp"
-#include "scene/PhNodeComponent.hpp"
+#include "scene/PhComponent.hpp"
 #include "scene/PhSceneNode.hpp"
 
 PhRemoveComponentCommand::PhRemoveComponentCommand(PhSceneNode *node,

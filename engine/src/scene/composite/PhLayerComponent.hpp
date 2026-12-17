@@ -3,7 +3,7 @@
 #include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
-#include "scene/PhNodeComponent.hpp"
+#include "scene/PhComponent.hpp"
 
 #include <memory>
 
@@ -11,7 +11,7 @@ class PhLayer;
 class PhGpuCommandBuffer;
 enum class PhGpuTextureFormat : uint8_t;
 
-class PH_API PhLayerComponent : public PhNodeComponent {
+class PH_API PhLayerComponent : public PhComponent {
 public:
   PhLayerComponent();
   ~PhLayerComponent() override;

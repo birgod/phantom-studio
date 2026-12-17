@@ -47,6 +47,8 @@ struct PH_API PhSceneInfo {
   // Holds something its file does not, as of the scene's last look
   // (isSceneModified asks now).
   bool modified = false;
+  // Played at all: not one open on a model (PhScene::plays).
+  bool plays = true;
 };
 
 class PH_API PhSceneServer : public PhSubsystem {

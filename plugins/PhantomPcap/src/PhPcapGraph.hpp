@@ -1,7 +1,7 @@
 #pragma once
 
-#include <scene/graph/PhGraphNode.hpp>
-#include <scene/graph/PhGraphPort.hpp>
+#include <graph/PhGraphNode.hpp>
+#include <graph/PhGraphPort.hpp>
 
 #include <cstdint>
 

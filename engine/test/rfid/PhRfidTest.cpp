@@ -3,6 +3,11 @@
 #include <device/rfid/PhRfidNdef.hpp>
 #include <device/rfid/PhRfidReader.hpp>
 #include <device/rfid/PhRfidSettings.hpp>
+#include <graph/PhAsyncGraphNode.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/nodes/device/PhRfidBlockNode.hpp>
+#include <graph/nodes/device/PhRfidNdefNode.hpp>
+#include <graph/nodes/device/PhRfidReadNode.hpp>
 #include <reflection/PhMeta.hpp>
 #include <reflection/PhPropertyInfo.hpp>
 #include <reflection/PhTypeChain.hpp>
@@ -11,11 +16,6 @@
 #include <reflection/PhVariant.hpp>
 #include <resource/device/PhRfidReaderResource.hpp>
 #include <resource/device/PhSensorSourceResource.hpp>
-#include <scene/graph/PhAsyncGraphNode.hpp>
-#include <scene/graph/PhGraphPort.hpp>
-#include <scene/graph/nodes/device/PhRfidBlockNode.hpp>
-#include <scene/graph/nodes/device/PhRfidNdefNode.hpp>
-#include <scene/graph/nodes/device/PhRfidReadNode.hpp>
 #include <settings/PhSettingsServer.hpp>
 
 #include <atomic>
@@ -390,7 +390,7 @@ TEST(PhRfidReadNode, ReportsTheTagAndFiresBothEdges) {
   auto device = std::make_shared<MockReaderDevice>();
   PhRfidReadNode node;
   node.setDevice(asDevice(device));
-  node.sceneLoad(); // the device runs while the graph is loaded
+  node.loadNode(); // the device runs while the graph is loaded
   ASSERT_TRUE(waitFor([&] { return device->isStreaming(); }));
 
   auto outs = node.getOutputs();
@@ -428,7 +428,7 @@ TEST(PhRfidReadNode, ReportsTheTagAndFiresBothEdges) {
   EXPECT_EQ(outs[4]->revision(), removed0 + 1);
   EXPECT_EQ(outs[3]->revision(), detected0 + 1);
 
-  node.sceneUnload();
+  node.unloadNode();
   EXPECT_FALSE(device->isStreaming());
 }
 
@@ -436,7 +436,7 @@ TEST(PhRfidReadNode, AQuickTapBetweenStepsFiresBothEdges) {
   auto device = std::make_shared<MockReaderDevice>();
   PhRfidReadNode node;
   node.setDevice(asDevice(device));
-  node.sceneLoad();
+  node.loadNode();
   ASSERT_TRUE(waitFor([&] { return device->isStreaming(); }));
   node.process();
   auto outs = node.getOutputs();
@@ -454,7 +454,7 @@ TEST(PhRfidReadNode, AQuickTapBetweenStepsFiresBothEdges) {
   EXPECT_EQ(outs[4]->revision(), removed0 + 1);
   EXPECT_FALSE(outs[2]->value().toBool());
   EXPECT_EQ(outs[0]->value().toString(), "04TAP");
-  node.sceneUnload();
+  node.unloadNode();
 }
 
 TEST(PhRfidReadNode, IsATagSensorNode) {
@@ -638,8 +638,8 @@ TEST(PhRfidBlockNode, ReadsAndWritesThroughTheReaderThread) {
 
   PhRfidBlockReadNode read;
   read.setDevice(asDevice(device));
-  read.sceneLoad();
-  read.sceneStart();
+  read.loadNode();
+  read.startNode();
   PhRfidTag present;
   ASSERT_TRUE(waitFor([&] { return currentTag(*device, present); }));
 
@@ -660,8 +660,8 @@ TEST(PhRfidBlockNode, ReadsAndWritesThroughTheReaderThread) {
   // A second node on the same device shares the one reader.
   PhRfidBlockWriteNode write;
   write.setDevice(asDevice(device));
-  write.sceneLoad();
-  write.sceneStart();
+  write.loadNode();
+  write.startNode();
 
   auto wins = write.getInputs();
   ASSERT_EQ(wins.size(), 3u);
@@ -676,18 +676,18 @@ TEST(PhRfidBlockNode, ReadsAndWritesThroughTheReaderThread) {
   EXPECT_EQ(device->memory().substr(32, 16), std::string(16, 'W'));
   EXPECT_EQ(device->opens.load(), 1);
 
-  write.sceneStop();
-  write.sceneUnload();
-  read.sceneStop();
-  read.sceneUnload();
+  write.stopNode();
+  write.unloadNode();
+  read.stopNode();
+  read.unloadNode();
 }
 
 TEST(PhRfidBlockNode, FailsWithNoTagRatherThanHanging) {
   auto device = std::make_shared<MockReaderDevice>();
   PhRfidBlockReadNode read;
   read.setDevice(asDevice(device));
-  read.sceneLoad();
-  read.sceneStart();
+  read.loadNode();
+  read.startNode();
   ASSERT_TRUE(waitFor([&] { return device->isStreaming(); }));
 
   auto ins = read.getInputs();
@@ -699,22 +699,22 @@ TEST(PhRfidBlockNode, FailsWithNoTagRatherThanHanging) {
   EXPECT_EQ(outs[1]->value().toInteger(), 0); // done never fired
   EXPECT_GT(outs[2]->value().toInteger(), 0); // failed did
 
-  read.sceneStop();
-  read.sceneUnload();
+  read.stopNode();
+  read.unloadNode();
 }
 
 TEST(PhRfidBlockNode, FailsWithNoDeviceRatherThanHanging) {
   PhRfidBlockReadNode read;
-  read.sceneLoad();
-  read.sceneStart();
+  read.loadNode();
+  read.startNode();
   auto ins = read.getInputs();
   read.process();
   ins[0]->setValue(PhVariant(1));
   read.process();
   EXPECT_FALSE(read.running());                            // never launched
   EXPECT_GT(read.getOutputs()[2]->value().toInteger(), 0); // failed
-  read.sceneStop();
-  read.sceneUnload();
+  read.stopNode();
+  read.unloadNode();
 }
 
 TEST(PhRfidNdefNode, WritesAMessageAnotherNodeThenReads) {
@@ -726,8 +726,8 @@ TEST(PhRfidNdefNode, WritesAMessageAnotherNodeThenReads) {
 
   PhRfidNdefWriteNode write;
   write.setDevice(asDevice(device));
-  write.sceneLoad();
-  write.sceneStart();
+  write.loadNode();
+  write.startNode();
 
   // The node reads the tag's layout from the field, so the card has to be there
   // before the trigger -- which is what wiring "write" to "detected" gives you.
@@ -742,13 +742,13 @@ TEST(PhRfidNdefNode, WritesAMessageAnotherNodeThenReads) {
   wins[0]->setValue(PhVariant(1));
   runAsync(write);
   EXPECT_GT(write.getOutputs()[0]->value().toInteger(), 0); // done
-  write.sceneStop();
-  write.sceneUnload();
+  write.stopNode();
+  write.unloadNode();
 
   PhRfidNdefReadNode read;
   read.setDevice(asDevice(device));
-  read.sceneLoad();
-  read.sceneStart();
+  read.loadNode();
+  read.startNode();
   // The write node was the last user, so the reader closed and reopened here:
   // its view of the field starts empty again.
   ASSERT_TRUE(waitFor([&] { return currentTag(*device, present); }));
@@ -764,8 +764,8 @@ TEST(PhRfidNdefNode, WritesAMessageAnotherNodeThenReads) {
   EXPECT_EQ(outs[1]->value().toString(), "https://example.com/a");
   EXPECT_EQ(outs[2]->value().toInteger(), 2);
   EXPECT_GT(outs[3]->value().toInteger(), 0); // done
-  read.sceneStop();
-  read.sceneUnload();
+  read.stopNode();
+  read.unloadNode();
 }
 
 TEST(PhRfidNdefNode, RefusesACardItCannotAddressAsPages) {
@@ -775,8 +775,8 @@ TEST(PhRfidNdefNode, RefusesACardItCannotAddressAsPages) {
 
   PhRfidNdefReadNode read;
   read.setDevice(asDevice(device));
-  read.sceneLoad();
-  read.sceneStart();
+  read.loadNode();
+  read.startNode();
   PhRfidTag present;
   ASSERT_TRUE(waitFor([&] { return currentTag(*device, present); }));
 
@@ -789,8 +789,8 @@ TEST(PhRfidNdefNode, RefusesACardItCannotAddressAsPages) {
   // The trigger was consumed, so it is answered rather than swallowed.
   EXPECT_GT(read.getOutputs()[4]->value().toInteger(), 0); // failed
 
-  read.sceneStop();
-  read.sceneUnload();
+  read.stopNode();
+  read.unloadNode();
 }
 
 TEST(PhRfidAccessNode, MemoryNodesInheritTheDeviceAndKeyProperties) {

@@ -14,10 +14,10 @@ struct PhSceneNode::Impl {
   PhSceneNode *parent = nullptr;
   std::vector<std::unique_ptr<PhSceneNode>> children;
 
-  std::vector<std::shared_ptr<PhNodeComponent>> components;
-  std::unordered_map<std::type_index, std::vector<PhNodeComponent *>>
+  std::vector<std::shared_ptr<PhComponent>> components;
+  std::unordered_map<std::type_index, std::vector<PhComponent *>>
       componentsByType;
-  std::unordered_map<PhNodeComponent *, PhObject::PropertyChangeConnectionId>
+  std::unordered_map<PhComponent *, PhObject::PropertyChangeConnectionId>
       componentPropertyChangeConnections;
 
   bool active = true;
@@ -31,10 +31,9 @@ struct PhSceneNode::Impl {
   // The by-type index lists components in node order, as getComponents()
   // promises; rebuilt for one type whenever its members move.
   void reindex(std::type_index type) {
-    std::vector<PhNodeComponent *> ofType;
+    std::vector<PhComponent *> ofType;
     for (const auto &c : components)
-      if (const PhNodeComponent &each = *c;
-          std::type_index(typeid(each)) == type)
+      if (const PhComponent &each = *c; std::type_index(typeid(each)) == type)
         ofType.push_back(c.get());
     if (ofType.empty())
       componentsByType.erase(type);
@@ -50,7 +49,7 @@ struct PhSceneNode::Impl {
 };
 
 namespace {
-bool componentTypeMatches(const PhNodeComponent &component,
+bool componentTypeMatches(const PhComponent &component,
                           const std::string &typeName) {
   PhTypeInfo *targetType = PhTypeRegistry::getTypeByName(typeName);
   if (!targetType)
@@ -73,9 +72,8 @@ bool applyReflectedProperties(PhObject &object,
 }
 } // namespace
 
-std::shared_ptr<PhNodeComponent>
-phMakeNodeComponent(const std::string &typeName) {
-  return phCreateComponentInstance<PhNodeComponent>(typeName);
+std::shared_ptr<PhComponent> phMakeNodeComponent(const std::string &typeName) {
+  return phCreateComponentInstance<PhComponent>(typeName);
 }
 
 PhSceneNode::PhSceneNode() : _impl(std::make_unique<Impl>()) {}
@@ -123,9 +121,9 @@ void PhSceneNode::releaseLifecycleFor(PhSceneNode &child,
                                       const PhSceneNode *parent) {
   const bool sceneChanges = parent && child.getScene() != parent->getScene();
   if (child.isStarted() && (sceneChanges || !parent || !parent->isStarted()))
-    child.sceneStop();
+    child.stopNode();
   if (child.isLoaded() && (sceneChanges || !parent || !parent->isLoaded()))
-    child.sceneUnload();
+    child.unloadNode();
 }
 
 void PhSceneNode::refreshChildren() {
@@ -294,8 +292,7 @@ std::string PhSceneNode::componentConflict(const std::string &typeName) const {
   return phComponentConflict(PhTypeRegistry::getTypeByName(typeName), present);
 }
 
-std::string
-PhSceneNode::componentConflict(const PhNodeComponent &component) const {
+std::string PhSceneNode::componentConflict(const PhComponent &component) const {
   std::vector<const PhTypeInfo *> present;
   for (const auto &c : _impl->components)
     if (c)
@@ -303,8 +300,8 @@ PhSceneNode::componentConflict(const PhNodeComponent &component) const {
   return phComponentConflict(component.getTypeInfo(), present);
 }
 
-void PhSceneNode::insertNodeComponent(
-    std::shared_ptr<PhNodeComponent> component, size_t index) {
+void PhSceneNode::insertNodeComponent(std::shared_ptr<PhComponent> component,
+                                      size_t index) {
   if (!component)
     return;
   if (!acceptsComponent(*component)) {
@@ -322,7 +319,7 @@ void PhSceneNode::insertNodeComponent(
   _impl->components.insert(_impl->components.begin() +
                                static_cast<std::ptrdiff_t>(index),
                            component);
-  const PhNodeComponent &added = *component;
+  const PhComponent &added = *component;
   _impl->reindex(typeid(added));
   _impl->componentPropertyChangeConnections[component.get()] =
       component->onPropertyChanged([this](const PhPropertyChangeEvent &event) {
@@ -336,7 +333,7 @@ void PhSceneNode::insertNodeComponent(
   notifyPropertyChanged("components");
 }
 
-PhNodeComponent *PhSceneNode::createNodeComponent(const std::string &typeName) {
+PhComponent *PhSceneNode::createNodeComponent(const std::string &typeName) {
   auto component = makeComponent(typeName);
   if (!component)
     return nullptr;
@@ -376,7 +373,7 @@ PhNodeComponent *PhSceneNode::createNodeComponent(const std::string &typeName) {
   return raw;
 }
 
-PhNodeComponent *PhSceneNode::createNodeComponentWithProperties(
+PhComponent *PhSceneNode::createNodeComponentWithProperties(
     const std::string &typeName,
     const std::map<std::string, PhVariant> &properties) {
   auto *component = createNodeComponent(typeName);
@@ -389,19 +386,19 @@ PhNodeComponent *PhSceneNode::createNodeComponentWithProperties(
   return component;
 }
 
-void PhSceneNode::removeComponent(PhNodeComponent *component) {
+void PhSceneNode::removeComponent(PhComponent *component) {
   (void)detachNodeComponent(component);
 }
 
-std::shared_ptr<PhNodeComponent>
-PhSceneNode::detachNodeComponent(PhNodeComponent *component) {
+std::shared_ptr<PhComponent>
+PhSceneNode::detachNodeComponent(PhComponent *component) {
   if (!component)
     return nullptr;
   auto it = std::ranges::find(_impl->components, component,
-                              &std::shared_ptr<PhNodeComponent>::get);
+                              &std::shared_ptr<PhComponent>::get);
   if (it == _impl->components.end())
     return nullptr;
-  std::shared_ptr<PhNodeComponent> found = *it;
+  std::shared_ptr<PhComponent> found = *it;
 
   if (auto connection =
           _impl->componentPropertyChangeConnections.find(component);
@@ -410,9 +407,9 @@ PhSceneNode::detachNodeComponent(PhNodeComponent *component) {
     _impl->componentPropertyChangeConnections.erase(connection);
   }
   if (component->isStarted())
-    component->sceneStop();
+    component->stopNode();
   if (component->isLoaded())
-    component->sceneUnload();
+    component->unloadNode();
   _impl->components.erase(it);
   _impl->reindex(typeid(*component));
   const bool choseChildren = component->choosesChildren();
@@ -423,10 +420,10 @@ PhSceneNode::detachNodeComponent(PhNodeComponent *component) {
   return found;
 }
 
-bool PhSceneNode::moveComponent(PhNodeComponent *component, size_t index) {
+bool PhSceneNode::moveComponent(PhComponent *component, size_t index) {
   auto &components = _impl->components;
   auto it = std::ranges::find(components, component,
-                              &std::shared_ptr<PhNodeComponent>::get);
+                              &std::shared_ptr<PhComponent>::get);
   if (it == components.end())
     return false;
   const auto from = static_cast<size_t>(it - components.begin());
@@ -442,7 +439,7 @@ bool PhSceneNode::moveComponent(PhNodeComponent *component, size_t index) {
   return true;
 }
 
-size_t PhSceneNode::getComponentIndex(const PhNodeComponent *component) const {
+size_t PhSceneNode::getComponentIndex(const PhComponent *component) const {
   const auto &components = _impl->components;
   for (size_t i = 0; i < components.size(); ++i)
     if (components[i].get() == component)
@@ -450,7 +447,7 @@ size_t PhSceneNode::getComponentIndex(const PhNodeComponent *component) const {
   return SIZE_MAX;
 }
 
-std::shared_ptr<PhNodeComponent>
+std::shared_ptr<PhComponent>
 PhSceneNode::nodeComponentShared(size_t index) const {
   return index < _impl->components.size() ? _impl->components[index] : nullptr;
 }
@@ -459,38 +456,37 @@ size_t PhSceneNode::getComponentCount() const {
   return _impl->components.size();
 }
 
-std::vector<PhNodeComponent *> PhSceneNode::nodeComponents() const {
-  std::vector<PhNodeComponent *> result;
+std::vector<PhComponent *> PhSceneNode::nodeComponents() const {
+  std::vector<PhComponent *> result;
   result.reserve(_impl->components.size());
   for (const auto &c : _impl->components)
     result.push_back(c.get());
   return result;
 }
 
-const std::vector<PhNodeComponent *> *
+const std::vector<PhComponent *> *
 PhSceneNode::componentsOfExactType(std::type_index type) const {
   const auto it = _impl->componentsByType.find(type);
   return it == _impl->componentsByType.end() ? nullptr : &it->second;
 }
 
-PhNodeComponent *
-PhSceneNode::findNodeComponent(const std::string &typeName) const {
+PhComponent *PhSceneNode::findNodeComponent(const std::string &typeName) const {
   for (const auto &component : _impl->components)
     if (component && componentTypeMatches(*component, typeName))
       return component.get();
   return nullptr;
 }
 
-std::vector<PhNodeComponent *>
+std::vector<PhComponent *>
 PhSceneNode::findNodeComponents(const std::string &typeName) const {
-  std::vector<PhNodeComponent *> result;
+  std::vector<PhComponent *> result;
   for (const auto &component : _impl->components)
     if (component && componentTypeMatches(*component, typeName))
       result.push_back(component.get());
   return result;
 }
 
-PhNodeComponent *
+PhComponent *
 PhSceneNode::findNodeComponentInChildren(const std::string &typeName) const {
   if (auto *component = findNodeComponent(typeName))
     return component;
@@ -500,7 +496,7 @@ PhSceneNode::findNodeComponentInChildren(const std::string &typeName) const {
   return nullptr;
 }
 
-PhNodeComponent *
+PhComponent *
 PhSceneNode::findNodeComponentInParent(const std::string &typeName) const {
   for (PhSceneNode *current = _impl->parent; current;
        current = current->_impl->parent)
@@ -515,7 +511,7 @@ size_t PhSceneNode::drivenCount() const {
   return _impl->components.size() + _impl->children.size();
 }
 
-PhSceneObject *PhSceneNode::drivenAt(size_t index) const {
+PhNode *PhSceneNode::drivenAt(size_t index) const {
   const size_t components = _impl->components.size();
   if (index < components)
     return _impl->components[index].get();
@@ -600,7 +596,7 @@ bool PhSceneNode::isTransformLockedInHierarchy() const {
 }
 
 bool PhSceneNode::isPropertyLocked(std::string_view name) const {
-  return PhSceneObject::isPropertyLocked(name) ||
+  return PhNode::isPropertyLocked(name) ||
          (isTransformLocked() &&
           coversTransformProperty(name.substr(0, name.find('.'))));
 }
@@ -650,7 +646,7 @@ void PhSceneNode::setScene(PhScene *scene) {
 PH_REGISTRATION {
   PhType<PhSceneNode>("SceneNode")
       .module("Scene")
-      .base_class<PhSceneObject>()
+      .base_class<PhNode>()
       .property(
           "active", [](const PhSceneNode &n) { return n.isActive(); },
           [](PhSceneNode &n, bool v) { n.setActive(v); })

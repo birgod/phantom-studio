@@ -15,9 +15,9 @@
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/PhScene3dArchive.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
-#include "scene/PhSceneIdRemap.hpp"
 #include "serialization/PhArchive.hpp"
 #include "serialization/PhArchiveFile.hpp"
+#include "serialization/PhIdRemap.hpp"
 #include "serialization/PhReflectionArchive.hpp"
 
 #include <chrono>
@@ -589,7 +589,7 @@ TEST(PhSceneArchiveTest, ContainerPublishAndInstantiate) {
 
 // Freshening rewrites the archive's own ids and every reference to them, while
 // references leaving the archive keep pointing at their original target.
-TEST(PhSceneIdRemapTest, RewiresInternalRefsAndKeepsExternalOnes) {
+TEST(PhIdRemapTest, RewiresInternalRefsAndKeepsExternalOnes) {
   PhArchive root = PhArchive::object();
   root["id"] = PhArchive(std::string("root-id"));
   PhArchive children = PhArchive::array();
@@ -602,7 +602,7 @@ TEST(PhSceneIdRemapTest, RewiresInternalRefsAndKeepsExternalOnes) {
   root["children"] = std::move(children);
 
   PhArchive fresh = root;
-  PhSceneIdRemap::freshen(fresh);
+  PhIdRemap::freshen(fresh);
 
   const std::string newRootId = fresh["id"].asString();
   PhArchive &newChild = fresh["children"].elements()[0];

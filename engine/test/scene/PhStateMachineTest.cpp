@@ -1,16 +1,16 @@
 // States written in place, and State Machines that run them one at a time.
 
-#include <scene/graph/PhGraphContainer.hpp>
-#include <scene/graph/PhGraphPort.hpp>
-#include <scene/graph/PhGraphValue.hpp>
-#include <scene/graph/nodes/flow/PhOnceNode.hpp>
-#include <scene/graph/nodes/flow/PhStateMachineNode.hpp>
-#include <scene/graph/nodes/flow/PhStateNode.hpp>
-#include <scene/graph/nodes/flow/PhWaitUntilNode.hpp>
-#include <scene/graph/nodes/graph/PhGraphInputNode.hpp>
-#include <scene/graph/nodes/graph/PhGraphOutputNode.hpp>
-#include <scene/graph/nodes/math/PhMathNode.hpp>
-#include <scene/graph/nodes/time/PhDelayNode.hpp>
+#include <graph/PhGraphContainer.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/PhGraphValue.hpp>
+#include <graph/nodes/flow/PhOnceNode.hpp>
+#include <graph/nodes/flow/PhStateMachineNode.hpp>
+#include <graph/nodes/flow/PhStateNode.hpp>
+#include <graph/nodes/flow/PhWaitUntilNode.hpp>
+#include <graph/nodes/graph/PhGraphInputNode.hpp>
+#include <graph/nodes/graph/PhGraphOutputNode.hpp>
+#include <graph/nodes/math/PhMathNode.hpp>
+#include <graph/nodes/time/PhDelayNode.hpp>
 #include "PhGraphAssetsTest.hpp"
 
 #include <functional>
@@ -295,7 +295,7 @@ TEST_F(PhStateMachineTest, ItsPinsAreWhatItDeclaresAndAreReadBack) {
   PhGraphScene read;
   ASSERT_TRUE(read.loadFromFile(file));
   PhStateNode *back = nullptr;
-  for (auto *node : read.getNodes())
+  for (auto *node : read.graph().getNodes())
     if (auto *found = dynamic_cast<PhStateNode *>(node))
       back = found;
   ASSERT_NE(back, nullptr);
@@ -305,7 +305,7 @@ TEST_F(PhStateMachineTest, ItsPinsAreWhatItDeclaresAndAreReadBack) {
   ASSERT_NE(back->findOutput("went"), nullptr);
   EXPECT_EQ(facesOf(back).input->inputs().size(), 2u);
   bool wired = false;
-  for (const auto *connection : read.getConnections())
+  for (const auto *connection : read.graph().getConnections())
     wired |= connection->toPort() == back->findInput("speed");
   EXPECT_TRUE(wired);
 
@@ -535,7 +535,7 @@ TEST_F(PhStateMachineTest, ReadBackAMachineRunsAsItDid) {
   PhGraphScene read;
   ASSERT_TRUE(read.loadFromFile(file));
   PhStateMachineNode *machine = nullptr;
-  for (auto *node : read.getNodes())
+  for (auto *node : read.graph().getNodes())
     if (auto *found = dynamic_cast<PhStateMachineNode *>(node))
       machine = found;
   ASSERT_NE(machine, nullptr);
@@ -575,7 +575,7 @@ TEST_F(PhStateMachineTest, AStateOrAMachineBecomesAGraphOfItsOwn) {
   ASSERT_EQ(runs.extractGraph(arm.machine, "assets://Arm.asset").severity,
             PhSeverity::Ok);
   const auto partNamed = [&](const std::string &name) {
-    for (auto *node : scene.getNodes())
+    for (auto *node : scene.graph().getNodes())
       if (auto *part = dynamic_cast<PhGraphReferenceNode *>(node);
           part && part->getName() == name)
         return part;
@@ -586,8 +586,8 @@ TEST_F(PhStateMachineTest, AStateOrAMachineBecomesAGraphOfItsOwn) {
   ASSERT_NE(work, nullptr);
   ASSERT_NE(machine, nullptr);
   ASSERT_NE(work->definition(), nullptr);
-  EXPECT_EQ(work->definition()->execution, PhGraphExecution::Task);
-  EXPECT_EQ(machine->definition()->execution, PhGraphExecution::Task);
+  EXPECT_TRUE(work->definition()->isGraph);
+  EXPECT_TRUE(machine->definition()->isGraph);
   EXPECT_NE(work->findInput("speed"), nullptr);
   EXPECT_NE(machine->findInput("stop"), nullptr);
 

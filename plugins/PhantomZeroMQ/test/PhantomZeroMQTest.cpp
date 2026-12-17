@@ -1,5 +1,5 @@
 #include "core/PhFrameStamp.hpp"
-#include "scene/graph/PhGraphPort.hpp"
+#include "graph/PhGraphPort.hpp"
 #include "PhZmq.hpp"
 #include "PhZmqNodes.hpp"
 

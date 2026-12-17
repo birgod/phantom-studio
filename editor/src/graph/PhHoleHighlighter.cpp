@@ -1,6 +1,6 @@
 #include "graph/PhHoleHighlighter.hpp"
 
-#include <scene/graph/PhTextTemplate.hpp>
+#include <graph/PhTextTemplate.hpp>
 
 #include <QCoreApplication>
 #include <QQmlEngine>

@@ -37,7 +37,7 @@ PhRef<PhOutputResource> PhOutputLayerComponent::getTarget() const {
   return _impl->target.shared();
 }
 
-// The base call is not ceremony: PhSceneObject::onLoad is where the script
+// The base call is not ceremony: PhNode::onLoad is where the script
 // hook is dispatched from, so an override that skips it silently stops
 // onLoad/onUnload reaching any script on this object.
 void PhOutputLayerComponent::onLoad() { PhLayerComponent::onLoad(); }

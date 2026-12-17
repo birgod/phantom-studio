@@ -2,6 +2,9 @@
 #include <asset/PhAssetServer.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhProvided.hpp>
+#include <graph/nodes/network/PhWebhookReceiveNode.hpp>
+#include <graph/nodes/text/PhFormatTextNode.hpp>
+#include <graph/nodes/time/PhDelayNode.hpp>
 #include <network/PhEndpoint.hpp>
 #include <network/PhHttpClient.hpp>
 #include <network/PhIpAddress.hpp>
@@ -16,9 +19,6 @@
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
 #include <scene/graph/PhGraphScene.hpp>
-#include <scene/graph/nodes/network/PhWebhookReceiveNode.hpp>
-#include <scene/graph/nodes/text/PhFormatTextNode.hpp>
-#include <scene/graph/nodes/time/PhDelayNode.hpp>
 #include <serialization/PhArchive.hpp>
 #include <serialization/PhArchiveFile.hpp>
 #include <settings/PhSettingsServer.hpp>
@@ -459,8 +459,9 @@ TEST_F(PhRuntimeTest, AnExportedWorkflowAnswersCallsAtOnce) {
   auto runtime = scenes->getRuntimeForSceneId(scenes->openSceneAsset(show));
   ASSERT_NE(runtime, nullptr);
   runtime->runTaskSync([&](PhScene &scene) {
-    auto &graph = static_cast<PhGraphScene &>(scene);
-    graph.setExecution(PhGraphExecution::PerEvent);
+    auto &graphScene = static_cast<PhGraphScene &>(scene);
+    graphScene.setExecution(PhGraphExecution::OneShot);
+    auto &graph = graphScene.graph();
     auto *receive = static_cast<PhWebhookReceiveNode *>(
         graph.addNode(std::make_shared<PhWebhookReceiveNode>()));
     receive->setWebhook(hook);

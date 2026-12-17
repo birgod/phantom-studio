@@ -28,8 +28,11 @@ namespace {
 
 namespace fs = std::filesystem;
 
-fs::path graphNodesDir() {
-  return fs::path(PH_ENGINE_SOURCE_DIR) / "scene" / "graph" / "nodes";
+// Most nodes are the graph's; the ones that reach into a scene sit beside the
+// Graph Scene.
+std::vector<fs::path> graphNodesDirs() {
+  const fs::path src(PH_ENGINE_SOURCE_DIR);
+  return {src / "graph" / "nodes", src / "scene" / "graph" / "nodes"};
 }
 
 // The category a registration declares, lowercased to match a folder name.
@@ -103,11 +106,10 @@ bool isEngineGroup(const std::string &module) {
 // A module under scene/ carries the parent's name.
 //
 // Scene3d / SceneComposite / SceneGraph read as one family because the prefix
-// says so. `Graph` used to sit at the root beside `Math`, which left two of
-// three siblings following the rule and one not. Dots would be the other way to
-// group them, but scene/3d cannot be Scene.3d: neither C# nor Python lets an
-// identifier begin with a digit, so nesting would reintroduce the exception it
-// was meant to remove.
+// says so (graph/ itself is Graph, as any group at the root is named). Dots
+// would be the other way to group them, but scene/3d cannot be Scene.3d:
+// neither C# nor Python lets an identifier begin with a digit, so nesting
+// would reintroduce the exception it was meant to remove.
 //
 // The escape is a module that names another engine/src group -- the physics
 // components sit under scene/3d/components/physics/ for a person's benefit
@@ -209,28 +211,29 @@ TEST(PhSourceLayoutTest, DeclaredHooksAreTheHooksSomethingCalls) {
 }
 
 TEST(PhSourceLayoutTest, GraphNodesSitInTheirCategoryFolder) {
-  ASSERT_TRUE(fs::is_directory(graphNodesDir())) << graphNodesDir();
-
   std::vector<std::string> misfiled;
   std::vector<std::string> uncategorised;
   size_t checked = 0;
 
-  for (const auto &entry : fs::recursive_directory_iterator(graphNodesDir())) {
-    if (!entry.is_regular_file() || entry.path().extension() != ".cpp")
-      continue;
-    ++checked;
-    const std::string folder = entry.path().parent_path().filename().string();
-    const std::string category = declaredCategory(entry.path());
-    const std::string name = entry.path().filename().string();
+  for (const fs::path &dir : graphNodesDirs()) {
+    ASSERT_TRUE(fs::is_directory(dir)) << dir;
+    for (const auto &entry : fs::recursive_directory_iterator(dir)) {
+      if (!entry.is_regular_file() || entry.path().extension() != ".cpp")
+        continue;
+      ++checked;
+      const std::string folder = entry.path().parent_path().filename().string();
+      const std::string category = declaredCategory(entry.path());
+      const std::string name = entry.path().filename().string();
 
-    if (category.empty()) {
-      uncategorised.push_back(name);
-      continue;
+      if (category.empty()) {
+        uncategorised.push_back(name);
+        continue;
+      }
+      // A node directly under nodes/ has not been filed at all.
+      if (folder == "nodes" || folder != category)
+        misfiled.push_back(name + ": in " + folder + "/, declares \"" +
+                           category + "\"");
     }
-    // A node directly under nodes/ has not been filed at all.
-    if (folder == "nodes" || folder != category)
-      misfiled.push_back(name + ": in " + folder + "/, declares \"" + category +
-                         "\"");
   }
 
   EXPECT_GT(checked, 0u) << "no graph nodes found -- did the tree move?";
@@ -471,6 +474,16 @@ TEST(PhSourceLayoutTest, RenderingLayersOnlyLookDownwards) {
            "everything):\n  "
         << joined(fromGpu);
   }
+
+  // The graph is what a Graph resource holds as much as what a Graph Scene
+  // plays: knowing scenes, it would put the asset layer downstream of them
+  // again, through its own headers.
+  const auto graphIntoScene = crossings("graph", "scene");
+  EXPECT_TRUE(graphIntoScene.empty())
+      << "graph/ includes scene headers (a node that reaches into a scene "
+         "belongs in scene/graph/nodes/, and whatever hosts a graph in a "
+         "scene in scene/graph/):\n  "
+      << joined(graphIntoScene);
 
   // The one that actually happened: assets must not be downstream of the
   // scene tree, or a material cannot be described without one.

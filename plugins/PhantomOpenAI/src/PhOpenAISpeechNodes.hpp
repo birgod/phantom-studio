@@ -1,7 +1,7 @@
 #pragma once
 
-#include <scene/graph/nodes/ai/PhTranscriberNode.hpp>
-#include <scene/graph/nodes/ai/PhVoiceNode.hpp>
+#include <graph/nodes/ai/PhTranscriberNode.hpp>
+#include <graph/nodes/ai/PhVoiceNode.hpp>
 #include "PhOpenAIProtocol.hpp"
 
 // OpenAI's voices, for a Text to Speech node: a model, one of its voices,

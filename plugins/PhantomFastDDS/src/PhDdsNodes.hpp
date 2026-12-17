@@ -1,6 +1,6 @@
 #pragma once
 
-#include <scene/graph/PhGraphNode.hpp>
+#include <graph/PhGraphNode.hpp>
 #include "PhDdsDomain.hpp"
 
 #include <atomic>

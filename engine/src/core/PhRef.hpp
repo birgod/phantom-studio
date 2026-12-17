@@ -21,7 +21,7 @@
 //
 // A resource held in a writable PhRef property (or a list of them) is also
 // *used*: enabled while its owner is loaded or enabled, by the owner's base
-// class (PhResourceUses). Nothing to write for it; a reference that only names
+// class (PhObjectUses). Nothing to write for it; a reference that only names
 // its resource says PhMeta::NoClaim.
 //
 // A reflected property refers to a PhObject only through PhRef. PhType refuses

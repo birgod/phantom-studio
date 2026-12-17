@@ -3,14 +3,14 @@
 #include "audio/PhAudioBuffer.hpp"
 #include "audio/PhAudioQueueSource.hpp"
 #include "audio/device/PhAudioServer.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/nodes/ai/PhTextToSpeechNode.hpp"
+#include "graph/nodes/ai/PhVoiceNode.hpp"
+#include "graph/nodes/audio/PhAudioOutNode.hpp"
+#include "graph/nodes/audio/PhEnergyDetectorNode.hpp"
+#include "graph/nodes/audio/PhVoiceActivityNode.hpp"
 #include "reflection/PhVariant.hpp"
-#include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphScene.hpp"
-#include "scene/graph/nodes/ai/PhTextToSpeechNode.hpp"
-#include "scene/graph/nodes/ai/PhVoiceNode.hpp"
-#include "scene/graph/nodes/audio/PhAudioOutNode.hpp"
-#include "scene/graph/nodes/audio/PhEnergyDetectorNode.hpp"
-#include "scene/graph/nodes/audio/PhVoiceActivityNode.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -220,7 +220,7 @@ protected:
     voice = add<TestVoiceNode>();
     voice->speaker = speaker;
     tts = add<PhTextToSpeechNode>();
-    ASSERT_TRUE(scene.connectByPortNames(voice, "voice", tts, "voice"));
+    ASSERT_TRUE(scene.graph().connectByPortNames(voice, "voice", tts, "voice"));
   }
 
   void TearDown() override { scene.stop(); }
@@ -231,7 +231,7 @@ protected:
   template <typename T> T *add() {
     auto node = std::make_shared<T>();
     T *raw = node.get();
-    scene.addNode(std::move(node));
+    scene.graph().addNode(std::move(node));
     nodes.push_back(raw);
     return raw;
   }
@@ -264,7 +264,7 @@ protected:
   // One graph step, keeping what came out on `audio`.
   void step() {
     const uint64_t before = tts->findOutput("audio")->revision();
-    scene.process();
+    scene.graph().process();
     if (tts->findOutput("audio")->revision() != before)
       if (auto buffer = output(tts, "audio").getAs<PhAudioBuffer>())
         heard.insert(heard.end(), buffer->samples().begin(),
@@ -408,8 +408,8 @@ TEST_F(SpeechGraph, AChangeToTheVoiceIsHeardFromTheNextText) {
 
 // With no voice wired in, it says so and fails rather than say nothing.
 TEST_F(SpeechGraph, WithoutAVoiceItSaysSo) {
-  for (auto *connection : scene.connectionsForNode(tts))
-    scene.removeConnection(connection);
+  for (auto *connection : scene.graph().connectionsForNode(tts))
+    scene.graph().removeConnection(connection);
   start();
   say("話す。");
   ASSERT_TRUE(runUntil([&] { return pulses(tts, "failed") == 1; }));
@@ -423,7 +423,7 @@ TEST_F(SpeechGraph, WithoutAVoiceItSaysSo) {
 TEST_F(SpeechGraph, AudioOutPlaysWhatArrivesAndSaysWhenItIsDone) {
   auto *mixer = PhEngine::getInstance().findSubsystem<PhAudioServer>();
   auto *out = add<PhAudioOutNode>();
-  ASSERT_TRUE(scene.connectByPortNames(tts, "audio", out, "audio"));
+  ASSERT_TRUE(scene.graph().connectByPortNames(tts, "audio", out, "audio"));
   start();
   say("話す。");
   ASSERT_TRUE(runUntil([&] { return pulses(out, "started") == 1; }));
@@ -473,7 +473,8 @@ TEST_F(SpeechGraph, AudioOutStopDropsWhatWaits) {
 TEST_F(SpeechGraph, VoiceActivityDoesNotListenWhileTold) {
   auto *detector = add<PhEnergyDetectorNode>();
   auto *vad = add<PhVoiceActivityNode>();
-  ASSERT_TRUE(scene.connectByPortNames(detector, "detector", vad, "detector"));
+  ASSERT_TRUE(
+      scene.graph().connectByPortNames(detector, "detector", vad, "detector"));
   start();
   size_t t = 0;
   auto feed = [&](float level, int blocks) {
@@ -483,7 +484,7 @@ TEST_F(SpeechGraph, VoiceActivityDoesNotListenWhileTold) {
         s = level * float(std::sin(2 * std::numbers::pi * 300 * t++ / 48000.0));
       vad->findInput("audio")->setValue(PhVariant(
           std::make_shared<PhAudioBuffer>(std::move(samples), 1, 48000)));
-      scene.process();
+      scene.graph().process();
     }
   };
   vad->findInput("listen")->setValue(PhVariant(false));
@@ -503,14 +504,15 @@ TEST_F(SpeechGraph, VoiceActivityDoesNotListenWhileTold) {
 TEST_F(SpeechGraph, VoiceActivityRecordsWhileTalkIsHeld) {
   auto *detector = add<PhEnergyDetectorNode>();
   auto *vad = add<PhVoiceActivityNode>();
-  ASSERT_TRUE(scene.connectByPortNames(detector, "detector", vad, "detector"));
+  ASSERT_TRUE(
+      scene.graph().connectByPortNames(detector, "detector", vad, "detector"));
   start();
   auto feed = [&](float level, int blocks) {
     for (int i = 0; i < blocks; ++i) {
       vad->findInput("audio")->setValue(
           PhVariant(std::make_shared<PhAudioBuffer>(
               std::vector<float>(480, level), 1, 48000)));
-      scene.process();
+      scene.graph().process();
     }
   };
   feed(0.0f, 10);

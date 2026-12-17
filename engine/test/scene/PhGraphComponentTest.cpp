@@ -1,6 +1,13 @@
 // A graph of the project on a node of a 3D, a 2D and a Composite scene: the
 // same component in each.
 
+#include <graph/PhGraphPort.hpp>
+#include <graph/PhGraphValue.hpp>
+#include <graph/nodes/graph/PhGraphInputNode.hpp>
+#include <graph/nodes/graph/PhGraphOutputNode.hpp>
+#include <graph/nodes/math/PhMathNode.hpp>
+#include <graph/nodes/time/PhDelayNode.hpp>
+#include <graph/run/PhGraphLibrary.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <scene/2d/PhNode2d.hpp>
 #include <scene/2d/PhScene2d.hpp>
@@ -11,13 +18,6 @@
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhGraphLayerComponent.hpp>
-#include <scene/graph/PhGraphPort.hpp>
-#include <scene/graph/PhGraphValue.hpp>
-#include <scene/graph/nodes/graph/PhGraphInputNode.hpp>
-#include <scene/graph/nodes/graph/PhGraphOutputNode.hpp>
-#include <scene/graph/nodes/math/PhMathNode.hpp>
-#include <scene/graph/nodes/time/PhDelayNode.hpp>
-#include <scene/graph/run/PhGraphLibrary.hpp>
 #include "PhGraphAssetsTest.hpp"
 
 #include <vector>
@@ -84,7 +84,6 @@ TYPED_TEST_SUITE(PhGraphComponentTest, Kinds);
 // Works for `seconds`; "motor" is ten times the speed, "at" the node it is
 // given. Ended early, it says "parked" once it has put things in order.
 void makeTask(PhGraphScene &scene, double seconds) {
-  scene.setExecution(PhGraphExecution::Task);
   auto *input = add<PhGraphInputNode>(scene);
   input->setInputs({"speed (number) = 2: how fast", "robot (node)"});
   auto *work = add<PhDelayNode>(scene);
@@ -206,6 +205,7 @@ TYPED_TEST(PhGraphComponentTest, AContinuousOneIsOnOrOff) {
   wire(graph, input, "a", sum, "a");
   wire(graph, sum, "out", output, "sum");
   auto *on = this->put(this->save("Sum", graph));
+  on->setMode(PhGraphPartMode::Always);
   this->play();
   EXPECT_TRUE(on->running());
   EXPECT_EQ(this->text(on->output("sum")), "2");
@@ -221,9 +221,8 @@ TYPED_TEST(PhGraphComponentTest, AContinuousOneIsOnOrOff) {
   EXPECT_TRUE(this->ends.empty());
 }
 
-TYPED_TEST(PhGraphComponentTest, AGraphPerEventIsCalled) {
+TYPED_TEST(PhGraphComponentTest, AGraphThatFinishesAtOnceEndsToo) {
   PhGraphScene graph;
-  graph.setExecution(PhGraphExecution::PerEvent);
   auto *input = add<PhGraphInputNode>(graph);
   input->setInputs({"text"});
   auto *output = add<PhGraphOutputNode>(graph);
@@ -281,7 +280,7 @@ TYPED_TEST(PhGraphComponentTest, AChangedFileIsTakenUp) {
 
   PhGraphScene other;
   makeTask(other, 0.05);
-  for (auto *node : other.getNodes())
+  for (auto *node : other.graph().getNodes())
     if (auto *input = dynamic_cast<PhGraphInputNode *>(node))
       input->setInputs({"speed (number) = 7", "robot (node)", "more"});
   // The time stamp of a file is what tells.
@@ -316,7 +315,7 @@ TYPED_TEST(PhGraphComponentTest, AChangedFileIsTakenUp) {
 TYPED_TEST(PhGraphComponentTest, AFailureSaysWhyUntilTheNextStart) {
   PhGraphScene graph;
   makeTask(graph, 10.0);
-  for (auto *node : graph.getNodes())
+  for (auto *node : graph.graph().getNodes())
     if (auto *input = dynamic_cast<PhGraphInputNode *>(node))
       input->setTimeout(0.1);
   auto *task = this->put(this->save("Late", graph));

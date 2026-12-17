@@ -5,7 +5,7 @@
 #include "math/PhRect.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
-#include "scene/PhNodeComponent.hpp"
+#include "scene/PhComponent.hpp"
 
 #include <optional>
 
@@ -52,7 +52,7 @@ struct PH_API PhPointerEvent2d {
  * order and then tree order (a later sibling draws over an earlier one), so a
  * drawable writes draw2d() and nothing else.
  */
-class PH_API PhComponent2d : public PhNodeComponent {
+class PH_API PhComponent2d : public PhComponent {
 protected:
   void onOwnerChanged() override;
 

@@ -1,13 +1,13 @@
-#include "scene/graph/nodes/os/PhProcessNode.hpp"
+#include "graph/nodes/os/PhProcessNode.hpp"
 
+#include "graph/PhGraphPort.hpp"
+#include "graph/nodes/time/PhTickNode.hpp"
+#include "graph/nodes/time/PhTimerNode.hpp"
 #include "reflection/PhEnumInfo.hpp"
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
-#include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphScene.hpp"
-#include "scene/graph/nodes/time/PhTickNode.hpp"
-#include "scene/graph/nodes/time/PhTimerNode.hpp"
 
 #include <chrono>
 #include <string>
@@ -117,7 +117,7 @@ TEST(PhProcessNode, RunsProcessAndPublishesOutput) {
   const auto command = shellCommand(printText("process-node"));
   node.setProgram(command.program);
   node.setArguments(command.arguments);
-  node.sceneStart();
+  node.startNode();
 
   node.getInputs()[0]->setValue("go");
 
@@ -129,7 +129,7 @@ TEST(PhProcessNode, RunsProcessAndPublishesOutput) {
   EXPECT_TRUE(node.getOutputs()[6]->isExec());
   EXPECT_FALSE(node.getOutputs()[6]->value().isValid());
 
-  node.sceneStop();
+  node.stopNode();
 }
 
 TEST(PhProcessNode, RunsFromGraphExecTrigger) {
@@ -140,9 +140,11 @@ TEST(PhProcessNode, RunsFromGraphExecTrigger) {
   process->setProgram(command.program);
   process->setArguments(command.arguments);
 
-  auto *tickPtr = static_cast<PhTickNode *>(scene.addNode(tick));
-  auto *processPtr = static_cast<PhProcessNode *>(scene.addNode(process));
-  ASSERT_NE(scene.connect(tickPtr->getOutputs()[0], processPtr->getInputs()[0]),
+  auto *tickPtr = static_cast<PhTickNode *>(scene.graph().addNode(tick));
+  auto *processPtr =
+      static_cast<PhProcessNode *>(scene.graph().addNode(process));
+  ASSERT_NE(scene.graph().connect(tickPtr->getOutputs()[0],
+                                  processPtr->getInputs()[0]),
             nullptr);
 
   scene.start();
@@ -163,17 +165,19 @@ TEST(PhProcessNode, DoneExecTriggersDownstreamNode) {
   process->setProgram(command.program);
   process->setArguments(command.arguments);
 
-  auto *timerPtr = static_cast<PhTimerNode *>(scene.addNode(timer));
-  auto *processPtr = static_cast<PhProcessNode *>(scene.addNode(process));
-  auto *counterPtr = static_cast<ExecCounterNode *>(scene.addNode(counter));
-  ASSERT_NE(
-      scene.connect(timerPtr->getOutputs()[0], processPtr->getInputs()[0]),
-      nullptr);
+  auto *timerPtr = static_cast<PhTimerNode *>(scene.graph().addNode(timer));
+  auto *processPtr =
+      static_cast<PhProcessNode *>(scene.graph().addNode(process));
+  auto *counterPtr =
+      static_cast<ExecCounterNode *>(scene.graph().addNode(counter));
+  ASSERT_NE(scene.graph().connect(timerPtr->getOutputs()[0],
+                                  processPtr->getInputs()[0]),
+            nullptr);
   ASSERT_GT(processPtr->getOutputs().size(), 5u);
   ASSERT_TRUE(processPtr->getOutputs()[5]->isExec());
-  ASSERT_NE(
-      scene.connect(processPtr->getOutputs()[5], counterPtr->getInputs()[0]),
-      nullptr);
+  ASSERT_NE(scene.graph().connect(processPtr->getOutputs()[5],
+                                  counterPtr->getInputs()[0]),
+            nullptr);
 
   scene.start();
   for (int i = 0; i < 600 && counterPtr->count < 2; ++i) {
@@ -203,16 +207,18 @@ TEST(PhProcessNode, TriggerWhileRunningRunsAgainAfterFinish) {
   process->setProgram(command.program);
   process->setArguments(command.arguments);
 
-  auto *timerPtr = static_cast<PhTimerNode *>(scene.addNode(timer));
-  auto *processPtr = static_cast<PhProcessNode *>(scene.addNode(process));
-  auto *counterPtr = static_cast<ExecCounterNode *>(scene.addNode(counter));
-  ASSERT_NE(
-      scene.connect(timerPtr->getOutputs()[0], processPtr->getInputs()[0]),
-      nullptr);
+  auto *timerPtr = static_cast<PhTimerNode *>(scene.graph().addNode(timer));
+  auto *processPtr =
+      static_cast<PhProcessNode *>(scene.graph().addNode(process));
+  auto *counterPtr =
+      static_cast<ExecCounterNode *>(scene.graph().addNode(counter));
+  ASSERT_NE(scene.graph().connect(timerPtr->getOutputs()[0],
+                                  processPtr->getInputs()[0]),
+            nullptr);
   ASSERT_GT(processPtr->getOutputs().size(), 5u);
-  ASSERT_NE(
-      scene.connect(processPtr->getOutputs()[5], counterPtr->getInputs()[0]),
-      nullptr);
+  ASSERT_NE(scene.graph().connect(processPtr->getOutputs()[5],
+                                  counterPtr->getInputs()[0]),
+            nullptr);
 
   scene.start();
   for (int i = 0; i < 500 && counterPtr->count < 2; ++i) {
@@ -238,7 +244,7 @@ TEST(PhProcessNode, ReportsAsyncRunningAndDeferredTriggerState) {
 #endif
   node.setProgram(command.program);
   node.setArguments(command.arguments);
-  node.sceneStart();
+  node.startNode();
 
   EXPECT_FALSE(node.running());
   EXPECT_FALSE(node.deferredTriggerPending());
@@ -266,7 +272,7 @@ TEST(PhProcessNode, ReportsAsyncRunningAndDeferredTriggerState) {
   EXPECT_FALSE(node.deferredTriggerPending());
   EXPECT_EQ(donePulseOf(node), 2);
 
-  node.sceneStop();
+  node.stopNode();
 }
 
 TEST(PhProcessNode, IgnoreWhileRunningConsumesBusyTriggers) {
@@ -280,7 +286,7 @@ TEST(PhProcessNode, IgnoreWhileRunningConsumesBusyTriggers) {
   node.setTriggerPolicy(PhAsyncTriggerPolicy::IgnoreWhileRunning);
   node.setProgram(command.program);
   node.setArguments(command.arguments);
-  node.sceneStart();
+  node.startNode();
 
   node.getInputs()[0]->setValue("first");
   node.process();
@@ -298,7 +304,7 @@ TEST(PhProcessNode, IgnoreWhileRunningConsumesBusyTriggers) {
   EXPECT_EQ(exitCodeOf(node), 0);
   EXPECT_EQ(outputOf(node), "ignore-busy\n");
 
-  node.sceneStop();
+  node.stopNode();
 }
 
 TEST(PhProcessNode, SendsEnvironmentAndStdin) {
@@ -316,7 +322,7 @@ TEST(PhProcessNode, SendsEnvironmentAndStdin) {
   node.setProgram(command.program);
   node.setArguments(command.arguments);
   node.setEnvironment("PH_NODE_VALUE=env");
-  node.sceneStart();
+  node.startNode();
 
   node.getInputs()[1]->setValue("stdin");
   node.getInputs()[0]->setValue("go");
@@ -325,7 +331,7 @@ TEST(PhProcessNode, SendsEnvironmentAndStdin) {
   EXPECT_EQ(exitCodeOf(node), 0);
   EXPECT_EQ(outputOf(node), "env-stdin\n");
 
-  node.sceneStop();
+  node.stopNode();
 }
 
 TEST(PhProcessNode, TimesOutLongRunningProcess) {
@@ -338,7 +344,7 @@ TEST(PhProcessNode, TimesOutLongRunningProcess) {
   node.setProgram(command.program);
   node.setArguments(command.arguments);
   node.setTimeoutSeconds(0.05);
-  node.sceneStart();
+  node.startNode();
 
   node.getInputs()[0]->setValue("go");
 
@@ -347,7 +353,7 @@ TEST(PhProcessNode, TimesOutLongRunningProcess) {
   EXPECT_EQ(donePulseOf(node), 0);
   EXPECT_EQ(failedPulseOf(node), 1);
 
-  node.sceneStop();
+  node.stopNode();
 }
 
 TEST(PhProcessNode, RegistersForGraphCatalog) {

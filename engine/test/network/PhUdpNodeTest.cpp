@@ -1,3 +1,6 @@
+#include "graph/PhGraphPort.hpp"
+#include "graph/nodes/network/PhUdpReceiveNode.hpp"
+#include "graph/nodes/network/PhUdpSendNode.hpp"
 #include "network/PhEndpoint.hpp"
 #include "network/PhIpAddress.hpp"
 #include "network/PhNetworkServer.hpp"
@@ -7,9 +10,6 @@
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhVariant.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/nodes/network/PhUdpReceiveNode.hpp"
-#include "scene/graph/nodes/network/PhUdpSendNode.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -133,7 +133,7 @@ TEST(PhUdpReceiveNode, OutputsReceivedPacket) {
   PhUdpReceiveNode node;
   node.setNetworkServer(&server);
   node.setPort(port);
-  node.sceneStart();
+  node.startNode();
 
   sendDatagram(port, "packet42");
 
@@ -151,7 +151,7 @@ TEST(PhUdpReceiveNode, OutputsReceivedPacket) {
   }
   EXPECT_EQ(out, "packet42");
 
-  node.sceneStop();
+  node.stopNode();
   server.finalize();
 }
 
@@ -168,7 +168,7 @@ TEST(PhUdpSendNode, SendsWhenExecuted) {
   EXPECT_TRUE(node.getInputs()[1]->isData());
   node.setAddress("127.0.0.1");
   node.setPort(port);
-  node.sceneStart();
+  node.startNode();
 
   int triggerPulse = 0;
   auto feed = [&](const std::string &s) {
@@ -209,7 +209,7 @@ TEST(PhUdpSendNode, SendsWhenExecuted) {
   EXPECT_EQ(got, "world");
   EXPECT_EQ(node.getOutputs()[1]->value().toInteger(), 3);
 
-  node.sceneStop();
+  node.stopNode();
 }
 
 TEST(PhUdpSendNode, FailedExecPulsesOnEmptyPayload) {
@@ -221,7 +221,7 @@ TEST(PhUdpSendNode, FailedExecPulsesOnEmptyPayload) {
   PhUdpSendNode node;
   node.setAddress("127.0.0.1");
   node.setPort(port);
-  node.sceneStart();
+  node.startNode();
 
   node.getInputs()[1]->setValue(PhVariant(std::string()));
   node.getInputs()[0]->setValue(PhVariant(std::string("go")));
@@ -232,5 +232,5 @@ TEST(PhUdpSendNode, FailedExecPulsesOnEmptyPayload) {
   EXPECT_EQ(node.getOutputs()[1]->value().toInteger(), 0);
   EXPECT_EQ(node.getOutputs()[2]->value().toInteger(), 1);
 
-  node.sceneStop();
+  node.stopNode();
 }

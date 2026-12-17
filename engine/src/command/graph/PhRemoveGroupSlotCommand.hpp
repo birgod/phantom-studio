@@ -1,13 +1,13 @@
 #pragma once
 
 #include "command/graph/PhGraphEditCommand.hpp"
-#include "scene/graph/PhGraphConnection.hpp"
-#include "scene/graph/PhGraphContainer.hpp"
-#include "scene/graph/PhGraphInterfaceNode.hpp"
-#include "scene/graph/PhGraphNode.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/PhGraphScene.hpp"
-#include "scene/graph/PhGroupNode.hpp"
+#include "graph/PhGraph.hpp"
+#include "graph/PhGraphConnection.hpp"
+#include "graph/PhGraphContainer.hpp"
+#include "graph/PhGraphInterfaceNode.hpp"
+#include "graph/PhGraphNode.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/PhGroupNode.hpp"
 
 #include <memory>
 #include <string>
@@ -27,7 +27,7 @@ class PhRemoveGroupSlotCommand : public PhGraphEditCommand {
   std::vector<std::shared_ptr<PhGraphConnection>> _proxyConns;
 
 public:
-  PhRemoveGroupSlotCommand(PhGraphScene *scene, std::string groupId,
+  PhRemoveGroupSlotCommand(PhGraph *scene, std::string groupId,
                            std::string slotId)
       : PhGraphEditCommand(scene, std::move(groupId)),
         _slotId(std::move(slotId)) {}
@@ -96,7 +96,7 @@ private:
                ? group.inputAnchor()
                : group.outputAnchor();
   }
-  static PhGraphContainer *enclosingContainer(PhGraphScene &scene,
+  static PhGraphContainer *enclosingContainer(PhGraph &scene,
                                               PhGroupNode &group) {
     return group.getParent() ? &group.getParent()->container()
                              : &scene.rootContainer();

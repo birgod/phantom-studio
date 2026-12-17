@@ -1,9 +1,9 @@
-#include "scene/graph/nodes/debug/PhLogNode.hpp"
+#include "graph/nodes/debug/PhLogNode.hpp"
 
+#include "graph/PhGraphPort.hpp"
+#include "graph/nodes/math/PhValueNode.hpp"
 #include "reflection/PhVariant.hpp"
-#include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphScene.hpp"
-#include "scene/graph/nodes/math/PhValueNode.hpp"
 
 #include <memory>
 
@@ -21,7 +21,7 @@ void feed(PhLogNode &node, const PhVariant &value) {
 TEST(PhLogNode, LogsOnlyOnChange) {
   PhLogNode node;
   EXPECT_EQ(node.executionPolicy(), PhGraphExecutionPolicy::OnInputChanged);
-  node.sceneStart();
+  node.startNode();
 
   // Empty payload (as a sticky source emits before data) is not logged.
   feed(node, PhVariant(std::string()));
@@ -48,9 +48,9 @@ TEST(PhLogNode, GraphUpdateLogsOnlyWhenInputChanges) {
   auto log = std::make_shared<PhLogNode>();
   value->setValue(1.0);
 
-  auto *vp = scene.addNode(value);
-  auto *lp = static_cast<PhLogNode *>(scene.addNode(log));
-  scene.connect(vp->getOutputs()[0], lp->getInputs()[0]);
+  auto *vp = scene.graph().addNode(value);
+  auto *lp = static_cast<PhLogNode *>(scene.graph().addNode(log));
+  scene.graph().connect(vp->getOutputs()[0], lp->getInputs()[0]);
 
   scene.start();
   scene.update(0.016);
@@ -70,7 +70,7 @@ TEST(PhLogNode, GraphUpdateLogsOnlyWhenInputChanges) {
 TEST(PhLogNode, EveryFrameWhenChangeDisabled) {
   PhLogNode node;
   node.setLogOnChange(false);
-  node.sceneStart();
+  node.startNode();
 
   feed(node, PhVariant(std::string("x")));
   feed(node, PhVariant(std::string("x")));
@@ -89,9 +89,9 @@ TEST(PhLogNode, GraphUpdateLogsEveryFrameWhenChangeDisabled) {
   value->setValue(1.0);
   log->setLogOnChange(false);
 
-  auto *vp = scene.addNode(value);
-  auto *lp = static_cast<PhLogNode *>(scene.addNode(log));
-  scene.connect(vp->getOutputs()[0], lp->getInputs()[0]);
+  auto *vp = scene.graph().addNode(value);
+  auto *lp = static_cast<PhLogNode *>(scene.graph().addNode(log));
+  scene.graph().connect(vp->getOutputs()[0], lp->getInputs()[0]);
 
   scene.start();
   scene.update(0.016);
@@ -104,12 +104,12 @@ TEST(PhLogNode, GraphUpdateLogsEveryFrameWhenChangeDisabled) {
 
 TEST(PhLogNode, StartResetsState) {
   PhLogNode node;
-  node.sceneStart();
+  node.startNode();
   feed(node, PhVariant(std::string("a")));
   EXPECT_EQ(node.logCount(), 1u);
 
-  node.sceneStop();
-  node.sceneStart(); // fresh run logs the first value again
+  node.stopNode();
+  node.startNode(); // fresh run logs the first value again
   feed(node, PhVariant(std::string("a")));
   EXPECT_EQ(node.logCount(), 1u);
 }

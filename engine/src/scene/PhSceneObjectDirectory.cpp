@@ -2,6 +2,10 @@
 
 #include "PhEngine.hpp"
 #include "core/PhObject.hpp"
+#include "graph/PhGraphInterfaceNode.hpp"
+#include "graph/PhGraphNode.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/PhGroupNode.hpp"
 #include "physics/PhPhysicsProvider.hpp"
 #include "reflection/PhContainerInfo.hpp"
 #include "reflection/PhPropertyInfo.hpp"
@@ -13,14 +17,10 @@
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp"
-#include "scene/PhNodeComponent.hpp"
+#include "scene/PhComponent.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneNode.hpp"
-#include "scene/graph/PhGraphInterfaceNode.hpp"
-#include "scene/graph/PhGraphNode.hpp"
-#include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphScene.hpp"
-#include "scene/graph/PhGroupNode.hpp"
 #include "scripting/PhScriptHost.hpp"
 #include "scripting/PhScriptSource.hpp"
 
@@ -30,7 +30,7 @@
 namespace {
 // The properties an object's row shows: its type's own, then -- for a node or
 // a component -- those every node (PhSceneNode) or every component
-// (PhNodeComponent) has, which its type inherits rather than declares. `fn`
+// (PhComponent) has, which its type inherits rather than declares. `fn`
 // gets each with the object pointer its getter takes.
 template <class Fn> void forEachRowProperty(const PhObject &object, Fn &&fn) {
   auto *type = object.getTypeInfo();
@@ -40,9 +40,8 @@ template <class Fn> void forEachRowProperty(const PhObject &object, Fn &&fn) {
   for (size_t i = 0; i < type->getPropertyCount(); ++i)
     fn(*type->getPropertyAt(i), self);
 
-  static PhTypeInfo *const shared[] = {
-      PhTypeRegistry::getType<PhSceneNode>(),
-      PhTypeRegistry::getType<PhNodeComponent>()};
+  static PhTypeInfo *const shared[] = {PhTypeRegistry::getType<PhSceneNode>(),
+                                       PhTypeRegistry::getType<PhComponent>()};
   // The kinds in between (Node3d for a scripted node) and the shared base,
   // nearest first, each once.
   std::vector<PhTypeInfo *> bases;
@@ -268,7 +267,7 @@ int siblingIndexOf(const PhSceneNode *node) {
   return it == children.end() ? -1 : static_cast<int>(it - children.begin());
 }
 
-int componentIndexOf(const PhNodeComponent *component) {
+int componentIndexOf(const PhComponent *component) {
   const PhSceneNode *owner = component ? component->ownerNode() : nullptr;
   if (!owner)
     return -1;
@@ -334,7 +333,7 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
   entry.unsupportedFeature = unsupportedPhysicsFeature(object);
   entry.unsupportedProperties = unsupportedPhysicsProperties(object);
   entry.resourceReferences = resourceReferences(object);
-  if (auto *so = dynamic_cast<const PhSceneObject *>(&object)) {
+  if (auto *so = dynamic_cast<const PhNode *>(&object)) {
     entry.locked = so->isLocked();
     entry.lockedInHierarchy = so->isLockedInHierarchy();
   }
@@ -347,7 +346,7 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
     entry.tag = node->getTag();
     entry.siblingIndex = siblingIndexOf(node);
     entry.hiddenInHierarchy = node->hasFlag(PhNodeFlag::HiddenInHierarchy);
-  } else if (auto *component = dynamic_cast<const PhNodeComponent *>(&object)) {
+  } else if (auto *component = dynamic_cast<const PhComponent *>(&object)) {
     entry.objectKind = PhSceneObjectKind::Component;
     if (auto *node = component->ownerNode())
       entry.parentId = node->getId();

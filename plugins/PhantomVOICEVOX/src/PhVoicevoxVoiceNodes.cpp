@@ -1,9 +1,9 @@
 #include "PhVoicevoxVoiceNodes.hpp"
 
 #include <ai/PhAiChoices.hpp>
+#include <graph/PhGraphRepublisher.hpp>
 #include <reflection/PhReflection.hpp>
 #include <resource/ai/PhAiModelResource.hpp>
-#include <scene/graph/PhGraphRepublisher.hpp>
 #include "PhVoicevoxApi.hpp"
 #include "PhVoicevoxCoreRuntime.hpp"
 #include "PhVoicevoxSpeakers.hpp"

@@ -2,20 +2,20 @@
 // each message or sending a run of its own workflow.
 
 #include "PhEngine.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/PhGraphValue.hpp"
+#include "graph/nodes/ai/PhChatTriggerNode.hpp"
+#include "graph/nodes/network/PhFormTriggerNode.hpp"
+#include "graph/nodes/text/PhFormatTextNode.hpp"
+#include "graph/nodes/time/PhDelayNode.hpp"
+#include "graph/run/PhGraphRunServer.hpp"
 #include "network/PhEndpoint.hpp"
 #include "network/PhHttpClient.hpp"
 #include "network/PhIpAddress.hpp"
 #include "network/PhTcpListener.hpp"
 #include "os/PhFilePath.hpp"
 #include "resource/network/PhWebPageResource.hpp"
-#include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphScene.hpp"
-#include "scene/graph/PhGraphValue.hpp"
-#include "scene/graph/nodes/ai/PhChatTriggerNode.hpp"
-#include "scene/graph/nodes/network/PhFormTriggerNode.hpp"
-#include "scene/graph/nodes/text/PhFormatTextNode.hpp"
-#include "scene/graph/nodes/time/PhDelayNode.hpp"
-#include "scene/graph/run/PhGraphRunServer.hpp"
 #include "settings/PhCredentialSettings.hpp"
 #include "settings/PhSettingsServer.hpp"
 
@@ -53,12 +53,12 @@ uint16_t freeTcpPort() {
 }
 
 template <typename T> T *add(PhGraphScene &scene) {
-  return static_cast<T *>(scene.addNode(std::make_shared<T>()));
+  return static_cast<T *>(scene.graph().addNode(std::make_shared<T>()));
 }
 
 void wire(PhGraphScene &scene, PhGraphNode *from, const char *output,
           PhGraphNode *to, const char *input) {
-  ASSERT_NE(scene.connectByPortNames(from, output, to, input), nullptr)
+  ASSERT_NE(scene.graph().connectByPortNames(from, output, to, input), nullptr)
       << from->getName() << "." << output << " -> " << to->getName() << "."
       << input;
 }
@@ -75,7 +75,7 @@ protected:
     page->setAddress("127.0.0.1");
     page->setPort(port);
     page->setPath("/page");
-    scene.setExecution(PhGraphExecution::PerEvent);
+    scene.setExecution(PhGraphExecution::OneShot);
   }
   void TearDown() override {
     scene.stop();

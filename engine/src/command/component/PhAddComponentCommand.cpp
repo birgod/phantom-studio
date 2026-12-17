@@ -1,10 +1,10 @@
 #include "command/component/PhAddComponentCommand.hpp"
 
-#include "scene/PhNodeComponent.hpp"
+#include "scene/PhComponent.hpp"
 #include "scene/PhSceneNode.hpp"
 
 PhAddComponentCommand::PhAddComponentCommand(
-    PhSceneNode *node, std::shared_ptr<PhNodeComponent> component, size_t index)
+    PhSceneNode *node, std::shared_ptr<PhComponent> component, size_t index)
     : _nodeRef(node), _component(std::move(component)), _index(index) {}
 
 void PhAddComponentCommand::execute() {

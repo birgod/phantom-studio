@@ -2,15 +2,15 @@
 #include <ai/PhAiServer.hpp>
 #include <ai/PhMcpServer.hpp>
 #include <ai/PhToolCatalog.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/nodes/ai/PhAgentNode.hpp>
+#include <graph/nodes/ai/PhLlmNode.hpp>
+#include <graph/nodes/ai/PhMcpToolsNode.hpp>
+#include <graph/nodes/flow/PhIfNode.hpp>
+#include <graph/nodes/text/PhJsonGetNode.hpp>
 #include <reflection/PhVariant.hpp>
 #include <resource/ai/PhMcpConnectionResource.hpp>
-#include <scene/graph/PhGraphPort.hpp>
 #include <scene/graph/PhGraphScene.hpp>
-#include <scene/graph/nodes/ai/PhAgentNode.hpp>
-#include <scene/graph/nodes/ai/PhLlmNode.hpp>
-#include <scene/graph/nodes/ai/PhMcpToolsNode.hpp>
-#include <scene/graph/nodes/flow/PhIfNode.hpp>
-#include <scene/graph/nodes/text/PhJsonGetNode.hpp>
 #include <serialization/PhArchive.hpp>
 #include "PhOllamaModelNodes.hpp"
 #include "PhOllamaProvider.hpp"
@@ -66,12 +66,12 @@ struct OllamaGraph : ::testing::Test {
   template <typename T> T *add() {
     auto node = std::make_shared<T>();
     T *raw = node.get();
-    scene.addNode(std::move(node));
+    scene.graph().addNode(std::move(node));
     return raw;
   }
   void wire(PhGraphNode *from, const std::string &out, PhGraphNode *to,
             const std::string &in) {
-    ASSERT_TRUE(scene.connectByPortNames(from, out, to, in))
+    ASSERT_TRUE(scene.graph().connectByPortNames(from, out, to, in))
         << out << " -> " << in;
   }
   bool runUntil(const std::function<bool()> &done, int seconds = 120) {

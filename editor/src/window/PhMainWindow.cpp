@@ -43,6 +43,7 @@
 #include <asset/preview/PhPreviewServer.hpp>
 #include <command/PhCommandServer.hpp>
 #include <core/PhLog.hpp>
+#include <graph/PhGraphNode.hpp>
 #include <math/PhVector.hpp>
 #include <os/PhFilePath.hpp>
 #include <plugin/PhProjectExport.hpp>
@@ -62,7 +63,6 @@
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
-#include <scene/graph/PhGraphNode.hpp>
 #include <scene/graph/PhGraphScene.hpp>
 #include <script/PhScriptEditorSettings.hpp>
 #include <script/PhScriptToolingConfig.hpp>
@@ -1180,6 +1180,12 @@ PhMainWindow::runtimeForPath(const QString &assetPath) const {
 
 void PhMainWindow::openAssetEditor(const QString &assetPath,
                                    const QString &surface) {
+  // A Graph is edited in the graph editor, as a Graph Scene is
+  // (PhMeta::EditedIn).
+  if (surface == QLatin1String("graph")) {
+    requestSceneOpen(assetPath);
+    return;
+  }
   // Text and script share one surface: a script is a text document that also
   // knows a language.
   if (surface != QLatin1String("text") && surface != QLatin1String("script"))
@@ -3284,7 +3290,8 @@ void PhMainWindow::refreshSceneStates() {
   QVariantMap states;
   for (const auto &info :
        PhEditor::engine().getSubsystem<PhSceneServer>().getSceneInfos()) {
-    const char *state = "Stopped";
+    // A model is never played: no controls to play it with.
+    const char *state = info.plays ? "Stopped" : "Model";
     if (info.state == PhScene::SceneState::Running)
       state = "Running";
     else if (info.state == PhScene::SceneState::Paused)
@@ -3340,21 +3347,12 @@ void PhMainWindow::refreshProjectScenes() {
         type ? type->getMetadata(PhMeta::Description) : PhVariant();
     types.push_back(QVariantMap{
         {"type", name},
-        {"starter", QString()},
         {"name", _assetModel->displayTypeName(name)},
         {"description", description.isValid()
                             ? QString::fromStdString(description.toString())
                             : QString()},
         {"icon", QString::fromStdString(desc.icon)},
         {"color", QString::fromStdString(desc.color)}});
-    for (const auto &[starter, what] : phSceneStarters(name))
-      types.push_back(
-          QVariantMap{{"type", name},
-                      {"starter", starter},
-                      {"name", starter},
-                      {"description", what},
-                      {"icon", QString::fromStdString(desc.icon)},
-                      {"color", QString::fromStdString(desc.color)}});
   }
   _editorState->setSceneTypes(types);
 
@@ -3383,19 +3381,17 @@ void PhMainWindow::refreshProjectScenes() {
   _editorState->setScenes(scenes);
 }
 
-void PhMainWindow::createSceneAsset(const QString &typeName,
-                                    const QString &starter) {
+void PhMainWindow::createSceneAsset(const QString &typeName) {
   const QString root = _assetModel->rootPath();
   if (!PhEditor::engine().getProject() || root.isEmpty())
     return;
   auto &as = PhEditor::engine().getSubsystem<PhAssetServer>();
   const std::string base = as.uniqueAssetBaseName(
       root.toStdString(),
-      _assetModel->defaultAssetName(typeName, starter).toStdString());
+      _assetModel->defaultAssetName(typeName).toStdString());
   const QString path = QDir(root).filePath(QString::fromStdString(base) +
                                            QStringLiteral(".asset"));
-  if (!as.createAsset(typeName.toStdString(), path.toStdString(), {},
-                      starter.toStdString())) {
+  if (!as.createAsset(typeName.toStdString(), path.toStdString())) {
     QMessageBox::warning(this, tr("New Scene"),
                          tr("Could not make the scene:\n%1").arg(path));
     return;

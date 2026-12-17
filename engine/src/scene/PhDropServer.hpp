@@ -11,7 +11,7 @@
 
 class PhNode3d;
 class PhLayer;
-class PhNodeComponent;
+class PhComponent;
 class PhGraphNode;
 class PhSceneNode;
 class PhResource;
@@ -79,7 +79,7 @@ struct PH_API PhDropOutcome {
   std::unique_ptr<PhSceneNode> node;
   std::shared_ptr<PhResource> resource;
   // Components come out shared: that is how nodes take ownership of them.
-  std::shared_ptr<PhNodeComponent> component;
+  std::shared_ptr<PhComponent> component;
 
   PhDropOutcome();
   PhDropOutcome(PhDropOutcome &&) noexcept;

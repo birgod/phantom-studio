@@ -273,13 +273,11 @@ void PhSceneComposite::removePriorityEventHandler(PhLayerComponent *h) {
   v.erase(std::remove(v.begin(), v.end(), h), v.end());
 }
 
-void PhSceneComposite::onSceneLoad() { _impl->root->sceneLoad(); }
-void PhSceneComposite::onSceneUnload() { _impl->root->sceneUnload(); }
-void PhSceneComposite::onSceneStart() { _impl->root->sceneStart(); }
-void PhSceneComposite::onSceneStop() { _impl->root->sceneStop(); }
-void PhSceneComposite::onSceneUpdate(double dt) {
-  _impl->root->sceneUpdate(dt);
-}
+void PhSceneComposite::onSceneLoad() { _impl->root->loadNode(); }
+void PhSceneComposite::onSceneUnload() { _impl->root->unloadNode(); }
+void PhSceneComposite::onSceneStart() { _impl->root->startNode(); }
+void PhSceneComposite::onSceneStop() { _impl->root->stopNode(); }
+void PhSceneComposite::onSceneUpdate(double dt) { _impl->root->updateNode(dt); }
 void PhSceneComposite::onSceneEvent(const PhEvent &event) {
   dispatchEvent(event);
 }
@@ -302,7 +300,7 @@ void PhSceneComposite::collectRenderLayers(PhLayer *parent,
 
 void PhSceneComposite::updateContent() {
   if (_impl->root)
-    _impl->root->sceneUpdateContent();
+    _impl->root->updateNodeContent();
 }
 
 bool PhSceneComposite::saveToFile(const std::string &path) const {
@@ -514,7 +512,7 @@ void PhSceneComposite::beginRenderEpoch() { ++_impl->renderEpoch; }
 uint64_t PhSceneComposite::renderEpoch() const { return _impl->renderEpoch; }
 
 bool PhSceneComposite::hasLiveContent() const {
-  return getRootLayer() && getRootLayer()->sceneHasLiveContent();
+  return getRootLayer() && getRootLayer()->nodeHasLiveContent();
 }
 
 // ---------------------------------------------------------------------------
@@ -691,9 +689,9 @@ void PhSceneComposite::removeLayerSafe(PhLayer *node) {
     return;
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
   if (node->isStarted())
-    node->sceneStop();
+    node->stopNode();
   if (node->isLoaded())
-    node->sceneUnload();
+    node->unloadNode();
   // A node with no parent is the root, which the scene keeps.
   if (auto *parent = node->getParent())
     _impl->pendingDestroyLayers.push_back(parent->takeChild(node));

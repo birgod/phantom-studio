@@ -2,10 +2,10 @@
 #include <cv/PhOccupancyGrid.hpp>
 #include <device/range/PhRange.hpp>
 #include <device/sensor/PhTrackedObjects.hpp>
+#include <graph/PhGraphPort.hpp>
 #include <math/PhQuaternion.hpp>
 #include <os/PhEnvironment.hpp>
 #include <scene/3d/PhNode3d.hpp>
-#include <scene/graph/PhGraphPort.hpp>
 #include <PhRosBackend.hpp>
 #include <PhRosConvert.hpp>
 #include <PhRosDeviceResource.hpp>
@@ -685,7 +685,7 @@ TEST_F(RosRuntimeTest, PublishNodeReachesSubscribeNode) {
   subscriber.setType("geometry_msgs/msg/Twist");
   subscriber.setFields({"linear.x", "angular.z"});
   ASSERT_TRUE(subscriber.findOutput("linear.x"));
-  subscriber.sceneLoad();
+  subscriber.loadNode();
   subscriber.process();
   EXPECT_NE(subscriber.getStatus().find("subscribed"), std::string::npos)
       << subscriber.getStatus();
@@ -728,7 +728,7 @@ TEST_F(RosRuntimeTest, PublishNodeReachesSubscribeNode) {
   EXPECT_NE(wrong.findOutput("error")->value().toString().find("linear.q"),
             std::string::npos)
       << wrong.findOutput("error")->value().toString();
-  subscriber.sceneUnload();
+  subscriber.unloadNode();
 }
 
 // Another process's topic, its type left to the graph: the Python talker's
@@ -746,7 +746,7 @@ TEST_F(RosRuntimeTest, SubscribeNodeReadsAnotherProcesssTopicOfAnyType) {
   PhRosSubscribeNode subscriber;
   subscriber.setTopic("/ph_ros_generic_test/chatter");
   subscriber.setFields({"data"});
-  subscriber.sceneLoad();
+  subscriber.loadNode();
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::seconds(40);
   while (std::chrono::steady_clock::now() < deadline &&
@@ -755,7 +755,7 @@ TEST_F(RosRuntimeTest, SubscribeNodeReadsAnotherProcesssTopicOfAnyType) {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
   const std::string status = subscriber.getStatus();
-  subscriber.sceneUnload();
+  subscriber.unloadNode();
   device->disable();
   ASSERT_TRUE(subscriber.findOutput("data")->value().isValid())
       << "subscriber status: " << status;
@@ -781,17 +781,17 @@ TEST_F(RosRuntimeTest, TfComponentMovesItsNodeToTheFrame) {
   follower->setReferenceFrame("ph_tf_world");
   node->addComponent(follower);
   EXPECT_TRUE(follower->hasLiveContent());
-  follower->sceneLoad();
+  follower->loadNode();
 
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::seconds(20);
   while (std::chrono::steady_clock::now() < deadline &&
          node->transform().position().norm() < 1e-3f) {
-    follower->sceneUpdateContent();
+    follower->updateNodeContent();
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
   }
   const std::string status = follower->getStatus().message;
-  follower->sceneUnload();
+  follower->unloadNode();
   device->disable();
 
   const PhVector3f position = node->transform().position();

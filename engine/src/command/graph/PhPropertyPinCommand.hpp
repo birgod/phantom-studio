@@ -2,10 +2,10 @@
 
 #include "command/PhCommand.hpp"
 #include "core/PhRef.hpp"
+#include "graph/PhGraphConnection.hpp"
+#include "graph/PhGraphNode.hpp"
+#include "graph/PhGraphPort.hpp"
 #include "reflection/PhApi.hpp"
-#include "scene/graph/PhGraphConnection.hpp"
-#include "scene/graph/PhGraphNode.hpp"
-#include "scene/graph/PhGraphPort.hpp"
 
 #include <memory>
 #include <string>

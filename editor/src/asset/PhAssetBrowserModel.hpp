@@ -14,10 +14,6 @@ class PhResourceServer;
 class PhAssetServer;
 class PhPreviewServer;
 
-// What a new scene of the type may start as (PhMeta::Starters): name and
-// description.
-QList<std::pair<QString, QString>> phSceneStarters(const QString &typeName);
-
 class PhAssetBrowserModel : public QAbstractListModel {
   Q_OBJECT
   Q_PROPERTY(
@@ -206,10 +202,8 @@ public:
   Q_INVOKABLE void activateScene(int row);
   Q_INVOKABLE QString displayTypeName(const QString &typeName) const;
   // Friendly default for a freshly created asset: "New " and the label above,
-  // e.g. "PhWebcamTextureResource" -> "New Webcam Texture";
-  // for a scene made as one of its starters, after that.
-  Q_INVOKABLE QString defaultAssetName(const QString &typeName,
-                                       const QString &starter = {}) const;
+  // e.g. "PhWebcamTextureResource" -> "New Webcam Texture".
+  Q_INVOKABLE QString defaultAssetName(const QString &typeName) const;
 
   Q_INVOKABLE QStringList availableAssetTypes() const;
   // `sourceExtension` picks the format for a type that offers several (a

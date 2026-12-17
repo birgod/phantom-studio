@@ -1,11 +1,11 @@
 #pragma once
 
 #include "command/graph/PhGraphEditCommand.hpp"
-#include "scene/graph/PhGraphConnection.hpp"
-#include "scene/graph/PhGraphContainer.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/PhGraphScene.hpp"
-#include "scene/graph/PhGroupNode.hpp"
+#include "graph/PhGraph.hpp"
+#include "graph/PhGraphConnection.hpp"
+#include "graph/PhGraphContainer.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/PhGroupNode.hpp"
 
 #include <string>
 #include <utility>
@@ -29,7 +29,7 @@ class PhEditGroupSlotCommand : public PhGraphEditCommand {
   std::vector<std::shared_ptr<PhGraphConnection>> _proxyConns;
 
 public:
-  PhEditGroupSlotCommand(PhGraphScene *scene, std::string groupId,
+  PhEditGroupSlotCommand(PhGraph *scene, std::string groupId,
                          std::string slotId, std::string name,
                          std::string dataType, PhGraphPortKind kind)
       : PhGraphEditCommand(scene, std::move(groupId)),
@@ -77,20 +77,20 @@ private:
                : nullptr;
   }
 
-  static PhGraphContainer *enclosingContainer(PhGraphScene &scene,
+  static PhGraphContainer *enclosingContainer(PhGraph &scene,
                                               PhGroupNode &group) {
     return group.getParent() ? &group.getParent()->container()
                              : &scene.rootContainer();
   }
 
-  void apply(PhGraphScene &, PhGroupNode &group, const std::string &name,
+  void apply(PhGraph &, PhGroupNode &group, const std::string &name,
              const std::string &type, PhGraphPortKind kind) {
     group.renameSlot(_slotId, name);
     group.retypeSlot(_slotId, type);
     group.setSlotKind(_slotId, kind);
   }
 
-  void dropIncident(PhGraphScene &scene, PhGroupNode &group) {
+  void dropIncident(PhGraph &scene, PhGroupNode &group) {
     _extConns.clear();
     _proxyConns.clear();
     const auto *slot = group.findSlot(_slotId);
@@ -107,7 +107,7 @@ private:
         _proxyConns.push_back(group.container().detachConnection(c));
   }
 
-  void restoreIncident(PhGraphScene &scene, PhGroupNode &group) {
+  void restoreIncident(PhGraph &scene, PhGroupNode &group) {
     if (auto *enclosing = enclosingContainer(scene, group))
       for (auto &c : _extConns)
         enclosing->addConnection(c);

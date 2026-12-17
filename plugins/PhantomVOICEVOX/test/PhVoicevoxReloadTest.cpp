@@ -1,7 +1,7 @@
+#include <graph/nodes/ai/PhVoiceNode.hpp>
 #include <plugin/PhPluginServer.hpp>
 #include <reflection/PhReflection.hpp>
 #include <scene/graph/PhGraphScene.hpp>
-#include <scene/graph/nodes/ai/PhVoiceNode.hpp>
 
 #include <filesystem>
 #include <fstream>
@@ -62,7 +62,7 @@ TEST(PhVoicevoxReload, UnloadingAndLoadingAgainRunsTheCoreBothTimes) {
       // node (the module's code) is gone before the module is.
       PhGraphScene scene;
       auto *voice = dynamic_cast<PhVoiceNode *>(
-          scene.createNode("VoicevoxCoreVoiceNode"));
+          scene.graph().createNode("VoicevoxCoreVoiceNode"));
       ASSERT_NE(voice, nullptr) << round;
       ASSERT_TRUE(voice->setProperty("voice", PhVariant(std::string("3"))));
       const auto response = voice->synthesizer()->synthesize("こんにちは", {});

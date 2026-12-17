@@ -28,6 +28,21 @@
 #include <core/PhObjectRegistry.hpp>
 #include <core/PhRef.hpp>
 #include <core/PhTensor.hpp>
+#include <graph/PhAsyncGraphNode.hpp>
+#include <graph/PhGraphAudioPreview.hpp>
+#include <graph/PhGraphConnection.hpp>
+#include <graph/PhGraphContainer.hpp>
+#include <graph/PhGraphInterfaceNode.hpp>
+#include <graph/PhGraphNode.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/PhGroupNode.hpp>
+#include <graph/nodes/ai/PhChatTriggerNode.hpp>
+#include <graph/nodes/flow/PhForEachNode.hpp>
+#include <graph/nodes/flow/PhStateMachineNode.hpp>
+#include <graph/nodes/flow/PhStateNode.hpp>
+#include <graph/nodes/graph/PhGraphReferenceNode.hpp>
+#include <graph/run/PhGraphLibrary.hpp>
+#include <graph/run/PhGraphRunServer.hpp>
 #include <math/PhVector.hpp>
 #include <os/PhFilePath.hpp>
 #include <reflection/PhBaseClassInfo.hpp>
@@ -44,22 +59,7 @@
 #include <scene/PhSceneObjectDirectory.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
-#include <scene/graph/PhAsyncGraphNode.hpp>
-#include <scene/graph/PhGraphAudioPreview.hpp>
-#include <scene/graph/PhGraphConnection.hpp>
-#include <scene/graph/PhGraphContainer.hpp>
-#include <scene/graph/PhGraphInterfaceNode.hpp>
-#include <scene/graph/PhGraphNode.hpp>
-#include <scene/graph/PhGraphPort.hpp>
 #include <scene/graph/PhGraphScene.hpp>
-#include <scene/graph/PhGroupNode.hpp>
-#include <scene/graph/nodes/ai/PhChatTriggerNode.hpp>
-#include <scene/graph/nodes/flow/PhForEachNode.hpp>
-#include <scene/graph/nodes/flow/PhStateMachineNode.hpp>
-#include <scene/graph/nodes/flow/PhStateNode.hpp>
-#include <scene/graph/nodes/graph/PhGraphReferenceNode.hpp>
-#include <scene/graph/run/PhGraphLibrary.hpp>
-#include <scene/graph/run/PhGraphRunServer.hpp>
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptNaming.hpp>
 #include <scripting/PhScriptType.hpp>
@@ -91,13 +91,13 @@ QVariantList buildConnectionSnapshot(PhGraphContainer &container);
 QString nodeTypeLabel(const QString &typeName);
 
 using PhPreviewSamples = std::vector<PhGraphPreviewSample>;
-PhPreviewSamples buildPreviewSamples(PhGraphScene &graph,
+PhPreviewSamples buildPreviewSamples(PhGraph &graph,
                                      PhGraphContainer &container,
                                      const std::vector<std::string> &nodeIds);
 
 // Container the canvas currently shows, resolved from the model's group path.
 // Returns null if the path is stale (a group along it was deleted).
-PhGraphContainer *containerForPath(PhGraphScene &scene,
+PhGraphContainer *containerForPath(PhGraph &scene,
                                    const std::vector<std::string> &path) {
   PhGraphContainer *container = &scene.rootContainer();
   for (const auto &groupId : path) {
@@ -120,13 +120,15 @@ QString partPathOf(const PhGraphReferenceNode &part) {
                                     ->assetPath);
 }
 
-QVariantList buildBreadcrumb(PhGraphScene &scene,
+QVariantList buildBreadcrumb(PhGraph &scene,
                              const std::vector<std::string> &path) {
   QVariantList out;
   QVariantMap root;
   root["id"] = QString();
+  // What its runs are known by (PhGraphRunInfo::graphId).
+  root["graphId"] = QString::fromStdString(scene.getId());
   root["name"] = QStringLiteral("Root");
-  root["isPerEvent"] = scene.execution() == PhGraphExecution::PerEvent;
+  root["isOneShot"] = scene.execution() == PhGraphExecution::OneShot;
   out.append(root);
   for (const auto &groupId : path) {
     auto *node = scene.findNodeRecursive(groupId);
@@ -265,14 +267,14 @@ void PhGraphModel::finishPropertyEdit(bool refreshAfterCommit) {
   }
 }
 
-bool PhGraphModel::runSceneTask(std::function<void(PhGraphScene &)> task,
+bool PhGraphModel::runSceneTask(std::function<void(PhGraph &)> task,
                                 bool refreshWhenThreaded) {
   if (!hasCurrentGraphScene() || !task)
     return false;
 
   auto wrapped = [task = std::move(task)](PhScene &scene) {
     if (scene.getSceneType() == PhScene::SceneType::SceneGraph)
-      task(static_cast<PhGraphScene &>(scene));
+      task(static_cast<PhGraphScene &>(scene).graph());
   };
 
   if (auto runtime = runtimeForScene()) {
@@ -295,7 +297,7 @@ bool PhGraphModel::runSceneTask(std::function<void(PhGraphScene &)> task,
 }
 
 bool PhGraphModel::applyGraphPropertyEdit(
-    std::function<std::optional<PhScenePropertyEdit>(PhGraphScene &)> make) {
+    std::function<std::optional<PhScenePropertyEdit>(PhGraph &)> make) {
   if (!hasCurrentGraphScene() || !make)
     return false;
 
@@ -312,7 +314,7 @@ bool PhGraphModel::applyGraphPropertyEdit(
             PhScene &scene) mutable -> std::optional<PhScenePropertyEdit> {
           if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
             return std::nullopt;
-          return make(static_cast<PhGraphScene &>(scene));
+          return make(static_cast<PhGraphScene &>(scene).graph());
         },
         _cs);
 
@@ -366,9 +368,10 @@ void PhGraphModel::rebuildSnapshots(bool emitChanged) {
 
   // Resolve the visible container from the group path; fall back to root if the
   // path went stale (a group was deleted out from under us).
-  auto build = [path](PhGraphScene &graph, QVariantList &nodes,
+  auto build = [path](PhGraphScene &scene, QVariantList &nodes,
                       QVariantList &connections, QVariantMap &portValues,
                       QVariantList &breadcrumb, uint64_t &params) {
+    PhGraph &graph = scene.graph();
     PhGraphContainer *container = containerForPath(graph, path);
     std::vector<std::string> effectivePath = path;
     if (!container) {
@@ -379,6 +382,10 @@ void PhGraphModel::rebuildSnapshots(bool emitChanged) {
     connections = buildConnectionSnapshot(*container);
     portValues = buildPortValuesSnapshot(*container);
     breadcrumb = buildBreadcrumb(graph, effectivePath);
+    // A Graph's model: its runs and the nodes that are it have its values.
+    QVariantMap root = breadcrumb.front().toMap();
+    root["isModel"] = scene.editsGraph();
+    breadcrumb.front() = root;
     params = paramSignature(*container);
   };
 
@@ -447,15 +454,25 @@ void PhGraphModel::rebuildSnapshots(bool emitChanged) {
 }
 
 void PhGraphModel::showRunsOfView() {
-  bool isPerEvent = false;
+  bool isOneShot = false;
   std::vector<std::string> inside;
+  const std::string graphId = _breadcrumbSnapshot.isEmpty()
+                                  ? std::string()
+                                  : _breadcrumbSnapshot.front()
+                                        .toMap()
+                                        .value("graphId")
+                                        .toString()
+                                        .toStdString();
   for (const auto &entry : _breadcrumbSnapshot) {
     const QVariantMap level = entry.toMap();
-    isPerEvent = isPerEvent || level.value("isPerEvent").toBool();
+    isOneShot = isOneShot || level.value("isOneShot").toBool();
     if (level.value("isEach").toBool())
       inside.push_back(level.value("id").toString().toStdString());
   }
-  _runView->setView(_sceneId, isPerEvent, std::move(inside));
+  const bool isModel =
+      !_breadcrumbSnapshot.isEmpty() &&
+      _breadcrumbSnapshot.front().toMap().value("isModel").toBool();
+  _runView->setView(graphId, isOneShot, isModel, std::move(inside));
 }
 
 void PhGraphModel::rebuildPortValues() {
@@ -467,7 +484,7 @@ void PhGraphModel::rebuildPortValues() {
   }
 
   const std::vector<std::string> path = _containerPath;
-  auto resolve = [path](PhGraphScene &graph) {
+  auto resolve = [path](PhGraph &graph) {
     PhGraphContainer *container = containerForPath(graph, path);
     return container ? container : &graph.rootContainer();
   };
@@ -482,7 +499,7 @@ void PhGraphModel::rebuildPortValues() {
           [&values, &samples, &params, &previewIds, resolve](PhScene &scene) {
             if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
               return;
-            auto &graph = static_cast<PhGraphScene &>(scene);
+            auto &graph = static_cast<PhGraphScene &>(scene).graph();
             auto *container = resolve(graph);
             values = buildPortValuesSnapshot(*container);
             samples = buildPreviewSamples(graph, *container, previewIds);
@@ -500,7 +517,7 @@ void PhGraphModel::rebuildPortValues() {
     runtime->postTask([guard, sceneId, previewIds, resolve](PhScene &scene) {
       if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
         return;
-      auto &graph = static_cast<PhGraphScene &>(scene);
+      auto &graph = static_cast<PhGraphScene &>(scene).graph();
       auto *container = resolve(graph);
       QVariantMap values = buildPortValuesSnapshot(*container);
       PhPreviewSamples samples =
@@ -709,7 +726,7 @@ void PhGraphModel::setSelection(const QStringList &ids,
   QPointer<PhGraphModel> guard(this);
   QPointer<PhSelectionModel> selection(_selection);
   runSceneTask(
-      [guard, selection, sceneId, nodeIds, active](PhGraphScene &graph) {
+      [guard, selection, sceneId, nodeIds, active](PhGraph &graph) {
         std::vector<std::string> found;
         for (const auto &id : nodeIds)
           if (graph.findNodeRecursive(id))
@@ -742,7 +759,7 @@ void PhGraphModel::focusNode(const QString &id) {
   const std::string nodeId = id.toStdString();
   QPointer<PhGraphModel> guard(this);
   runSceneTask(
-      [guard, nodeId](PhGraphScene &scene) {
+      [guard, nodeId](PhGraph &scene) {
         auto *node = scene.findNodeRecursive(nodeId);
         if (!node)
           return;
@@ -1017,7 +1034,8 @@ void PhGraphModel::showNodeMenu(const QString &id) {
   menu.addAction(tr("Execute Node"), this, [this, id] { executeNode(id); });
   // A workflow's node again, the others giving what they gave in the run
   // shown: to try an edit to it without the event coming again.
-  if (_runView->available()) {
+  if (_runView->available() &&
+      !_runView->shown().value("isInstance").toBool()) {
     const QVariantMap shown = _runView->shown();
     const QString runId = shown.value("id").toString();
     const QString state = shown.value("state").toString();
@@ -1030,8 +1048,7 @@ void PhGraphModel::showNodeMenu(const QString &id) {
   menu.addAction(locked ? tr("Unlock") : tr("Lock"), this, [this, id, locked] {
     const std::string nodeId = id.toStdString();
     applyGraphPropertyEdit(
-        [nodeId,
-         locked](PhGraphScene &scene) -> std::optional<PhScenePropertyEdit> {
+        [nodeId, locked](PhGraph &scene) -> std::optional<PhScenePropertyEdit> {
           auto *node = scene.findNodeRecursive(nodeId);
           if (!node)
             return std::nullopt;
@@ -1126,7 +1143,7 @@ bool PhGraphModel::addEmbeddedScript(const QString &nodeId,
 
   const std::string id = nodeId.toStdString();
   const std::string languageName = language.toStdString();
-  runSceneTask([id, code, languageName, className](PhGraphScene &) {
+  runSceneTask([id, code, languageName, className](PhGraph &) {
     PhObject *object = PhObjectRegistry::resolve(id);
     if (!object)
       return;
@@ -1184,7 +1201,7 @@ void PhGraphModel::reassignNodeScript(const QString &nodeId) {
   }
 
   const std::string id = nodeId.toStdString();
-  runSceneTask([id, script, className](PhGraphScene &) {
+  runSceneTask([id, script, className](PhGraph &) {
     PhObject *object = PhObjectRegistry::resolve(id);
     if (!object)
       return;
@@ -1202,7 +1219,7 @@ void PhGraphModel::removeNodeScript(const QString &nodeId) {
   const std::string id = nodeId.toStdString();
   if (id.empty())
     return;
-  runSceneTask([id](PhGraphScene &) {
+  runSceneTask([id](PhGraph &) {
     PhObject *object = PhObjectRegistry::resolve(id);
     if (!object)
       return;
@@ -1534,10 +1551,7 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container) {
     m["inputs"] = portList(n->getInputs());
     m["outputs"] = portList(n->getOutputs());
     // One with an end runs when it is started, not as its wires change.
-    const bool startable =
-        each || state ||
-        (part && part->definition() &&
-         part->definition()->execution != PhGraphExecution::Continuous);
+    const bool startable = each || state || (part && part->runsApart());
     m["startable"] = startable;
     m["executionPolicy"] = executionPolicyName(
         startable ? PhGraphExecutionPolicy::OnExecute : n->executionPolicy());
@@ -1601,7 +1615,7 @@ QVariantMap buildPortValuesSnapshot(PhGraphContainer &container) {
   return out;
 }
 
-PhPreviewSamples buildPreviewSamples(PhGraphScene &graph,
+PhPreviewSamples buildPreviewSamples(PhGraph &graph,
                                      PhGraphContainer &container,
                                      const std::vector<std::string> &nodeIds) {
   PhPreviewSamples out;
@@ -1665,7 +1679,7 @@ void PhGraphModel::enterGroup(const QString &id) {
   // Verify the target really is a group in the current view before descending.
   QPointer<PhGraphModel> guard(this);
   runSceneTask(
-      [guard, groupId, currentId](PhGraphScene &scene) {
+      [guard, groupId, currentId](PhGraph &scene) {
         auto *container = scene.containerForGroup(currentId);
         const bool isGroup = container && dynamic_cast<PhGroupNode *>(
                                               container->findNode(groupId));
@@ -1702,7 +1716,7 @@ void PhGraphModel::groupNodes(const QStringList &ids) {
     nodeIds.push_back(id.toStdString());
   const std::string groupId = currentGroupId().toStdString();
   const bool synchronized =
-      runSceneTask([cs = _cs, groupId, nodeIds](PhGraphScene &scene) {
+      runSceneTask([cs = _cs, groupId, nodeIds](PhGraph &scene) {
         cs->execute(
             std::make_unique<PhGroupNodesCommand>(&scene, groupId, nodeIds));
       });
@@ -1716,7 +1730,7 @@ void PhGraphModel::ungroupNode(const QString &id) {
   const std::string containerId = currentGroupId().toStdString();
   const std::string targetId = id.toStdString();
   const bool synchronized =
-      runSceneTask([cs = _cs, containerId, targetId](PhGraphScene &scene) {
+      runSceneTask([cs = _cs, containerId, targetId](PhGraph &scene) {
         auto *container = scene.containerForGroup(containerId);
         if (!container ||
             !dynamic_cast<PhGroupNode *>(container->findNode(targetId)))
@@ -1740,9 +1754,8 @@ void PhGraphModel::addGroupSlot(bool output, bool exec, const QString &name) {
       exec ? PhGraphPortKind::Exec : PhGraphPortKind::Data;
   const std::string slotName = name.toStdString();
   const std::string dataType = exec ? "exec" : "any";
-  const bool synchronized =
-      runSceneTask([cs = _cs, groupId, direction, slotName, dataType,
-                    kind](PhGraphScene &scene) {
+  const bool synchronized = runSceneTask(
+      [cs = _cs, groupId, direction, slotName, dataType, kind](PhGraph &scene) {
         cs->execute(std::make_unique<PhAddGroupSlotCommand>(
             &scene, groupId, direction, slotName, dataType, kind));
       });
@@ -1763,7 +1776,7 @@ void PhGraphModel::editGroupSlot(const QString &portId, const QString &name,
   const PhGraphPortKind kind =
       exec ? PhGraphPortKind::Exec : PhGraphPortKind::Data;
   const bool synchronized = runSceneTask([cs = _cs, groupId, pid, newName,
-                                          newType, kind](PhGraphScene &scene) {
+                                          newType, kind](PhGraph &scene) {
     auto *group = dynamic_cast<PhGroupNode *>(scene.findNodeRecursive(groupId));
     if (!group)
       return;
@@ -1785,7 +1798,7 @@ void PhGraphModel::removeGroupSlotForPort(const QString &portId) {
     return;
   const std::string pid = portId.toStdString();
   const bool synchronized =
-      runSceneTask([cs = _cs, groupId, pid](PhGraphScene &scene) {
+      runSceneTask([cs = _cs, groupId, pid](PhGraph &scene) {
         auto *group =
             dynamic_cast<PhGroupNode *>(scene.findNodeRecursive(groupId));
         if (!group)
@@ -1807,7 +1820,7 @@ void PhGraphModel::selectNew() {
   QPointer<PhGraphModel> guard(this);
   runSceneTask(
       [guard, known = std::move(known),
-       groupId = currentGroupId().toStdString()](PhGraphScene &scene) {
+       groupId = currentGroupId().toStdString()](PhGraph &scene) {
         const auto *container = scene.containerForGroup(groupId);
         QStringList made;
         if (container)
@@ -1851,7 +1864,7 @@ QList<std::pair<QString, QString>> PhGraphModel::projectGraphs() const {
   const QString own = sceneAssetPath();
   for (const auto &path :
        PhEditor::engine().getSubsystem<PhAssetServer>().assetPathsOfType(
-           "GraphScene"))
+           "GraphResource"))
     if (const QString file = QString::fromStdString(path); file != own)
       graphs.append({QFileInfo(file).completeBaseName(), file});
   std::ranges::sort(graphs, [](const auto &a, const auto &b) {
@@ -1863,7 +1876,7 @@ QList<std::pair<QString, QString>> PhGraphModel::projectGraphs() const {
 void PhGraphModel::addGraphs(const QStringList &paths, qreal x, qreal y) {
   std::vector<PhDragItem> items;
   for (const QString &path : paths)
-    items.push_back(PhDragItem::asset(path, QStringLiteral("GraphScene")));
+    items.push_back(PhDragItem::asset(path, QStringLiteral("GraphResource")));
   dropItem(PhDragItem::describe(items), x, y);
 }
 
@@ -1890,8 +1903,8 @@ void PhGraphModel::dropItem(const QString &descriptor, qreal x, qreal y) {
   if (made.empty())
     return;
   const std::string groupId = currentGroupId().toStdString();
-  const bool synchronized = runSceneTask(
-      [cs = _cs, made = std::move(made), groupId](PhGraphScene &scene) {
+  const bool synchronized =
+      runSceneTask([cs = _cs, made = std::move(made), groupId](PhGraph &scene) {
         PhCommandGroupScope step(cs, made.size(), "Add Nodes");
         for (const auto &node : made)
           cs->execute(
@@ -1906,7 +1919,7 @@ void PhGraphModel::unpackGraph(const QString &id) {
   if (!hasCurrentGraphScene() || !_cs)
     return;
   const bool synchronized =
-      runSceneTask([cs = _cs, nodeId = id.toStdString()](PhGraphScene &scene) {
+      runSceneTask([cs = _cs, nodeId = id.toStdString()](PhGraph &scene) {
         if (auto *node = scene.findNodeRecursive(nodeId))
           cs->execute(std::make_unique<PhUnpackGraphCommand>(node));
       });
@@ -1919,7 +1932,7 @@ void PhGraphModel::turnIntoForEach(const QString &id) {
   if (!hasCurrentGraphScene() || !_cs)
     return;
   const bool synchronized =
-      runSceneTask([cs = _cs, nodeId = id.toStdString()](PhGraphScene &scene) {
+      runSceneTask([cs = _cs, nodeId = id.toStdString()](PhGraph &scene) {
         if (auto *node = scene.findNodeRecursive(nodeId))
           cs->execute(std::make_unique<PhTurnIntoForEachCommand>(node));
       });
@@ -2028,7 +2041,7 @@ QString PhGraphModel::addNode(const QString &typeName, qreal x, qreal y) {
   const QString nodeId = QString::fromStdString(node->getId());
   const std::string groupId = currentGroupId().toStdString();
   const bool synchronized = runSceneTask(
-      [cs = _cs, node = std::move(node), groupId](PhGraphScene &scene) mutable {
+      [cs = _cs, node = std::move(node), groupId](PhGraph &scene) mutable {
         if (!node)
           return;
         if (cs)
@@ -2092,8 +2105,7 @@ void PhGraphModel::setNodePosition(const QString &id, qreal x, qreal y) {
   const auto position = std::make_shared<PhVector2f>(static_cast<float>(x),
                                                      static_cast<float>(y));
   applyGraphPropertyEdit(
-      [nodeId,
-       position](PhGraphScene &scene) -> std::optional<PhScenePropertyEdit> {
+      [nodeId, position](PhGraph &scene) -> std::optional<PhScenePropertyEdit> {
         auto *node = scene.findNodeRecursive(nodeId);
         if (!node)
           return std::nullopt;
@@ -2109,7 +2121,7 @@ void PhGraphModel::setNodeProperty(const QString &id, const QString &name,
   applyGraphPropertyEdit(
       [nodeId = id.toStdString(), propertyName = name.toStdString(),
        value = phPlainQmlValue(value)](
-          PhGraphScene &scene) -> std::optional<PhScenePropertyEdit> {
+          PhGraph &scene) -> std::optional<PhScenePropertyEdit> {
         return phMakeValueEdit(scene.findNodeRecursive(nodeId), propertyName,
                                value);
       });
@@ -2125,7 +2137,7 @@ void PhGraphModel::setNodeRefProperty(const QString &id, const QString &name,
   applyGraphPropertyEdit(
       [nodeId = id.toStdString(), propertyName = name.toStdString(),
        refId = refId.toStdString(),
-       resource](PhGraphScene &scene) -> std::optional<PhScenePropertyEdit> {
+       resource](PhGraph &scene) -> std::optional<PhScenePropertyEdit> {
         return phMakeRefEdit(scene.findNodeRecursive(nodeId), propertyName,
                              refId, resource);
       });
@@ -2141,7 +2153,7 @@ void PhGraphModel::setNodeRefPropertyFromAsset(const QString &id,
     return;
   applyGraphPropertyEdit(
       [nodeId = id.toStdString(), propertyName = name.toStdString(),
-       resource](PhGraphScene &scene) -> std::optional<PhScenePropertyEdit> {
+       resource](PhGraph &scene) -> std::optional<PhScenePropertyEdit> {
         return phMakeRefEdit(scene.findNodeRecursive(nodeId), propertyName,
                              resource->getId(), resource);
       });
@@ -2217,7 +2229,7 @@ void PhGraphModel::process() {
   if (!hasCurrentGraphScene())
     return;
   const bool synchronized =
-      runSceneTask([](PhGraphScene &scene) { scene.process(); });
+      runSceneTask([](PhGraph &scene) { scene.process(); });
   if (synchronized)
     refresh();
 }
@@ -2226,7 +2238,7 @@ void PhGraphModel::executeNode(const QString &id) {
   if (!hasCurrentGraphScene())
     return;
   const std::string nodeId = id.toStdString();
-  const bool synchronized = runSceneTask([nodeId](PhGraphScene &scene) {
+  const bool synchronized = runSceneTask([nodeId](PhGraph &scene) {
     scene.processNode(scene.findNodeRecursive(nodeId));
   });
   if (synchronized)
@@ -2237,7 +2249,7 @@ void PhGraphModel::runFromNode(const QString &id, const QString &runId) {
   if (!hasCurrentGraphScene())
     return;
   runSceneTask([nodeId = id.toStdString(),
-                runId = runId.toStdString()](PhGraphScene &scene) {
+                runId = runId.toStdString()](PhGraph &scene) {
     if (auto *workflows = PhEditor::engine().findSubsystem<PhGraphRunServer>())
       workflows->rerunGraph(scene, runId, nodeId);
   });
@@ -2252,7 +2264,7 @@ QString PhGraphModel::askChat(const QString &nodeId, const QString &message,
       if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
         return;
       if (auto *chat = dynamic_cast<PhChatTriggerNode *>(
-              static_cast<PhGraphScene &>(scene).findNodeRecursive(
+              static_cast<PhGraphScene &>(scene).graph().findNodeRecursive(
                   nodeId.toStdString())))
         id = QString::fromStdString(
             chat->ask(message.toStdString(), session.toStdString()));
@@ -2268,7 +2280,7 @@ QVariantMap PhGraphModel::chatAnswer(const QString &nodeId, const QString &id) {
       if (scene.getSceneType() != PhScene::SceneType::SceneGraph)
         return;
       auto *chat = dynamic_cast<PhChatTriggerNode *>(
-          static_cast<PhGraphScene &>(scene).findNodeRecursive(
+          static_cast<PhGraphScene &>(scene).graph().findNodeRecursive(
               nodeId.toStdString()));
       if (!chat)
         return;
@@ -2285,7 +2297,7 @@ QVariantMap PhGraphModel::chatAnswer(const QString &nodeId, const QString &id) {
 void PhGraphModel::cancelTask(const QString &id) {
   if (!hasCurrentGraphScene())
     return;
-  runSceneTask([nodeId = id.toStdString()](PhGraphScene &scene) {
+  runSceneTask([nodeId = id.toStdString()](PhGraph &scene) {
     if (auto *going =
             dynamic_cast<PhGroupNode *>(scene.findNodeRecursive(nodeId)))
       going->cancel();
@@ -2300,7 +2312,7 @@ bool PhGraphModel::connectPorts(const QString &fromPortId,
   const std::string toId = toPortId.toStdString();
   const std::string groupId = currentGroupId().toStdString();
   const bool synchronized =
-      runSceneTask([cs = _cs, fromId, toId, groupId](PhGraphScene &scene) {
+      runSceneTask([cs = _cs, fromId, toId, groupId](PhGraph &scene) {
         auto *from = scene.findPort(fromId);
         auto *to = scene.findPort(toId);
         if (!from || !to)
@@ -2330,7 +2342,7 @@ void PhGraphModel::removeConnection(const QString &id) {
   const std::string connectionId = id.toStdString();
   const std::string groupId = currentGroupId().toStdString();
   const bool synchronized = runSceneTask([cs = _cs, connectionId,
-                                          groupId](PhGraphScene &scene) {
+                                          groupId](PhGraph &scene) {
     auto *container = scene.containerForGroup(groupId);
     if (!container)
       return;

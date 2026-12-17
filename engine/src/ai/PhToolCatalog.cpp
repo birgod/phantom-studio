@@ -6,6 +6,7 @@
 #include "command/PhCommandServer.hpp"
 #include "command/PhReflectedCommand.hpp"
 #include "command/property/PhPropertyEditSession.hpp"
+#include "core/PhNode.hpp"
 #include "core/PhObjectRegistry.hpp"
 #include "network/PhJsonRpcPeer.hpp"
 #include "network/PhReflectionRpc.hpp"
@@ -16,7 +17,6 @@
 #include "reflection/PhVariant.hpp"
 #include "resource/PhResource.hpp"
 #include "scene/PhScene.hpp"
-#include "scene/PhSceneObject.hpp"
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/PhSceneServer.hpp"
 
@@ -287,7 +287,7 @@ PhToolCatalog::Json setProperty(const PhToolCatalog::Json &args) {
       PhObject *target = PhObjectRegistry::resolve(objectId);
       if (!target)
         return;
-      if (auto *so = dynamic_cast<PhSceneObject *>(target);
+      if (auto *so = dynamic_cast<PhNode *>(target);
           so && so->isPropertyLocked(propName)) {
         locked = true;
         return;
@@ -339,7 +339,7 @@ PhToolCatalog::Json setProperties(const PhToolCatalog::Json &args) {
       PhObject *target = PhObjectRegistry::resolve(objectId);
       if (!target)
         return;
-      if (auto *so = dynamic_cast<PhSceneObject *>(target))
+      if (auto *so = dynamic_cast<PhNode *>(target))
         for (const auto &[name, value] : args["values"].members())
           if (so->isPropertyLocked(name)) {
             locked = true;

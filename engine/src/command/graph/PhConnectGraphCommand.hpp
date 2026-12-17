@@ -1,10 +1,10 @@
 #pragma once
 
 #include "command/graph/PhGraphEditCommand.hpp"
-#include "scene/graph/PhGraphConnection.hpp"
-#include "scene/graph/PhGraphContainer.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/PhGraphScene.hpp"
+#include "graph/PhGraph.hpp"
+#include "graph/PhGraphConnection.hpp"
+#include "graph/PhGraphContainer.hpp"
+#include "graph/PhGraphPort.hpp"
 
 #include <algorithm>
 #include <format>
@@ -23,7 +23,7 @@ class PhConnectGraphCommand : public PhGraphEditCommand {
   std::vector<std::shared_ptr<PhGraphConnection>> _replaced;
 
 public:
-  PhConnectGraphCommand(PhGraphScene *scene, PhGraphPort *from, PhGraphPort *to,
+  PhConnectGraphCommand(PhGraph *scene, PhGraphPort *from, PhGraphPort *to,
                         std::string groupId = {})
       : PhGraphEditCommand(scene, std::move(groupId)),
         _fromId(from ? from->getId() : std::string{}),

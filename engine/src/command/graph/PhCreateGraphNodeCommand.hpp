@@ -1,12 +1,12 @@
 #pragma once
 
 #include "command/graph/PhGraphEditCommand.hpp"
+#include "graph/PhGraph.hpp"
+#include "graph/PhGraphNode.hpp"
+#include "graph/PhGroupNode.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhVariant.hpp"
-#include "scene/graph/PhGraphNode.hpp"
-#include "scene/graph/PhGraphScene.hpp"
-#include "scene/graph/PhGroupNode.hpp"
 
 #include <memory>
 #include <string>
@@ -22,14 +22,13 @@ class PhCreateGraphNodeCommand : public PhGraphEditCommand {
   std::shared_ptr<PhGraphNode> _node;
 
 public:
-  PhCreateGraphNodeCommand(PhGraphScene *scene, std::string typeName,
-                           float x = 0.0f, float y = 0.0f,
-                           std::string groupId = {})
+  PhCreateGraphNodeCommand(PhGraph *scene, std::string typeName, float x = 0.0f,
+                           float y = 0.0f, std::string groupId = {})
       : PhGraphEditCommand(scene, std::move(groupId)),
         _typeName(std::move(typeName)), _x(x), _y(y) {}
 
   void execute() override {
-    PhGraphScene *scene = _scene.get();
+    PhGraph *scene = _scene.get();
     if (!scene)
       return;
     if (!_node) {
@@ -60,7 +59,7 @@ public:
   }
 
   void undo() override {
-    PhGraphScene *scene = _scene.get();
+    PhGraph *scene = _scene.get();
     if (!scene || !_node)
       return;
     if (_groupId.empty())

@@ -7,15 +7,15 @@
 #include <command/PhCommandServer.hpp>
 #include <command/graph/PhConnectGraphCommand.hpp>
 #include <command/property/PhSetPropertyCommand.hpp>
-#include <scene/graph/PhGraphConnection.hpp>
-#include <scene/graph/PhGraphContainer.hpp>
-#include <scene/graph/PhGraphInterfaceNode.hpp>
-#include <scene/graph/PhGraphPort.hpp>
-#include <scene/graph/PhGraphScene.hpp>
-#include <scene/graph/PhGraphValue.hpp>
-#include <scene/graph/PhGroupNode.hpp>
-#include <scene/graph/PhTextTemplate.hpp>
-#include <scene/graph/run/PhGraphRunServer.hpp>
+#include <graph/PhGraph.hpp>
+#include <graph/PhGraphConnection.hpp>
+#include <graph/PhGraphContainer.hpp>
+#include <graph/PhGraphInterfaceNode.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/PhGraphValue.hpp>
+#include <graph/PhGroupNode.hpp>
+#include <graph/PhTextTemplate.hpp>
+#include <graph/run/PhGraphRunServer.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -34,14 +34,16 @@ constexpr int kMostOfAPort = 60;
 
 // What the pins of a graph had.
 class Values {
-  bool _isPerEvent;
+  // Its values are of runs: a OneShot Graph Scene's, a Graph's model.
+  bool _isOfRuns;
   std::unordered_map<std::string, PhVariant> _outputs; // of a node, by its id
 
 public:
-  explicit Values(const PhGraphScene &graph)
-      : _isPerEvent(graph.execution() == PhGraphExecution::PerEvent) {
+  explicit Values(const PhGraph &graph)
+      : _isOfRuns(graph.execution() == PhGraphExecution::OneShot ||
+                  graph.isModel()) {
     const auto *server = PhEditor::engine().findSubsystem<PhGraphRunServer>();
-    if (!_isPerEvent || !server)
+    if (!_isOfRuns || !server)
       return;
     // The run on the canvas, and in it the item. What that has no value for, a
     // branch not taken, has what it had in another item or in a run before.
@@ -80,7 +82,7 @@ public:
           slot && group->outputAnchor())
         return wiredTo(*group->outputAnchor(), slot->proxyPortId);
     }
-    return _isPerEvent ? PhVariant() : port.value();
+    return _isOfRuns ? PhVariant() : port.value();
   }
 
 private:
@@ -270,14 +272,15 @@ QVariantMap PhGraphHoles::describe(const PhGraphNode &node,
        QString::fromStdString(PhTextTemplate::fill(
            written, [&](const std::string &name) { return byName[name]; }))},
       {"holes", holes},
-      {"isLive", graph->execution() != PhGraphExecution::PerEvent}};
+      {"isLive",
+       graph->execution() != PhGraphExecution::OneShot && !graph->isModel()}};
 }
 
 QVariantMap PhGraphHoles::insert(PhGraphNode &node, PhCommandServer &commands,
                                  const QString &property, const QString &text,
                                  int start, int end, const QString &portId,
                                  const QString &path) {
-  PhGraphScene *graph = node.getGraph();
+  PhGraph *graph = node.getGraph();
   const auto *container = node.owningContainer();
   auto *from =
       container ? container->findPortLocal(portId.toStdString()) : nullptr;

@@ -2,6 +2,18 @@
 #include "core/PhCron.hpp"
 #include "core/PhDateTime.hpp"
 #include "core/PhImage.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/PhGraphValue.hpp"
+#include "graph/nodes/flow/PhFailNode.hpp"
+#include "graph/nodes/flow/PhForEachNode.hpp"
+#include "graph/nodes/graph/PhGraphOutputNode.hpp"
+#include "graph/nodes/network/PhMailReceiveNode.hpp"
+#include "graph/nodes/network/PhWebhookReceiveNode.hpp"
+#include "graph/nodes/text/PhFormatTextNode.hpp"
+#include "graph/nodes/time/PhDelayNode.hpp"
+#include "graph/nodes/time/PhScheduleNode.hpp"
+#include "graph/run/PhGraphDefinition.hpp"
+#include "graph/run/PhGraphRunServer.hpp"
 #include "network/PhEndpoint.hpp"
 #include "network/PhHttpClient.hpp"
 #include "network/PhIpAddress.hpp"
@@ -9,19 +21,7 @@
 #include "network/PhTcpListener.hpp"
 #include "resource/network/PhMailboxResource.hpp"
 #include "resource/network/PhWebhookReceiverResource.hpp"
-#include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphScene.hpp"
-#include "scene/graph/PhGraphValue.hpp"
-#include "scene/graph/nodes/flow/PhFailNode.hpp"
-#include "scene/graph/nodes/flow/PhForEachNode.hpp"
-#include "scene/graph/nodes/graph/PhGraphOutputNode.hpp"
-#include "scene/graph/nodes/network/PhMailReceiveNode.hpp"
-#include "scene/graph/nodes/network/PhWebhookReceiveNode.hpp"
-#include "scene/graph/nodes/text/PhFormatTextNode.hpp"
-#include "scene/graph/nodes/time/PhDelayNode.hpp"
-#include "scene/graph/nodes/time/PhScheduleNode.hpp"
-#include "scene/graph/run/PhGraphDefinition.hpp"
-#include "scene/graph/run/PhGraphRunServer.hpp"
 #include "settings/PhCredentialSettings.hpp"
 #include "settings/PhSettingsServer.hpp"
 #include "PhFakeImapServer.hpp"
@@ -52,12 +52,12 @@ uint16_t freeTcpPort() {
 }
 
 template <typename T> T *add(PhGraphScene &scene) {
-  return static_cast<T *>(scene.addNode(std::make_shared<T>()));
+  return static_cast<T *>(scene.graph().addNode(std::make_shared<T>()));
 }
 
 void wire(PhGraphScene &scene, PhGraphNode *from, const char *output,
           PhGraphNode *to, const char *input) {
-  ASSERT_NE(scene.connectByPortNames(from, output, to, input), nullptr)
+  ASSERT_NE(scene.graph().connectByPortNames(from, output, to, input), nullptr)
       << from->getName() << "." << output << " -> " << to->getName() << "."
       << input;
 }
@@ -139,7 +139,7 @@ protected:
   // A workflow that answers each call with its own body after `delay`.
   PhWebhookReceiveNode *echo(PhGraphScene &scene, double delay) {
     scene.setName("Echo");
-    scene.setExecution(PhGraphExecution::PerEvent);
+    scene.setExecution(PhGraphExecution::OneShot);
     auto *receive = add<PhWebhookReceiveNode>(scene);
     receive->setWebhook(hook);
     auto *wait = add<PhDelayNode>(scene);
@@ -246,7 +246,7 @@ TEST_F(PhWebhookWorkflowTest, TwentyCallsAtOnceAreTwentyRunsAnsweredEach) {
 // One that does not reply is answered as it ends: 500 with why when it failed.
 TEST_F(PhWebhookWorkflowTest, ARunThatDoesNotReplyIsAnsweredAsItEnds) {
   scene.setName("Quiet");
-  scene.setExecution(PhGraphExecution::PerEvent);
+  scene.setExecution(PhGraphExecution::OneShot);
   auto *receive = add<PhWebhookReceiveNode>(scene);
   receive->setWebhook(hook);
   auto *fail = add<PhFailNode>(scene);
@@ -297,15 +297,15 @@ TEST_F(PhWebhookWorkflowTest, TheOpenGraphKeepsTheLastCallToBeLookedAt) {
 // Each, where nothing starts.
 TEST_F(PhWorkflowTriggerTest, ATriggerIsAllowedWhereTheRunStarts) {
   PhGraphScene scene;
-  scene.setExecution(PhGraphExecution::PerEvent);
+  scene.setExecution(PhGraphExecution::OneShot);
   add<PhWebhookReceiveNode>(scene);
   add<PhScheduleNode>(scene);
-  EXPECT_EQ(phWhyNotRun(scene.rootContainer()), "");
+  EXPECT_EQ(phWhyNotRun(scene.graph().rootContainer()), "");
   EXPECT_EQ(phReadGraph(scene.saveArchive(), "Hooks").error, "");
 
   auto *each = add<PhForEachNode>(scene);
   each->container().addNode(std::make_shared<PhScheduleNode>());
-  EXPECT_NE(phWhyNotRun(scene.rootContainer()), "");
+  EXPECT_NE(phWhyNotRun(scene.graph().rootContainer()), "");
   EXPECT_NE(phReadGraph(scene.saveArchive(), "Hooks").error, "");
 }
 
@@ -356,7 +356,7 @@ TEST_F(PhWorkflowTriggerTest, EachMailIsARunWithItsPicture) {
 
   PhGraphScene scene;
   scene.setName("Orders");
-  scene.setExecution(PhGraphExecution::PerEvent);
+  scene.setExecution(PhGraphExecution::OneShot);
   auto *receive = add<PhMailReceiveNode>(scene);
   receive->setMailbox(mailbox);
   auto *output = add<PhGraphOutputNode>(scene);
@@ -424,7 +424,7 @@ TEST_F(PhWorkflowTriggerTest, AScheduleFiresInAGraphThatPlays) {
 TEST_F(PhWorkflowTriggerTest, EachTimeOfAScheduleIsARun) {
   PhGraphScene scene;
   scene.setName("Ticks");
-  scene.setExecution(PhGraphExecution::PerEvent);
+  scene.setExecution(PhGraphExecution::OneShot);
   auto *schedule = add<PhScheduleNode>(scene);
   schedule->setInterval(0.05);
   auto *output = add<PhGraphOutputNode>(scene);

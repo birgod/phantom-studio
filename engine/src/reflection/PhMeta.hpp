@@ -56,7 +56,7 @@ inline constexpr std::string_view RefElement = "refElement";
 // Property-level, on a reference to a resource: the object names the resource
 // or reads what it has, and does not use it. Without this, a resource held in a
 // writable reference property is enabled while its owner is active
-// (PhResourceUses) -- which for a device means opening it. A camera reading a
+// (PhObjectUses) -- which for a device means opening it. A camera reading a
 // calibrator's result must not start the calibrator's own camera.
 inline constexpr std::string_view NoClaim = "noClaim";
 // Marks a reference the declaring object owns, so it serializes inline.
@@ -114,6 +114,10 @@ inline constexpr std::string_view Creatable = "creatable";
 // That is what lets an external editor open it, a file watcher see it change,
 // and another script import it by name.
 inline constexpr std::string_view CreatesSourceFile = "createsSourceFile";
+// With CreatesSourceFile: names a static method `std::string (std::string
+// variant)` that says what a new file of the type holds. Without it only a
+// script's language writes one; anything else starts empty.
+inline constexpr std::string_view NewFile = "newFile";
 // On a settings property: the scripting language whose language server this
 // command starts. What lets the editor collect them from every section,
 // including ones a plugin registered.
@@ -142,20 +146,21 @@ inline constexpr std::string_view TransformProperties = "transformProperties";
 inline constexpr std::string_view KeptOnReset = "keptOnReset";
 
 // --- Scenes -----------------------------------------------------------------
-// Type-level, on a kind of scene: what a new one may start as other than
-// empty, "name\tdescription" lines, each made by PhScene::startAs.
-inline constexpr std::string_view Starters = "starters";
+// Type-level, on an asset type that is not a scene: the kind of scene an asset
+// of it opens in to be edited (a Graph in a GraphScene, which then reads and
+// writes the asset's own file).
+inline constexpr std::string_view EditedIn = "editedIn";
 
 // --- Graph nodes ------------------------------------------------------------
 // Property-level, on a node's text: it may have holes, "{{order.name}}", each
 // name an input pin of the node (PhTextTemplate, PhGraphNode::syncHoles).
 inline constexpr std::string_view TextTemplate = "textTemplate";
 // Type-level, on a node kind that runs for as long as its graph does -- a
-// clock, a listener, a place in the audio chain. A workflow ends, so it holds
-// none (PhGraphExecution::PerEvent).
+// clock, a listener, a place in the audio chain. A OneShot Graph Scene's runs
+// end, so they hold none.
 inline constexpr std::string_view LiveOnly = "liveOnly";
 
-// Type-level, on a node kind whose events start runs of a PerEvent graph (a
+// Type-level, on a node kind whose events start runs of a OneShot graph (a
 // webhook, a schedule): it listens in the open graph and, in a run's instance,
 // gives the event that run is for. LiveOnly does not keep it out of one, but
 // out of a For Each.

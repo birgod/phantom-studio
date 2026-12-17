@@ -1,13 +1,13 @@
 #include "PhEngine.hpp"
 #include "ai/PhToolCatalog.hpp"
 #include "command/PhCommandServer.hpp"
+#include "graph/PhGroupNode.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/components/PhLightComponent3d.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "scene/graph/PhGraphScene.hpp"
-#include "scene/graph/PhGroupNode.hpp"
 
 #include <memory>
 
@@ -59,7 +59,7 @@ struct CommandToolFixture {
   }
 
   PhGroupNode *firstGroup() const {
-    for (auto *node : graph->getNodes())
+    for (auto *node : graph->graph().getNodes())
       if (auto *group = dynamic_cast<PhGroupNode *>(node))
         return group;
     return nullptr;
@@ -129,10 +129,10 @@ TEST(PhCommandTool, CarriesEnumsListsAndDefaultsIntoGraphCommands) {
         Json::object({{"type", "CreateGraphNodeCommand"},
                       {"kwargs", Json::object({{"graph", graphId},
                                                {"nodeType", "MathNode"}})}}));
-  ASSERT_EQ(graph->getNodes().size(), 2u);
+  ASSERT_EQ(graph->graph().getNodes().size(), 2u);
 
-  const std::string firstId = graph->getNodes()[0]->getId();
-  const std::string secondId = graph->getNodes()[1]->getId();
+  const std::string firstId = graph->graph().getNodes()[0]->getId();
+  const std::string secondId = graph->graph().getNodes()[1]->getId();
 
   f.catalog.call(
       "command_execute",
@@ -170,7 +170,7 @@ TEST(PhCommandTool, CarriesEnumsListsAndDefaultsIntoGraphCommands) {
   EXPECT_TRUE(group->interfaceSlots().empty());
   f.commands->undo();
   EXPECT_EQ(f.firstGroup(), nullptr);
-  EXPECT_EQ(graph->getNodes().size(), 2u);
+  EXPECT_EQ(graph->graph().getNodes().size(), 2u);
 }
 
 TEST(PhCommandTool, RefusesWhatIsNotACommandOrWillNotBuild) {
@@ -213,9 +213,9 @@ TEST(PhCommandTool, AConnectionThePortsRefuseIsAnError) {
         Json::object({{"type", "CreateGraphNodeCommand"},
                       {"kwargs", Json::object({{"graph", graphId},
                                                {"nodeType", type}})}}));
-  ASSERT_EQ(graph->getNodes().size(), 2u);
-  PhGraphNode *text = graph->getNodes()[0];
-  PhGraphNode *value = graph->getNodes()[1];
+  ASSERT_EQ(graph->graph().getNodes().size(), 2u);
+  PhGraphNode *text = graph->graph().getNodes()[0];
+  PhGraphNode *value = graph->graph().getNodes()[1];
   const std::string from = text->findOutput("out")->getId();
   const std::string to = value->findInput("a")->getId();
   const bool couldUndo = f.commands->canUndo();
@@ -230,6 +230,6 @@ TEST(PhCommandTool, AConnectionThePortsRefuseIsAnError) {
     EXPECT_NE(std::string(e.what()).find("string"), std::string::npos)
         << e.what();
   }
-  EXPECT_TRUE(graph->connectionsForNode(value).empty());
+  EXPECT_TRUE(graph->graph().connectionsForNode(value).empty());
   EXPECT_EQ(f.commands->canUndo(), couldUndo) << "no step to undo";
 }

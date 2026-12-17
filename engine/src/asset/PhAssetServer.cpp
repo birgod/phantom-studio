@@ -22,12 +22,12 @@
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <resource/texture/PhTextureResource.hpp>
 #include <scene/PhScene.hpp>
-#include <scene/PhSceneIdRemap.hpp>
 #include <scripting/PhScriptNaming.hpp>
 #include <scripting/PhScriptType.hpp>
 #include <scripting/PhScriptingServer.hpp>
 #include <serialization/PhArchive.hpp>
 #include <serialization/PhArchiveFile.hpp>
+#include <serialization/PhIdRemap.hpp>
 #include <serialization/PhReflectionArchive.hpp>
 
 #include <algorithm>
@@ -90,12 +90,23 @@ bool createsSourceFile(const std::string &typeName) {
          PhTypeChain::metadataBool(type, PhMeta::CreatesSourceFile, false);
 }
 
-// What a new source file starts with. Only scripting has anything to say here,
-// and it is the language backend that says it: an empty .cs declares no class
-// and so could never be attached to anything.
-std::string sourceFileTemplate(const std::string &extension,
+// What a new source file starts with: what its type says (PhMeta::NewFile),
+// else a script's language backend: an empty .cs declares no class and so
+// could never be attached to anything.
+std::string sourceFileTemplate(const std::string &typeName,
+                               const std::string &extension,
                                const std::string &assetName,
                                const std::string &baseTypeName) {
+  // The type's own (PhMeta::NewFile): a graph that is ready to start.
+  if (PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
+      type && type->hasMetadata(PhMeta::NewFile))
+    if (PhMethodInfo *method =
+            type->getMethod(type->getMetadata(PhMeta::NewFile).toString());
+        method && method->isStatic()) {
+      const PhVariant argument(baseTypeName);
+      const PhInvokeResult made = method->tryCall(nullptr, {&argument, 1});
+      return made.success ? made.value.toString() : std::string{};
+    }
   auto *scripting = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
   if (!scripting)
     return {};
@@ -191,6 +202,9 @@ PhVariant PhAssetServer::resolveReference(const std::string &id,
   PhTypeInfo *actual = object->getTypeInfo();
   if (target && actual && actual != target &&
       !PhTypeRegistry::isDerivedFrom(actual, target)) {
+    if (PhObject *standIn = object->standInFor(*target))
+      return PhVariant::fromSharedPtr(
+          std::shared_ptr<void>(std::shared_ptr<void>{}, standIn), wrapper);
     if (error)
       *error =
           id + " is a " + actual->getName() + ", not a " + target->getName();
@@ -711,11 +725,6 @@ bool PhAssetServer::createAsset(const std::string &typeName,
     // the moment it was first opened.
     if (scene)
       scene->setAutoStart(false);
-    if (scene && !variant.empty() && !scene->startAs(variant)) {
-      PH_LOG_WARN("PhAssetServer: a {} cannot start as \"{}\"", canonicalType,
-                  variant);
-      return false;
-    }
     if (!scene || !scene->saveToFile(pathString(dataPath)))
       return false;
   } else if (createsSourceFile(canonicalType)) {
@@ -751,7 +760,8 @@ bool PhAssetServer::createAsset(const std::string &typeName,
     PhFile file(pathString(dataPath));
     if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
       return false;
-    if (!file.write(sourceFileTemplate(extension, asset.originalName, variant)))
+    if (!file.write(sourceFileTemplate(canonicalType, extension,
+                                       asset.originalName, variant)))
       return false;
   } else {
     // Instance-backed resource: its data is a sibling .res TOML, rewritten
@@ -1563,7 +1573,7 @@ std::string PhAssetServer::copyAsset(const std::string &assetPath,
       // a copy holding the original's would collide with it once both are.
       const PhArchive::Format format = sceneFileFormat(from);
       if (std::optional<PhArchive> scene = PhArchiveFile::read(from, format)) {
-        PhSceneIdRemap::freshen(*scene);
+        PhIdRemap::freshen(*scene);
         written = PhArchiveFile::write(to, std::move(*scene), format);
       }
     } else if (live && live->getTypeInfo()) {
@@ -1846,9 +1856,8 @@ PH_REGISTRATION {
       .params({"typeName", "assetPath", "sourceExtension", "variant"})
       .meta(PhMeta::Description,
             "Make an asset of a type at assetPath (.asset). variant: for a "
-            "script the engine type its class extends (\"Component3d\"), for a "
-            "scene what it starts with, one of its type's `starters` (a "
-            "GraphScene's \"Workflow\"); empty is the plain one.")
+            "script the engine type its class extends (\"Component3d\"); "
+            "empty is the plain one.")
       .method("deleteAsset", &PhAssetServer::deleteAsset)
       .params({"assetPath"})
       .method("renameAsset", &PhAssetServer::renameAsset)

@@ -143,7 +143,7 @@ std::string phComponentFamily(const PhTypeInfo *componentType) {
     const PhTypeInfo *parent = base.getType();
     if (!parent)
       continue;
-    if (parent->getName() == "NodeComponent")
+    if (parent->getName() == "Component")
       return componentType->getName();
     if (std::string family = phComponentFamily(parent); !family.empty())
       return family;

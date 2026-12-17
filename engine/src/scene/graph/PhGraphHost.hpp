@@ -1,8 +1,8 @@
 #pragma once
 
+#include "graph/PhGraphPlayer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/PhSceneNode.hpp"
-#include "scene/graph/PhGraphPlayer.hpp"
 
 #include <string>
 
@@ -13,6 +13,11 @@ public:
   using Base::Base;
 
   const std::string &graph() const { return _player.graph(); }
+  PhGraphPartMode mode() const { return _player.mode(); }
+  void setMode(PhGraphPartMode mode) {
+    _player.setMode(mode);
+    this->notifyPropertyChanged("mode");
+  }
   void setGraph(const std::string &graph) {
     _player.setGraph(graph);
     this->notifyPropertyChanged("graph");
@@ -111,14 +116,22 @@ template <typename T> void phRegisterGraphHost(PhType<T> &type) {
   type.type_meta(PhMeta::NodePreset, "Graph")
       .type_meta(PhMeta::PresetCategory, "Logic")
       .type_meta(PhMeta::Description,
-                 "A node graph of the project on this node. A Continuous one "
-                 "runs while the scene plays; a Task, or one that runs per "
-                 "event, runs to its end each time it is started.")
+                 "A Graph of the project on this node. Started, it runs to "
+                 "the end of its Graph Output each time it is started; "
+                 "Always, it runs while the scene plays.")
       .property(
           "graph", [](const T &c) { return c.graph(); },
           [](T &c, const std::string &v) { c.setGraph(v); })
       .meta("options_method", "graphChoices")
-      .meta(PhMeta::Description, "The graph this component is.")
+      .meta(PhMeta::Description, "The Graph this component is.")
+      .property(
+          "mode", [](const T &c) { return static_cast<int>(c.mode()); },
+          [](T &c, int v) { c.setMode(static_cast<PhGraphPartMode>(v)); })
+      .meta(PhMeta::Enum, "GraphPartMode")
+      .meta(PhMeta::Description,
+            "Started: `start` runs the Graph until its Graph Output "
+            "finishes, and `cancel` ends it. Always: it runs from `start` "
+            "until `cancel`, stepped every frame.")
       .property(
           "startWithScene", [](const T &c) { return c.startsWithScene(); },
           [](T &c, bool v) { c.setStartsWithScene(v); })
@@ -142,7 +155,8 @@ template <typename T> void phRegisterGraphHost(PhType<T> &type) {
             "default}.")
       .readonly_property("running", [](const T &c) { return c.running(); })
       .meta(PhMeta::Transient, true)
-      .meta(PhMeta::Description, "Whether it runs, a Task's clean-up included.")
+      .meta(PhMeta::Description,
+            "Whether it runs, a started one's clean-up included.")
       .readonly_property("outputs", [](const T &c) { return c.outputs(); })
       .meta(PhMeta::Widget, "parameters")
       .meta(PhMeta::Transient, true)
@@ -165,7 +179,8 @@ template <typename T> void phRegisterGraphHost(PhType<T> &type) {
       .method("cancel", &T::cancel)
       .meta(PhMeta::ComponentAction, "Cancel")
       .meta(PhMeta::Description,
-            "End it: a Task once it has cleaned up, which `finished` tells.")
+            "End it: a started one once it has cleaned up, which "
+            "`finished` tells.")
       .method("setInput", &T::setInput)
       .params({"name", "value"})
       .meta(PhMeta::Description,

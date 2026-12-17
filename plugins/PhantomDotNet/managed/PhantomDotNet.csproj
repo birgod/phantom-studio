@@ -13,6 +13,9 @@
     <GenerateRuntimeConfigurationFiles>true</GenerateRuntimeConfigurationFiles>
     <AssemblyName>PhantomDotNet</AssemblyName>
     <RootNamespace>Phantom.DotNet</RootNamespace>
+    <!-- The real build writes elsewhere; an IDE that builds in place leaves
+         obj/ here, and its generated attributes would compile twice. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
   </PropertyGroup>
 
 </Project>

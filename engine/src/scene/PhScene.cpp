@@ -57,7 +57,7 @@ void PhScene::unload() {
 bool PhScene::isLoaded() const { return _impl->loaded; }
 
 void PhScene::start() {
-  if (_impl->sceneState != SceneState::Stopped) {
+  if (_impl->sceneState != SceneState::Stopped || !plays()) {
     return;
   }
   // start() requires a loaded scene: onLoad resolves serialized references

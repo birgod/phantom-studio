@@ -1,9 +1,9 @@
 #include <device/pin/PhPinAccess.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/nodes/device/PhGpioWriteNode.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <reflection/PhVariant.hpp>
-#include <scene/graph/PhGraphPort.hpp>
-#include <scene/graph/nodes/device/PhGpioWriteNode.hpp>
 #include "PhRaspberryPiHeaderResource.hpp"
 
 #include <algorithm>
@@ -90,8 +90,8 @@ TEST(PhRaspberryPiHeaderResource, BlinksLedThroughNodeStack) {
   PhGpioWriteNode node;
   node.setDevice(std::static_pointer_cast<PhSensorSourceResource>(header));
   node.setPin(pin);
-  node.sceneLoad();
-  node.sceneStart();
+  node.loadNode();
+  node.startNode();
   ASSERT_TRUE(header->findService<PhPinAccess>()->isGpioAcquired(pin))
       << "could not acquire pin " << pin;
 
@@ -104,6 +104,6 @@ TEST(PhRaspberryPiHeaderResource, BlinksLedThroughNodeStack) {
   node.getInputs()[0]->setValue(PhVariant(false));
   node.process();
 
-  node.sceneStop();
-  node.sceneUnload();
+  node.stopNode();
+  node.unloadNode();
 }

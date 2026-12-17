@@ -4,9 +4,9 @@
 #include "command/component/PhAddComponentCommand.hpp"
 #include "command/component/PhRemoveComponentCommand.hpp"
 #include "reflection/PhTypeInfo.hpp"
+#include "scene/PhComponent.hpp"
 #include "scene/PhComponentClipboard.hpp"
 #include "scene/PhComponentRules.hpp"
-#include "scene/PhNodeComponent.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneNode.hpp"
 
@@ -16,7 +16,7 @@
 namespace {
 
 struct Drop {
-  PhNodeComponent *component = nullptr;
+  PhComponent *component = nullptr;
   PhSceneNode *source = nullptr;
   PhSceneNode *target = nullptr;
 };
@@ -52,7 +52,7 @@ std::string refusal(const Drop &drop, bool copy) {
 }
 
 std::string drop(PhCommandServer *commands, const Drop &drop, bool copy) {
-  std::shared_ptr<PhNodeComponent> moved;
+  std::shared_ptr<PhComponent> moved;
   if (copy) {
     moved = phPasteComponent(phCopyComponent(*drop.component));
     if (!moved)
@@ -84,7 +84,7 @@ std::string drop(PhCommandServer *commands, const Drop &drop, bool copy) {
 std::optional<Drop> findDrop(PhScene &scene, const std::string &componentId,
                              const std::string &nodeId, std::string *refused) {
   auto *component =
-      dynamic_cast<PhNodeComponent *>(scene.findObjectByIdString(componentId));
+      dynamic_cast<PhComponent *>(scene.findObjectByIdString(componentId));
   auto *target =
       dynamic_cast<PhSceneNode *>(scene.findObjectByIdString(nodeId));
   if (component && target && component->ownerNode())

@@ -21,7 +21,7 @@ public:
   static PhArchive saveLayer(const PhLayer &node);
   static std::unique_ptr<PhLayer> createLayer(const PhArchive &node);
 
-  // Restores the archive under fresh object ids (see PhSceneIdRemap). Use when
+  // Restores the archive under fresh object ids (see PhIdRemap). Use when
   // the original may still be in the scene: prefab drops, duplicate, paste.
   static std::unique_ptr<PhLayer> instantiateLayer(const PhArchive &node);
 

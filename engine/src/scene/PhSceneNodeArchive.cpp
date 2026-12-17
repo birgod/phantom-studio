@@ -11,11 +11,11 @@
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhVariant.hpp"
 #include "resource/PhResourceServer.hpp"
-#include "scene/PhNodeComponent.hpp"
+#include "scene/PhComponent.hpp"
 #include "scene/PhScene.hpp"
-#include "scene/PhSceneIdRemap.hpp"
 #include "scene/PhSceneNode.hpp"
 #include "serialization/PhArchiveFile.hpp"
+#include "serialization/PhIdRemap.hpp"
 
 #include <map>
 
@@ -134,19 +134,18 @@ std::string archivedId(const PhArchive &node) {
 // The component a reflected create made, as the base every kind's components
 // share; null when it is not a component, or one only the editor puts on (it
 // was never meant to be saved, and the editor adds its own).
-std::shared_ptr<PhNodeComponent> asComponent(const PhVariant &created) {
+std::shared_ptr<PhComponent> asComponent(const PhVariant &created) {
   auto object = created.getObjectRef();
   PhTypeInfo *type = PhTypeRegistry::getType(&created.getTypeInfo());
   void *base =
       object && type
-          ? PhTypeChain::upcast(
-                type, PhTypeRegistry::getType<PhNodeComponent>(), object.get())
+          ? PhTypeChain::upcast(type, PhTypeRegistry::getType<PhComponent>(),
+                                object.get())
           : nullptr;
-  if (!base || static_cast<PhNodeComponent *>(base)->hasFlag(
-                   PhComponentFlag::EditorOnly))
+  if (!base ||
+      static_cast<PhComponent *>(base)->hasFlag(PhComponentFlag::EditorOnly))
     return nullptr;
-  return std::shared_ptr<PhNodeComponent>(object,
-                                          static_cast<PhNodeComponent *>(base));
+  return std::shared_ptr<PhComponent>(object, static_cast<PhComponent *>(base));
 }
 
 void restoreNode(PhSceneNode &node, const PhArchive &archive,
@@ -158,7 +157,7 @@ void restoreNode(PhSceneNode &node, const PhArchive &archive,
   // Only components the archive could have represented are candidates for
   // removal. Editor-only ones and those of unregistered types are skipped on
   // save, so treating them as "missing from the archive" would delete them.
-  std::map<std::string, PhNodeComponent *> existing;
+  std::map<std::string, PhComponent *> existing;
   for (auto *c : node.nodeComponents())
     if (c && !c->hasFlag(PhComponentFlag::EditorOnly) && c->getTypeInfo())
       existing[c->getId()] = c;
@@ -166,7 +165,7 @@ void restoreNode(PhSceneNode &node, const PhArchive &archive,
   if (const PhArchive *comps = archive.find("components");
       comps && comps->isArray())
     for (const auto &elem : comps->elements()) {
-      PhNodeComponent *reused = nullptr;
+      PhComponent *reused = nullptr;
       if (auto it = existing.find(archivedId(elem)); it != existing.end()) {
         PhTypeInfo *ct = it->second->getTypeInfo();
         const PhArchive *type = elem.find("__type");
@@ -271,7 +270,7 @@ std::unique_ptr<PhSceneNode>
 PhSceneNodeArchive::instantiateNode(const PhArchive &node,
                                     const NodeFactory &make) {
   PhArchive fresh = node;
-  PhSceneIdRemap::freshen(fresh);
+  PhIdRemap::freshen(fresh);
   PhArchiveRefResolver refs = resolver();
   auto root = createNode(fresh, refs, make);
   refs.runDeferred();
@@ -290,19 +289,19 @@ bool PhSceneNodeArchive::savePrefab(const PhSceneNode &node,
                               fileFormat(path));
 }
 
-PhArchive PhSceneNodeArchive::saveComponent(const PhNodeComponent &component) {
+PhArchive PhSceneNodeArchive::saveComponent(const PhComponent &component) {
   PhTypeInfo *type = component.getTypeInfo();
   if (!type)
     return {};
   PhArchiveRefResolver refs = resolver();
-  return PhReflectionArchive::save(const_cast<PhNodeComponent *>(&component),
-                                   type, &refs);
+  return PhReflectionArchive::save(const_cast<PhComponent *>(&component), type,
+                                   &refs);
 }
 
-std::shared_ptr<PhNodeComponent>
+std::shared_ptr<PhComponent>
 PhSceneNodeArchive::instantiateComponent(const PhArchive &component) {
   PhArchive fresh = component;
-  PhSceneIdRemap::freshen(fresh);
+  PhIdRemap::freshen(fresh);
   PhArchiveRefResolver refs = resolver();
   auto created = asComponent(PhReflectionArchive::create(fresh, &refs));
   refs.runDeferred();

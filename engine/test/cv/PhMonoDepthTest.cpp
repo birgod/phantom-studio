@@ -5,11 +5,11 @@
 #include "core/PhTensor.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "device/sensor/PhSensorRecording.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/nodes/cv/PhEstimateDepthNode.hpp"
 #include "ml/PhMlBackend.hpp"
 #include "resource/cv/PhMonoDepthResource.hpp"
 #include "resource/ml/PhModelResource.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/nodes/cv/PhEstimateDepthNode.hpp"
 #include "PhTestProviders.hpp"
 
 #include <algorithm>

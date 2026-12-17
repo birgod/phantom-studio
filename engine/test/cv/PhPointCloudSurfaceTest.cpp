@@ -6,10 +6,10 @@
 #include <cv/PhPointCloudSurface.hpp>
 #include <cv/PhStructureFromMotion.hpp>
 #include <device/sensor/PhSensors.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/nodes/cv/PhRegisterPointCloudsNode.hpp>
 #include <os/PhFilePath.hpp>
 #include <resource/cv/PhPhotoReconstructionResource.hpp>
-#include <scene/graph/PhGraphPort.hpp>
-#include <scene/graph/nodes/cv/PhRegisterPointCloudsNode.hpp>
 
 #include <atomic>
 #include <chrono>

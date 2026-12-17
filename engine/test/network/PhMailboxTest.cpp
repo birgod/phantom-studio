@@ -1,5 +1,11 @@
 #include "core/PhByteArray.hpp"
 #include "core/PhImage.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/PhGraphValue.hpp"
+#include "graph/nodes/network/PhMailReceiveNode.hpp"
+#include "graph/nodes/network/PhReadMailNode.hpp"
+#include "graph/nodes/network/PhSendMailNode.hpp"
+#include "graph/nodes/network/PhWebhookReceiveNode.hpp"
 #include "network/PhHttpClient.hpp"
 #include "network/PhImapClient.hpp"
 #include "network/PhMimeMessage.hpp"
@@ -9,13 +15,7 @@
 #include "resource/network/PhMailSenderResource.hpp"
 #include "resource/network/PhMailboxResource.hpp"
 #include "resource/network/PhWebhookReceiverResource.hpp"
-#include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphScene.hpp"
-#include "scene/graph/PhGraphValue.hpp"
-#include "scene/graph/nodes/network/PhMailReceiveNode.hpp"
-#include "scene/graph/nodes/network/PhReadMailNode.hpp"
-#include "scene/graph/nodes/network/PhSendMailNode.hpp"
-#include "scene/graph/nodes/network/PhWebhookReceiveNode.hpp"
 #include "settings/PhCredentialSettings.hpp"
 #include "settings/PhSettingsServer.hpp"
 #include <serialization/PhArchive.hpp>
@@ -596,7 +596,7 @@ TEST_F(MailboxFixture, TheNodeGivesOneAFrameWithItsImage) {
 
   PhMailReceiveNode node;
   node.setMailbox(mailbox);
-  node.sceneStart();
+  node.startNode();
   mailbox->enable();
   ASSERT_TRUE(eventually([&] {
     node.process();
@@ -616,7 +616,7 @@ TEST_F(MailboxFixture, TheNodeGivesOneAFrameWithItsImage) {
     return node.findOutput("subject")->value().toString() == "Second";
   }));
   EXPECT_FALSE(node.findOutput("image")->value().isValid());
-  node.sceneStop();
+  node.stopNode();
 }
 
 // Every message that comes is answered, all of them and in order, in their
@@ -647,13 +647,16 @@ TEST_F(MailboxFixture, AGraphAnswersEveryMailInOrder) {
   server.start();
 
   PhGraphScene scene;
-  auto *receive =
-      static_cast<PhMailReceiveNode *>(scene.createNode("MailReceiveNode"));
-  auto *send = static_cast<PhSendMailNode *>(scene.createNode("SendMailNode"));
+  auto *receive = static_cast<PhMailReceiveNode *>(
+      scene.graph().createNode("MailReceiveNode"));
+  auto *send =
+      static_cast<PhSendMailNode *>(scene.graph().createNode("SendMailNode"));
   receive->setMailbox(mailbox);
   send->setMailer(mailer);
-  ASSERT_TRUE(scene.connectByPortNames(receive, "received", send, "trigger"));
-  ASSERT_TRUE(scene.connectByPortNames(receive, "data", send, "inReplyTo"));
+  ASSERT_TRUE(
+      scene.graph().connectByPortNames(receive, "received", send, "trigger"));
+  ASSERT_TRUE(
+      scene.graph().connectByPortNames(receive, "data", send, "inReplyTo"));
   send->findInput("text")->setValue(PhVariant(std::string("Thank you")));
   scene.start();
   mailbox->enable();

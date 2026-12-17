@@ -1,9 +1,9 @@
 #include "command/graph/PhTurnIntoForEachCommand.hpp"
 
+#include "graph/PhGraphPort.hpp"
+#include "graph/PhGroupNode.hpp"
+#include "graph/nodes/flow/PhForEachNode.hpp"
 #include "reflection/PhReflection.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/PhGroupNode.hpp"
-#include "scene/graph/nodes/flow/PhForEachNode.hpp"
 
 std::string
 PhTurnIntoForEachCommand::whyNotSwap(const PhGraphNode &node) const {

@@ -5,12 +5,12 @@
 #include "core/PhImageOps.hpp"
 #include "core/PhTensor.hpp"
 #include "device/sensor/PhSensors.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/nodes/cv/PhMattingNode.hpp"
 #include "ml/PhMlBackend.hpp"
 #include "resource/cv/PhMattingResource.hpp"
 #include "resource/media/PhMovieResource.hpp"
 #include "resource/ml/PhModelResource.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/nodes/cv/PhMattingNode.hpp"
 #include "PhTestProviders.hpp"
 
 #include <atomic>

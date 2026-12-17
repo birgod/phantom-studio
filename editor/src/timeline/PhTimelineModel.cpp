@@ -12,6 +12,7 @@
 #include <core/PhObject.hpp>
 #include <core/PhRef.hpp>
 #include <core/PhTransport.hpp>
+#include <graph/nodes/animation/PhAnimationNode.hpp>
 #include <reflection/PhPropertyInfo.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhVariant.hpp>
@@ -33,7 +34,6 @@
 #include <scene/composite/components/PhAudioPlayerLayerComponent.hpp>
 #include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
 #include <scene/composite/components/PhTimelineLayerComponent.hpp>
-#include <scene/graph/nodes/animation/PhAnimationNode.hpp>
 
 #include <QCursor>
 #include <QMenu>

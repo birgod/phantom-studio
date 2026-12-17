@@ -4,7 +4,8 @@ import PhantomEditor
 
 // The runs of the graph shown: which one the canvas has the values of, and,
 // opened, the last ones to pick from. Inside a For Each also which of its
-// items.
+// items. Of a Graph's model also the Graph nodes that are it now, whose values
+// it can show as they go.
 Column {
     id: root
 
@@ -20,11 +21,12 @@ Column {
     function stateIcon(state) {
         return ({ queued: "clock", running: "loader-2", succeeded: "circle-check",
                   failed: "circle-x", stopped: "player-stop",
-                  noOutput: "alert-triangle" })[state] || "clock"
+                  noOutput: "alert-triangle", live: "binary-tree" })[state] || "clock"
     }
     function stateColor(state) {
         return ({ running: theme.color.accent, succeeded: theme.color.success,
-                  failed: theme.color.error, noOutput: theme.color.warning })[state]
+                  failed: theme.color.error, noOutput: theme.color.warning,
+                  live: theme.color.accent })[state]
                 || theme.color.textFaint
     }
     function stateText(state) {
@@ -90,9 +92,11 @@ Column {
                     anchors.verticalCenter: parent.verticalCenter
                     text: !root.shown.id
                           ? qsTr("No runs yet")
-                          : (root.view.followsLatest ? qsTr("Last run") : qsTr("Run of"))
-                            + " " + root.shown.time
-                            + (root.shown.duration ? " · " + root.shown.duration : "")
+                          : root.shown.isInstance
+                            ? qsTr("Values of %1").arg(root.shown.name)
+                            : (root.view.followsLatest ? qsTr("Last run") : qsTr("Run of"))
+                              + " " + root.shown.time
+                              + (root.shown.duration ? " · " + root.shown.duration : "")
                     color: theme.color.graph.crumbCurrent
                     font.pixelSize: theme.font.size.medium
                 }
@@ -109,7 +113,9 @@ Column {
                 text: root.shown.error
                       ? (root.shown.nodeName ? root.shown.nodeName + ": " : "")
                         + root.shown.error
-                      : qsTr("What the nodes took and gave in this run. Click for the others.")
+                      : root.shown.isInstance
+                        ? qsTr("What the nodes of this Graph node hold now. Click for the others.")
+                        : qsTr("What the nodes took and gave in this run. Click for the others.")
             }
             MouseArea {
                 id: chipArea
@@ -212,9 +218,11 @@ Column {
                     anchors.right: took.left
                     y: 5
                     elide: Text.ElideRight
-                    text: row.modelData.time + "  "
-                          + root.stateText(row.modelData.state)
-                          + (row.modelData.isCalled ? "  " + qsTr("(called)") : "")
+                    text: row.modelData.isInstance
+                          ? row.modelData.name
+                          : row.modelData.time + "  "
+                            + root.stateText(row.modelData.state)
+                            + (row.modelData.isCalled ? "  " + qsTr("(called)") : "")
                     color: theme.color.text
                     font.pixelSize: theme.font.size.normal
                 }

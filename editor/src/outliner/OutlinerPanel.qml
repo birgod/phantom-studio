@@ -625,7 +625,7 @@ Rectangle {
                         anchors.right: parent.right
                         anchors.rightMargin: 6
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: isScene
+                        visible: isScene && model.sceneState !== "Model"
                         iconSize: 12
                         running: model.sceneState === "Running"
                         paused: model.sceneState === "Paused"

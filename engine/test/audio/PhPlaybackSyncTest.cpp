@@ -10,6 +10,9 @@
 #include <audio/device/PhAudioServer.hpp>
 #include <audio/device/PhNullAudioBackend.hpp>
 #include <core/PhImage.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/nodes/audio/PhAudioPlayerNode.hpp>
+#include <graph/nodes/flow/PhManualTriggerNode.hpp>
 #include <media/PhMediaPlayer.hpp>
 #include <resource/audio/PhAudioClipResource.hpp>
 #include <resource/media/PhMovieResource.hpp>
@@ -20,10 +23,7 @@
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhAudioPlayerLayerComponent.hpp>
 #include <scene/composite/components/PhTimelineLayerComponent.hpp>
-#include <scene/graph/PhGraphPort.hpp>
 #include <scene/graph/PhGraphScene.hpp>
-#include <scene/graph/nodes/audio/PhAudioPlayerNode.hpp>
-#include <scene/graph/nodes/flow/PhManualTriggerNode.hpp>
 #include <scene/graph/nodes/scene/PhTransportNode.hpp>
 
 #include <chrono>
@@ -258,7 +258,7 @@ TEST_F(PhPlaybackSyncTest, APlayerThatTurnsUpLateJoinsInStep) {
   latePlayer->setClip(rampClip(rate));
   latePlayer->setPlayOnStart(false);
   late->addComponent(latePlayer);
-  late->sceneLoad();
+  late->loadNode();
   scene.update(1.0 / 60.0);
   played.clear();
   pump();
@@ -309,7 +309,7 @@ TEST_F(PhPlaybackSyncTest, AGraphTransportStartsATimelineInAnotherScene) {
 
   PhGraphScene graph;
   auto *transport = static_cast<PhTransportNode *>(
-      graph.addNode(std::make_shared<PhTransportNode>()));
+      graph.graph().addNode(std::make_shared<PhTransportNode>()));
   transport->setTargetId(timelineNode->getId());
 
   for (int i = 0; i < 10; ++i) {
@@ -346,13 +346,13 @@ TEST_F(PhPlaybackSyncTest, AGraphTransportStartsATimelineInAnotherScene) {
 TEST_F(PhPlaybackSyncTest, AManualTriggerPlaysAnAudioPlayerNode) {
   PhGraphScene graph;
   auto *trigger = static_cast<PhManualTriggerNode *>(
-      graph.addNode(std::make_shared<PhManualTriggerNode>()));
+      graph.graph().addNode(std::make_shared<PhManualTriggerNode>()));
   auto *player = static_cast<PhAudioPlayerNode *>(
-      graph.addNode(std::make_shared<PhAudioPlayerNode>()));
+      graph.graph().addNode(std::make_shared<PhAudioPlayerNode>()));
   player->setClip(rampClip(rate));
-  ASSERT_NE(
-      graph.connect(trigger->findOutput("fired"), player->findInput("restart")),
-      nullptr);
+  ASSERT_NE(graph.graph().connect(trigger->findOutput("fired"),
+                                  player->findInput("restart")),
+            nullptr);
 
   for (int run = 0; run < 2; ++run) {
     graph.load();
@@ -362,9 +362,9 @@ TEST_F(PhPlaybackSyncTest, AManualTriggerPlaysAnAudioPlayerNode) {
     pump();
     EXPECT_EQ(firstHeard(), -1) << "waits for its trigger, run " << run;
 
-    graph.processNode(trigger); // what the Trigger button does
+    graph.graph().processNode(trigger); // what the Trigger button does
     // It starts on the step's moment, a little ahead, on the mix clock.
-    const int64_t start = std::llround(graph.startMoment() * rate);
+    const int64_t start = std::llround(graph.graph().startMoment() * rate);
     played.clear();
     while (server->mixFrame() < start + kBlock)
       pump();
@@ -584,27 +584,27 @@ TEST_F(PhPlaybackSyncTest, OnePulseStartsAClipAndAMediaTextureTogether) {
 
   PhGraphScene graph;
   auto *trigger = static_cast<PhManualTriggerNode *>(
-      graph.addNode(std::make_shared<PhManualTriggerNode>()));
+      graph.graph().addNode(std::make_shared<PhManualTriggerNode>()));
   PhAudioPlayerNode *players[2];
   for (auto *&player : players) {
     player = static_cast<PhAudioPlayerNode *>(
-        graph.addNode(std::make_shared<PhAudioPlayerNode>()));
+        graph.graph().addNode(std::make_shared<PhAudioPlayerNode>()));
     player->setClip(rampClip(rate));
-    ASSERT_NE(
-        graph.connect(trigger->findOutput("fired"), player->findInput("play")),
-        nullptr);
+    ASSERT_NE(graph.graph().connect(trigger->findOutput("fired"),
+                                    player->findInput("play")),
+              nullptr);
   }
   auto *video = static_cast<PhTransportNode *>(
-      graph.addNode(std::make_shared<PhTransportNode>()));
+      graph.graph().addNode(std::make_shared<PhTransportNode>()));
   video->setTargetId(texture->getId());
-  ASSERT_NE(
-      graph.connect(trigger->findOutput("fired"), video->findInput("play")),
-      nullptr);
+  ASSERT_NE(graph.graph().connect(trigger->findOutput("fired"),
+                                  video->findInput("play")),
+            nullptr);
   graph.load();
   graph.start();
 
   EXPECT_TRUE(trigger->trigger("fired")); // as a remote tool would
-  const double moment = graph.startMoment();
+  const double moment = graph.graph().startMoment();
   const int64_t start = std::llround(moment * rate);
   while (server->mixFrame() < start + 4 * kBlock) {
     pump();

@@ -31,8 +31,8 @@ struct PhResourceChangedEvent {
 //             IO/decode work lives in onLoad and is background-friendly.
 //   online  - GPU/active residency, reference counted; the last release frees
 //             it (onDisable). Enabling implies loading. Driven by whoever
-//             holds it in a reference property while active (PhResourceUses:
-//             a loaded scene object, an enabled resource), except for
+//             holds it in a reference property while active (PhObjectUses:
+//             a loaded node, an enabled resource), except for
 //             self-enabled resources which stay online for their whole life.
 class PH_API PhResource : public PhObject {
 private:
@@ -50,6 +50,8 @@ public:
 
   // Shared by whoever uses it: a reference keeps it alive.
   bool isHeldByReferences() const override { return true; }
+  void beginUse() override { enable(); }
+  void endUse() override { disable(); }
 
   // Associate this resource with an on-disk source. Types that back an asset
   // override this; the AssetServer calls it generically (no per-type code).

@@ -1,0 +1,79 @@
+#pragma once
+
+#include "core/PhNode.hpp"
+#include "reflection/PhApi.hpp"
+
+#include <cstdint>
+#include <memory>
+
+class PhSceneNode;
+
+// Flags shared by 2D/3D components (mirrors PhNodeFlag for nodes).
+// EditorOnly components (e.g. gizmos) are skipped by serialization and hidden
+// from the inspector.
+enum class PhComponentFlag : uint32_t {
+  EditorOnly = 1u << 0,
+};
+
+/**
+ * @brief What every kind of node's components share
+ *
+ * The node a component is on, its flags, a lock that the node's covers, and
+ * whether it takes part in the scene. Each kind of node has its own component
+ * base on top of this (PhComponent3d, PhLayerComponent, PhComponent2d) with
+ * what that kind draws and is asked.
+ */
+class PH_API PhComponent : public PhNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhComponent();
+  ~PhComponent() override;
+
+  PhComponent(const PhComponent &) = delete;
+  PhComponent &operator=(const PhComponent &) = delete;
+  PhComponent(PhComponent &&) = delete;
+  PhComponent &operator=(PhComponent &&) = delete;
+
+  PhSceneNode *ownerNode() const;
+  // Set by the node that takes or lets go of this component.
+  void setOwnerNode(PhSceneNode *node);
+
+  bool isLockedInHierarchy() const override;
+
+  void setFlag(PhComponentFlag flag, bool enabled = true);
+  bool hasFlag(PhComponentFlag flag) const;
+
+  // --- Children -------------------------------------------------------------
+
+  // Whether this component decides which of its node's children take part (a
+  // switcher showing one of many). Only these are asked showsChild, and only
+  // their changes make the node look at its children again.
+  virtual bool choosesChildren() const { return false; }
+  // Whether `child` of this component's node takes part in the scene. A child
+  // not shown is inactive in hierarchy -- not drawn, not updated, its content
+  // paused -- exactly as if its own `active` were off. Whoever changes the
+  // answer calls PhSceneNode::refreshActivity() on the node.
+  virtual bool showsChild(const PhSceneNode & /*child*/) const { return true; }
+
+  // --- Activity -------------------------------------------------------------
+
+  // The component started or stopped taking part in the scene: its node's
+  // `active`, an ancestor's, a switcher choosing another child, or its own
+  // `enabled`. Content with a clock of its own (a movie) pauses here rather
+  // than playing on unseen. A component is told only of changes; until then
+  // it may assume it is active.
+  virtual void onActiveInHierarchyChanged(bool /*active*/) {}
+
+  // Whether this component takes part: enabled, and its node is active in
+  // hierarchy as last told (`nodeActive`). Tells onActiveInHierarchyChanged
+  // when the answer changes. Driven by the node and by `enabled`.
+  void noteActivity(bool nodeActive);
+
+protected:
+  // The node it is on changed (a node took it or let it go).
+  virtual void onOwnerChanged() {}
+  void onEnabledChanged(bool enabled) override;
+};

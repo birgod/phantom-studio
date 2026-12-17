@@ -3,7 +3,7 @@
 #include "PhEditor.hpp"
 #include "property/PhReflectedProperties.hpp"
 #include <PhEngine.hpp>
-#include <scene/graph/run/PhGraphRunServer.hpp>
+#include <graph/run/PhGraphRunServer.hpp>
 
 #include <QDateTime>
 #include <QScopeGuard>
@@ -101,16 +101,21 @@ void PhGraphRunView::tell(const std::string &item) const {
 
 PhGraphRunView::PhGraphRunView(QObject *parent) : QObject(parent) {
   _sinceRead.start();
+  _sinceAsked.start();
 }
 
-void PhGraphRunView::setView(const std::string &graphId, bool isPerEvent,
-                             std::vector<std::string> inside) {
-  const bool isOther = graphId != _graphId || isPerEvent != _isPerEvent;
+PhGraphRunView::~PhGraphRunView() = default;
+
+void PhGraphRunView::setView(const std::string &graphId, bool isOneShot,
+                             bool isModel, std::vector<std::string> inside) {
+  const bool isOther =
+      graphId != _graphId || isOneShot != _isOneShot || isModel != _isModel;
   if (!isOther && inside == _inside)
     return;
   if (isOther) {
     _graphId = graphId;
-    _isPerEvent = isPerEvent;
+    _isOneShot = isOneShot;
+    _isModel = isModel;
     _chosen.clear();
     _itemPath.clear();
   }
@@ -128,16 +133,57 @@ void PhGraphRunView::setView(const std::string &graphId, bool isPerEvent,
 }
 
 void PhGraphRunView::poll() {
-  constexpr qint64 kReadsEvery = 200; // ms, of one that is going on
-  if (!_isPerEvent)
+  constexpr qint64 kReadsEvery = 200;      // ms, of one that is going on
+  constexpr qint64 kInstancesEvery = 1000; // ms: they come and go seldom
+  if (!available())
     return;
+  if (_showsInstance)
+    readInstance();
   const auto *runs = server();
   const bool isGoing = _shown.value("state").toString() == u"running";
   if (!runs || (runs->revision() == _revision &&
-                (!isGoing || _sinceRead.elapsed() < kReadsEvery)))
+                (!isGoing || _sinceRead.elapsed() < kReadsEvery) &&
+                (!_isModel || _sinceRead.elapsed() < kInstancesEvery)))
     return;
+  const QVariantList was = _runs;
+  const QVariantMap shown = _shown;
   read();
-  emit changed();
+  if (_runs != was || _shown != shown || !_showsInstance)
+    emit changed();
+}
+
+void PhGraphRunView::readInstance(bool now) {
+  constexpr qint64 kAsksEvery = 200; // ms
+  if (_asked.valid()) {
+    if (_asked.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+      return;
+    const PhVariant values = _asked.get();
+    // Another was chosen while it was asked.
+    if (_askedFor != _chosen)
+      return readInstance(true);
+    _steps.clear();
+    if (const auto nodes = values.getAs<std::map<std::string, PhVariant>>())
+      for (const auto &[id, pins] : *nodes) {
+        const auto sides = pins.getAs<std::map<std::string, PhVariant>>();
+        if (!sides)
+          continue;
+        const auto side = [&](const char *name) {
+          const auto found = sides->find(name);
+          return found == sides->end() ? QVariantMap() : textsOf(found->second);
+        };
+        _steps[QString::fromStdString(id)] = QVariantMap{
+            {"inputs", side("inputs")}, {"outputs", side("outputs")}};
+      }
+    emit changed();
+  }
+  if ((!now && _sinceAsked.elapsed() < kAsksEvery) || !server())
+    return;
+  _sinceAsked.restart();
+  _askedFor = _chosen;
+  _asked = std::async(std::launch::async, [id = _chosen] {
+    auto *runs = server();
+    return runs ? runs->getInstanceValues(id) : PhVariant();
+  });
 }
 
 void PhGraphRunView::read() {
@@ -151,16 +197,35 @@ void PhGraphRunView::read() {
   _shown.clear();
   _all.clear();
   const auto *runs = server();
-  if (!runs || !_isPerEvent) {
+  if (!runs || !available()) {
     pickSteps();
     return;
   }
   _revision = runs->revision();
   const auto infos = runs->getRuns(_graphId);
-  if (std::ranges::find(infos, _chosen, &PhGraphRunInfo::id) == infos.end())
+  const bool wasInstance = _showsInstance;
+  _showsInstance = false;
+  if (_isModel)
+    for (const auto &instance : runs->getInstances(_graphId)) {
+      const auto fields = instance.getAs<std::map<std::string, PhVariant>>();
+      if (!fields)
+        continue;
+      const QVariantMap row{
+          {"id", QString::fromStdString(fields->at("id").toString())},
+          {"name", QString::fromStdString(fields->at("name").toString())},
+          {"state", QStringLiteral("live")},
+          {"isInstance", true}};
+      if (row.value("id").toString().toStdString() == _chosen) {
+        _showsInstance = true;
+        _shown = row;
+      }
+      _runs.append(row);
+    }
+  if (!_showsInstance &&
+      std::ranges::find(infos, _chosen, &PhGraphRunInfo::id) == infos.end())
     _chosen.clear();
-  std::string shownId = _chosen;
-  if (shownId.empty() && !infos.empty())
+  std::string shownId = _showsInstance ? std::string() : _chosen;
+  if (shownId.empty() && !_showsInstance && !infos.empty())
     shownId = infos.front().id;
   for (const auto &info : infos) {
     if (_runs.size() >= static_cast<qsizetype>(kMostListed) &&
@@ -185,6 +250,16 @@ void PhGraphRunView::read() {
   if (shownId != _shownId) {
     _shownId = shownId;
     std::ranges::fill(_itemPath, -1);
+  }
+  if (_showsInstance) {
+    // Its values come from asking it, not from a run.
+    if (!wasInstance) {
+      _steps.clear();
+      _items.clear();
+      _itemShown = -1;
+      readInstance(true);
+    }
+    return;
   }
   if (!shownId.empty())
     _all = runs->getSteps(shownId);

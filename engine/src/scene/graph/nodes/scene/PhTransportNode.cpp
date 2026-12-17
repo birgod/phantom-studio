@@ -2,13 +2,13 @@
 
 #include "PhEngine.hpp"
 #include "core/PhObjectRegistry.hpp"
+#include "graph/PhGraph.hpp"
+#include "graph/PhGraphTransportControl.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "scene/PhSceneTransport.hpp"
-#include "scene/graph/PhGraphScene.hpp"
-#include "scene/graph/PhGraphTransportControl.hpp"
 
 #include <atomic>
 

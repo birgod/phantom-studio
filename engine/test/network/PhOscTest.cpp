@@ -1,12 +1,12 @@
 #include "network/PhOsc.hpp"
 
+#include "graph/PhGraphPort.hpp"
+#include "graph/nodes/network/PhOscReceiveNode.hpp"
+#include "graph/nodes/network/PhOscSendNode.hpp"
 #include "network/PhEndpoint.hpp"
 #include "network/PhIpAddress.hpp"
 #include "network/PhNetworkServer.hpp"
 #include "network/PhUdpSocket.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/nodes/network/PhOscReceiveNode.hpp"
-#include "scene/graph/nodes/network/PhOscSendNode.hpp"
 
 #include <chrono>
 #include <thread>
@@ -159,12 +159,12 @@ TEST(PhOscNodes, ASendReachesAReceiveAndEveryMessageIsCounted) {
   receive.setNetworkServer(&server);
   receive.setPort(port);
   receive.setAddress("/fader/*");
-  receive.sceneStart();
+  receive.startNode();
 
   PhOscSendNode send;
   send.setPort(port);
   send.setAddress("/fader/2");
-  send.sceneStart();
+  send.startNode();
   send.findInput("arguments")->setValue(PhVariant("0.75 on"));
   send.process();
   EXPECT_TRUE(send.findOutput("success")->value().toBool());
@@ -186,7 +186,7 @@ TEST(PhOscNodes, ASendReachesAReceiveAndEveryMessageIsCounted) {
   EXPECT_EQ(receive.findOutput("address")->value().toString(), "/fader/3");
   EXPECT_FLOAT_EQ(
       static_cast<float>(receive.findOutput("value")->value().toReal()), 0.3f);
-  receive.sceneStop();
-  send.sceneStop();
+  receive.stopNode();
+  send.stopNode();
   server.finalize();
 }

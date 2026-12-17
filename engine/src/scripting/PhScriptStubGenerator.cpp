@@ -493,7 +493,7 @@ std::string PhScriptStubGenerator::generatePython() {
   // so.
   //
   // The verbs are here because they are how a script declares itself, like
-  // export. PhExec is not a verb but a type, so it is declared in SceneGraph
+  // export. PhExec is not a verb but a type, so it is declared in Graph
   // with the rest of the graph's own.
   out << "@overload\n"
       << "def input_port[T](value: T, *, type: str = ...) -> T:\n"
@@ -573,7 +573,7 @@ PhScriptStubGenerator::generatePythonModule(const std::string &moduleName) {
   // Not reflected -- it is a word in a declaration, not a type anything stores
   // -- so it is written here rather than derived. It belongs to the graph: a
   // pin is the only thing that has one.
-  if (moduleName == "SceneGraph")
+  if (moduleName == "Graph")
     out << "class PhExec:\n"
         << "    \"\"\"Annotation for an exec pin: it says when to run, not "
            "what\n"
@@ -1321,8 +1321,8 @@ std::string rustMember(const std::string &name) {
   return rustIdentifier(PhScriptNaming::snakeCase(name));
 }
 
-// Scene3d -> scene3d, SceneGraph -> scene_graph. Modules are lower case in
-// Rust, and this is the same conversion members use.
+// Scene3d -> scene3d, SceneComposite -> scene_composite. Modules are lower case
+// in Rust, and this is the same conversion members use.
 std::string rustModuleName(const std::string &moduleName) {
   return moduleName.empty() ? std::string()
                             : PhScriptNaming::snakeCase(moduleName);
@@ -1792,7 +1792,7 @@ std::string rustModule(const std::string &moduleName,
   // here, because only a graph node has pins and a type lives in the module it
   // belongs to. The C# side puts it in the same namespace, by hand, for the
   // same reason.
-  if (moduleName == "SceneGraph")
+  if (moduleName == "Graph")
     out << "pub use ::phantom::PhExec;\n\n";
 
   for (PhTypeInfo *type : *types)

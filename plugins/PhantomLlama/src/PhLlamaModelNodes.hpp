@@ -1,8 +1,8 @@
 #pragma once
 
 #include <core/PhRef.hpp>
-#include <scene/graph/nodes/ai/PhChatModelNode.hpp>
-#include <scene/graph/nodes/ai/PhEmbedderNode.hpp>
+#include <graph/nodes/ai/PhChatModelNode.hpp>
+#include <graph/nodes/ai/PhEmbedderNode.hpp>
 #include "PhLlamaModelResource.hpp"
 
 // A GGUF model run here (llama.cpp), for an LLM or Agent node: a model asset

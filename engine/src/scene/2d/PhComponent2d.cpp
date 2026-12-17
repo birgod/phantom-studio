@@ -77,7 +77,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::NodePreset, "Script")
       .type_meta(PhMeta::PresetCategory, "2D")
       .scriptable()
-      .base_class<PhNodeComponent>()
+      .base_class<PhComponent>()
       .readonly_property("node", &PhComponent2d::getNode)
       .method("getNode", &PhComponent2d::getNode)
       .virtual_method("onContactBegin", &PhComponent2d::onContactBegin)

@@ -1,3 +1,6 @@
+#include "graph/PhGraphPort.hpp"
+#include "graph/nodes/network/PhWebhookReceiveNode.hpp"
+#include "graph/nodes/network/PhWebhookSendNode.hpp"
 #include "network/PhEndpoint.hpp"
 #include "network/PhHttpClient.hpp"
 #include "network/PhHttpServer.hpp"
@@ -5,10 +8,7 @@
 #include "network/PhTcpListener.hpp"
 #include "resource/network/PhWebhookReceiverResource.hpp"
 #include "resource/network/PhWebhookSenderResource.hpp"
-#include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphScene.hpp"
-#include "scene/graph/nodes/network/PhWebhookReceiveNode.hpp"
-#include "scene/graph/nodes/network/PhWebhookSendNode.hpp"
 #include "settings/PhCredentialSettings.hpp"
 #include "settings/PhSettingsServer.hpp"
 
@@ -301,7 +301,7 @@ TEST_F(SenderFixture, TheNodeSendsWithoutWaiting) {
   hook->enable();
   PhWebhookSendNode node;
   node.setWebhook(hook);
-  node.sceneStart();
+  node.startNode();
   node.findInput("text")->setValue(PhVariant(std::string("hello")));
   node.findInput("trigger")->receivePulse();
   node.process();
@@ -313,7 +313,7 @@ TEST_F(SenderFixture, TheNodeSendsWithoutWaiting) {
   EXPECT_EQ(node.findOutput("status")->value().toInteger(), 200);
   EXPECT_EQ(node.findOutput("error")->value().toString(), "");
   EXPECT_EQ(end.seen().back().body, R"({"text":"hello"})");
-  node.sceneStop();
+  node.stopNode();
 }
 
 // A busy node's pulse waits a frame, and a later one took its place: of three
@@ -334,13 +334,14 @@ TEST_F(SenderFixture, ARelayInAGraphPassesOnEveryCallInOrder) {
 
   PhGraphScene scene;
   auto *receive = static_cast<PhWebhookReceiveNode *>(
-      scene.createNode("WebhookReceiveNode"));
-  auto *send =
-      static_cast<PhWebhookSendNode *>(scene.createNode("WebhookSendNode"));
+      scene.graph().createNode("WebhookReceiveNode"));
+  auto *send = static_cast<PhWebhookSendNode *>(
+      scene.graph().createNode("WebhookSendNode"));
   receive->setWebhook(receiver);
   send->setWebhook(hook);
-  ASSERT_TRUE(scene.connectByPortNames(receive, "received", send, "trigger"));
-  ASSERT_TRUE(scene.connectByPortNames(receive, "body", send, "body"));
+  ASSERT_TRUE(
+      scene.graph().connectByPortNames(receive, "received", send, "trigger"));
+  ASSERT_TRUE(scene.graph().connectByPortNames(receive, "body", send, "body"));
   scene.start();
 
   const auto [base, path] = phSplitUrl(receiver->url());

@@ -4,16 +4,16 @@
 #include "ai/PhAiTypes.hpp"
 #include "ai/PhEmbedder.hpp"
 #include "core/PhTensor.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/PhGraphValue.hpp"
+#include "graph/nodes/ai/PhAddKnowledgeNode.hpp"
+#include "graph/nodes/ai/PhEmbedNode.hpp"
+#include "graph/nodes/ai/PhEmbedderNode.hpp"
+#include "graph/nodes/ai/PhRetrieveNode.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhVariant.hpp"
 #include "resource/ai/PhKnowledgeBaseResource.hpp"
-#include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphScene.hpp"
-#include "scene/graph/PhGraphValue.hpp"
-#include "scene/graph/nodes/ai/PhAddKnowledgeNode.hpp"
-#include "scene/graph/nodes/ai/PhEmbedNode.hpp"
-#include "scene/graph/nodes/ai/PhEmbedderNode.hpp"
-#include "scene/graph/nodes/ai/PhRetrieveNode.hpp"
 #include "PhTestDirectories.hpp"
 #include "PhTestProviders.hpp"
 
@@ -59,12 +59,13 @@ template <typename Node> struct Wired {
   explicit Wired(bool withEmbedder = true) {
     auto made = std::make_shared<Node>();
     node = made.get();
-    scene.addNode(made);
+    scene.graph().addNode(made);
     if (!withEmbedder)
       return;
     auto embedder = std::make_shared<MockEmbedderNode>();
-    scene.addNode(embedder);
-    scene.connectByPortNames(embedder.get(), "embedder", node, "embedder");
+    scene.graph().addNode(embedder);
+    scene.graph().connectByPortNames(embedder.get(), "embedder", node,
+                                     "embedder");
   }
 };
 

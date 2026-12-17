@@ -9,12 +9,12 @@
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhVariant.hpp"
 #include "resource/PhResourceServer.hpp"
-#include "scene/PhSceneIdRemap.hpp"
 #include "scene/PhSceneNodeArchive.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
 #include "serialization/PhArchiveFile.hpp"
+#include "serialization/PhIdRemap.hpp"
 #include "serialization/PhReflectionArchive.hpp"
 
 #include <algorithm>
@@ -54,7 +54,7 @@ PhSceneCompositeArchive::createLayer(const PhArchive &node) {
 std::unique_ptr<PhLayer>
 PhSceneCompositeArchive::instantiateLayer(const PhArchive &node) {
   PhArchive fresh = node;
-  PhSceneIdRemap::freshen(fresh);
+  PhIdRemap::freshen(fresh);
   PhArchiveRefResolver refs = makeResolver(nullptr);
   auto layer = createLayerImpl(fresh, refs);
   refs.runDeferred();
@@ -74,7 +74,7 @@ PhSceneCompositeArchive::saveComponent(const PhLayerComponent &component) {
 std::shared_ptr<PhLayerComponent>
 PhSceneCompositeArchive::instantiateComponent(const PhArchive &component) {
   PhArchive fresh = component;
-  PhSceneIdRemap::freshen(fresh);
+  PhIdRemap::freshen(fresh);
   PhArchiveRefResolver refs = makeResolver(nullptr);
   PhVariant created = PhReflectionArchive::create(fresh, &refs);
   auto object = created.getObjectRef();
@@ -149,7 +149,7 @@ bool PhSceneCompositeArchive::instantiateScene(PhSceneComposite &scene,
   if (!node.isObject())
     return false;
   PhArchive fresh = node;
-  PhSceneIdRemap::freshen(fresh);
+  PhIdRemap::freshen(fresh);
   return loadScene(scene, fresh, as);
 }
 

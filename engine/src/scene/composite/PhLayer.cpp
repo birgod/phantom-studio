@@ -28,7 +28,7 @@ PhLayer::PhLayer(const std::string &name) : _impl(std::make_unique<Impl>()) {
 
 PhLayer::~PhLayer() = default;
 
-bool PhLayer::acceptsComponent(const PhNodeComponent &component) const {
+bool PhLayer::acceptsComponent(const PhComponent &component) const {
   return dynamic_cast<const PhLayerComponent *>(&component) != nullptr;
 }
 
@@ -40,7 +40,7 @@ bool PhLayer::acceptsChild(const PhSceneNode &child) const {
   return dynamic_cast<const PhLayer *>(&child) != nullptr;
 }
 
-std::shared_ptr<PhNodeComponent>
+std::shared_ptr<PhComponent>
 PhLayer::makeComponent(const std::string &typeName) const {
   auto made = phMakeNodeComponent(typeName);
   return made && acceptsComponent(*made) ? made : nullptr;
@@ -48,7 +48,7 @@ PhLayer::makeComponent(const std::string &typeName) const {
 
 void PhLayer::onParentChanged() { applyPreferredSize(); }
 
-void PhLayer::onComponentAdded(PhNodeComponent &) { applyPreferredSize(); }
+void PhLayer::onComponentAdded(PhComponent &) { applyPreferredSize(); }
 
 const PhVector2f &PhLayer::position() const { return _impl->position; }
 void PhLayer::setPosition(const PhVector2f &pos) {

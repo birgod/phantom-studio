@@ -1,12 +1,12 @@
 #include <audio/PhAudioBuffer.hpp>
 #include <core/PhTensor.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/nodes/audio/PhAudioGainNode.hpp>
+#include <graph/nodes/audio/PhAudioLevelNode.hpp>
+#include <graph/nodes/audio/PhMicrophoneNode.hpp>
+#include <graph/nodes/ml/PhAudioToTensorNode.hpp>
 #include <resource/audio/PhMicrophoneResource.hpp>
-#include <scene/graph/PhGraphPort.hpp>
 #include <scene/graph/PhGraphScene.hpp>
-#include <scene/graph/nodes/audio/PhAudioGainNode.hpp>
-#include <scene/graph/nodes/audio/PhAudioLevelNode.hpp>
-#include <scene/graph/nodes/audio/PhMicrophoneNode.hpp>
-#include <scene/graph/nodes/ml/PhAudioToTensorNode.hpp>
 
 #include <cmath>
 #include <memory>
@@ -35,7 +35,7 @@ TEST(PhAudioBufferTest, ReportsFramesAndDuration) {
 TEST(PhAudioGraphTest, LevelNodeMeasuresRmsAndPeak) {
   PhGraphScene scene;
   auto *level = static_cast<PhAudioLevelNode *>(
-      scene.addNode(std::make_shared<PhAudioLevelNode>()));
+      scene.graph().addNode(std::make_shared<PhAudioLevelNode>()));
 
   level->getInputs()[0]->setValue(PhVariant(constantBlock(0.5f, 256, 2)));
   level->process();
@@ -48,7 +48,7 @@ TEST(PhAudioGraphTest, LevelNodeMeasuresRmsAndPeak) {
 TEST(PhAudioGraphTest, PeakHoldDecaysOnSilence) {
   PhGraphScene scene;
   auto *level = static_cast<PhAudioLevelNode *>(
-      scene.addNode(std::make_shared<PhAudioLevelNode>()));
+      scene.graph().addNode(std::make_shared<PhAudioLevelNode>()));
   level->setDecay(0.5f);
 
   level->getInputs()[0]->setValue(PhVariant(constantBlock(0.8f, 128, 2)));
@@ -66,7 +66,7 @@ TEST(PhAudioGraphTest, PeakHoldDecaysOnSilence) {
 TEST(PhAudioGraphTest, LevelNodeHandlesMissingInput) {
   PhGraphScene scene;
   auto *level = static_cast<PhAudioLevelNode *>(
-      scene.addNode(std::make_shared<PhAudioLevelNode>()));
+      scene.graph().addNode(std::make_shared<PhAudioLevelNode>()));
 
   level->process(); // no input connected / no value
   EXPECT_NEAR(level->getOutputs()[0]->value().toDouble(), 0.0, 1e-6);
@@ -76,7 +76,7 @@ TEST(PhAudioGraphTest, LevelNodeHandlesMissingInput) {
 TEST(PhAudioGraphTest, GainScalesSamples) {
   PhGraphScene scene;
   auto *gain = static_cast<PhAudioGainNode *>(
-      scene.addNode(std::make_shared<PhAudioGainNode>()));
+      scene.graph().addNode(std::make_shared<PhAudioGainNode>()));
   gain->setGain(2.0f);
 
   gain->getInputs()[0]->setValue(PhVariant(constantBlock(0.3f, 64, 2)));
@@ -98,7 +98,7 @@ TEST(PhAudioGraphTest, MicrophoneResourceNullModeSafe) {
 TEST(PhAudioGraphTest, MicrophoneNodeWithoutDeviceEmitsEmpty) {
   PhGraphScene scene;
   auto *mic = static_cast<PhMicrophoneNode *>(
-      scene.addNode(std::make_shared<PhMicrophoneNode>()));
+      scene.graph().addNode(std::make_shared<PhMicrophoneNode>()));
 
   mic->process(); // no microphone referenced
   EXPECT_FALSE(mic->getOutputs()[0]->value().getAs<PhAudioBuffer>());
@@ -108,7 +108,7 @@ TEST(PhAudioGraphTest, MicrophoneNodeWithoutDeviceEmitsEmpty) {
 TEST(PhAudioGraphTest, ToTensorInterleavedAndPlanar) {
   PhGraphScene scene;
   auto *toTensor = static_cast<PhAudioToTensorNode *>(
-      scene.addNode(std::make_shared<PhAudioToTensorNode>()));
+      scene.graph().addNode(std::make_shared<PhAudioToTensorNode>()));
 
   // 2 frames x 2 channels: [f0c0, f0c1, f1c0, f1c1]
   std::vector<float> s{1.0f, 2.0f, 3.0f, 4.0f};

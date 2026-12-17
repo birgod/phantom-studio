@@ -1,8 +1,8 @@
 #include "PhPcapRecorderNode.hpp"
 
+#include <graph/PhGraphPort.hpp>
 #include <reflection/PhReflection.hpp>
 #include <reflection/PhVariant.hpp>
-#include <scene/graph/PhGraphPort.hpp>
 #include "PhPcapDeviceList.hpp"
 #include "PhPcapGraph.hpp"
 #include "PhPcapRecorder.hpp"

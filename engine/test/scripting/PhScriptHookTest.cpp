@@ -1,9 +1,9 @@
 #include <PhEngine.hpp>
+#include <core/PhNode.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <scene/3d/PhComponent3d.hpp>
 #include <scene/3d/PhNode3d.hpp>
-#include <scene/PhSceneObject.hpp>
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptSource.hpp>
 #include <scripting/PhScriptType.hpp>
@@ -75,7 +75,7 @@ TEST_F(PhScriptHookTest, ExtensionPointsAreDeclaredWhereTheyBelong) {
 
   // The lifecycle belongs to SceneObject, so declaring it once is what makes
   // every node, component and graph node scriptable.
-  const std::set<std::string> lifecycle = hooksOf("SceneObject");
+  const std::set<std::string> lifecycle = hooksOf("Node");
   EXPECT_TRUE(lifecycle.contains("onStart"));
   EXPECT_TRUE(lifecycle.contains("onUpdate"));
   EXPECT_TRUE(lifecycle.contains("onStop"));
@@ -134,14 +134,14 @@ TEST_F(PhScriptHookTest, AnObjectRunsAScriptWithNoHostClass) {
   EXPECT_EQ(node->getTypeName(), "Spinner");
 
   // The engine's own virtual is the call site.
-  node->sceneLoad();
-  node->sceneStart();
-  node->sceneUpdate(0.25);
+  node->loadNode();
+  node->startNode();
+  node->updateNode(0.25);
 
   auto *instance = static_cast<FakeInstance *>(host.scriptInstance());
   ASSERT_NE(instance, nullptr);
   EXPECT_EQ(instance->callCounts["onUpdate"], 1)
-      << "PhSceneObject::onUpdate did not reach the script";
+      << "PhNode::onUpdate did not reach the script";
   EXPECT_DOUBLE_EQ(instance->lastDelta, 0.25);
 }
 
@@ -160,18 +160,18 @@ TEST_F(PhScriptHookTest, AScriptOnANodeReceivesTheLifecycle) {
   host.setScriptClass("NodeSpinner");
   ASSERT_TRUE(host.attachScript()) << host.scriptDiagnostic();
 
-  node->sceneLoad();
-  node->sceneStart();
-  node->sceneUpdate(0.5);
-  node->sceneUpdateContent();
+  node->loadNode();
+  node->startNode();
+  node->updateNode(0.5);
+  node->updateNodeContent();
 
   auto *instance = static_cast<FakeInstance *>(host.scriptInstance());
   ASSERT_NE(instance, nullptr);
   EXPECT_EQ(instance->callCounts["onUpdate"], 1)
-      << "sceneUpdate() skipped the node's own onUpdate";
+      << "updateNode() skipped the node's own onUpdate";
   EXPECT_DOUBLE_EQ(instance->lastDelta, 0.5);
   EXPECT_EQ(instance->callCounts["onUpdateContent"], 1)
-      << "sceneUpdateContent() skipped the node's own onUpdateContent";
+      << "updateNodeContent() skipped the node's own onUpdateContent";
 }
 
 TEST_F(PhScriptHookTest, AnUnscriptedObjectIsUntouched) {
@@ -182,9 +182,9 @@ TEST_F(PhScriptHookTest, AnUnscriptedObjectIsUntouched) {
   EXPECT_FALSE(node->hasScript());
   EXPECT_EQ(node->getTypeName(), "Component3d");
 
-  node->sceneLoad();
-  node->sceneStart();
-  node->sceneUpdate(0.25);
+  node->loadNode();
+  node->startNode();
+  node->updateNode(0.25);
   EXPECT_EQ(node->getTypeName(), "Component3d");
 }
 
@@ -198,8 +198,8 @@ TEST_F(PhScriptHookTest, AHookTheScriptDoesNotImplementFallsThrough) {
   host.setScriptClass("Quiet");
   ASSERT_TRUE(host.attachScript()) << host.scriptDiagnostic();
 
-  node->sceneLoad();
-  node->sceneStart();
+  node->loadNode();
+  node->startNode();
 
   auto *instance = static_cast<FakeInstance *>(host.scriptInstance());
   ASSERT_NE(instance, nullptr);

@@ -37,6 +37,16 @@
 #include <core/PhObject.hpp>
 #include <core/PhObjectRegistry.hpp>
 #include <core/PhTensor.hpp>
+#include <graph/PhGraphConnection.hpp>
+#include <graph/PhGraphContainer.hpp>
+#include <graph/PhGraphInterfaceNode.hpp>
+#include <graph/PhGraphNode.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/PhGraphValue.hpp>
+#include <graph/PhGroupNode.hpp>
+#include <graph/nodes/graph/PhGraphReferenceNode.hpp>
+#include <graph/run/PhGraphDefinition.hpp>
+#include <graph/run/PhGraphRunServer.hpp>
 #include <math/PhMath.hpp>
 #include <math/PhMatrix.hpp>
 #include <math/PhQuaternion.hpp>
@@ -66,11 +76,11 @@
 #include <resource/texture/PhTextureResource.hpp>
 #include <scene/3d/PhMaterial3dPreview.hpp>
 #include <scene/3d/PhScene3dPreview.hpp>
+#include <scene/PhComponent.hpp>
 #include <scene/PhComponentCatalog.hpp>
 #include <scene/PhComponentClipboard.hpp>
 #include <scene/PhComponentRules.hpp>
 #include <scene/PhDropServer.hpp>
-#include <scene/PhNodeComponent.hpp>
 #include <scene/PhObjectPreset.hpp>
 #include <scene/PhPropertyClipboard.hpp>
 #include <scene/PhScene.hpp>
@@ -78,17 +88,7 @@
 #include <scene/PhSceneObjectDirectory.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
-#include <scene/graph/PhGraphConnection.hpp>
-#include <scene/graph/PhGraphContainer.hpp>
-#include <scene/graph/PhGraphInterfaceNode.hpp>
-#include <scene/graph/PhGraphNode.hpp>
-#include <scene/graph/PhGraphPort.hpp>
 #include <scene/graph/PhGraphScene.hpp>
-#include <scene/graph/PhGraphValue.hpp>
-#include <scene/graph/PhGroupNode.hpp>
-#include <scene/graph/nodes/graph/PhGraphReferenceNode.hpp>
-#include <scene/graph/run/PhGraphDefinition.hpp>
-#include <scene/graph/run/PhGraphRunServer.hpp>
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptNaming.hpp>
 #include <scripting/PhScriptType.hpp>
@@ -251,6 +251,7 @@ struct SceneSnapshot {
   QString typeName; // "Scene3d": the header's icon, tint and type label
   bool running = false;
   bool paused = false;
+  bool plays = true;
   QVariantList properties;
 };
 
@@ -469,7 +470,7 @@ std::vector<PhObject *> counterparts(PhScene &scene, PhObject *target,
         return component;
     return nullptr;
   };
-  const bool component = dynamic_cast<PhNodeComponent *>(target) != nullptr;
+  const bool component = dynamic_cast<PhComponent *>(target) != nullptr;
   for (const auto &id : others) {
     PhObject *object = findSceneObjectById(scene, id);
     if (component) {
@@ -1206,6 +1207,7 @@ void PhPropertyModel::refreshSceneSnapshot(bool emitChanged) {
       _sceneTypeSnapshot = std::move(snapshot.typeName);
       _sceneRunningSnapshot = snapshot.running;
       _scenePausedSnapshot = snapshot.paused;
+      _scenePlaysSnapshot = snapshot.plays;
       _scenePropertiesSnapshot = std::move(snapshot.properties);
       if (emitChanged)
         emitSceneChanged();
@@ -1226,6 +1228,7 @@ void PhPropertyModel::refreshSceneSnapshot(bool emitChanged) {
             guard->_sceneTypeSnapshot = std::move(snapshot.typeName);
             guard->_sceneRunningSnapshot = snapshot.running;
             guard->_scenePausedSnapshot = snapshot.paused;
+            guard->_scenePlaysSnapshot = snapshot.plays;
             guard->_scenePropertiesSnapshot = std::move(snapshot.properties);
             guard->emitSceneChanged();
           },
@@ -2784,6 +2787,10 @@ void PhPropertyModel::setObjectListElementKey(const QString &name, int index,
   });
 }
 
+bool PhPropertyModel::scenePlays() const {
+  return !_sceneId.empty() && _scenePlaysSnapshot;
+}
+
 bool PhPropertyModel::sceneRunning() const {
   return !_sceneId.empty() && _sceneRunningSnapshot;
 }
@@ -3182,8 +3189,7 @@ bool PhPropertyModel::addEmbeddedScriptComponent(const QString &language) {
       _sceneId,
       [nodeId, base, code, languageName, className](PhScene &runtimeScene) {
         auto *node = findSceneNodeById<PhSceneNode>(runtimeScene, nodeId);
-        PhSceneObject *object =
-            node ? node->createNodeComponent(base) : nullptr;
+        PhNode *object = node ? node->createNodeComponent(base) : nullptr;
         if (!object)
           return;
 
@@ -4980,7 +4986,7 @@ bool phVariantFromQVariant(const PhVariant &current, const QVariant &value,
 
 namespace {
 
-PhNodeComponent *componentAt(PhSceneNode *node, int index) {
+PhComponent *componentAt(PhSceneNode *node, int index) {
   if (!node || index < 0 ||
       static_cast<size_t>(index) >= node->getComponentCount())
     return nullptr;
@@ -5265,7 +5271,7 @@ ObjectSnapshot buildObjectSnapshot(PhObject *object) {
   auto *typeInfo = object->getTypeInfo();
   snapshot.typeName = typeInfo ? QString::fromStdString(typeInfo->getName())
                                : QString("Object");
-  if (auto *so = dynamic_cast<PhSceneObject *>(object)) {
+  if (auto *so = dynamic_cast<PhNode *>(object)) {
     snapshot.locked = so->isLockedInHierarchy();
     snapshot.selfLocked = so->isLocked();
   }
@@ -5292,9 +5298,15 @@ SceneSnapshot buildSceneSnapshot(PhScene *scene) {
                       ? snapshot.typeName
                       : QString::fromStdString(scene->getName());
   snapshot.running = scene->isRunning();
+  snapshot.plays = scene->plays();
   snapshot.paused = scene->getSceneState() == PhScene::SceneState::Paused;
+  // A Graph open to be edited is no scene of the project's: how a scene
+  // runs, plays and draws is nothing it has.
+  auto *graphScene = dynamic_cast<PhGraphScene *>(scene);
+  if (graphScene && graphScene->editsGraph())
+    return snapshot;
   // How a graph runs is its own property, and the first thing about it.
-  if (dynamic_cast<PhGraphScene *>(scene))
+  if (graphScene)
     for (const QVariant &row : phReflectedPropertiesFor(scene, typeInfo))
       if (!row.toMap().value("readonly").toBool())
         snapshot.properties.append(row);
@@ -5440,11 +5452,10 @@ void PhPropertyModel::showAddComponentMenu() {
 }
 
 bool PhPropertyModel::addToSelection(
-    const std::vector<std::function<std::shared_ptr<PhNodeComponent>()>>
-        &makers) {
+    const std::vector<std::function<std::shared_ptr<PhComponent>()>> &makers) {
   if (_nodeId.empty() || makers.empty() || !hasSceneId(_sceneId))
     return false;
-  std::vector<std::pair<std::string, std::shared_ptr<PhNodeComponent>>> planned;
+  std::vector<std::pair<std::string, std::shared_ptr<PhComponent>>> planned;
   std::vector<std::string> ids{_nodeId};
   ids.insert(ids.end(), _selectionOthers.begin(), _selectionOthers.end());
   for (const auto &id : ids)
@@ -5530,7 +5541,7 @@ void PhPropertyModel::removeFromSelection(int index) {
 void PhPropertyModel::addComponent(const QString &typeName) {
   const std::string type = typeName.toStdString();
   addToSelection(
-      {[type] { return phCreateComponentInstance<PhNodeComponent>(type); }});
+      {[type] { return phCreateComponentInstance<PhComponent>(type); }});
 }
 
 void PhPropertyModel::removeComponentAt(int idx) { removeFromSelection(idx); }
@@ -6232,7 +6243,7 @@ bool PhPropertyModel::addScriptComponents(
   if (scripts.empty())
     return false;
   // Each node gets its own instance of each class: resolved once per node.
-  std::vector<std::function<std::shared_ptr<PhNodeComponent>()>> makers;
+  std::vector<std::function<std::shared_ptr<PhComponent>()>> makers;
   for (const auto &[payload, slot] : scripts)
     makers.push_back([&drops, payload, slot] {
       return drops.resolve(PhDropTarget::Component, payload, slot).component;

@@ -1,14 +1,14 @@
 #include <core/PhFrameStamp.hpp>
 #include <device/sensor/PhSensors.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/nodes/device/PhSensorNodes.hpp>
+#include <graph/nodes/time/PhTimecodeNodes.hpp>
 #include <media/PhMediaService.hpp>
 #include <media/PhMediaSource.hpp>
 #include <resource/PhResourceClaim.hpp>
 #include <resource/device/PhDeviceResource.hpp>
 #include <resource/device/PhSensorSourceResource.hpp>
 #include <resource/device/PhVideoTimecodeResource.hpp>
-#include <scene/graph/PhGraphPort.hpp>
-#include <scene/graph/nodes/device/PhSensorNodes.hpp>
-#include <scene/graph/nodes/time/PhTimecodeNodes.hpp>
 
 #include <chrono>
 #include <condition_variable>

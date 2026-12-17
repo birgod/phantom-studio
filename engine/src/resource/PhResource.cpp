@@ -1,9 +1,9 @@
 #include "resource/PhResource.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhObjectUses.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/PhResourceServer.hpp"
-#include "resource/PhResourceUses.hpp"
 
 #include <atomic>
 #include <condition_variable>
@@ -34,7 +34,7 @@ struct PhResource::Impl {
   std::atomic<bool> rebuildQueued{false};
   std::atomic<bool> rebuildRereads{false};
   // What this resource uses (a material's textures), online while it is.
-  std::unique_ptr<PhResourceUses> uses;
+  std::unique_ptr<PhObjectUses> uses;
   PhSignal<PhResourceChangedEvent> changed;
 };
 
@@ -239,7 +239,7 @@ void PhResource::enable() {
     return;
 
   if (!_impl->uses)
-    _impl->uses = std::make_unique<PhResourceUses>(*this);
+    _impl->uses = std::make_unique<PhObjectUses>(*this);
   _impl->uses->setActive(true);
   try {
     onEnable();

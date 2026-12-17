@@ -7,6 +7,12 @@
 #include <PhEngine.hpp>
 #include <command/PhCommandServer.hpp>
 #include <core/PhRef.hpp>
+#include <graph/PhGraphNode.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/PhGraphValue.hpp>
+#include <graph/PhGroupNode.hpp>
+#include <graph/nodes/device/PhRfidBlockNode.hpp>
+#include <graph/nodes/text/PhLookupNode.hpp>
 #include <reflection/PhContainerInfo.hpp>
 #include <reflection/PhPropertyInfo.hpp>
 #include <reflection/PhReflection.hpp>
@@ -33,13 +39,7 @@
 #include <scene/composite/components/PhGuideLayerComponent.hpp>
 #include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
 #include <scene/composite/components/PhWarpLayerComponent.hpp>
-#include <scene/graph/PhGraphNode.hpp>
-#include <scene/graph/PhGraphPort.hpp>
-#include <scene/graph/PhGraphValue.hpp>
-#include <scene/graph/PhGroupNode.hpp>
-#include <scene/graph/nodes/device/PhRfidBlockNode.hpp>
 #include <scene/graph/nodes/scene/PhSetPropertyNode.hpp>
-#include <scene/graph/nodes/text/PhLookupNode.hpp>
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptType.hpp>
 #include <scripting/PhScriptingServer.hpp>

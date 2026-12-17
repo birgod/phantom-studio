@@ -8,7 +8,7 @@
 #include <memory>
 
 class PhAssetServer;
-class PhNodeComponent;
+class PhComponent;
 class PhResourceServer;
 class PhScene;
 class PhSceneNode;
@@ -67,8 +67,8 @@ PH_API PhArchive::Format fileFormat(const std::string &path);
 // One component on its own, as a node's list holds it: the unit Copy
 // Component carries. instantiateComponent gives it a fresh id; null when the
 // archive names no component type this build knows.
-PH_API PhArchive saveComponent(const PhNodeComponent &component);
-PH_API std::shared_ptr<PhNodeComponent>
+PH_API PhArchive saveComponent(const PhComponent &component);
+PH_API std::shared_ptr<PhComponent>
 instantiateComponent(const PhArchive &component);
 
 // A whole scene: its own reflected values (`sceneType`'s) and the children of

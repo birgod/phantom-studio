@@ -356,6 +356,10 @@ PhVariant coerce(const PhVariant &v, const std::type_info *target) {
           PhTypeInfo *actual = object->getTypeInfo();
           void *adjusted =
               PhTypeChain::upcast(actual, type, dynamic_cast<void *>(object));
+          if (PhObject *standIn =
+                  adjusted ? nullptr : object->standInFor(*type))
+            adjusted = PhTypeChain::upcast(standIn->getTypeInfo(), type,
+                                           dynamic_cast<void *>(standIn));
           if (!adjusted)
             throw Error{PhJsonRpcPeer::kInvalidParams,
                         v.toString() + " is a " +

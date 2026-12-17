@@ -84,11 +84,9 @@ public:
     emit workbenchRequested(id);
   }
   Q_INVOKABLE void requestSettings() { emit settingsRequested(); }
-  // A new scene of `typeName` in the project's assets, opened; `starter` is
-  // what it starts as (PhMeta::Starters), empty for an empty one.
-  Q_INVOKABLE void requestNewScene(const QString &typeName,
-                                   const QString &starter) {
-    emit newSceneRequested(typeName, starter);
+  // A new scene of `typeName` in the project's assets, opened.
+  Q_INVOKABLE void requestNewScene(const QString &typeName) {
+    emit newSceneRequested(typeName);
   }
   Q_INVOKABLE void requestOpenScene(const QString &path) {
     emit openSceneRequested(path);
@@ -122,7 +120,7 @@ signals:
                               const QString &templateId);
   void workbenchRequested(const QString &id);
   void settingsRequested();
-  void newSceneRequested(const QString &typeName, const QString &starter);
+  void newSceneRequested(const QString &typeName);
   void openSceneRequested(const QString &path);
   void scenePlaybackRequested(const QString &sceneId, const QString &action);
 

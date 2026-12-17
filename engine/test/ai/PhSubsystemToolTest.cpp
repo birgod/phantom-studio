@@ -6,6 +6,7 @@
 #include "core/PhObjectRegistry.hpp"
 #include "core/PhPrimitiveMesh3d.hpp"
 #include "core/PhTensor.hpp"
+#include "graph/PhGraphPort.hpp"
 #include "reflection/PhMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
@@ -13,7 +14,6 @@
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/PhSceneServer.hpp"
-#include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphScene.hpp"
 
 #include <chrono>

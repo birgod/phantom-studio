@@ -7,11 +7,11 @@
 #include "cv/PhFlowModel.hpp"
 #include "cv/PhOpticalFlowProvider.hpp"
 #include "device/sensor/PhSensors.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/nodes/cv/PhOpticalFlowNode.hpp"
 #include "ml/PhMlBackend.hpp"
 #include "resource/cv/PhOpticalFlowResource.hpp"
 #include "resource/ml/PhModelResource.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/nodes/cv/PhOpticalFlowNode.hpp"
 #include "serialization/PhReflectionArchive.hpp"
 
 #include <algorithm>

@@ -1,9 +1,9 @@
 #include "command/graph/PhUnpackGraphCommand.hpp"
 
+#include "graph/PhGroupNode.hpp"
+#include "graph/nodes/graph/PhGraphReferenceNode.hpp"
+#include "graph/run/PhGraphConversion.hpp"
 #include "reflection/PhReflection.hpp"
-#include "scene/graph/PhGroupNode.hpp"
-#include "scene/graph/nodes/graph/PhGraphReferenceNode.hpp"
-#include "scene/graph/run/PhGraphConversion.hpp"
 
 std::string PhUnpackGraphCommand::whyNotSwap(const PhGraphNode &node) const {
   const auto *part = dynamic_cast<const PhGraphReferenceNode *>(&node);

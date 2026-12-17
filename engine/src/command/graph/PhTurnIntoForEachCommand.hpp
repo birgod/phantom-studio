@@ -1,7 +1,7 @@
 #pragma once
 
 #include "command/graph/PhSwapGraphNodeCommand.hpp"
-#include "scene/graph/run/PhGraphConversion.hpp"
+#include "graph/run/PhGraphConversion.hpp"
 
 // Makes a group run once for each element of a list: what was tried out on one
 // is what is done with all of them.

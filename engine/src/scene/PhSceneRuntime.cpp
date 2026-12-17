@@ -2205,7 +2205,7 @@ void PhSceneRuntime::postPropertyEdits(uint64_t sessionId,
       auto *target = edit.target.get();
       if (!target)
         return true;
-      auto *so = dynamic_cast<PhSceneObject *>(target);
+      auto *so = dynamic_cast<PhNode *>(target);
       return enforceLock && so && so->isPropertyLocked(edit.name);
     });
     if (edits.empty())
@@ -2323,6 +2323,7 @@ void PhSceneRuntime::refreshLifecycleSnapshot() {
     snapshot.sceneState = _impl->scene->getSceneState();
     snapshot.loaded = _impl->scene->isLoaded();
     snapshot.autoStart = _impl->scene->autoStart();
+    snapshot.plays = _impl->scene->plays();
   }
   const PhScene::SceneState state = snapshot.sceneState;
   bool changed = false;
@@ -2364,7 +2365,9 @@ bool PhSceneRuntime::refreshModified() {
     return false;
   _impl->modifiedCheckOwed = false;
   _impl->lastModifiedCheckTick = SDL_GetPerformanceCounter();
-  const bool now = !(_impl->scene->saveArchive() == *_impl->savedForm);
+  const PhArchive form = _impl->scene->saveArchive();
+  _impl->scene->formChanged(form);
+  const bool now = !(form == *_impl->savedForm);
   _impl->setModified(now);
   return now;
 }

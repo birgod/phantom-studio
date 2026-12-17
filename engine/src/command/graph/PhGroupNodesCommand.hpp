@@ -1,14 +1,14 @@
 #pragma once
 
 #include "command/graph/PhGraphEditCommand.hpp"
+#include "graph/PhGraph.hpp"
+#include "graph/PhGraphConnection.hpp"
+#include "graph/PhGraphContainer.hpp"
+#include "graph/PhGraphInterfaceNode.hpp"
+#include "graph/PhGraphNode.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/PhGroupNode.hpp"
 #include "math/PhVector.hpp"
-#include "scene/graph/PhGraphConnection.hpp"
-#include "scene/graph/PhGraphContainer.hpp"
-#include "scene/graph/PhGraphInterfaceNode.hpp"
-#include "scene/graph/PhGraphNode.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/PhGraphScene.hpp"
-#include "scene/graph/PhGroupNode.hpp"
 
 #include <algorithm>
 #include <memory>
@@ -36,7 +36,7 @@ class PhGroupNodesCommand : public PhGraphEditCommand {
   std::vector<std::shared_ptr<PhGraphConnection>> _createdInParent;
 
 public:
-  PhGroupNodesCommand(PhGraphScene *scene, std::string groupId,
+  PhGroupNodesCommand(PhGraph *scene, std::string groupId,
                       std::vector<std::string> nodeIds,
                       std::string groupName = "Group")
       : PhGraphEditCommand(scene, std::move(groupId)),
@@ -82,7 +82,7 @@ public:
   std::string getName() const override { return "Group Nodes"; }
 
 private:
-  void reapply(PhGraphScene &scene, PhGraphContainer &container) {
+  void reapply(PhGraph &scene, PhGraphContainer &container) {
     scene.addNodeToGroup(_groupId, _group);
     for (auto &node : _movedNodes) {
       scene.detachNodeFromGroup(_groupId, node.get());
@@ -99,7 +99,7 @@ private:
     scene.rebindConnections();
   }
 
-  void build(PhGraphScene &scene, PhGraphContainer &container) {
+  void build(PhGraph &scene, PhGraphContainer &container) {
     // Interface anchors belong to their group and must never be pulled into a
     // new one; drop them (and any unknown ids) from the selection.
     std::unordered_set<std::string> selected;

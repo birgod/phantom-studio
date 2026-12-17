@@ -2,10 +2,10 @@
 
 #include "ai/PhMcpServer.hpp"
 #include "ai/PhToolCatalog.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/nodes/ai/PhMcpCallNode.hpp"
 #include "resource/ai/PhMcpConnectionResource.hpp"
-#include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphScene.hpp"
-#include "scene/graph/nodes/ai/PhMcpCallNode.hpp"
 
 #include <chrono>
 #include <functional>
@@ -262,15 +262,16 @@ TEST_F(HttpServer, AnMcpCallNodeCallsAToolWithItsArguments) {
   for (const std::shared_ptr<PhGraphNode> &node :
        std::initializer_list<std::shared_ptr<PhGraphNode>>{call, start, done,
                                                            failed})
-    scene.addNode(node);
+    scene.graph().addNode(node);
   call->setServer(PhRef<PhMcpConnectionResource>(asset));
   call->setTool("add");
   call->setArguments(R"({"a": {{a}}, "b": 3})");
+  ASSERT_TRUE(scene.graph().connectByPortNames(start.get(), "out", call.get(),
+                                               "trigger"));
   ASSERT_TRUE(
-      scene.connectByPortNames(start.get(), "out", call.get(), "trigger"));
-  ASSERT_TRUE(scene.connectByPortNames(call.get(), "done", done.get(), "in"));
-  ASSERT_TRUE(
-      scene.connectByPortNames(call.get(), "failed", failed.get(), "in"));
+      scene.graph().connectByPortNames(call.get(), "done", done.get(), "in"));
+  ASSERT_TRUE(scene.graph().connectByPortNames(call.get(), "failed",
+                                               failed.get(), "in"));
   scene.start();
   const auto runUntil = [&](const std::function<bool()> &over) {
     const auto deadline =

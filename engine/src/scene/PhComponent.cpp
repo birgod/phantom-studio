@@ -1,0 +1,76 @@
+#include "scene/PhComponent.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/PhSceneNode.hpp"
+
+struct PhComponent::Impl {
+  PhSceneNode *node = nullptr;
+  uint32_t flags = 0;
+  // What onActiveInHierarchyChanged last said.
+  bool told = true;
+};
+
+PhComponent::PhComponent() : _impl(std::make_unique<Impl>()) {}
+
+PhComponent::~PhComponent() {
+  // A node lets go of its components before it goes; one still held here is
+  // being destroyed by something else, and the node must not keep it.
+  if (auto *node = _impl->node)
+    node->removeComponent(this);
+}
+
+PhSceneNode *PhComponent::ownerNode() const { return _impl->node; }
+
+void PhComponent::setOwnerNode(PhSceneNode *node) {
+  if (_impl->node == node)
+    return;
+  _impl->node = node;
+  // Its node's scene's, as the node is; kept when it leaves.
+  if (PhScene *scene = node ? node->getScene() : nullptr)
+    setAffinity(scene);
+  onOwnerChanged();
+}
+
+bool PhComponent::isLockedInHierarchy() const {
+  return isLocked() || (_impl->node && _impl->node->isLockedInHierarchy());
+}
+
+void PhComponent::setFlag(PhComponentFlag flag, bool enabled) {
+  if (enabled)
+    _impl->flags |= static_cast<uint32_t>(flag);
+  else
+    _impl->flags &= ~static_cast<uint32_t>(flag);
+}
+
+bool PhComponent::hasFlag(PhComponentFlag flag) const {
+  return _impl->flags & static_cast<uint32_t>(flag);
+}
+
+void PhComponent::noteActivity(bool nodeActive) {
+  const bool active = nodeActive && isEnabled();
+  if (active == _impl->told)
+    return;
+  _impl->told = active;
+  onActiveInHierarchyChanged(active);
+}
+
+void PhComponent::onEnabledChanged(bool) {
+  auto *node = _impl->node;
+  if (!node)
+    return;
+  noteActivity(node->isActiveInHierarchy());
+  if (choosesChildren())
+    for (size_t i = 0; i < node->getChildCount(); ++i)
+      node->childNode(i)->refreshActivity();
+}
+
+PH_REGISTRATION {
+  PhType<PhComponent>("Component").module("Scene").base_class<PhNode>();
+}
+
+PH_REGISTRATION {
+  PhEnum<PhComponentFlag>("ComponentFlag")
+      .module("Scene")
+      .flags()
+      .value("EditorOnly", PhComponentFlag::EditorOnly);
+}

@@ -241,7 +241,7 @@ TEST(PhNode3dTest, RemoveComponent) {
 
 TEST(PhNode3dTest, RemoveComponentUnloadsLoadedComponent) {
   PhNode3d node;
-  node.sceneLoad();
+  node.loadNode();
 
   auto comp = std::make_shared<CounterComponent>();
   node.addComponent(comp);
@@ -254,8 +254,8 @@ TEST(PhNode3dTest, RemoveComponentUnloadsLoadedComponent) {
 
 TEST(PhNode3dTest, RemoveComponentStopsAndUnloadsStartedComponent) {
   PhNode3d node;
-  node.sceneLoad();
-  node.sceneStart();
+  node.loadNode();
+  node.startNode();
 
   auto comp = std::make_shared<CounterComponent>();
   node.addComponent(comp);
@@ -271,8 +271,8 @@ TEST(PhNode3dTest, RemoveComponentStopsAndUnloadsStartedComponent) {
 
 TEST(PhNode3dTest, DetachComponentStopsAndUnloadsStartedComponent) {
   PhNode3d node;
-  node.sceneLoad();
-  node.sceneStart();
+  node.loadNode();
+  node.startNode();
 
   auto comp = std::make_shared<CounterComponent>();
   node.addComponent(comp);
@@ -414,10 +414,10 @@ TEST(PhNode3dTest, StartPropagatestoComponents) {
   auto comp = std::make_shared<CounterComponent>();
   node.addComponent(comp);
 
-  node.sceneStart();
+  node.startNode();
   EXPECT_EQ(comp->startCount, 1);
 
-  node.sceneStop();
+  node.stopNode();
   EXPECT_EQ(comp->stopCount, 1);
 }
 
@@ -426,12 +426,12 @@ TEST(PhNode3dTest, UpdatePropagates) {
   auto comp = std::make_shared<CounterComponent>();
   node.addComponent(comp);
 
-  node.sceneStart();
-  node.sceneUpdate(0.016);
-  node.sceneUpdate(0.016);
+  node.startNode();
+  node.updateNode(0.016);
+  node.updateNode(0.016);
   EXPECT_EQ(comp->updateCount, 2);
   EXPECT_DOUBLE_EQ(comp->lastDelta, 0.016);
-  node.sceneStop();
+  node.stopNode();
 }
 
 // Catches a component's transport stop() standing in for the scene's: the
@@ -445,10 +445,10 @@ TEST(PhNode3dTest, AComponentWithATransportStopsAndStartsWithTheScene) {
   node.addComponent(timeline);
 
   for (int round = 0; round < 2; ++round) {
-    node.sceneStart();
+    node.startNode();
     EXPECT_TRUE(animation->isStarted()) << "round " << round;
     EXPECT_TRUE(timeline->isStarted()) << "round " << round;
-    node.sceneStop();
+    node.stopNode();
     EXPECT_FALSE(animation->isStarted()) << "round " << round;
     EXPECT_FALSE(timeline->isStarted()) << "round " << round;
   }
@@ -462,9 +462,9 @@ TEST(PhNode3dTest, LifecyclePropagatestoChildren) {
   child->addComponent(comp);
   root.addChild(std::move(childOwned));
 
-  root.sceneStart();
-  root.sceneUpdate(0.1);
-  root.sceneStop();
+  root.startNode();
+  root.updateNode(0.1);
+  root.stopNode();
 
   EXPECT_EQ(comp->startCount, 1);
   EXPECT_EQ(comp->updateCount, 1);
@@ -473,8 +473,8 @@ TEST(PhNode3dTest, LifecyclePropagatestoChildren) {
 
 TEST(PhNode3dTest, AddChildLoadsAndStartsWhenParentIsStarted) {
   PhNode3d root;
-  root.sceneLoad();
-  root.sceneStart();
+  root.loadNode();
+  root.startNode();
 
   auto childOwned = std::make_unique<PhNode3d>("Child");
   auto *child = childOwned.get();
@@ -496,8 +496,8 @@ TEST(PhNode3dTest, RemoveChildStopsAndUnloadsDetachedSubtree) {
   auto comp = std::make_shared<CounterComponent>();
   child->addComponent(comp);
   root.addChild(std::move(childOwned));
-  root.sceneLoad();
-  root.sceneStart();
+  root.loadNode();
+  root.startNode();
 
   childOwned = root.takeChild(child);
 
@@ -536,13 +536,13 @@ TEST(PhNode3dTest, InactiveNodeSkipsUpdate) {
   PhNode3d node;
   auto comp = std::make_shared<CounterComponent>();
   node.addComponent(comp);
-  node.sceneStart();
+  node.startNode();
 
   node.setActive(false);
-  node.sceneUpdate(0.016);
+  node.updateNode(0.016);
   EXPECT_EQ(comp->updateCount, 0);
 
-  node.sceneStop();
+  node.stopNode();
 }
 
 // Catches a node made active while playing leaving what is under it unstarted:
@@ -562,27 +562,27 @@ TEST(PhNode3dTest, ANodeMadeActiveWhilePlayingStartsWhatIsUnderIt) {
   child->addComponent(onChild);
   node->setActive(false);
 
-  root.sceneLoad();
-  root.sceneStart();
+  root.loadNode();
+  root.startNode();
   EXPECT_FALSE(onNode->isStarted());
   EXPECT_FALSE(onChild->isStarted());
 
   node->setActive(true);
   EXPECT_EQ(onNode->startCount, 1);
   EXPECT_EQ(onChild->startCount, 1);
-  root.sceneUpdate(0.016);
+  root.updateNode(0.016);
   EXPECT_EQ(onNode->updateCount, 1);
   EXPECT_EQ(onChild->updateCount, 1);
 
   // Inactive again: paused, not stopped, and not started twice on return.
   node->setActive(false);
   EXPECT_TRUE(onNode->isStarted());
-  root.sceneUpdate(0.016);
+  root.updateNode(0.016);
   EXPECT_EQ(onNode->updateCount, 1);
   node->setActive(true);
   EXPECT_EQ(onNode->startCount, 1);
 
-  root.sceneStop();
+  root.stopNode();
   EXPECT_EQ(onNode->stopCount, 1);
   EXPECT_EQ(onChild->stopCount, 1);
 }
@@ -593,12 +593,12 @@ TEST(PhNode3dTest, ANodeEnabledWhilePlayingStartsItsComponents) {
   auto comp = std::make_shared<CounterComponent>();
   node.addComponent(comp);
   node.setEnabled(false);
-  node.sceneStart();
+  node.startNode();
   EXPECT_FALSE(comp->isStarted());
 
   node.setEnabled(true);
   EXPECT_EQ(comp->startCount, 1);
-  node.sceneStop();
+  node.stopNode();
   EXPECT_EQ(comp->stopCount, 1);
 }
 

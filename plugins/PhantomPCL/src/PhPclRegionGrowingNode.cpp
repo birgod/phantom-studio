@@ -1,7 +1,7 @@
 #include "PhPclRegionGrowingNode.hpp"
 
+#include <graph/PhGraphPort.hpp>
 #include <reflection/PhReflection.hpp>
-#include <scene/graph/PhGraphPort.hpp>
 
 struct PhPclRegionGrowingNode::Impl {
   std::shared_ptr<const PhPointCloud> input;

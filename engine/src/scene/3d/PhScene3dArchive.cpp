@@ -30,9 +30,9 @@
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/3d/components/PhMorphTargetsComponent3d.hpp"
 #include "scene/3d/components/PhSkinComponent3d.hpp"
-#include "scene/PhSceneIdRemap.hpp"
 #include "scene/PhSceneNodeArchive.hpp"
 #include "serialization/PhArchiveFile.hpp"
+#include "serialization/PhIdRemap.hpp"
 #include "serialization/PhReflectionArchive.hpp"
 
 #include <functional>
@@ -220,7 +220,7 @@ std::unique_ptr<PhNode3d> PhScene3dArchive::createNode(const PhArchive &node) {
 std::unique_ptr<PhNode3d>
 PhScene3dArchive::instantiateNode(const PhArchive &node) {
   PhArchive fresh = node;
-  PhSceneIdRemap::freshen(fresh);
+  PhIdRemap::freshen(fresh);
   PhArchiveRefResolver refs = makeResolver(nullptr, nullptr);
   std::unique_ptr<PhNode3d> root = createNodeImpl(fresh, refs);
   refs.runDeferred();
@@ -239,7 +239,7 @@ PhArchive PhScene3dArchive::saveComponent(const PhComponent3d &component) {
 std::shared_ptr<PhComponent3d>
 PhScene3dArchive::instantiateComponent(const PhArchive &component) {
   PhArchive fresh = component;
-  PhSceneIdRemap::freshen(fresh);
+  PhIdRemap::freshen(fresh);
   PhArchiveRefResolver refs = makeResolver(nullptr, nullptr);
   PhVariant created = PhReflectionArchive::create(fresh, &refs);
   refs.runDeferred();
@@ -308,7 +308,7 @@ bool PhScene3dArchive::instantiateScene(PhScene3d &scene, const PhArchive &node,
   if (!node.isObject())
     return false;
   PhArchive fresh = node;
-  PhSceneIdRemap::freshen(fresh);
+  PhIdRemap::freshen(fresh);
   return loadScene(scene, fresh, rs, as);
 }
 

@@ -5,11 +5,11 @@
 #include <cv/PhDetectionTracking.hpp>
 #include <cv/PhLineCounting.hpp>
 #include <cv/PhObjectDetection.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/nodes/cv/PhCountCrossingsNode.hpp>
+#include <graph/nodes/cv/PhTrackDetectionsNode.hpp>
 #include <media/PhMediaDecoder.hpp>
 #include <ml/PhMlBackend.hpp>
-#include <scene/graph/PhGraphPort.hpp>
-#include <scene/graph/nodes/cv/PhCountCrossingsNode.hpp>
-#include <scene/graph/nodes/cv/PhTrackDetectionsNode.hpp>
 #include <serialization/PhArchive.hpp>
 
 #include <algorithm>

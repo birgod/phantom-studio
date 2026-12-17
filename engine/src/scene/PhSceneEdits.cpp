@@ -7,25 +7,25 @@
 #include "command/node/PhDeleteNodeCommand.hpp"
 #include "command/node/PhInsertNodeCommand.hpp"
 #include "core/PhLog.hpp"
+#include "graph/PhGraphArchive.hpp"
+#include "graph/PhGraphConnection.hpp"
+#include "graph/PhGraphContainer.hpp"
+#include "graph/PhGraphInterfaceNode.hpp"
+#include "graph/PhGraphNode.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/PhGroupNode.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/PhScene3dArchive.hpp"
 #include "scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp"
 #include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
-#include "scene/PhSceneIdRemap.hpp"
 #include "scene/PhSceneNodeArchive.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
 #include "scene/composite/PhSceneCompositeArchive.hpp"
-#include "scene/graph/PhGraphArchive.hpp"
-#include "scene/graph/PhGraphConnection.hpp"
-#include "scene/graph/PhGraphContainer.hpp"
-#include "scene/graph/PhGraphInterfaceNode.hpp"
-#include "scene/graph/PhGraphNode.hpp"
-#include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphScene.hpp"
-#include "scene/graph/PhGroupNode.hpp"
 #include "serialization/PhArchive.hpp"
+#include "serialization/PhIdRemap.hpp"
 
 #include <algorithm>
 #include <memory>
@@ -138,7 +138,13 @@ void insertNode(PhCommandServer *commands, PhSceneNode *parent,
     parent->insertChildNode(std::move(node), index);
 }
 
-void addGraphNode(PhCommandServer *commands, PhGraphScene &graph,
+// The graph a Graph Scene plays; null for any other scene.
+PhGraph *graphOf(PhScene &scene) {
+  auto *graphScene = dynamic_cast<PhGraphScene *>(&scene);
+  return graphScene ? &graphScene->graph() : nullptr;
+}
+
+void addGraphNode(PhCommandServer *commands, PhGraph &graph,
                   std::shared_ptr<PhGraphNode> node,
                   const std::string &groupId) {
   if (commands)
@@ -149,12 +155,11 @@ void addGraphNode(PhCommandServer *commands, PhGraphScene &graph,
 }
 
 // Graph nodes travel with the links among them. The nodes and those links go
-// in one document whose ids are freshened at once (PhSceneIdRemap), so a link
+// in one document whose ids are freshened at once (PhIdRemap), so a link
 // between two of the copied nodes joins their copies, not the originals.
 constexpr auto kLinksKey = "connections";
 
-PhArchive linksAmong(PhGraphScene &graph,
-                     const std::vector<PhGraphNode *> &nodes) {
+PhArchive linksAmong(PhGraph &graph, const std::vector<PhGraphNode *> &nodes) {
   const std::unordered_set<const PhGraphNode *> copied(nodes.begin(),
                                                        nodes.end());
   std::unordered_set<PhGraphContainer *> containers;
@@ -180,10 +185,9 @@ PhArchive linksAmong(PhGraphScene &graph,
 // Adds the nodes of `doc` (ids already fresh) to the group `groupOf(i)` says,
 // moved by `offset`, then links them as `doc` says. Returns the new ids.
 template <typename GroupOf>
-std::vector<std::string> addGraphCopies(PhGraphScene &graph,
-                                        PhCommandServer *commands,
-                                        const PhArchive &doc, GroupOf groupOf,
-                                        const PhVector2f &offset) {
+std::vector<std::string>
+addGraphCopies(PhGraph &graph, PhCommandServer *commands, const PhArchive &doc,
+               GroupOf groupOf, const PhVector2f &offset) {
   std::vector<std::string> ids;
   std::unordered_map<std::string, std::string> groupOfNode;
   const PhArchive *nodes = doc.find(kNodesKey);
@@ -328,7 +332,7 @@ size_t phDeleteSceneObjects(PhScene &scene, PhCommandServer *commands,
       if (!node->isLockedInHierarchy() && deleteNode(commands, node))
         ++removed;
     } else if (auto *graphNode = dynamic_cast<PhGraphNode *>(object)) {
-      auto *graph = dynamic_cast<PhGraphScene *>(&scene);
+      auto *graph = graphOf(scene);
       // Interface anchors are the group's structure, not things in it.
       if (!graph || graphNode->isLockedInHierarchy() ||
           dynamic_cast<PhGraphInterfaceNode *>(graphNode))
@@ -372,15 +376,14 @@ phDuplicateSceneObjects(PhScene &scene, PhCommandServer *commands,
         graphSources.push_back(graphNode);
     }
   }
-  if (auto *graph = dynamic_cast<PhGraphScene *>(&scene);
-      graph && !graphSources.empty()) {
+  if (auto *graph = graphOf(scene); graph && !graphSources.empty()) {
     PhArchive doc = PhArchive::object();
     PhArchive nodes = PhArchive::array();
     for (auto *source : graphSources)
       nodes.push(PhGraphArchive::saveNode(*source));
     doc[kNodesKey] = std::move(nodes);
     doc[kLinksKey] = linksAmong(*graph, graphSources);
-    PhSceneIdRemap::freshen(doc);
+    PhIdRemap::freshen(doc);
     auto ids = addGraphCopies(
         *graph, commands, doc,
         [&](size_t i) { return groupIdOf(*graphSources[i]); },
@@ -407,7 +410,7 @@ std::string phCopySceneObjects(PhScene &scene,
   PhArchive doc = PhArchive::object();
   doc[kKindKey] = PhArchive(std::string(kindOf(scene.getSceneType())));
   doc[kNodesKey] = std::move(nodes);
-  if (auto *graph = dynamic_cast<PhGraphScene *>(&scene))
+  if (auto *graph = graphOf(scene))
     doc[kLinksKey] = linksAmong(*graph, graphNodes);
   return doc.dump(PhArchive::Format::TOML);
 }
@@ -448,8 +451,8 @@ std::vector<std::string> phPasteSceneObjects(PhScene &scene,
   if (!doc)
     return {};
   // A graph copy is placed as a whole, links and all.
-  if (auto *graph = dynamic_cast<PhGraphScene *>(&scene)) {
-    PhSceneIdRemap::freshen(*doc);
+  if (auto *graph = graphOf(scene)) {
+    PhIdRemap::freshen(*doc);
     const PhArchive *links = doc->find(kLinksKey);
     PhCommandGroupScope group(
         commands, doc->find(kNodesKey)->size() + (links ? links->size() : 0),

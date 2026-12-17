@@ -1,7 +1,7 @@
 #include "PhPcapPlayerNode.hpp"
 
+#include <graph/PhGraphTransportControl.hpp>
 #include <reflection/PhReflection.hpp>
-#include <scene/graph/PhGraphTransportControl.hpp>
 #include "PhPcapDeviceList.hpp"
 #include "PhPcapFrameSink.hpp"
 #include "PhPcapGraphSink.hpp"

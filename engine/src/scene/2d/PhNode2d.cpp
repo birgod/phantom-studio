@@ -20,7 +20,7 @@ PhNode2d::PhNode2d(const std::string &name) : _impl(std::make_unique<Impl>()) {
 
 PhNode2d::~PhNode2d() = default;
 
-bool PhNode2d::acceptsComponent(const PhNodeComponent &component) const {
+bool PhNode2d::acceptsComponent(const PhComponent &component) const {
   return dynamic_cast<const PhComponent2d *>(&component) != nullptr;
 }
 
@@ -32,7 +32,7 @@ bool PhNode2d::acceptsChild(const PhSceneNode &child) const {
   return dynamic_cast<const PhNode2d *>(&child) != nullptr;
 }
 
-std::shared_ptr<PhNodeComponent>
+std::shared_ptr<PhComponent>
 PhNode2d::makeComponent(const std::string &typeName) const {
   auto made = phMakeNodeComponent(typeName);
   return made && acceptsComponent(*made) ? made : nullptr;

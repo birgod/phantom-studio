@@ -2,6 +2,7 @@
 #include <PhEngine.hpp>
 #include <asset/PhAsset.hpp>
 #include <asset/PhAssetServer.hpp>
+#include <graph/PhGraphNode.hpp>
 #include <os/PhFilePath.hpp>
 #include <reflection/PhReflection.hpp>
 #include <resource/3d/PhGaussianSplatResource.hpp>
@@ -20,7 +21,6 @@
 #include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhSpriteLayerComponent.hpp>
-#include <scene/graph/PhGraphNode.hpp>
 
 #include <filesystem>
 #include <fstream>

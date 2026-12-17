@@ -1,10 +1,10 @@
 #include <codec/PhCodecs.hpp>
 #include <core/PhPointCloud.hpp>
 #include <core/PhTensor.hpp>
+#include <graph/PhGraphPort.hpp>
 #include <reflection/PhReflection.hpp>
 #include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeRegistry.hpp>
-#include <scene/graph/PhGraphPort.hpp>
 #include "PhPclAlignNode.hpp"
 #include "PhPclPointCloud.hpp"
 #include "PhPclRegionGrowingNode.hpp"

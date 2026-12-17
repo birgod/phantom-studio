@@ -1,4 +1,4 @@
-#include "scene/graph/nodes/ai/PhAgentNode.hpp"
+#include "graph/nodes/ai/PhAgentNode.hpp"
 
 #include "PhEngine.hpp"
 #include "ai/PhAiProvider.hpp"
@@ -10,22 +10,22 @@
 #include "audio/PhVoiceDetector.hpp"
 #include "core/PhBase64.hpp"
 #include "core/PhImage.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/nodes/ai/PhAgentActionNode.hpp"
+#include "graph/nodes/ai/PhAgentLinks.hpp"
+#include "graph/nodes/ai/PhAgentObservationNode.hpp"
+#include "graph/nodes/ai/PhAgentToolNode.hpp"
+#include "graph/nodes/ai/PhChatModelNode.hpp"
+#include "graph/nodes/ai/PhConversationMemoryNode.hpp"
+#include "graph/nodes/ai/PhMcpToolsNode.hpp"
+#include "graph/nodes/ai/PhSpeechToTextNode.hpp"
+#include "graph/nodes/ai/PhTranscriberNode.hpp"
+#include "graph/nodes/audio/PhEnergyDetectorNode.hpp"
+#include "graph/nodes/audio/PhVoiceActivityNode.hpp"
+#include "graph/nodes/audio/PhVoiceDetectorNode.hpp"
 #include "reflection/PhVariant.hpp"
 #include "resource/ai/PhMcpConnectionResource.hpp"
-#include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphScene.hpp"
-#include "scene/graph/nodes/ai/PhAgentActionNode.hpp"
-#include "scene/graph/nodes/ai/PhAgentLinks.hpp"
-#include "scene/graph/nodes/ai/PhAgentObservationNode.hpp"
-#include "scene/graph/nodes/ai/PhAgentToolNode.hpp"
-#include "scene/graph/nodes/ai/PhChatModelNode.hpp"
-#include "scene/graph/nodes/ai/PhConversationMemoryNode.hpp"
-#include "scene/graph/nodes/ai/PhMcpToolsNode.hpp"
-#include "scene/graph/nodes/ai/PhSpeechToTextNode.hpp"
-#include "scene/graph/nodes/ai/PhTranscriberNode.hpp"
-#include "scene/graph/nodes/audio/PhEnergyDetectorNode.hpp"
-#include "scene/graph/nodes/audio/PhVoiceActivityNode.hpp"
-#include "scene/graph/nodes/audio/PhVoiceDetectorNode.hpp"
 #include "PhTestProviders.hpp"
 
 #include <atomic>
@@ -199,7 +199,7 @@ protected:
   template <typename T> T *add() {
     auto node = std::make_shared<T>();
     T *raw = node.get();
-    scene.addNode(std::move(node));
+    scene.graph().addNode(std::move(node));
     nodes.push_back(raw);
     return raw;
   }
@@ -214,7 +214,7 @@ protected:
 
   void wire(PhGraphNode *from, const std::string &out, PhGraphNode *to,
             const std::string &in) {
-    ASSERT_TRUE(scene.connectByPortNames(from, out, to, in))
+    ASSERT_TRUE(scene.graph().connectByPortNames(from, out, to, in))
         << out << " -> " << in;
   }
 
@@ -227,7 +227,7 @@ protected:
     const auto deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (std::chrono::steady_clock::now() < deadline) {
-      scene.process();
+      scene.graph().process();
       if (done())
         return true;
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -537,11 +537,11 @@ TEST_F(AgentGraph, EachMessageIsSentOnceAndNoneIsLostWhileBusy) {
   ASSERT_TRUE(runUntil([&] { return calls.load() == 2; }));
   prompt->setValue(PhVariant(std::string("何か")));
   for (int i = 0; i < 10; ++i)
-    scene.process();
+    scene.graph().process();
   prompt->setValue(PhVariant(std::string("ギャグを")));
   fire();
   for (int i = 0; i < 10; ++i)
-    scene.process();
+    scene.graph().process();
   release.set_value();
   ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 3; }));
 
@@ -603,7 +603,7 @@ TEST_F(AgentGraph, OnChangeRunsWhenWhatItObservesChanges) {
   const auto quietUntil =
       std::chrono::steady_clock::now() + std::chrono::milliseconds(300);
   while (std::chrono::steady_clock::now() < quietUntil)
-    scene.process();
+    scene.graph().process();
   EXPECT_EQ(pulses(agent, "done"), 1);
 
   distance->findInput("value")->setValue(PhVariant(0.2));
@@ -719,8 +719,8 @@ TEST_F(AgentGraph, ItThinksWithTheModelWiredIn) {
 
 // With no model wired it does not guess one: the run fails and says why.
 TEST_F(AgentGraph, WithoutAModelItSaysSo) {
-  for (auto *connection : scene.connectionsForNode(agent))
-    scene.removeConnection(connection);
+  for (auto *connection : scene.graph().connectionsForNode(agent))
+    scene.graph().removeConnection(connection);
   startGraph();
   fire();
   ASSERT_TRUE(runUntil([&] { return pulses(agent, "failed") == 1; }));
@@ -813,7 +813,7 @@ TEST_F(AgentGraph, VoiceActivityCutsWhatSpeechToTextHears) {
   auto feed = [&](float level, int blocks) {
     for (int i = 0; i < blocks; ++i) {
       vad->findInput("audio")->setValue(PhVariant(voice.block(level)));
-      scene.process();
+      scene.graph().process();
       started = std::max(started, pulses(vad, "started"));
       spoke = spoke || output(vad, "speaking").toBool();
     }
@@ -848,7 +848,7 @@ TEST_F(AgentGraph, VoiceActivityHoldsWhileListenIsTrue) {
     vad->findInput("listen")->setValue(PhVariant(listen));
     for (int i = 0; i < blocks; ++i) {
       vad->findInput("audio")->setValue(PhVariant(voice.block(0.01f)));
-      scene.process();
+      scene.graph().process();
     }
   };
   feed(false, 5);
@@ -907,7 +907,7 @@ TEST_F(AgentGraph, VoiceActivityWithoutADetectorSaysSo) {
   Voice voice;
   for (int i = 0; i < 40; ++i) {
     vad->findInput("audio")->setValue(PhVariant(voice.block(0.5f)));
-    scene.process();
+    scene.graph().process();
   }
   EXPECT_NE(output(vad, "error").toString().find("no detector"),
             std::string::npos);
@@ -927,7 +927,7 @@ TEST_F(AgentGraph, VoiceActivityHearsThroughTheWiredDetector) {
   auto feed = [&](int blocks) {
     for (int i = 0; i < blocks; ++i) {
       vad->findInput("audio")->setValue(PhVariant(voice.block(0.5f)));
-      scene.process();
+      scene.graph().process();
     }
   };
   // Not sure enough for the node's threshold.
@@ -957,7 +957,7 @@ TEST_F(AgentGraph, SpeechToTextSaysAMicrophoneNeedsVoiceActivity) {
   Voice voice;
   for (int i = 0; i < 20; ++i) {
     ears->findInput("audio")->setValue(PhVariant(voice.block(0.5f)));
-    scene.process();
+    scene.graph().process();
   }
   EXPECT_NE(output(ears, "error").toString().find("Voice Activity"),
             std::string::npos);
@@ -979,7 +979,7 @@ TEST_F(AgentGraph, SpeechToTextTakesAClipWhole) {
   ASSERT_TRUE(runUntil([&] { return pulses(ears, "heard") == 1; }));
   // The same clip again is not a new recording.
   for (int i = 0; i < 10; ++i)
-    scene.process();
+    scene.graph().process();
   std::lock_guard lock(listener->mutex);
   ASSERT_EQ(listener->heard.size(), 1u);
   EXPECT_EQ(listener->heard[0].sampleRate, 22050);
@@ -1029,7 +1029,7 @@ TEST_F(AgentGraph, SpeechToTextHearsOnlyWhatIsForItWithWakeWords) {
              heard + ignored + woke;
     }));
     for (int i = 0; i < 3; ++i) // a line with a wake word fires two
-      scene.process();
+      scene.graph().process();
     const bool wasHeard = pulses(ears, "heard") > heard;
     heard = pulses(ears, "heard");
     ignored = pulses(ears, "ignored");
@@ -1055,7 +1055,7 @@ TEST_F(AgentGraph, SpeechToTextHearsOnlyWhatIsForItWithWakeWords) {
   EXPECT_EQ(output(ears, "text").toString(), "伏せて");
   pause();
   ears->findInput("awake")->setValue(PhVariant(true)); // push to talk
-  scene.process();
+  scene.graph().process();
   ears->findInput("awake")->setValue(PhVariant(false));
   EXPECT_TRUE(line());
   // Begun within the window, though it arrives after it closed (a long line,
@@ -1209,7 +1209,7 @@ TEST_F(AgentGraph, ACameraThatDoesNotWakeLeavesOnChangeToTheSensors) {
       std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
   while (std::chrono::steady_clock::now() < quietUntil) {
     camera->findInput("value")->setValue(frame(16, 16));
-    scene.process();
+    scene.graph().process();
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
   EXPECT_EQ(pulses(agent, "done"), 1);
@@ -1230,7 +1230,7 @@ TEST_F(AgentGraph, AValueThatStoppedChangingSaysForHowLong) {
   const auto until =
       std::chrono::steady_clock::now() + std::chrono::milliseconds(2600);
   while (std::chrono::steady_clock::now() < until) {
-    scene.process();
+    scene.graph().process();
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
   fire();

@@ -1,7 +1,7 @@
 #include "scene/PhComponentClipboard.hpp"
 
+#include "scene/PhComponent.hpp"
 #include "scene/PhComponentCatalog.hpp"
-#include "scene/PhNodeComponent.hpp"
 #include "scene/PhSceneNodeArchive.hpp"
 
 namespace {
@@ -9,8 +9,8 @@ constexpr const char *kKindKey = "phantomComponentKind";
 constexpr const char *kComponentKey = "component";
 } // namespace
 
-std::string phCopyComponent(const PhSceneObject &object) {
-  auto *component = dynamic_cast<const PhNodeComponent *>(&object);
+std::string phCopyComponent(const PhNode &object) {
+  auto *component = dynamic_cast<const PhComponent *>(&object);
   if (!component || component->hasFlag(PhComponentFlag::EditorOnly))
     return {};
   const std::string kind = phComponentFamily(component->getTypeInfo());
@@ -40,7 +40,7 @@ std::optional<PhCopiedComponent> phReadCopiedComponent(std::string_view text) {
   return PhCopiedComponent{kind->asString(), type->asString(), *values};
 }
 
-std::shared_ptr<PhNodeComponent> phPasteComponent(std::string_view text) {
+std::shared_ptr<PhComponent> phPasteComponent(std::string_view text) {
   auto copy = phReadCopiedComponent(text);
   return copy ? PhSceneNodeArchive::instantiateComponent(copy->values)
               : nullptr;

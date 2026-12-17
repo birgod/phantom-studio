@@ -1,5 +1,7 @@
 #include <PhEngine.hpp>
 #include <core/PhObjectAffinity.hpp>
+#include <graph/PhGraphNode.hpp>
+#include <graph/PhGraphPort.hpp>
 #include <scene/3d/PhComponent3d.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
@@ -8,8 +10,6 @@
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhLayerComponent.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
-#include <scene/graph/PhGraphNode.hpp>
-#include <scene/graph/PhGraphPort.hpp>
 #include <scene/graph/PhGraphScene.hpp>
 
 #include <memory>
@@ -72,14 +72,14 @@ TEST(PhObjectAffinityTest, Nodes2dAndComponentsFollowTheirScene) {
 
 TEST(PhObjectAffinityTest, GraphNodesAndTheirPortsFollowTheirGraph) {
   PhGraphScene graph;
-  auto *node = graph.addNode(std::make_shared<PhGraphNode>("A"));
+  auto *node = graph.graph().addNode(std::make_shared<PhGraphNode>("A"));
   PhGraphPort *before = node->addInput("before", "float");
   EXPECT_EQ(node->getAffinity(), sceneOf(graph));
   EXPECT_EQ(before->getAffinity(), sceneOf(graph));
   PhGraphPort *after = node->addOutput("after", "float");
   EXPECT_EQ(after->getAffinity(), sceneOf(graph));
 
-  auto detached = graph.detachNode(node);
+  auto detached = graph.graph().detachNode(node);
   EXPECT_EQ(detached->getAffinity(), sceneOf(graph));
   EXPECT_EQ(before->getAffinity(), sceneOf(graph));
 }

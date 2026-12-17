@@ -1,11 +1,11 @@
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
+#include <graph/PhGraphConnection.hpp>
+#include <graph/PhGraphNode.hpp>
+#include <graph/PhGraphPort.hpp>
 #include <os/PhFilePath.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <resource/script/PhScriptResource.hpp>
-#include <scene/graph/PhGraphConnection.hpp>
-#include <scene/graph/PhGraphNode.hpp>
-#include <scene/graph/PhGraphPort.hpp>
 #include <scene/graph/PhGraphScene.hpp>
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptSource.hpp>
@@ -121,19 +121,20 @@ TEST_F(PhScriptPortTest, AnUnconnectedInputKeepsTheDeclaredValue) {
 // of the graph.
 TEST_F(PhScriptPortTest, AReloadKeepsThePinsThatSurviveItAndTheirWires) {
   PhGraphScene scene;
-  PhGraphNode *source = scene.createNode("GraphNode");
+  PhGraphNode *source = scene.graph().createNode("GraphNode");
   ASSERT_NE(source, nullptr);
   PhGraphPort *keptOut = source->addDataOutput("kept", "number");
   PhGraphPort *droppedOut = source->addDataOutput("dropped", "number");
 
   auto owned = std::make_shared<PhGraphNode>();
-  PhGraphNode *node = scene.addNode(owned);
+  PhGraphNode *node = scene.graph().addNode(owned);
   ASSERT_NE(node, nullptr);
   bind(*node, "in kept double\nin dropped double\n");
 
-  ASSERT_NE(scene.connect(keptOut, node->findInput("kept")), nullptr);
-  ASSERT_NE(scene.connect(droppedOut, node->findInput("dropped")), nullptr);
-  ASSERT_EQ(scene.getConnectionCount(), 2u);
+  ASSERT_NE(scene.graph().connect(keptOut, node->findInput("kept")), nullptr);
+  ASSERT_NE(scene.graph().connect(droppedOut, node->findInput("dropped")),
+            nullptr);
+  ASSERT_EQ(scene.graph().getConnectionCount(), 2u);
   const std::string keptId = node->findInput("kept")->getId();
 
   // The same class, with one member gone and another added.
@@ -149,8 +150,9 @@ TEST_F(PhScriptPortTest, AReloadKeepsThePinsThatSurviveItAndTheirWires) {
 
   // The wire to the pin that is gone goes with it, rather than being left
   // pointing at an id nothing answers to.
-  EXPECT_EQ(scene.getConnectionCount(), 1u);
-  EXPECT_EQ(scene.getConnections().front()->toPort(), node->findInput("kept"));
+  EXPECT_EQ(scene.graph().getConnectionCount(), 1u);
+  EXPECT_EQ(scene.graph().getConnections().front()->toPort(),
+            node->findInput("kept"));
 }
 
 // An exec output a script declared has to be firable, or it is a pin that can
@@ -245,19 +247,19 @@ TEST_F(PhScriptPortTest, DeletingTheAssetLeavesAMarkedNodeAndItsWires) {
   ASSERT_FALSE(server->classesOfScript(script).empty());
 
   PhGraphScene scene;
-  PhGraphNode *source = scene.createNode("GraphNode");
+  PhGraphNode *source = scene.graph().createNode("GraphNode");
   ASSERT_NE(source, nullptr);
   PhGraphPort *out = source->addDataOutput("value", "number");
 
   auto owned = std::make_shared<PhGraphNode>();
-  PhGraphNode *node = scene.addNode(owned);
+  PhGraphNode *node = scene.graph().addNode(owned);
   ASSERT_NE(node, nullptr);
   node->ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
   node->ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
   ASSERT_TRUE(node->reloadScript())
       << node->ensureScriptHost().scriptDiagnostic();
   ASSERT_NE(node->findInput("value"), nullptr);
-  ASSERT_NE(scene.connect(out, node->findInput("value")), nullptr);
+  ASSERT_NE(scene.graph().connect(out, node->findInput("value")), nullptr);
   const std::string pinId = node->findInput("value")->getId();
 
   // The asset goes.
@@ -268,7 +270,7 @@ TEST_F(PhScriptPortTest, DeletingTheAssetLeavesAMarkedNodeAndItsWires) {
   EXPECT_TRUE(node->ensureScriptHost().scriptMissing());
   EXPECT_FALSE(node->ensureScriptHost().scriptDiagnostic().empty());
   EXPECT_EQ(node->getPortCount(), 1u);
-  EXPECT_EQ(scene.getConnectionCount(), 1u);
+  EXPECT_EQ(scene.graph().getConnectionCount(), 1u);
   EXPECT_EQ(node->findInput("value")->getId(), pinId);
 
   PhScriptType::undefine("Pins");

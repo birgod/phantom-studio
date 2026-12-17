@@ -1,13 +1,13 @@
 #include "core/PhImage.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/nodes/network/PhHttpRequestNode.hpp"
+#include "graph/nodes/network/PhMjpegServerNode.hpp"
+#include "graph/nodes/text/PhFormatTextNode.hpp"
 #include "network/PhEndpoint.hpp"
 #include "network/PhHttpClient.hpp"
 #include "network/PhHttpServer.hpp"
 #include "network/PhIpAddress.hpp"
 #include "reflection/PhVariant.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/nodes/network/PhHttpRequestNode.hpp"
-#include "scene/graph/nodes/network/PhMjpegServerNode.hpp"
-#include "scene/graph/nodes/text/PhFormatTextNode.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -81,7 +81,7 @@ TEST_F(HttpFixture, GetReturnsResponse) {
   EXPECT_TRUE(node.getInputs()[0]->isExec());
   EXPECT_TRUE(node.getInputs()[1]->isData());
   node.setUrl(base + "/hello");
-  node.sceneStart();
+  node.startNode();
 
   node.getInputs()[0]->setValue(PhVariant(std::string("go"))); // trigger
 
@@ -101,14 +101,14 @@ TEST_F(HttpFixture, GetReturnsResponse) {
   EXPECT_EQ(donePulseOf(node), 1);
   EXPECT_EQ(failedPulseOf(node), 0);
 
-  node.sceneStop();
+  node.stopNode();
 }
 
 TEST_F(HttpFixture, PutSendsItsBodyAndHeaders) {
   PhHttpRequestNode node;
   node.setUrl(base + "/item");
   node.setMethod(PhHttpRequestNode::Method::Put);
-  node.sceneStart();
+  node.startNode();
   node.findInput("body")->setValue(PhVariant(std::string("v")));
   node.findInput("headers")->setValue(
       PhVariant(std::string(R"({"X-Key": "k1"})")));
@@ -119,14 +119,14 @@ TEST_F(HttpFixture, PutSendsItsBodyAndHeaders) {
   }
   EXPECT_EQ(statusOf(node), 200);
   EXPECT_EQ(responseOf(node), "put v k1");
-  node.sceneStop();
+  node.stopNode();
 }
 
 TEST_F(HttpFixture, PostSendsBody) {
   PhHttpRequestNode node;
   node.setUrl(base + "/echo");
   node.setMethod(PhHttpRequestNode::Method::Post);
-  node.sceneStart();
+  node.startNode();
 
   node.getInputs()[1]->setValue(PhVariant(std::string("ping"))); // body
   node.getInputs()[0]->setValue(PhVariant(std::string("go")));   // trigger
@@ -147,13 +147,13 @@ TEST_F(HttpFixture, PostSendsBody) {
   EXPECT_EQ(donePulseOf(node), 1);
   EXPECT_EQ(failedPulseOf(node), 0);
 
-  node.sceneStop();
+  node.stopNode();
 }
 
 TEST_F(HttpFixture, FailedExecPulsesOnServerError) {
   PhHttpRequestNode node;
   node.setUrl(base + "/fail");
-  node.sceneStart();
+  node.startNode();
 
   node.getInputs()[0]->setValue(PhVariant(std::string("go"))); // trigger
 
@@ -173,13 +173,13 @@ TEST_F(HttpFixture, FailedExecPulsesOnServerError) {
   EXPECT_EQ(donePulseOf(node), 0);
   EXPECT_EQ(failedPulseOf(node), 1);
 
-  node.sceneStop();
+  node.stopNode();
 }
 
 TEST_F(HttpFixture, NoTriggerNoRequest) {
   PhHttpRequestNode node;
   node.setUrl(base + "/hello");
-  node.sceneStart();
+  node.startNode();
 
   // Never execute the trigger input: no request should be made.
   for (int i = 0; i < 5; ++i) {
@@ -189,7 +189,7 @@ TEST_F(HttpFixture, NoTriggerNoRequest) {
   EXPECT_EQ(statusOf(node), 0);
   EXPECT_EQ(responseOf(node), "");
 
-  node.sceneStop();
+  node.stopNode();
 }
 
 // A URL made per request -- a count's type and class into the query, as the
@@ -216,7 +216,7 @@ TEST(PhHttpRequestNode, TheUrlInputStandsInForTheProperty) {
   url.setEncode(PhTextEncoding::Url);
   PhHttpRequestNode request;
   request.setUrl(base + "/nowhere");
-  request.sceneStart();
+  request.startNode();
   int pulse = 0;
   for (const auto &[type, category] :
        {std::pair{"enter", "car"}, std::pair{"exit", "truck"}}) {
@@ -234,7 +234,7 @@ TEST(PhHttpRequestNode, TheUrlInputStandsInForTheProperty) {
     }
     EXPECT_EQ(statusOf(request), 200);
   }
-  request.sceneStop();
+  request.stopNode();
   server.stop();
   std::lock_guard lock(mutex);
   EXPECT_EQ(asked, (std::vector<std::string>{"enter car 1", "exit truck 1"}));
@@ -360,7 +360,7 @@ TEST(PhMjpegServerNode, SendsEachNewPictureToItsClients) {
   node.setPort(port);
   node.setMaxRate(0.0f);
   node.setMaxWidth(32);
-  node.sceneStart();
+  node.startNode();
   ASSERT_EQ(node.findOutput("error")->value().toString(), "");
 
   std::mutex mutex;
@@ -409,7 +409,7 @@ TEST(PhMjpegServerNode, SendsEachNewPictureToItsClients) {
     EXPECT_EQ(decoded.height(), 24);
   }
   const auto began = std::chrono::steady_clock::now();
-  node.sceneStop();
+  node.stopNode();
   EXPECT_LT(std::chrono::steady_clock::now() - began, std::chrono::seconds(2));
 }
 
@@ -420,7 +420,7 @@ TEST(PhMjpegServerNode, SendsAnRgbaPictureAsItIs) {
   const uint16_t port = freePort();
   node.setPort(port);
   node.setMaxRate(0.0f);
-  node.sceneStart();
+  node.startNode();
   ASSERT_EQ(node.findOutput("error")->value().toString(), "");
 
   std::mutex mutex;
@@ -451,5 +451,5 @@ TEST(PhMjpegServerNode, SendsAnRgbaPictureAsItIs) {
   }
   viewer.join();
   EXPECT_TRUE(enough);
-  node.sceneStop();
+  node.stopNode();
 }

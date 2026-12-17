@@ -1,18 +1,18 @@
 #include <core/PhImage.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/nodes/image/PhImageConvertNode.hpp>
+#include <graph/nodes/image/PhImageLoadNode.hpp>
+#include <graph/nodes/image/PhImagePreviewNode.hpp>
+#include <graph/nodes/image/PhImageResizeNode.hpp>
+#include <graph/nodes/image/PhImageSaveNode.hpp>
+#include <graph/nodes/image/PhImageToBase64Node.hpp>
+#include <graph/nodes/image/PhImageToTextureNode.hpp>
+#include <graph/nodes/image/PhTextureSourceNode.hpp>
+#include <graph/nodes/image/PhVideoFrameNode.hpp>
+#include <graph/nodes/math/PhValueNode.hpp>
+#include <graph/nodes/time/PhTickNode.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
-#include <scene/graph/PhGraphPort.hpp>
 #include <scene/graph/PhGraphScene.hpp>
-#include <scene/graph/nodes/image/PhImageConvertNode.hpp>
-#include <scene/graph/nodes/image/PhImageLoadNode.hpp>
-#include <scene/graph/nodes/image/PhImagePreviewNode.hpp>
-#include <scene/graph/nodes/image/PhImageResizeNode.hpp>
-#include <scene/graph/nodes/image/PhImageSaveNode.hpp>
-#include <scene/graph/nodes/image/PhImageToBase64Node.hpp>
-#include <scene/graph/nodes/image/PhImageToTextureNode.hpp>
-#include <scene/graph/nodes/image/PhTextureSourceNode.hpp>
-#include <scene/graph/nodes/image/PhVideoFrameNode.hpp>
-#include <scene/graph/nodes/math/PhValueNode.hpp>
-#include <scene/graph/nodes/time/PhTickNode.hpp>
 
 #include <filesystem>
 #include <memory>
@@ -42,14 +42,14 @@ TEST(PhImageGraphTest, LoadFlowsToPreview) {
 
   PhGraphScene scene;
   auto *load = static_cast<PhImageLoadNode *>(
-      scene.addNode(std::make_shared<PhImageLoadNode>()));
+      scene.graph().addNode(std::make_shared<PhImageLoadNode>()));
   auto *preview = static_cast<PhImagePreviewNode *>(
-      scene.addNode(std::make_shared<PhImagePreviewNode>()));
+      scene.graph().addNode(std::make_shared<PhImagePreviewNode>()));
   load->setPath(path);
   EXPECT_EQ(load->executionPolicy(), PhGraphExecutionPolicy::OnInputChanged);
 
-  scene.connect(load->getOutputs()[0], preview->getInputs()[0]);
-  scene.process();
+  scene.graph().connect(load->getOutputs()[0], preview->getInputs()[0]);
+  scene.graph().process();
 
   ASSERT_TRUE(preview->hasImage());
   EXPECT_EQ(preview->imageWidth(), 7);
@@ -65,12 +65,12 @@ TEST(PhImageGraphTest, LoadFlowsToPreview) {
 TEST(PhImageGraphTest, EmptyPathYieldsNoImage) {
   PhGraphScene scene;
   auto *load = static_cast<PhImageLoadNode *>(
-      scene.addNode(std::make_shared<PhImageLoadNode>()));
+      scene.graph().addNode(std::make_shared<PhImageLoadNode>()));
   auto *preview = static_cast<PhImagePreviewNode *>(
-      scene.addNode(std::make_shared<PhImagePreviewNode>()));
+      scene.graph().addNode(std::make_shared<PhImagePreviewNode>()));
 
-  scene.connect(load->getOutputs()[0], preview->getInputs()[0]);
-  scene.process();
+  scene.graph().connect(load->getOutputs()[0], preview->getInputs()[0]);
+  scene.graph().process();
 
   EXPECT_FALSE(preview->hasImage());
   EXPECT_EQ(load->getOutputs()[1]->value().toInt64(), 0);
@@ -81,23 +81,23 @@ TEST(PhImageGraphTest, LoadResizeConvertChain) {
 
   PhGraphScene scene;
   auto *load = static_cast<PhImageLoadNode *>(
-      scene.addNode(std::make_shared<PhImageLoadNode>()));
+      scene.graph().addNode(std::make_shared<PhImageLoadNode>()));
   auto *resize = static_cast<PhImageResizeNode *>(
-      scene.addNode(std::make_shared<PhImageResizeNode>()));
+      scene.graph().addNode(std::make_shared<PhImageResizeNode>()));
   auto *convert = static_cast<PhImageConvertNode *>(
-      scene.addNode(std::make_shared<PhImageConvertNode>()));
+      scene.graph().addNode(std::make_shared<PhImageConvertNode>()));
   auto *preview = static_cast<PhImagePreviewNode *>(
-      scene.addNode(std::make_shared<PhImagePreviewNode>()));
+      scene.graph().addNode(std::make_shared<PhImagePreviewNode>()));
 
   load->setPath(path);
   resize->setWidth(4);
   resize->setHeight(8);
   convert->setTargetFormat(PhPixelFormat::R8);
 
-  scene.connect(load->getOutputs()[0], resize->getInputs()[0]);
-  scene.connect(resize->getOutputs()[0], convert->getInputs()[0]);
-  scene.connect(convert->getOutputs()[0], preview->getInputs()[0]);
-  scene.process();
+  scene.graph().connect(load->getOutputs()[0], resize->getInputs()[0]);
+  scene.graph().connect(resize->getOutputs()[0], convert->getInputs()[0]);
+  scene.graph().connect(convert->getOutputs()[0], preview->getInputs()[0]);
+  scene.graph().process();
 
   ASSERT_TRUE(preview->hasImage());
   EXPECT_EQ(preview->imageWidth(), 4);
@@ -130,14 +130,14 @@ TEST(PhImageGraphTest, LoadToTextureNodeBridges) {
 
   PhGraphScene scene;
   auto *load = static_cast<PhImageLoadNode *>(
-      scene.addNode(std::make_shared<PhImageLoadNode>()));
+      scene.graph().addNode(std::make_shared<PhImageLoadNode>()));
   auto *toTex = static_cast<PhImageToTextureNode *>(
-      scene.addNode(std::make_shared<PhImageToTextureNode>()));
+      scene.graph().addNode(std::make_shared<PhImageToTextureNode>()));
   load->setPath(path);
   toTex->setTexture(PhRef<PhTextureResource>(tex));
 
-  scene.connect(load->getOutputs()[0], toTex->getInputs()[0]);
-  scene.process();
+  scene.graph().connect(load->getOutputs()[0], toTex->getInputs()[0]);
+  scene.graph().process();
 
   tex->update();
   ASSERT_TRUE(tex->getImage());
@@ -150,12 +150,12 @@ TEST(PhImageGraphTest, LoadToTextureNodeBridges) {
 TEST(PhImageGraphTest, VideoFrameNodeNoPlayerIsSafe) {
   PhGraphScene scene;
   auto *video = static_cast<PhVideoFrameNode *>(
-      scene.addNode(std::make_shared<PhVideoFrameNode>()));
+      scene.graph().addNode(std::make_shared<PhVideoFrameNode>()));
   auto *preview = static_cast<PhImagePreviewNode *>(
-      scene.addNode(std::make_shared<PhImagePreviewNode>()));
+      scene.graph().addNode(std::make_shared<PhImagePreviewNode>()));
   EXPECT_EQ(video->executionPolicy(), PhGraphExecutionPolicy::EveryFrame);
-  scene.connect(video->getOutputs()[0], preview->getInputs()[0]);
-  scene.process();
+  scene.graph().connect(video->getOutputs()[0], preview->getInputs()[0]);
+  scene.graph().process();
 
   EXPECT_FALSE(preview->hasImage());
   EXPECT_FALSE(video->getOutputs()[1]->value().toBool());   // playing
@@ -167,13 +167,13 @@ TEST(PhImageGraphTest, ToBase64Encodes) {
 
   PhGraphScene scene;
   auto *load = static_cast<PhImageLoadNode *>(
-      scene.addNode(std::make_shared<PhImageLoadNode>()));
+      scene.graph().addNode(std::make_shared<PhImageLoadNode>()));
   auto *b64 = static_cast<PhImageToBase64Node *>(
-      scene.addNode(std::make_shared<PhImageToBase64Node>()));
+      scene.graph().addNode(std::make_shared<PhImageToBase64Node>()));
   load->setPath(path);
 
-  scene.connect(load->getOutputs()[0], b64->getInputs()[0]);
-  scene.process();
+  scene.graph().connect(load->getOutputs()[0], b64->getInputs()[0]);
+  scene.graph().process();
 
   const std::string base64 = b64->getOutputs()[0]->value().toString();
   const std::string mediaType = b64->getOutputs()[1]->value().toString();
@@ -194,18 +194,18 @@ TEST(PhImageGraphTest, SaveWritesFileOnTrigger) {
 
   PhGraphScene scene;
   auto *load = static_cast<PhImageLoadNode *>(
-      scene.addNode(std::make_shared<PhImageLoadNode>()));
-  auto *trigger =
-      static_cast<PhTickNode *>(scene.addNode(std::make_shared<PhTickNode>()));
+      scene.graph().addNode(std::make_shared<PhImageLoadNode>()));
+  auto *trigger = static_cast<PhTickNode *>(
+      scene.graph().addNode(std::make_shared<PhTickNode>()));
   auto *save = static_cast<PhImageSaveNode *>(
-      scene.addNode(std::make_shared<PhImageSaveNode>()));
+      scene.graph().addNode(std::make_shared<PhImageSaveNode>()));
   load->setPath(srcPath);
   save->setPath(outPath);
 
   ASSERT_TRUE(save->getInputs()[0]->isExec());
   ASSERT_TRUE(save->getInputs()[1]->isData());
-  scene.connect(trigger->getOutputs()[0], save->getInputs()[0]);
-  scene.connect(load->getOutputs()[0], save->getInputs()[1]);
+  scene.graph().connect(trigger->getOutputs()[0], save->getInputs()[0]);
+  scene.graph().connect(load->getOutputs()[0], save->getInputs()[1]);
   scene.start();
   scene.update(0.016);
   scene.stop();
@@ -234,13 +234,13 @@ TEST(PhImageGraphTest, SaveFailedExecPulsesOnMissingImage) {
   std::filesystem::remove(outPath);
 
   PhGraphScene scene;
-  auto *trigger =
-      static_cast<PhTickNode *>(scene.addNode(std::make_shared<PhTickNode>()));
+  auto *trigger = static_cast<PhTickNode *>(
+      scene.graph().addNode(std::make_shared<PhTickNode>()));
   auto *save = static_cast<PhImageSaveNode *>(
-      scene.addNode(std::make_shared<PhImageSaveNode>()));
+      scene.graph().addNode(std::make_shared<PhImageSaveNode>()));
   save->setPath(outPath);
 
-  scene.connect(trigger->getOutputs()[0], save->getInputs()[0]);
+  scene.graph().connect(trigger->getOutputs()[0], save->getInputs()[0]);
   scene.start();
   scene.update(0.016);
   scene.stop();
@@ -264,14 +264,14 @@ TEST(PhImageGraphTest, TextureSourceEmitsResourceImage) {
 
   PhGraphScene scene;
   auto *source = static_cast<PhTextureSourceNode *>(
-      scene.addNode(std::make_shared<PhTextureSourceNode>()));
+      scene.graph().addNode(std::make_shared<PhTextureSourceNode>()));
   auto *preview = static_cast<PhImagePreviewNode *>(
-      scene.addNode(std::make_shared<PhImagePreviewNode>()));
+      scene.graph().addNode(std::make_shared<PhImagePreviewNode>()));
   source->setTexture(PhRef<PhTextureResource>(tex));
   EXPECT_EQ(source->executionPolicy(), PhGraphExecutionPolicy::EveryFrame);
 
-  scene.connect(source->getOutputs()[0], preview->getInputs()[0]);
-  scene.process();
+  scene.graph().connect(source->getOutputs()[0], preview->getInputs()[0]);
+  scene.graph().process();
 
   ASSERT_TRUE(preview->hasImage());
   EXPECT_EQ(preview->imageWidth(), 11);
@@ -281,17 +281,17 @@ TEST(PhImageGraphTest, TextureSourceEmitsResourceImage) {
 TEST(PhImageGraphTest, TextureSourceNoTextureIsSafe) {
   PhGraphScene scene;
   auto *source = static_cast<PhTextureSourceNode *>(
-      scene.addNode(std::make_shared<PhTextureSourceNode>()));
-  scene.process();
+      scene.graph().addNode(std::make_shared<PhTextureSourceNode>()));
+  scene.graph().process();
   EXPECT_EQ(source->getOutputs()[0]->value().getAs<PhImage>(), nullptr);
 }
 
 TEST(PhImageGraphTest, BadPathYieldsNoImage) {
   PhGraphScene scene;
   auto *load = static_cast<PhImageLoadNode *>(
-      scene.addNode(std::make_shared<PhImageLoadNode>()));
+      scene.graph().addNode(std::make_shared<PhImageLoadNode>()));
   load->setPath("/nonexistent/does-not-exist.png");
-  scene.process();
+  scene.graph().process();
 
   EXPECT_EQ(load->getOutputs()[0]->value().getAs<PhImage>(), nullptr);
 }

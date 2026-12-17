@@ -2,6 +2,8 @@
 
 #include "PhEngine.hpp"
 #include "core/PhObject.hpp"
+#include "graph/PhGraph.hpp"
+#include "graph/PhGraphPort.hpp"
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeInfo.hpp"
@@ -10,8 +12,6 @@
 #include "scene/PhSceneObjectDirectory.hpp"
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/PhSceneServer.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/PhGraphScene.hpp"
 
 #include <optional>
 

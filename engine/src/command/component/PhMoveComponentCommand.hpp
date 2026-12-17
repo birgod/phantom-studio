@@ -8,14 +8,14 @@
 #include <memory>
 #include <string>
 
-class PhNodeComponent;
+class PhComponent;
 class PhSceneNode;
 
 // Moves a node's component from one place among its components to another.
 // The component stays attached throughout, so nothing it runs is restarted.
 class PH_API PhMoveComponentCommand : public PhCommand {
   PhRef<PhSceneNode> _nodeRef;
-  std::shared_ptr<PhNodeComponent> _component;
+  std::shared_ptr<PhComponent> _component;
   size_t _from = 0;
   size_t _to = 0;
 

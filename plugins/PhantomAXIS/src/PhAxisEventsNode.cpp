@@ -1,7 +1,7 @@
 #include "PhAxisEventsNode.hpp"
 
+#include <graph/PhGraphPort.hpp>
 #include <reflection/PhReflection.hpp>
-#include <scene/graph/PhGraphPort.hpp>
 #include <serialization/PhArchive.hpp>
 #include "PhAxisCameraResource.hpp"
 #include "PhAxisEvents.hpp"

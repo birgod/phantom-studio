@@ -331,38 +331,89 @@ PhArchive archiveOf(const PhVariant &value, int depth) {
 }
 
 // ---- YAML ----
-YAML::Node toYaml(const PhArchive &a) {
+
+// Whether text written plainly would read back as something else ("0", "yes",
+// "1.5", ""): such text is written quoted, which reads as text.
+bool readsAsOtherThanText(const std::string &text) {
+  if (text.empty())
+    return true;
+  YAML::Node plain;
+  try {
+    plain = YAML::Load(text);
+  } catch (...) {
+    return true;
+  }
+  if (!plain.IsScalar())
+    return true;
+  try {
+    plain.as<bool>();
+    return true;
+  } catch (...) {
+  }
+  try {
+    plain.as<double>();
+    return true;
+  } catch (...) {
+  }
+  return plain.as<std::string>() != text;
+}
+
+void emitYamlText(YAML::Emitter &out, const std::string &text) {
+  if (readsAsOtherThanText(text))
+    out << YAML::DoubleQuoted;
+  out << text;
+}
+
+void emitYaml(YAML::Emitter &out, const PhArchive &a) {
   switch (a.type()) {
   case PhArchive::Type::Bool:
-    return YAML::Node(a.asBool());
+    out << a.asBool();
+    return;
   case PhArchive::Type::Int:
     if (const auto big = bigUnsigned(a))
-      return YAML::Node(*big);
-    return YAML::Node(a.asInt());
-  case PhArchive::Type::Double:
-    return YAML::Node(a.asDouble());
+      out << *big;
+    else
+      out << a.asInt();
+    return;
+  case PhArchive::Type::Double: {
+    // A whole one keeps its point: "0" would read back as an int.
+    std::string text = YAML::Node(a.asDouble()).Scalar();
+    if (text.find_first_of(".eEnN") == std::string::npos)
+      text += ".0";
+    out << text;
+    return;
+  }
   case PhArchive::Type::String:
-    return YAML::Node(a.asString());
-  case PhArchive::Type::Array: {
-    YAML::Node n(YAML::NodeType::Sequence);
+    emitYamlText(out, a.asString());
+    return;
+  case PhArchive::Type::Array:
+    out << YAML::BeginSeq;
     for (const auto &e : a.elements())
-      n.push_back(toYaml(e));
-    return n;
-  }
-  case PhArchive::Type::Object: {
-    YAML::Node n(YAML::NodeType::Map);
-    for (const auto &[k, v] : a.members())
-      n[k] = toYaml(v);
-    return n;
-  }
+      emitYaml(out, e);
+    out << YAML::EndSeq;
+    return;
+  case PhArchive::Type::Object:
+    out << YAML::BeginMap;
+    for (const auto &[k, v] : a.members()) {
+      out << YAML::Key;
+      emitYamlText(out, k);
+      out << YAML::Value;
+      emitYaml(out, v);
+    }
+    out << YAML::EndMap;
+    return;
   default:
-    return YAML::Node();
+    out << YAML::Null;
+    return;
   }
 }
 
 PhArchive fromYaml(const YAML::Node &n) {
   switch (n.Type()) {
   case YAML::NodeType::Scalar: {
+    // Quoted: text, whatever it looks like.
+    if (n.Tag() == "!")
+      return PhArchive(n.as<std::string>());
     try {
       return PhArchive(n.as<bool>());
     } catch (...) {
@@ -648,8 +699,11 @@ std::string PhArchive::dump(Format format) const {
   switch (format) {
   case Format::JSON:
     return dumpJson(*this, 2);
-  case Format::YAML:
-    return YAML::Dump(toYaml(*this));
+  case Format::YAML: {
+    YAML::Emitter out;
+    emitYaml(out, *this);
+    return out.c_str();
+  }
   case Format::XML: {
     pugi::xml_document doc;
     toXml(doc.append_child("archive"), *this);

@@ -1,11 +1,11 @@
-#include "scene/graph/nodes/network/PhHttpServerNode.hpp"
+#include "graph/nodes/network/PhHttpServerNode.hpp"
 
+#include "graph/PhGraphPort.hpp"
 #include "network/PhEndpoint.hpp"
 #include "network/PhHttpClient.hpp"
 #include "network/PhIpAddress.hpp"
 #include "network/PhTcpListener.hpp"
 #include "reflection/PhVariant.hpp"
-#include "scene/graph/PhGraphPort.hpp"
 
 #include <string>
 
@@ -26,7 +26,7 @@ TEST(PhHttpServerNode, ServesResponseAndCapturesRequest) {
   PhHttpServerNode node;
   node.setPort(port);
   node.setResponseBody("pong");
-  node.sceneStart();
+  node.startNode();
 
   PhHttpClient client("http://127.0.0.1:" + std::to_string(port));
   client.setReadTimeout(5);
@@ -45,7 +45,7 @@ TEST(PhHttpServerNode, ServesResponseAndCapturesRequest) {
   EXPECT_EQ(outs[0]->value().toString(), "hello"); // request body
   EXPECT_EQ(outs[2]->value().toString(), "POST");  // method
 
-  node.sceneStop();
+  node.stopNode();
 }
 
 TEST(PhHttpServerNode, ResponseInputOverrides) {
@@ -53,7 +53,7 @@ TEST(PhHttpServerNode, ResponseInputOverrides) {
   PhHttpServerNode node;
   node.setPort(port);
   node.setResponseBody("static");
-  node.sceneStart();
+  node.startNode();
 
   // Push a dynamic response value through the input.
   node.getInputs()[0]->setValue(PhVariant(std::string("dynamic")));
@@ -65,7 +65,7 @@ TEST(PhHttpServerNode, ResponseInputOverrides) {
   EXPECT_EQ(res.status, 200);
   EXPECT_EQ(res.body, "dynamic");
 
-  node.sceneStop();
+  node.stopNode();
 }
 
 TEST(PhHttpServerNode, CustomStatus) {
@@ -74,7 +74,7 @@ TEST(PhHttpServerNode, CustomStatus) {
   node.setPort(port);
   node.setStatus(404);
   node.setResponseBody("nope");
-  node.sceneStart();
+  node.startNode();
 
   PhHttpClient client("http://127.0.0.1:" + std::to_string(port));
   client.setReadTimeout(5);
@@ -82,7 +82,7 @@ TEST(PhHttpServerNode, CustomStatus) {
   EXPECT_EQ(res.status, 404);
   EXPECT_EQ(res.body, "nope");
 
-  node.sceneStop();
+  node.stopNode();
 }
 
 // Catches two nodes on one port: the second used to bind it again and fail
@@ -100,9 +100,9 @@ TEST(PhHttpServerNode, TwoOnAPortServeTheirOwnPaths) {
   PhHttpServerNode same;
   same.setPort(port);
   same.setPath("/a");
-  a.sceneStart();
-  b.sceneStart();
-  same.sceneStart();
+  a.startNode();
+  b.startNode();
+  same.startNode();
 
   PhHttpClient client("http://127.0.0.1:" + std::to_string(port));
   client.setReadTimeout(5);
@@ -115,9 +115,9 @@ TEST(PhHttpServerNode, TwoOnAPortServeTheirOwnPaths) {
   a.process();
   EXPECT_EQ(a.getOutputs()[3]->value().toString(), "");
 
-  a.sceneStop();
+  a.stopNode();
   EXPECT_EQ(client.get("/a").status, 404);
   EXPECT_EQ(client.get("/b").body, "B");
-  b.sceneStop();
-  same.sceneStop();
+  b.stopNode();
+  same.stopNode();
 }

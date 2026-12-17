@@ -1,15 +1,15 @@
 #include "core/PhHtml.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/nodes/network/PhSendMailNode.hpp"
+#include "graph/nodes/network/PhWebhookReceiveNode.hpp"
+#include "graph/nodes/text/PhFormatTextNode.hpp"
 #include "network/PhHttpClient.hpp"
 #include "network/PhMimeMessage.hpp"
 #include "network/PhSmtpClient.hpp"
 #include "network/PhTcpListener.hpp"
 #include "resource/network/PhMailSenderResource.hpp"
 #include "resource/network/PhWebhookReceiverResource.hpp"
-#include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphScene.hpp"
-#include "scene/graph/nodes/network/PhSendMailNode.hpp"
-#include "scene/graph/nodes/network/PhWebhookReceiveNode.hpp"
-#include "scene/graph/nodes/text/PhFormatTextNode.hpp"
 #include "settings/PhCredentialSettings.hpp"
 #include "settings/PhSettingsServer.hpp"
 #include <serialization/PhArchive.hpp>
@@ -506,7 +506,7 @@ TEST_F(MailSenderFixture, TheNodeSendsWithoutWaiting) {
   mailer->enable();
   PhSendMailNode node;
   node.setMailer(mailer);
-  node.sceneStart();
+  node.startNode();
   node.findInput("to")->setValue(PhVariant(std::string("a@example.com")));
   node.findInput("subject")->setValue(PhVariant(std::string("From a graph")));
   node.findInput("html")->setValue(PhVariant(std::string("<p>Hi</p>")));
@@ -525,19 +525,19 @@ TEST_F(MailSenderFixture, TheNodeSendsWithoutWaiting) {
   // A message is lines: the last ends in a line break too.
   EXPECT_EQ(read.html, "<p>Hi</p>\n");
   EXPECT_EQ(read.text, "Hi");
-  node.sceneStop();
+  node.stopNode();
 }
 
 TEST_F(MailSenderFixture, TheNodeSaysWhatIsMissing) {
   PhSendMailNode node;
-  node.sceneStart();
+  node.startNode();
   node.findInput("to")->setValue(PhVariant(std::string("a@example.com")));
   node.findInput("trigger")->receivePulse();
   node.process();
   EXPECT_NE(node.findOutput("error")->value().toString().find("No mailer"),
             std::string::npos);
   EXPECT_EQ(node.findOutput("failed")->value().toInteger(), 1);
-  node.sceneStop();
+  node.stopNode();
 }
 
 // Every call a webhook brings in becomes a mail, all of them and in order:
@@ -564,12 +564,15 @@ TEST_F(MailSenderFixture, AGraphSendsEveryMailItIsAskedForInOrder) {
 
   PhGraphScene scene;
   auto *receive = static_cast<PhWebhookReceiveNode *>(
-      scene.createNode("WebhookReceiveNode"));
-  auto *send = static_cast<PhSendMailNode *>(scene.createNode("SendMailNode"));
+      scene.graph().createNode("WebhookReceiveNode"));
+  auto *send =
+      static_cast<PhSendMailNode *>(scene.graph().createNode("SendMailNode"));
   receive->setWebhook(receiver);
   send->setMailer(mailer);
-  ASSERT_TRUE(scene.connectByPortNames(receive, "received", send, "trigger"));
-  ASSERT_TRUE(scene.connectByPortNames(receive, "body", send, "subject"));
+  ASSERT_TRUE(
+      scene.graph().connectByPortNames(receive, "received", send, "trigger"));
+  ASSERT_TRUE(
+      scene.graph().connectByPortNames(receive, "body", send, "subject"));
   send->findInput("to")->setValue(PhVariant(std::string("desk@example.com")));
   scene.start();
 

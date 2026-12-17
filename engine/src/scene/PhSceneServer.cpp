@@ -5,6 +5,9 @@
 #include "core/PhLog.hpp"
 #include "core/PhObjectAffinity.hpp"
 #include "core/PhObjectRegistry.hpp"
+#include "graph/PhGraph.hpp"
+#include "graph/PhGraphNode.hpp"
+#include "graph/PhGraphPort.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
@@ -19,8 +22,6 @@
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
-#include "scene/graph/PhGraphNode.hpp"
-#include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphScene.hpp"
 #include "settings/PhSettingsServer.hpp"
 
@@ -38,10 +39,10 @@
 #include <unordered_map>
 #include <unordered_set>
 
-// Which scene an object belongs to, whatever kind of object it is. A component
-// belongs to its node's scene; a graph node to its graph, and a port to its
-// node's.
-const PhScene *sceneOf(const PhObject &object) {
+// Which scene an object belongs to, by its address, whatever kind of object it
+// is. A component belongs to its node's scene; a graph node to whoever plays
+// its graph (the graph's affinity), and a port to its node's.
+const void *sceneOf(const PhObject &object) {
   if (auto *scene = dynamic_cast<const PhScene *>(&object))
     return scene;
   if (auto *node = dynamic_cast<const PhNode3d *>(&object))
@@ -53,9 +54,11 @@ const PhScene *sceneOf(const PhObject &object) {
   if (auto *component = dynamic_cast<const PhLayerComponent *>(&object))
     return component->getLayer() ? component->getLayer()->getScene() : nullptr;
   if (auto *node = dynamic_cast<const PhGraphNode *>(&object))
-    return node->getGraph();
+    return node->getGraph() ? node->getGraph()->getAffinity() : nullptr;
   if (auto *port = dynamic_cast<const PhGraphPort *>(&object))
-    return port->getNode() ? port->getNode()->getGraph() : nullptr;
+    return port->getNode() && port->getNode()->getGraph()
+               ? port->getNode()->getGraph()->getAffinity()
+               : nullptr;
   return nullptr;
 }
 
@@ -290,7 +293,7 @@ PhSceneServer::findRuntimeForObject(const std::string &objectId) const {
   // resolving it there would run the next call on the caller's thread --
   // straight into the scene the runtime is stepping.
   if (PhObject *object = PhObjectRegistry::resolve(objectId)) {
-    if (const PhScene *owner = sceneOf(*object))
+    if (const void *owner = sceneOf(*object))
       for (const auto &runtime : runtimes)
         if (runtime->scene() == owner)
           return runtime;
@@ -341,6 +344,7 @@ std::vector<PhSceneInfo> PhSceneServer::getSceneInfos() const {
         .targetFps = entry.runtime->getTargetFPS(),
         .currentFps = entry.runtime->getCurrentFPS(),
         .modified = entry.runtime->isModified(),
+        .plays = snapshot.plays,
     });
   }
   return infos;
@@ -398,6 +402,11 @@ std::string PhSceneServer::openSceneAsset(const std::string &assetPath) {
           assetPath);
   PhTypeInfo *type =
       asset ? PhTypeRegistry::getTypeByName(asset->typeName) : nullptr;
+  // An asset that is edited as a scene (a Graph): that scene, on its model.
+  const std::string editedIn =
+      type ? PhTypeChain::metadataString(type, PhMeta::EditedIn) : "";
+  if (!editedIn.empty())
+    type = PhTypeRegistry::getTypeByName(editedIn);
   if (!type || !PhTypeRegistry::isDerivedFrom(
                    type, PhTypeRegistry::getType<PhScene>())) {
     PH_LOG_ERROR("PhSceneServer: '{}' is not a scene asset", assetPath);
@@ -411,9 +420,16 @@ std::string PhSceneServer::openSceneAsset(const std::string &assetPath) {
   // file yet and starts empty.
   scene->setAutoStart(false);
   const std::string source = PhAssetServer::resolveSource(*asset);
-  if (PhFile::exists(source) && !scene->loadFromFile(source))
+  if (!editedIn.empty()) {
+    if (!scene->editResource(
+            PhEngine::getInstance().getSubsystem<PhAssetServer>().openAsset(
+                assetPath)))
+      PH_LOG_WARN("PhSceneServer: could not read '{}'; '{}' opens empty",
+                  source, assetPath);
+  } else if (PhFile::exists(source) && !scene->loadFromFile(source)) {
     PH_LOG_WARN("PhSceneServer: could not read '{}'; '{}' opens empty", source,
                 assetPath);
+  }
   scene->setName(sceneNameForAsset(assetPath));
 
   if (!registerScene(assetPath, scene))
@@ -954,7 +970,8 @@ PH_REGISTRATION {
       .property("loaded", &PhSceneInfo::loaded)
       .property("targetFps", &PhSceneInfo::targetFps)
       .property("currentFps", &PhSceneInfo::currentFps)
-      .property("modified", &PhSceneInfo::modified);
+      .property("modified", &PhSceneInfo::modified)
+      .property("plays", &PhSceneInfo::plays);
 
   PhType<PhSceneOpenedEvent>("SceneOpenedEvent")
       .module("Scene")

@@ -252,6 +252,30 @@ TEST(PhArchiveTest, LargeUnsignedKeepsEveryDigit) {
   EXPECT_EQ(PhArchive(int64_t{-1}).as<uint64_t>(), kMax); // as a cast would
 }
 
+// A node named "0" read back as a number, and setting the name failed.
+TEST(PhArchiveTest, TextThatLooksLikeAnotherValueStaysText) {
+  PhArchive doc = PhArchive::object();
+  PhArchive list = PhArchive::array();
+  for (const char *text :
+       {"0", "40", "1.5", "1e5", "yes", "false", "null", "~", "", "a: b", "- x",
+        "two\nlines", "007e1234", "plain"}) {
+    doc[text] = PhArchive(std::string(text));
+    list.push(PhArchive(std::string(text)));
+  }
+  doc["list"] = list;
+  doc["number"] = PhArchive(40);
+  doc["truth"] = PhArchive(true);
+  doc["whole"] = PhArchive(2.0); // stays a double, not an int
+  doc["half"] = PhArchive(0.5);
+  bool ok = false;
+  const std::string text = doc.dump(PhArchive::Format::YAML);
+  const PhArchive back = PhArchive::parse(text, PhArchive::Format::YAML, &ok);
+  ASSERT_TRUE(ok) << text;
+  EXPECT_EQ(back, doc) << text;
+  EXPECT_NE(text.find("plain: plain"), std::string::npos)
+      << "what reads as itself is not quoted: " << text;
+}
+
 TEST(PhArchiveTest, ToVariantGivesUntypedValues) {
   const PhArchive doc = PhArchive::object({
       {"list", PhArchive::array({1, "two"})},

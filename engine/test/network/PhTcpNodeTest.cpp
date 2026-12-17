@@ -1,11 +1,11 @@
+#include "graph/PhGraphPort.hpp"
+#include "graph/nodes/network/PhTcpClientNode.hpp"
+#include "graph/nodes/network/PhTcpServerNode.hpp"
 #include "network/PhEndpoint.hpp"
 #include "network/PhIpAddress.hpp"
 #include "network/PhNetworkServer.hpp"
 #include "network/PhTcpListener.hpp"
 #include "reflection/PhVariant.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/nodes/network/PhTcpClientNode.hpp"
-#include "scene/graph/nodes/network/PhTcpServerNode.hpp"
 
 #include <chrono>
 #include <string>
@@ -49,7 +49,7 @@ TEST(PhTcpNodes, ClientServerRoundTrip) {
   EXPECT_TRUE(server.getInputs()[1]->isData());
   server.setNetworkServer(&net);
   server.setPort(port);
-  server.sceneStart();
+  server.startNode();
 
   PhTcpClientNode client;
   EXPECT_EQ(client.executionPolicy(), PhGraphExecutionPolicy::OnExecute);
@@ -59,7 +59,7 @@ TEST(PhTcpNodes, ClientServerRoundTrip) {
   client.setNetworkServer(&net);
   client.setAddress("127.0.0.1");
   client.setPort(port);
-  client.sceneStart();
+  client.startNode();
 
   // client -> server
   int clientTriggerPulse = 0;
@@ -95,8 +95,8 @@ TEST(PhTcpNodes, ClientServerRoundTrip) {
   EXPECT_TRUE(server.getOutputs()[1]->value().toBool());
   EXPECT_GE(server.getOutputs()[2]->value().toInteger(), 1);
 
-  client.sceneStop();
-  server.sceneStop();
+  client.stopNode();
+  server.stopNode();
   net.finalize();
 }
 
@@ -108,13 +108,13 @@ TEST(PhTcpNodes, MultiLineFraming) {
   PhTcpServerNode server;
   server.setNetworkServer(&net);
   server.setPort(port);
-  server.sceneStart();
+  server.startNode();
 
   PhTcpClientNode client;
   client.setNetworkServer(&net);
   client.setAddress("127.0.0.1");
   client.setPort(port);
-  client.sceneStart();
+  client.startNode();
 
   // Distinct lines arrive as distinct messages; latest wins per process().
   const char *messages[] = {"one", "two", "three"};
@@ -137,8 +137,8 @@ TEST(PhTcpNodes, MultiLineFraming) {
   }
   EXPECT_EQ(last, "three");
 
-  client.sceneStop();
-  server.sceneStop();
+  client.stopNode();
+  server.stopNode();
   net.finalize();
 }
 
@@ -149,8 +149,8 @@ TEST(PhTcpClientNode, NoServerDoesNotCrash) {
   PhTcpClientNode client;
   client.setNetworkServer(&net);
   client.setAddress("127.0.0.1");
-  client.setPort(1);   // nothing listening
-  client.sceneStart(); // connect fails, no connection
+  client.setPort(1);  // nothing listening
+  client.startNode(); // connect fails, no connection
 
   int clientTriggerPulse = 0;
   executeSend(client, "x", clientTriggerPulse);
@@ -161,7 +161,7 @@ TEST(PhTcpClientNode, NoServerDoesNotCrash) {
   EXPECT_EQ(client.getOutputs()[2]->value().toInteger(), 0);
   EXPECT_EQ(client.getOutputs()[3]->value().toInteger(), 1);
 
-  client.sceneStop();
+  client.stopNode();
   net.finalize();
 }
 
@@ -173,7 +173,7 @@ TEST(PhTcpServerNode, NoClientDoesNotCrash) {
   PhTcpServerNode server;
   server.setNetworkServer(&net);
   server.setPort(port);
-  server.sceneStart();
+  server.startNode();
 
   int serverTriggerPulse = 0;
   executeSend(server, "x", serverTriggerPulse);
@@ -184,6 +184,6 @@ TEST(PhTcpServerNode, NoClientDoesNotCrash) {
   EXPECT_EQ(server.getOutputs()[2]->value().toInteger(), 0);
   EXPECT_EQ(server.getOutputs()[3]->value().toInteger(), 1);
 
-  server.sceneStop();
+  server.stopNode();
   net.finalize();
 }

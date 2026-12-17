@@ -126,6 +126,7 @@ struct PH_API PhSceneLifecycleSnapshot {
   PhScene::SceneState sceneState = PhScene::SceneState::Stopped;
   bool loaded = false;
   bool autoStart = false;
+  bool plays = true; // PhScene::plays
 };
 
 /**

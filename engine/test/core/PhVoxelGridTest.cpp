@@ -1,6 +1,6 @@
 #include <core/PhVoxelGrid.hpp>
-#include <scene/graph/PhGraphPort.hpp>
-#include <scene/graph/nodes/cv/PhVoxelizeNode.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/nodes/cv/PhVoxelizeNode.hpp>
 
 #include <gtest/gtest.h>
 

@@ -1,9 +1,9 @@
 #include <device/sensor/PhSensor.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/nodes/cv/PhPixelToPlaneNode.hpp>
 #include <math/PhCameraIntrinsics.hpp>
 #include <math/PhQuaternion.hpp>
 #include <math/PhVector.hpp>
-#include <scene/graph/PhGraphPort.hpp>
-#include <scene/graph/nodes/cv/PhPixelToPlaneNode.hpp>
 
 #include <cmath>
 #include <memory>

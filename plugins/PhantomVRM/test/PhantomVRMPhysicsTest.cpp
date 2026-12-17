@@ -50,7 +50,7 @@ TEST(PhVrmSpringPhysics, SwaysTheHairOnItsBonesAndOffTheCollider) {
   auto *springs = avatar->getComponent<PhVrmSpringBoneComponent3d>();
   ASSERT_NE(springs, nullptr);
   springs->setSolver(PH_VRM_BACKEND);
-  world.sceneLoad();
+  world.loadNode();
 
   const std::string head = "Root/J_Bip_C_Hips/J_Bip_C_Spine/J_Bip_C_Head";
   PhNode3d *mid = avatar->findByPath(head + "/J_Sec_Hair1/J_Sec_Hair2");
@@ -83,7 +83,7 @@ TEST(PhVrmSpringPhysics, SwaysTheHairOnItsBonesAndOffTheCollider) {
   springs->setSolver("no such backend");
   step(*springs, 1.0 / 60.0);
   EXPECT_EQ(springs->getStatus().severity, PhSeverity::Warning);
-  world.sceneUnload();
+  world.unloadNode();
   fs::remove(path);
 }
 
@@ -112,7 +112,7 @@ TEST(PhVrmSpringPhysics, SwaysRealAvatars) {
     auto *springs = avatar->getComponent<PhVrmSpringBoneComponent3d>();
     ASSERT_NE(springs, nullptr);
     springs->setSolver(PH_VRM_BACKEND);
-    world.sceneLoad();
+    world.loadNode();
     step(*springs, 0.0);
     const auto started = std::chrono::steady_clock::now();
     for (int i = 0; i < 120; ++i) {
@@ -136,6 +136,6 @@ TEST(PhVrmSpringPhysics, SwaysRealAvatars) {
     std::cout << container.getVrm()->meta.name << ": "
               << springs->getStatus().message << " " << perStep
               << " ms a step\n";
-    world.sceneUnload();
+    world.unloadNode();
   }
 }

@@ -3280,11 +3280,11 @@ static void definePhantomEngineModule(py::module_ &m) {
   // run, not what to run on -- so there is nothing for the class to hold and
   // nothing for this to be but a name.
   //
-  // In SceneGraph rather than at the root, because it is a *type* and types
+  // In Graph rather than at the root, because it is a *type* and types
   // live in the module they belong to. Only a graph node has pins, and the
   // root is for the verbs a script declares itself with (export, input_port)
   // plus the modules themselves.
-  if (const auto it = g_moduleObjects.find("SceneGraph");
+  if (const auto it = g_moduleObjects.find("Graph");
       it != g_moduleObjects.end())
     py::class_<PhScriptExec>(it->second, "PhExec");
 

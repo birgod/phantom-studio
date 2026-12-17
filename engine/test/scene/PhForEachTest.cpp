@@ -3,20 +3,20 @@
 #include <command/graph/PhGroupNodesCommand.hpp>
 #include <command/graph/PhTurnIntoForEachCommand.hpp>
 #include <command/graph/PhUngroupNodesCommand.hpp>
-#include <scene/graph/PhGraphArchive.hpp>
-#include <scene/graph/PhGraphContainer.hpp>
-#include <scene/graph/PhGraphInterfaceNode.hpp>
-#include <scene/graph/PhGraphValue.hpp>
-#include <scene/graph/nodes/flow/PhFailNode.hpp>
-#include <scene/graph/nodes/flow/PhForEachNode.hpp>
-#include <scene/graph/nodes/flow/PhIfNode.hpp>
-#include <scene/graph/nodes/flow/PhWaitAllNode.hpp>
-#include <scene/graph/nodes/graph/PhGraphInputNode.hpp>
-#include <scene/graph/nodes/graph/PhGraphOutputNode.hpp>
-#include <scene/graph/nodes/text/PhFormatTextNode.hpp>
-#include <scene/graph/nodes/time/PhDelayNode.hpp>
-#include <scene/graph/nodes/time/PhTickNode.hpp>
-#include <scene/graph/run/PhGraphConversion.hpp>
+#include <graph/PhGraphArchive.hpp>
+#include <graph/PhGraphContainer.hpp>
+#include <graph/PhGraphInterfaceNode.hpp>
+#include <graph/PhGraphValue.hpp>
+#include <graph/nodes/flow/PhFailNode.hpp>
+#include <graph/nodes/flow/PhForEachNode.hpp>
+#include <graph/nodes/flow/PhIfNode.hpp>
+#include <graph/nodes/flow/PhWaitAllNode.hpp>
+#include <graph/nodes/graph/PhGraphInputNode.hpp>
+#include <graph/nodes/graph/PhGraphOutputNode.hpp>
+#include <graph/nodes/text/PhFormatTextNode.hpp>
+#include <graph/nodes/time/PhDelayNode.hpp>
+#include <graph/nodes/time/PhTickNode.hpp>
+#include <graph/run/PhGraphConversion.hpp>
 #include "PhGraphAssetsTest.hpp"
 
 #include <algorithm>
@@ -143,7 +143,7 @@ struct Lists {
 
 // items -> For Each [Total] -> kept, count. `keepLarge`: only totals from 100.
 Lists makeLists(PhGraphScene &scene, bool keepLarge) {
-  scene.setExecution(PhGraphExecution::PerEvent);
+  scene.setExecution(PhGraphExecution::OneShot);
   Lists made{add<PhGraphInputNode>(scene), add<PhForEachNode>(scene), nullptr,
              add<PhGraphOutputNode>(scene)};
   made.input->setInputs({"items (json)"});
@@ -170,7 +170,8 @@ Lists makeLists(PhGraphScene &scene, bool keepLarge) {
 
 PhGraphRunInfo runOnce(PhGraphRunServer &server, const PhGraphScene &scene,
                        const PhGraphNode *trigger, const std::string &input) {
-  const std::string id = server.startGraph(scene, *trigger, json(input));
+  const std::string id =
+      server.startGraph(scene.graph(), *trigger, json(input));
   const auto end = Clock::now() + std::chrono::seconds(20);
   while (!server.getRun(id).isOver() && Clock::now() < end)
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -311,7 +312,7 @@ TEST_F(PhForEachTest, AThousandItemsDoNotWaitForEachOther) {
 
 TEST_F(PhForEachTest, OneInAnotherAndInputsTheSameForAll) {
   PhGraphScene scene;
-  scene.setExecution(PhGraphExecution::PerEvent);
+  scene.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(scene);
   input->setInputs({"rows (json)", "unit (text)"});
   auto *output = add<PhGraphOutputNode>(scene);
@@ -343,9 +344,10 @@ TEST_F(PhForEachTest, OneInAnotherAndInputsTheSameForAll) {
 
   // From its file, for what a saved one keeps.
   PhGraphScene loaded;
-  ASSERT_TRUE(loaded.loadArchiveText(scene.dumpArchive()));
-  const auto run = runOnce(workflows(), loaded, loaded.findNode(input->getId()),
-                           R"({"rows":[["a","b"],[],["c"]],"unit":"m"})");
+  ASSERT_TRUE(loaded.graph().loadArchiveText(scene.graph().dumpArchive()));
+  const auto run =
+      runOnce(workflows(), loaded, loaded.graph().findNode(input->getId()),
+              R"({"rows":[["a","b"],[],["c"]],"unit":"m"})");
   EXPECT_EQ(outputOf(run, "result"), R"([["0.0=am","0.1=bm"],[],["2.0=cm"]])")
       << run.error;
 
@@ -371,7 +373,7 @@ TEST_F(PhForEachTest, AGraphThatGoesOnDoesNotWaitForIt) {
   scene.update(0.01);
   EXPECT_FALSE(each->isGoing());
 
-  scene.processNode(each); // its button
+  scene.graph().processNode(each); // its button
   const auto before = Clock::now();
   scene.update(0.01);
   EXPECT_LT(Clock::now() - before, std::chrono::milliseconds(12));
@@ -400,7 +402,7 @@ TEST_F(PhForEachTest, StoppingTheGraphEndsIt) {
   each->findInput("items")->setValue(json("[1,2,3]"));
   scene.load();
   scene.start();
-  scene.processNode(each);
+  scene.graph().processNode(each);
   scene.update(0.01);
   ASSERT_TRUE(each->isGoing());
   const auto before = Clock::now();
@@ -410,10 +412,10 @@ TEST_F(PhForEachTest, StoppingTheGraphEndsIt) {
   EXPECT_EQ(pulses(each, "done") + pulses(each, "failed"), 0u);
 
   // And a run that is asked to end.
-  scene.setExecution(PhGraphExecution::PerEvent);
+  scene.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(scene);
   wire(scene, input, "started", each, "start");
-  const std::string id = workflows().startGraph(scene, *input);
+  const std::string id = workflows().startGraph(scene.graph(), *input);
   ASSERT_TRUE(eventually([&] {
     return workflows().getRun(id).state == PhGraphRunState::Running;
   }));
@@ -422,10 +424,9 @@ TEST_F(PhForEachTest, StoppingTheGraphEndsIt) {
   EXPECT_EQ(workflows().getRun(id).state, PhGraphRunState::Stopped);
 }
 
-// A Task an item has going puts things in order before the For Each is over.
-TEST_F(PhForEachTest, ATaskInAnItemCleansUpFirst) {
+// A Graph an item has going puts things in order before the For Each is over.
+TEST_F(PhForEachTest, AGraphInAnItemCleansUpFirst) {
   PhGraphScene inner;
-  inner.setExecution(PhGraphExecution::Task);
   auto *input = add<PhGraphInputNode>(inner);
   auto *work = add<PhDelayNode>(inner);
   work->setDelaySeconds(60.0);
@@ -446,7 +447,7 @@ TEST_F(PhForEachTest, ATaskInAnItemCleansUpFirst) {
   each->findInput("items")->setValue(json("[1,2,3]"));
   scene.load();
   scene.start();
-  scene.processNode(each);
+  scene.graph().processNode(each);
   for (int i = 0; i < 3; ++i)
     scene.update(0.01);
   ASSERT_TRUE(each->isGoing());
@@ -469,7 +470,7 @@ TEST_F(PhForEachTest, WhatNeverEndsHasNoPlaceInIt) {
 
 TEST_F(PhForEachTest, AGroupThatWasTriedOnOneIsTurnedIntoIt) {
   PhGraphScene scene;
-  scene.setExecution(PhGraphExecution::PerEvent);
+  scene.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(scene);
   input->setInputs({"items (json)"});
   auto *total = add<PhTotalNode>(scene);
@@ -479,11 +480,11 @@ TEST_F(PhForEachTest, AGroupThatWasTriedOnOneIsTurnedIntoIt) {
   wire(scene, total, "line", output, "result");
   wire(scene, total, "done", output, "finish");
 
-  PhGroupNodesCommand group(&scene, "", {total->getId()});
+  PhGroupNodesCommand group(&scene.graph(), "", {total->getId()});
   group.execute();
   auto *made = dynamic_cast<PhGroupNode *>(total->getParent());
   ASSERT_NE(made, nullptr);
-  const std::string before = scene.dumpArchive();
+  const std::string before = scene.graph().dumpArchive();
 
   PhTurnIntoForEachCommand turn(made);
   ASSERT_EQ(turn.whyNot(), "");
@@ -496,10 +497,11 @@ TEST_F(PhForEachTest, AGroupThatWasTriedOnOneIsTurnedIntoIt) {
             R"({"name":"C","total":500}])")
       << run.error;
   EXPECT_NE(PhTurnIntoForEachCommand(each).whyNot(), "");
-  EXPECT_NE(PhUngroupNodesCommand(&scene, "", each->getId()).whyNot(), "");
+  EXPECT_NE(PhUngroupNodesCommand(&scene.graph(), "", each->getId()).whyNot(),
+            "");
 
   turn.undo();
-  EXPECT_EQ(scene.dumpArchive(), before);
+  EXPECT_EQ(scene.graph().dumpArchive(), before);
   turn.execute();
   run = runOnce(workflows(), scene, input, kNormal);
   EXPECT_EQ(run.state, PhGraphRunState::Succeeded) << run.error;
@@ -513,18 +515,18 @@ TEST_F(PhForEachTest, AGroupMadeAGraphKeepsItsWires) {
   a->setFormat("a");
   b->setFormat("{{a}}b");
   wire(scene, a, "text", b, "a");
-  PhGroupNodesCommand group(&scene, "", {a->getId(), b->getId()});
+  PhGroupNodesCommand group(&scene.graph(), "", {a->getId(), b->getId()});
   group.execute();
   PhGraphScene graph;
-  ASSERT_TRUE(PhGraphArchive::loadScene(graph, phExtractGraph(*group.group())));
-  EXPECT_EQ(graph.rootContainer().getConnections().size(), 1u);
+  ASSERT_TRUE(graph.loadArchive(phExtractGraph(*group.group())));
+  EXPECT_EQ(graph.graph().rootContainer().getConnections().size(), 1u);
 }
 
 // ---------------------------------------------------------- Wait All, Fail
 
 TEST_F(PhForEachTest, WaitAllGoesOnOnceAllCame) {
   PhGraphScene scene;
-  scene.setExecution(PhGraphExecution::PerEvent);
+  scene.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(scene);
   input->setInputs({"isBoth (bool)"});
   auto *delay = add<PhDelayNode>(scene);
@@ -548,15 +550,15 @@ TEST_F(PhForEachTest, WaitAllGoesOnOnceAllCame) {
 
   // Its pins keep their wires as it is loaded.
   PhGraphScene loaded;
-  ASSERT_TRUE(loaded.loadArchiveText(scene.dumpArchive()));
-  EXPECT_EQ(loaded.findNode(wait->getId())->getInputs().size(), 3u);
+  ASSERT_TRUE(loaded.graph().loadArchiveText(scene.graph().dumpArchive()));
+  EXPECT_EQ(loaded.graph().findNode(wait->getId())->getInputs().size(), 3u);
   wait->setBranches(2);
   EXPECT_EQ(wait->getInputs().size(), 2u);
 }
 
 TEST_F(PhForEachTest, FailSaysWhy) {
   PhGraphScene scene;
-  scene.setExecution(PhGraphExecution::PerEvent);
+  scene.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(scene);
   input->setInputs({"name (text)"});
   auto *fail = add<PhFailNode>(scene);
@@ -578,7 +580,7 @@ TEST_F(PhForEachTest, ARunIsThereToBeLookedInto) {
   const uint64_t before = workflows().revision();
   const auto run = runOnce(workflows(), scene, lists.input, kBad);
   EXPECT_GT(workflows().revision(), before);
-  EXPECT_EQ(run.graphId, scene.getId());
+  EXPECT_EQ(run.graphId, scene.graph().getId());
   const auto steps = workflows().getSteps(run.id);
 
   const auto *each = stepOf(steps, lists.each);
@@ -608,7 +610,7 @@ TEST_F(PhForEachTest, AStoppedRunSaysWhatWasAtWork) {
   const Lists lists = makeLists(scene, false);
   lists.total->findInput("ms")->setValue(PhVariant(60000.0));
   const std::string id =
-      workflows().startGraph(scene, *lists.input, json(kNormal));
+      workflows().startGraph(scene.graph(), *lists.input, json(kNormal));
   ASSERT_TRUE(eventually(
       [&] { return stepOf(workflows().getSteps(id), lists.each) != nullptr; }));
   const auto going = workflows().getRun(id);
@@ -628,20 +630,21 @@ TEST_F(PhForEachTest, TriggerStartsAGraphThatGoesOn) {
   scene.setExecution(PhGraphExecution::Continuous);
   lists.input->setSample(kNormal);
   scene.start();
-  scene.processNode(lists.input);
+  scene.graph().processNode(lists.input);
   for (int i = 0; i < 20; ++i)
-    scene.process();
+    scene.graph().process();
   EXPECT_EQ(textOf(lists.each, "count"), "3");
   scene.stop();
 }
 
-TEST_F(PhForEachTest, WhatACallDidIsKeptWithWhoCalled) {
+// A part started in a run is of that run: it has none of its own.
+TEST_F(PhForEachTest, APartInARunIsOfThatRun) {
   PhGraphScene inner;
   const Lists lists = makeLists(inner, false);
   const std::string path = save("Lists", inner);
 
   PhGraphScene outer;
-  outer.setExecution(PhGraphExecution::PerEvent);
+  outer.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(outer);
   input->setInputs({"items (json)"});
   auto *call = addPart(outer, path);
@@ -650,23 +653,20 @@ TEST_F(PhForEachTest, WhatACallDidIsKeptWithWhoCalled) {
   wire(outer, input, "items", call, "items");
   wire(outer, call, "count", output, "result");
   wire(outer, call, "done", output, "finish");
-  const std::string id = workflows().startGraph(outer, *input, json(kNormal));
+  const std::string id =
+      workflows().startGraph(outer.graph(), *input, json(kNormal));
   ASSERT_TRUE(eventually([&] { return workflows().getRun(id).isOver(); }));
   EXPECT_EQ(outputOf(workflows().getRun(id), "result"), "3")
       << workflows().getRun(id).error;
 
-  const auto calls = workflows().getRuns(path);
-  ASSERT_EQ(calls.size(), 1u);
-  EXPECT_EQ(calls[0].caller, id);
-  EXPECT_EQ(calls[0].graphId, inner.getId());
-  EXPECT_NE(stepOf(workflows().getSteps(calls[0].id), lists.total, "2"),
-            nullptr);
-  EXPECT_EQ(workflows().getRuns(outer.getId()).size(), 1u);
+  (void)lists;
+  EXPECT_TRUE(workflows().getRuns(path).empty());
+  EXPECT_EQ(workflows().getRuns(outer.graph().getId()).size(), 1u);
 }
 
 TEST_F(PhForEachTest, OnlyTheLastFewAreKeptAndLargeValuesAreCut) {
   PhGraphScene scene;
-  scene.setExecution(PhGraphExecution::PerEvent);
+  scene.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(scene);
   input->setInputs({"text (text)"});
   auto *output = add<PhGraphOutputNode>(scene);

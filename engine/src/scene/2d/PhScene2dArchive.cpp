@@ -4,9 +4,9 @@
 #include "scene/2d/PhComponent2d.hpp"
 #include "scene/2d/PhNode2d.hpp"
 #include "scene/2d/PhScene2d.hpp"
-#include "scene/PhSceneIdRemap.hpp"
 #include "scene/PhSceneNodeArchive.hpp"
 #include "serialization/PhArchiveFile.hpp"
+#include "serialization/PhIdRemap.hpp"
 
 namespace {
 std::unique_ptr<PhSceneNode> makeNode2d() {
@@ -39,7 +39,7 @@ std::unique_ptr<PhNode2d> PhScene2dArchive::createNode(const PhArchive &node) {
 std::unique_ptr<PhNode2d>
 PhScene2dArchive::instantiateNode(const PhArchive &node) {
   PhArchive fresh = node;
-  PhSceneIdRemap::freshen(fresh);
+  PhIdRemap::freshen(fresh);
   return createNode(fresh);
 }
 

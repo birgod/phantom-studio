@@ -1,7 +1,7 @@
 #pragma once
 
-#include <scene/graph/nodes/ai/PhChatModelNode.hpp>
-#include <scene/graph/nodes/ai/PhEmbedderNode.hpp>
+#include <graph/nodes/ai/PhChatModelNode.hpp>
+#include <graph/nodes/ai/PhEmbedderNode.hpp>
 #include "PhOllamaProtocol.hpp"
 
 // A model Ollama runs, for an LLM, Vision or Agent node. Besides the model and

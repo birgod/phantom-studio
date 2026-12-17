@@ -408,7 +408,7 @@ TEST(PhVrmExpressionsComponent3d, ShowsTheDevicesFaceAndTheOneSet) {
       root->findByPath("Root/Body")->getComponent<PhMorphTargetsComponent3d>();
   ASSERT_NE(morphs, nullptr);
   EXPECT_EQ(expressions->getWeights().size(), 3u) << "every expression listed";
-  root->sceneLoad();
+  root->loadNode();
 
   auto device = std::make_shared<FakeFace>();
   expressions->setDevice(PhRef<PhSensorSourceResource>(device));
@@ -431,7 +431,7 @@ TEST(PhVrmExpressionsComponent3d, ShowsTheDevicesFaceAndTheOneSet) {
 
   expressions->setEnabled(false);
   EXPECT_FLOAT_EQ(liftedCorner(*morphs), 1.0f);
-  root->sceneUnload();
+  root->unloadNode();
   fs::remove(path);
 }
 
@@ -446,8 +446,8 @@ TEST(PhVrmExpressionsComponent3d, TintsItsAvatarsOwnMaterial) {
   auto other = build(container);
   ASSERT_NE(blushing, nullptr);
   ASSERT_NE(other, nullptr);
-  blushing->sceneLoad();
-  other->sceneLoad();
+  blushing->loadNode();
+  other->loadNode();
   const auto rendererOf = [](PhNode3d &root) {
     return root.findByPath("Root/Body")
         ->getComponent<PhMeshRendererComponent3d>();
@@ -496,8 +496,8 @@ TEST(PhVrmExpressionsComponent3d, TintsItsAvatarsOwnMaterial) {
   ASSERT_NE(renderer->getLiveMaterialAt(0), nullptr);
   expressions->setEnabled(false);
   EXPECT_EQ(renderer->getLiveMaterialAt(0), nullptr) << "let go when off";
-  blushing->sceneUnload();
-  other->sceneUnload();
+  blushing->unloadNode();
+  other->unloadNode();
   fs::remove(path);
 }
 
@@ -522,7 +522,7 @@ TEST(PhVrmLookAtComponent3d, TheEyesTurnTowardsTheTarget) {
   target->transform().setPosition(PhVector3f(
       Eigen::Vector3f(Eigen::Vector3f(3, 0, 0) + eyes + ahead + left)));
   lookAt->setTarget(PhRef<PhNode3d>(target));
-  world.sceneLoad();
+  world.loadNode();
   lookAt->peelPose();
   lookAt->lateUpdateContent();
   EXPECT_NEAR(lookAt->getYaw(), 45.0, 1e-3) << lookAt->getStatus().message;
@@ -543,7 +543,7 @@ TEST(PhVrmLookAtComponent3d, TheEyesTurnTowardsTheTarget) {
   lookAt->peelPose();
   lookAt->lateUpdateContent();
   EXPECT_NEAR(angleBetween(facing(Bone::LeftEye), ahead), 0.0f, 1e-3f);
-  world.sceneUnload();
+  world.unloadNode();
   fs::remove(path);
 }
 
@@ -573,13 +573,13 @@ TEST(PhVrmLookAtComponent3d, SaysWhenItHasNoLookExpressions) {
     PhNode3d *target = world.createChild("Target");
     target->transform().setPosition(PhVector3f(container.getVrm()->left()));
     lookAt->setTarget(PhRef<PhNode3d>(target));
-    world.sceneLoad();
+    world.loadNode();
     lookAt->peelPose();
     lookAt->lateUpdateContent();
     EXPECT_EQ(lookAt->getStatus().severity,
               hasThem ? PhSeverity::Ok : PhSeverity::Warning)
         << lookAt->getStatus().message;
-    world.sceneUnload();
+    world.unloadNode();
     fs::remove(path);
   }
 }
@@ -722,7 +722,7 @@ TEST(PhVrmSpringBoneComponent3d, TheHairFallsAndKeepsOffTheCollider) {
   ASSERT_NE(avatar, nullptr);
   auto *springs = avatar->getComponent<PhVrmSpringBoneComponent3d>();
   ASSERT_NE(springs, nullptr);
-  world.sceneLoad();
+  world.loadNode();
   PhNode3d *head = hairNode(*avatar, "");
   PhNode3d *mid = hairNode(*avatar, "/J_Sec_Hair1/J_Sec_Hair2");
   PhNode3d *tip = hairNode(*avatar, "/J_Sec_Hair1/J_Sec_Hair2/J_Sec_Hair3");
@@ -757,7 +757,7 @@ TEST(PhVrmSpringBoneComponent3d, TheHairFallsAndKeepsOffTheCollider) {
   springs->reset();
   step(*springs, 0.0);
   EXPECT_LT((worldAt(*tip) - tipAtRest).norm(), 1e-5f);
-  world.sceneUnload();
+  world.unloadNode();
   fs::remove(path);
 }
 
@@ -777,7 +777,7 @@ TEST(PhVrmSpringBoneComponent3d, StiffHairTrailsAndComesBack) {
   PhNode3d *avatar = world.addChild(build(container));
   auto *springs = avatar->getComponent<PhVrmSpringBoneComponent3d>();
   ASSERT_NE(springs, nullptr);
-  world.sceneLoad();
+  world.loadNode();
   PhNode3d *tip = hairNode(*avatar, "/J_Sec_Hair1/J_Sec_Hair2/J_Sec_Hair3");
   ASSERT_NE(tip, nullptr);
   const auto onAvatar = [&] {
@@ -796,7 +796,7 @@ TEST(PhVrmSpringBoneComponent3d, StiffHairTrailsAndComesBack) {
     step(*springs, 1.0 / 60.0);
   EXPECT_LT((onAvatar() - rest).norm(), 1e-3f);
   EXPECT_FALSE(springs->hasLiveContent()) << "at rest: nothing to draw";
-  world.sceneUnload();
+  world.unloadNode();
   fs::remove(path);
 }
 
@@ -981,14 +981,14 @@ TEST(PhVrmContainer3dResource, RealAvatarsStandAndFollow) {
     PhRetargetComponent3d *retarget = retargetComponent.get();
     target->addComponent(retargetComponent);
     retarget->setSource(PhRef<PhNode3d>(source));
-    world.sceneLoad();
-    retarget->sceneUpdateContent(); // taken up at rest
+    world.loadNode();
+    retarget->updateNodeContent(); // taken up at rest
 
     // The arm down from the T pose; the other follows.
     PhNode3d *arm = figure.nodes[static_cast<size_t>(Bone::LeftUpperArm)];
     arm->transform().setRotation(PhQuaternionf(
         Eigen::Quaternionf(Eigen::AngleAxisf(1.2f, Eigen::Vector3f::UnitZ()))));
-    retarget->sceneUpdateContent();
+    retarget->updateNodeContent();
     const auto direction = [&](const PhNode3d &root) {
       return Eigen::Vector3f(inRoot(root, Bone::LeftLowerArm) -
                              inRoot(root, Bone::LeftUpperArm))

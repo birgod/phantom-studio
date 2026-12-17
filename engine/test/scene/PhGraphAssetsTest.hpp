@@ -2,14 +2,14 @@
 
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
+#include <graph/PhGraphConnection.hpp>
+#include <graph/PhGraphNode.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/nodes/graph/PhGraphReferenceNode.hpp>
+#include <graph/run/PhGraphRunServer.hpp>
 #include <os/PhFilePath.hpp>
 #include <reflection/PhReflection.hpp>
-#include <scene/graph/PhGraphConnection.hpp>
-#include <scene/graph/PhGraphNode.hpp>
-#include <scene/graph/PhGraphPort.hpp>
 #include <scene/graph/PhGraphScene.hpp>
-#include <scene/graph/nodes/graph/PhGraphReferenceNode.hpp>
-#include <scene/graph/run/PhGraphRunServer.hpp>
 
 #include <chrono>
 #include <filesystem>
@@ -44,12 +44,12 @@ PH_REGISTRATION {
 }
 
 template <typename T> T *add(PhGraphScene &scene) {
-  return static_cast<T *>(scene.addNode(std::make_shared<T>()));
+  return static_cast<T *>(scene.graph().addNode(std::make_shared<T>()));
 }
 
 inline void wire(PhGraphScene &scene, PhGraphNode *from, const char *output,
                  PhGraphNode *to, const char *input) {
-  ASSERT_NE(scene.connectByPortNames(from, output, to, input), nullptr)
+  ASSERT_NE(scene.graph().connectByPortNames(from, output, to, input), nullptr)
       << from->getName() << "." << output << " -> " << to->getName() << "."
       << input;
 }
@@ -57,6 +57,16 @@ inline void wire(PhGraphScene &scene, PhGraphNode *from, const char *output,
 inline PhGraphReferenceNode *addPart(PhGraphScene &scene,
                                      const std::string &path) {
   auto *part = add<PhGraphReferenceNode>(scene);
+  part->setAsset(path);
+  return part;
+}
+
+// One spliced into the graph it is in, its values flowing through as a
+// group's do.
+inline PhGraphReferenceNode *addAlwaysPart(PhGraphScene &scene,
+                                           const std::string &path) {
+  auto *part = add<PhGraphReferenceNode>(scene);
+  part->setMode(PhGraphPartMode::Always);
   part->setAsset(path);
   return part;
 }
@@ -89,12 +99,12 @@ protected:
     return PhEngine::getInstance().getSubsystem<PhGraphRunServer>();
   }
 
-  // Saves the graph as an asset and returns its path.
+  // Saves the graph as a Graph asset and returns its path.
   std::string save(const std::string &name, const PhGraphScene &scene) {
     auto &assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
     const std::string path = "assets://" + name + ".asset";
     if (!assets.getByPath(path)) {
-      EXPECT_TRUE(assets.createAsset("GraphScene", path));
+      EXPECT_TRUE(assets.createAsset("GraphResource", path));
     }
     EXPECT_TRUE(scene.saveToFile(
         PhAssetServer::resolveSource(assets.assetByPath(path))));

@@ -1,13 +1,13 @@
-#include "scene/graph/nodes/ai/PhLlmNode.hpp"
+#include "graph/nodes/ai/PhLlmNode.hpp"
 
 #include "ai/PhAiProvider.hpp"
 #include "ai/PhAiTypes.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/PhGraphValue.hpp"
+#include "graph/nodes/ai/PhChatModelNode.hpp"
+#include "graph/nodes/ai/PhConversationMemoryNode.hpp"
 #include "reflection/PhVariant.hpp"
-#include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphScene.hpp"
-#include "scene/graph/PhGraphValue.hpp"
-#include "scene/graph/nodes/ai/PhChatModelNode.hpp"
-#include "scene/graph/nodes/ai/PhConversationMemoryNode.hpp"
 
 #include <chrono>
 #include <memory>
@@ -53,12 +53,12 @@ struct Wired {
   explicit Wired(bool withModel = true) {
     auto made = std::make_shared<PhLlmNode>();
     node = made.get();
-    scene.addNode(made);
+    scene.graph().addNode(made);
     if (!withModel)
       return;
     auto model = std::make_shared<MockModelNode>();
-    scene.addNode(model);
-    scene.connectByPortNames(model.get(), "model", node, "model");
+    scene.graph().addNode(model);
+    scene.graph().connectByPortNames(model.get(), "model", node, "model");
   }
 };
 
@@ -161,12 +161,12 @@ struct Scripted {
   explicit Scripted(std::vector<std::string> replies) {
     auto made = std::make_shared<PhLlmNode>();
     node = made.get();
-    scene.addNode(made);
+    scene.graph().addNode(made);
     auto wired = std::make_shared<ScriptedModelNode>();
     model = wired.get();
     model->script->replies = std::move(replies);
-    scene.addNode(wired);
-    scene.connectByPortNames(model, "model", node, "model");
+    scene.graph().addNode(wired);
+    scene.graph().connectByPortNames(model, "model", node, "model");
   }
 
   // Asks `prompt` and waits for done or failed.
@@ -266,9 +266,9 @@ TEST(PhLlmNode, ASchemaThatIsNotJsonSaysSoAndFails) {
 TEST(PhLlmNode, AConversationGoesOnUnderItsKey) {
   Scripted graph({"Hello, Ann.", "You are Ann.", "Hello, Bo."});
   auto memory = std::make_shared<PhConversationMemoryNode>();
-  graph.scene.addNode(memory);
-  graph.scene.connectByPortNames(memory.get(), "conversation", graph.node,
-                                 "conversation");
+  graph.scene.graph().addNode(memory);
+  graph.scene.graph().connectByPortNames(memory.get(), "conversation",
+                                         graph.node, "conversation");
   const std::string key =
       "llm-test-" +
       std::to_string(

@@ -5,20 +5,20 @@
 #include <audio/device/PhAudioServer.hpp>
 #include <audio/device/PhNullAudioBackend.hpp>
 #include <audio/dsp/PhAudioProcessor.hpp>
-#include <scene/graph/PhGraphConnection.hpp>
-#include <scene/graph/PhGraphContainer.hpp>
-#include <scene/graph/PhGraphExecutor.hpp>
-#include <scene/graph/PhGraphNode.hpp>
-#include <scene/graph/PhGraphPort.hpp>
+#include <graph/PhGraphConnection.hpp>
+#include <graph/PhGraphContainer.hpp>
+#include <graph/PhGraphExecutor.hpp>
+#include <graph/PhGraphNode.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/PhSignalChainBuilder.hpp>
+#include <graph/PhSignalGraphNode.hpp>
+#include <graph/nodes/signal/PhSignalBiquadNode.hpp>
+#include <graph/nodes/signal/PhSignalGainNode.hpp>
+#include <graph/nodes/signal/PhSignalMixInputNode.hpp>
+#include <graph/nodes/signal/PhSignalOscillatorNode.hpp>
+#include <graph/nodes/signal/PhSignalOutputNode.hpp>
+#include <graph/nodes/signal/PhSignalSpatializeNode.hpp>
 #include <scene/graph/PhGraphScene.hpp>
-#include <scene/graph/PhSignalChainBuilder.hpp>
-#include <scene/graph/PhSignalGraphNode.hpp>
-#include <scene/graph/nodes/signal/PhSignalBiquadNode.hpp>
-#include <scene/graph/nodes/signal/PhSignalGainNode.hpp>
-#include <scene/graph/nodes/signal/PhSignalMixInputNode.hpp>
-#include <scene/graph/nodes/signal/PhSignalOscillatorNode.hpp>
-#include <scene/graph/nodes/signal/PhSignalOutputNode.hpp>
-#include <scene/graph/nodes/signal/PhSignalSpatializeNode.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -464,20 +464,20 @@ protected:
 TEST_F(PhSignalChainRebuildTest, EditingTheGraphRebuildsWhatTheDeviceRuns) {
   Trace trace;
   PhGraphScene scene;
-  PhGraphExecutor executor(scene.rootContainer());
+  PhGraphExecutor executor(scene.graph().rootContainer());
   auto node = std::make_shared<TestSignalNode>(&trace, 0);
   auto out = std::make_shared<PhSignalOutputNode>();
   PhGraphPort *from = node->findOutput("out");
   PhGraphPort *to = out->findInput("in");
-  scene.addNode(node);
-  scene.addNode(out);
+  scene.graph().addNode(node);
+  scene.graph().addNode(out);
 
   // Not wired to the destination yet, so nothing of it runs.
   executor.update(frame);
   device->pump(8);
   EXPECT_TRUE(trace.empty()) << "nothing reaches the output yet";
 
-  scene.connect(from, to);
+  scene.graph().connect(from, to);
   executor.update(frame);
   device->pump(8);
   EXPECT_EQ(trace, (Trace{0})) << "the edit reached the audio thread";
@@ -492,7 +492,7 @@ TEST_F(PhSignalChainRebuildTest, EditingTheGraphRebuildsWhatTheDeviceRuns) {
 
 TEST_F(PhSignalChainRebuildTest, AnOscillatorPatchReachesTheDevice) {
   PhGraphScene scene;
-  PhGraphExecutor executor(scene.rootContainer());
+  PhGraphExecutor executor(scene.graph().rootContainer());
   auto osc = std::make_shared<PhSignalOscillatorNode>();
   osc->setWaveform(PhSignalWaveform::Square);
   osc->setFrequency(1000.0f);
@@ -500,9 +500,9 @@ TEST_F(PhSignalChainRebuildTest, AnOscillatorPatchReachesTheDevice) {
   auto out = std::make_shared<PhSignalOutputNode>();
   PhGraphPort *from = osc->findOutput("out");
   PhGraphPort *to = out->findInput("in");
-  scene.addNode(osc);
-  scene.addNode(out);
-  scene.connect(from, to);
+  scene.graph().addNode(osc);
+  scene.graph().addNode(out);
+  scene.graph().connect(from, to);
 
   executor.update(frame);
   device->pump(16);
@@ -514,7 +514,7 @@ TEST_F(PhSignalChainRebuildTest, AnOscillatorPatchReachesTheDevice) {
 
 TEST_F(PhSignalChainRebuildTest, MovingAValueDoesNotRecompileTheChain) {
   PhGraphScene scene;
-  PhGraphExecutor executor(scene.rootContainer());
+  PhGraphExecutor executor(scene.graph().rootContainer());
   auto osc = std::make_shared<PhSignalOscillatorNode>();
   osc->setWaveform(PhSignalWaveform::Square);
   osc->setFrequency(1000.0f);
@@ -522,9 +522,9 @@ TEST_F(PhSignalChainRebuildTest, MovingAValueDoesNotRecompileTheChain) {
   auto out = std::make_shared<PhSignalOutputNode>();
   PhGraphPort *from = osc->findOutput("out");
   PhGraphPort *to = out->findInput("in");
-  scene.addNode(osc);
-  scene.addNode(out);
-  scene.connect(from, to);
+  scene.graph().addNode(osc);
+  scene.graph().addNode(out);
+  scene.graph().connect(from, to);
 
   executor.update(frame);
   device->pump(16);
@@ -533,9 +533,9 @@ TEST_F(PhSignalChainRebuildTest, MovingAValueDoesNotRecompileTheChain) {
   // The topology has not moved, so the compile is skipped -- and the new
   // amplitude still arrives, because it travels as a parameter rather than as
   // a reason to rebuild.
-  const uint64_t before = phSignalChainSignature(scene.rootContainer());
+  const uint64_t before = phSignalChainSignature(scene.graph().rootContainer());
   osc->setAmplitude(0.25f);
-  EXPECT_EQ(phSignalChainSignature(scene.rootContainer()), before)
+  EXPECT_EQ(phSignalChainSignature(scene.graph().rootContainer()), before)
       << "a value is not a new chain";
 
   device->pump(16);
@@ -545,7 +545,7 @@ TEST_F(PhSignalChainRebuildTest, MovingAValueDoesNotRecompileTheChain) {
 
 TEST_F(PhSignalChainRebuildTest, ASpatialisedSourceMovesBetweenSpeakers) {
   PhGraphScene scene;
-  PhGraphExecutor executor(scene.rootContainer());
+  PhGraphExecutor executor(scene.graph().rootContainer());
   auto osc = std::make_shared<PhSignalOscillatorNode>();
   osc->setWaveform(PhSignalWaveform::Square);
   osc->setFrequency(1.0f); // low enough that a short block stays positive
@@ -557,11 +557,11 @@ TEST_F(PhSignalChainRebuildTest, ASpatialisedSourceMovesBetweenSpeakers) {
   PhGraphPort *placeIn = place->findInput("in");
   PhGraphPort *placeOut = place->findOutput("out");
   PhGraphPort *outIn = out->findInput("in");
-  scene.addNode(osc);
-  scene.addNode(place);
-  scene.addNode(out);
-  scene.connect(oscOut, placeIn);
-  scene.connect(placeOut, outIn);
+  scene.graph().addNode(osc);
+  scene.graph().addNode(place);
+  scene.graph().addNode(out);
+  scene.graph().connect(oscOut, placeIn);
+  scene.graph().connect(placeOut, outIn);
 
   executor.update(frame);
 

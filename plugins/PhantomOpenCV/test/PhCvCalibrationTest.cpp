@@ -17,6 +17,9 @@
 #include <device/range/PhRange.hpp>
 #include <device/sensor/PhSensor.hpp>
 #include <device/sensor/PhSensors.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/nodes/cv/PhFundamentalMatrixNode.hpp>
+#include <graph/nodes/cv/PhMatchFeaturesNode.hpp>
 #include <math/PhTransform.hpp>
 #include <render/PhPostProcessChain.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
@@ -48,9 +51,6 @@
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhWarpLayerComponent.hpp>
-#include <scene/graph/PhGraphPort.hpp>
-#include <scene/graph/nodes/cv/PhFundamentalMatrixNode.hpp>
-#include <scene/graph/nodes/cv/PhMatchFeaturesNode.hpp>
 #include <serialization/PhReflectionArchive.hpp>
 #include "PhCvCornersNode.hpp"
 #include "PhCvImage.hpp"

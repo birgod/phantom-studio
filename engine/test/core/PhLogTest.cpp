@@ -135,6 +135,8 @@ TEST(PhLogTest, CategoryFollowsModuleNaming) {
             "Scene3d");
   EXPECT_EQ(PhLog::categoryOf("/r/engine/src/scene/graph/nodes/math/PhX.cpp"),
             "SceneGraph");
+  EXPECT_EQ(PhLog::categoryOf("/r/engine/src/graph/nodes/math/PhX.cpp"),
+            "Graph");
   EXPECT_EQ(
       PhLog::categoryOf(
           "/r/engine/src/scene/composite/components/PhTextLayerComponent.cpp"),

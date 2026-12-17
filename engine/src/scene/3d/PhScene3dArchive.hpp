@@ -25,7 +25,7 @@ public:
   static PhArchive saveNode(const PhNode3d &node);
   static std::unique_ptr<PhNode3d> createNode(const PhArchive &node);
 
-  // Restores the archive under fresh object ids (see PhSceneIdRemap). Use when
+  // Restores the archive under fresh object ids (see PhIdRemap). Use when
   // the original may still be in the scene: prefab drops, duplicate, paste.
   static std::unique_ptr<PhNode3d> instantiateNode(const PhArchive &node);
 
@@ -57,7 +57,7 @@ public:
                         PhResourceServer *rs = nullptr,
                         PhAssetServer *as = nullptr);
 
-  // Same, but under fresh object ids (see PhSceneIdRemap), mirroring
+  // Same, but under fresh object ids (see PhIdRemap), mirroring
   // createNode/instantiateNode. Use for throwaway copies that coexist with the
   // original -- thumbnail and preview renders -- so they never claim the live
   // scene's ids in the object registry.

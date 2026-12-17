@@ -1,3 +1,4 @@
+#include <graph/PhGraphPort.hpp>
 #include <network/PhIpAddress.hpp>
 #include <network/PhNetworkServer.hpp>
 #include <network/PhUdpSocket.hpp>
@@ -5,7 +6,6 @@
 #include <reflection/PhReflection.hpp>
 #include <reflection/PhVariant.hpp>
 #include <scene/PhSceneTransport.hpp>
-#include <scene/graph/PhGraphPort.hpp>
 #include <scene/graph/PhGraphScene.hpp>
 #include <serialization/PhReflectionArchive.hpp>
 #include <PhPcapApi.hpp>
@@ -4294,17 +4294,17 @@ TEST(PhantomPcapWriteNode, TakesEveryStepsMessageInARunningGraph) {
 
   PhGraphScene scene;
   auto *source = static_cast<MessageSourceNode *>(
-      scene.addNode(std::make_shared<MessageSourceNode>()));
+      scene.graph().addNode(std::make_shared<MessageSourceNode>()));
   auto *writer = static_cast<PhPcapWriteNode *>(
-      scene.addNode(std::make_shared<PhPcapWriteNode>()));
+      scene.graph().addNode(std::make_shared<PhPcapWriteNode>()));
   writer->setPath(pathText(scratchFile("graph") / "take.pcap"));
   writer->setRecordOnStart(true);
-  ASSERT_NE(
-      scene.connect(source->findOutput("data"), writer->findInput("data")),
-      nullptr);
-  ASSERT_NE(
-      scene.connect(source->findOutput("fire"), writer->findInput("write")),
-      nullptr);
+  ASSERT_NE(scene.graph().connect(source->findOutput("data"),
+                                  writer->findInput("data")),
+            nullptr);
+  ASSERT_NE(scene.graph().connect(source->findOutput("fire"),
+                                  writer->findInput("write")),
+            nullptr);
 
   scene.start();
   EXPECT_TRUE(writer->recording());
@@ -4390,8 +4390,8 @@ TEST(PhantomPcapRecorderNode, RecordsWhatTheEngineReceives) {
 
 #if !defined(_WIN32)
 
-#include <scene/graph/nodes/serial/PhSerialReadNode.hpp>
-#include <scene/graph/nodes/serial/PhSerialWriteNode.hpp>
+#include <graph/nodes/serial/PhSerialReadNode.hpp>
+#include <graph/nodes/serial/PhSerialWriteNode.hpp>
 #include <serial/PhSerialServer.hpp>
 
 #include <fcntl.h>
@@ -4448,7 +4448,7 @@ TEST(PhantomPcapSerialTake, ASerialTakeGoesBackToASerialPort) {
   PhSerialReadNode reader;
   reader.setSerialServer(&server);
   reader.setPath(device.path);
-  reader.sceneStart();
+  reader.startNode();
   WritingNode writer;
   std::error_code ignored;
   std::filesystem::remove_all(scratchFile("serial"), ignored);
@@ -4476,7 +4476,7 @@ TEST(PhantomPcapSerialTake, ASerialTakeGoesBackToASerialPort) {
   }
   writer.onUnload(); // finished and on the disk
   const std::string take = writer.lastFile();
-  reader.sceneStop();
+  reader.stopNode();
 
   LoadedNode player;
   player.setPath(take);
@@ -4485,7 +4485,7 @@ TEST(PhantomPcapSerialTake, ASerialTakeGoesBackToASerialPort) {
   sender.setSerialServer(&server);
   sender.setPath(replayed.path);
   sender.setAppendNewline(false); // the take has its own line endings
-  sender.sceneStart();
+  sender.startNode();
   auto *played = player.findOutput("played");
   uint64_t heard = played->revision();
   player.onLoad();
@@ -4508,7 +4508,7 @@ TEST(PhantomPcapSerialTake, ASerialTakeGoesBackToASerialPort) {
     all += piece;
   EXPECT_EQ(replayed.read(all.size()), all);
 
-  sender.sceneStop();
+  sender.stopNode();
   player.onStop();
   player.onUnload();
   server.finalize();

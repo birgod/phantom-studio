@@ -3,7 +3,7 @@
 #include "reflection/PhMeta.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
-#include "scene/PhNodeComponent.hpp"
+#include "scene/PhComponent.hpp"
 #include "scene/PhSceneNode.hpp"
 
 #include <algorithm>

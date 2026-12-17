@@ -155,7 +155,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::NodePreset, "Script")
       .type_meta(PhMeta::PresetCategory, "3D")
       .scriptable()
-      .base_class<PhNodeComponent>()
+      .base_class<PhComponent>()
       .readonly_property("node", &PhComponent3d::getNode)
       .method("getNode", &PhComponent3d::getNode);
 }

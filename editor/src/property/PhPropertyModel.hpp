@@ -23,7 +23,7 @@
 #include <optional>
 #include <string>
 
-class PhNodeComponent;
+class PhComponent;
 class PhSceneNode;
 class PhResource;
 class PhScene;
@@ -120,6 +120,8 @@ class PH_EDITOR_API PhPropertyModel : public QObject {
   Q_PROPERTY(QString sceneName READ sceneName NOTIFY sceneChanged)
   Q_PROPERTY(
       QVariantList sceneProperties READ sceneProperties NOTIFY sceneChanged)
+  // Not a Graph's model, which is never played.
+  Q_PROPERTY(bool scenePlays READ scenePlays NOTIFY sceneChanged)
   Q_PROPERTY(bool sceneRunning READ sceneRunning NOTIFY sceneChanged)
   Q_PROPERTY(bool scenePaused READ scenePaused NOTIFY sceneChanged)
 
@@ -308,6 +310,7 @@ public:
   Q_INVOKABLE void setSceneProperty(const QString &name, const QVariant &value);
 
   // Unified scene playback (acts on the active scene shown in the inspector).
+  bool scenePlays() const;
   bool sceneRunning() const;
   bool scenePlaying() const;
   QVariantMap liveRows() const;
@@ -723,8 +726,7 @@ private:
   // out. Removing takes the active node's component at `index` and, from the
   // others, their first of the same type.
   bool addToSelection(
-      const std::vector<std::function<std::shared_ptr<PhNodeComponent>()>>
-          &makers);
+      const std::vector<std::function<std::shared_ptr<PhComponent>()>> &makers);
   void removeFromSelection(int index);
   // The component values commands (reset, paste values) on the active node's
   // component at `index` and its counterparts, as one step to undo.
@@ -857,6 +859,7 @@ private:
   QString _sceneNameSnapshot;
   QString _sceneTypeSnapshot;
   bool _sceneRunningSnapshot = false;
+  bool _scenePlaysSnapshot = true;
   bool _scenePausedSnapshot = false;
   QVariantList _scenePropertiesSnapshot;
   QVariantList _componentsSnapshot;

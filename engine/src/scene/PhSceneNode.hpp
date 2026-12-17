@@ -1,9 +1,9 @@
 #pragma once
 
+#include "core/PhNode.hpp"
 #include "reflection/PhApi.hpp"
 #include "reflection/PhVariant.hpp"
-#include "scene/PhNodeComponent.hpp"
-#include "scene/PhSceneObject.hpp"
+#include "scene/PhComponent.hpp"
 
 #include <concepts>
 #include <cstdint>
@@ -39,7 +39,7 @@ enum class PhNodeFlag : uint32_t {
  * PhSceneNodeOf. What differs between kinds is asked through the protected
  * hooks.
  */
-class PH_API PhSceneNode : public PhSceneObject {
+class PH_API PhSceneNode : public PhNode {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -56,7 +56,7 @@ public:
 
   // Whether `component` is one of this kind's (a 3D component on a 3D node),
   // and `child` a node of this kind.
-  virtual bool acceptsComponent(const PhNodeComponent &component) const = 0;
+  virtual bool acceptsComponent(const PhComponent &component) const = 0;
   virtual bool acceptsChild(const PhSceneNode &child) const = 0;
   // A new, empty node of this kind (what a "Create Node" makes under it).
   virtual std::unique_ptr<PhSceneNode>
@@ -75,14 +75,14 @@ public:
 
 protected:
   // A new component of this kind made by name, or null.
-  virtual std::shared_ptr<PhNodeComponent>
+  virtual std::shared_ptr<PhComponent>
   makeComponent(const std::string &typeName) const = 0;
   // Whether `name` (the part before any '.') is one the transform lock covers.
   virtual bool coversTransformProperty(std::string_view name) const = 0;
   // The node was put under another parent, or taken out (parent null).
   virtual void onParentChanged() {}
   // A component was added (it is already in the list and loaded as needed).
-  virtual void onComponentAdded(PhNodeComponent & /*component*/) {}
+  virtual void onComponentAdded(PhComponent & /*component*/) {}
 
 public:
   // What a save writes in place of the node's own reflected values, written
@@ -94,12 +94,12 @@ public:
 protected:
   // Its components, then its children.
   size_t drivenCount() const override;
-  PhSceneObject *drivenAt(size_t index) const override;
+  PhNode *drivenAt(size_t index) const override;
   bool isTakingPart() const override { return isActiveInHierarchy(); }
 
   void adoptChildNode(std::unique_ptr<PhSceneNode> child, size_t index);
   // The components of exactly `type`, in node order; null when none.
-  const std::vector<PhNodeComponent *> *
+  const std::vector<PhComponent *> *
   componentsOfExactType(std::type_index type) const;
 
 public:
@@ -140,34 +140,32 @@ public:
   // Name of the component already here that a new one of `typeName` would
   // conflict with, or empty when it may be added. See PhComponentRules.hpp.
   std::string componentConflict(const std::string &typeName) const;
-  std::string componentConflict(const PhNodeComponent &component) const;
+  std::string componentConflict(const PhComponent &component) const;
   // At `index` among the components (past the end appends). Ignored when it
   // is not this kind's or conflicts with one already here.
-  void insertNodeComponent(std::shared_ptr<PhNodeComponent> component,
+  void insertNodeComponent(std::shared_ptr<PhComponent> component,
                            size_t index);
   // Puts a component already here at `index` (clamped), without detaching it:
   // its lifecycle is untouched. Order is what the scene is saved and driven in.
-  bool moveComponent(PhNodeComponent *component, size_t index);
+  bool moveComponent(PhComponent *component, size_t index);
   // Where `component` sits among the components, or SIZE_MAX.
-  size_t getComponentIndex(const PhNodeComponent *component) const;
+  size_t getComponentIndex(const PhComponent *component) const;
   // Made by name, with the companions its type declares
   // (type_meta("companionComponents", "TypeA,TypeB")).
-  PhNodeComponent *createNodeComponent(const std::string &typeName);
-  PhNodeComponent *createNodeComponentWithProperties(
+  PhComponent *createNodeComponent(const std::string &typeName);
+  PhComponent *createNodeComponentWithProperties(
       const std::string &typeName,
       const std::map<std::string, PhVariant> &properties);
-  void removeComponent(PhNodeComponent *component);
-  std::shared_ptr<PhNodeComponent>
-  detachNodeComponent(PhNodeComponent *component);
-  std::shared_ptr<PhNodeComponent> nodeComponentShared(size_t index) const;
+  void removeComponent(PhComponent *component);
+  std::shared_ptr<PhComponent> detachNodeComponent(PhComponent *component);
+  std::shared_ptr<PhComponent> nodeComponentShared(size_t index) const;
   size_t getComponentCount() const;
-  std::vector<PhNodeComponent *> nodeComponents() const;
-  PhNodeComponent *findNodeComponent(const std::string &typeName) const;
-  std::vector<PhNodeComponent *>
+  std::vector<PhComponent *> nodeComponents() const;
+  PhComponent *findNodeComponent(const std::string &typeName) const;
+  std::vector<PhComponent *>
   findNodeComponents(const std::string &typeName) const;
-  PhNodeComponent *
-  findNodeComponentInChildren(const std::string &typeName) const;
-  PhNodeComponent *findNodeComponentInParent(const std::string &typeName) const;
+  PhComponent *findNodeComponentInChildren(const std::string &typeName) const;
+  PhComponent *findNodeComponentInParent(const std::string &typeName) const;
 
   bool onEvent(const PhEvent &event) override;
 
@@ -370,5 +368,5 @@ public:
 
 // A component made by reflected type name, or null: what a kind's
 // makeComponent hands out after checking it is one of its own.
-PH_API std::shared_ptr<PhNodeComponent>
+PH_API std::shared_ptr<PhComponent>
 phMakeNodeComponent(const std::string &typeName);

@@ -110,6 +110,19 @@ public:
   // whoever uses it and lives as long as one of them does; anything else (a
   // node, a component) belongs to one owner, and a reference only watches it.
   virtual bool isHeldByReferences() const { return false; }
+  // One more, or one fewer, of those that hold it in a property is active
+  // (PhObjectUses). Only a shared object counts them: a resource is enabled
+  // while any one is.
+  virtual void beginUse() {}
+  virtual void endUse() {}
+
+  // What answers for this object where a `type` is wanted and it is not one:
+  // a Graph Scene for its graph. Whoever names an object by id (an assistant,
+  // a command's argument) knows the outer one. Null when nothing does.
+  virtual PhObject *standInFor(const PhTypeInfo &type) {
+    (void)type;
+    return nullptr;
+  }
 
   // Every PhRef to this object reads null from here on.
   //

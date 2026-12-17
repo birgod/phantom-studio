@@ -420,7 +420,7 @@ TEST(PhPointAlign, APlacedProjectorThrowsEachPlaceOntoItsPixel) {
   auto component = std::make_shared<PhProjectorComponent3d>();
   PhProjectorComponent3d *projector = component.get();
   node->addComponent(component);
-  world.sceneLoad();
+  world.loadNode();
 
   const PhVector3f before = node->transform().position();
   const PhVector2f shiftBefore = projector->getLensShift();
@@ -448,7 +448,7 @@ TEST(PhPointAlign, APlacedProjectorThrowsEachPlaceOntoItsPixel) {
   EXPECT_EQ(projector->getLensShift(), shiftBefore);
   command.execute();
   EXPECT_NE(node->transform().position(), before);
-  world.sceneUnload();
+  world.unloadNode();
 }
 
 TEST(PhPointAlign, TooFewPointsSayWhyAndMoveNothing) {

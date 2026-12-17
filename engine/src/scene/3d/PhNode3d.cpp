@@ -35,7 +35,7 @@ PhNode3d::~PhNode3d() {
     child->_impl->transform.setParent(nullptr);
 }
 
-bool PhNode3d::acceptsComponent(const PhNodeComponent &component) const {
+bool PhNode3d::acceptsComponent(const PhComponent &component) const {
   return dynamic_cast<const PhComponent3d *>(&component) != nullptr;
 }
 
@@ -57,7 +57,7 @@ void PhNode3d::moveKeepingPlace(PhSceneNode &parent, size_t index) {
                              world);
 }
 
-std::shared_ptr<PhNodeComponent>
+std::shared_ptr<PhComponent>
 PhNode3d::makeComponent(const std::string &typeName) const {
   auto made = phMakeNodeComponent(typeName);
   return made && acceptsComponent(*made) ? made : nullptr;

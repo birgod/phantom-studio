@@ -1,8 +1,8 @@
 #include "os/PhSharedMemory.hpp"
 
 #include "core/PhFrameStamp.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/nodes/os/PhSharedMemoryNodes.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/nodes/os/PhSharedMemoryNodes.hpp"
 
 #include <atomic>
 #include <cstdio>

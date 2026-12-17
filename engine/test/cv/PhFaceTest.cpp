@@ -6,10 +6,10 @@
 #include "cv/PhFaceAnalysis.hpp"
 #include "cv/PhFaceProvider.hpp"
 #include "cv/PhFaceTracking.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/nodes/cv/PhDetectFacesNode.hpp"
+#include "graph/nodes/device/PhFaceSensorNode.hpp"
 #include "resource/cv/PhFaceTrackerResource.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/nodes/cv/PhDetectFacesNode.hpp"
-#include "scene/graph/nodes/device/PhFaceSensorNode.hpp"
 #include "serialization/PhReflectionArchive.hpp"
 
 #include <atomic>

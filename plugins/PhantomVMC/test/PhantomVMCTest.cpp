@@ -225,8 +225,8 @@ TEST(PhVmcReceiver, ACharacterFollowsAPerformerOverUdp) {
   PhRetargetComponent3d *retarget = component.get();
   character->addComponent(component);
   retarget->setDevice(PhRef<PhSensorSourceResource>(receiver));
-  world.sceneLoad();
-  retarget->sceneUpdateContent();
+  world.loadNode();
+  retarget->updateNodeContent();
   EXPECT_NE(retarget->getStatus().message.find("Following"), std::string::npos)
       << retarget->getStatus().message;
   const auto at = [&](const std::string &name) {
@@ -241,7 +241,7 @@ TEST(PhVmcReceiver, ACharacterFollowsAPerformerOverUdp) {
       ((at("RightHand") - at("RightForeArm")).normalized() - Vec3(-1, 0, 0))
           .norm(),
       1e-3f);
-  world.sceneUnload();
+  world.unloadNode();
   receiver->disable();
   server.finalize();
 }

@@ -90,7 +90,7 @@ constexpr std::string_view kEngineModules[] = {
     "Output",         "Peripheral", "Physics",
     "Plugin",         "Resource",   "Scene",
     "SceneComposite", "Scene3d",    "SceneGraph",
-    "Scripting",      "Serial",
+    "Graph",          "Scripting",  "Serial",
 };
 
 // Class / enum types that belong to no module. Auto-registered entries (a

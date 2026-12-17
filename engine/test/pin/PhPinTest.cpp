@@ -1,16 +1,16 @@
 #include "device/pin/PhPinAccess.hpp"
 #include "device/pin/PhPinHandles.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/nodes/device/PhGpioReadNode.hpp"
+#include "graph/nodes/device/PhGpioWriteNode.hpp"
+#include "graph/nodes/device/PhI2cNode.hpp"
+#include "graph/nodes/device/PhPwmWriteNode.hpp"
+#include "graph/nodes/device/PhSpiNode.hpp"
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhVariant.hpp"
 #include "resource/device/PhPinHeaderResource.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/nodes/device/PhGpioReadNode.hpp"
-#include "scene/graph/nodes/device/PhGpioWriteNode.hpp"
-#include "scene/graph/nodes/device/PhI2cNode.hpp"
-#include "scene/graph/nodes/device/PhPwmWriteNode.hpp"
-#include "scene/graph/nodes/device/PhSpiNode.hpp"
 
 #include <map>
 #include <memory>
@@ -361,9 +361,9 @@ TEST(PhGpioWriteNode, DrivesPinFromLevelInput) {
   PhGpioWriteNode node;
   node.setDevice(asDevice(header));
   node.setPin(17);
-  node.sceneLoad(); // the header is in use while the graph is loaded
+  node.loadNode(); // the header is in use while the graph is loaded
   EXPECT_TRUE(header->isStreaming());
-  node.sceneStart();
+  node.startNode();
   ASSERT_TRUE(pinsOf(*header)->isGpioAcquired(17));
 
   node.getInputs()[0]->setValue(PhVariant(true));
@@ -375,9 +375,9 @@ TEST(PhGpioWriteNode, DrivesPinFromLevelInput) {
   node.process();
   EXPECT_FALSE(header->pinLevel(17));
 
-  node.sceneStop();
+  node.stopNode();
   EXPECT_FALSE(pinsOf(*header)->isGpioAcquired(17)); // released on stop
-  node.sceneUnload();
+  node.unloadNode();
   EXPECT_FALSE(header->isStreaming());
 }
 
@@ -387,8 +387,8 @@ TEST(PhGpioWriteNode, ActiveLowInvertsElectricalLevel) {
   node.setDevice(asDevice(header));
   node.setPin(18);
   node.setActiveLow(true);
-  node.sceneLoad();
-  node.sceneStart();
+  node.loadNode();
+  node.startNode();
   EXPECT_TRUE(header->pinLevel(18)); // off, which is high when active-low
 
   node.getInputs()[0]->setValue(PhVariant(true));
@@ -396,8 +396,8 @@ TEST(PhGpioWriteNode, ActiveLowInvertsElectricalLevel) {
   EXPECT_FALSE(header->pinLevel(18));
   EXPECT_TRUE(node.getOutputs()[0]->value().toBool()); // logical state
 
-  node.sceneStop();
-  node.sceneUnload();
+  node.stopNode();
+  node.unloadNode();
 }
 
 // Two nodes on pin 17 of two headers drive two lines.
@@ -410,8 +410,8 @@ TEST(PhGpioWriteNode, DrivesOnlyItsOwnDevice) {
   first.setPin(17);
   other.setPin(17);
   for (PhGpioWriteNode *node : {&first, &other}) {
-    node->sceneLoad();
-    node->sceneStart();
+    node->loadNode();
+    node->startNode();
   }
 
   first.getInputs()[0]->setValue(PhVariant(true));
@@ -422,8 +422,8 @@ TEST(PhGpioWriteNode, DrivesOnlyItsOwnDevice) {
   EXPECT_FALSE(b->pinLevel(17));
 
   for (PhGpioWriteNode *node : {&first, &other}) {
-    node->sceneStop();
-    node->sceneUnload();
+    node->stopNode();
+    node->unloadNode();
   }
 }
 
@@ -432,13 +432,13 @@ TEST(PhGpioWriteNode, DrivesOnlyItsOwnDevice) {
 TEST(PhGpioWriteNode, WithoutAHeaderDoesNothing) {
   PhGpioWriteNode node;
   node.setPin(17);
-  node.sceneLoad();
-  node.sceneStart();
+  node.loadNode();
+  node.startNode();
   node.getInputs()[0]->setValue(PhVariant(true));
   node.process();
   EXPECT_FALSE(node.getOutputs()[0]->value().isValid());
-  node.sceneStop();
-  node.sceneUnload();
+  node.stopNode();
+  node.unloadNode();
 }
 
 TEST(PhGpioReadNode, SamplesLevelAndPulsesEdges) {
@@ -448,8 +448,8 @@ TEST(PhGpioReadNode, SamplesLevelAndPulsesEdges) {
   PhGpioReadNode node;
   node.setDevice(asDevice(header));
   node.setPin(5);
-  node.sceneLoad();
-  node.sceneStart();
+  node.loadNode();
+  node.startNode();
   ASSERT_TRUE(pinsOf(*header)->isGpioAcquired(5));
 
   node.process();
@@ -468,9 +468,9 @@ TEST(PhGpioReadNode, SamplesLevelAndPulsesEdges) {
   EXPECT_FALSE(node.getOutputs()[0]->value().toBool());
   EXPECT_EQ(node.getOutputs()[2]->value().toInteger(), 1);
 
-  node.sceneStop();
+  node.stopNode();
   EXPECT_FALSE(pinsOf(*header)->isGpioAcquired(5));
-  node.sceneUnload();
+  node.unloadNode();
 }
 
 TEST(PhGpioReadNode, ActiveLowInvertsLogicalLevel) {
@@ -481,14 +481,14 @@ TEST(PhGpioReadNode, ActiveLowInvertsLogicalLevel) {
   node.setDevice(asDevice(header));
   node.setPin(6);
   node.setActiveLow(true);
-  node.sceneLoad();
-  node.sceneStart();
+  node.loadNode();
+  node.startNode();
 
   node.process();
   EXPECT_TRUE(node.getOutputs()[0]->value().toBool());
 
-  node.sceneStop();
-  node.sceneUnload();
+  node.stopNode();
+  node.unloadNode();
 }
 
 TEST(PhPwmWriteNode, DrivesDutyFromInput) {
@@ -497,8 +497,8 @@ TEST(PhPwmWriteNode, DrivesDutyFromInput) {
   node.setDevice(asDevice(header));
   node.setPin(18);
   node.setFrequency(1000);
-  node.sceneLoad();
-  node.sceneStart();
+  node.loadNode();
+  node.startNode();
   ASSERT_TRUE(pinsOf(*header)->isPwmAcquired(18));
 
   node.getInputs()[0]->setValue(PhVariant(0.5f));
@@ -517,9 +517,9 @@ TEST(PhPwmWriteNode, DrivesDutyFromInput) {
   node.process();
   EXPECT_FLOAT_EQ(header->pwmDuty(18), 0.25f);
 
-  node.sceneStop();
+  node.stopNode();
   EXPECT_FALSE(pinsOf(*header)->isPwmAcquired(18));
-  node.sceneUnload();
+  node.unloadNode();
 }
 
 TEST(PhI2cNode, WriteThenReadRoundTrips) {
@@ -529,8 +529,8 @@ TEST(PhI2cNode, WriteThenReadRoundTrips) {
   node.setBus(1);
   node.setAddress(0x50);
   node.setReadLength(2);
-  node.sceneLoad();
-  node.sceneStart();
+  node.loadNode();
+  node.startNode();
   ASSERT_TRUE(pinsOf(*header)->isI2cAcquired(1));
 
   node.getInputs()[1]->setValue(PhVariant(std::string("AB")));
@@ -541,9 +541,9 @@ TEST(PhI2cNode, WriteThenReadRoundTrips) {
   EXPECT_TRUE(outs[1]->value().toBool());
   EXPECT_EQ(outs[0]->value().toString(), "AB");
 
-  node.sceneStop();
+  node.stopNode();
   EXPECT_FALSE(pinsOf(*header)->isI2cAcquired(1));
-  node.sceneUnload();
+  node.unloadNode();
 }
 
 TEST(PhSpiNode, FullDuplexEchoesTx) {
@@ -552,8 +552,8 @@ TEST(PhSpiNode, FullDuplexEchoesTx) {
   node.setDevice(asDevice(header));
   node.setBus(0);
   node.setChipSelect(0);
-  node.sceneLoad();
-  node.sceneStart();
+  node.loadNode();
+  node.startNode();
   ASSERT_TRUE(pinsOf(*header)->isSpiAcquired(0, 0));
 
   node.getInputs()[1]->setValue(PhVariant(std::string("\x01\x02\x03")));
@@ -564,7 +564,7 @@ TEST(PhSpiNode, FullDuplexEchoesTx) {
   EXPECT_TRUE(outs[1]->value().toBool());
   EXPECT_EQ(outs[0]->value().toString(), "\x01\x02\x03");
 
-  node.sceneStop();
+  node.stopNode();
   EXPECT_FALSE(pinsOf(*header)->isSpiAcquired(0, 0));
-  node.sceneUnload();
+  node.unloadNode();
 }

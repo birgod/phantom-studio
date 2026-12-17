@@ -133,11 +133,11 @@ void PhScene3d::onSceneLoad() {
   _impl->plate.setActive(true);
   _impl->stepDevice.setActive(true);
   if (_impl->rootNode)
-    _impl->rootNode->sceneLoad();
+    _impl->rootNode->loadNode();
 }
 void PhScene3d::onSceneUnload() {
   if (_impl->rootNode)
-    _impl->rootNode->sceneUnload();
+    _impl->rootNode->unloadNode();
   _impl->plate.setActive(false);
   _impl->stepDevice.setActive(false);
   _impl->plateFrame.reset();
@@ -145,16 +145,16 @@ void PhScene3d::onSceneUnload() {
 }
 void PhScene3d::onSceneStart() {
   if (_impl->rootNode)
-    _impl->rootNode->sceneStart();
+    _impl->rootNode->startNode();
 }
 void PhScene3d::onSceneStop() {
   if (_impl->rootNode)
-    _impl->rootNode->sceneStop();
+    _impl->rootNode->stopNode();
   _impl->overlayRenderer.invalidate();
 }
 void PhScene3d::onSceneUpdate(double deltaTime) {
   if (_impl->rootNode)
-    _impl->rootNode->sceneUpdate(deltaTime);
+    _impl->rootNode->updateNode(deltaTime);
 }
 
 bool PhScene3d::dispatchEvent(const PhEvent &event) {
@@ -186,7 +186,7 @@ void PhScene3d::onSceneEvent(const PhEvent &event) { dispatchEvent(event); }
 
 bool PhScene3d::hasLiveContent() const {
   const PhNode3d *root = getRootNode();
-  return hasPlate() || (root && root->sceneHasLiveContent());
+  return hasPlate() || (root && root->nodeHasLiveContent());
 }
 
 PhRef<PhResource> PhScene3d::getPlate() const {
@@ -338,7 +338,7 @@ void PhScene3d::updateContent() {
   }
   peelNodePoses(getRootNode());
   if (PhNode3d *root = getRootNode())
-    root->sceneUpdateContent();
+    root->updateNodeContent();
   lateUpdateNodeContent(getRootNode());
 }
 
@@ -592,9 +592,9 @@ void PhScene3d::removeNodeSafe(PhNode3d *node) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
   node->destroyLater();
   if (node->isStarted())
-    node->sceneStop();
+    node->stopNode();
   if (node->isLoaded())
-    node->sceneUnload();
+    node->unloadNode();
   // A node with no parent is the root, which the scene keeps.
   if (auto *parent = node->getParent())
     _impl->pendingDestroyNodes.push_back(parent->takeChild(node));

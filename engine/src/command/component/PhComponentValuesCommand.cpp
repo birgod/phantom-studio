@@ -3,8 +3,8 @@
 #include "command/property/PhPropertyEditSession.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeChain.hpp"
+#include "scene/PhComponent.hpp"
 #include "scene/PhComponentClipboard.hpp"
-#include "scene/PhNodeComponent.hpp"
 #include "scene/PhPropertyClipboard.hpp"
 #include "serialization/PhReflectionArchive.hpp"
 
@@ -47,7 +47,7 @@ void PhComponentValuesCommand::takeValuesFrom(PhObject &source) {
   _target = nullptr;
   if (!target)
     return;
-  if (auto *so = dynamic_cast<PhSceneObject *>(target);
+  if (auto *so = dynamic_cast<PhNode *>(target);
       so && so->isLockedInHierarchy())
     return;
   // Compared as the source's type: a scripted component whose class a fresh

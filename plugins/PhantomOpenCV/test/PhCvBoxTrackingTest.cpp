@@ -7,11 +7,11 @@
 #include <core/PhTensor.hpp>
 #include <cv/PhBoxTracking.hpp>
 #include <cv/PhBoxTrackingProvider.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/nodes/cv/PhDetectPeopleNode.hpp>
+#include <graph/nodes/cv/PhTrackBoxNode.hpp>
 #include <reflection/PhVariant.hpp>
 #include <resource/ml/PhModelResource.hpp>
-#include <scene/graph/PhGraphPort.hpp>
-#include <scene/graph/nodes/cv/PhDetectPeopleNode.hpp>
-#include <scene/graph/nodes/cv/PhTrackBoxNode.hpp>
 #include "PhCvCornersNode.hpp"
 
 #include <algorithm>

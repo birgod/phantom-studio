@@ -1,6 +1,7 @@
 #include "network/PhOAuth2.hpp"
 
 #include "PhEngine.hpp"
+#include "graph/nodes/network/PhHttpRequestNode.hpp"
 #include "network/PhHttpClient.hpp"
 #include "network/PhHttpRouter.hpp"
 #include "network/PhImapClient.hpp"
@@ -11,7 +12,6 @@
 #include "resource/network/PhMailboxResource.hpp"
 #include "resource/network/PhOAuth2Resource.hpp"
 #include "resource/network/PhWebhookSenderResource.hpp"
-#include "scene/graph/nodes/network/PhHttpRequestNode.hpp"
 #include "serialization/PhArchive.hpp"
 #include "settings/PhCredentialSettings.hpp"
 #include "settings/PhSettingsServer.hpp"
@@ -696,7 +696,7 @@ TEST_F(OAuth2Assets, AnHttpRequestCarriesATokenAndAsksAgainOn401) {
   PhHttpRequestNode node;
   node.setUrl(api.url());
   node.setOAuth(PhRef<PhOAuth2Resource>(oauth));
-  node.sceneStart();
+  node.startNode();
   node.findInput("trigger")->receivePulse();
   const auto done = [&] {
     auto outs = node.getOutputs();
@@ -709,7 +709,7 @@ TEST_F(OAuth2Assets, AnHttpRequestCarriesATokenAndAsksAgainOn401) {
   EXPECT_EQ(node.getOutputs()[0]->value().toInteger(), 200);
   EXPECT_EQ(api.given(), (std::vector<std::string>{"Bearer stale-token",
                                                    "Bearer good-token"}));
-  node.sceneStop();
+  node.stopNode();
 }
 
 TEST_F(OAuth2Assets, AWebhookCarriesATokenAndAsksAgainOn401) {

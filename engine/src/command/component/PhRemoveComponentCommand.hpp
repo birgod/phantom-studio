@@ -8,14 +8,14 @@
 #include <memory>
 #include <string>
 
-class PhNodeComponent;
+class PhComponent;
 class PhSceneNode;
 
 // Detaches a component (by index) from a node, keeping it alive for redo.
 // Undo puts it back where it was, not at the end: order is part of the node.
 class PH_API PhRemoveComponentCommand : public PhCommand {
   PhRef<PhSceneNode> _nodeRef;
-  std::shared_ptr<PhNodeComponent> _component;
+  std::shared_ptr<PhComponent> _component;
   size_t _index = 0;
 
 public:

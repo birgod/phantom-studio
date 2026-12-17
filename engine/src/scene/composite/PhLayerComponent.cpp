@@ -20,7 +20,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::NodePreset, "Script")
       .type_meta(PhMeta::PresetCategory, "Composite")
       .scriptable()
-      .base_class<PhNodeComponent>()
+      .base_class<PhComponent>()
       .readonly_property("layer", &PhLayerComponent::getLayer)
       .method("getLayer", &PhLayerComponent::getLayer);
 }

@@ -323,7 +323,7 @@ type Codec.WavCodec : AudioCodecInterface
 type Command.AddComponentCommand : Command
   constructor(node: SceneNode, componentType: string)
 type Command.AddGroupSlotCommand : Command
-  constructor(graph: GraphScene, groupId: string, direction: GraphPortDirection, name: string, dataType: string = default, kind: GraphPortKind = default)
+  constructor(graph: Graph, groupId: string, direction: GraphPortDirection, name: string, dataType: string = default, kind: GraphPortKind = default)
 type Command.ApplyLensCalibrationCommand : Command
   constructor(procedure: Object, target: Object)
 type Command.ApplyProjectorCalibrationCommand : PlaceFromCalibratorCommand
@@ -344,11 +344,11 @@ type Command.CommandServer : Subsystem
   method undo() -> void
   signal historyChanged(HistoryChangedEvent)
 type Command.ConnectGraphCommand : Command
-  constructor(graph: GraphScene, from: GraphPort, to: GraphPort, groupId: string = default)
+  constructor(graph: Graph, from: GraphPort, to: GraphPort, groupId: string = default)
 type Command.CreateFullBodyTargetsCommand : Command
   constructor(component: Object)
 type Command.CreateGraphNodeCommand : Command
-  constructor(graph: GraphScene, nodeType: string, x: float = default, y: float = default, groupId: string = default)
+  constructor(graph: Graph, nodeType: string, x: float = default, y: float = default, groupId: string = default)
 type Command.CreateIkTargetCommand : Command
   constructor(component: Object)
 type Command.CreateNodeCommand : Command
@@ -358,13 +358,13 @@ type Command.CreatePoleTargetCommand : Command
 type Command.DeleteNodeCommand : Command
   constructor(node: SceneNode)
 type Command.DisconnectGraphCommand : Command
-  constructor(graph: GraphScene, connection: GraphConnection, groupId: string = default)
+  constructor(graph: Graph, connection: GraphConnection, groupId: string = default)
 type Command.EditGroupSlotCommand : Command
-  constructor(graph: GraphScene, groupId: string, slotId: string, name: string, dataType: string, kind: GraphPortKind)
+  constructor(graph: Graph, groupId: string, slotId: string, name: string, dataType: string, kind: GraphPortKind)
 type Command.FitWarpToScanCommand : Command
   constructor(procedure: Object, target: Object)
 type Command.GroupNodesCommand : Command
-  constructor(graph: GraphScene, groupId: string, nodeIds: List<string>, groupName: string = default)
+  constructor(graph: Graph, groupId: string, nodeIds: List<string>, groupName: string = default)
 type Command.HistoryChangedEvent
   constructor()
   property cursor: int
@@ -399,9 +399,9 @@ type Command.PropertyPinCommand : Command
 type Command.RemoveComponentCommand : Command
   constructor(node: SceneNode, componentIndex: unsigned long)
 type Command.RemoveGraphNodeCommand : Command
-  constructor(graph: GraphScene, node: GraphNode, groupId: string = default)
+  constructor(graph: Graph, node: GraphNode, groupId: string = default)
 type Command.RemoveGroupSlotCommand : Command
-  constructor(graph: GraphScene, groupId: string, slotId: string)
+  constructor(graph: Graph, groupId: string, slotId: string)
 type Command.ReplaceWithGraphCommand : Command
   constructor(node: GraphNode, graph: string)
 type Command.ResetComponentCommand : Command
@@ -411,7 +411,7 @@ type Command.SetScanCameraCommand : Command
 type Command.TurnIntoForEachCommand : Command
   constructor(group: GraphNode)
 type Command.UngroupNodesCommand : Command
-  constructor(graph: GraphScene, containerId: string, targetId: string)
+  constructor(graph: Graph, containerId: string, targetId: string)
 type Command.UnpackGraphCommand : Command
   constructor(node: GraphNode)
 type Core.ByteArray
@@ -491,6 +491,20 @@ type Core.Image
   property totalBytes: unsigned long [readonly]
   property valid: bool [readonly]
   property width: int [readonly]
+type Core.Node : Object
+  constructor()
+  method loadNode() -> void
+  method onLoad() -> void
+  method onStart() -> void
+  method onStop() -> void
+  method onUnload() -> void
+  method onUpdate(deltaTime: double) -> void
+  method onUpdateContent() -> void
+  method unloadNode() -> void
+  property enabled: bool
+  property loaded: bool [readonly]
+  property locked: bool
+  property started: bool [readonly]
 type Core.Object
   constructor()
   constructor(arg0: string)
@@ -630,6 +644,1109 @@ type Gpu.GpuTexture
   method type() -> GpuTextureType
   method usage() -> GpuTextureUsage
   method width() -> unsigned int
+type Graph.ActuatorArrayNode : GraphNode
+  constructor()
+  property actuators: string
+  property count: int [readonly] [transient]
+  property device: Ref<SensorSourceResource>
+  property normalized: bool
+type Graph.ActuatorNode : GraphNode
+  constructor()
+  method getActuatorListStr() -> string
+  property actuator: string
+  property device: Ref<SensorSourceResource>
+type Graph.AddKnowledgeNode : RequestGraphNode
+  constructor()
+  property knowledgeBase: Ref<KnowledgeBaseResource>
+type Graph.AgentActionNode : GraphNode
+  constructor()
+  property defaultValue: string
+  property description: string
+  property hold: double
+  property valueType: AgentValueType
+type Graph.AgentGraphToolNode : GraphNode
+  constructor()
+  method graphChoices() -> string [reads]
+  property graph: string
+  property status: Diagnostic [readonly] [transient]
+type Graph.AgentNode : AsyncGraphNode
+  constructor()
+  property instructions: string
+  property interval: double
+  property keptImages: int
+  property maxIterations: int
+  property memory: AgentMemory
+  property mode: AgentRunMode
+  property onFailure: AgentFailureAction
+  property schema: string
+  property status: Diagnostic [readonly] [transient]
+  property timeout: double
+  property toolAccess: AgentToolAccess
+type Graph.AgentObservationNode : GraphNode
+  constructor()
+  property description: string
+  property maxImageSize: int
+  property shown: AgentObservationShown
+  property wakesAgent: bool
+type Graph.AgentToolNode : GraphNode
+  constructor()
+  property description: string
+  property parameters: List<string>
+  property timeout: double
+type Graph.AgentToolResultNode : GraphNode
+  constructor()
+type Graph.AnimationNode : GraphNode
+  constructor()
+  property autoPlay: bool
+  property clip: AnimationClip
+  property loop: bool
+  property running: bool [readonly]
+  property speed: double
+  property time: double [readonly]
+  property trackIndex: int
+type Graph.AsyncGraphNode : GraphNode [scriptable]
+  constructor()
+  method onAsyncReset() -> void
+  method onProcessTick() -> void
+  method prepareJob() -> bool
+  method publishResult() -> void
+  method runJob() -> void
+  property deferredTriggerPending: bool [readonly]
+  property running: bool [readonly]
+  property triggerPolicy: AsyncTriggerPolicy
+type Graph.AtTimecodeNode : SensorNode
+  constructor()
+  property at: string
+  property window: int
+type Graph.AudioClipNode : GraphNode
+  constructor()
+  property clip: Ref<AudioClipResource>
+type Graph.AudioGainNode : GraphNode
+  constructor()
+  property gain: float
+type Graph.AudioLevelNode : GraphNode
+  constructor()
+  property decay: float
+type Graph.AudioOutNode : GraphNode
+  constructor()
+  property bus: string
+  property volume: float
+type Graph.AudioPlayerNode : GraphNode
+  constructor()
+  property bus: string
+  property clip: Ref<AudioClipResource>
+  property loop: bool
+  property playOnStart: bool
+  property volume: float
+type Graph.AudioToTensorNode : GraphNode
+  constructor()
+  property planar: bool
+type Graph.BoolNode : GraphNode
+  constructor()
+  property operation: BoolOperation
+type Graph.CameraFromPointsNode : GraphNode
+  constructor()
+  property allowStrays: bool
+  property height: int
+  property tolerance: float
+  property width: int
+type Graph.CameraSensorNode : SensorNode
+  constructor()
+type Graph.ChatModelNode : GraphNode [abstract]
+type Graph.ChatTriggerNode : GraphNode
+  constructor()
+  method answerOf(id: string) -> Variant [reads]
+  method ask(message: string, session: string) -> string
+  property greeting: string
+  property page: Ref<WebPageResource>
+  property title: string
+type Graph.ClampNode : GraphNode
+  constructor()
+  property max: double
+  property min: double
+type Graph.CompareNode : GraphNode
+  constructor()
+  property epsilon: double
+  property operation: CompareOperation
+type Graph.ConversationMemoryNode : GraphNode
+  constructor()
+  method clear() -> void
+  property database: Ref<DatabaseResource>
+  property keep: int
+  property key: string
+  property status: Diagnostic [readonly] [transient]
+  property store: ConversationStoreKind
+  property table: string
+type Graph.CountCrossingsNode : GraphNode
+  constructor()
+  property anchor: float
+  property backwardName: string
+  property classes: string
+  property forwardName: string
+  property lineEnd: Vector2f
+  property lineStart: Vector2f
+  property margin: float
+  property minHits: int
+  property minShare: float
+type Graph.DateTimeFromTextNode : GraphNode
+  constructor()
+  property text: string
+type Graph.DateTimeNode : GraphNode
+  constructor()
+type Graph.DebounceNode : GraphNode
+  constructor()
+  property delaySeconds: double
+  property pulseCount: unsigned long [readonly]
+  property waiting: bool [readonly]
+type Graph.DelayNode : GraphNode
+  constructor()
+  property delaySeconds: double
+  property pulseCount: unsigned long [readonly]
+type Graph.DepthColorizeNode : GraphNode
+  constructor()
+  property maxDepth: float
+  property minDepth: float
+type Graph.DepthSensorNode : SensorNode
+  constructor()
+type Graph.DepthToPointCloudNode : GraphNode
+  constructor()
+  property axes: SensorAxes
+  property maxDepth: float
+  property minDepth: float
+  property stride: int
+type Graph.DetectFacesNode : AsyncGraphNode
+  constructor()
+  method detectorChoices() -> string [reads]
+  method detectorModelChoices() -> string [reads]
+  method landmarkChoices() -> string [reads]
+  method landmarkModelChoices() -> string [reads]
+  method recogniserChoices() -> string [reads]
+  method recogniserModelChoices() -> string [reads]
+  property detector: string
+  property detectorModel: Ref<Resource>
+  property landmarkModel: Ref<Resource>
+  property landmarks: string
+  property maxFaces: int
+  property minScore: float
+  property recogniser: string
+  property recogniserModel: Ref<Resource>
+  property smallestFace: int
+type Graph.DetectObjectsNode : AsyncGraphNode
+  constructor()
+  property classes: string
+  property extraModel: Ref<ModelResource>
+  property flip: bool
+  property focusMax: Vector2f
+  property focusMin: Vector2f
+  property focusOnly: bool
+  property imageNetValues: bool
+  property inputSize: int
+  property merge: DetectionMerge
+  property minScore: float
+  property model: Ref<ModelResource>
+  property overlap: float
+  property resize: DetectorResize
+  property softSigma: float
+type Graph.DetectPeopleNode : AsyncGraphNode
+  constructor()
+  property maxPeople: int
+  property model: Ref<ModelResource>
+  property threshold: float
+type Graph.DoNNode : GraphNode
+  constructor()
+  property blockedCount: unsigned long [readonly]
+  property pulseCount: unsigned long [readonly]
+  property resetCount: unsigned long [readonly]
+type Graph.EmbedNode : RequestGraphNode
+  constructor()
+type Graph.EmbedderNode : GraphNode [abstract]
+type Graph.EncodePointCloudNode : GraphNode
+  constructor()
+  property colors: bool
+  property encoding: PointCloudEncoding
+  property frameId: string
+  property intensities: bool
+type Graph.EnergyDetectorNode : VoiceDetectorNode
+  constructor()
+type Graph.EpipolarLinesNode : GraphNode
+  constructor()
+  property mostLines: int
+  property side: EpipolarSide
+type Graph.EstimateDepthNode : AsyncGraphNode
+  constructor()
+  property far: float
+  property fieldOfView: float [deg]
+  property inputSize: int
+  property model: Ref<ModelResource>
+  property near: float
+  property trainedFieldOfView: float [deg]
+  property values: MonoDepthValues
+type Graph.FaceSensorNode : SensorNode
+  constructor()
+type Graph.FailNode : GraphNode
+  constructor()
+  property message: string
+type Graph.FlipFlopNode : GraphNode
+  constructor()
+  property aCount: unsigned long [readonly]
+  property bCount: unsigned long [readonly]
+  property nextIsA: bool [readonly]
+  property resetCount: unsigned long [readonly]
+type Graph.FlowColorizeNode : GraphNode
+  constructor()
+  property colours: FlowColours
+  property maxMotion: float
+type Graph.FlowStatsNode : GraphNode
+  constructor()
+  property columns: int
+  property regionHeight: float
+  property regionWidth: float
+  property regionX: float
+  property regionY: float
+  property rows: int
+  property threshold: float
+  property trigger: float
+type Graph.ForEachNode : GroupNode
+  constructor()
+  property finished: long [readonly]
+  property onError: ForEachOnError
+  property parallel: int
+  property status: Diagnostic [readonly]
+  property total: long [readonly]
+type Graph.FormTriggerNode : GraphNode
+  constructor()
+  property description: string
+  property doneMessage: string
+  property fields: List<string>
+  property page: Ref<WebPageResource>
+  property submitLabel: string
+  property title: string
+type Graph.FormatTextNode : GraphNode
+  constructor()
+  property encode: TextEncoding
+  property format: string
+type Graph.FundamentalMatrixNode : GraphNode
+  constructor()
+  property attempts: int
+  property tolerance: float
+type Graph.GamepadButtonNode : SensorNode
+  constructor()
+  property button: GamepadButton
+type Graph.GamepadNode : SensorNode
+  constructor()
+type Graph.GateNode : GraphNode
+  constructor()
+  property blockedCount: unsigned long [readonly]
+  property pulseCount: unsigned long [readonly]
+type Graph.GpioReadNode : PinNode
+  constructor()
+  method getPinListStr() -> string
+  property activeLow: bool
+  property pin: int
+  property pull: PinPull
+type Graph.GpioWriteNode : PinNode
+  constructor()
+  method getPinListStr() -> string
+  property activeLow: bool
+  property pin: int
+type Graph.Graph : Node
+  constructor()
+  method connect(arg0: GraphPort, arg1: GraphPort) -> GraphConnection
+  method connectByPortIds(arg0: string, arg1: string) -> GraphConnection
+  method connectByPortNames(arg0: GraphNode, arg1: string, arg2: GraphNode, arg3: string) -> GraphConnection
+  method connectionsForNode(arg0: GraphNode) -> List<GraphConnection>
+  method createNode(arg0: string) -> GraphNode
+  method createNodeInGroup(arg0: string, arg1: string) -> GraphNode
+  method describeNodeType(typeName: string) -> Map<string, Variant>
+  method dumpArchive(format: string = default) -> string
+  method findConnection(arg0: string) -> GraphConnection
+  method findNode(arg0: string) -> GraphNode
+  method findNodeRecursive(arg0: string) -> GraphNode
+  method findPort(arg0: string) -> GraphPort
+  method getInputValue(node: GraphNode, portName: string) -> Variant
+  method getInputValueByNodeId(nodeId: string, portName: string) -> Variant
+  method getNodeTypeCatalog() -> List<Variant>
+  method getNodeTypeNames() -> List<string>
+  method getOutputValue(node: GraphNode, portName: string) -> Variant
+  method getOutputValueByNodeId(nodeId: string, portName: string) -> Variant
+  method getPortValueById(portId: string) -> Variant
+  method loadArchiveText(text: string, format: string = default) -> bool
+  method process() -> void
+  method processNode(node: GraphNode) -> void
+  method processUntilIdle(maxTicks: long = default, sleepMilliseconds: long = default) -> long
+  method setInputValue(node: GraphNode, portName: string, value: Variant) -> bool
+  method setInputValueByNodeId(nodeId: string, portName: string, value: Variant) -> bool
+  method setOutputValue(node: GraphNode, portName: string, value: Variant) -> bool
+  method setOutputValueByNodeId(nodeId: string, portName: string, value: Variant) -> bool
+  method setPortValueById(portId: string, value: Variant) -> bool
+  property allConnections: List<GraphConnection> [readonly]
+  property allNodes: List<GraphNode> [readonly]
+  property connectionCount: long [readonly]
+  property connections: List<GraphConnection> [readonly]
+  property execution: GraphExecution
+  property nodeCount: long [readonly]
+  property nodeTypeCatalog: List<Variant> [readonly]
+  property nodeTypeNames: List<string> [readonly]
+  property nodes: List<GraphNode> [readonly]
+type Graph.GraphConnection : Object
+  constructor()
+  property fromPort: GraphPort [readonly]
+  property fromPortId: string
+  property toPort: GraphPort [readonly]
+  property toPortId: string
+  property valid: bool [readonly]
+type Graph.GraphInputNode : GraphNode
+  constructor()
+  property description: string
+  property exclusive: List<string>
+  property inputs: List<string>
+  property sample: string
+  property stopTimeout: double [s]
+  property timeout: double [s]
+  property whenRunning: GraphWhenRunning
+type Graph.GraphInterfaceNode : GraphNode
+  constructor()
+  property outputSide: bool
+type Graph.GraphNode : Node [scriptable]
+  constructor()
+  constructor(arg0: string)
+  method addDataInput(name: string, dataType: string = default) -> GraphPort
+  method addDataOutput(name: string, dataType: string = default) -> GraphPort
+  method addExecInput(name: string) -> GraphPort
+  method addExecOutput(name: string) -> GraphPort
+  method findInput(arg0: string) -> GraphPort
+  method findOutput(arg0: string) -> GraphPort
+  method findPort(arg0: string) -> GraphPort
+  method findPortByName(arg0: string) -> GraphPort
+  method getAllPorts() -> List<GraphPort>
+  method getInputs() -> List<GraphPort>
+  method getOutputs() -> List<GraphPort>
+  method process() -> void
+  method removePort(port: GraphPort) -> void
+  method removePortByName(name: string) -> bool
+  method trigger(name: string) -> bool
+  property collapsed: bool
+  property executionPolicy: int [readonly]
+  property inputCount: long [readonly]
+  property inputs: List<GraphPort> [readonly]
+  property outputCount: long [readonly]
+  property outputs: List<GraphPort> [readonly]
+  property paramsVisible: bool
+  property portCount: long [readonly]
+  property ports: List<GraphPort> [readonly]
+  property position: Vector2f
+  property previewPort: string
+  property previewVisible: bool
+  property width: float
+type Graph.GraphOutputNode : GraphNode
+  constructor()
+  property outputs: List<string>
+type Graph.GraphPort : Object
+  constructor()
+  method isData() -> bool
+  method isExec() -> bool
+  method isInput() -> bool
+  method isOutput() -> bool
+  property allowsMultiple: bool
+  property dataType: string
+  property direction: int
+  property drivesProperty: string
+  property kind: int
+  property node: GraphNode [readonly]
+  property revision: long [readonly]
+  property value: Variant
+type Graph.GraphReferenceNode : GraphTaskNode
+  constructor()
+  method graphChoices() -> string [reads]
+  property graph: string
+  property mode: GraphPartMode
+  property status: Diagnostic [readonly]
+type Graph.GraphRunInfo
+  constructor()
+  property caller: string
+  property duration: double
+  property error: string
+  property graph: string
+  property graphId: string
+  property id: string
+  property input: Variant
+  property nodeId: string
+  property nodeName: string
+  property output: Variant
+  property startedAt: double
+  property state: GraphRunState
+type Graph.GraphRunServer : Subsystem
+  method duplicateGraph(node: GraphReferenceNode, assetPath: string) -> Diagnostic
+  method extractGraph(group: GroupNode, assetPath: string) -> Diagnostic
+  method getGraphs() -> List<Variant> [reads]
+  method getInstanceValues(instance: string) -> Variant [reads]
+  method getInstances(graph: string) -> List<Variant> [reads]
+  method getRun(runId: string) -> GraphRunInfo [reads]
+  method getRuns(graph: string = default) -> List<GraphRunInfo> [reads]
+  method getSteps(runId: string) -> List<GraphRunStep> [reads]
+  method rerun(runId: string, nodeId: string) -> string
+  method start(graph: string, input: Variant = default) -> string
+  method stop(runId: string) -> bool
+  signal finished(GraphRunInfo)
+  signal graphsChanged(GraphsChangedEvent)
+type Graph.GraphRunSettings : Settings
+  constructor()
+  property concurrentRuns: int
+  property history: int
+  property queueLimit: int
+type Graph.GraphRunStep
+  constructor()
+  property attempts: long
+  property duration: double
+  property error: string
+  property fired: List<string>
+  property inputs: Variant
+  property item: string
+  property nodeId: string
+  property nodeName: string
+  property outputs: Variant
+  property runs: long
+  property startedAt: double
+  property state: GraphRunState
+type Graph.GraphTaskNode : GroupNode [abstract]
+  method cancel() -> void
+  method pulse(input: string) -> void
+type Graph.GraphsChangedEvent
+  constructor()
+  property revision: unsigned long
+type Graph.GroupNode : GraphNode
+  constructor()
+  constructor(arg0: string)
+type Graph.HttpRequestNode : RequestGraphNode
+  constructor()
+  property body: string
+  property contentType: string
+  property headers: Map<string, string>
+  property method: HttpMethod
+  property oauth: Ref<OAuth2Resource>
+  property timeout: int [s]
+  property url: string
+type Graph.HttpServerNode : GraphNode
+  constructor()
+  property contentType: string
+  property path: string
+  property port: int
+  property responseBody: string
+  property status: int
+type Graph.I2cNode : PinNode
+  constructor()
+  property address: int
+  property bus: int
+  property readLength: int
+type Graph.IfNode : GraphNode
+  constructor()
+  property falseCount: unsigned long [readonly]
+  property trueCount: unsigned long [readonly]
+type Graph.ImageBlendNode : GraphNode
+  constructor()
+  property mode: ImageBlendMode
+  property opacity: float
+type Graph.ImageConvertNode : GraphNode
+  constructor()
+  property targetFormat: PixelFormat
+type Graph.ImageCropNode : GraphNode
+  constructor()
+  property height: int
+  property width: int
+  property x: int
+  property y: int
+type Graph.ImageLoadNode : GraphNode
+  constructor()
+  property path: string
+type Graph.ImagePreviewNode : GraphNode
+  constructor()
+  property hasImage: bool [readonly]
+  property imageHeight: int [readonly]
+  property imageWidth: int [readonly]
+type Graph.ImageResizeNode : GraphNode
+  constructor()
+  property filter: ResizeFilter
+  property height: int
+  property width: int
+type Graph.ImageSaveNode : GraphNode
+  constructor()
+  property path: string
+type Graph.ImageToBase64Node : GraphNode
+  constructor()
+  property format: Base64Format
+type Graph.ImageToTensorNode : GraphNode
+  constructor()
+  property channels: int
+  property layout: TensorLayout
+  property mean: float
+  property std: float
+type Graph.ImageToTextureNode : GraphNode
+  constructor()
+  property texture: Ref<TextureResource>
+type Graph.ImuSensorNode : SensorNode
+  constructor()
+type Graph.InsertRowNode : GraphNode
+  constructor()
+  method getTableListStr() -> string [internal]
+  method tableColumns() -> List<string> [reads]
+  property columns: List<string>
+  property database: Ref<DatabaseResource>
+  property table: string
+type Graph.JsonGetNode : GraphNode
+  constructor()
+  property path: string
+type Graph.KeyboardNode : GraphNode
+  constructor()
+  method getDeviceListStr() -> string
+  property device: string
+  property key: Key
+  property scope: InputScope
+type Graph.LaserScanSensorNode : SensorNode
+  constructor()
+type Graph.LensEncoderSensorNode : SensorNode
+  constructor()
+type Graph.LerpNode : GraphNode
+  constructor()
+type Graph.LlmNode : RequestGraphNode
+  constructor()
+  property prompt: string
+  property schema: string
+  property status: Diagnostic [readonly] [transient]
+  property system: string
+type Graph.LogNode : GraphNode
+  constructor()
+  property lastValue: string [readonly]
+  property logOnChange: bool
+type Graph.LookupNode : GraphNode
+  constructor()
+  property fallback: string
+  property table: Map<string, string>
+type Graph.MailReceiveNode : GraphNode
+  constructor()
+  property from: List<string>
+  property mailbox: Ref<MailboxResource>
+  property subjectContains: string
+type Graph.ManualTriggerNode : GraphNode
+  constructor()
+  property pulseCount: unsigned long [readonly]
+type Graph.MapNode : GraphNode
+  constructor()
+  property inMax: double
+  property inMin: double
+  property outMax: double
+  property outMin: double
+type Graph.MatchFeaturesNode : AsyncGraphNode
+  constructor()
+type Graph.MathNode : GraphNode
+  constructor()
+  property operation: MathOperation
+type Graph.MattingNode : AsyncGraphNode
+  constructor()
+  property clipBlack: float
+  property clipWhite: float
+  property decontaminate: bool
+  property model: Ref<ModelResource>
+  property resolution: int
+  property values: MattingValues
+type Graph.McpCallNode : RequestGraphNode
+  constructor()
+  method toolChoices() -> string [reads]
+  property arguments: string
+  property server: Ref<McpConnectionResource>
+  property status: Diagnostic [readonly] [transient]
+  property tool: string
+type Graph.McpToolsNode : GraphNode
+  constructor()
+  method toolChoices() -> string [reads]
+  property server: Ref<McpConnectionResource>
+  property status: Diagnostic [readonly] [transient]
+  property tools: List<string>
+type Graph.MediaAudioNode : GraphNode
+  constructor()
+  property playOnStart: bool
+  property source: Ref<MovieResource>
+type Graph.MicrophoneNode : GraphNode
+  constructor()
+  property microphone: Ref<MicrophoneResource>
+type Graph.MjpegServerNode : GraphNode
+  constructor()
+  property maxRate: float
+  property maxWidth: int
+  property path: string
+  property port: int
+  property quality: int
+type Graph.ModelInferNode : AsyncGraphNode
+  constructor()
+  property model: Ref<ModelResource>
+type Graph.MouseNode : GraphNode
+  constructor()
+  method getDeviceListStr() -> string
+  property button: MouseButton
+  property device: string
+  property scope: InputScope
+type Graph.NextTickNode : GraphNode
+  constructor()
+  property pulseCount: unsigned long [readonly]
+type Graph.ObjectOscSendNode : GraphNode
+  constructor()
+  property address: string
+  property areaMax: Vector2f
+  property areaMin: Vector2f
+  property arguments: string
+  property host: string
+  property normalized: bool
+  property port: int
+type Graph.ObjectSensorNode : SensorNode
+  constructor()
+type Graph.ObjectsFilterNode : GraphNode
+  constructor()
+  property areaMax: Vector2f
+  property areaMin: Vector2f
+  property maxObjects: int
+  property minAge: float
+  property normalized: bool
+  property onlySeen: bool
+  property useArea: bool
+  property zones: List<Ref<TrackingZoneResource>>
+type Graph.OmniBaseNode : GraphNode
+  constructor()
+  method moveBy(forward: float, left: float, turn: float) -> bool
+  method stopMove() -> void
+  property baseRadius: float
+  property maxMoveDistance: float
+  property maxMoveTurn: float
+  property maxSpeed: float
+  property maxTurn: float
+  property maxWheelSpeed: float
+  property moveHoldoff: float
+  property moveSpeed: float
+  property moveTurnSpeed: float
+  property moving: bool [readonly] [transient]
+  property normalized: bool
+  property reverseWheels: bool
+  property wheelAngles: string
+  property wheelRadius: float
+type Graph.OnceNode : GraphNode
+  constructor()
+  property armed: bool [readonly]
+  property blockedCount: unsigned long [readonly]
+  property pulseCount: unsigned long [readonly]
+  property resetCount: unsigned long [readonly]
+type Graph.OneEuroNode : GraphNode
+  constructor()
+  property beta: float
+  property minCutoff: float
+type Graph.OpticalFlowNode : AsyncGraphNode
+  constructor()
+  method methodChoices() -> string [reads]
+  method modelChoices() -> string [reads]
+  property colours: FlowColours
+  property maxMotion: float
+  property method: string
+  property methodNeedsModel: bool [readonly]
+  property model: Ref<Resource>
+  property modelValues: FlowModelValues
+  property quality: FlowQuality
+  property resolution: int
+type Graph.OscReceiveNode : GraphNode
+  constructor()
+  property address: string
+  property port: int
+type Graph.OscSendNode : GraphNode
+  constructor()
+  property address: string
+  property host: string
+  property port: int
+  property sendOnChange: bool
+type Graph.PackBinaryNode : GraphNode
+  constructor()
+  property format: string
+type Graph.PinNode : GraphNode
+  property device: Ref<SensorSourceResource>
+type Graph.PixelToPlaneNode : GraphNode
+  constructor()
+  property height: float
+type Graph.PointCloudSensorNode : SensorNode
+  constructor()
+type Graph.PointCloudToResourceNode : GraphNode
+  constructor()
+  property pointCloud: Ref<PointCloudResource>
+type Graph.PoseSensorNode : SensorNode
+  constructor()
+type Graph.ProcessNode : AsyncGraphNode
+  constructor()
+  property arguments: string
+  property environment: string
+  property maxOutputBytes: int
+  property program: string
+  property timeoutSeconds: double
+  property workingDirectory: string
+type Graph.ProviderChatModelNode : ChatModelNode
+type Graph.ProviderEmbedderNode : EmbedderNode
+type Graph.PwmWriteNode : PinNode
+  constructor()
+  method getPwmPinListStr() -> string
+  property frequency: int
+  property pin: int
+type Graph.RandomNode : GraphNode
+  constructor()
+  property lastValue: double [readonly]
+  property pulseCount: unsigned long [readonly]
+type Graph.RangeSensorNode : SensorNode
+  constructor()
+type Graph.ReadMailNode : GraphNode
+  constructor()
+type Graph.RegisterPointCloudsNode : AsyncGraphNode
+  constructor()
+  method getMethodListStr() -> string [reads]
+  property method: string
+  property refine: bool
+  property upright: bool
+  property voxel: float [m]
+type Graph.RequestGraphNode : AsyncGraphNode [abstract]
+  property attempts: int [readonly]
+  property retries: int
+  property retryDelay: float [s]
+type Graph.RetrieveNode : RequestGraphNode
+  constructor()
+  property documents: string
+  property knowledgeBase: Ref<KnowledgeBaseResource>
+  property minScore: double
+  property topK: int
+type Graph.RfidAccessNode : AsyncGraphNode
+  property device: Ref<SensorSourceResource>
+  property keyKind: RfidKeyKind
+  property keyName: string
+type Graph.RfidBlockReadNode : RfidAccessNode
+  constructor()
+type Graph.RfidBlockWriteNode : RfidAccessNode
+  constructor()
+type Graph.RfidNdefReadNode : RfidAccessNode
+  constructor()
+type Graph.RfidNdefWriteNode : RfidAccessNode
+  constructor()
+  property language: string
+type Graph.RfidReadNode : SensorNode
+  constructor()
+type Graph.ScheduleNode : GraphNode
+  constructor()
+  property cron: string
+  property interval: double
+type Graph.SegmentNode : AsyncGraphNode
+  constructor()
+  property classes: string
+  property inputSize: int
+  property minPixels: int
+  property minScore: float
+  property model: Ref<ModelResource>
+type Graph.SelectNode : GraphNode
+  constructor()
+type Graph.SendMailNode : GraphNode
+  constructor()
+  property imageFormat: MailImageFormat
+  property imageName: string
+  property mailer: Ref<MailSenderResource>
+type Graph.SensorNode : GraphNode
+  method getSensorListStr() -> string
+  property device: Ref<SensorSourceResource>
+  property sensor: string
+type Graph.SequenceNode : GraphNode
+  constructor()
+  property pulseCount: unsigned long [readonly]
+type Graph.SerialReadNode : GraphNode
+  constructor()
+  property baud: int
+  property dataBits: int
+  property flowControl: SerialFlowControl
+  property parity: SerialParity
+  property path: string
+  property stopBits: SerialStopBits
+type Graph.SerialWriteNode : GraphNode
+  constructor()
+  property appendNewline: bool
+  property baud: int
+  property path: string
+type Graph.SharedMemoryReadNode : GraphNode
+  constructor()
+  property memoryName: string
+type Graph.SharedMemoryWriteNode : GraphNode
+  constructor()
+  property header: bool
+  property memoryName: string
+  property size: int
+type Graph.SignalAbsoluteNode : GraphNode
+  constructor()
+type Graph.SignalAddNode : GraphNode
+  constructor()
+type Graph.SignalBiquadNode : GraphNode
+  constructor()
+  property filterType: SignalFilterType
+  property frequency: float
+  property resonance: float
+type Graph.SignalConstantNode : GraphNode
+  constructor()
+  property value: float
+type Graph.SignalCosineNode : GraphNode
+  constructor()
+type Graph.SignalDelayNode : GraphNode
+  constructor()
+type Graph.SignalDivideNode : GraphNode
+  constructor()
+type Graph.SignalGainNode : GraphNode
+  constructor()
+  property gain: float
+type Graph.SignalMaxNode : GraphNode
+  constructor()
+type Graph.SignalMinNode : GraphNode
+  constructor()
+type Graph.SignalMixInputNode : GraphNode
+  constructor()
+type Graph.SignalMultiplyNode : GraphNode
+  constructor()
+type Graph.SignalNegateNode : GraphNode
+  constructor()
+type Graph.SignalOscillatorNode : GraphNode
+  constructor()
+  property amplitude: float
+  property frequency: float
+  property waveform: SignalWaveform
+type Graph.SignalOutputNode : GraphNode
+  constructor()
+type Graph.SignalScriptNode : GraphNode
+  constructor()
+  property bound: bool [readonly]
+  property className: string
+  property language: string
+type Graph.SignalSineNode : GraphNode
+  constructor()
+type Graph.SignalSpatializeNode : GraphNode
+  constructor()
+  property azimuth: float
+  property distance: float
+  property elevation: float
+  property gain: float
+type Graph.SignalSubtractNode : GraphNode
+  constructor()
+type Graph.SignalTanhNode : GraphNode
+  constructor()
+type Graph.SineNode : GraphNode
+  constructor()
+  property amplitude: double
+  property frequency: double
+type Graph.SpeechToTextNode : AsyncGraphNode
+  constructor()
+  property awakeFor: double [s]
+  property wakeWords: string
+type Graph.SpiNode : PinNode
+  constructor()
+  property bus: int
+  property chipSelect: int
+  property mode: int
+  property speed: int
+type Graph.SplitVec2Node : GraphNode
+  constructor()
+type Graph.SqlListenNode : GraphNode
+  constructor()
+  property channel: string
+  property database: Ref<DatabaseResource>
+type Graph.SqlQueryNode : RequestGraphNode
+  constructor()
+  property access: SqlAccess
+  property database: Ref<DatabaseResource>
+  property sql: string
+type Graph.StateMachineNode : StateNode
+  constructor()
+  property currentState: string [readonly]
+type Graph.StateNode : GraphTaskNode
+  constructor()
+  property status: Diagnostic [readonly]
+type Graph.StillCaptureNode : AsyncGraphNode
+  constructor()
+  property device: Ref<SensorSourceResource>
+type Graph.SwitchNode : GraphNode
+  constructor()
+  property lastIndex: int [readonly]
+  property pulseCount: unsigned long [readonly]
+type Graph.TcpClientNode : GraphNode
+  constructor()
+  property address: string
+  property port: int
+type Graph.TcpServerNode : GraphNode
+  constructor()
+  property port: int
+type Graph.TensorArgmaxNode : GraphNode
+  constructor()
+  property softmax: bool
+type Graph.TensorReshapeNode : GraphNode
+  constructor()
+  property shape: string
+type Graph.TensorToImageNode : GraphNode
+  constructor()
+  property layout: TensorLayout
+  property mean: float
+  property std: float
+type Graph.TextNode : GraphNode
+  constructor()
+  property text: string
+type Graph.TextToSpeechNode : AsyncGraphNode
+  constructor()
+  property whenBusy: SpeechWhenBusy
+type Graph.TextureSourceNode : GraphNode
+  constructor()
+  property texture: Ref<TextureResource>
+type Graph.ThrottleNode : GraphNode
+  constructor()
+  property blockedCount: unsigned long [readonly]
+  property intervalSeconds: double
+  property pulseCount: unsigned long [readonly]
+type Graph.TickNode : GraphNode
+  constructor()
+  property tickCount: unsigned long [readonly]
+type Graph.TimeNode : GraphNode
+  constructor()
+  property time: double [readonly]
+type Graph.TimecodeCuesNode : SensorNode
+  constructor()
+  property cues: Map<string, string>
+type Graph.TimecodeSensorNode : SensorNode
+  constructor()
+type Graph.TimerNode : GraphNode
+  constructor()
+  property intervalSeconds: double
+  property repeat: bool
+  property tickCount: unsigned long [readonly]
+type Graph.TrackBoxNode : AsyncGraphNode
+  constructor()
+  method methodChoices() -> string [reads]
+  method modelChoices() -> string [reads]
+  property autoStart: bool
+  property method: string
+  property methodNeedsModel: bool [readonly]
+  property methodNeedsSecondModel: bool [readonly]
+  property methodNeedsThirdModel: bool [readonly]
+  property methodScores: bool [readonly]
+  property minScore: float
+  property model: Ref<Resource>
+  property row: int
+  property secondModel: Ref<Resource>
+  property thirdModel: Ref<Resource>
+type Graph.TrackDetectionsNode : GraphNode
+  constructor()
+  property appearanceDistance: float
+  property confirmHits: int
+  property fixedStep: float
+  property frameRate: float
+  property highScore: float
+  property inertia: float
+  property lostTime: float
+  property lowMatchOverlap: float
+  property lowScore: float
+  property matchOverlap: float
+  property method: DetectionTrackerMethod
+  property newTrackScore: float
+type Graph.TrackObjectsNode : GraphNode
+  constructor()
+  property appearTime: float
+  property lostTime: float
+  property stopSpeed: float
+  property trackDistance: float
+type Graph.TrackPointsNode : AsyncGraphNode
+  constructor()
+  method methodChoices() -> string [reads]
+  method modelChoices() -> string [reads]
+  property levels: int
+  property maxError: float
+  property method: string
+  property methodNeedsModel: bool [readonly]
+  property minPoints: int
+  property model: Ref<Resource>
+  property quality: FlowQuality
+  property window: int
+type Graph.TrainNode : AsyncGraphNode
+  constructor()
+  property backend: string
+  property iterations: int
+  property objective: string
+  property savePath: string
+type Graph.TranscriberNode : GraphNode [abstract]
+type Graph.TweenNode : GraphNode
+  constructor()
+  property durationSeconds: double
+  property easing: TweenEasing
+  property finishedCount: unsigned long [readonly]
+  property lastValue: double [readonly]
+  property progress: double [readonly]
+  property pulseCount: unsigned long [readonly]
+  property running: bool [readonly]
+type Graph.UdpReceiveNode : GraphNode
+  constructor()
+  property port: int
+type Graph.UdpSendNode : GraphNode
+  constructor()
+  property address: string
+  property port: int
+type Graph.UndistortNode : GraphNode
+  constructor()
+  method lensChoices() -> string [reads]
+  property fit: UndistortFit
+  property focus: float
+  property lens: Ref<Resource>
+  property readsRings: bool [readonly] [transient]
+  property zoom: float
+type Graph.ValueNode : GraphNode
+  constructor()
+  property value: double
+type Graph.Vec2Node : GraphNode
+  constructor()
+type Graph.Vec3Node : GraphNode
+  constructor()
+type Graph.VideoFrameNode : GraphNode
+  constructor()
+  method getSensorChoices() -> string [reads]
+  method getSourceChoices() -> string [reads]
+  property hasDeviceSource: bool [readonly]
+  property playOnStart: bool
+  property sensor: string
+  property source: Ref<Resource>
+type Graph.VisionNode : RequestGraphNode
+  constructor()
+  property format: VisionFormat
+type Graph.VoiceActivityNode : GraphNode
+  constructor()
+  property maxSeconds: double
+  property minSpeech: double
+  property mode: VoiceActivityMode
+  property preRoll: double
+  property silence: double
+type Graph.VoiceDetectorNode : GraphNode [abstract]
+  property threshold: float
+type Graph.VoiceNode : GraphNode [abstract]
+type Graph.VoxelizeNode : GraphNode
+  constructor()
+  property minPoints: int
+  property point: VoxelPoint
+  property voxelSize: float
+type Graph.WaitAllNode : GraphNode
+  constructor()
+  property branches: int
+  property waitsFor: string [readonly]
+type Graph.WaitUntilNode : GraphNode
+  constructor()
+  property timeout: double [s]
+  property waiting: bool [readonly]
+type Graph.WebSocketClientNode : GraphNode
+  constructor()
+  property url: string
+type Graph.WebSocketServerNode : GraphNode
+  constructor()
+  property port: int
+type Graph.WebhookReceiveNode : GraphNode
+  constructor()
+  property events: List<string>
+  property webhook: Ref<WebhookReceiverResource>
+type Graph.WebhookSendNode : GraphNode
+  constructor()
+  property webhook: Ref<WebhookSenderResource>
 type Input.GamepadInfo
   constructor()
   property hasLight: bool
@@ -1465,6 +2582,10 @@ type Resource.GaussianSplatResource : Resource
   property shDegree: int [readonly]
   property sourcePath: string
   property splatCount: unsigned int [readonly]
+type Resource.GraphResource : Resource
+  constructor()
+  method newFile(variant: string) -> string [static] [internal]
+  property sourcePath: string [readonly]
 type Resource.HandEyeCalibratorResource : BoardCalibratorResource
   constructor()
   method capture() -> bool
@@ -2591,12 +3712,12 @@ type Resource.ZoomSweepCalibratorResource : BoardCalibratorResource
   property stopSpacing: float
   property viewCount: int [readonly] [transient]
   property views: List<ZoomStopView>
+type Scene.Component : Node
 type Scene.DropServer : Subsystem
   method hasFileImporter3d(extension: string) -> bool [reads]
 type Scene.LaunchSettings : Settings
   constructor()
   property scenes: List<string>
-type Scene.NodeComponent : SceneObject
 type Scene.Scene : Object
   method collectObjects() -> List<Object>
   method findObjectById(id: string) -> Object
@@ -2670,6 +3791,7 @@ type Scene.SceneInfo
   property loaded: bool
   property modified: bool
   property name: string
+  property plays: bool
   property state: SceneState
   property targetFps: float
   property type: SceneType
@@ -2678,11 +3800,11 @@ type Scene.SceneModifiedEvent
   property assetPath: string
   property modified: bool
   property sceneId: string
-type Scene.SceneNode : SceneObject [abstract]
+type Scene.SceneNode : Node [abstract]
   method getChildCount() -> unsigned long
   method getComponentCount() -> unsigned long
-  method getComponentIndex(component: NodeComponent) -> unsigned long
-  method moveComponent(component: NodeComponent, index: unsigned long) -> bool
+  method getComponentIndex(component: Component) -> unsigned long
+  method moveComponent(component: Component, index: unsigned long) -> bool
   property active: bool
   property activeInHierarchy: bool [readonly]
   property childCount: int [readonly]
@@ -2690,20 +3812,6 @@ type Scene.SceneNode : SceneObject [abstract]
   property flags: int
   property tag: string
   property transformLocked: bool
-type Scene.SceneObject : Object
-  constructor()
-  method onLoad() -> void
-  method onStart() -> void
-  method onStop() -> void
-  method onUnload() -> void
-  method onUpdate(deltaTime: double) -> void
-  method onUpdateContent() -> void
-  method sceneLoad() -> void
-  method sceneUnload() -> void
-  property enabled: bool
-  property loaded: bool [readonly]
-  property locked: bool
-  property started: bool [readonly]
 type Scene.SceneObjectDirectory
   constructor()
   property objects: List<SceneObjectDirectoryEntry>
@@ -2806,7 +3914,7 @@ type Scene2d.ColliderComponent2d : PhysicsComponent2d
   property sensor: bool
   property shape: Shape2dType
   property size: Vector2f
-type Scene2d.Component2d : NodeComponent [scriptable]
+type Scene2d.Component2d : Component [scriptable]
   constructor()
   method getNode() -> Node2d
   method onContactBegin(other: Node2d) -> void
@@ -2872,6 +3980,7 @@ type Scene2d.GraphComponent2d : Component2d
   property error: string [readonly] [transient]
   property graph: string
   property inputs: Variant
+  property mode: GraphPartMode
   property outputs: Variant [readonly] [transient]
   property parameters: Variant [readonly] [transient]
   property running: bool [readonly] [transient]
@@ -3143,7 +4252,7 @@ type Scene3d.ColliderComponent3d : Component3d
   property surfaceAngularVelocity: Vector3f
   property surfaceLinearVelocity: Vector3f
   property trigger: bool
-type Scene3d.Component3d : NodeComponent [scriptable]
+type Scene3d.Component3d : Component [scriptable]
   constructor()
   method getNode() -> Node3d
   property node: Node3d [readonly]
@@ -3293,6 +4402,7 @@ type Scene3d.GraphComponent3d : Component3d
   property error: string [readonly] [transient]
   property graph: string
   property inputs: Variant
+  property mode: GraphPartMode
   property outputs: Variant [readonly] [transient]
   property parameters: Variant [readonly] [transient]
   property running: bool [readonly] [transient]
@@ -3835,6 +4945,7 @@ type SceneComposite.GraphLayerComponent : LayerComponent
   property error: string [readonly] [transient]
   property graph: string
   property inputs: Variant
+  property mode: GraphPartMode
   property outputs: Variant [readonly] [transient]
   property parameters: Variant [readonly] [transient]
   property running: bool [readonly] [transient]
@@ -3871,7 +4982,7 @@ type SceneComposite.Layer : SceneNode [scriptable]
   property rotation: float [deg]
   property scale: Vector2f
   property size: Vector2f
-type SceneComposite.LayerComponent : NodeComponent [scriptable]
+type SceneComposite.LayerComponent : Component [scriptable]
   constructor()
   method getLayer() -> Layer
   property layer: Layer [readonly]
@@ -4020,990 +5131,37 @@ type SceneComposite.WarpLayerComponent : LayerComponent
   property tessellation: int [transient]
   property warp: Warp2d
   property warpMode: WarpMode [transient]
-type SceneGraph.ActuatorArrayNode : GraphNode
-  constructor()
-  property actuators: string
-  property count: int [readonly] [transient]
-  property device: Ref<SensorSourceResource>
-  property normalized: bool
-type SceneGraph.ActuatorNode : GraphNode
-  constructor()
-  method getActuatorListStr() -> string
-  property actuator: string
-  property device: Ref<SensorSourceResource>
-type SceneGraph.AddKnowledgeNode : RequestGraphNode
-  constructor()
-  property knowledgeBase: Ref<KnowledgeBaseResource>
-type SceneGraph.AgentActionNode : GraphNode
-  constructor()
-  property defaultValue: string
-  property description: string
-  property hold: double
-  property valueType: AgentValueType
-type SceneGraph.AgentGraphToolNode : GraphNode
-  constructor()
-  method graphChoices() -> string [reads]
-  property graph: string
-  property status: Diagnostic [readonly] [transient]
-type SceneGraph.AgentNode : AsyncGraphNode
-  constructor()
-  property instructions: string
-  property interval: double
-  property keptImages: int
-  property maxIterations: int
-  property memory: AgentMemory
-  property mode: AgentRunMode
-  property onFailure: AgentFailureAction
-  property schema: string
-  property status: Diagnostic [readonly] [transient]
-  property timeout: double
-  property toolAccess: AgentToolAccess
-type SceneGraph.AgentObservationNode : GraphNode
-  constructor()
-  property description: string
-  property maxImageSize: int
-  property shown: AgentObservationShown
-  property wakesAgent: bool
-type SceneGraph.AgentToolNode : GraphNode
-  constructor()
-  property description: string
-  property parameters: List<string>
-  property timeout: double
-type SceneGraph.AgentToolResultNode : GraphNode
-  constructor()
-type SceneGraph.AnimationNode : GraphNode
-  constructor()
-  property autoPlay: bool
-  property clip: AnimationClip
-  property loop: bool
-  property running: bool [readonly]
-  property speed: double
-  property time: double [readonly]
-  property trackIndex: int
 type SceneGraph.AssetNode : GraphNode
   constructor()
   property asset: Ref<Resource>
-type SceneGraph.AsyncGraphNode : GraphNode [scriptable]
-  constructor()
-  method onAsyncReset() -> void
-  method onProcessTick() -> void
-  method prepareJob() -> bool
-  method publishResult() -> void
-  method runJob() -> void
-  property deferredTriggerPending: bool [readonly]
-  property running: bool [readonly]
-  property triggerPolicy: AsyncTriggerPolicy
-type SceneGraph.AtTimecodeNode : SensorNode
-  constructor()
-  property at: string
-  property window: int
-type SceneGraph.AudioClipNode : GraphNode
-  constructor()
-  property clip: Ref<AudioClipResource>
-type SceneGraph.AudioGainNode : GraphNode
-  constructor()
-  property gain: float
-type SceneGraph.AudioLevelNode : GraphNode
-  constructor()
-  property decay: float
-type SceneGraph.AudioOutNode : GraphNode
-  constructor()
-  property bus: string
-  property volume: float
-type SceneGraph.AudioPlayerNode : GraphNode
-  constructor()
-  property bus: string
-  property clip: Ref<AudioClipResource>
-  property loop: bool
-  property playOnStart: bool
-  property volume: float
-type SceneGraph.AudioToTensorNode : GraphNode
-  constructor()
-  property planar: bool
-type SceneGraph.BoolNode : GraphNode
-  constructor()
-  property operation: BoolOperation
-type SceneGraph.CameraFromPointsNode : GraphNode
-  constructor()
-  property allowStrays: bool
-  property height: int
-  property tolerance: float
-  property width: int
-type SceneGraph.CameraSensorNode : SensorNode
-  constructor()
-type SceneGraph.ChatModelNode : GraphNode [abstract]
-type SceneGraph.ChatTriggerNode : GraphNode
-  constructor()
-  method answerOf(id: string) -> Variant [reads]
-  method ask(message: string, session: string) -> string
-  property greeting: string
-  property page: Ref<WebPageResource>
-  property title: string
-type SceneGraph.ClampNode : GraphNode
-  constructor()
-  property max: double
-  property min: double
-type SceneGraph.CompareNode : GraphNode
-  constructor()
-  property epsilon: double
-  property operation: CompareOperation
-type SceneGraph.ConversationMemoryNode : GraphNode
-  constructor()
-  method clear() -> void
-  property database: Ref<DatabaseResource>
-  property keep: int
-  property key: string
-  property status: Diagnostic [readonly] [transient]
-  property store: ConversationStoreKind
-  property table: string
-type SceneGraph.CountCrossingsNode : GraphNode
-  constructor()
-  property anchor: float
-  property backwardName: string
-  property classes: string
-  property forwardName: string
-  property lineEnd: Vector2f
-  property lineStart: Vector2f
-  property margin: float
-  property minHits: int
-  property minShare: float
-type SceneGraph.DateTimeFromTextNode : GraphNode
-  constructor()
-  property text: string
-type SceneGraph.DateTimeNode : GraphNode
-  constructor()
-type SceneGraph.DebounceNode : GraphNode
-  constructor()
-  property delaySeconds: double
-  property pulseCount: unsigned long [readonly]
-  property waiting: bool [readonly]
-type SceneGraph.DelayNode : GraphNode
-  constructor()
-  property delaySeconds: double
-  property pulseCount: unsigned long [readonly]
-type SceneGraph.DepthColorizeNode : GraphNode
-  constructor()
-  property maxDepth: float
-  property minDepth: float
-type SceneGraph.DepthSensorNode : SensorNode
-  constructor()
-type SceneGraph.DepthToPointCloudNode : GraphNode
-  constructor()
-  property axes: SensorAxes
-  property maxDepth: float
-  property minDepth: float
-  property stride: int
-type SceneGraph.DetectFacesNode : AsyncGraphNode
-  constructor()
-  method detectorChoices() -> string [reads]
-  method detectorModelChoices() -> string [reads]
-  method landmarkChoices() -> string [reads]
-  method landmarkModelChoices() -> string [reads]
-  method recogniserChoices() -> string [reads]
-  method recogniserModelChoices() -> string [reads]
-  property detector: string
-  property detectorModel: Ref<Resource>
-  property landmarkModel: Ref<Resource>
-  property landmarks: string
-  property maxFaces: int
-  property minScore: float
-  property recogniser: string
-  property recogniserModel: Ref<Resource>
-  property smallestFace: int
-type SceneGraph.DetectObjectsNode : AsyncGraphNode
-  constructor()
-  property classes: string
-  property extraModel: Ref<ModelResource>
-  property flip: bool
-  property focusMax: Vector2f
-  property focusMin: Vector2f
-  property focusOnly: bool
-  property imageNetValues: bool
-  property inputSize: int
-  property merge: DetectionMerge
-  property minScore: float
-  property model: Ref<ModelResource>
-  property overlap: float
-  property resize: DetectorResize
-  property softSigma: float
-type SceneGraph.DetectPeopleNode : AsyncGraphNode
-  constructor()
-  property maxPeople: int
-  property model: Ref<ModelResource>
-  property threshold: float
-type SceneGraph.DoNNode : GraphNode
-  constructor()
-  property blockedCount: unsigned long [readonly]
-  property pulseCount: unsigned long [readonly]
-  property resetCount: unsigned long [readonly]
-type SceneGraph.EmbedNode : RequestGraphNode
-  constructor()
-type SceneGraph.EmbedderNode : GraphNode [abstract]
-type SceneGraph.EncodePointCloudNode : GraphNode
-  constructor()
-  property colors: bool
-  property encoding: PointCloudEncoding
-  property frameId: string
-  property intensities: bool
-type SceneGraph.EnergyDetectorNode : VoiceDetectorNode
-  constructor()
-type SceneGraph.EpipolarLinesNode : GraphNode
-  constructor()
-  property mostLines: int
-  property side: EpipolarSide
-type SceneGraph.EstimateDepthNode : AsyncGraphNode
-  constructor()
-  property far: float
-  property fieldOfView: float [deg]
-  property inputSize: int
-  property model: Ref<ModelResource>
-  property near: float
-  property trainedFieldOfView: float [deg]
-  property values: MonoDepthValues
-type SceneGraph.FaceSensorNode : SensorNode
-  constructor()
-type SceneGraph.FailNode : GraphNode
-  constructor()
-  property message: string
-type SceneGraph.FlipFlopNode : GraphNode
-  constructor()
-  property aCount: unsigned long [readonly]
-  property bCount: unsigned long [readonly]
-  property nextIsA: bool [readonly]
-  property resetCount: unsigned long [readonly]
-type SceneGraph.FlowColorizeNode : GraphNode
-  constructor()
-  property colours: FlowColours
-  property maxMotion: float
-type SceneGraph.FlowStatsNode : GraphNode
-  constructor()
-  property columns: int
-  property regionHeight: float
-  property regionWidth: float
-  property regionX: float
-  property regionY: float
-  property rows: int
-  property threshold: float
-  property trigger: float
-type SceneGraph.ForEachNode : GroupNode
-  constructor()
-  property finished: long [readonly]
-  property onError: ForEachOnError
-  property parallel: int
-  property status: Diagnostic [readonly]
-  property total: long [readonly]
-type SceneGraph.FormTriggerNode : GraphNode
-  constructor()
-  property description: string
-  property doneMessage: string
-  property fields: List<string>
-  property page: Ref<WebPageResource>
-  property submitLabel: string
-  property title: string
-type SceneGraph.FormatTextNode : GraphNode
-  constructor()
-  property encode: TextEncoding
-  property format: string
 type SceneGraph.ForwardKinematicsNode : KinematicsNode
   constructor()
-type SceneGraph.FundamentalMatrixNode : GraphNode
-  constructor()
-  property attempts: int
-  property tolerance: float
-type SceneGraph.GamepadButtonNode : SensorNode
-  constructor()
-  property button: GamepadButton
-type SceneGraph.GamepadNode : SensorNode
-  constructor()
-type SceneGraph.GateNode : GraphNode
-  constructor()
-  property blockedCount: unsigned long [readonly]
-  property pulseCount: unsigned long [readonly]
 type SceneGraph.GetPropertyNode : GraphNode
   constructor()
   property property: string
   property targetId: string
-type SceneGraph.GpioReadNode : PinNode
-  constructor()
-  method getPinListStr() -> string
-  property activeLow: bool
-  property pin: int
-  property pull: PinPull
-type SceneGraph.GpioWriteNode : PinNode
-  constructor()
-  method getPinListStr() -> string
-  property activeLow: bool
-  property pin: int
-type SceneGraph.GraphCallNode : RequestGraphNode
-type SceneGraph.GraphConnection : Object
-  constructor()
-  property fromPort: GraphPort [readonly]
-  property fromPortId: string
-  property toPort: GraphPort [readonly]
-  property toPortId: string
-  property valid: bool [readonly]
-type SceneGraph.GraphInputNode : GraphNode
-  constructor()
-  property description: string
-  property exclusive: List<string>
-  property inputs: List<string>
-  property sample: string
-  property stopTimeout: double [s]
-  property timeout: double [s]
-  property whenRunning: GraphWhenRunning
-type SceneGraph.GraphInterfaceNode : GraphNode
-  constructor()
-  property outputSide: bool
-type SceneGraph.GraphNode : SceneObject [scriptable]
-  constructor()
-  constructor(arg0: string)
-  method addDataInput(name: string, dataType: string = default) -> GraphPort
-  method addDataOutput(name: string, dataType: string = default) -> GraphPort
-  method addExecInput(name: string) -> GraphPort
-  method addExecOutput(name: string) -> GraphPort
-  method findInput(arg0: string) -> GraphPort
-  method findOutput(arg0: string) -> GraphPort
-  method findPort(arg0: string) -> GraphPort
-  method findPortByName(arg0: string) -> GraphPort
-  method getAllPorts() -> List<GraphPort>
-  method getInputs() -> List<GraphPort>
-  method getOutputs() -> List<GraphPort>
-  method process() -> void
-  method removePort(port: GraphPort) -> void
-  method removePortByName(name: string) -> bool
-  method trigger(name: string) -> bool
-  property collapsed: bool
-  property executionPolicy: int [readonly]
-  property inputCount: long [readonly]
-  property inputs: List<GraphPort> [readonly]
-  property outputCount: long [readonly]
-  property outputs: List<GraphPort> [readonly]
-  property paramsVisible: bool
-  property portCount: long [readonly]
-  property ports: List<GraphPort> [readonly]
-  property position: Vector2f
-  property previewPort: string
-  property previewVisible: bool
-  property width: float
-type SceneGraph.GraphOutputNode : GraphNode
-  constructor()
-  property outputs: List<string>
-type SceneGraph.GraphPort : Object
-  constructor()
-  method isData() -> bool
-  method isExec() -> bool
-  method isInput() -> bool
-  method isOutput() -> bool
-  property allowsMultiple: bool
-  property dataType: string
-  property direction: int
-  property drivesProperty: string
-  property kind: int
-  property node: GraphNode [readonly]
-  property revision: long [readonly]
-  property value: Variant
-type SceneGraph.GraphReferenceNode : GraphTaskNode
-  constructor()
-  method graphChoices() -> string [reads]
-  property graph: string
-  property status: Diagnostic [readonly]
-type SceneGraph.GraphRunInfo
-  constructor()
-  property caller: string
-  property duration: double
-  property error: string
-  property graph: string
-  property graphId: string
-  property id: string
-  property input: Variant
-  property nodeId: string
-  property nodeName: string
-  property output: Variant
-  property startedAt: double
-  property state: GraphRunState
-type SceneGraph.GraphRunServer : Subsystem
-  method duplicateGraph(node: GraphReferenceNode, assetPath: string) -> Diagnostic
-  method extractGraph(group: GroupNode, assetPath: string) -> Diagnostic
-  method getGraphs() -> List<Variant> [reads]
-  method getRun(runId: string) -> GraphRunInfo [reads]
-  method getRuns(graph: string = default) -> List<GraphRunInfo> [reads]
-  method getSteps(runId: string) -> List<GraphRunStep> [reads]
-  method rerun(runId: string, nodeId: string) -> string
-  method start(graph: string, input: Variant = default) -> string
-  method stop(runId: string) -> bool
-  signal finished(GraphRunInfo)
-type SceneGraph.GraphRunSettings : Settings
-  constructor()
-  property concurrentRuns: int
-  property history: int
-  property queueLimit: int
-type SceneGraph.GraphRunStep
-  constructor()
-  property attempts: long
-  property duration: double
-  property error: string
-  property fired: List<string>
-  property inputs: Variant
-  property item: string
-  property nodeId: string
-  property nodeName: string
-  property outputs: Variant
-  property runs: long
-  property startedAt: double
-  property state: GraphRunState
 type SceneGraph.GraphScene : Scene
   constructor()
-  method connect(arg0: GraphPort, arg1: GraphPort) -> GraphConnection
-  method connectByPortIds(arg0: string, arg1: string) -> GraphConnection
-  method connectByPortNames(arg0: GraphNode, arg1: string, arg2: GraphNode, arg3: string) -> GraphConnection
-  method connectionsForNode(arg0: GraphNode) -> List<GraphConnection>
-  method createNode(arg0: string) -> GraphNode
-  method createNodeInGroup(arg0: string, arg1: string) -> GraphNode
-  method describeNodeType(typeName: string) -> Map<string, Variant>
-  method dumpArchive(format: string = default) -> string
-  method findConnection(arg0: string) -> GraphConnection
-  method findNode(arg0: string) -> GraphNode
-  method findNodeRecursive(arg0: string) -> GraphNode
-  method findPort(arg0: string) -> GraphPort
-  method getInputValue(node: GraphNode, portName: string) -> Variant
-  method getInputValueByNodeId(nodeId: string, portName: string) -> Variant
-  method getNodeTypeCatalog() -> List<Variant>
-  method getNodeTypeNames() -> List<string>
-  method getOutputValue(node: GraphNode, portName: string) -> Variant
-  method getOutputValueByNodeId(nodeId: string, portName: string) -> Variant
-  method getPortValueById(portId: string) -> Variant
-  method loadArchiveText(text: string, format: string = default) -> bool
-  method process() -> void
-  method processNode(node: GraphNode) -> void
-  method processUntilIdle(maxTicks: long = default, sleepMilliseconds: long = default) -> long
-  method setInputValue(node: GraphNode, portName: string, value: Variant) -> bool
-  method setInputValueByNodeId(nodeId: string, portName: string, value: Variant) -> bool
-  method setOutputValue(node: GraphNode, portName: string, value: Variant) -> bool
-  method setOutputValueByNodeId(nodeId: string, portName: string, value: Variant) -> bool
-  method setPortValueById(portId: string, value: Variant) -> bool
-  property allConnections: List<GraphConnection> [readonly]
-  property allNodes: List<GraphNode> [readonly]
-  property connectionCount: long [readonly]
-  property connections: List<GraphConnection> [readonly]
+  property editsGraph: bool [readonly] [transient]
   property execution: GraphExecution
-  property nodeCount: long [readonly]
-  property nodeTypeCatalog: List<Variant> [readonly]
-  property nodeTypeNames: List<string> [readonly]
-  property nodes: List<GraphNode> [readonly]
-type SceneGraph.GraphTaskNode : GroupNode [abstract]
-  method cancel() -> void
-  method pulse(input: string) -> void
-type SceneGraph.GroupNode : GraphNode
-  constructor()
-  constructor(arg0: string)
-type SceneGraph.HttpRequestNode : RequestGraphNode
-  constructor()
-  property body: string
-  property contentType: string
-  property headers: Map<string, string>
-  property method: HttpMethod
-  property oauth: Ref<OAuth2Resource>
-  property timeout: int [s]
-  property url: string
-type SceneGraph.HttpServerNode : GraphNode
-  constructor()
-  property contentType: string
-  property path: string
-  property port: int
-  property responseBody: string
-  property status: int
-type SceneGraph.I2cNode : PinNode
-  constructor()
-  property address: int
-  property bus: int
-  property readLength: int
-type SceneGraph.IfNode : GraphNode
-  constructor()
-  property falseCount: unsigned long [readonly]
-  property trueCount: unsigned long [readonly]
-type SceneGraph.ImageBlendNode : GraphNode
-  constructor()
-  property mode: ImageBlendMode
-  property opacity: float
-type SceneGraph.ImageConvertNode : GraphNode
-  constructor()
-  property targetFormat: PixelFormat
-type SceneGraph.ImageCropNode : GraphNode
-  constructor()
-  property height: int
-  property width: int
-  property x: int
-  property y: int
-type SceneGraph.ImageLoadNode : GraphNode
-  constructor()
-  property path: string
-type SceneGraph.ImagePreviewNode : GraphNode
-  constructor()
-  property hasImage: bool [readonly]
-  property imageHeight: int [readonly]
-  property imageWidth: int [readonly]
-type SceneGraph.ImageResizeNode : GraphNode
-  constructor()
-  property filter: ResizeFilter
-  property height: int
-  property width: int
-type SceneGraph.ImageSaveNode : GraphNode
-  constructor()
-  property path: string
-type SceneGraph.ImageToBase64Node : GraphNode
-  constructor()
-  property format: Base64Format
-type SceneGraph.ImageToTensorNode : GraphNode
-  constructor()
-  property channels: int
-  property layout: TensorLayout
-  property mean: float
-  property std: float
-type SceneGraph.ImageToTextureNode : GraphNode
-  constructor()
-  property texture: Ref<TextureResource>
-type SceneGraph.ImuSensorNode : SensorNode
-  constructor()
-type SceneGraph.InsertRowNode : GraphNode
-  constructor()
-  method getTableListStr() -> string [internal]
-  method tableColumns() -> List<string> [reads]
-  property columns: List<string>
-  property database: Ref<DatabaseResource>
-  property table: string
+  property graph: Graph [readonly]
 type SceneGraph.InverseKinematicsNode : KinematicsNode
   constructor()
   property angleTolerance: double [deg]
   property provider: string
   property rotationWeight: double
   property tolerance: double
-type SceneGraph.JsonGetNode : GraphNode
-  constructor()
-  property path: string
-type SceneGraph.KeyboardNode : GraphNode
-  constructor()
-  method getDeviceListStr() -> string
-  property device: string
-  property key: Key
-  property scope: InputScope
 type SceneGraph.KinematicsNode : GraphNode
   property joints: string
   property robot: string
   property tip: string
-type SceneGraph.LaserScanSensorNode : SensorNode
-  constructor()
-type SceneGraph.LensEncoderSensorNode : SensorNode
-  constructor()
-type SceneGraph.LerpNode : GraphNode
-  constructor()
 type SceneGraph.LineCrossingsNode : GraphNode
   constructor()
   property line: string
-type SceneGraph.LlmNode : RequestGraphNode
-  constructor()
-  property prompt: string
-  property schema: string
-  property status: Diagnostic [readonly] [transient]
-  property system: string
-type SceneGraph.LogNode : GraphNode
-  constructor()
-  property lastValue: string [readonly]
-  property logOnChange: bool
-type SceneGraph.LookupNode : GraphNode
-  constructor()
-  property fallback: string
-  property table: Map<string, string>
-type SceneGraph.MailReceiveNode : GraphNode
-  constructor()
-  property from: List<string>
-  property mailbox: Ref<MailboxResource>
-  property subjectContains: string
-type SceneGraph.ManualTriggerNode : GraphNode
-  constructor()
-  property pulseCount: unsigned long [readonly]
-type SceneGraph.MapNode : GraphNode
-  constructor()
-  property inMax: double
-  property inMin: double
-  property outMax: double
-  property outMin: double
-type SceneGraph.MatchFeaturesNode : AsyncGraphNode
-  constructor()
-type SceneGraph.MathNode : GraphNode
-  constructor()
-  property operation: MathOperation
-type SceneGraph.MattingNode : AsyncGraphNode
-  constructor()
-  property clipBlack: float
-  property clipWhite: float
-  property decontaminate: bool
-  property model: Ref<ModelResource>
-  property resolution: int
-  property values: MattingValues
-type SceneGraph.McpCallNode : RequestGraphNode
-  constructor()
-  method toolChoices() -> string [reads]
-  property arguments: string
-  property server: Ref<McpConnectionResource>
-  property status: Diagnostic [readonly] [transient]
-  property tool: string
-type SceneGraph.McpToolsNode : GraphNode
-  constructor()
-  method toolChoices() -> string [reads]
-  property server: Ref<McpConnectionResource>
-  property status: Diagnostic [readonly] [transient]
-  property tools: List<string>
-type SceneGraph.MediaAudioNode : GraphNode
-  constructor()
-  property playOnStart: bool
-  property source: Ref<MovieResource>
-type SceneGraph.MicrophoneNode : GraphNode
-  constructor()
-  property microphone: Ref<MicrophoneResource>
-type SceneGraph.MjpegServerNode : GraphNode
-  constructor()
-  property maxRate: float
-  property maxWidth: int
-  property path: string
-  property port: int
-  property quality: int
-type SceneGraph.ModelInferNode : AsyncGraphNode
-  constructor()
-  property model: Ref<ModelResource>
-type SceneGraph.MouseNode : GraphNode
-  constructor()
-  method getDeviceListStr() -> string
-  property button: MouseButton
-  property device: string
-  property scope: InputScope
-type SceneGraph.NextTickNode : GraphNode
-  constructor()
-  property pulseCount: unsigned long [readonly]
-type SceneGraph.ObjectOscSendNode : GraphNode
-  constructor()
-  property address: string
-  property areaMax: Vector2f
-  property areaMin: Vector2f
-  property arguments: string
-  property host: string
-  property normalized: bool
-  property port: int
-type SceneGraph.ObjectSensorNode : SensorNode
-  constructor()
-type SceneGraph.ObjectsFilterNode : GraphNode
-  constructor()
-  property areaMax: Vector2f
-  property areaMin: Vector2f
-  property maxObjects: int
-  property minAge: float
-  property normalized: bool
-  property onlySeen: bool
-  property useArea: bool
-  property zones: List<Ref<TrackingZoneResource>>
-type SceneGraph.OmniBaseNode : GraphNode
-  constructor()
-  method moveBy(forward: float, left: float, turn: float) -> bool
-  method stopMove() -> void
-  property baseRadius: float
-  property maxMoveDistance: float
-  property maxMoveTurn: float
-  property maxSpeed: float
-  property maxTurn: float
-  property maxWheelSpeed: float
-  property moveHoldoff: float
-  property moveSpeed: float
-  property moveTurnSpeed: float
-  property moving: bool [readonly] [transient]
-  property normalized: bool
-  property reverseWheels: bool
-  property wheelAngles: string
-  property wheelRadius: float
-type SceneGraph.OnceNode : GraphNode
-  constructor()
-  property armed: bool [readonly]
-  property blockedCount: unsigned long [readonly]
-  property pulseCount: unsigned long [readonly]
-  property resetCount: unsigned long [readonly]
-type SceneGraph.OneEuroNode : GraphNode
-  constructor()
-  property beta: float
-  property minCutoff: float
-type SceneGraph.OpticalFlowNode : AsyncGraphNode
-  constructor()
-  method methodChoices() -> string [reads]
-  method modelChoices() -> string [reads]
-  property colours: FlowColours
-  property maxMotion: float
-  property method: string
-  property methodNeedsModel: bool [readonly]
-  property model: Ref<Resource>
-  property modelValues: FlowModelValues
-  property quality: FlowQuality
-  property resolution: int
-type SceneGraph.OscReceiveNode : GraphNode
-  constructor()
-  property address: string
-  property port: int
-type SceneGraph.OscSendNode : GraphNode
-  constructor()
-  property address: string
-  property host: string
-  property port: int
-  property sendOnChange: bool
-type SceneGraph.PackBinaryNode : GraphNode
-  constructor()
-  property format: string
-type SceneGraph.PinNode : GraphNode
-  property device: Ref<SensorSourceResource>
-type SceneGraph.PixelToPlaneNode : GraphNode
-  constructor()
-  property height: float
-type SceneGraph.PointCloudSensorNode : SensorNode
-  constructor()
-type SceneGraph.PointCloudToResourceNode : GraphNode
-  constructor()
-  property pointCloud: Ref<PointCloudResource>
-type SceneGraph.PoseSensorNode : SensorNode
-  constructor()
-type SceneGraph.ProcessNode : AsyncGraphNode
-  constructor()
-  property arguments: string
-  property environment: string
-  property maxOutputBytes: int
-  property program: string
-  property timeoutSeconds: double
-  property workingDirectory: string
-type SceneGraph.ProviderChatModelNode : ChatModelNode
-type SceneGraph.ProviderEmbedderNode : EmbedderNode
-type SceneGraph.PwmWriteNode : PinNode
-  constructor()
-  method getPwmPinListStr() -> string
-  property frequency: int
-  property pin: int
-type SceneGraph.RandomNode : GraphNode
-  constructor()
-  property lastValue: double [readonly]
-  property pulseCount: unsigned long [readonly]
-type SceneGraph.RangeSensorNode : SensorNode
-  constructor()
-type SceneGraph.ReadMailNode : GraphNode
-  constructor()
-type SceneGraph.RegisterPointCloudsNode : AsyncGraphNode
-  constructor()
-  method getMethodListStr() -> string [reads]
-  property method: string
-  property refine: bool
-  property upright: bool
-  property voxel: float [m]
-type SceneGraph.RequestGraphNode : AsyncGraphNode [abstract]
-  property attempts: int [readonly]
-  property retries: int
-  property retryDelay: float [s]
-type SceneGraph.RetrieveNode : RequestGraphNode
-  constructor()
-  property documents: string
-  property knowledgeBase: Ref<KnowledgeBaseResource>
-  property minScore: double
-  property topK: int
-type SceneGraph.RfidAccessNode : AsyncGraphNode
-  property device: Ref<SensorSourceResource>
-  property keyKind: RfidKeyKind
-  property keyName: string
-type SceneGraph.RfidBlockReadNode : RfidAccessNode
-  constructor()
-type SceneGraph.RfidBlockWriteNode : RfidAccessNode
-  constructor()
-type SceneGraph.RfidNdefReadNode : RfidAccessNode
-  constructor()
-type SceneGraph.RfidNdefWriteNode : RfidAccessNode
-  constructor()
-  property language: string
-type SceneGraph.RfidReadNode : SensorNode
-  constructor()
-type SceneGraph.ScheduleNode : GraphNode
-  constructor()
-  property cron: string
-  property interval: double
-type SceneGraph.SegmentNode : AsyncGraphNode
-  constructor()
-  property classes: string
-  property inputSize: int
-  property minPixels: int
-  property minScore: float
-  property model: Ref<ModelResource>
-type SceneGraph.SelectNode : GraphNode
-  constructor()
-type SceneGraph.SendMailNode : GraphNode
-  constructor()
-  property imageFormat: MailImageFormat
-  property imageName: string
-  property mailer: Ref<MailSenderResource>
-type SceneGraph.SensorNode : GraphNode
-  method getSensorListStr() -> string
-  property device: Ref<SensorSourceResource>
-  property sensor: string
-type SceneGraph.SequenceNode : GraphNode
-  constructor()
-  property pulseCount: unsigned long [readonly]
-type SceneGraph.SerialReadNode : GraphNode
-  constructor()
-  property baud: int
-  property dataBits: int
-  property flowControl: SerialFlowControl
-  property parity: SerialParity
-  property path: string
-  property stopBits: SerialStopBits
-type SceneGraph.SerialWriteNode : GraphNode
-  constructor()
-  property appendNewline: bool
-  property baud: int
-  property path: string
 type SceneGraph.SetPropertyNode : GraphNode
   constructor()
   property property: string
   property targetId: string
-type SceneGraph.SharedMemoryReadNode : GraphNode
-  constructor()
-  property memoryName: string
-type SceneGraph.SharedMemoryWriteNode : GraphNode
-  constructor()
-  property header: bool
-  property memoryName: string
-  property size: int
-type SceneGraph.SignalAbsoluteNode : GraphNode
-  constructor()
-type SceneGraph.SignalAddNode : GraphNode
-  constructor()
-type SceneGraph.SignalBiquadNode : GraphNode
-  constructor()
-  property filterType: SignalFilterType
-  property frequency: float
-  property resonance: float
-type SceneGraph.SignalConstantNode : GraphNode
-  constructor()
-  property value: float
-type SceneGraph.SignalCosineNode : GraphNode
-  constructor()
-type SceneGraph.SignalDelayNode : GraphNode
-  constructor()
-type SceneGraph.SignalDivideNode : GraphNode
-  constructor()
-type SceneGraph.SignalGainNode : GraphNode
-  constructor()
-  property gain: float
-type SceneGraph.SignalMaxNode : GraphNode
-  constructor()
-type SceneGraph.SignalMinNode : GraphNode
-  constructor()
-type SceneGraph.SignalMixInputNode : GraphNode
-  constructor()
-type SceneGraph.SignalMultiplyNode : GraphNode
-  constructor()
-type SceneGraph.SignalNegateNode : GraphNode
-  constructor()
-type SceneGraph.SignalOscillatorNode : GraphNode
-  constructor()
-  property amplitude: float
-  property frequency: float
-  property waveform: SignalWaveform
-type SceneGraph.SignalOutputNode : GraphNode
-  constructor()
-type SceneGraph.SignalScriptNode : GraphNode
-  constructor()
-  property bound: bool [readonly]
-  property className: string
-  property language: string
-type SceneGraph.SignalSineNode : GraphNode
-  constructor()
-type SceneGraph.SignalSpatializeNode : GraphNode
-  constructor()
-  property azimuth: float
-  property distance: float
-  property elevation: float
-  property gain: float
-type SceneGraph.SignalSubtractNode : GraphNode
-  constructor()
-type SceneGraph.SignalTanhNode : GraphNode
-  constructor()
-type SceneGraph.SineNode : GraphNode
-  constructor()
-  property amplitude: double
-  property frequency: double
-type SceneGraph.SpeechToTextNode : AsyncGraphNode
-  constructor()
-  property awakeFor: double [s]
-  property wakeWords: string
-type SceneGraph.SpiNode : PinNode
-  constructor()
-  property bus: int
-  property chipSelect: int
-  property mode: int
-  property speed: int
-type SceneGraph.SplitVec2Node : GraphNode
-  constructor()
-type SceneGraph.SqlListenNode : GraphNode
-  constructor()
-  property channel: string
-  property database: Ref<DatabaseResource>
-type SceneGraph.SqlQueryNode : RequestGraphNode
-  constructor()
-  property access: SqlAccess
-  property database: Ref<DatabaseResource>
-  property sql: string
-type SceneGraph.StateMachineNode : StateNode
-  constructor()
-  property currentState: string [readonly]
-type SceneGraph.StateNode : GraphTaskNode
-  constructor()
-  property status: Diagnostic [readonly]
-type SceneGraph.StillCaptureNode : AsyncGraphNode
-  constructor()
-  property device: Ref<SensorSourceResource>
-type SceneGraph.SwitchNode : GraphNode
-  constructor()
-  property lastIndex: int [readonly]
-  property pulseCount: unsigned long [readonly]
-type SceneGraph.TcpClientNode : GraphNode
-  constructor()
-  property address: string
-  property port: int
-type SceneGraph.TcpServerNode : GraphNode
-  constructor()
-  property port: int
-type SceneGraph.TensorArgmaxNode : GraphNode
-  constructor()
-  property softmax: bool
-type SceneGraph.TensorReshapeNode : GraphNode
-  constructor()
-  property shape: string
-type SceneGraph.TensorToImageNode : GraphNode
-  constructor()
-  property layout: TensorLayout
-  property mean: float
-  property std: float
-type SceneGraph.TextNode : GraphNode
-  constructor()
-  property text: string
-type SceneGraph.TextToSpeechNode : AsyncGraphNode
-  constructor()
-  property whenBusy: SpeechWhenBusy
-type SceneGraph.TextureSourceNode : GraphNode
-  constructor()
-  property texture: Ref<TextureResource>
-type SceneGraph.ThrottleNode : GraphNode
-  constructor()
-  property blockedCount: unsigned long [readonly]
-  property intervalSeconds: double
-  property pulseCount: unsigned long [readonly]
-type SceneGraph.TickNode : GraphNode
-  constructor()
-  property tickCount: unsigned long [readonly]
-type SceneGraph.TimeNode : GraphNode
-  constructor()
-  property time: double [readonly]
-type SceneGraph.TimecodeCuesNode : SensorNode
-  constructor()
-  property cues: Map<string, string>
 type SceneGraph.TimecodeGeneratorNode : GraphNode
   constructor()
   property artNetHost: string
@@ -5019,152 +5177,13 @@ type SceneGraph.TimecodeGeneratorNode : GraphNode
   property source: TimecodeGeneratorSource
   property start: string
   property target: string
-type SceneGraph.TimecodeSensorNode : SensorNode
-  constructor()
 type SceneGraph.TimelineMarkerNode : GraphNode
   constructor()
   property markerName: string
   property targetId: string
-type SceneGraph.TimerNode : GraphNode
-  constructor()
-  property intervalSeconds: double
-  property repeat: bool
-  property tickCount: unsigned long [readonly]
-type SceneGraph.TrackBoxNode : AsyncGraphNode
-  constructor()
-  method methodChoices() -> string [reads]
-  method modelChoices() -> string [reads]
-  property autoStart: bool
-  property method: string
-  property methodNeedsModel: bool [readonly]
-  property methodNeedsSecondModel: bool [readonly]
-  property methodNeedsThirdModel: bool [readonly]
-  property methodScores: bool [readonly]
-  property minScore: float
-  property model: Ref<Resource>
-  property row: int
-  property secondModel: Ref<Resource>
-  property thirdModel: Ref<Resource>
-type SceneGraph.TrackDetectionsNode : GraphNode
-  constructor()
-  property appearanceDistance: float
-  property confirmHits: int
-  property fixedStep: float
-  property frameRate: float
-  property highScore: float
-  property inertia: float
-  property lostTime: float
-  property lowMatchOverlap: float
-  property lowScore: float
-  property matchOverlap: float
-  property method: DetectionTrackerMethod
-  property newTrackScore: float
-type SceneGraph.TrackObjectsNode : GraphNode
-  constructor()
-  property appearTime: float
-  property lostTime: float
-  property stopSpeed: float
-  property trackDistance: float
-type SceneGraph.TrackPointsNode : AsyncGraphNode
-  constructor()
-  method methodChoices() -> string [reads]
-  method modelChoices() -> string [reads]
-  property levels: int
-  property maxError: float
-  property method: string
-  property methodNeedsModel: bool [readonly]
-  property minPoints: int
-  property model: Ref<Resource>
-  property quality: FlowQuality
-  property window: int
-type SceneGraph.TrainNode : AsyncGraphNode
-  constructor()
-  property backend: string
-  property iterations: int
-  property objective: string
-  property savePath: string
-type SceneGraph.TranscriberNode : GraphNode [abstract]
 type SceneGraph.TransportNode : GraphNode
   constructor()
   property targetId: string
-type SceneGraph.TweenNode : GraphNode
-  constructor()
-  property durationSeconds: double
-  property easing: TweenEasing
-  property finishedCount: unsigned long [readonly]
-  property lastValue: double [readonly]
-  property progress: double [readonly]
-  property pulseCount: unsigned long [readonly]
-  property running: bool [readonly]
-type SceneGraph.UdpReceiveNode : GraphNode
-  constructor()
-  property port: int
-type SceneGraph.UdpSendNode : GraphNode
-  constructor()
-  property address: string
-  property port: int
-type SceneGraph.UndistortNode : GraphNode
-  constructor()
-  method lensChoices() -> string [reads]
-  property fit: UndistortFit
-  property focus: float
-  property lens: Ref<Resource>
-  property readsRings: bool [readonly] [transient]
-  property zoom: float
-type SceneGraph.ValueNode : GraphNode
-  constructor()
-  property value: double
-type SceneGraph.Vec2Node : GraphNode
-  constructor()
-type SceneGraph.Vec3Node : GraphNode
-  constructor()
-type SceneGraph.VideoFrameNode : GraphNode
-  constructor()
-  method getSensorChoices() -> string [reads]
-  method getSourceChoices() -> string [reads]
-  property hasDeviceSource: bool [readonly]
-  property playOnStart: bool
-  property sensor: string
-  property source: Ref<Resource>
-type SceneGraph.VisionNode : RequestGraphNode
-  constructor()
-  property format: VisionFormat
-type SceneGraph.VoiceActivityNode : GraphNode
-  constructor()
-  property maxSeconds: double
-  property minSpeech: double
-  property mode: VoiceActivityMode
-  property preRoll: double
-  property silence: double
-type SceneGraph.VoiceDetectorNode : GraphNode [abstract]
-  property threshold: float
-type SceneGraph.VoiceNode : GraphNode [abstract]
-type SceneGraph.VoxelizeNode : GraphNode
-  constructor()
-  property minPoints: int
-  property point: VoxelPoint
-  property voxelSize: float
-type SceneGraph.WaitAllNode : GraphNode
-  constructor()
-  property branches: int
-  property waitsFor: string [readonly]
-type SceneGraph.WaitUntilNode : GraphNode
-  constructor()
-  property timeout: double [s]
-  property waiting: bool [readonly]
-type SceneGraph.WebSocketClientNode : GraphNode
-  constructor()
-  property url: string
-type SceneGraph.WebSocketServerNode : GraphNode
-  constructor()
-  property port: int
-type SceneGraph.WebhookReceiveNode : GraphNode
-  constructor()
-  property events: List<string>
-  property webhook: Ref<WebhookReceiverResource>
-type SceneGraph.WebhookSendNode : GraphNode
-  constructor()
-  property webhook: Ref<WebhookSenderResource>
 type Scripting.ConsoleEntry
   constructor()
   property diagnostic: string
@@ -5424,7 +5443,8 @@ enum GpuSampleCount: Count1=0 Count2=1 Count4=2 Count8=3
 enum GpuTextureFormat: Unknown=0 R8=1 RG8=2 RGBA8=3 BGRA8=4 R16F=8 RG16F=9 RGBA16F=10 R32F=11 RG32F=12 RGBA32F=13 D16=14 D24S8=15 D32F=16 D32FS8=17
 enum GpuTextureType: Texture2D=0 Texture2DArray=1 Texture3D=2 Cube=3 CubeArray=4
 enum GpuTextureUsage: None=0 Sampler=1 ColorTarget=2 DepthStencilTarget=4 GraphicsStorage=8 ComputeStorageRead=16 ComputeStorageWrite=32
-enum GraphExecution: Continuous=0 Task=1 PerEvent=2
+enum GraphExecution: Continuous=0 OneShot=1
+enum GraphPartMode: Started=0 Always=1
 enum GraphPortDirection: Input=0 Output=1
 enum GraphPortKind: Data=0 Exec=1
 enum GraphRunState: Queued=0 Running=1 Succeeded=2 Failed=3 Stopped=4 NoOutput=5

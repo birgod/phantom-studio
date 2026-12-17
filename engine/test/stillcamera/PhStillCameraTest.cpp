@@ -4,12 +4,12 @@
 #include <core/PhImageOps.hpp>
 #include <device/sensor/PhSensors.hpp>
 #include <device/stillcamera/PhStillCamera.hpp>
+#include <graph/PhAsyncGraphNode.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/nodes/device/PhStillCaptureNode.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <resource/device/PhStillCameraResource.hpp>
-#include <scene/graph/PhAsyncGraphNode.hpp>
-#include <scene/graph/PhGraphPort.hpp>
-#include <scene/graph/nodes/device/PhStillCaptureNode.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -585,8 +585,8 @@ void runAsync(PhAsyncGraphNode &node) {
 
 TEST(PhStillCaptureNode, AnUnwiredNodeSaysSo) {
   PhStillCaptureNode node;
-  node.sceneLoad();
-  node.sceneStart();
+  node.loadNode();
+  node.startNode();
   auto ins = node.getInputs();
   auto outs = node.getOutputs();
   const uint64_t failed = outs[4]->revision();
@@ -595,7 +595,7 @@ TEST(PhStillCaptureNode, AnUnwiredNodeSaysSo) {
   EXPECT_FALSE(node.running());
   EXPECT_FALSE(outs[2]->value().toString().empty());
   EXPECT_EQ(outs[4]->revision(), failed + 1);
-  node.sceneUnload();
+  node.unloadNode();
 }
 
 TEST(PhStillCaptureNode, ShootsOnThePulseAndFiresDone) {
@@ -608,8 +608,8 @@ TEST(PhStillCaptureNode, ShootsOnThePulseAndFiresDone) {
 
   PhStillCaptureNode node;
   node.setDevice(std::static_pointer_cast<PhSensorSourceResource>(camera));
-  node.sceneLoad();
-  node.sceneStart();
+  node.loadNode();
+  node.startNode();
   ASSERT_TRUE(waitFor([&] { return camera->isStreaming(); }));
 
   auto ins = node.getInputs();
@@ -642,7 +642,7 @@ TEST(PhStillCaptureNode, ShootsOnThePulseAndFiresDone) {
   EXPECT_EQ(outs[4]->revision(), failed + 1);
   EXPECT_EQ(outs[2]->value().toString(), "no focus");
 
-  node.sceneUnload();
+  node.unloadNode();
   EXPECT_FALSE(camera->isStreaming());
 }
 
@@ -654,8 +654,8 @@ TEST(PhStillCaptureNode, FocusesFirstWhenBothArriveTogether) {
   camera->setLiveView(false);
   PhStillCaptureNode node;
   node.setDevice(std::static_pointer_cast<PhSensorSourceResource>(camera));
-  node.sceneLoad();
-  node.sceneStart();
+  node.loadNode();
+  node.startNode();
   ASSERT_TRUE(waitFor([&] { return camera->isStreaming(); }));
   auto ins = node.getInputs();
   node.process();
@@ -668,5 +668,5 @@ TEST(PhStillCaptureNode, FocusesFirstWhenBothArriveTogether) {
   EXPECT_TRUE(node.needsGraphTick()); // the shutter is still waiting
   runAsync(node);
   EXPECT_EQ(body->captures, 1);
-  node.sceneUnload();
+  node.unloadNode();
 }

@@ -13,6 +13,8 @@
 #include <command/node/PhMoveNodeCommand.hpp>
 #include <command/property/PhSetPropertyCommand.hpp>
 #include <core/PhRef.hpp>
+#include <graph/PhGraphNode.hpp>
+#include <graph/PhGroupNode.hpp>
 #include <os/PhDisplay.hpp>
 #include <output/PhOutputServer.hpp>
 #include <reflection/PhTypeInfo.hpp>
@@ -26,10 +28,10 @@
 #include <scene/3d/components/PhCameraControllerComponent3d.hpp>
 #include <scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp>
 #include <scene/3d/components/physics/PhRigidBodyComponent3d.hpp>
+#include <scene/PhComponent.hpp>
 #include <scene/PhComponentCatalog.hpp>
 #include <scene/PhComponentEdits.hpp>
 #include <scene/PhDropServer.hpp>
-#include <scene/PhNodeComponent.hpp>
 #include <scene/PhObjectPreset.hpp>
 #include <scene/PhScene.hpp>
 #include <scene/PhSceneEdits.hpp>
@@ -42,9 +44,7 @@
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/PhSceneCompositeArchive.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
-#include <scene/graph/PhGraphNode.hpp>
 #include <scene/graph/PhGraphScene.hpp>
-#include <scene/graph/PhGroupNode.hpp>
 #include <scripting/PhScriptClass.hpp>
 #include <scripting/PhScriptingServer.hpp>
 #include <serialization/PhArchive.hpp>
@@ -104,10 +104,13 @@ QString sceneTypeName(PhScene::SceneType type) {
   return "Custom";
 }
 
-QString sceneStateName(PhScene::SceneState state, bool loaded) {
-  switch (state) {
+QString sceneStateName(const PhSceneInfo &info) {
+  // A Graph's model is never played.
+  if (!info.plays)
+    return "Model";
+  switch (info.state) {
   case PhScene::SceneState::Stopped:
-    return loaded ? "Loaded" : "Stopped";
+    return info.loaded ? "Loaded" : "Stopped";
   case PhScene::SceneState::Running:
     return "Running";
   case PhScene::SceneState::Paused:
@@ -581,7 +584,8 @@ QModelIndex PhOutlinerModel::addGraphNode(const QModelIndex &parentIndex,
   const QString insertedId = QString::fromStdString(node->getId());
   const bool synchronized = runSceneTaskSync(
       sceneId, [cs = _cs, node = std::move(node)](PhScene &taskScene) mutable {
-        auto *graph = dynamic_cast<PhGraphScene *>(&taskScene);
+        auto *graphScene = dynamic_cast<PhGraphScene *>(&taskScene);
+        auto *graph = graphScene ? &graphScene->graph() : nullptr;
         if (!graph || !node)
           return;
         if (cs)
@@ -689,7 +693,7 @@ PhOutlinerModel::componentDropRefusal(const PhDragItem &item,
   runtime->runTaskSync(
       [&](PhScene &scene) {
         PhObject *object = scene.findObjectByIdString(componentId);
-        if (dynamic_cast<PhNodeComponent *>(object))
+        if (dynamic_cast<PhComponent *>(object))
           answer =
               phComponentDropRefusal(scene, componentId, nodeId, copyingDrop());
       },
@@ -838,7 +842,7 @@ QModelIndex PhOutlinerModel::dropOne(const PhDragItem &item,
             parent->addChild(std::move(*nodeBox));
           }
           if (taskScene.getSceneState() == PhScene::SceneState::Running)
-            inserted->sceneStart();
+            inserted->startNode();
         });
     if (!synchronized)
       return {};
@@ -2144,7 +2148,7 @@ std::vector<QString> PhOutlinerModel::buildLiveSignature() const {
                                 : QFileInfo(name).completeBaseName();
     sceneItem.objectType = sceneTypeName(sceneInfo.type);
     sceneItem.sceneType = sceneItem.objectType;
-    sceneItem.sceneState = sceneStateName(sceneInfo.state, sceneInfo.loaded);
+    sceneItem.sceneState = sceneStateName(sceneInfo);
     const size_t before = signature.size();
     appendBegin(sceneItem);
     bool acceptedChild = false;
@@ -2246,8 +2250,7 @@ void PhOutlinerModel::refreshItemDirectory() {
                           ? sceneTypeName(sceneInfoIt->second.type)
                           : "Custom";
     item->sceneState = sceneInfoIt != sceneInfos.end()
-                           ? sceneStateName(sceneInfoIt->second.state,
-                                            sceneInfoIt->second.loaded)
+                           ? sceneStateName(sceneInfoIt->second)
                            : "Stopped";
 
     if (item->kind == ItemKind::Scene) {
@@ -2356,7 +2359,7 @@ PhOutlinerModel::appendScene(const PhSceneInfo &sceneInfo) {
                           : QFileInfo(name).completeBaseName();
   item->objectType = sceneTypeName(sceneInfo.type);
   item->sceneType = item->objectType;
-  item->sceneState = sceneStateName(sceneInfo.state, sceneInfo.loaded);
+  item->sceneState = sceneStateName(sceneInfo);
   item->sceneId = sceneInfo.id;
   Item *raw = appendItem(std::move(item));
   _roots.push_back(raw);

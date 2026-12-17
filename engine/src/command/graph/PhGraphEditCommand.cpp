@@ -1,6 +1,6 @@
 #include "command/graph/PhGraphEditCommand.hpp"
 
-#include "scene/graph/PhGroupNode.hpp"
+#include "graph/PhGroupNode.hpp"
 
 #include <utility>
 
@@ -13,7 +13,7 @@ std::string phWhyNotEditGroup(const PhGroupNode *group) {
   return {};
 }
 
-PhGraphEditCommand::PhGraphEditCommand(PhGraphScene *scene, std::string groupId)
+PhGraphEditCommand::PhGraphEditCommand(PhGraph *scene, std::string groupId)
     : _scene(scene), _groupId(std::move(groupId)) {}
 
 std::string PhGraphEditCommand::whyNot() const {

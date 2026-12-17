@@ -1,7 +1,7 @@
 #pragma once
 
 #include <core/PhRef.hpp>
-#include <scene/graph/PhGraphNode.hpp>
+#include <graph/PhGraphNode.hpp>
 
 #include <memory>
 #include <string>

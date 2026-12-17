@@ -9,13 +9,13 @@
 #include <audio/device/PhAudioServer.hpp>
 #include <core/PhFrameStamp.hpp>
 #include <device/sensor/PhSensors.hpp>
+#include <graph/PhGraphPort.hpp>
 #include <network/PhArtNet.hpp>
 #include <resource/PhResourceClaim.hpp>
 #include <resource/audio/PhMicrophoneResource.hpp>
 #include <resource/device/PhArtNetTimecodeResource.hpp>
 #include <resource/device/PhLtcReaderResource.hpp>
 #include <resource/device/PhSensorSourceResource.hpp>
-#include <scene/graph/PhGraphPort.hpp>
 #include <scene/graph/PhGraphScene.hpp>
 #include <scene/graph/nodes/time/PhTimecodeGeneratorNode.hpp>
 #include "PhFakeAudioBackend.hpp"
@@ -214,7 +214,7 @@ struct Listener {
 TEST_F(PhLtcDeviceTest, AGeneratorSendsItsCodeOnTheMix) {
   PhGraphScene scene;
   auto *ltc = static_cast<PhTimecodeGeneratorNode *>(
-      scene.addNode(std::make_shared<PhTimecodeGeneratorNode>()));
+      scene.graph().addNode(std::make_shared<PhTimecodeGeneratorNode>()));
   ltc->setRate(PhTimecodeRate::Fps_25);
   ltc->setStart("10:00:00:00");
   ltc->setPlayOnStart(true);
@@ -262,7 +262,7 @@ TEST_F(PhLtcDeviceTest, AGeneratorFollowsATimecodeDevice) {
   listen();
   PhGraphScene scene;
   auto *ltc = static_cast<PhTimecodeGeneratorNode *>(
-      scene.addNode(std::make_shared<PhTimecodeGeneratorNode>()));
+      scene.graph().addNode(std::make_shared<PhTimecodeGeneratorNode>()));
   ltc->setRate(PhTimecodeRate::Fps_25);
   ltc->setSource(PhTimecodeGeneratorSource::Timecode);
   ltc->setDevice(PhRef<PhSensorSourceResource>(reader));
@@ -342,7 +342,7 @@ TEST_F(PhLtcDeviceTest, AGeneratorsArtNetIsHeardByAReceiver) {
 
   PhGraphScene scene;
   auto *gen = static_cast<PhTimecodeGeneratorNode *>(
-      scene.addNode(std::make_shared<PhTimecodeGeneratorNode>()));
+      scene.graph().addNode(std::make_shared<PhTimecodeGeneratorNode>()));
   gen->setRate(PhTimecodeRate::Fps_25);
   gen->setSendLtc(false);
   gen->setSendArtNet(true);

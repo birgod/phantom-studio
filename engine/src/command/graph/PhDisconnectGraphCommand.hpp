@@ -1,9 +1,9 @@
 #pragma once
 
 #include "command/graph/PhGraphEditCommand.hpp"
-#include "scene/graph/PhGraphConnection.hpp"
-#include "scene/graph/PhGraphContainer.hpp"
-#include "scene/graph/PhGraphScene.hpp"
+#include "graph/PhGraph.hpp"
+#include "graph/PhGraphConnection.hpp"
+#include "graph/PhGraphContainer.hpp"
 
 #include <memory>
 #include <string>
@@ -14,7 +14,7 @@ class PhDisconnectGraphCommand : public PhGraphEditCommand {
   std::shared_ptr<PhGraphConnection> _conn;
 
 public:
-  PhDisconnectGraphCommand(PhGraphScene *scene, PhGraphConnection *conn,
+  PhDisconnectGraphCommand(PhGraph *scene, PhGraphConnection *conn,
                            std::string groupId = {})
       : PhGraphEditCommand(scene, std::move(groupId)), _target(conn) {}
 

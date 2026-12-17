@@ -1,8 +1,8 @@
 #pragma once
 
 #include "command/graph/PhGraphEditCommand.hpp"
-#include "scene/graph/PhGraphNode.hpp"
-#include "scene/graph/PhGraphScene.hpp"
+#include "graph/PhGraph.hpp"
+#include "graph/PhGraphNode.hpp"
 
 #include <memory>
 #include <string>
@@ -13,7 +13,7 @@ class PhAddGraphNodeCommand : public PhGraphEditCommand {
   std::shared_ptr<PhGraphNode> _node;
 
 public:
-  PhAddGraphNodeCommand(PhGraphScene *scene, std::shared_ptr<PhGraphNode> node,
+  PhAddGraphNodeCommand(PhGraph *scene, std::shared_ptr<PhGraphNode> node,
                         std::string groupId = {})
       : PhGraphEditCommand(scene, std::move(groupId)), _node(std::move(node)) {}
 

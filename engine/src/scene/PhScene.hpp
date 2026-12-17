@@ -16,6 +16,7 @@
 #include <vector>
 
 class PhGpuCommandBuffer;
+class PhResource;
 class PhSceneNode;
 struct PhCameraFeedSource;
 struct PhScenePointer;
@@ -92,7 +93,7 @@ public:
   // captures, anything that arrives on its own. Runs once per step, before any
   // view is drawn, so a source with a playhead advances once no matter how many
   // views there are (or whether there are any). Default does nothing; scene
-  // types walk their own objects. See PhSceneObject::updateContent.
+  // types walk their own objects. See PhNode::updateContent.
   virtual void updateContent() {}
 
   // A scene stepped by what arrives rather than by a clock: the live picture
@@ -135,9 +136,6 @@ public:
 
   // The scene's contents to and from its file. Each scene type writes its own
   // archive; the base has none.
-  // Puts in a new scene what one of its type's PhMeta::Starters has; false for
-  // a name it does not know.
-  virtual bool startAs(const std::string & /*starter*/) { return false; }
   virtual bool saveToFile(const std::string &path) const;
   // What saveToFile writes, before it is put in a format: what a scene is
   // compared by to tell whether it still holds what its file does. Null for a
@@ -158,6 +156,19 @@ public:
       const PhArchive & /*baseline*/,
       const std::unordered_map<std::string, PhVariant> & /*refs*/) {}
   virtual bool loadFromFile(const std::string &path);
+  // Whether it is played at all: one open on a model (a Graph) is not -- what
+  // plays the model makes an instance of its own -- and start() does nothing.
+  virtual bool plays() const { return true; }
+  // Open on an asset of another kind, one edited as this scene
+  // (PhMeta::EditedIn): `resource` is its model, read instead of a file and
+  // written back with saveToFile. False when this scene edits no such asset.
+  virtual bool editResource(std::shared_ptr<PhResource> resource) {
+    (void)resource;
+    return false;
+  }
+  // What saveArchive() gives now that an edit may have changed it: checked a
+  // moment after edits, on the scene's thread.
+  virtual void formChanged(const PhArchive &form) { (void)form; }
 
   bool isRunning() const;
   void setRunning(bool running);

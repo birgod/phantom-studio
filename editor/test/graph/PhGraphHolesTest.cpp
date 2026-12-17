@@ -5,10 +5,10 @@
 #include "PhEditor.hpp"
 #include "graph/PhGraphRunView.hpp"
 #include <command/PhCommandServer.hpp>
-#include <scene/graph/PhGraphValue.hpp>
-#include <scene/graph/nodes/graph/PhGraphInputNode.hpp>
-#include <scene/graph/nodes/graph/PhGraphOutputNode.hpp>
-#include <scene/graph/nodes/text/PhFormatTextNode.hpp>
+#include <graph/PhGraphValue.hpp>
+#include <graph/nodes/graph/PhGraphInputNode.hpp>
+#include <graph/nodes/graph/PhGraphOutputNode.hpp>
+#include <graph/nodes/text/PhFormatTextNode.hpp>
 #include "PhGraphAssetsTest.hpp"
 
 #include <algorithm>
@@ -25,7 +25,7 @@ class PhGraphHolesTest : public PhGraphAssetsTest {
 protected:
   void SetUp() override {
     PhGraphAssetsTest::SetUp();
-    scene.setExecution(PhGraphExecution::PerEvent);
+    scene.setExecution(PhGraphExecution::OneShot);
     input = add<PhGraphInputNode>(scene);
     input->setInputs({"order (json)"});
     text = add<PhFormatTextNode>(scene);
@@ -38,7 +38,7 @@ protected:
 
   std::string run(const char *given = kOrder) {
     const std::string id = workflows().startGraph(
-        scene, *input, phValueFromJson(given).value_or(PhVariant()));
+        scene.graph(), *input, phValueFromJson(given).value_or(PhVariant()));
     EXPECT_TRUE(eventually([&] { return workflows().getRun(id).isOver(); }));
     return id;
   }
@@ -94,7 +94,7 @@ TEST_F(PhGraphHolesTest, ChoosingWritesAndWiresInOneStep) {
   EXPECT_EQ(now.value("cursor").toInt(), 17);
   EXPECT_EQ(text->getFormat(), "To {{order.name}}!");
   ASSERT_NE(text->findInput("order"), nullptr);
-  EXPECT_EQ(scene.connectionsForNode(text).size(), 2u);
+  EXPECT_EQ(scene.graph().connectionsForNode(text).size(), 2u);
 
   // Another member of the same value goes through the same wire.
   const auto item = candidate("Graph Input › order.lines[0].item");
@@ -102,7 +102,7 @@ TEST_F(PhGraphHolesTest, ChoosingWritesAndWiresInOneStep) {
                        18, 18, item.value("port").toString(),
                        item.value("path").toString());
   EXPECT_EQ(text->getFormat(), "To {{order.name}}!{{order.lines[0].item}}");
-  EXPECT_EQ(scene.connectionsForNode(text).size(), 2u);
+  EXPECT_EQ(scene.graph().connectionsForNode(text).size(), 2u);
 
   commands.undo();
   commands.undo();
@@ -110,7 +110,7 @@ TEST_F(PhGraphHolesTest, ChoosingWritesAndWiresInOneStep) {
   EXPECT_EQ(text->findInput("order"), nullptr);
   commands.redo();
   EXPECT_EQ(text->getFormat(), "To {{order.name}}!");
-  EXPECT_EQ(scene.connectionsForNode(text).size(), 2u);
+  EXPECT_EQ(scene.graph().connectionsForNode(text).size(), 2u);
 }
 
 TEST_F(PhGraphHolesTest, TellsAHoleThatFindsNothing) {
@@ -136,7 +136,7 @@ TEST_F(PhGraphHolesTest, ReadsTheRunTheCanvasShows) {
   const std::string first = run();
   run(R"({"order":{"name":"Bob"}})");
   PhGraphRunView view;
-  view.setView(scene.getId(), true, {});
+  view.setView(scene.graph().getId(), true, false, {});
   EXPECT_EQ(hole("{{order.name}}").value("value").toString(), "Bob");
   view.show(QString::fromStdString(first));
   EXPECT_EQ(hole("{{order.name}}").value("value").toString(), "Ada");

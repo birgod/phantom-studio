@@ -123,8 +123,7 @@ public:
   //
   // `variant` is which of the things a type can be made as: for a script the
   // engine type it extends (empty takes the conventional one; the editor passes
-  // one when the place it was created from implies it), for a scene one of its
-  // type's PhMeta::Starters (empty is an empty scene).
+  // one when the place it was created from implies it).
   bool createAsset(const std::string &typeName, const std::string &assetPath,
                    const std::string &sourceExtension = {},
                    const std::string &variant = {});

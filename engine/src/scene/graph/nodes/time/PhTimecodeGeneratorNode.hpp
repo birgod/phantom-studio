@@ -2,8 +2,8 @@
 
 #include "core/PhRef.hpp"
 #include "core/PhTimecode.hpp"
+#include "graph/PhGraphNode.hpp"
 #include "reflection/PhApi.hpp"
-#include "scene/graph/PhGraphNode.hpp"
 
 #include <memory>
 #include <string>

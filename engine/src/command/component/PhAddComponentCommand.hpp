@@ -9,7 +9,7 @@
 #include <memory>
 #include <string>
 
-class PhNodeComponent;
+class PhComponent;
 class PhSceneNode;
 
 // Attaches a component to a node of any kind, at `index` among its
@@ -17,12 +17,12 @@ class PhSceneNode;
 // attached.
 class PH_API PhAddComponentCommand : public PhCommand {
   PhRef<PhSceneNode> _nodeRef;
-  std::shared_ptr<PhNodeComponent> _component;
+  std::shared_ptr<PhComponent> _component;
   size_t _index = SIZE_MAX;
 
 public:
   PhAddComponentCommand(PhSceneNode *node,
-                        std::shared_ptr<PhNodeComponent> component,
+                        std::shared_ptr<PhComponent> component,
                         size_t index = SIZE_MAX);
 
   void execute() override;

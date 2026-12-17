@@ -5,9 +5,9 @@
 #include <cv/PhDetectionTracking.hpp>
 #include <cv/PhLineCounting.hpp>
 #include <cv/PhObjectDetection.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/nodes/cv/PhCountCrossingsNode.hpp>
 #include <ml/PhMlBackend.hpp>
-#include <scene/graph/PhGraphPort.hpp>
-#include <scene/graph/nodes/cv/PhCountCrossingsNode.hpp>
 
 #include <cmath>
 #include <filesystem>

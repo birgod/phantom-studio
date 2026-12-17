@@ -2,9 +2,9 @@
 
 #include "command/PhCommand.hpp"
 #include "core/PhRef.hpp"
+#include "graph/PhGraph.hpp"
+#include "graph/PhGraphNode.hpp"
 #include "reflection/PhApi.hpp"
-#include "scene/graph/PhGraphNode.hpp"
-#include "scene/graph/PhGraphScene.hpp"
 
 #include <string>
 
@@ -15,10 +15,10 @@ PH_API std::string phWhyNotEditGroup(const PhGroupNode *group);
 // A step that changes what is in a graph, or in one of its groups.
 class PH_API PhGraphEditCommand : public PhCommand {
 protected:
-  PhRef<PhGraphScene> _scene;
+  PhRef<PhGraph> _scene;
   std::string _groupId; // empty = graph root
 
-  PhGraphEditCommand(PhGraphScene *scene, std::string groupId);
+  PhGraphEditCommand(PhGraph *scene, std::string groupId);
 
 public:
   std::string whyNot() const override;

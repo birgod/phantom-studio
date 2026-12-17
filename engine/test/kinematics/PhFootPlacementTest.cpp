@@ -88,10 +88,10 @@ struct Stage {
     figure.root->addComponent(component);
     feet->setSmoothing(0.0);
   }
-  ~Stage() { world->sceneUnload(); }
+  ~Stage() { world->unloadNode(); }
   void step() {
-    world->sceneLoad();
-    feet->sceneUpdateContent();
+    world->loadNode();
+    feet->updateNodeContent();
   }
 };
 
@@ -234,7 +234,7 @@ TEST(PhFootPlacementComponent3d, LeavesThePoseUnderItAlone) {
 
   // Again and again: it does not sink a little more each step.
   for (int i = 0; i < 5; ++i)
-    s.feet->sceneUpdateContent();
+    s.feet->updateNodeContent();
   EXPECT_NEAR(s.figure.at("Hips").y(), 0.85f, kTolerance);
 
   s.feet->setEnabled(false);
@@ -301,8 +301,8 @@ TEST(PhFootPlacementComponent3d, ARealRigDancesOverAStep) {
   PhFootPlacementComponent3d *feet = component.get();
   character->addComponent(component);
   feet->setSmoothing(0.0);
-  world->sceneLoad();
-  feet->sceneUpdateContent(); // taken up at rest, as in the editor
+  world->loadNode();
+  feet->updateNodeContent(); // taken up at rest, as in the editor
 
   PhAnimationPlayer player;
   player.setClip(container->getAnimations()[0].clip->clip());
@@ -320,7 +320,7 @@ TEST(PhFootPlacementComponent3d, ARealRigDancesOverAStep) {
       shin[s] = (worldOf(*feetNodes[s]) - worldOf(*knees[s])).norm();
       thigh[s] = (worldOf(*knees[s]) - worldOf(*thighs[s])).norm();
     }
-    feet->sceneUpdateContent();
+    feet->updateNodeContent();
     for (int s = 0; s < 2; ++s) {
       if (std::abs(under[s].x()) < 0.05f)
         continue; // over the step's edge: either height is fair
@@ -336,7 +336,7 @@ TEST(PhFootPlacementComponent3d, ARealRigDancesOverAStep) {
     }
   }
   EXPECT_GT(checked, 20);
-  world->sceneUnload();
+  world->unloadNode();
 }
 
 // Layers on layers save the pose under the lowest: the one above's pose under
@@ -397,7 +397,7 @@ TEST(PhFootPlacementComponent3d, OverAnotherLayerItNeitherSinksNorIsSaved) {
   sway->hips = hips;
   // Before foot placement on the node, so its content runs first.
   s.figure.root->insertComponent(sway, 0);
-  s.world->sceneLoad();
+  s.world->loadNode();
   for (int i = 0; i < 10; ++i)
     s.scene.updateContent();
   EXPECT_NEAR(s.figure.at("Hips").y(), 0.85f, kTolerance)

@@ -288,12 +288,12 @@ TEST(PhPointCloudRendererComponent3dTest,
 
   EXPECT_EQ(resource->getEnableCount(), 0);
 
-  renderer.sceneLoad();
+  renderer.loadNode();
   EXPECT_EQ(resource->getEnableCount(), 1);
   EXPECT_TRUE(resource->isLoaded());
   EXPECT_TRUE(resource->isEnabled());
 
-  renderer.sceneUnload();
+  renderer.unloadNode();
   EXPECT_EQ(resource->getEnableCount(), 0);
   EXPECT_TRUE(resource->isLoaded());
   EXPECT_FALSE(resource->isEnabled());

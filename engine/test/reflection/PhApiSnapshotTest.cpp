@@ -1,9 +1,9 @@
+#include <graph/PhGraphNode.hpp>
+#include <graph/PhGraphPort.hpp>
 #include <reflection/PhApiSnapshot.hpp>
 #include <reflection/PhMeta.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
-#include <scene/graph/PhGraphNode.hpp>
-#include <scene/graph/PhGraphPort.hpp>
 #include <scene/graph/PhGraphScene.hpp>
 
 #include <algorithm>
@@ -66,7 +66,7 @@ std::string graphPins() {
   std::ranges::sort(kinds);
   std::string out;
   for (const std::string &kind : kinds) {
-    PhGraphNode *node = graph.createNode(kind);
+    PhGraphNode *node = graph.graph().createNode(kind);
     if (!node)
       continue;
     out += "node " + kind + "\n";

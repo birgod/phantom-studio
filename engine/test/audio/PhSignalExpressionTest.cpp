@@ -5,15 +5,15 @@
 // sample; both are ordinary once the whole group is one instruction list.
 
 #include <audio/dsp/PhAudioExpression.hpp>
-#include <scene/graph/PhGraphContainer.hpp>
-#include <scene/graph/PhGraphPort.hpp>
-#include <scene/graph/PhGroupNode.hpp>
-#include <scene/graph/PhSignalChainBuilder.hpp>
-#include <scene/graph/PhSignalExpressionCompiler.hpp>
-#include <scene/graph/nodes/signal/PhSignalGainNode.hpp>
-#include <scene/graph/nodes/signal/PhSignalMixInputNode.hpp>
-#include <scene/graph/nodes/signal/PhSignalOperatorNodes.hpp>
-#include <scene/graph/nodes/signal/PhSignalOutputNode.hpp>
+#include <graph/PhGraphContainer.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/PhGroupNode.hpp>
+#include <graph/PhSignalChainBuilder.hpp>
+#include <graph/PhSignalExpressionCompiler.hpp>
+#include <graph/nodes/signal/PhSignalGainNode.hpp>
+#include <graph/nodes/signal/PhSignalMixInputNode.hpp>
+#include <graph/nodes/signal/PhSignalOperatorNodes.hpp>
+#include <graph/nodes/signal/PhSignalOutputNode.hpp>
 
 #include <cmath>
 #include <memory>

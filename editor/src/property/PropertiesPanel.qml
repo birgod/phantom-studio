@@ -396,7 +396,8 @@ Rectangle {
                 PhPlaybackBar {
                     visible: propertyModel.hasScene && !propertyModel.hasObject &&
                              !propertyModel.hasNode &&
-                             !propertyModel.hasResource
+                             !propertyModel.hasResource &&
+                             propertyModel.scenePlays
                     running: propertyModel.sceneRunning
                     paused: propertyModel.scenePaused
                     onPlayPauseClicked: propertyModel.sceneRunning

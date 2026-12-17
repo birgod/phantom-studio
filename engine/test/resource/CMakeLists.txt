@@ -92,18 +92,6 @@ set_target_properties(PhCollisionShapeResourceTest PROPERTIES
 
 ph_gtest_discover_tests(PhCollisionShapeResourceTest)
 
-add_executable(PhResourceUsesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhResourceUsesTest.cpp)
-
-target_link_libraries(PhResourceUsesTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
-
-set_target_properties(PhResourceUsesTest PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
-    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
-    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
-)
-
-ph_gtest_discover_tests(PhResourceUsesTest)
-
 add_executable(PhGaussianSplatTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGaussianSplatTest.cpp)
 target_link_libraries(PhGaussianSplatTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 set_target_properties(PhGaussianSplatTest PROPERTIES
@@ -112,3 +100,15 @@ set_target_properties(PhGaussianSplatTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhGaussianSplatTest)
+
+add_executable(PhGraphResourceTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGraphResourceTest.cpp)
+
+target_link_libraries(PhGraphResourceTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhGraphResourceTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhGraphResourceTest)

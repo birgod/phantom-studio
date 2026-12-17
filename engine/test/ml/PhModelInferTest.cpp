@@ -1,9 +1,9 @@
 #include "PhEngine.hpp"
 #include "core/PhTensor.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/nodes/ml/PhModelInferNode.hpp"
 #include "ml/PhMlBackend.hpp"
 #include "resource/ml/PhModelResource.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/nodes/ml/PhModelInferNode.hpp"
 #include "PhTestProviders.hpp"
 
 #include <memory>

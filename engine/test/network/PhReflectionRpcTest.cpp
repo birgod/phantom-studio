@@ -3,6 +3,7 @@
 #include "animation/PhTimeline.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhObject.hpp"
+#include "graph/nodes/text/PhLookupNode.hpp"
 #include "network/PhJsonRpcPeer.hpp"
 #include "network/PhMemoryTransport.hpp"
 #include "reflection/PhBaseClassInfo.hpp"
@@ -20,7 +21,6 @@
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/3d/components/PhTimelineComponent3d.hpp"
-#include "scene/graph/nodes/text/PhLookupNode.hpp"
 
 #include <algorithm>
 #include <cmath>

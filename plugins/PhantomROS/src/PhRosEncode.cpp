@@ -3,7 +3,7 @@
 #include "core/PhPointCloud.hpp"
 #include "device/sensor/PhSensor.hpp"
 #include "device/sensor/PhTrackedObjects.hpp"
-#include "scene/graph/nodes/network/PhEncodePointCloudNode.hpp"
+#include "graph/nodes/network/PhEncodePointCloudNode.hpp"
 
 #include <algorithm>
 #include <array>

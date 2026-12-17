@@ -7,7 +7,7 @@ PH_REGISTRATION {
       .module("Command")
       .type_meta(PhMeta::Category, "Graph")
       .base_class<PhCommand>()
-      .constructor<PhGraphScene *, std::string, float, float, std::string>()
+      .constructor<PhGraph *, std::string, float, float, std::string>()
       .params({"graph", "nodeType", "x", "y", "groupId"})
       .defaults({0.0f, 0.0f, std::string()});
 }

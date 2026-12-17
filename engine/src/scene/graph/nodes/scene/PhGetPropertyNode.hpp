@@ -1,8 +1,8 @@
 #pragma once
 
+#include "graph/PhGraphNode.hpp"
 #include "reflection/PhApi.hpp"
 #include "reflection/PhVariant.hpp"
-#include "scene/graph/PhGraphNode.hpp"
 
 #include <memory>
 #include <optional>

@@ -4,7 +4,7 @@
 #include "reflection/PhReflection.hpp"
 #include "resource/calibration/PhStructuredLightResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
-#include "scene/PhNodeComponent.hpp"
+#include "scene/PhComponent.hpp"
 
 PhSetScanCameraCommand::PhSetScanCameraCommand(PhObject *procedure,
                                                PhObject *target)
@@ -17,7 +17,7 @@ void PhSetScanCameraCommand::execute() {
     return;
   // A component is known by the node it is on: that is what the rays leave.
   PhObject *node = target;
-  if (auto *component = dynamic_cast<PhNodeComponent *>(target))
+  if (auto *component = dynamic_cast<PhComponent *>(target))
     node = component->ownerNode();
   if (!dynamic_cast<PhNode3d *>(node)) {
     PH_LOG_WARN("Set Scan Camera: that is not a camera in a 3D scene.");

@@ -13,7 +13,8 @@ ViewportButtonGroup {
     readonly property bool running: playState === "Running"
     readonly property bool paused: playState === "Paused"
 
-    visible: sceneId !== ""
+    // A Graph's model is never played.
+    visible: sceneId !== "" && playState !== "Model"
 
     function request(action) {
         editorState.requestScenePlayback(bar.sceneId, action)

@@ -1010,7 +1010,7 @@ void PhSceneCompositeView::insertAt(
           else
             parent->addChild(std::move(nodes[i]));
           if (scene.getSceneState() == PhScene::SceneState::Running)
-            inserted->sceneStart();
+            inserted->startNode();
         }
       },
       // After the publish: the outliner and the panel read the directory.

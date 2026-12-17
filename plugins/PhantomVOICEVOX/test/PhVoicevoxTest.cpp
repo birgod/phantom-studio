@@ -1,12 +1,12 @@
 #include <PhEngine.hpp>
 #include <audio/PhAudioBuffer.hpp>
 #include <codec/PhCodecs.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/nodes/ai/PhTextToSpeechNode.hpp>
 #include <network/PhEndpoint.hpp>
 #include <network/PhHttpServer.hpp>
 #include <network/PhIpAddress.hpp>
-#include <scene/graph/PhGraphPort.hpp>
 #include <scene/graph/PhGraphScene.hpp>
-#include <scene/graph/nodes/ai/PhTextToSpeechNode.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include "PhVoicevoxApi.hpp"
 #include "PhVoicevoxQuery.hpp"
@@ -263,10 +263,10 @@ TEST_F(VoicevoxApi, AVoiceNodeSpeaksThroughTheEngine) {
   auto ttsNode = std::make_shared<PhTextToSpeechNode>();
   auto *voice = voiceNode.get();
   auto *tts = ttsNode.get();
-  scene.addNode(std::move(voiceNode));
-  scene.addNode(std::move(ttsNode));
-  ASSERT_TRUE(
-      scene.connect(voice->findOutput("voice"), tts->findInput("voice")));
+  scene.graph().addNode(std::move(voiceNode));
+  scene.graph().addNode(std::move(ttsNode));
+  ASSERT_TRUE(scene.graph().connect(voice->findOutput("voice"),
+                                    tts->findInput("voice")));
   voice->setVoice("8");
   voice->setVolume(0.5f);
 
@@ -294,7 +294,7 @@ TEST_F(VoicevoxApi, AVoiceNodeSpeaksThroughTheEngine) {
   while (tts->findOutput("done")->revision() == done &&
          std::chrono::steady_clock::now() < deadline) {
     const uint64_t before = tts->findOutput("audio")->revision();
-    scene.process();
+    scene.graph().process();
     if (tts->findOutput("audio")->revision() != before)
       heard += tts->findOutput("audio")
                    ->value()

@@ -1,12 +1,12 @@
-#include "scene/graph/nodes/ai/PhVisionNode.hpp"
+#include "graph/nodes/ai/PhVisionNode.hpp"
 
 #include "ai/PhAiProvider.hpp"
 #include "ai/PhAiTypes.hpp"
 #include "core/PhImage.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/nodes/ai/PhChatModelNode.hpp"
 #include "reflection/PhVariant.hpp"
-#include "scene/graph/PhGraphPort.hpp"
 #include "scene/graph/PhGraphScene.hpp"
-#include "scene/graph/nodes/ai/PhChatModelNode.hpp"
 
 #include <memory>
 #include <string>
@@ -66,10 +66,10 @@ template <typename Provider> struct Wired {
   Wired() {
     auto made = std::make_shared<PhVisionNode>();
     node = made.get();
-    scene.addNode(made);
+    scene.graph().addNode(made);
     auto model = std::make_shared<MockModelNode<Provider>>();
-    scene.addNode(model);
-    scene.connectByPortNames(model.get(), "model", node, "model");
+    scene.graph().addNode(model);
+    scene.graph().connectByPortNames(model.get(), "model", node, "model");
   }
 };
 

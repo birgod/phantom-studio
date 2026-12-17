@@ -5,11 +5,11 @@
 #include "core/PhProviderServer.hpp"
 #include "core/PhTensor.hpp"
 #include "cv/PhBoxTrackingProvider.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/nodes/cv/PhDetectPeopleNode.hpp"
+#include "graph/nodes/cv/PhTrackBoxNode.hpp"
 #include "ml/PhMlBackend.hpp"
 #include "resource/ml/PhModelResource.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/nodes/cv/PhDetectPeopleNode.hpp"
-#include "scene/graph/nodes/cv/PhTrackBoxNode.hpp"
 #include "PhTestProviders.hpp"
 
 #include <algorithm>

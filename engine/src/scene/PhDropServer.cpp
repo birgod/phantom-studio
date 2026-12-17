@@ -7,6 +7,8 @@
 #include "core/PhImage.hpp"
 #include "core/PhRef.hpp"
 #include "core/PhString.hpp"
+#include "graph/PhGraphNode.hpp"
+#include "graph/nodes/graph/PhGraphReferenceNode.hpp"
 #include "media/PhMediaPlayback.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
@@ -33,7 +35,7 @@
 #include "scene/3d/PhScene3dArchive.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
-#include "scene/PhNodeComponent.hpp"
+#include "scene/PhComponent.hpp"
 #include "scene/PhObjectPreset.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
@@ -41,8 +43,6 @@
 #include "scene/composite/components/PhMediaPlayerLayerComponent.hpp"
 #include "scene/composite/components/PhRendererLayerComponent.hpp"
 #include "scene/composite/components/PhSpriteLayerComponent.hpp"
-#include "scene/graph/PhGraphNode.hpp"
-#include "scene/graph/nodes/graph/PhGraphReferenceNode.hpp"
 #include "scripting/PhScriptHost.hpp"
 #include "scripting/PhScriptingServer.hpp"
 
@@ -329,7 +329,7 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
   }
 
   case PhDropTarget::SceneGraph: {
-    if (payload.typeName == "GraphScene") {
+    if (payload.typeName == "GraphResource") {
       const PhAsset *asset =
           assetServer() ? assetServer()->getByPath(payload.path) : nullptr;
       if (!asset)
@@ -367,7 +367,7 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
       object.setName(name);
     };
 
-    auto component = phCreateComponentInstance<PhNodeComponent>(
+    auto component = phCreateComponentInstance<PhComponent>(
         slot.componentBase.empty() ? "Component3d" : slot.componentBase);
     if (!component)
       return outcome;
@@ -514,7 +514,7 @@ bool PhDropServer::canAccept(PhDropTarget target, const PhDropPayload &payload,
            PhTypeChain::derivesFrom(payload.typeName, slot.acceptedTypeName);
 
   case PhDropTarget::SceneGraph:
-    return payload.typeName == "GraphScene" ||
+    return payload.typeName == "GraphResource" ||
            _impl->factoriesGraph.find(payload.typeName) != nullptr;
 
   case PhDropTarget::Component:

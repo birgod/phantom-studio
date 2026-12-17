@@ -1,10 +1,10 @@
 #include "command/graph/PhSwapGraphNodeCommand.hpp"
 
 #include "command/graph/PhGraphEditCommand.hpp"
-#include "scene/graph/PhGraphContainer.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/PhGraphScene.hpp"
-#include "scene/graph/PhGroupNode.hpp"
+#include "graph/PhGraph.hpp"
+#include "graph/PhGraphContainer.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/PhGroupNode.hpp"
 
 #include <algorithm>
 
@@ -30,7 +30,7 @@ void PhSwapGraphNodeCommand::swap(
     const std::vector<std::shared_ptr<PhGraphConnection>> &outWires,
     const std::shared_ptr<PhGraphNode> &in,
     const std::vector<std::shared_ptr<PhGraphConnection>> &inWires) {
-  PhGraphScene *scene = out->getGraph();
+  PhGraph *scene = out->getGraph();
   PhGraphContainer *container = out->owningContainer();
   if (!scene || !container)
     return;

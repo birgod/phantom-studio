@@ -1,7 +1,7 @@
 #include "command/component/PhAddComponentByTypeCommand.hpp"
 
 #include "reflection/PhReflection.hpp"
-#include "scene/PhNodeComponent.hpp"
+#include "scene/PhComponent.hpp"
 #include "scene/PhSceneNode.hpp"
 
 PhAddComponentByTypeCommand::PhAddComponentByTypeCommand(PhSceneNode *node,
@@ -22,7 +22,7 @@ void PhAddComponentByTypeCommand::execute() {
       return;
     // The type is what the caller named; a type that is not a component of
     // this node's kind does not become one by being asked for.
-    _component = std::dynamic_pointer_cast<PhNodeComponent>(
+    _component = std::dynamic_pointer_cast<PhComponent>(
         std::static_pointer_cast<PhObject>(instance));
     if (!_component || !node->acceptsComponent(*_component)) {
       _component.reset();

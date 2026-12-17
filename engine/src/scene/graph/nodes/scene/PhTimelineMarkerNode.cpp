@@ -2,13 +2,13 @@
 
 #include "PhEngine.hpp"
 #include "animation/PhTimelinePlayer.hpp"
+#include "graph/PhGraph.hpp"
+#include "graph/PhGraphPort.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "scene/PhSceneTransport.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/PhGraphScene.hpp"
 
 #include <atomic>
 #include <mutex>

@@ -7,7 +7,7 @@
 #include <memory>
 #include <string>
 
-class PhNodeComponent;
+class PhComponent;
 class PhSceneNode;
 
 // Adds a component named by its reflected type to a node of any kind.
@@ -18,7 +18,7 @@ class PhSceneNode;
 class PH_API PhAddComponentByTypeCommand : public PhCommand {
   PhRef<PhSceneNode> _nodeRef;
   std::string _typeName;
-  std::shared_ptr<PhNodeComponent> _component;
+  std::shared_ptr<PhComponent> _component;
 
 public:
   PhAddComponentByTypeCommand(PhSceneNode *node, std::string typeName);

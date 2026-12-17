@@ -119,8 +119,8 @@ TEST_F(PhSensorRender, PointsLandInFrontOfTheNodeTheRightWayUp) {
   sensor->setStride(1);
   sensor->setPointSize(8.0f);
   node->addComponent(sensor);
-  sensor->sceneLoad();
-  sensor->sceneUpdateContent();
+  sensor->loadNode();
+  sensor->updateNodeContent();
   ASSERT_EQ(sensor->getPointCount(), 96u * 72u);
 
   // Looked at from just behind the sensor, along the way it looks: the wall
@@ -155,7 +155,7 @@ TEST_F(PhSensorRender, PointsLandInFrontOfTheNodeTheRightWayUp) {
   EXPECT_EQ(dominantAround(back, w * 3 / 8, h * 3 / 8, r), 'G');
   EXPECT_EQ(dominantAround(back, w * 5 / 8, h * 3 / 8, r), 'R');
 
-  sensor->sceneUnload();
+  sensor->unloadNode();
 }
 
 namespace {
@@ -197,8 +197,8 @@ TEST_F(PhSensorRender, ASurfaceFacesWhereItWasSeenFrom) {
   auto sensor = std::make_shared<PhSensorComponent3d>();
   sensor->setDevice(std::shared_ptr<PhSensorSourceResource>(source));
   node->addComponent(sensor);
-  sensor->sceneLoad();
-  sensor->sceneUpdateContent();
+  sensor->loadNode();
+  sensor->updateNodeContent();
 
   PhSceneCaptureRequest request;
   request.position = PhVector3f(0.0f, 0.0f, -0.5f);
@@ -235,7 +235,7 @@ TEST_F(PhSensorRender, ASurfaceFacesWhereItWasSeenFrom) {
   const uint8_t *back = at(*result.image, cx, cy);
   EXPECT_LT(back[0] + back[1] + back[2], front[0] + front[1] + front[2])
       << int(back[0]) << " vs " << int(front[0]);
-  sensor->sceneUnload();
+  sensor->unloadNode();
 }
 
 namespace {
@@ -274,8 +274,8 @@ TEST_F(PhSensorRender, AnObjectIsTheEdgesOfItsBox) {
   auto sensor = std::make_shared<PhSensorComponent3d>();
   sensor->setDevice(std::shared_ptr<PhSensorSourceResource>(source));
   node->addComponent(sensor);
-  sensor->sceneLoad();
-  sensor->sceneUpdateContent();
+  sensor->loadNode();
+  sensor->updateNodeContent();
 
   PhSceneCaptureRequest request;
   request.position = PhVector3f(0.0f, 0.0f, -0.5f);
@@ -314,5 +314,5 @@ TEST_F(PhSensorRender, AnObjectIsTheEdgesOfItsBox) {
     barsRight += bright(x);
   EXPECT_GT(barsLeft, 0);
   EXPECT_GT(barsRight, 0);
-  sensor->sceneUnload();
+  sensor->unloadNode();
 }

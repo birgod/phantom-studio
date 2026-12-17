@@ -1,11 +1,11 @@
 #pragma once
 
 #include "command/graph/PhGraphEditCommand.hpp"
-#include "scene/graph/PhGraphInterfaceNode.hpp"
-#include "scene/graph/PhGraphNode.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/PhGraphScene.hpp"
-#include "scene/graph/PhGroupNode.hpp"
+#include "graph/PhGraph.hpp"
+#include "graph/PhGraphInterfaceNode.hpp"
+#include "graph/PhGraphNode.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/PhGroupNode.hpp"
 
 #include <memory>
 #include <string>
@@ -26,7 +26,7 @@ class PhAddGroupSlotCommand : public PhGraphEditCommand {
   std::shared_ptr<PhGraphPort> _proxyPort;
 
 public:
-  PhAddGroupSlotCommand(PhGraphScene *scene, std::string groupId,
+  PhAddGroupSlotCommand(PhGraph *scene, std::string groupId,
                         PhGraphPortDirection direction, std::string name,
                         std::string dataType = "any",
                         PhGraphPortKind kind = PhGraphPortKind::Data)

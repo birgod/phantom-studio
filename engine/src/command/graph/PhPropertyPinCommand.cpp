@@ -1,8 +1,8 @@
 #include "command/graph/PhPropertyPinCommand.hpp"
 
 #include "command/graph/PhGraphEditCommand.hpp"
+#include "graph/PhGraphContainer.hpp"
 #include "reflection/PhReflection.hpp"
-#include "scene/graph/PhGraphContainer.hpp"
 
 void PhPropertyPinCommand::attach() {
   auto *node = _node.get();

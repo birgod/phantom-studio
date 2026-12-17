@@ -8,11 +8,11 @@
 #include <cv/PhOpticalFlow.hpp>
 #include <cv/PhOpticalFlowProvider.hpp>
 #include <device/sensor/PhSensors.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/nodes/cv/PhOpticalFlowNode.hpp>
 #include <reflection/PhVariant.hpp>
 #include <resource/cv/PhOpticalFlowResource.hpp>
 #include <resource/media/PhMovieResource.hpp>
-#include <scene/graph/PhGraphPort.hpp>
-#include <scene/graph/nodes/cv/PhOpticalFlowNode.hpp>
 
 #include <algorithm>
 #include <chrono>

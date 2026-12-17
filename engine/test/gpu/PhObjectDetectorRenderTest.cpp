@@ -3,6 +3,7 @@
 #include <core/PhImageOps.hpp>
 #include <core/PhTensor.hpp>
 #include <gpu/PhGpuServer.hpp>
+#include <graph/PhGraphPort.hpp>
 #include <ml/PhMlBackend.hpp>
 #include <resource/ml/PhModelResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
@@ -15,7 +16,6 @@
 #include <scene/2d/components/PhSpriteComponent2d.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
-#include <scene/graph/PhGraphPort.hpp>
 #include <scene/graph/nodes/cv/PhLineCrossingsNode.hpp>
 #include <serialization/PhArchive.hpp>
 #include "PhTestProviders.hpp"

@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+class PhGraph;
 class PhGraphScene;
 class PhGraphNode;
 class PhGraphRunServer;
@@ -269,10 +270,10 @@ private:
   // Selects the nodes this graph got since the last snapshot: call it after the
   // change and before refresh().
   void selectNew();
-  bool runSceneTask(std::function<void(PhGraphScene &)> task,
+  bool runSceneTask(std::function<void(PhGraph &)> task,
                     bool refreshWhenThreaded = true);
   bool applyGraphPropertyEdit(
-      std::function<std::optional<PhScenePropertyEdit>(PhGraphScene &)> make);
+      std::function<std::optional<PhScenePropertyEdit>(PhGraph &)> make);
   void rebuildSnapshots(bool emitChanged = true);
   // Tells _runView what the canvas shows.
   void showRunsOfView();

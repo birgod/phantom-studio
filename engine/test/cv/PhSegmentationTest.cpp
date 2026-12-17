@@ -9,11 +9,11 @@
 #include "device/range/PhRange.hpp"
 #include "device/sensor/PhSensorRecording.hpp"
 #include "device/sensor/PhTrackedObjects.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/nodes/cv/PhSegmentNode.hpp"
 #include "ml/PhMlBackend.hpp"
 #include "resource/cv/PhSegmentationResource.hpp"
 #include "resource/ml/PhModelResource.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/nodes/cv/PhSegmentNode.hpp"
 #include "PhTestProviders.hpp"
 
 #include <array>

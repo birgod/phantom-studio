@@ -6,7 +6,7 @@
 // enable claim that use puts on it: a player opening its clip, a scan holding
 // its camera for as long as it runs, the editor's live preview. A property
 // needs none of this -- the owner's base class claims what its reference
-// properties hold (PhResourceUses). Not one of the reference types in
+// properties hold (PhObjectUses). Not one of the reference types in
 // PhRef.hpp: what it adds is the claim, not a way of pointing.
 //
 // It always keeps the resource alive (shared_ptr). The enable claim

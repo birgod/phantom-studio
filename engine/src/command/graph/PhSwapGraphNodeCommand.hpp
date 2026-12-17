@@ -2,9 +2,9 @@
 
 #include "command/PhCommand.hpp"
 #include "core/PhRef.hpp"
+#include "graph/PhGraphConnection.hpp"
+#include "graph/PhGraphNode.hpp"
 #include "reflection/PhApi.hpp"
-#include "scene/graph/PhGraphConnection.hpp"
-#include "scene/graph/PhGraphNode.hpp"
 
 #include <memory>
 #include <string>

@@ -2,15 +2,15 @@
 
 #include "ai/PhAiProvider.hpp"
 #include "ai/PhAiTypes.hpp"
-#include "scene/graph/PhGraphPort.hpp"
-#include "scene/graph/PhGraphValue.hpp"
-#include "scene/graph/nodes/ai/PhAgentGraphToolNode.hpp"
-#include "scene/graph/nodes/ai/PhAgentNode.hpp"
-#include "scene/graph/nodes/ai/PhChatModelNode.hpp"
-#include "scene/graph/nodes/graph/PhGraphInputNode.hpp"
-#include "scene/graph/nodes/graph/PhGraphOutputNode.hpp"
-#include "scene/graph/nodes/math/PhMathNode.hpp"
-#include "scene/graph/nodes/time/PhDelayNode.hpp"
+#include "graph/PhGraphPort.hpp"
+#include "graph/PhGraphValue.hpp"
+#include "graph/nodes/ai/PhAgentGraphToolNode.hpp"
+#include "graph/nodes/ai/PhAgentNode.hpp"
+#include "graph/nodes/ai/PhChatModelNode.hpp"
+#include "graph/nodes/graph/PhGraphInputNode.hpp"
+#include "graph/nodes/graph/PhGraphOutputNode.hpp"
+#include "graph/nodes/math/PhMathNode.hpp"
+#include "graph/nodes/time/PhDelayNode.hpp"
 
 #include <mutex>
 #include <vector>
@@ -77,7 +77,6 @@ protected:
   // Ten times `speed`, after `seconds`.
   std::string saveTask(double seconds) {
     PhGraphScene graph;
-    graph.setExecution(PhGraphExecution::Task);
     auto *input = add<PhGraphInputNode>(graph);
     input->setDescription("Drives to the dock.");
     input->setInputs({"speed (number): in m/s", "gear (number) = 1"});
@@ -156,16 +155,15 @@ TEST_F(PhAgentGraphToolTest, StoppingTheAgentEndsWhatItRuns) {
   EXPECT_LT(std::chrono::steady_clock::now() - began, std::chrono::seconds(5));
 }
 
-TEST_F(PhAgentGraphToolTest, OneThatNeverEndsIsNoTool) {
-  PhGraphScene graph;
-  add<PhGraphInputNode>(graph);
-  tool->setAsset(save("Endless", graph));
+TEST_F(PhAgentGraphToolTest, OnlyAGraphIsATool) {
+  auto &assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  ASSERT_TRUE(assets.createAsset("GraphScene", "assets://Main.asset"));
+  tool->setAsset("assets://Main.asset");
   EXPECT_EQ(tool->status().severity, PhSeverity::Error);
   EXPECT_FALSE(tool->tool({}));
 
   // Nor does one go without a word of what it is for.
   PhGraphScene silent;
-  silent.setExecution(PhGraphExecution::Task);
   add<PhGraphInputNode>(silent);
   tool->setAsset(save("Silent", silent));
   EXPECT_EQ(tool->status().severity, PhSeverity::Warning);
