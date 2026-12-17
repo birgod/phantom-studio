@@ -326,7 +326,8 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
       entry.scriptClass = host->scriptClassName().empty()
                               ? host->scriptClass()
                               : host->scriptClassName();
-      entry.scriptEmbedded = host->scriptMode() == PhScriptSourceMode::Embedded;
+      if (const auto *asset = host->scriptSource().asset.get())
+        entry.scriptAsset = asset->getId();
       entry.scriptMissing = host->scriptMissing();
     }
   }

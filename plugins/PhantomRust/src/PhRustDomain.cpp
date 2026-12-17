@@ -155,11 +155,6 @@ bool PhRustDomain::prepareBuild(bool wait) {
     return true;
 
   if (!_building.valid()) {
-    // Scripts of objects that are gone leave before the file list is decided.
-    // Here and not when the object went: this is a build anyway, and an object
-    // that comes back -- a stop, a revert -- before the next one costs nothing.
-    sweepOrphanedModules();
-
     // The engine API this project compiles against, written on the calling
     // thread before the compiler starts. Here rather than at project load
     // because this is the one moment the answer is known to be needed and the

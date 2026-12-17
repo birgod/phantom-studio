@@ -24,6 +24,7 @@ class PhGraphNode;
 class PhGraphRunServer;
 class PhGraphRunView;
 class PhObject;
+class PhScriptResource;
 class PhCommandServer;
 class PhImage;
 class PhSceneRuntime;
@@ -106,12 +107,8 @@ public:
   // Wrap the given sibling nodes into a new group in the current view.
   Q_INVOKABLE void groupNodes(const QStringList &ids);
 
-  // The script a node runs, when it is written on the node itself rather than
-  // in an asset. The same three actions the property panel offers a component,
-  // because it is the same slot on the same kind of object.
-  Q_INVOKABLE bool addEmbeddedScript(const QString &nodeId,
-                                     const QString &language);
-  Q_INVOKABLE void editNodeScript(const QString &nodeId);
+  // The script a node runs. The same actions the property panel offers a
+  // component, because it is the same slot on the same kind of object.
   Q_INVOKABLE void removeNodeScript(const QString &nodeId);
   // Point the slot at another script, keeping the values authored against the
   // old one. What a node whose script file is gone needs.
@@ -240,13 +237,18 @@ signals:
   // A new asset was written from here (a script node's file), so whatever
   // lists assets should look again.
   void assetsChanged();
-  // Open this node's embedded script in the text editor. The panel does not
+  // Open another graph of the project, by its asset's path. The panel does not
   // own docks; the window that does listens for this.
-  void scriptEditRequested(const QString &sceneId, const QString &objectId);
-  // The same for another graph of the project, by its asset's path.
   void graphOpenRequested(const QString &assetPath);
 
 private:
+  // Run the script asset's class on the node (New Script, Reassign Script),
+  // keeping the values authored against the old one.
+  void attachNodeScript(const QString &nodeId, const QString &assetPath,
+                        const QString &className);
+  void assignNodeScript(const std::string &id,
+                        std::shared_ptr<PhScriptResource> script,
+                        const std::string &className);
   // Mirror the hub's selection onto the canvas highlight.
   void reflectSelection(const PhSelectionModel::Selection &selection);
   // The hub's selection when it is nodes of this graph.

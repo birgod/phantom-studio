@@ -246,7 +246,8 @@ if(${PH_ENABLE_TESTING})
         # than the developer's.
         target_sources(${target} PRIVATE
             "${CMAKE_SOURCE_DIR}/engine/test/PhTestDirectories.cpp")
-        # The helpers tests share (PhTestProviders.hpp), included by name.
+        # The helpers tests share (PhTestProviders.hpp, PhTestScripts.hpp), included
+        # by name.
         target_include_directories(${target} PRIVATE
             "${CMAKE_SOURCE_DIR}/engine/test")
         # The DLLs it links beside it (cmake/PhRuntimeDlls.cmake).

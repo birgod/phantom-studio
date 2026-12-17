@@ -46,6 +46,7 @@
 #include <scripting/PhScriptType.hpp>
 #include <scripting/PhScriptingServer.hpp>
 #include "PhFakeScriptLanguage.hpp"
+#include "PhTestScripts.hpp"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -189,10 +190,8 @@ protected:
   // language is the shortest way to a reflected type with a container on it.
   void declare(const char *members) {
     component = std::make_unique<PhComponent3d>();
-    component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
-    component->ensureScriptHost().setScriptLanguage("fake");
-    component->ensureScriptHost().setScriptCode(
-        std::string("class Holder : Component3d\n") + members);
+    component->ensureScriptHost().setScriptAsset(phTestScriptRef(
+        std::string("class Holder : Component3d\n") + members, "fake"));
     ASSERT_TRUE(component->reloadScript())
         << component->ensureScriptHost().scriptDiagnostic();
   }

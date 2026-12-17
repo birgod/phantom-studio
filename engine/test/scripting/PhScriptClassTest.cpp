@@ -24,6 +24,7 @@
 #include <serialization/PhReflectionArchive.hpp>
 #include "PhFakeScriptLanguage.hpp"
 #include "PhLogCapture.hpp"
+#include "PhTestScripts.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -59,8 +60,7 @@ protected:
   }
 
   void TearDown() override {
-    // By name, not by module: a component loads its embedded code as a module
-    // of its own, so the classes a test leaves behind can come from either.
+    // By name, not by module: each test's script asset is a module of its own.
     for (const char *name : {"Spinner", "Follower"})
       PhScriptType::undefine(name);
     if (server)
@@ -68,13 +68,11 @@ protected:
     language.reset();
   }
 
-  // Set up a component whose embedded code defines the class. Nothing is
+  // Set up a component whose script asset defines the class. Nothing is
   // pre-loaded: attaching is what compiles the module, which is the path a
   // real scene takes.
-  void configureEmbedded(PhComponent3d &component, const char *code) {
-    component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
-    component.ensureScriptHost().setScriptLanguage("fake");
-    component.ensureScriptHost().setScriptCode(code);
+  void configureScript(PhComponent3d &component, const char *code) {
+    component.ensureScriptHost().setScriptAsset(phTestScriptRef(code, "fake"));
   }
 
   PhScriptModuleSource sourceOf(const char *code) {
@@ -164,7 +162,6 @@ TEST_F(PhScriptClassTest,
   EXPECT_EQ(server->classFollowingAsset(script, "Something Else"), "Spinner");
 
   PhComponent3d component;
-  component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
   component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
   ASSERT_TRUE(component.reloadScript())
       << component.ensureScriptHost().scriptDiagnostic();
@@ -464,7 +461,7 @@ TEST_F(PhScriptClassTest, ScriptsMayOnlyExtendHostedBases) {
 
 TEST_F(PhScriptClassTest, ComponentReportsTheScriptTypeAndItsProperties) {
   PhComponent3d component;
-  configureEmbedded(component, kSpinner);
+  configureScript(component, kSpinner);
   ASSERT_TRUE(component.reloadScript())
       << component.ensureScriptHost().scriptDiagnostic();
 
@@ -495,8 +492,8 @@ TEST_F(PhScriptClassTest, AnObjectMemberIsAReferenceStoredAsAnId) {
   auto *component =
       dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  configureEmbedded(*component, "class Follower : Component3d\n"
-                                "objprop target Node3d\n");
+  configureScript(*component, "class Follower : Component3d\n"
+                              "objprop target Node3d\n");
   ASSERT_TRUE(component->reloadScript())
       << component->ensureScriptHost().scriptDiagnostic();
 
@@ -545,8 +542,8 @@ TEST_F(PhScriptClassTest, AResourceMemberIsHeldRatherThanLookedUp) {
   ASSERT_TRUE(script);
 
   PhComponent3d component;
-  configureEmbedded(component, "class Follower : Component3d\n"
-                               "objprop clip ScriptResource\n");
+  configureScript(component, "class Follower : Component3d\n"
+                             "objprop clip ScriptResource\n");
   ASSERT_TRUE(component.reloadScript())
       << component.ensureScriptHost().scriptDiagnostic();
 
@@ -583,8 +580,8 @@ TEST_F(PhScriptClassTest, AResourceMemberIsHeldRatherThanLookedUp) {
 // types through the archive.
 TEST_F(PhScriptClassTest, AListPropertyIsSavedAndRestored) {
   PhComponent3d component;
-  configureEmbedded(component, "class Follower : Component3d\n"
-                               "listprop marks double\n");
+  configureScript(component, "class Follower : Component3d\n"
+                             "listprop marks double\n");
   ASSERT_TRUE(component.reloadScript())
       << component.ensureScriptHost().scriptDiagnostic();
 
@@ -606,8 +603,8 @@ TEST_F(PhScriptClassTest, AListPropertyIsSavedAndRestored) {
   ASSERT_EQ(written->size(), 2u);
 
   PhComponent3d restored;
-  configureEmbedded(restored, "class Follower : Component3d\n"
-                              "listprop marks double\n");
+  configureScript(restored, "class Follower : Component3d\n"
+                            "listprop marks double\n");
   ASSERT_TRUE(restored.reloadScript());
   PhReflectionArchive::load(&restored, restored.getTypeInfo(), saved);
 
@@ -632,8 +629,8 @@ TEST_F(PhScriptClassTest, AListOfObjectReferencesIsStoredAsIds) {
   auto *component =
       dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  configureEmbedded(*component, "class Follower : Component3d\n"
-                                "listprop targets Node3d\n");
+  configureScript(*component, "class Follower : Component3d\n"
+                              "listprop targets Node3d\n");
   ASSERT_TRUE(component->reloadScript())
       << component->ensureScriptHost().scriptDiagnostic();
 
@@ -684,8 +681,8 @@ TEST_F(PhScriptClassTest, AListOfObjectReferencesIsStoredAsIds) {
 // way: the engine keys it by text, and the entries carry their own types.
 TEST_F(PhScriptClassTest, ADictionaryPropertyIsSavedAndRestored) {
   PhComponent3d component;
-  configureEmbedded(component, "class Follower : Component3d\n"
-                               "dictprop marks double\n");
+  configureScript(component, "class Follower : Component3d\n"
+                             "dictprop marks double\n");
   ASSERT_TRUE(component.reloadScript())
       << component.ensureScriptHost().scriptDiagnostic();
 
@@ -707,8 +704,8 @@ TEST_F(PhScriptClassTest, ADictionaryPropertyIsSavedAndRestored) {
   ASSERT_TRUE(written->isObject()) << "an entry is named, not numbered";
 
   PhComponent3d restored;
-  configureEmbedded(restored, "class Follower : Component3d\n"
-                              "dictprop marks double\n");
+  configureScript(restored, "class Follower : Component3d\n"
+                            "dictprop marks double\n");
   ASSERT_TRUE(restored.reloadScript());
   PhReflectionArchive::load(&restored, restored.getTypeInfo(), saved);
 
@@ -745,7 +742,6 @@ TEST_F(PhScriptClassTest, AScriptedComponentKeepsItsValuesAcrossASceneFile) {
   auto *component =
       dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
   component->ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
   ASSERT_TRUE(component->reloadScript())
       << component->ensureScriptHost().scriptDiagnostic();
@@ -822,7 +818,7 @@ TEST_F(PhScriptClassTest, LifecycleHooksReachTheScript) {
   auto *component =
       dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  configureEmbedded(*component, kSpinner);
+  configureScript(*component, kSpinner);
   ASSERT_TRUE(component->reloadScript())
       << component->ensureScriptHost().scriptDiagnostic();
 
@@ -848,7 +844,7 @@ TEST_F(PhScriptClassTest, LifecycleHooksReachTheScript) {
 
 TEST_F(PhScriptClassTest, SerializesUnderTheScriptClassName) {
   PhComponent3d component;
-  configureEmbedded(component, kSpinner);
+  configureScript(component, kSpinner);
   ASSERT_TRUE(component.reloadScript());
   component.setProperty("speed", 12.5);
 
@@ -864,9 +860,7 @@ TEST_F(PhScriptClassTest, SerializesUnderTheScriptClassName) {
   // object with no script writes nothing at all.
   const PhArchive *script = node.find("script");
   ASSERT_NE(script, nullptr);
-  const PhArchive *code = script->find("code");
-  ASSERT_NE(code, nullptr);
-  EXPECT_EQ(code->asString(), kSpinner);
+  EXPECT_NE(script->find("asset"), nullptr);
 }
 
 TEST_F(PhScriptClassTest, RedefiningAClassKeepsItsTypeObject) {
@@ -944,7 +938,7 @@ TEST_F(PhScriptClassTest, AFailedReloadLeavesTheLiveTypeAlone) {
 
 TEST_F(PhScriptClassTest, ReattachCarriesExportedStateAcrossANewInstance) {
   PhComponent3d component;
-  configureEmbedded(component, kSpinner);
+  configureScript(component, kSpinner);
   ASSERT_TRUE(component.reloadScript());
   component.setProperty("speed", 33.0);
   // A reload only rebuilds what was already running, so this is about a
@@ -1100,7 +1094,6 @@ TEST_F(PhScriptClassTest, ReloadingAModuleRebuildsItsLiveObjects) {
   script->setText(kSpinner);
 
   PhComponent3d component;
-  component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
   component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
   ASSERT_TRUE(component.reloadScript())
       << component.ensureScriptHost().scriptDiagnostic();
@@ -1138,7 +1131,6 @@ TEST_F(PhScriptClassTest, LoadingAnAssetScriptPutsItUnderTheWatcher) {
   script->setText(kSpinner);
 
   PhComponent3d component;
-  component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
   component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
   ASSERT_TRUE(component.reloadScript())
       << component.ensureScriptHost().scriptDiagnostic();
@@ -1175,7 +1167,6 @@ TEST_F(PhScriptClassTest, ABrokenReloadKeepsTheRunningObjects) {
   script->setText(kSpinner);
 
   PhComponent3d component;
-  component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
   component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
   ASSERT_TRUE(component.reloadScript());
   ASSERT_TRUE(component.setProperty("speed", 77.0));
@@ -1231,7 +1222,7 @@ TEST_F(PhScriptClassTest, LoadingAComponentBindsTheClassWithoutRunningIt) {
   auto *component =
       dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  configureEmbedded(*component, kSpinner);
+  configureScript(*component, kSpinner);
 
   component->loadNode();
 
@@ -1249,7 +1240,7 @@ TEST_F(PhScriptClassTest, LoadingAComponentBindsTheClassWithoutRunningIt) {
 TEST_F(PhScriptClassTest,
        AuthoredValuesSurviveWithoutAnInstanceAndSeedTheNewOne) {
   PhComponent3d component;
-  configureEmbedded(component, kSpinner);
+  configureScript(component, kSpinner);
   ASSERT_TRUE(component.reloadScript());
   ASSERT_EQ(component.ensureScriptHost().scriptInstance(), nullptr);
 
@@ -1279,7 +1270,7 @@ TEST_F(PhScriptClassTest,
 // because its file was written.
 TEST_F(PhScriptClassTest, ReloadingDoesNotStartAnIdleComponent) {
   PhComponent3d component;
-  configureEmbedded(component, kSpinner);
+  configureScript(component, kSpinner);
   ASSERT_TRUE(component.reloadScript());
 
   ASSERT_NE(language->lastDomain, nullptr);
@@ -1296,8 +1287,8 @@ TEST_F(PhScriptClassTest, ReloadingDoesNotStartAnIdleComponent) {
 // creatable that way like any native component -- and what comes out has to
 // already know which script it is, or it would be an empty host.
 TEST_F(PhScriptClassTest, AScriptClassCanBeCreatedByName) {
-  // Asset-backed, because that is the only kind another object could be given:
-  // an embedded script belongs to the one object that carries its code.
+  // Held by the resource server, which is where a class created by name finds
+  // the asset that holds it.
   auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
   ASSERT_NE(resources, nullptr);
   auto script = resources->create<PhScriptResource>("addable-spinner");
@@ -1342,7 +1333,6 @@ TEST_F(PhScriptClassTest, AScriptedComponentShowsWhichAssetItCameFrom) {
   ASSERT_FALSE(server->classesOfScript(script).empty());
 
   PhComponent3d component;
-  component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
   component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
   ASSERT_TRUE(component.reloadScript())
       << component.ensureScriptHost().scriptDiagnostic();
@@ -1414,7 +1404,6 @@ TEST_F(PhScriptClassTest, DeletingAScriptAssetTakesItsClassWithIt) {
   ASSERT_NE(PhTypeRegistry::getTypeByName("Spinner"), nullptr);
 
   PhComponent3d component;
-  component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
   component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
   ASSERT_TRUE(component.reloadScript())
       << component.ensureScriptHost().scriptDiagnostic();
@@ -1457,7 +1446,6 @@ TEST_F(PhScriptClassTest, AClassDroppedByAnEditIsLetGoOfByItsObjects) {
   ASSERT_EQ(server->classesOfScript(script).size(), 2u);
 
   PhComponent3d component;
-  component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
   component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
   component.ensureScriptHost().setScriptClass("Follower");
   ASSERT_TRUE(component.reloadScript())
@@ -1529,7 +1517,6 @@ TEST_F(PhScriptClassTest, AMissingScriptResolvesAgainOnceItCompiles) {
   script->setText("error\n");
 
   PhComponent3d component;
-  component.ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
   component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
   EXPECT_FALSE(component.reloadScript());
   ASSERT_TRUE(component.ensureScriptHost().scriptMissing());

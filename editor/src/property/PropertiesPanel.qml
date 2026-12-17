@@ -887,17 +887,13 @@ Rectangle {
                 onDragCanceled: root.cancelCardDrag()
                     PhErrorBanner { Layout.fillWidth: true; text: modelData.error ?? "" }
 
-                    // The script this component runs, when it runs one. An
-                    // embedded script has no asset row to follow, so this is
-                    // the only way to reach its code.
+                    // The script this component runs, when it runs one.
                     RowLayout {
                         Layout.fillWidth: true
                         visible: (modelData.scriptClass ?? "") !== ""
                         spacing: 6
                         PhLabel {
-                            text: (modelData.scriptClass ?? "")
-                                  + (modelData.scriptEmbedded === true
-                                     ? qsTr(" (embedded)") : "")
+                            text: modelData.scriptClass ?? ""
                             color: modelData.scriptMissing === true
                                    ? theme.color.error
                                    : theme.color.syntax.type
@@ -906,7 +902,7 @@ Rectangle {
                             Layout.fillWidth: true
                         }
                         PhToolButton {
-                            visible: modelData.scriptEmbedded === true
+                            visible: (modelData.scriptAsset ?? "") !== ""
                             text: qsTr("Edit")
                             font.pixelSize: theme.font.size.tiny
                             implicitHeight: 18

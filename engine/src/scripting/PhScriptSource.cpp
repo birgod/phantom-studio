@@ -7,43 +7,30 @@ namespace {
 const std::string kEmpty;
 } // namespace
 
-std::string PhScriptSource::moduleId(const std::string &ownerId) const {
-  if (mode == PhScriptSourceMode::Asset) {
-    // The asset's id is stable across renames, which is what a module table
-    // wants; the readable path is a display concern.
-    if (const auto *resource = asset.get())
-      return "asset:" + resource->getId();
-    return {};
-  }
-  return "embedded:" + ownerId;
+std::string PhScriptSource::moduleId() const {
+  if (const auto *resource = asset.get())
+    return "asset:" + resource->getId();
+  return {};
 }
 
 std::string PhScriptSource::sourceCode() const {
-  if (mode == PhScriptSourceMode::Embedded)
-    return code;
   if (const auto *resource = asset.get())
     return resource->text();
-  return kEmpty;
+  return {};
 }
 
 const std::string &PhScriptSource::sourceLanguage() const {
-  if (mode == PhScriptSourceMode::Embedded)
-    return language;
   if (const auto *resource = asset.get())
     return resource->language();
   return kEmpty;
 }
 
 PhScriptSource::PhScriptSource(const PhScriptSource &other)
-    : mode(other.mode), asset(other.asset.shared()), code(other.code),
-      language(other.language), className(other.className) {}
+    : asset(other.asset.shared()), className(other.className) {}
 
 PhScriptSource &PhScriptSource::operator=(const PhScriptSource &other) {
   if (this != &other) {
-    mode = other.mode;
     asset.set(other.asset.shared());
-    code = other.code;
-    language = other.language;
     className = other.className;
   }
   return *this;
@@ -61,38 +48,20 @@ void PhScriptSource::setAsset(PhRef<PhScriptResource> resource) {
 
 // Where a scripted object's script comes from, as one value.
 //
-// One property on PhObject rather than five, because every object has this
-// whether or not it is scripted: five strings on everything would be five rows
-// in every panel, five entries in every describe, and five lines in every
+// One property on PhObject rather than two, because every object has this
+// whether or not it is scripted: two more rows in every panel, describe and
 // scene file.
 PH_REGISTRATION {
-  PhEnum<PhScriptSourceMode>("ScriptSourceMode")
-      .module("Scripting")
-      .value("Asset", PhScriptSourceMode::Asset)
-      .value("Embedded", PhScriptSourceMode::Embedded);
-
   PhType<PhScriptSource>("ScriptSource")
       .module("Scripting")
       .constructor<>()
-      .property(
-          "mode",
-          [](const PhScriptSource &s) { return static_cast<int>(s.mode); },
-          [](PhScriptSource &s, int v) {
-            s.mode = static_cast<PhScriptSourceMode>(v);
-          })
-      .meta(PhMeta::Enum, "ScriptSourceMode")
       .property("asset", &PhScriptSource::getAsset, &PhScriptSource::setAsset)
-      .property(
-          "code", [](const PhScriptSource &s) { return s.code; },
-          [](PhScriptSource &s, const std::string &v) { s.code = v; })
-      .meta(PhMeta::Widget, "code")
-      .property(
-          "language", [](const PhScriptSource &s) { return s.language; },
-          [](PhScriptSource &s, const std::string &v) { s.language = v; })
-      .meta(PhMeta::ProviderKind, "scripting")
+      .meta(PhMeta::Description, "The script asset the object runs.")
       .property(
           "className", [](const PhScriptSource &s) { return s.className; },
           [](PhScriptSource &s, const std::string &v) { s.className = v; })
+      .meta(PhMeta::Description,
+            "The class of the script to run; empty for its only one.")
       // What PhMeta::OmitWhen asks, so an object nobody scripted writes no
       // script at all.
       .readonly_property("empty", &PhScriptSource::empty);

@@ -704,8 +704,6 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
           [this]() { _outlinerModel->refreshData(); });
   connect(_propertyModel, &PhPropertyModel::assetsChanged, this,
           [this]() { _assetModel->refresh(); });
-  connect(_propertyModel, &PhPropertyModel::scriptEditRequested, this,
-          &PhMainWindow::openObjectScriptEditor);
   // Inspector edits (lock/active/name/...) must mirror into the Outliner, and
   // Outliner edits back into the Inspector, so both views of one object agree.
   for (auto sig :
@@ -1289,34 +1287,6 @@ void PhMainWindow::closeTextDocument(const QString &key) {
       id, QFlexDock::DockManager::PlacementMemory::Forget);
 }
 
-void PhMainWindow::openObjectScriptEditor(const QString &sceneId,
-                                          const QString &objectId) {
-  const QString key = QStringLiteral("embedded:") + objectId;
-  if (auto it = _textEntries.find(key); it != _textEntries.end()) {
-    _dockManager->activatePanel(it->second.panel->id());
-    return;
-  }
-
-  auto *model = new PhTextEditorModel(this);
-  if (!model->openObjectScript(sceneId, objectId)) {
-    delete model;
-    return;
-  }
-  // The server for this document's language. An embedded script has no file of
-  // its own, so the model writes one under .phantom for the server to read --
-  // set after opening, because the language is only known once it has.
-  const auto server = _lspClients.find(model->language());
-  if (server != _lspClients.end())
-    model->setLspClient(server->second);
-
-  auto *qw = createQuickWidget(/*isolated*/ true);
-  qw->rootContext()->setContextProperty("textEditorModel", model);
-  qw->setSource(QUrl("qrc:/src/script/TextEditorPanel.qml"));
-
-  // The key is the panel's id as it is: "embedded:" is a prefix of its own.
-  showTextDocument(key, key, model, qw);
-}
-
 void PhMainWindow::requestSceneOpen(const QString &assetPath) {
   if (_sceneEntries.count(assetPath)) {
     openSceneAsset(assetPath);
@@ -1513,9 +1483,6 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
     // browser is not the panel that made it.
     connect(graphModel, &PhGraphModel::assetsChanged, this,
             [this]() { _assetModel->refresh(); });
-    // A node's embedded script opens in the same editor a script asset does.
-    connect(graphModel, &PhGraphModel::scriptEditRequested, this,
-            &PhMainWindow::openObjectScriptEditor);
     connect(graphModel, &PhGraphModel::graphOpenRequested, this,
             &PhMainWindow::requestSceneOpen);
     qw->rootContext()->setContextProperty("graphModel", graphModel);

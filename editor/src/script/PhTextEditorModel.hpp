@@ -36,18 +36,6 @@ public:
   // resource, which is the caller's cue to leave the routing alone.
   bool open(const QString &assetPath);
 
-  // The other kind of document: a script written on an object rather than in
-  // an asset (PhScriptSourceMode::Embedded). Godot calls these built-in
-  // scripts, and opens them in the script editor for the same reason -- an
-  // editor is a lot of behaviour to have twice.
-  //
-  // Held by id and read into a buffer rather than kept as a live reference: a
-  // Qt panel does not own a scene object, so the text is edited here and
-  // written back through the runtime when saved.
-  bool openObjectScript(const QString &sceneId, const QString &objectId);
-  bool isObjectScript() const { return !_objectId.isEmpty(); }
-  QString objectId() const { return _objectId; }
-
   QString assetPath() const { return _assetPath; }
   QString title() const;
   QString language() const;
@@ -92,25 +80,12 @@ private:
   // The file on disk this document maps to; empty for an asset with no file,
   // which a language server cannot analyse.
   QString sourceFilePath() const;
-  bool saveObjectScript();
-  // Write the buffer where a language server can find it, and answer with the
-  // path. Empty when there is nowhere to put it (no project).
-  QString stageForLsp() const;
   void openInLsp();
   void setDirty(bool dirty);
   void setStatus(const QString &status, bool isError);
 
   QString _assetPath;
   std::shared_ptr<PhTextResource> _resource;
-  // The embedded document: what it belongs to, and its text between saves.
-  QString _sceneId;
-  QString _objectId;
-  QString _objectTitle;
-  QString _objectLanguage;
-  QString _buffer;
-  // Where the embedded code is written for a language server to read. A server
-  // analyses a file; this document has none, so it is given one.
-  QString _stagedPath;
   bool _dirty = false;
   bool _statusIsError = false;
   QString _status;

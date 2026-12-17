@@ -506,12 +506,7 @@ QString PhEditor::newAsset(const QString &typeName) {
           path.toStdString());
   if (!asset)
     return {};
-  // Opened after the choice is committed: opening moves the documents, and the
-  // field that asked may not be there to commit by then.
-  QTimer::singleShot(0, this, [this, path] {
-    if (_host)
-      _host->revealAsset(path);
-  });
+  phOpenMadeAsset(path);
   return QString::fromStdString(asset->id);
 }
 

@@ -3,6 +3,7 @@
 #include "PhEditor.hpp"
 #include "property/PhReflectedProperties.hpp"
 #include <PhEngine.hpp>
+#include <asset/PhAsset.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <os/PhFilePath.hpp>
 #include <reflection/PhMeta.hpp>
@@ -10,6 +11,7 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QTimer>
 
 namespace {
 
@@ -64,6 +66,18 @@ phAskNewAssetFile(const QString &title, const QString &filter,
       }
     return chosen;
   }
+}
+
+void phOpenMadeAsset(const QString &assetPath) {
+  const PhAsset *asset =
+      PhEditor::engine().getSubsystem<PhAssetServer>().getByPath(
+          assetPath.toStdString());
+  if (!asset)
+    return;
+  QTimer::singleShot(0, &PhEditor::getInstance(),
+                     [id = QString::fromStdString(asset->id)] {
+                       PhEditor::getInstance().revealResource(id);
+                     });
 }
 
 QString phNewAssetLabel(const QString &typeName) {

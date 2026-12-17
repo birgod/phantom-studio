@@ -708,11 +708,10 @@ TEST(PhReflectionRpcReferences, AReferenceInsideAValueIsGivenById) {
   auto script = std::make_shared<PhScriptResource>();
   const std::string id = node->getId();
 
-  PhReflectionRpc::setProperty(Json::object(
-      {{"object", id},
-       {"property", "script"},
-       {"value",
-        Json::object({{"mode", "Asset"}, {"asset", script->getId()}})}}));
+  PhReflectionRpc::setProperty(
+      Json::object({{"object", id},
+                    {"property", "script"},
+                    {"value", Json::object({{"asset", script->getId()}})}}));
   const Json read = PhReflectionRpc::getProperty(
       Json::object({{"object", id}, {"property", "script"}}));
   EXPECT_EQ(read["asset"], Json::object({{"$ref", script->getId()}}))

@@ -302,8 +302,6 @@ PhScriptingServer::domain(const std::string &languageName) {
                                  -> std::optional<PhScriptModuleSource> {
     return resolveScriptModule(languageName, name);
   });
-  created->setOrphanSweeper(
-      [this, languageName] { forgetOrphanedModules(languageName); });
 
   _impl->domains.emplace(languageName, created);
   return created;
@@ -573,50 +571,6 @@ bool PhScriptingServer::forgetScriptAsset(const std::string &assetId) {
   // A compiler builds the whole project at once, so the file has to leave the
   // build as well; the domain owns that, and unloadModule is how it is told.
   return unloadModule(languageName, moduleId);
-}
-
-size_t
-PhScriptingServer::forgetOrphanedModules(const std::string &languageName) {
-  const auto domainIt = _impl->domains.find(languageName);
-  if (domainIt == _impl->domains.end())
-    return 0;
-  const std::shared_ptr<PhScriptDomain> scriptDomain = domainIt->second;
-
-  // An embedded module is named after its object (PhScriptSource::moduleId),
-  // and is still wanted while that object exists and still keeps its script
-  // inside -- one switched to an asset has let go of it too.
-  //
-  // Existing, not attached: a scene that is loaded but not playing has bound
-  // no instance, and its scripts are still its own.
-  std::unordered_set<std::string> owners;
-  for (PhScriptHost *host : PhScriptHost::liveHosts()) {
-    if (!host || host->scriptMode() != PhScriptSourceMode::Embedded)
-      continue;
-    if (PhObject *owner = host->scriptOwnerObject())
-      owners.insert(owner->getId());
-  }
-
-  constexpr std::string_view kEmbedded = "embedded:";
-  size_t forgotten = 0;
-  for (const std::string &moduleId : scriptDomain->moduleIds()) {
-    if (!moduleId.starts_with(kEmbedded) ||
-        owners.contains(moduleId.substr(kEmbedded.size())))
-      continue;
-    _impl->modulePaths.erase(moduleId);
-    _impl->lastDiagnostics.erase(moduleId);
-    _impl->lastReportedOutcome.erase(moduleId);
-    _impl->lastSourceHash.erase(moduleId);
-    {
-      std::lock_guard lock(_impl->reloadMutex);
-      _impl->pendingReloads.erase(moduleId);
-    }
-    if (unloadModule(languageName, moduleId))
-      ++forgotten;
-  }
-  if (forgotten > 0)
-    PH_LOG_INFO("{}: left {} script(s) of deleted objects out of the build",
-                languageName, forgotten);
-  return forgotten;
 }
 
 std::vector<PhScriptClass> PhScriptingServer::classesOfScript(
@@ -1118,8 +1072,7 @@ size_t PhScriptingServer::processReloads() {
 }
 
 PhScriptAttachResult
-PhScriptingServer::resolveClass(const PhScriptSource &source,
-                                const std::string &ownerId) {
+PhScriptingServer::resolveClass(const PhScriptSource &source) {
   PhScriptAttachResult result;
 
   const std::string languageName = source.sourceLanguage();
@@ -1128,7 +1081,7 @@ PhScriptingServer::resolveClass(const PhScriptSource &source,
     return result;
   }
 
-  const std::string moduleId = source.moduleId(ownerId);
+  const std::string moduleId = source.moduleId();
   if (moduleId.empty()) {
     result.diagnostic = "Script source has no module";
     return result;
@@ -1137,11 +1090,10 @@ PhScriptingServer::resolveClass(const PhScriptSource &source,
   PhScriptModuleSource moduleSource;
   moduleSource.id = moduleId;
   moduleSource.code = source.sourceCode();
-  // An asset-backed script has a file behind it: passing the path is what puts
-  // it under the file watcher, so editing it outside the editor reloads.
-  if (source.mode == PhScriptSourceMode::Asset)
-    if (const auto *asset = source.asset.get())
-      moduleSource.path = asset->sourcePath();
+  // The path is what puts it under the file watcher, so editing it outside the
+  // editor reloads.
+  if (const auto *asset = source.asset.get())
+    moduleSource.path = asset->sourcePath();
 
   const PhScriptModuleResult loaded = loadModule(languageName, moduleSource);
   if (!loaded.success) {
@@ -1179,7 +1131,7 @@ PhScriptAttachResult PhScriptingServer::attach(const PhScriptSource &source,
   }
 
   // The class first, which costs no execution; only then is the script run.
-  result = resolveClass(source, host->getId());
+  result = resolveClass(source);
   if (!result.type)
     return result;
 

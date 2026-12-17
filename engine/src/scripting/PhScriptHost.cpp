@@ -64,30 +64,6 @@ void PhScriptHost::setScriptAsset(PhRef<PhScriptResource> asset) {
   _impl->source.asset.set(asset.shared());
 }
 
-PhScriptSourceMode PhScriptHost::scriptMode() const {
-  return _impl->source.mode;
-}
-
-void PhScriptHost::setScriptMode(PhScriptSourceMode mode) {
-  _impl->source.mode = mode;
-}
-
-const std::string &PhScriptHost::scriptCode() const {
-  return _impl->source.code;
-}
-
-void PhScriptHost::setScriptCode(const std::string &code) {
-  _impl->source.code = code;
-}
-
-const std::string &PhScriptHost::scriptLanguage() const {
-  return _impl->source.language;
-}
-
-void PhScriptHost::setScriptLanguage(const std::string &language) {
-  _impl->source.language = language;
-}
-
 const std::string &PhScriptHost::scriptClass() const {
   return _impl->source.className;
 }
@@ -119,8 +95,8 @@ bool PhScriptHost::scriptMissing() const {
   // test: a deleted file leaves the reference behind and the text empty, which
   // is precisely the case this has to catch.
   const PhScriptSource &source = _impl->source;
-  return source.asset.get() != nullptr || !source.code.empty() ||
-         !source.className.empty() || !_impl->className.empty();
+  return source.asset.get() != nullptr || !source.className.empty() ||
+         !_impl->className.empty();
 }
 
 size_t PhScriptHost::forgetClass(std::string_view className,
@@ -178,8 +154,7 @@ bool PhScriptHost::resolveScriptClass() {
     return false;
   }
 
-  const PhScriptAttachResult result =
-      server->resolveClass(_impl->source, owner->getId());
+  const PhScriptAttachResult result = server->resolveClass(_impl->source);
   _impl->diagnostic = result.diagnostic;
   if (!result.type)
     return false;

@@ -26,6 +26,7 @@
 #include <settings/PhCredentialSettings.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include "PhCSharpProject.hpp"
+#include "PhTestScripts.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -123,6 +124,17 @@ protected:
     }
     domain = scripting->domain("csharp");
     ASSERT_NE(domain, nullptr);
+  }
+
+  // A script asset held only in memory has no file to be deleted, so nothing
+  // takes it out of the build; left there, the next test to declare the same
+  // class would not compile.
+  void TearDown() override {
+    if (!domain)
+      return;
+    for (const std::string &moduleId : domain->moduleIds())
+      if (moduleId.starts_with("asset:"))
+        scripting->unloadModule("csharp", moduleId);
   }
 
   static fs::path projectRoot;
@@ -1570,9 +1582,7 @@ public class Finder : PhComponent3d
   auto *component =
       dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
-  component->ensureScriptHost().setScriptLanguage("csharp");
-  component->ensureScriptHost().setScriptCode(code);
+  component->ensureScriptHost().setScriptAsset(phTestScriptRef(code, "csharp"));
   ASSERT_TRUE(component->reloadScript())
       << component->ensureScriptHost().scriptDiagnostic();
 
@@ -1620,9 +1630,7 @@ public class Listener : PhComponent3d
   auto *component =
       dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
-  component->ensureScriptHost().setScriptLanguage("csharp");
-  component->ensureScriptHost().setScriptCode(code);
+  component->ensureScriptHost().setScriptAsset(phTestScriptRef(code, "csharp"));
   ASSERT_TRUE(component->reloadScript())
       << component->ensureScriptHost().scriptDiagnostic();
 
@@ -1654,9 +1662,7 @@ public class Calendar : PhComponent3d
   auto *component =
       dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
-  component->ensureScriptHost().setScriptLanguage("csharp");
-  component->ensureScriptHost().setScriptCode(code);
+  component->ensureScriptHost().setScriptAsset(phTestScriptRef(code, "csharp"));
   ASSERT_TRUE(component->reloadScript())
       << component->ensureScriptHost().scriptDiagnostic();
 
@@ -1706,9 +1712,7 @@ public class Watcher : PhComponent3d
   auto *component =
       dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
-  component->ensureScriptHost().setScriptLanguage("csharp");
-  component->ensureScriptHost().setScriptCode(code);
+  component->ensureScriptHost().setScriptAsset(phTestScriptRef(code, "csharp"));
   ASSERT_TRUE(component->reloadScript())
       << component->ensureScriptHost().scriptDiagnostic();
 
@@ -1756,9 +1760,7 @@ public class Keeper : PhComponent3d
   auto *component =
       dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
-  component->ensureScriptHost().setScriptLanguage("csharp");
-  component->ensureScriptHost().setScriptCode(code);
+  component->ensureScriptHost().setScriptAsset(phTestScriptRef(code, "csharp"));
   ASSERT_TRUE(component->reloadScript())
       << component->ensureScriptHost().scriptDiagnostic();
   ASSERT_TRUE(component->setProperty("Target", target->getId()));
@@ -1803,9 +1805,7 @@ public class Keeper : PhComponent3d
   auto *component =
       dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
-  component->ensureScriptHost().setScriptLanguage("csharp");
-  component->ensureScriptHost().setScriptCode(code);
+  component->ensureScriptHost().setScriptAsset(phTestScriptRef(code, "csharp"));
   ASSERT_TRUE(component->reloadScript())
       << component->ensureScriptHost().scriptDiagnostic();
 
@@ -1823,72 +1823,6 @@ public class Keeper : PhComponent3d
   EXPECT_NE(resource.find("a script refers to one rather than making one"),
             std::string::npos)
       << "nothing tells the author why `new PhResource()` will not compile";
-}
-
-// A script kept inside its object belongs to that object: when the object is
-// deleted, a new one may declare the same class. Every script in the project
-// compiles into one assembly, so the deleted one's copy left in the build was
-// CS0101 for the new one -- until the editor was restarted.
-//
-// It leaves at the next build, not the moment the object goes: a stop or a
-// revert destroys objects and brings the same ones straight back, and a build
-// for each would be what they cost. A script whose object still exists stays.
-TEST_F(PhantomDotNetTest, AScriptOfADeletedObjectLeavesTheNextBuild) {
-  const auto scripted = [](PhScene3d &scene, const char *name,
-                           const std::string &code) {
-    auto *component = dynamic_cast<PhComponent3d *>(
-        scene.createNode(name)->createComponent("Component3d"));
-    component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
-    component->ensureScriptHost().setScriptLanguage("csharp");
-    component->ensureScriptHost().setScriptCode(code);
-    return component;
-  };
-  const auto declaring = [](const char *className, const char *value) {
-    return std::string("using PhantomEngine;\nusing PhantomEngine.Scene3d;\n\n"
-                       "public class ") +
-           className + " : PhComponent3d\n{\n    public string Which() => \"" +
-           value + "\";\n}\n";
-  };
-
-  PhScene3d kept;
-  auto *stayer = scripted(kept, "Stayer Node", declaring("Stayer", "stays"));
-  ASSERT_TRUE(stayer->reloadScript())
-      << stayer->ensureScriptHost().scriptDiagnostic();
-  const std::string stayerModule = "embedded:" + stayer->getId();
-
-  std::string departedModule;
-  {
-    PhScene3d deleted;
-    auto *departed =
-        scripted(deleted, "Departed Node", declaring("Departed", "old"));
-    ASSERT_TRUE(departed->reloadScript())
-        << departed->ensureScriptHost().scriptDiagnostic();
-    departedModule = "embedded:" + departed->getId();
-  }
-  // Nothing happens when the object goes.
-  const auto loaded = [this](const std::string &moduleId) {
-    const std::vector<std::string> ids = domain->moduleIds();
-    return std::ranges::find(ids, moduleId) != ids.end();
-  };
-  EXPECT_TRUE(loaded(departedModule));
-
-  // The same class again, in a new object: the build this needs leaves the
-  // deleted object's script out.
-  auto *successor =
-      scripted(kept, "Successor Node", declaring("Departed", "new"));
-  ASSERT_TRUE(successor->reloadScript())
-      << successor->ensureScriptHost().scriptDiagnostic();
-  EXPECT_FALSE(loaded(departedModule));
-  successor->startNode();
-  EXPECT_EQ(successor->invoke("Which", {}).toString(), "new");
-  successor->stopNode();
-
-  // The object that is still there kept its script and its class.
-  EXPECT_TRUE(loaded(stayerModule));
-  EXPECT_NE(PhTypeRegistry::getTypeByName("Stayer"), nullptr);
-  stayer->startNode();
-  EXPECT_EQ(stayer->invoke("Which", {}).toString(), "stays");
-  stayer->stopNode();
 }
 
 // An exported reference is null until the editor fills it, so writing that is
@@ -2009,9 +1943,7 @@ public class Listed : PhComponent3d
   auto *component =
       dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
-  component->ensureScriptHost().setScriptLanguage("csharp");
-  component->ensureScriptHost().setScriptCode(code);
+  component->ensureScriptHost().setScriptAsset(phTestScriptRef(code, "csharp"));
   ASSERT_TRUE(component->reloadScript())
       << component->ensureScriptHost().scriptDiagnostic();
 
@@ -2096,9 +2028,7 @@ public class Gathered : PhComponent3d
   auto *component =
       dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
-  component->ensureScriptHost().setScriptLanguage("csharp");
-  component->ensureScriptHost().setScriptCode(code);
+  component->ensureScriptHost().setScriptAsset(phTestScriptRef(code, "csharp"));
   ASSERT_TRUE(component->reloadScript())
       << component->ensureScriptHost().scriptDiagnostic();
 
@@ -2156,9 +2086,7 @@ public class Mapped : PhComponent3d
   auto *component =
       dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->ensureScriptHost().setScriptMode(PhScriptSourceMode::Embedded);
-  component->ensureScriptHost().setScriptLanguage("csharp");
-  component->ensureScriptHost().setScriptCode(code);
+  component->ensureScriptHost().setScriptAsset(phTestScriptRef(code, "csharp"));
   ASSERT_TRUE(component->reloadScript())
       << component->ensureScriptHost().scriptDiagnostic();
 

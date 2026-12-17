@@ -124,10 +124,10 @@ std::string PhCSharpProject::stagedPathFor(const std::string &moduleId) const {
   // Module ids are project-relative paths, so they nest as directories and two
   // scripts of the same name in different folders stay apart.
   //
-  // They also carry a scheme -- "embedded:<owner>", "asset:<id>" -- and a colon
-  // in a Windows file name is no file name: "src/embedded:x.cs" is written to
-  // an alternate stream of a file called "embedded", which no glob finds, so
-  // the script compiled into nothing and its class never existed. What Windows
+  // They also carry a scheme -- "asset:<id>" -- and a colon in a Windows file
+  // name is no file name: "src/asset:x.cs" is written to an alternate stream of
+  // a file called "asset", which no glob finds, so the script compiles into
+  // nothing and its class never exists. What Windows
   // refuses in a name is replaced, on every platform, so a project's staged
   // tree looks the same wherever it was built.
   std::string name = moduleId;

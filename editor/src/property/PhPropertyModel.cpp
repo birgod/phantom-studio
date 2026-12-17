@@ -2,6 +2,7 @@
 
 #include "PhEditor.hpp"
 #include "asset/PhAssetAction.hpp"
+#include "asset/PhNewAsset.hpp"
 #include "command/PhReflectedCommand.hpp"
 #include "common/PhDragItem.hpp"
 #include "common/PhLiveImageProvider.hpp"
@@ -3164,63 +3165,6 @@ void PhPropertyModel::setResourceListElementKey(const QString &name, int index,
   });
 }
 
-bool PhPropertyModel::addEmbeddedScriptComponent(const QString &language) {
-  auto &scripting = PhEditor::engine().getSubsystem<PhScriptingServer>();
-  if (!hasSceneId(_sceneId))
-    return false;
-  const std::string nodeId = _nodeId;
-  // The class the object will run, from the same template a new script asset
-  // starts from -- an embedded script is not a lesser kind of script, it is
-  // the same one kept somewhere else.
-  const std::string base = phNodeComponentBase(
-      PhTypeRegistry::getTypeByName(_nodeTypeNameSnapshot.toStdString()));
-  if (nodeId.empty() || base.empty())
-    return false;
-  const QString name = PhEditor::getInstance().promptText(
-      tr("New Embedded Script"), tr("Class name:"),
-      QStringLiteral("NewScript"));
-  if (name.trimmed().isEmpty())
-    return false;
-
-  const std::string className =
-      PhScriptNaming::classIdentifier(name.trimmed().toStdString());
-  if (const std::string conflict = PhScriptType::nameConflict(className);
-      !conflict.empty()) {
-    PhEditor::getInstance().warn(
-        tr("New Embedded Script"),
-        tr("%1.\n\nPick another name.").arg(QString::fromStdString(conflict)));
-    return false;
-  }
-
-  const std::string code = scripting.getSourceTemplate(
-      language.toStdString(), name.trimmed().toStdString(), base);
-  if (code.empty())
-    return false;
-
-  const std::string languageName = language.toStdString();
-  QPointer<PhPropertyModel> guard(this);
-  postSceneMutationTask(
-      _sceneId,
-      [nodeId, base, code, languageName, className](PhScene &runtimeScene) {
-        auto *node = findSceneNodeById<PhSceneNode>(runtimeScene, nodeId);
-        PhNode *object = node ? node->createNodeComponent(base) : nullptr;
-        if (!object)
-          return;
-
-        PhScriptHost &host = object->ensureScriptHost();
-        host.setScriptMode(PhScriptSourceMode::Embedded);
-        host.setScriptLanguage(languageName);
-        host.setScriptClass(className);
-        host.setScriptCode(code);
-        object->reloadScript();
-      },
-      [guard] {
-        if (guard)
-          guard->emitNodeChanged();
-      });
-  return true;
-}
-
 namespace {
 
 // The object a component row stands for. Its id rather than the object: the row
@@ -3232,9 +3176,8 @@ QString phScriptedObjectId(const QVariantList &snapshot, int index) {
 } // namespace
 
 void PhPropertyModel::editComponentScript(int index) {
-  const QString objectId = phScriptedObjectId(_componentsSnapshot, index);
-  if (!objectId.isEmpty())
-    emit scriptEditRequested(QString::fromStdString(_sceneId), objectId);
+  PhEditor::getInstance().revealResource(
+      _componentsSnapshot.value(index).toMap().value("scriptAsset").toString());
 }
 
 void PhPropertyModel::removeComponentScript(int index) {
@@ -3307,7 +3250,6 @@ void PhPropertyModel::reassignObjectScript(const QString &objectId) {
         if (!object)
           return;
         PhScriptHost &host = object->ensureScriptHost();
-        host.setScriptMode(PhScriptSourceMode::Asset);
         host.setScriptAsset(PhRef<PhScriptResource>(script));
         host.setScriptClass(className);
         object->reloadScript();
@@ -5052,8 +4994,7 @@ QString phObjectError(const PhObject *object) {
 }
 
 // What the panel says about the script an object runs: enough to see which
-// class it is, whether it lives in an asset or in the object, and whether it
-// is broken.
+// class it is, which asset it is in, and whether it is broken.
 // The same, from the readonly directory: a threaded scene is read through that
 // rather than through the live object, and a row only the non-threaded path
 // filled would be a row nobody ever saw.
@@ -5063,7 +5004,7 @@ void phFillScriptSlot(QVariantMap &m,
   if (entry.scriptClass.empty())
     return;
   m["objectId"] = QString::fromStdString(entry.id);
-  m["scriptEmbedded"] = entry.scriptEmbedded;
+  m["scriptAsset"] = QString::fromStdString(entry.scriptAsset);
   m["scriptMissing"] = entry.scriptMissing;
 }
 
@@ -5077,7 +5018,8 @@ void phFillScriptSlot(QVariantMap &m, const PhObject *object) {
   m["scriptClass"] = QString::fromStdString(host->scriptClassName().empty()
                                                 ? host->scriptClass()
                                                 : host->scriptClassName());
-  m["scriptEmbedded"] = host->scriptMode() == PhScriptSourceMode::Embedded;
+  const auto *asset = host->scriptSource().asset.get();
+  m["scriptAsset"] = asset ? QString::fromStdString(asset->getId()) : QString();
   m["scriptMissing"] = host->scriptMissing();
 }
 
@@ -5387,30 +5329,6 @@ namespace {
 // Builds the Add Component menu from `types`, disabling the entries the node
 // cannot take because a component already on it conflicts (PhComponentRules).
 // `present` are the node's current raw type names, from the snapshot.
-// "New Embedded Script": the same two questions as a script asset, minus the
-// file. Godot calls these built-in scripts; they are for the logic that belongs
-// to one object and would only clutter the asset tree.
-void phAddEmbeddedScriptEntry(QMenu &menu, PhPropertyModel *model) {
-  const auto languages = phScriptLanguageChoices();
-  if (languages.isEmpty() || !model)
-    return;
-
-  const QString title = QObject::tr("New Embedded Script");
-  if (languages.size() == 1) {
-    QObject::connect(menu.addAction(title + QStringLiteral("...")),
-                     &QAction::triggered, &menu,
-                     [model, name = languages.front().first] {
-                       model->addEmbeddedScriptComponent(name);
-                     });
-    return;
-  }
-  QMenu *sub = menu.addMenu(title);
-  for (const auto &[label, extension] : languages)
-    QObject::connect(
-        sub->addAction(label + QStringLiteral("...")), &QAction::triggered, sub,
-        [model, label] { model->addEmbeddedScriptComponent(label); });
-}
-
 template <typename AddFn>
 void phFillAddComponentMenu(QMenu &menu, const QStringList &types,
                             const QVariantList &present, AddFn add) {
@@ -5458,10 +5376,10 @@ void PhPropertyModel::showAddComponentMenu() {
   phAddNewScriptEntry(
       menu, tr("New Script"), phScriptBaseChoices(base),
       [this](const PhNewScript &script) {
-        attachScriptAsset(script.assetPath);
+        if (attachScriptAsset(script.assetPath))
+          phOpenMadeAsset(script.assetPath);
       },
       [this] { emit assetsChanged(); });
-  phAddEmbeddedScriptEntry(menu, this);
   if (!menu.isEmpty())
     menu.exec(QCursor::pos());
 }

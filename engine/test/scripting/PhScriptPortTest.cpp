@@ -12,6 +12,7 @@
 #include <scripting/PhScriptType.hpp>
 #include <scripting/PhScriptingServer.hpp>
 #include "PhFakeScriptLanguage.hpp"
+#include "PhTestScripts.hpp"
 
 #include <filesystem>
 #include <memory>
@@ -48,14 +49,13 @@ protected:
     language.reset();
   }
 
-  // A node running a class with these members. Embedded, so the code travels
-  // with the object and no asset has to exist.
+  // A node running a class with these members, from a script asset only in
+  // memory.
   void bind(PhGraphNode &node, const std::string &members) {
     PhScriptHost &host = node.ensureScriptHost();
-    host.setScriptMode(PhScriptSourceMode::Embedded);
-    host.setScriptLanguage("fake");
     host.setScriptClass("Pins");
-    host.setScriptCode("class Pins : GraphNode\nmethod process\n" + members);
+    host.setScriptAsset(phTestScriptRef(
+        "class Pins : GraphNode\nmethod process\n" + members, "fake"));
     ASSERT_TRUE(node.reloadScript()) << host.scriptDiagnostic();
   }
 
@@ -138,9 +138,9 @@ TEST_F(PhScriptPortTest, AReloadKeepsThePinsThatSurviveItAndTheirWires) {
   const std::string keptId = node->findInput("kept")->getId();
 
   // The same class, with one member gone and another added.
-  node->ensureScriptHost().setScriptCode(
-      "class Pins : GraphNode\nmethod process\nin kept double\n"
-      "in added double\n");
+  phEditTestScript(node->ensureScriptHost(),
+                   "class Pins : GraphNode\nmethod process\nin kept double\n"
+                   "in added double\n");
   ASSERT_TRUE(node->reloadScript());
 
   EXPECT_EQ(node->findInput("kept")->getId(), keptId)
@@ -254,7 +254,6 @@ TEST_F(PhScriptPortTest, DeletingTheAssetLeavesAMarkedNodeAndItsWires) {
   auto owned = std::make_shared<PhGraphNode>();
   PhGraphNode *node = scene.graph().addNode(owned);
   ASSERT_NE(node, nullptr);
-  node->ensureScriptHost().setScriptMode(PhScriptSourceMode::Asset);
   node->ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
   ASSERT_TRUE(node->reloadScript())
       << node->ensureScriptHost().scriptDiagnostic();

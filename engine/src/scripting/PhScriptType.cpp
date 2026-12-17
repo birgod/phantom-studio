@@ -329,8 +329,7 @@ void addScriptConstructor(PhTypeInfo *type, const PhScriptClass &cls) {
 
         PhScriptSource source;
         source.className = className;
-        // An asset-backed module names the asset that holds it; anything else
-        // is embedded and carries its code with the object already.
+        // The module names the asset that holds it.
         if (moduleId.starts_with("asset:")) {
           const std::string assetId = moduleId.substr(6);
           auto *resources =
@@ -348,7 +347,6 @@ void addScriptConstructor(PhTypeInfo *type, const PhScriptClass &cls) {
                         className, assetId);
             return created;
           }
-          source.mode = PhScriptSourceMode::Asset;
           source.asset.set(script);
         }
         scriptHost->setScriptSource(std::move(source));

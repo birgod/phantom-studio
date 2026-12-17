@@ -20,5 +20,9 @@ phAskNewAssetFile(const QString &title, const QString &filter,
 // when they cancelled or it could not be made (said in a dialog).
 QString phCreateAskedAsset(const QString &typeName);
 
+// Show and open an asset just made, once whoever made it has used it: opening
+// moves the documents, and the panel that asked may not be there after.
+void phOpenMadeAsset(const QString &assetPath);
+
 // "New Graph..." for GraphResource: the entry that makes one.
 QString phNewAssetLabel(const QString &typeName);

@@ -11,6 +11,7 @@
 #include <serialization/PhArchive.hpp>
 #include <serialization/PhReflectionArchive.hpp>
 #include "PhFakeScriptLanguage.hpp"
+#include "PhTestScripts.hpp"
 
 #include <memory>
 #include <string>
@@ -123,9 +124,8 @@ TEST_F(PhScriptHookTest, AnObjectRunsAScriptWithNoHostClass) {
   // What "attaching a script" is now: the object holds a host, and nothing
   // about PhComponent3d had to be written for this.
   PhScriptHost &host = node->ensureScriptHost();
-  host.setScriptMode(PhScriptSourceMode::Embedded);
-  host.setScriptLanguage("fake");
-  host.setScriptCode("class Spinner : Component3d\nmethod onUpdate\n");
+  host.setScriptAsset(phTestScriptRef(
+      "class Spinner : Component3d\nmethod onUpdate\n", "fake"));
   host.setScriptClass("Spinner");
   ASSERT_TRUE(host.attachScript()) << host.scriptDiagnostic();
 
@@ -153,10 +153,9 @@ TEST_F(PhScriptHookTest, AScriptOnANodeReceivesTheLifecycle) {
 
   auto node = std::make_unique<PhNode3d>();
   PhScriptHost &host = node->ensureScriptHost();
-  host.setScriptMode(PhScriptSourceMode::Embedded);
-  host.setScriptLanguage("fake");
-  host.setScriptCode(
-      "class NodeSpinner : Node3d\nmethod onUpdate\nmethod onUpdateContent\n");
+  host.setScriptAsset(phTestScriptRef(
+      "class NodeSpinner : Node3d\nmethod onUpdate\nmethod onUpdateContent\n",
+      "fake"));
   host.setScriptClass("NodeSpinner");
   ASSERT_TRUE(host.attachScript()) << host.scriptDiagnostic();
 
@@ -191,10 +190,9 @@ TEST_F(PhScriptHookTest, AnUnscriptedObjectIsUntouched) {
 TEST_F(PhScriptHookTest, AHookTheScriptDoesNotImplementFallsThrough) {
   auto node = std::make_unique<PhComponent3d>();
   PhScriptHost &host = node->ensureScriptHost();
-  host.setScriptMode(PhScriptSourceMode::Embedded);
-  host.setScriptLanguage("fake");
   // Declares onUpdate and nothing else.
-  host.setScriptCode("class Quiet : Component3d\nmethod onUpdate\n");
+  host.setScriptAsset(
+      phTestScriptRef("class Quiet : Component3d\nmethod onUpdate\n", "fake"));
   host.setScriptClass("Quiet");
   ASSERT_TRUE(host.attachScript()) << host.scriptDiagnostic();
 
@@ -223,21 +221,20 @@ TEST_F(PhScriptHookTest, AnUnscriptedObjectWritesNoScript) {
 
   PhComponent3d scripted;
   PhScriptHost &host = scripted.ensureScriptHost();
-  host.setScriptMode(PhScriptSourceMode::Embedded);
-  host.setScriptLanguage("fake");
-  host.setScriptCode("class Kept : Component3d\nmethod onUpdate\n");
+  host.setScriptAsset(
+      phTestScriptRef("class Kept : Component3d\nmethod onUpdate\n", "fake"));
   host.setScriptClass("Kept");
 
   PhArchive written = PhReflectionArchive::save(&scripted, type);
   ASSERT_TRUE(written.has("script")) << "the script was not written";
   EXPECT_EQ(written["script"]["className"].asString(), "Kept");
+  EXPECT_TRUE(written["script"].has("asset"));
 
   // And it comes back as one value, not five loose fields.
   PhComponent3d restored;
   ASSERT_TRUE(PhReflectionArchive::load(&restored, type, written));
   ASSERT_NE(restored.scriptHost(), nullptr);
   EXPECT_EQ(restored.scriptHost()->scriptClass(), "Kept");
-  EXPECT_EQ(restored.scriptHost()->scriptLanguage(), "fake");
 }
 
 } // namespace
