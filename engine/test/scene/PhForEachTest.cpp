@@ -3,6 +3,7 @@
 #include <command/graph/PhGroupNodesCommand.hpp>
 #include <command/graph/PhTurnIntoForEachCommand.hpp>
 #include <command/graph/PhUngroupNodesCommand.hpp>
+#include <core/PhLog.hpp>
 #include <graph/PhGraphArchive.hpp>
 #include <graph/PhGraphContainer.hpp>
 #include <graph/PhGraphInterfaceNode.hpp>
@@ -22,6 +23,10 @@
 #include <algorithm>
 #include <chrono>
 #include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -177,6 +182,33 @@ PhGraphRunInfo runOnce(PhGraphRunServer &server, const PhGraphScene &scene,
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   return server.getRun(id);
 }
+
+// What reached the log, written from the thread a run is carried out on.
+class LockedSink : public PhLog::Sink {
+public:
+  void write(const PhLog::Record &record) override {
+    std::lock_guard lock(_mutex);
+    _lines.emplace_back(record.message);
+  }
+
+  bool waitFor(const std::string &part) {
+    const auto end = Clock::now() + std::chrono::seconds(2);
+    do {
+      {
+        std::lock_guard lock(_mutex);
+        for (const auto &line : _lines)
+          if (line.find(part) != std::string::npos)
+            return true;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    } while (Clock::now() < end);
+    return false;
+  }
+
+private:
+  std::mutex _mutex;
+  std::vector<std::string> _lines;
+};
 
 std::string outputOf(const PhGraphRunInfo &run, const char *name) {
   return phValueText(phValueAt(run.output, name).value_or(PhVariant()));
@@ -565,10 +597,14 @@ TEST_F(PhForEachTest, FailSaysWhy) {
   fail->setMessage("{{name}} is not here");
   wire(scene, input, "started", fail, "in");
   wire(scene, input, "name", fail, "name");
+  auto log = std::make_shared<LockedSink>();
+  PhLog::addSink(log);
   const auto run = runOnce(runServer(), scene, input, R"({"name":"Ada"})");
   EXPECT_EQ(run.state, PhGraphRunState::Failed);
   EXPECT_EQ(run.error, "Ada is not here");
   EXPECT_EQ(run.nodeId, fail->getId());
+  // The log names the run, which is what its record is looked up by.
+  EXPECT_TRUE(log->waitFor("(run " + run.id + "): Ada is not here"));
 }
 
 // ----------------------------------------------------------------- History

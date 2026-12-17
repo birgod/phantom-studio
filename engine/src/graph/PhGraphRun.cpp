@@ -32,6 +32,13 @@ int PhGraphRun::depth() const {
   return depth;
 }
 
+const std::string &PhGraphRun::keptId() const {
+  for (const PhGraphRun *run = this; run; run = run->outer.get())
+    if (!run->id.empty())
+      return run->id;
+  return id;
+}
+
 void PhGraphRun::wake() {
   {
     std::lock_guard lock(_mutex);

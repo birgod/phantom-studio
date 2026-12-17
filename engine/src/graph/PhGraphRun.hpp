@@ -26,6 +26,9 @@ public:
   std::string id;
   // How far in this one is.
   int depth() const;
+  // The id to look it up by: its own, or the nearest outer run's (a started
+  // part runs in one of its own). Empty when none is kept.
+  const std::string &keptId() const;
   // Set when the run is to end.
   std::stop_token stop;
   // What its nodes did; null when nobody is to look.

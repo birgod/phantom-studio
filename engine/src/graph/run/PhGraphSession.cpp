@@ -74,11 +74,13 @@ struct PhGraphSession::Impl {
     if (auto *runs = PhEngine::getInstance().findSubsystem<PhGraphRunServer>())
       runs->claims().release(run);
     executor.setRun(nullptr);
+    if (info.state == PhGraphRunState::Failed) {
+      const std::string kept = run ? run->keptId() : std::string();
+      PH_LOG_WARN("Graph {} did not finish{}{}: {}", info.graph,
+                  info.nodeName.empty() ? "" : " at " + info.nodeName,
+                  kept.empty() ? "" : " (in run " + kept + ")", info.error);
+    }
     run.reset();
-    if (info.state == PhGraphRunState::Failed)
-      PH_LOG_WARN("Graph {} did not finish{}: {}", info.graph,
-                  info.nodeName.empty() ? "" : " (" + info.nodeName + ")",
-                  info.error);
     return true;
   }
 };

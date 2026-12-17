@@ -370,8 +370,9 @@ struct PhGraphRunServer::Impl {
   void tell(const PhGraphRunInfo &info) {
     if (info.state == PhGraphRunState::Failed ||
         info.state == PhGraphRunState::NoOutput)
-      PH_LOG_WARN("Graph {} did not finish{}: {}", info.graph,
-                  info.nodeName.empty() ? "" : " (" + info.nodeName + ")",
+      // The run's id is what its record is looked up by (getSteps).
+      PH_LOG_WARN("Graph {} did not finish{} (run {}): {}", info.graph,
+                  info.nodeName.empty() ? "" : " at " + info.nodeName, info.id,
                   info.error);
     finished.notify(info);
   }
