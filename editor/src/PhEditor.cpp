@@ -1,6 +1,7 @@
 #include "PhEditor.hpp"
 
 #include "PhEditorExtensions.hpp"
+#include "asset/PhNewAsset.hpp"
 #include "common/PhDragItem.hpp"
 #include "common/PhDragPreviewProvider.hpp"
 #include "common/PhUserDialog.hpp"
@@ -494,6 +495,28 @@ void PhEditor::revealResource(const QString &resourceId) {
     return;
   }
   _host->revealAsset(QString::fromStdString(path));
+}
+
+QString PhEditor::newAsset(const QString &typeName) {
+  const QString path = phCreateAskedAsset(typeName);
+  if (path.isEmpty())
+    return {};
+  const PhAsset *asset =
+      PhEditor::engine().getSubsystem<PhAssetServer>().getByPath(
+          path.toStdString());
+  if (!asset)
+    return {};
+  // Opened after the choice is committed: opening moves the documents, and the
+  // field that asked may not be there to commit by then.
+  QTimer::singleShot(0, this, [this, path] {
+    if (_host)
+      _host->revealAsset(path);
+  });
+  return QString::fromStdString(asset->id);
+}
+
+QString PhEditor::newAssetLabel(const QString &typeName) const {
+  return phNewAssetLabel(typeName);
 }
 
 // An object reference points into a scene rather than at an asset: show the

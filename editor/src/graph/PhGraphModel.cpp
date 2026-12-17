@@ -2119,6 +2119,13 @@ void PhGraphModel::setNodePosition(const QString &id, qreal x, qreal y) {
       });
 }
 
+void PhGraphModel::newNodeAsset(const QString &id, const QString &name,
+                                const QString &typeName) {
+  if (const QString made = PhEditor::getInstance().newAsset(typeName);
+      !made.isEmpty())
+    setNodeProperty(id, name, made);
+}
+
 void PhGraphModel::setNodeProperty(const QString &id, const QString &name,
                                    const QVariant &value) {
   if (!hasCurrentGraphScene())

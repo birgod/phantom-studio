@@ -1,9 +1,9 @@
 #include "script/PhScriptCreate.hpp"
 
 #include "PhEditor.hpp"
+#include "asset/PhNewAsset.hpp"
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
-#include <os/PhFilePath.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <resource/script/PhScriptResource.hpp>
@@ -31,74 +31,33 @@ QList<QPair<QString, QString>> phScriptLanguageChoices() {
 PhNewScript phCreateScriptAsset(const QString &languageExtension,
                                 const QString &languageLabel,
                                 const QString &baseTypeName) {
-  auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
-  const QString assetsRoot =
-      QString::fromStdString(PhFilePath::toUtf8(PhFilePath::assetsRoot()));
-  if (assetsRoot.isEmpty())
-    return {};
-
-  // Where the file goes and what it is called, asked in one native dialog.
-  //
-  // The routes that come through here have no folder to work from -- Add
-  // Component is standing on a node, the graph on a canvas -- and asking only
-  // for a name meant every script they made landed in assets/scripts whatever
-  // the project's own layout was. The browser opens on the asset tree, so the
-  // answer to "where" is the tree itself rather than a rule written here.
-  //
   // The name is what the class is called inside the file, and renaming the
   // asset afterwards does not rewrite that -- another reason to ask now.
-  QString suggestion =
-      QDir(assetsRoot)
-          .filePath(QStringLiteral("NewScript") + languageExtension);
-  QString directory;
-  QString base;
-  // Asked again rather than abandoned when the answer cannot be used: the
-  // dialog comes back with what was typed, which is what a person about to
-  // change one word expects.
-  while (true) {
-    const QString chosen = PhEditor::getInstance().pickPath(
-        QStringLiteral("save"), QObject::tr("New Script"),
-        QStringLiteral("%1 (*%2)")
-            .arg(languageLabel.isEmpty() ? QObject::tr("Script")
-                                         : languageLabel,
-                 languageExtension),
-        suggestion);
-    if (chosen.isEmpty())
-      return {};
-    suggestion = chosen;
-
-    const QFileInfo info(chosen);
-    directory = info.absolutePath();
-
-    // Inside the asset tree, because an asset outside it is not one: nothing
-    // would import it, watch it or find it by id. An absolute answer from
-    // relativeFilePath means another drive, which is as outside as "..".
-    const QString relative = QDir(assetsRoot).relativeFilePath(directory);
-    if (relative.startsWith(QStringLiteral("..")) ||
-        QDir::isAbsolutePath(relative)) {
-      PhEditor::getInstance().warn(
-          QObject::tr("New Script"),
-          QObject::tr("Scripts live under the project's assets folder.\n\n%1")
-              .arg(QDir::toNativeSeparators(assetsRoot)));
-      continue;
-    }
-
-    // The name becomes a class, and a class name is one namespace shared with
-    // the engine's own types and every other script. Asked here because the
-    // refusal would otherwise arrive after the file was written, as a line in
-    // the log and an asset that never loads.
-    base = info.completeBaseName();
-    const std::string className =
-        PhScriptNaming::classIdentifier(base.toStdString());
-    if (const std::string conflict = PhScriptType::nameConflict(className);
-        !conflict.empty()) {
-      PhEditor::getInstance().warn(QObject::tr("New Script"),
-                                   QObject::tr("%1.\n\nPick another name.")
-                                       .arg(QString::fromStdString(conflict)));
-      continue;
-    }
-    break;
-  }
+  //
+  // The name becomes a class, and a class name is one namespace shared with the
+  // engine's own types and every other script. Asked here because the refusal
+  // would otherwise arrive after the file was written, as a line in the log and
+  // an asset that never loads.
+  const QString chosen = phAskNewAssetFile(
+      QObject::tr("New Script"),
+      QStringLiteral("%1 (*%2)")
+          .arg(languageLabel.isEmpty() ? QObject::tr("Script") : languageLabel,
+               languageExtension),
+      QStringLiteral("NewScript") + languageExtension,
+      [](const QFileInfo &info) {
+        const std::string className = PhScriptNaming::classIdentifier(
+            info.completeBaseName().toStdString());
+        const std::string conflict = PhScriptType::nameConflict(className);
+        return conflict.empty() ? QString()
+                                : QObject::tr("%1.\n\nPick another name.")
+                                      .arg(QString::fromStdString(conflict));
+      });
+  if (chosen.isEmpty())
+    return {};
+  const QFileInfo info(chosen);
+  const QString directory = info.absolutePath();
+  QString base = info.completeBaseName();
+  auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
 
   if (!QDir().mkpath(directory))
     return {};

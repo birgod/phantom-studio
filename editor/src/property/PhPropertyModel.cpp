@@ -2662,6 +2662,20 @@ void PhPropertyModel::applyObjectEdit(
                                   [this] { refreshObjectSnapshot(true); });
 }
 
+void PhPropertyModel::newObjectAsset(const QString &name,
+                                     const QString &typeName) {
+  if (const QString id = PhEditor::getInstance().newAsset(typeName);
+      !id.isEmpty())
+    setObjectProperty(name, id);
+}
+
+void PhPropertyModel::newComponentAsset(int componentIndex, const QString &name,
+                                        const QString &typeName) {
+  if (const QString id = PhEditor::getInstance().newAsset(typeName);
+      !id.isEmpty())
+    setComponentProperty(componentIndex, name, id);
+}
+
 void PhPropertyModel::setObjectProperty(const QString &name,
                                         const QVariant &value) {
   applyObjectEdit([name = name.toStdString(),
@@ -4781,7 +4795,8 @@ QVariantList phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry,
         for (const auto &option :
              QString::fromStdString(optionsIt->second).split('\n'))
           appendOption(option, options, labels);
-        if (options.size() > 1) {
+        // One that can be made from here is a choice even before there is any.
+        if (options.size() > 1 || prop->hasMetadata(PhMeta::NewAsset)) {
           pm["typeName"] = QString("stringOptions");
           pm["options"] = options;
           pm["optionLabels"] = labels;

@@ -123,6 +123,7 @@ template <typename T> void phRegisterGraphHost(PhType<T> &type) {
           "graph", [](const T &c) { return c.graph(); },
           [](T &c, const std::string &v) { c.setGraph(v); })
       .meta("options_method", "graphChoices")
+      .meta(PhMeta::NewAsset, "GraphResource")
       .meta(PhMeta::Description, "The Graph this component is.")
       .property(
           "mode", [](const T &c) { return static_cast<int>(c.mode()); },

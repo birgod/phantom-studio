@@ -118,6 +118,10 @@ inline constexpr std::string_view CreatesSourceFile = "createsSourceFile";
 // variant)` that says what a new file of the type holds. Without it only a
 // script's language writes one; anything else starts empty.
 inline constexpr std::string_view NewFile = "newFile";
+// On a property that names an asset: the asset type a new one is made of when
+// the editor offers "New ..." among its choices. Made, named, chosen and opened
+// in one step, so nothing has to be written in place to be started.
+inline constexpr std::string_view NewAsset = "newAsset";
 // On a settings property: the scripting language whose language server this
 // command starts. What lets the editor collect them from every section,
 // including ones a plugin registered.

@@ -249,6 +249,11 @@ public:
   // script's, because "which asset is this" is the same question every time.
   // A reference to a scene object instead selects it, as the outliner would.
   Q_INVOKABLE void revealResource(const QString &resourceId);
+  // Make an asset of `typeName` where the person says, then open it once the
+  // caller has used it: the id to choose, empty when nothing was made. What a
+  // property's "New ..." choice does (PhMeta::NewAsset).
+  Q_INVOKABLE QString newAsset(const QString &typeName);
+  Q_INVOKABLE QString newAssetLabel(const QString &typeName) const;
 
   Q_INVOKABLE QString makeAssetDrag(const QString &filePath,
                                     const QString &typeName) const;

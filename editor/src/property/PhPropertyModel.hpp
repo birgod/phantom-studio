@@ -275,6 +275,10 @@ public:
   QVariantMap objectPortValues() const;
   Q_INVOKABLE void setObjectProperty(const QString &name,
                                      const QVariant &value);
+  // "New ..." of a row (PhMeta::NewAsset): make the asset, choose it, open it.
+  // Chosen from here because making it rebuilds the rows, the one that asked
+  // with them.
+  Q_INVOKABLE void newObjectAsset(const QString &name, const QString &typeName);
   // A text with holes ({{order.name}}, PhMeta::TextTemplate) of the inspected
   // graph node; see PhGraphHoles. describeHoles() answers with
   // holesDescribed(), so that a step that takes long does not hold the panel.
@@ -359,6 +363,8 @@ public:
                                       const QString &method);
   Q_INVOKABLE void setComponentProperty(int componentIndex, const QString &name,
                                         const QVariant &value);
+  Q_INVOKABLE void newComponentAsset(int componentIndex, const QString &name,
+                                     const QString &typeName);
 
   // Edit one element of a reference-list property (e.g. MeshRenderer.materials)
   // on a 3D component: by resource id (search dialog) or by asset path (drop).

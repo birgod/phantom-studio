@@ -319,6 +319,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .property("graph", &PhGraphPartNode::asset, &PhGraphPartNode::setAsset)
       .meta("options_method", "graphChoices")
+      .meta(PhMeta::NewAsset, "GraphResource")
       .meta(PhMeta::Description, "The Graph this node is.")
       .property("mode", &PhGraphPartNode::mode, &PhGraphPartNode::setMode)
       .meta(PhMeta::Description,

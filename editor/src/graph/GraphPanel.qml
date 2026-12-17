@@ -1730,6 +1730,7 @@ Rectangle {
                                                         graphModel.setNodeRefProperty(nodeRect.nodeId, n, id) }
                                 commitRefAsset: (n, path) => { nodeRect.selectSelf()
                                                                graphModel.setNodeRefPropertyFromAsset(nodeRect.nodeId, n, path) }
+                                commitNewAsset: (n, t) => graphModel.newNodeAsset(nodeRect.nodeId, n, t)
                             }
                         }
                     }

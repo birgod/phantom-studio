@@ -1796,6 +1796,9 @@ void PhMainWindow::revealSceneNode(const QString &nodeId,
 void PhMainWindow::revealAsset(const QString &assetPath) {
   if (!_assetModel || assetPath.isEmpty())
     return;
+  // One just made from elsewhere (a property's New ...) has no row yet.
+  if (!_assetModel->hasPath(assetPath))
+    _assetModel->refresh();
   if (!_assetModel->hasPath(assetPath)) {
     PH_LOG_WARN("Cannot show '{}': the asset browser has no row for it",
                 assetPath.toStdString());

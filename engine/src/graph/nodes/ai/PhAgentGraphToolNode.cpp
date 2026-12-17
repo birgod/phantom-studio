@@ -138,6 +138,7 @@ PH_REGISTRATION {
       .property("graph", &PhAgentGraphToolNode::asset,
                 &PhAgentGraphToolNode::setAsset)
       .meta("options_method", "graphChoices")
+      .meta(PhMeta::NewAsset, "GraphResource")
       .meta(PhMeta::Description, "The graph the agent can call.")
       .method("graphChoices", &PhAgentGraphToolNode::graphChoices)
       .meta(PhMeta::ReadOnly, true)

@@ -35,6 +35,10 @@ RowLayout {
     property var refCandidatesFor: null  // function(refTypeName) -> [{id,name}]
     property var commitRef: null         // function(name, objectId)
     property var commitRefAsset: null    // function(name, assetPath)
+    // Optional: make an asset for a row that says it can (PhMeta::NewAsset)
+    // and choose it -- function(name, typeName). Without it "New ..." is not
+    // offered.
+    property var commitNewAsset: null
     // Optional reference-list element hooks (e.g. MeshRenderer.materials).
     property var commitRefListElement: null  // function(name, index, objectId)
     property var commitRefListAsset: null    // function(name, index, assetPath)
@@ -529,11 +533,24 @@ RowLayout {
 
     Component { id: optionsEditor
         PhComboField {
+            readonly property var values: prop.options ?? []
+            // An asset that can be made from here (PhMeta::NewAsset) is the
+            // last choice: made, chosen and opened in one go.
+            readonly property string newAsset: field.commitNewAsset !== null ? (pMeta.newAsset ?? "") : ""
             // Labels when the options carry their own (value\tlabel); the
             // value is still what is matched and committed.
-            model: prop.optionLabels ?? prop.options ?? []
-            currentIndex: { var opts = prop.options ?? []; var idx = opts.indexOf(prop.value); return idx >= 0 ? idx : 0 }
-            onActivated: i => field.doCommit((prop.options ?? [])[i])
+            model: (prop.optionLabels ?? values).concat(newAsset !== "" ? [editor.newAssetLabel(newAsset)] : [])
+            currentIndex: { var idx = values.indexOf(prop.value); return idx >= 0 ? idx : 0 }
+            onActivated: i => {
+                if (i < values.length) {
+                    field.doCommit(values[i])
+                    return
+                }
+                // Back to the choice there is first: making the asset rebuilds
+                // the rows, this one with them.
+                currentIndex = Qt.binding(() => Math.max(0, values.indexOf(prop.value)))
+                field.commitNewAsset(pName, newAsset)
+            }
             onEditBegin: field.doEditBegin()
             onEditEnd: field.doEditEnd()
         } }

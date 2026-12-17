@@ -158,6 +158,11 @@ public:
   Q_INVOKABLE void setNodePosition(const QString &id, qreal x, qreal y);
   Q_INVOKABLE void setNodeProperty(const QString &id, const QString &name,
                                    const QVariant &value);
+  // "New ..." of a row (PhMeta::NewAsset): make the asset, choose it, open it.
+  // Chosen from here because making it rebuilds the rows, the one that asked
+  // with them.
+  Q_INVOKABLE void newNodeAsset(const QString &id, const QString &name,
+                                const QString &typeName);
   // The same value on several nodes, as one step to undo (collapse or open
   // the previews of a whole selection).
   Q_INVOKABLE void setNodesProperty(const QStringList &ids, const QString &name,

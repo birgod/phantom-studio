@@ -208,6 +208,31 @@ TEST(ReflectionCoverage, ReferenceMetadataResolves) {
                          "properties with unresolvable reference metadata");
 }
 
+// "New ..." makes an asset of the named type and chooses it, so the type has to
+// be one an asset can be made of, and the property one the editor offers choices
+// for: without options_method the entry has no list to sit in.
+TEST(ReflectionCoverage, NewAssetNamesACreatableType) {
+  std::set<std::string> found;
+  for (PhTypeInfo *type : sortedTypes())
+    for (size_t i = 0; i < type->getPropertyCount(); ++i) {
+      const PhPropertyInfo *prop = type->getPropertyAt(i);
+      const PhVariant meta =
+          prop ? prop->getMetadata(PhMeta::NewAsset) : PhVariant();
+      if (!meta.isValid())
+        continue;
+      PhTypeInfo *made = PhTypeRegistry::getTypeByName(meta.toString());
+      if (!made || !made->getMetadata(PhMeta::Creatable).isValid() ||
+          !prop->getMetadata("options_method").isValid())
+        found.insert(std::format("{}::{}", type->getName(), prop->getName()));
+    }
+  EXPECT_TRUE(found.empty()) << [&] {
+    std::string all;
+    for (const auto &name : found)
+      all += name + "\n";
+    return all;
+  }();
+}
+
 // A property is looked up by name alone, so a second one under the same name
 // makes the first unreachable. Methods form overload sets and are resolved by
 // argument list, so only an identical signature shadows.
