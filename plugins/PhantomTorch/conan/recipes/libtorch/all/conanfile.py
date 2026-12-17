@@ -13,9 +13,10 @@ required_conan_version = ">=2.1"
 # abseil does not build with GCC 16). conandata.yml is written by ../update.py.
 #
 # device picks the build: "cpu" or one of the GPU lines PyTorch publishes for
-# the version ("cu132", "cu134", "rocm10.0" for 2.15). The archives are shared
-# libraries with their GPU runtimes inside (cuDNN, cuBLAS, ...), so nothing has
-# to be installed to use them -- not even the CUDA toolkit, which libtorch's own
+# the version ("cu132", "cu134", "cu135", "rocm10.1", "rocm10.2" for 2.16).
+# The archives are shared libraries with their GPU runtimes inside (cuDNN,
+# cuBLAS, ...), so nothing has to be installed to use them -- not even the
+# CUDA toolkit, which libtorch's own
 # TorchConfig.cmake would look for: that file is not used. The libraries are
 # named here instead, with the two things it adds that a consumer must not
 # lose (see package_info).

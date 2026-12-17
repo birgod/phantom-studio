@@ -5,8 +5,9 @@ project(PhantomTorch)
 ph_plugin_begin(Torch)
 
 # Which libtorch the recipe fetches: "cpu" or a GPU line PyTorch publishes for
-# the version ("cu132", "cu134", "rocm10.0" for 2.15).
-set(PH_TORCH_DEVICE "cpu" CACHE STRING "libtorch build: cpu, cu132, cu134 or rocm10.0")
+# the version ("cu132", "cu134", "cu135", "rocm10.1", "rocm10.2" for 2.16).
+set(PH_TORCH_DEVICE "cpu" CACHE STRING
+    "libtorch build: cpu, cu132, cu134, cu135, rocm10.1 or rocm10.2")
 
 if(PH_USE_CONAN)
     ph_conan_install(OPTIONS "libtorch/*:device=${PH_TORCH_DEVICE}")

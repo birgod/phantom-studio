@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Writes the conandata.yml of the prebuilt libtorch recipe for one version.
 
-    python3 update.py 2.15.0                   # hashes the CPU archives
-    python3 update.py 2.15.0 --hash cpu,cu134  # and CUDA 13.4's (~6 GB)
+    python3 update.py 2.16.0                   # hashes the CPU archives
+    python3 update.py 2.16.0 --hash cpu,cu134  # and CUDA 13.4's (~6 GB)
 
 PyTorch's download index has one folder per device and in it one archive per
 platform. The index of folders is not public, so DEVICES says which to look
@@ -30,7 +30,7 @@ FILES = "https://download-r2.pytorch.org/libtorch"
 SOURCE = "https://raw.githubusercontent.com/pytorch/pytorch/v{version}"
 
 # Archive file name -> Conan os / arch. {v} is the version, {d} the device
-# folder; "%2B" is the "+" of "2.15.0+cpu".
+# folder; "%2B" is the "+" of "2.16.0+cpu".
 PLATFORMS = [
     ("Linux", "x86_64", "libtorch-shared-with-deps-{v}%2B{d}.zip"),
     ("Windows", "x86_64", "libtorch-win-shared-with-deps-{v}%2B{d}.zip"),
@@ -39,9 +39,9 @@ PLATFORMS = [
     ("Macos", "armv8", "libtorch-macos-arm64-{v}.zip"),
 ]
 
-# The device folders to look in (--devices overrides). 2.15 ships CUDA 13.2
-# and 13.4 and ROCm 10.0 besides the CPU build.
-DEVICES = ["cpu", "cu132", "cu134", "rocm10.0"]
+# The device folders to look in (--devices overrides). 2.16 ships CUDA 13.2,
+# 13.4 and 13.5 and ROCm 10.1 and 10.2 besides the CPU build.
+DEVICES = ["cpu", "cu132", "cu134", "cu135", "rocm10.1", "rocm10.2"]
 
 # The zips carry no licence; the recipe packages these from the same tag.
 LICENSES = ["LICENSE", "NOTICE"]
@@ -149,7 +149,7 @@ def main():
                 out.append(f'            url: "{entry["url"]}"')
                 if "sha256" in entry:
                     out.append(f'            sha256: "{entry["sha256"]}"')
-    with open(CONANDATA, "w") as stream:
+    with open(CONANDATA, "w", newline="\n") as stream:
         stream.write("\n".join(out) + "\n")
     print(f"Wrote {CONANDATA}", file=sys.stderr)
 
