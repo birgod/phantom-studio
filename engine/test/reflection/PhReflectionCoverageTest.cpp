@@ -209,8 +209,8 @@ TEST(ReflectionCoverage, ReferenceMetadataResolves) {
 }
 
 // "New ..." makes an asset of the named type and chooses it, so the type has to
-// be one an asset can be made of, and the property one the editor offers choices
-// for: without options_method the entry has no list to sit in.
+// be one an asset can be made of, and the property one the editor offers
+// choices for: without options_method the entry has no list to sit in.
 TEST(ReflectionCoverage, NewAssetNamesACreatableType) {
   std::set<std::string> found;
   for (PhTypeInfo *type : sortedTypes())
