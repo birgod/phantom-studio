@@ -1,0 +1,36 @@
+# A job GitHub found no runner for (macOS arm64 runs short: about 15 minutes
+# in the queue and it is cancelled, whatever timeout-minutes says) runs again,
+# with what depends on it, a few times at most (tools/ci/runners.py). Reads
+# only the run's metadata: the code is main's, even for a fork's pull request.
+name: Rerun
+
+on:
+  workflow_run:
+    workflows: [CI, Nightly]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  rerun:
+    name: Rerun jobs that got no runner
+    if: github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/ci
+      - name: Rerun
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: python3 -B tools/ci/runners.py rerun "$RUN" "$ATTEMPT"

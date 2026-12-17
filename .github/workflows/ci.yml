@@ -127,17 +127,31 @@ jobs:
             fi
           done
 
+  # A macOS job that got no runner (they run short) does not count: rerun.yml
+  # runs it again, and this with it (tools/ci/runners.py).
   ci-ok:
     name: ci-ok
     if: always()
     needs: [lint, plan, build]
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      checks: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/ci
       - name: All jobs passed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           echo "$RESULTS"
           for result in $RESULTS; do
-            [ "$result" = success ] || [ "$result" = skipped ] || exit 1
+            if [ "$result" != success ] && [ "$result" != skipped ]; then
+              exec python3 -B tools/ci/runners.py excuse "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+            fi
           done
