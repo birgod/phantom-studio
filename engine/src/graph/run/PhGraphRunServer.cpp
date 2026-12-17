@@ -835,10 +835,10 @@ PH_REGISTRATION {
       .params({"graph", "input"})
       .defaults({PhVariant()})
       .meta(PhMeta::Description,
-            "Run a Graph once, as it is now, saved or not. graph: its asset's path or id; input: an "
-            "object of its Graph Input's values by name. Returns the run's "
-            "id at once: getRun tells how it goes, the finished signal when "
-            "it is over.")
+            "Run a Graph once, as it is now, saved or not. graph: its "
+            "asset's path or id; input: an object of its Graph Input's "
+            "values by name. Returns the run's id at once: getRun tells how "
+            "it goes, the finished signal when it is over.")
       .method("rerun", &PhGraphRunServer::rerun)
       .params({"runId", "nodeId"})
       .meta(PhMeta::Description,
