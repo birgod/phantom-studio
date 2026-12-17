@@ -29,14 +29,11 @@ class PhantomEngineConan(ConanFile):
         # Forced: conancenter's mcap asks for [>=1.5 <1.6]; it uses only the stable API.
         self.requires("zstd/1.6.0", force=True)
         self.requires("lz4/1.11.1")
+        self.requires("miniz/3.1.2")
         self.requires("highway/1.4.0")
-        # Reads a .phplugin (a zip) to install it.
-        self.requires("miniz/3.1.1")
         self.requires("sdl/3.4.22")
 
     def build_requirements(self):
-        # The shader compiler, built once for the build machine (Release,
-        # whatever this build's type or sanitizer).
         self.tool_requires("sdl_shadercross/cci.20261202")
 
     def configure(self):
